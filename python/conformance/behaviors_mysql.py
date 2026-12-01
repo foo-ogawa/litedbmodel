@@ -1534,7 +1534,7 @@ def users_with_top_posts():
     return t_n3
 
 
-def create_post(id, authorId, title, status, createdAt):
+def create_post(id=None, authorId=None, title=None, status=None, createdAt=None):
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)
@@ -1624,7 +1624,7 @@ def remove_post(id):
     return t_n0
 
 
-def create_post_returning(id, authorId, title, status, createdAt):
+def create_post_returning(id=None, authorId=None, title=None, status=None, createdAt=None):
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)
@@ -1886,7 +1886,7 @@ def remove_tags(ids):
     return t_n0
 
 
-def create_doc(docId, title):
+def create_doc(docId=None, title=None):
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)
@@ -1918,7 +1918,7 @@ def create_doc(docId, title):
     return t_n0
 
 
-def create_line(orderId, lineNo, sku):
+def create_line(orderId=None, lineNo=None, sku=None):
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)

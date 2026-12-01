@@ -207,7 +207,7 @@ export class Db {
    * non-null struct into the `opt<named>` port via `optSome` (bc#275), so the record is a native struct
    * literal in go / rust with no boxing.
    */
-  @leaf static executeSQL(sql: string, params: WireValue[], opts?: ExecOptions | null): WireValue[] { return declarationStub('executeSQL', [sql, params, opts]); }
+  @leaf static executeSQL(sql: string, params: (WireValue | null)[], opts?: ExecOptions | null): WireValue[] { return declarationStub('executeSQL', [sql, params, opts]); }
 
   /** Relation key extraction: the deduped, non-null key set over the ordered key-column tuple `col`. */
   @leaf static pluck(rows: WireValue[], col: string[]): WireValue[] { return declarationStub('pluck', [rows, col]); }

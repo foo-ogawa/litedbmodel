@@ -56,6 +56,12 @@ const AUTHORED_DIR = join(HERE, '.generated-livedb');
 /** The dialects a language leg runs against a REAL server. */
 const LIVE_DIALECTS: readonly DialectName[] = ['postgres', 'mysql'] as const;
 
+/**
+ * The dialect whose GO module is generated for the in-process (no server) write tests — the go runtime
+ * runs it against a real SQLite file. No other language leg generates it.
+ */
+const GO_ONLY_DIALECTS: readonly DialectName[] = ['sqlite'] as const;
+
 /** The emitted `@behavior` class name — the `bc generate --behavior` argument (harness SSoT). */
 const BEHAVIOR = 'Conformance';
 
@@ -177,9 +183,13 @@ function authoredSource(dialect: DialectName): string {
  */
 export function generateLanguageModules(mode: 'generate' | 'check' = 'generate'): string[] {
   const written: string[] = [];
-  for (const dialect of LIVE_DIALECTS) {
+  const legs: readonly (readonly [DialectName, readonly LangTarget[]])[] = [
+    ...LIVE_DIALECTS.map((d) => [d, LANG_TARGETS] as const),
+    ...GO_ONLY_DIALECTS.map((d) => [d, LANG_TARGETS.filter((t) => t.lang === 'go-typed-native')] as const),
+  ];
+  for (const [dialect, targets] of legs) {
     const from = authoredSource(dialect);
-    for (const target of LANG_TARGETS) {
+    for (const target of targets) {
       const out = target.out(dialect);
       mkdirSync(dirname(out), { recursive: true });
       execFileSync(

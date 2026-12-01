@@ -394,15 +394,15 @@ var dispatch = map[string]entryFn{
 	},
 	"createPost": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
-			return pg.CreatePost(ctx, i64(in, "id"), i64(in, "authorId"), str(in, "title"), str(in, "status"), str(in, "createdAt"))
+			return pg.CreatePost(ctx, optI64(in, "id"), optI64(in, "authorId"), optStr(in, "title"), optStr(in, "status"), optStr(in, "createdAt"))
 		}
-		return my.CreatePost(ctx, i64(in, "id"), i64(in, "authorId"), str(in, "title"), str(in, "status"), str(in, "createdAt"))
+		return my.CreatePost(ctx, optI64(in, "id"), optI64(in, "authorId"), optStr(in, "title"), optStr(in, "status"), optStr(in, "createdAt"))
 	},
 	"renamePost": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
-			return pg.RenamePost(ctx, str(in, "title"), i64(in, "id"))
+			return pg.RenamePost(ctx, optStr(in, "title"), i64(in, "id"))
 		}
-		return my.RenamePost(ctx, str(in, "title"), i64(in, "id"))
+		return my.RenamePost(ctx, optStr(in, "title"), i64(in, "id"))
 	},
 	"removePost": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
@@ -412,15 +412,15 @@ var dispatch = map[string]entryFn{
 	},
 	"createPostReturning": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
-			return pg.CreatePostReturning(ctx, i64(in, "id"), i64(in, "authorId"), str(in, "title"), str(in, "status"), str(in, "createdAt"))
+			return pg.CreatePostReturning(ctx, optI64(in, "id"), optI64(in, "authorId"), optStr(in, "title"), optStr(in, "status"), optStr(in, "createdAt"))
 		}
-		return my.CreatePostReturning(ctx, i64(in, "id"), i64(in, "authorId"), str(in, "title"), str(in, "status"), str(in, "createdAt"))
+		return my.CreatePostReturning(ctx, optI64(in, "id"), optI64(in, "authorId"), optStr(in, "title"), optStr(in, "status"), optStr(in, "createdAt"))
 	},
 	"renamePostReturning": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
-			return pg.RenamePostReturning(ctx, str(in, "title"), i64(in, "id"))
+			return pg.RenamePostReturning(ctx, optStr(in, "title"), i64(in, "id"))
 		}
-		return my.RenamePostReturning(ctx, str(in, "title"), i64(in, "id"))
+		return my.RenamePostReturning(ctx, optStr(in, "title"), i64(in, "id"))
 	},
 	"removePostReturning": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
@@ -430,21 +430,21 @@ var dispatch = map[string]entryFn{
 	},
 	"createDoc": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
-			return pg.CreateDoc(ctx, str(in, "docId"), str(in, "title"))
+			return pg.CreateDoc(ctx, optStr(in, "docId"), optStr(in, "title"))
 		}
-		return my.CreateDoc(ctx, str(in, "docId"), str(in, "title"))
+		return my.CreateDoc(ctx, optStr(in, "docId"), optStr(in, "title"))
 	},
 	"createLine": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
-			return pg.CreateLine(ctx, i64(in, "orderId"), i64(in, "lineNo"), str(in, "sku"))
+			return pg.CreateLine(ctx, optI64(in, "orderId"), optI64(in, "lineNo"), optStr(in, "sku"))
 		}
-		return my.CreateLine(ctx, i64(in, "orderId"), i64(in, "lineNo"), str(in, "sku"))
+		return my.CreateLine(ctx, optI64(in, "orderId"), optI64(in, "lineNo"), optStr(in, "sku"))
 	},
 	"restatusPostsReturning": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
-			return pg.RestatusPostsReturning(ctx, str(in, "status"), i64(in, "authorId"))
+			return pg.RestatusPostsReturning(ctx, optStr(in, "status"), i64(in, "authorId"))
 		}
-		return my.RestatusPostsReturning(ctx, str(in, "status"), i64(in, "authorId"))
+		return my.RestatusPostsReturning(ctx, optStr(in, "status"), i64(in, "authorId"))
 	},
 	"removePostsByAuthorReturning": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
@@ -472,39 +472,39 @@ var dispatch = map[string]entryFn{
 	},
 	"createTags": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
-			return pg.CreateTags(ctx, i64s(in, "rows_id"), i64s(in, "rows_post_id"), strs(in, "rows_label"))
+			return pg.CreateTags(ctx, optI64s(in, "rows_id"), optI64s(in, "rows_post_id"), optStrs(in, "rows_label"))
 		}
 		rows := make([]my.CreateTagsRecord, 0)
 		for _, r := range records(in) {
-			rows = append(rows, my.CreateTagsRecord{Id: i64(r, "id"), Post_id: i64(r, "post_id"), Label: str(r, "label")})
+			rows = append(rows, my.CreateTagsRecord{Id: optI64(r, "id"), Post_id: optI64(r, "post_id"), Label: optStr(r, "label")})
 		}
 		return my.CreateTags(ctx, rows)
 	},
 	"createTagsReturning": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
-			return pg.CreateTagsReturning(ctx, i64s(in, "rows_id"), i64s(in, "rows_post_id"), strs(in, "rows_label"))
+			return pg.CreateTagsReturning(ctx, optI64s(in, "rows_id"), optI64s(in, "rows_post_id"), optStrs(in, "rows_label"))
 		}
 		rows := make([]my.CreateTagsReturningRecord, 0)
 		for _, r := range records(in) {
-			rows = append(rows, my.CreateTagsReturningRecord{Id: i64(r, "id"), Post_id: i64(r, "post_id"), Label: str(r, "label")})
+			rows = append(rows, my.CreateTagsReturningRecord{Id: optI64(r, "id"), Post_id: optI64(r, "post_id"), Label: optStr(r, "label")})
 		}
 		return my.CreateTagsReturning(ctx, rows)
 	},
 	"relabelTagsReturning": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
-			return pg.RelabelTagsReturning(ctx, i64s(in, "rows_id"), strs(in, "rows_label"))
+			return pg.RelabelTagsReturning(ctx, optI64s(in, "rows_id"), optStrs(in, "rows_label"))
 		}
 		rows := make([]my.RelabelTagsReturningRecord, 0)
 		for _, r := range records(in) {
-			rows = append(rows, my.RelabelTagsReturningRecord{Id: i64(r, "id"), Label: str(r, "label")})
+			rows = append(rows, my.RelabelTagsReturningRecord{Id: optI64(r, "id"), Label: optStr(r, "label")})
 		}
 		return my.RelabelTagsReturning(ctx, rows)
 	},
 	"renameNote": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
-			return pg.RenameNote(ctx, str(in, "body"), i64(in, "id"))
+			return pg.RenameNote(ctx, optStr(in, "body"), i64(in, "id"))
 		}
-		return my.RenameNote(ctx, str(in, "body"), i64(in, "id"))
+		return my.RenameNote(ctx, optStr(in, "body"), i64(in, "id"))
 	},
 	"removeNote": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
@@ -520,11 +520,11 @@ var dispatch = map[string]entryFn{
 	},
 	"renameNotes": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
-			return pg.RenameNotes(ctx, i64s(in, "rows_id"), strs(in, "rows_body"))
+			return pg.RenameNotes(ctx, optI64s(in, "rows_id"), optStrs(in, "rows_body"))
 		}
 		rows := make([]my.RenameNotesRecord, 0)
 		for _, r := range records(in) {
-			rows = append(rows, my.RenameNotesRecord{Body: str(r, "body"), Id: i64(r, "id")})
+			rows = append(rows, my.RenameNotesRecord{Body: optStr(r, "body"), Id: optI64(r, "id")})
 		}
 		return my.RenameNotes(ctx, rows)
 	},
@@ -863,4 +863,30 @@ func main() {
 	if totalFail > 0 {
 		os.Exit(1)
 	}
+}
+
+// optI64s maps a NULL-able column array (PG's one-array-per-column UNNEST bind) to []*int64 — a nil
+// element for a JSON null.
+func optI64s(m map[string]any, k string) []*int64 {
+	arr, _ := m[k].([]any)
+	out := make([]*int64, len(arr))
+	for i, e := range arr {
+		if f, ok := e.(float64); ok {
+			n := int64(f)
+			out[i] = &n
+		}
+	}
+	return out
+}
+
+// optStrs is the TEXT twin of optI64s.
+func optStrs(m map[string]any, k string) []*string {
+	arr, _ := m[k].([]any)
+	out := make([]*string, len(arr))
+	for i, e := range arr {
+		if s, ok := e.(string); ok {
+			out[i] = &s
+		}
+	}
+	return out
 }
