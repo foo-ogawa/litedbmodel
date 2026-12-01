@@ -595,11 +595,7 @@ func ExecuteSQL(ctx context.Context, payload wire.WireRow) (wire.WireValue, erro
 			return wire.WireNull(), err
 		}
 	}
-	items := make([]wire.WireValue, len(rows))
-	for i, r := range rows {
-		items[i] = valueToWire(r)
-	}
-	return wire.WireListOf(items), nil
+	return wire.WireListOf(rows), nil
 }
 
 // WithAmbientTransaction runs `body` inside ONE transaction on the ExecutionContext `ctx` is bound to
@@ -831,44 +827,12 @@ func isTupleSet(arr []bc.Value) bool {
 
 // ── wire ↔ Value bridge (transport edge only) ──────────────────────────────────────────────────────
 
-// valueToWire lowers a bc Value into the BC-OWNED wire representation (recursive for rows/lists). Row
-// cells arrive from the DB scan as int64/float64/string/bool/nil (sqldb.go scanValue); grouped parents
-// carry nested []Value / *Obj.
-func valueToWire(v bc.Value) wire.WireValue {
-	switch t := v.(type) {
-	case nil:
-		return wire.WireNull()
-	case bool:
-		return wire.WireBool(t)
-	case float64:
-		return wire.WireFloat(t)
-	case int64:
-		return wire.WireInt(t)
-	case string:
-		return wire.WireStr(t)
-	case []bc.Value:
-		items := make([]wire.WireValue, len(t))
-		for i, e := range t {
-			items[i] = valueToWire(e)
-		}
-		return wire.WireListOf(items)
-	case *bc.Obj:
-		fields := make([]wire.WireField, 0, t.Len())
-		for _, k := range t.Keys {
-			fields = append(fields, wire.WireField{Key: k, Val: valueToWire(t.Vals[k])})
-		}
-		return wire.WireRowOf(fields)
-	default:
-		return wire.WireNull()
-	}
-}
-
 // wireToValue reverse-maps ONE wire value to a bc Value using the public probe API (the wire scalar
 // payload is unexported; the probe classifiers are the sanctioned reader). Exactly one classifier
 // matches a non-null value, so probe order is not ambiguous.
 func wireToValue(w wire.WireValue) bc.Value {
 	if p := w.AsInt(); p.Kind == wireProbeGot {
-		// EXACT int64, the same kind scanValue gives an INTEGER column. Widening to float64 rounded an id
+		// EXACT int64, the same kind scanCell gives an INTEGER column. Widening to float64 rounded an id
 		// above 2^53 to its neighbour, so `WHERE id = ?` bound a different row (#346).
 		return p.Got
 	}

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	bc "github.com/foo-ogawa/behavior-contracts/go"
+	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
 // jsonEscapeString writes a JSON string literal NATIVELY (JS JSON.stringify form) — no encoding/json.
@@ -222,49 +223,42 @@ func jsStringify(v bc.Value) string {
 	}
 }
 
-// scanValue converts one scanned column (database/sql's dynamic type) to a bc Value matching the
-// TS row encoding. better-sqlite3 returns integer columns as JS numbers (not bigint), so an
-// integer column becomes a float64 here (a JS number) — it encodes as a plain JSON number, byte-
-// true to the corpus's DB-row encoding. Text/[]byte → string, real → float64, bool → bool, NULL →
-// nil. (The bc-int / `$bigint` encoding is reserved for render-path arithmetic values, not rows.)
-// ScanConformanceValue is the exported column-scan conversion (used by the conformance vector
-// runner's post-tx DB-state assertions, which read raw rows outside the runtime handler path).
-func ScanConformanceValue(v any) bc.Value { return scanValue(v) }
-
-func scanValue(v any) bc.Value {
+// scanCell converts one scanned column (database/sql's dynamic type) to its wire cell, matching the
+// TS row encoding: an INTEGER column stays an exact int64 (the wire carries int and float as DISTINCT
+// kinds, so a column declared `Int` cannot be satisfied by a float), real → float, bool → bool,
+// text/[]byte → string, NULL → null. (The bc-int / `$bigint` encoding is reserved for render-path
+// arithmetic values, not rows.)
+func scanCell(v any) wire.WireValue {
 	switch t := v.(type) {
 	case nil:
-		return nil
+		return wire.WireNull()
 	case int64:
-		// An INTEGER column stays an int64. It used to be widened to float64 to mirror a JS number, but
-		// the wire carries int and float as DISTINCT kinds, so a column declared `Int` cannot be satisfied
-		// by a float — widening here made every typed read fail `expected int, got N`.
-		return t
+		return wire.WireInt(t)
 	case float64:
-		return t
+		return wire.WireFloat(t)
 	case bool:
-		return t
+		return wire.WireBool(t)
 	case []byte:
-		return string(t)
+		return wire.WireStr(string(t))
 	case string:
-		return t
+		return wire.WireStr(t)
 	case time.Time:
 		// A TIMESTAMP/DATE column the pgx stdlib driver scans as a native time.Time (MySQL/SQLite return
 		// these as text and land in the string/[]byte arms). Canonicalize to the SAME `YYYY-MM-DD
 		// HH:MM:SS` wall-clock text the seed uses and the rust driver's pg_cell_to_wire emits, so a
 		// TIMESTAMP column reads identically across dialects — NOT Go's default `%v` (`… +0000 UTC`),
 		// which is a driver-native rendering below the v2 date→canonical-string read contract.
-		return t.UTC().Format("2006-01-02 15:04:05")
+		return wire.WireStr(t.UTC().Format("2006-01-02 15:04:05"))
 	default:
-		return fmt.Sprintf("%v", t)
+		return wire.WireStr(fmt.Sprintf("%v", t))
 	}
 }
 
-// queryRows runs a SELECT/RETURNING statement and returns the rows as ordered bc objects (column
-// order preserved via *bc.Obj), or a mapped SqlFailure. db.Query PREPAREs a fresh statement per call;
-// the cached seam ([cachedSQLDB]) reuses a prepared *sql.Stmt instead (byte-identical rows, one fewer
-// prepare round-trip).
-func queryRows(db SQLDB, query string, args []any) ([]bc.Value, error) {
+// queryRows runs a SELECT/RETURNING statement and returns the rows as wire rows (column order
+// preserved), or a mapped SqlFailure. db.Query PREPAREs a fresh statement per call; the cached seam
+// ([cachedSQLDB]) reuses a prepared *sql.Stmt instead (byte-identical rows, one fewer prepare
+// round-trip).
+func queryRows(db SQLDB, query string, args []any) ([]wire.WireValue, error) {
 	if c, ok := db.(cachedSQLDB); ok {
 		rows, err := c.queryCached(query, args)
 		if err != nil {
@@ -279,38 +273,38 @@ func queryRows(db SQLDB, query string, args []any) ([]bc.Value, error) {
 	return scanRows(rows)
 }
 
-// scanRows drains a *sql.Rows into ordered bc objects (the shared scan the cached + uncached paths
-// use). It closes rows before returning (both paths hand it ownership).
-func scanRows(rows *sql.Rows) ([]bc.Value, error) {
+// scanRows drains a *sql.Rows into wire rows (the shared scan the cached + uncached paths use). It
+// closes rows before returning (both paths hand it ownership).
+func scanRows(rows *sql.Rows) ([]wire.WireValue, error) {
 	defer rows.Close()
 	cols, err := rows.Columns()
 	if err != nil {
 		return nil, mapSqliteError(err)
 	}
 	// One reusable scan-target pair for the whole result set (raw cells + their pointers): rows.Scan
-	// overwrites raw[i] each row, and scanValue copies the cell out into the bc.Obj immediately, so the
-	// same backing arrays serve every row (fewer per-row allocations, byte-identical output).
+	// overwrites raw[i] each row, and scanCell copies the cell out into the wire row immediately, so the
+	// same backing arrays serve every row.
 	raw := make([]any, len(cols))
 	ptrs := make([]any, len(cols))
 	for i := range raw {
 		ptrs[i] = &raw[i]
 	}
-	var out []bc.Value
+	var out []wire.WireValue
 	for rows.Next() {
 		if err := rows.Scan(ptrs...); err != nil {
 			return nil, mapSqliteError(err)
 		}
-		obj := bc.NewObj()
+		fields := make([]wire.WireField, len(cols))
 		for i, c := range cols {
-			obj.Set(c, scanValue(raw[i]))
+			fields[i] = wire.WireField{Key: c, Val: scanCell(raw[i])}
 		}
-		out = append(out, obj)
+		out = append(out, wire.WireRowOf(fields))
 	}
 	if err := rows.Err(); err != nil {
 		return nil, mapSqliteError(err)
 	}
 	if out == nil {
-		out = []bc.Value{}
+		out = []wire.WireValue{}
 	}
 	return out, nil
 }

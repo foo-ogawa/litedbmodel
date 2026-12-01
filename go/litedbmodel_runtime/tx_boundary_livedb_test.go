@@ -153,7 +153,7 @@ func readIsoRows(t *testing.T, db SQLDB) [][2]int64 {
 	}
 	out := make([][2]int64, 0, len(rows))
 	for _, r := range rows {
-		obj, ok := r.(*bc.Obj)
+		obj, ok := wireToValue(r).(*bc.Obj)
 		if !ok {
 			continue
 		}
@@ -168,7 +168,7 @@ func readIsoRows(t *testing.T, db SQLDB) [][2]int64 {
 	return out
 }
 
-// cellInt coerces a scanned column (float64 per scanValue, or int64 / string from PG/MySQL) to int64.
+// cellInt coerces a scanned column (float64 per scanCell, or int64 / string from PG/MySQL) to int64.
 func cellInt(o *bc.Obj, k string) int64 {
 	v, _ := o.Get(k)
 	switch t := v.(type) {
@@ -322,7 +322,7 @@ func isolationBehavior(t *testing.T, db *sql.DB, dialect string) {
 		if len(rows) == 0 {
 			return -1
 		}
-		o, ok := rows[0].(*bc.Obj)
+		o, ok := wireToValue(rows[0]).(*bc.Obj)
 		if !ok {
 			return -1
 		}

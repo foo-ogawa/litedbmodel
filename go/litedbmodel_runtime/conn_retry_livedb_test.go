@@ -272,7 +272,7 @@ func TestTxRetryAfterAdminShutdownLivePG(t *testing.T) {
 			if e != nil {
 				return 0, e
 			}
-			pid := cellInt(rows[0].(*bc.Obj), "id")
+			pid := cellInt(wireToValue(rows[0]).(*bc.Obj), "id")
 			// Terminate this connection while a statement is in flight on it.
 			go func() {
 				time.Sleep(200 * time.Millisecond)

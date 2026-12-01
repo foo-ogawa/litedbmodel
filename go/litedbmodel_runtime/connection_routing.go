@@ -51,7 +51,7 @@ import (
 	"sync"
 	"time"
 
-	bc "github.com/foo-ogawa/behavior-contracts/go"
+	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
 // ── The runtime config (C3) — mirrors v1 DBConfig/DBConfigOptions ──────────────
@@ -271,7 +271,7 @@ type sqlConnPooled struct {
 	conn *sql.Conn
 }
 
-func (c *sqlConnPooled) Execute(query string, args []any) ([]bc.Value, error) {
+func (c *sqlConnPooled) Execute(query string, args []any) ([]wire.WireValue, error) {
 	return queryRows(sqlConnDB{c.conn}, query, args)
 }
 

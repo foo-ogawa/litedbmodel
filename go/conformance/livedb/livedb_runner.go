@@ -648,14 +648,14 @@ func runVector(db *sql.DB, ctx *rt.ExecutionContext, v vecT) (bool, string) {
 	}
 	// DB state after a write, read through the runtime seam (typed rows).
 	for _, s := range v.ExpectedDbState {
-		rows, err := rt.Execute(ctx, s.Query, nil, rt.ReadIntent())
+		res, err := rt.RawExecute(ctx, s.Query, nil, rt.RawExecuteOptions{})
 		if err != nil {
 			problems = append(problems, fmt.Sprintf("db-state '%s' query error: %v", s.Query, err))
 			continue
 		}
-		// bcToAny lowers the []bc.Value rows via reflection (its slice branch), so the []bc.Value the
-		// seam returns needs no separate []any copy — pass it straight through.
-		gotRows := bcToAny(rows)
+		// RawExecute lifts the seam rows to bc objects; bcToAny lowers the []bc.Value via reflection (its slice
+		// branch), so no separate []any copy is needed.
+		gotRows := bcToAny(res.Rows)
 		if canon(gotRows) != canon(s.Rows) {
 			problems = append(problems, fmt.Sprintf("db-state '%s': %s != %s", s.Query, canon(gotRows), canon(s.Rows)))
 		}

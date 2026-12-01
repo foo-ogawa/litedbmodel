@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	bc "github.com/foo-ogawa/behavior-contracts/go"
+	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 
 	_ "modernc.org/sqlite"
 )
@@ -32,6 +33,15 @@ func seedSeed(t *testing.T) *sql.DB {
 		}
 	}
 	return db
+}
+
+// liftRows lifts seam wire rows to ordered bc objects for assertions.
+func liftRows(rows []wire.WireValue) []bc.Value {
+	out := make([]bc.Value, len(rows))
+	for i, r := range rows {
+		out[i] = wireToValue(r)
+	}
+	return out
 }
 
 func firstRowField(rows []bc.Value, key string) bc.Value {
@@ -54,7 +64,7 @@ func TestSeamExecuteFunnelsToDB(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if len(rows) != 1 || firstRowField(rows, "v") != "a" {
+	if len(rows) != 1 || firstRowField(liftRows(rows), "v") != "a" {
 		t.Errorf("execute rows: got %v", rows)
 	}
 }
@@ -79,31 +89,31 @@ func TestEmptyMiddlewareIsPassthrough(t *testing.T) {
 	if !chain.IsEmpty() {
 		t.Fatalf("new chain must be empty")
 	}
-	got, err := chain.wrapRead("SELECT 1", nil, func(_ string, _ []any) ([]bc.Value, error) {
-		return []bc.Value{int64(42)}, nil
+	got, err := chain.wrapRead("SELECT 1", nil, func(_ string, _ []any) ([]wire.WireValue, error) {
+		return []wire.WireValue{wire.WireInt(42)}, nil
 	})
-	if err != nil || len(got) != 1 || got[0] != int64(42) {
+	if err != nil || len(got) != 1 || wireToValue(got[0]) != int64(42) {
 		t.Errorf("empty passthrough: got %v err %v", got, err)
 	}
 }
 
 // A middleware that appends a marker row around `next` — proves the fold + delegation order.
 func TestMiddlewareWrapsAndDelegates(t *testing.T) {
-	read := []ReadMiddleware{func(sql string, args []any, next SeamNext[[]bc.Value]) ([]bc.Value, error) {
+	read := []ReadMiddleware{func(sql string, args []any, next SeamNext[[]wire.WireValue]) ([]wire.WireValue, error) {
 		rows, err := next(sql, args)
 		if err != nil {
 			return nil, err
 		}
-		return append(rows, "mw"), nil
+		return append(rows, wire.WireStr("mw")), nil
 	}}
 	chain := newSourcedChain(func() ([]ReadMiddleware, []WriteMiddleware) { return read, nil })
 	if chain.IsEmpty() {
 		t.Fatalf("chain with a middleware must not be empty")
 	}
-	got, err := chain.wrapRead("SELECT 1", nil, func(_ string, _ []any) ([]bc.Value, error) {
-		return []bc.Value{int64(1)}, nil
+	got, err := chain.wrapRead("SELECT 1", nil, func(_ string, _ []any) ([]wire.WireValue, error) {
+		return []wire.WireValue{wire.WireInt(1)}, nil
 	})
-	if err != nil || len(got) != 2 || got[0] != int64(1) || got[1] != "mw" {
+	if err != nil || len(got) != 2 || wireToValue(got[0]) != int64(1) || wireToValue(got[1]) != "mw" {
 		t.Errorf("middleware should append its marker row after next(): got %v", got)
 	}
 }

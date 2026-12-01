@@ -28,7 +28,7 @@ import (
 	"testing"
 	"time"
 
-	bc "github.com/foo-ogawa/behavior-contracts/go"
+	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
 // ── A fake recording pool (the go analogue of the TS recordingPool) ────────────
@@ -39,11 +39,9 @@ type recordConn struct {
 	stmts *[]string
 }
 
-func (c *recordConn) Execute(sql string, _ []any) ([]bc.Value, error) {
+func (c *recordConn) Execute(sql string, _ []any) ([]wire.WireValue, error) {
 	*c.stmts = append(*c.stmts, sql)
-	obj := bc.NewObj()
-	obj.Set("one", float64(1))
-	return []bc.Value{obj}, nil
+	return []wire.WireValue{wire.WireRowOf([]wire.WireField{{Key: "one", Val: wire.WireFloat(1)}})}, nil
 }
 
 func (c *recordConn) Run(sql string, _ []any) (RunInfo, error) {

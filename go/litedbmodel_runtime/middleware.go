@@ -52,6 +52,7 @@ import (
 	"time"
 
 	bc "github.com/foo-ogawa/behavior-contracts/go"
+	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
 // ── Hook types (design §4) ─────────────────────────────────────────────────────
@@ -99,13 +100,13 @@ type MethodHook func(model any, next MethodNext, args ...any) (any, error)
 // [WriteMiddleware] built directly (no state) uses SQLRead/SQLWrite; a [NewMiddleware] handle populates
 // the state-aware SQLReadState/SQLWriteState + token/newState.
 type MiddlewareDescriptor struct {
-	// SQLRead is a stateless SQL-level hook over the READ seam ([]bc.Value results). nil ⇒ not wrapped.
+	// SQLRead is a stateless SQL-level hook over the READ seam ([]wire.WireValue results). nil ⇒ not wrapped.
 	SQLRead ReadMiddleware
 	// SQLWrite is a stateless SQL-level hook over the WRITE seam (RunInfo results). nil ⇒ not wrapped.
 	SQLWrite WriteMiddleware
 	// SQLReadState / SQLWriteState are the state-aware SQL hooks (the resolved per-scope state is passed
 	// in as the first arg). Populated by [NewMiddleware]; the registry binds `state` per wrap.
-	SQLReadState  func(state any, sql string, args []any, next SeamNext[[]bc.Value]) ([]bc.Value, error)
+	SQLReadState  func(state any, sql string, args []any, next SeamNext[[]wire.WireValue]) ([]wire.WireValue, error)
 	SQLWriteState func(state any, sql string, args []any, next SeamNext[RunInfo]) (RunInfo, error)
 	// Methods are the method-level hooks keyed by op kind (design §4 level 2). nil/absent ⇒ not wrapped.
 	Methods map[MethodKind]MethodHook
@@ -194,7 +195,7 @@ func (r *Registry) sqlMiddlewares() (read []ReadMiddleware, write []WriteMiddlew
 		if mw.SQLRead != nil {
 			read = append(read, mw.SQLRead)
 		} else if mw.SQLReadState != nil {
-			read = append(read, func(sql string, args []any, next SeamNext[[]bc.Value]) ([]bc.Value, error) {
+			read = append(read, func(sql string, args []any, next SeamNext[[]wire.WireValue]) ([]wire.WireValue, error) {
 				return mw.SQLReadState(r.resolveState(mw), sql, args, next)
 			})
 		}
@@ -356,7 +357,7 @@ func ClearMiddlewares() { globalRegistry.clear() }
 type ExecuteFn func(state any, next ExecNext, sql string, args []any) (any, error)
 
 // ExecNext is the terminal the ergonomic [ExecuteFn] delegates to (the rest of the chain + the
-// connection execute). Its result is `[]bc.Value` on the read seam / [RunInfo] on the write seam
+// connection execute). Its result is `[]wire.WireValue` on the read seam / [RunInfo] on the write seam
 // (boxed as `any`); a middleware body passes it through (observe) or returns a different value
 // (short-circuit).
 type ExecNext func(sql string, args []any) (any, error)
@@ -421,9 +422,9 @@ func NewMiddleware(cfg MiddlewareConfig) *MiddlewareHandle {
 
 	if cfg.Execute != nil {
 		// Adapt the generic `(state, next, sql, args) any` body to the READ seam: box the rows result as
-		// `any` for the body, unbox the body's return to []bc.Value. The registry binds `state` per wrap
-		// (this scope's instance). A short-circuit returns synthetic rows as a []bc.Value.
-		desc.SQLReadState = func(state any, sql string, args []any, next SeamNext[[]bc.Value]) ([]bc.Value, error) {
+		// `any` for the body, unbox the body's return to []wire.WireValue. The registry binds `state` per wrap
+		// (this scope's instance). A short-circuit returns synthetic rows as a []wire.WireValue.
+		desc.SQLReadState = func(state any, sql string, args []any, next SeamNext[[]wire.WireValue]) ([]wire.WireValue, error) {
 			execNext := func(s string, p []any) (any, error) { return next(s, p) }
 			out, err := cfg.Execute(state, execNext, sql, args)
 			if err != nil {
@@ -452,16 +453,16 @@ func NewMiddleware(cfg MiddlewareConfig) *MiddlewareHandle {
 	return &MiddlewareHandle{descriptor: desc, token: token, newState: cfg.NewState}
 }
 
-// coerceRows unboxes a read-seam hook's `any` result to []bc.Value: a []bc.Value passes through; nil ⇒
-// an empty row list. A middleware short-circuit therefore returns synthetic rows as a []bc.Value.
-func coerceRows(v any) []bc.Value {
+// coerceRows unboxes a read-seam hook's `any` result to []wire.WireValue: a []wire.WireValue passes through; nil ⇒
+// an empty row list. A middleware short-circuit therefore returns synthetic rows as a []wire.WireValue.
+func coerceRows(v any) []wire.WireValue {
 	if v == nil {
-		return []bc.Value{}
+		return []wire.WireValue{}
 	}
-	if rows, ok := v.([]bc.Value); ok {
+	if rows, ok := v.([]wire.WireValue); ok {
 		return rows
 	}
-	return []bc.Value{}
+	return []wire.WireValue{}
 }
 
 // coerceRunInfo unboxes a write-seam hook's `any` result to RunInfo: a RunInfo passes through; anything
@@ -647,7 +648,12 @@ func RawExecute(ctx *ExecutionContext, sql string, args []any, opts RawExecuteOp
 		if err != nil {
 			return RawResult{}, err
 		}
-		return RawResult{Rows: rows, RowCount: int64(len(rows))}, nil
+		// The raw API keeps its bc row shape: the wire rows the seam returns are lifted to ordered objects here, at the edge.
+		objs := make([]bc.Value, len(rows))
+		for i, r := range rows {
+			objs[i] = wireToValue(r)
+		}
+		return RawResult{Rows: objs, RowCount: int64(len(rows))}, nil
 	}
 	info, err := Run(ctx, sql, args, WriteIntent())
 	if err != nil {
