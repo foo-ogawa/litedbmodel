@@ -67,6 +67,7 @@ const GO_DIR = join(ROOT, 'go');
 const GENERATED = [
   'conformance/gen/mysql/behaviors.go',
   'conformance/gen/postgres/behaviors.go',
+  'conformance/gen/sqlite/behaviors.go',
   'litedbmodel_runtime/wire/wire.go',
   'lm_bench/lm_orm_native/gen/benchmysql/behaviors.go',
   'lm_bench/lm_orm_native/gen/benchpostgres/behaviors.go',
