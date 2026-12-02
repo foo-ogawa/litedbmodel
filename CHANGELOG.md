@@ -5,6 +5,28 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.3] - 2026-12-02
+
+**Go ランタイムが SQLite のファイルを開けるようにし、nullable の列の write と read の行の組み立てを修正し、behavior-contracts を 0.13.3 に統一した。**
+
+### Added
+
+- Go ランタイムに、SQLite のファイルの DB を開く `OpenSqlite` を追加した。`journal_mode`・`synchronous`・
+  `busy_timeout`・`foreign_keys` の PRAGMA を、modernc の DSN の `_pragma` で接続プールの全接続に適用する（#404）。
+
+### Fixed
+
+- write の引数・レコード（`values`・`set`・`createMany`・`updateMany`）の型が、nullable の列でも `T` だった。NOT NULL
+  の有無を列の宣言から導き、nullable の列は `T | null` にする。`executeSQL` の params を `(WireValue | null)[]` にし、NULL を
+  束縛できる。Go・Rust の runner の型は `*T`・`Option` に揃えた（#405）。
+- Go ランタイムの read が、行を中間の `Obj`（map）に組み立ててから wire の行へ変換していた。`Execute` の経路の行を
+  `wire.WireValue` に揃え、map を経ずに wire の行へ直接組み立てる。`RawExecute` は境界で bc の行へ戻す（#406）。
+
+### Changed
+
+- behavior-contracts を 0.13.3 に統一した（npm `0.13.3`・`go/go.mod` の `require` `v0.13.3`・Rust `0.13.3`）。bc 0.13.3 で
+  生成物（5 言語の conformance・bench のモジュールと共有の wire のモジュール）を再生成した。
+
 ## [2.3.2] - 2026-11-21
 
 **npm の利用者が `litedbmodel/scp` の `Db` を呼ぶ behavior から生成できるようにし、behavior-contracts を 1 つの版に固定した。**

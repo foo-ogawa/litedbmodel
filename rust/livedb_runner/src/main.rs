@@ -465,9 +465,6 @@ mod imp {
             .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
             .unwrap_or(0)
     }
-    fn in_str(o: &J, k: &str) -> String {
-        o.get(k).and_then(J::as_str).unwrap_or("").to_string()
-    }
     /// An optional predicate input (Feed's `status` / `since`): absent or JSON null ⇒ None (the SKIP-drop
     /// case) — the same nil the go `optStr` yields.
     fn in_opt_str(o: &J, k: &str) -> Option<String> {
@@ -493,16 +490,6 @@ mod imp {
                             .or_else(|| e.as_f64().map(|f| f as i64))
                             .unwrap_or(0)
                     })
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
-    fn in_strs(o: &J, k: &str) -> Vec<String> {
-        o.get(k)
-            .and_then(J::as_array)
-            .map(|a| {
-                a.iter()
-                    .map(|e| e.as_str().unwrap_or("").to_string())
                     .collect()
             })
             .unwrap_or_default()
