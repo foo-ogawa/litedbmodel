@@ -406,7 +406,7 @@ bc が自動生成する。実行時のサーフェスは **3本の op 非依存
 
 <!--@embedoc:code_snippet file="src/scp/leaf-transport.ts" grep="^  @leaf static"-->
 ```ts
-@leaf static executeSQL(sql: string, params: WireValue[], opts?: ExecOptions | null): WireValue[] { return declarationStub('executeSQL', [sql, params, opts]); }
+@leaf static executeSQL(sql: string, params: (WireValue | null)[], opts?: ExecOptions | null): WireValue[] { return declarationStub('executeSQL', [sql, params, opts]); }
 @leaf static pluck(rows: WireValue[], col: string[]): WireValue[] { return declarationStub('pluck', [rows, col]); }
 @leaf static group(parents: WireValue[], children: WireValue[], pk: string[], fk: string[], into: string, single: boolean): WireValue[] { return declarationStub('group', [parents, children, pk, fk, into, single]); }
 ```

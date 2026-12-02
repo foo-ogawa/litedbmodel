@@ -63,7 +63,7 @@ func liveDialects() []liveDialect {
 				return len(rows), err
 			},
 			createPost: func(ctx context.Context, id, authorID int64) error {
-				_, err := pg.CreatePost(ctx, id, authorID, "concurrent", "live", "2026-10-25")
+				_, err := pg.CreatePost(ctx, &id, &authorID, ptr("concurrent"), ptr("live"), ptr("2026-10-25"))
 				return err
 			},
 			openTxs: "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction'",
@@ -83,7 +83,7 @@ func liveDialects() []liveDialect {
 				return len(rows), err
 			},
 			createPost: func(ctx context.Context, id, authorID int64) error {
-				_, err := my.CreatePost(ctx, id, authorID, "concurrent", "live", "2026-10-25")
+				_, err := my.CreatePost(ctx, &id, &authorID, ptr("concurrent"), ptr("live"), ptr("2026-10-25"))
 				return err
 			},
 			openTxs: "",
@@ -427,3 +427,6 @@ func TestConcurrentWriterStickyIsPerRequestLive(t *testing.T) {
 		})
 	}
 }
+
+// ptr addresses a literal — a written column is `*T` (NULL-able), so a non-null value is passed by address.
+func ptr[T any](v T) *T { return &v }

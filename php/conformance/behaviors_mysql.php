@@ -1804,7 +1804,7 @@ namespace {
             return $t_n3;
         }
 
-        public static function createPost(mixed $id, mixed $authorId, mixed $title, mixed $status, mixed $createdAt): mixed
+        public static function createPost(mixed $id = null, mixed $authorId = null, mixed $title = null, mixed $status = null, mixed $createdAt = null): mixed
         {
             $t_n0 = null;
             $produced_n0 = false;
@@ -1915,7 +1915,7 @@ namespace {
             return $t_n0;
         }
 
-        public static function createPostReturning(mixed $id, mixed $authorId, mixed $title, mixed $status, mixed $createdAt): mixed
+        public static function createPostReturning(mixed $id = null, mixed $authorId = null, mixed $title = null, mixed $status = null, mixed $createdAt = null): mixed
         {
             $t_n0 = null;
             $produced_n0 = false;
@@ -2235,7 +2235,7 @@ namespace {
             return $t_n0;
         }
 
-        public static function createDoc(mixed $docId, mixed $title): mixed
+        public static function createDoc(mixed $docId = null, mixed $title = null): mixed
         {
             $t_n0 = null;
             $produced_n0 = false;
@@ -2274,7 +2274,7 @@ namespace {
             return $t_n0;
         }
 
-        public static function createLine(mixed $orderId, mixed $lineNo, mixed $sku): mixed
+        public static function createLine(mixed $orderId = null, mixed $lineNo = null, mixed $sku = null): mixed
         {
             $t_n0 = null;
             $produced_n0 = false;

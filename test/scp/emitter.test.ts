@@ -365,16 +365,50 @@ describe('emitter — WRITES', () => {
     );
     expect(bodyOf(source, 'createComments')[0]).toContain('[rows]');
     expect(endpoints.find((e) => e.name === 'createComments')?.params).toEqual([{ name: 'rows', type: 'CreateCommentsRecord[]' }]);
-    expect(source).toMatch(/interface CreateCommentsRecord \{\n {2}post_id: Int;\n {2}body: string;\n\}/);
+    expect(source).toMatch(/interface CreateCommentsRecord \{\n {2}post_id: Int \| null;\n {2}body: string \| null;\n\}/);
   });
 
   it('batch writes bind ONE ARRAY PER COLUMN on postgres (the UNNEST builder shape)', () => {
     const r = emit('postgres', { createComments: EMIT_ENDPOINTS.createComments });
     expect(bodyOf(r.source, 'createComments')[0]).toContain('UNNEST(?::text[], ?::bigint[])');
     expect(r.endpoints[0].params).toEqual([
-      { name: 'rows_post_id', type: 'Int[]' },
-      { name: 'rows_body', type: 'string[]' },
+      { name: 'rows_post_id', type: '(Int | null)[]' },
+      { name: 'rows_body', type: '(string | null)[]' },
     ]);
+  });
+
+  it('a written value is `T | null` for a nullable column and `T` for a NOT NULL column (the read row’s nullability)', () => {
+    const notNullTitle = { columnTypes: { title: 'TEXT NOT NULL' } };
+    const set: EndpointSet = {
+      createUser: EMIT_ENDPOINTS.createUser,
+      renameUser: EMIT_ENDPOINTS.renameUser,
+      createComments: EMIT_ENDPOINTS.createComments,
+      retitlePosts: EMIT_ENDPOINTS.retitlePosts,
+      addPost: { kind: 'create', model: Post, values: [{ column: 'title', param: 'title' }, { column: 'author_id', param: 'authorId' }] },
+    };
+    const r = emitBehaviorModule({
+      behavior: 'Blog',
+      dialect: 'sqlite',
+      leafImport: LEAF,
+      endpoints: set,
+      models: emitModels,
+      columnOptions: notNullTitle,
+    });
+    const params = (n: string) => r.endpoints.find((e) => e.name === n)?.params;
+    // nullable column (no NOT NULL): create / update bind `T | null`
+    expect(params('createUser')).toEqual([{ name: 'name', type: 'string | null' }]);
+    expect(params('renameUser')).toEqual([
+      { name: 'name', type: 'string | null' },
+      { name: 'id', type: 'Int' }, // a WHERE bind is a comparison operand, not a written value
+    ]);
+    // negative control: the NOT NULL column keeps the plain scalar, its nullable sibling is `| null`
+    expect(params('addPost')).toEqual([
+      { name: 'title', type: 'string' },
+      { name: 'authorId', type: 'Int | null' },
+    ]);
+    // createMany / updateMany records
+    expect(r.source).toMatch(/interface CreateCommentsRecord \{\n {2}post_id: Int \| null;\n {2}body: string \| null;\n\}/);
+    expect(r.source).toMatch(/interface RetitlePostsRecord \{\n {2}id: Int \| null;\n {2}title: string;\n\}/);
   });
 
   it('deleteMany is a key-set DELETE using the SAME static membership predicate as a read IN-list', () => {

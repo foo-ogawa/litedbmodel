@@ -34,6 +34,7 @@ import (
 	"time"
 
 	bc "github.com/foo-ogawa/behavior-contracts/go"
+	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
 const (
@@ -881,11 +882,11 @@ func TestPhaseCConfigCharsetResetOnReleaseLiveMySQL(t *testing.T) {
 
 // ── small helpers (bc row extraction) ──────────────────────────────────────────
 
-func bcObjInt(t *testing.T, v bc.Value, key string) int64 {
+func bcObjInt(t *testing.T, w wire.WireValue, key string) int64 {
 	t.Helper()
-	obj, ok := v.(*bc.Obj)
+	obj, ok := wireToValue(w).(*bc.Obj)
 	if !ok {
-		t.Fatalf("row is not an object: %T", v)
+		t.Fatalf("row is not an object: %T", wireToValue(w))
 	}
 	cell := obj.Vals[key]
 	switch n := cell.(type) {
@@ -901,11 +902,11 @@ func bcObjInt(t *testing.T, v bc.Value, key string) int64 {
 	}
 }
 
-func bcObjStr(t *testing.T, v bc.Value, key string) string {
+func bcObjStr(t *testing.T, w wire.WireValue, key string) string {
 	t.Helper()
-	obj, ok := v.(*bc.Obj)
+	obj, ok := wireToValue(w).(*bc.Obj)
 	if !ok {
-		t.Fatalf("row is not an object: %T", v)
+		t.Fatalf("row is not an object: %T", wireToValue(w))
 	}
 	s, _ := obj.Vals[key].(string)
 	return s

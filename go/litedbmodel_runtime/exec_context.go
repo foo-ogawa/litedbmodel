@@ -16,7 +16,7 @@
 //
 // # The central seam (§2) — ALL SQL funnels through here
 //
-//	Execute(ctx, sql, params, intent) -> []bc.Value  // SELECT / RETURNING reads
+//	Execute(ctx, sql, params, intent) -> []wire.WireValue  // SELECT / RETURNING reads
 //	Run(ctx, sql, params, intent)     -> RunInfo      // INSERT/UPDATE/DELETE, BEGIN/COMMIT/ROLLBACK
 //
 // Both do the SAME three things, in order:
@@ -37,7 +37,7 @@
 // is a single blocking API over a goroutine-safe connection pool (a *sql.DB) — there is exactly ONE
 // [ExecutionContext] / one [Execute] / one [Run]. There is likewise **no executeSafeIntegers** —
 // that is a better-sqlite3 #59 BIGINT toggle; Go / PG / MySQL return BIGINT natively (int64 / string
-// via scanValue), so the read seam is a plain execute.
+// via scanCell), so the read seam is a plain execute.
 //
 // # Per-execution connection ownership (§3) — the concurrent-tx fix
 //
@@ -62,7 +62,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	bc "github.com/foo-ogawa/behavior-contracts/go"
+	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
 // ── Statement intent & the driver contact (§5) ────────────────────────────────
@@ -100,7 +100,7 @@ type RunInfo struct {
 // never touches a db.Query / db.Exec directly.
 type Connection interface {
 	// Execute runs a SELECT / RETURNING statement; returns the raw rows.
-	Execute(sql string, args []any) ([]bc.Value, error)
+	Execute(sql string, args []any) ([]wire.WireValue, error)
 	// Run runs a non-returning write / DDL / tx-control statement; returns the affected summary.
 	Run(sql string, args []any) (RunInfo, error)
 }
@@ -114,7 +114,7 @@ type dbConnection struct {
 	db SQLDB
 }
 
-func (c dbConnection) Execute(sql string, args []any) ([]bc.Value, error) {
+func (c dbConnection) Execute(sql string, args []any) ([]wire.WireValue, error) {
 	return queryRows(cacheWrapDB(c.db), sql, args)
 }
 
@@ -134,7 +134,7 @@ type SeamNext[T any] func(sql string, args []any) (T, error)
 // ReadMiddleware / WriteMiddleware wrap a statement, delegating to `next` (Phase D supplies the
 // registration API). Kept homogeneous per result type (rows / a run summary) so the fold is
 // monomorphic — ONE registration shape per seam.
-type ReadMiddleware func(sql string, args []any, next SeamNext[[]bc.Value]) ([]bc.Value, error)
+type ReadMiddleware func(sql string, args []any, next SeamNext[[]wire.WireValue]) ([]wire.WireValue, error)
 type WriteMiddleware func(sql string, args []any, next SeamNext[RunInfo]) (RunInfo, error)
 
 // MiddlewareChain is the ordered middleware chain a ctx carries (§4). wrapRead/wrapWrite fold the
@@ -181,7 +181,7 @@ func (m *MiddlewareChain) IsEmpty() bool {
 }
 
 // wrapRead folds the READ chain around `next`, then invokes it. Empty ⇒ next(sql, args) verbatim.
-func (m *MiddlewareChain) wrapRead(sql string, args []any, next SeamNext[[]bc.Value]) ([]bc.Value, error) {
+func (m *MiddlewareChain) wrapRead(sql string, args []any, next SeamNext[[]wire.WireValue]) ([]wire.WireValue, error) {
 	read, _ := m.resolve()
 	if len(read) == 0 {
 		return next(sql, args) // fast path: no middleware ⇒ byte-identical passthrough
@@ -190,7 +190,7 @@ func (m *MiddlewareChain) wrapRead(sql string, args []any, next SeamNext[[]bc.Va
 	for i := len(read) - 1; i >= 0; i-- {
 		mw := read[i]
 		inner := fn
-		fn = func(s string, p []any) ([]bc.Value, error) { return mw(s, p, inner) }
+		fn = func(s string, p []any) ([]wire.WireValue, error) { return mw(s, p, inner) }
 	}
 	return fn(sql, args)
 }
@@ -565,7 +565,7 @@ type pooledStatementConnection struct {
 	pool Pool
 }
 
-func (c pooledStatementConnection) Execute(sql string, args []any) ([]bc.Value, error) {
+func (c pooledStatementConnection) Execute(sql string, args []any) ([]wire.WireValue, error) {
 	conn, err := c.pool.Acquire()
 	if err != nil {
 		return nil, err
@@ -592,16 +592,16 @@ type failingConnection struct {
 	err error
 }
 
-func (c failingConnection) Execute(string, []any) ([]bc.Value, error) { return nil, c.err }
-func (c failingConnection) Run(string, []any) (RunInfo, error)        { return RunInfo{}, c.err }
+func (c failingConnection) Execute(string, []any) ([]wire.WireValue, error) { return nil, c.err }
+func (c failingConnection) Run(string, []any) (RunInfo, error)              { return RunInfo{}, c.err }
 
 // ── The central seam (§2) — the ONLY place SQL meets a connection ─────────────
 
 // Execute is the central READ seam: ① middleware chain, ② resolve the connection, ③ execute. Every
 // read (primary read node, relation batch, tx-body SELECT/RETURNING) funnels through here.
-func Execute(ctx *ExecutionContext, sql string, args []any, intent StatementIntent) ([]bc.Value, error) {
+func Execute(ctx *ExecutionContext, sql string, args []any, intent StatementIntent) ([]wire.WireValue, error) {
 	conn := ctx.ConnectionFor(intent)
-	return ctx.middleware.wrapRead(sql, args, func(s string, p []any) ([]bc.Value, error) {
+	return ctx.middleware.wrapRead(sql, args, func(s string, p []any) ([]wire.WireValue, error) {
 		return conn.Execute(s, p)
 	})
 }
@@ -644,7 +644,7 @@ type txConnection struct {
 	sqldb connSQLDB
 }
 
-func (c txConnection) Execute(sql string, args []any) ([]bc.Value, error) {
+func (c txConnection) Execute(sql string, args []any) ([]wire.WireValue, error) {
 	return queryRows(c.sqldb, sql, args)
 }
 
@@ -669,7 +669,7 @@ type settleGuardConnection struct {
 	unfinished atomic.Bool // a statement was still executing when settle began
 }
 
-func (g *settleGuardConnection) Execute(sql string, args []any) ([]bc.Value, error) {
+func (g *settleGuardConnection) Execute(sql string, args []any) ([]wire.WireValue, error) {
 	g.mu.RLock()
 	defer g.mu.RUnlock()
 	if g.closed {

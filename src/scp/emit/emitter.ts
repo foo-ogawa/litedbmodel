@@ -75,7 +75,7 @@ import { compileWhere, formatterFor } from '../makesql/compile';
 import { inListPredicate, tupleInPredicate } from '../makesql/json-array';
 import { compileWriteNode } from '../makesql/tx';
 import { deriveReadRow } from '../makesql/outtype';
-import { sqlTypeToBcScalar, type BcScalar, type ColumnTypeResolver } from '../coltype';
+import { sqlTypeIsNotNull, sqlTypeToBcScalar, type BcScalar, type ColumnTypeResolver } from '../coltype';
 import { compileRelationOp, parentKeyCols, relationGuard, targetKeyCols, type RelationDecl } from '../relation';
 import { resolveFindHardLimit } from '../limit-config';
 import {
@@ -246,6 +246,17 @@ class EmitContext {
   /** The TS type a BOUND parameter carries for a column (the bc scalar of its declared SQL type). */
   private bindTypeOf(model: ModelClassLike, column: string): string {
     return tsScalar(sqlTypeToBcScalar(this.sqlTypeOf(model, column)));
+  }
+
+  /**
+   * The TS type a WRITTEN value (a `values` / `set` binding, a batch record field) carries for a column:
+   * the bound scalar, `| null` unless the declared column is `NOT NULL` — the SAME nullability the read
+   * row uses (`deriveReadRow`: the declared constraint is the ONE authority), so a nullable column can
+   * be written NULL.
+   */
+  private valueTypeOf(model: ModelClassLike, column: string): string {
+    const base = this.bindTypeOf(model, column);
+    return sqlTypeIsNotNull(this.sqlTypeOf(model, column)) ? base : `${base} | null`;
   }
 
   /**
@@ -576,7 +587,7 @@ class EmitContext {
     if (bindings.length === 0) throw new Error(`emit: a write needs at least one '${family}' binding`);
     for (const b of bindings) {
       assertIdentifier(b.param, `parameter '${b.param}'`);
-      params.push({ name: b.param, type: this.bindTypeOf(model, b.column) });
+      params.push({ name: b.param, type: this.valueTypeOf(model, b.column) });
       ports[`${family}.${b.column}`] = new ParamRef(b.param);
     }
   }
@@ -625,7 +636,7 @@ class EmitContext {
     const columnParam = (column: string): ParamRef => {
       if (!pg) return new ParamRef(endpoint.param);
       const p = `${endpoint.param}_${column}`;
-      params.push({ name: p, type: `${this.bindTypeOf(model, column)}[]` });
+      params.push({ name: p, type: `(${this.valueTypeOf(model, column)})[]` });
       return new ParamRef(p);
     };
 
@@ -714,7 +725,10 @@ class EmitContext {
   /** The record type a MySQL/SQLite batch write's JSON param carries (one field per bound column). */
   private recordType(name: string, model: ModelClassLike, columns: readonly string[]): string {
     const obj: Record<string, PortableType> = {};
-    for (const c of columns) obj[c] = sqlTypeToBcScalar(this.sqlTypeOf(model, c));
+    for (const c of columns) {
+      const scalar = sqlTypeToBcScalar(this.sqlTypeOf(model, c));
+      obj[c] = sqlTypeIsNotNull(this.sqlTypeOf(model, c)) ? scalar : { opt: scalar };
+    }
     return this.declareInterface(`${cap1(name)}Record`, obj);
   }
 

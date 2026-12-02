@@ -27,7 +27,6 @@ import (
 	"testing"
 	"time"
 
-	bc "github.com/foo-ogawa/behavior-contracts/go"
 	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 
 	_ "modernc.org/sqlite"
@@ -249,14 +248,12 @@ func TestD1Time(t *testing.T) {
 func TestD1ShortCircuit(t *testing.T) {
 	db := mwDB(t)
 	defer db.Close()
-	var rows []bc.Value
+	var rows []wire.WireValue
 	_, err := WithMiddlewareScope(context.Background(), func(scopeCtx context.Context) (struct{}, error) {
-		synthetic := bc.NewObj()
-		synthetic.Set("id", float64(99))
-		synthetic.Set("name", "synthetic")
+		synthetic := wire.WireRowOf([]wire.WireField{{Key: "id", Val: wire.WireFloat(99)}, {Key: "name", Val: wire.WireStr("synthetic")}})
 		mw := NewMiddleware(MiddlewareConfig{
 			Execute: func(_ any, _ ExecNext, _ string, _ []any) (any, error) {
-				return []bc.Value{synthetic}, nil // do NOT call next
+				return []wire.WireValue{synthetic}, nil // do NOT call next
 			},
 		})
 		RegisterMiddleware(scopeCtx, mw.Descriptor())
@@ -268,7 +265,7 @@ func TestD1ShortCircuit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("scope: %v", err)
 	}
-	if len(rows) != 1 || firstRowField(rows, "name") != "synthetic" {
+	if len(rows) != 1 || firstRowField(liftRows(rows), "name") != "synthetic" {
 		t.Errorf("short-circuit: got %v", rows)
 	}
 	// Nothing was ever inserted; a real query returns 0 — proves the DB was bypassed.

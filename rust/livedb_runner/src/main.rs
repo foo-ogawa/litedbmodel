@@ -465,9 +465,6 @@ mod imp {
             .and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
             .unwrap_or(0)
     }
-    fn in_str(o: &J, k: &str) -> String {
-        o.get(k).and_then(J::as_str).unwrap_or("").to_string()
-    }
     /// An optional predicate input (Feed's `status` / `since`): absent or JSON null ⇒ None (the SKIP-drop
     /// case) — the same nil the go `optStr` yields.
     fn in_opt_str(o: &J, k: &str) -> Option<String> {
@@ -497,14 +494,22 @@ mod imp {
             })
             .unwrap_or_default()
     }
-    fn in_strs(o: &J, k: &str) -> Vec<String> {
+    /// A NULL-able column array (PG's one-array-per-column UNNEST bind): `None` for a JSON null.
+    fn in_opt_i64s(o: &J, k: &str) -> Vec<Option<i64>> {
         o.get(k)
             .and_then(J::as_array)
             .map(|a| {
                 a.iter()
-                    .map(|e| e.as_str().unwrap_or("").to_string())
+                    .map(|e| e.as_i64().or_else(|| e.as_f64().map(|f| f as i64)))
                     .collect()
             })
+            .unwrap_or_default()
+    }
+    /// The TEXT twin of `in_opt_i64s`.
+    fn in_opt_strs(o: &J, k: &str) -> Vec<Option<String>> {
+        o.get(k)
+            .and_then(J::as_array)
+            .map(|a| a.iter().map(|e| e.as_str().map(str::to_string)).collect())
             .unwrap_or_default()
     }
     fn in_records(o: &J) -> Vec<J> {
@@ -669,11 +674,11 @@ mod imp {
         }),
         ("createPost", |pg, input| {
             let (id, a, t, s, c) = (
-                in_i64(input, "id"),
-                in_i64(input, "authorId"),
-                in_str(input, "title"),
-                in_str(input, "status"),
-                in_str(input, "createdAt"),
+                in_opt_i64(input, "id"),
+                in_opt_i64(input, "authorId"),
+                in_opt_str(input, "title"),
+                in_opt_str(input, "status"),
+                in_opt_str(input, "createdAt"),
             );
             if pg {
                 pg::createPost(id, a, t, s, c).map(|r| r.to_compare())
@@ -682,7 +687,7 @@ mod imp {
             }
         }),
         ("renamePost", |pg, input| {
-            let (t, id) = (in_str(input, "title"), in_i64(input, "id"));
+            let (t, id) = (in_opt_str(input, "title"), in_i64(input, "id"));
             if pg {
                 pg::renamePost(t, id).map(|r| r.to_compare())
             } else {
@@ -699,11 +704,11 @@ mod imp {
         }),
         ("createPostReturning", |pg, input| {
             let (id, a, t, s, c) = (
-                in_i64(input, "id"),
-                in_i64(input, "authorId"),
-                in_str(input, "title"),
-                in_str(input, "status"),
-                in_str(input, "createdAt"),
+                in_opt_i64(input, "id"),
+                in_opt_i64(input, "authorId"),
+                in_opt_str(input, "title"),
+                in_opt_str(input, "status"),
+                in_opt_str(input, "createdAt"),
             );
             if pg {
                 pg::createPostReturning(id, a, t, s, c).map(|r| r.to_compare())
@@ -712,7 +717,7 @@ mod imp {
             }
         }),
         ("renamePostReturning", |pg, input| {
-            let (t, id) = (in_str(input, "title"), in_i64(input, "id"));
+            let (t, id) = (in_opt_str(input, "title"), in_i64(input, "id"));
             if pg {
                 pg::renamePostReturning(t, id).map(|r| r.to_compare())
             } else {
@@ -728,7 +733,7 @@ mod imp {
             }
         }),
         ("createDoc", |pg, input| {
-            let (d, t) = (in_str(input, "docId"), in_str(input, "title"));
+            let (d, t) = (in_opt_str(input, "docId"), in_opt_str(input, "title"));
             if pg {
                 pg::createDoc(d, t).map(|r| r.to_compare())
             } else {
@@ -737,9 +742,9 @@ mod imp {
         }),
         ("createLine", |pg, input| {
             let (o, l, s) = (
-                in_i64(input, "orderId"),
-                in_i64(input, "lineNo"),
-                in_str(input, "sku"),
+                in_opt_i64(input, "orderId"),
+                in_opt_i64(input, "lineNo"),
+                in_opt_str(input, "sku"),
             );
             if pg {
                 pg::createLine(o, l, s).map(|r| r.to_compare())
@@ -748,7 +753,7 @@ mod imp {
             }
         }),
         ("restatusPostsReturning", |pg, input| {
-            let (s, a) = (in_str(input, "status"), in_i64(input, "authorId"));
+            let (s, a) = (in_opt_str(input, "status"), in_i64(input, "authorId"));
             if pg {
                 pg::restatusPostsReturning(s, a).map(|r| r.to_compare())
             } else {
@@ -789,18 +794,18 @@ mod imp {
         ("createTags", |pg, input| {
             if pg {
                 pg::createTags(
-                    in_i64s(input, "rows_id"),
-                    in_i64s(input, "rows_post_id"),
-                    in_strs(input, "rows_label"),
+                    in_opt_i64s(input, "rows_id"),
+                    in_opt_i64s(input, "rows_post_id"),
+                    in_opt_strs(input, "rows_label"),
                 )
                 .map(|r| r.to_compare())
             } else {
                 let rows = in_records(input)
                     .iter()
                     .map(|r| my::CreateTagsRecord {
-                        id: in_i64(r, "id"),
-                        post_id: in_i64(r, "post_id"),
-                        label: in_str(r, "label"),
+                        id: in_opt_i64(r, "id"),
+                        post_id: in_opt_i64(r, "post_id"),
+                        label: in_opt_str(r, "label"),
                     })
                     .collect();
                 my::createTags(rows).map(|r| r.to_compare())
@@ -809,18 +814,18 @@ mod imp {
         ("createTagsReturning", |pg, input| {
             if pg {
                 pg::createTagsReturning(
-                    in_i64s(input, "rows_id"),
-                    in_i64s(input, "rows_post_id"),
-                    in_strs(input, "rows_label"),
+                    in_opt_i64s(input, "rows_id"),
+                    in_opt_i64s(input, "rows_post_id"),
+                    in_opt_strs(input, "rows_label"),
                 )
                 .map(|r| r.to_compare())
             } else {
                 let rows = in_records(input)
                     .iter()
                     .map(|r| my::CreateTagsReturningRecord {
-                        id: in_i64(r, "id"),
-                        post_id: in_i64(r, "post_id"),
-                        label: in_str(r, "label"),
+                        id: in_opt_i64(r, "id"),
+                        post_id: in_opt_i64(r, "post_id"),
+                        label: in_opt_str(r, "label"),
                     })
                     .collect();
                 my::createTagsReturning(rows).map(|r| r.to_compare())
@@ -828,21 +833,24 @@ mod imp {
         }),
         ("relabelTagsReturning", |pg, input| {
             if pg {
-                pg::relabelTagsReturning(in_i64s(input, "rows_id"), in_strs(input, "rows_label"))
-                    .map(|r| r.to_compare())
+                pg::relabelTagsReturning(
+                    in_opt_i64s(input, "rows_id"),
+                    in_opt_strs(input, "rows_label"),
+                )
+                .map(|r| r.to_compare())
             } else {
                 let rows = in_records(input)
                     .iter()
                     .map(|r| my::RelabelTagsReturningRecord {
-                        id: in_i64(r, "id"),
-                        label: in_str(r, "label"),
+                        id: in_opt_i64(r, "id"),
+                        label: in_opt_str(r, "label"),
                     })
                     .collect();
                 my::relabelTagsReturning(rows).map(|r| r.to_compare())
             }
         }),
         ("renameNote", |pg, input| {
-            let (b, id) = (in_str(input, "body"), in_i64(input, "id"));
+            let (b, id) = (in_opt_str(input, "body"), in_i64(input, "id"));
             if pg {
                 pg::renameNote(b, id).map(|r| r.to_compare())
             } else {
@@ -867,14 +875,17 @@ mod imp {
         }),
         ("renameNotes", |pg, input| {
             if pg {
-                pg::renameNotes(in_i64s(input, "rows_id"), in_strs(input, "rows_body"))
-                    .map(|r| r.to_compare())
+                pg::renameNotes(
+                    in_opt_i64s(input, "rows_id"),
+                    in_opt_strs(input, "rows_body"),
+                )
+                .map(|r| r.to_compare())
             } else {
                 let rows = in_records(input)
                     .iter()
                     .map(|r| my::RenameNotesRecord {
-                        body: in_str(r, "body"),
-                        id: in_i64(r, "id"),
+                        body: in_opt_str(r, "body"),
+                        id: in_opt_i64(r, "id"),
                     })
                     .collect();
                 my::renameNotes(rows).map(|r| r.to_compare())

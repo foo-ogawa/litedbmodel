@@ -3,8 +3,8 @@
 // module generated with --shared-types-import imports these (`use <path>::*;`); a separate leaf-transport
 // crate takes a `WireRow` payload + builds + returns the SAME `WireValue` (and, on failure, the SAME
 // `BehaviorError`). The concrete failure type lives here too so the transport crate returns
-// `Result<WireValue, BehaviorError>` WITHOUT importing the covered crate (unlike go's `error` interface,
-// rust's runner reads the concrete `.detail`/`.message`, so the type must be shared). Self-contained.
+// `Result<WireValue, BehaviorError>` WITHOUT importing the covered crate (the runner reads the concrete
+// `.detail`/`.message`, so the type must be shared — as go's shared package shares it). Self-contained.
 
 // Local concrete failure type (runtime-free) — the covered runner + the transport crate share it. Only the
 // TYPE lives here; the de-box/op-failure CONSTRUCTORS stay in the covered module (they are called there).

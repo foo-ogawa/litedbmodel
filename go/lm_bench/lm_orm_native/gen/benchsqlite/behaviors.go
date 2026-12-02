@@ -8,6 +8,7 @@ package benchsqlite
 
 import (
 	"context"
+	"errors"
 	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime"
 )
@@ -25,7 +26,7 @@ var ExpectedSpecVersions = map[string]int64{"behavior": 6, "expression": 2, "pla
 // zero dynamic dispatch). A leaf is ONE transport, not one method per authored node. The transport returns
 // the node's result WIRE (a single wire.WireValue); the runner de-boxes it INLINE (fully-unrolled
 // probe/match — no decode helper, no output recursion) into the node's outType struct. The covered plane
-// carries NO bc-runtime reference at all — failures use the LOCAL *BehaviorError (same codes, byte-equal to
+// carries NO bc-runtime reference at all — failures use the generated *BehaviorError (same codes, byte-equal to
 // run_behavior). Exec is INLINE sequential (no plan driver) so a relation child reads the parent's REAL
 // struct result via direct field access and the child-present decision is made from the real parent value —
 // relation / connection converge with run_behavior (fixes #323/#74). The exposed API is the 1:1
@@ -34,41 +35,12 @@ var ExpectedSpecVersions = map[string]int64{"behavior": 6, "expression": 2, "pla
 // (default same-package Leaf_<comp>, or a leafTransport import). This module is FULLY NATIVE: a naive grep
 // for boxing primitives OR for the bc-runtime package finds nothing, by design (bc#90/runtime-free).
 
-// Local concrete failure type (runtime-free) — a covered runner returns *BehaviorError (satisfies
-// error) instead of a bc-runtime failure, so the fully-covered module imports ZERO bc runtime.
-// ErrorDetail — the structured, recoverable payload a failure carries (scp-error.md "The Error
-// Value"). The LEAF produces it at the wire boundary (the only party holding both the declared type
-// and the raw wire datum); the runner transports it verbatim. Concrete fields — no boxed Value, no
-// serialized blob in a string: ExpectedType is Portable Type Notation, a rendering of a STATICALLY
-// DECLARED type, so nothing walks a type at runtime. Kind is the closed set (typeMismatch /
-// missingField / overflow), empty when the failure is not about a datum.
-type ErrorDetail struct {
-	Kind           string
-	Model          string
-	Field          string
-	ExpectedType   string
-	ActualWireType string
-	RawValue       string
-	Context        map[string]string
-}
+// Shared concrete failure type (runtime-free) — defined in the BC-generated shared wire package, so a
+// separate leaf-transport package returns *wire.BehaviorError (with its Detail) without importing this
+// package. The aliases make it the type this module builds and type-asserts; the constructors below build it.
+type BehaviorError = wire.BehaviorError
 
-// BehaviorError — the LOCAL concrete failure type for the covered read plane (runtime-free): a
-// covered runner returns *BehaviorError (which satisfies error) instead of a bc-runtime failure, so
-// the fully-covered module imports ZERO bc runtime. Codes match run_behavior verbatim (byte-equal).
-// Detail carries the leaf's structured Error Value across the seam so a caller can log / skip /
-// repair / migrate rather than parse a message (nil when the failure is not about a datum).
-type BehaviorError struct {
-	Code    string
-	Message string
-	Detail  *ErrorDetail
-}
-
-func (e *BehaviorError) Error() string { return e.Code + ": " + e.Message }
-
-// FailureCode exposes the stable failure code (byte-equal to run_behavior) WITHOUT a bc-runtime type:
-// a caller that wants the code type-asserts the small local interface { FailureCode() string } rather
-// than a bc failure type — keeping this module runtime-free while a harness can still read the code.
-func (e *BehaviorError) FailureCode() string { return e.Code }
+type ErrorDetail = wire.ErrorDetail
 
 // unknownComponent — the fail-closed failure for a catalog name with no handler (byte-equal to
 // run_behavior). In the STATIC codegen model a missing impl is normally a compile error; this covers
@@ -84,8 +56,9 @@ func leafFailure(message string) *BehaviorError {
 }
 
 // opFailed wraps a leaf failure as the node's Failure under its Error Policy Kind, carrying the
-// leaf's structured detail through unchanged (the runner transports the Error Value, it does not
-// synthesize or re-interpret it).
+// leaf's message and structured detail through unchanged (the runner transports the Error Value, it
+// does not synthesize or re-interpret it). The leaf's *BehaviorError is found anywhere in the error
+// chain, so a transport that wraps it (fmt.Errorf("…: %w", be)) still delivers its Detail.
 func opFailed(node string, policy string, e error) *BehaviorError {
 	// The Kind names itself in the message, and 'retry' says it gave up — the runtime owns the attempts
 	// (scp-error.md: tuning is Runtime-owned), so what the plan reports is the exhausted retry.
@@ -93,7 +66,8 @@ func opFailed(node string, policy string, e error) *BehaviorError {
 	if policy == "retry" {
 		where += " (exhausted)"
 	}
-	if be, ok := e.(*BehaviorError); ok {
+	var be *BehaviorError
+	if errors.As(e, &be) {
 		return &BehaviorError{Code: "OP_FAILED", Message: where + ": " + be.Message, Detail: be.Detail}
 	}
 	return &BehaviorError{Code: "OP_FAILED", Message: where + ": " + e.Error()}
@@ -102,15 +76,15 @@ func opFailed(node string, policy string, e error) *BehaviorError {
 // deTypeMismatch / deMissingField — the de-box mismatch failures the generated decode
 // produces (scp-error.md "The Error Value"). Codes are byte-equal to the runtime outType check
 // (TYPE_MISMATCH / MISSING_PROP) so the covered read stays equivalent to run_behavior; detail.kind
-// distinguishes typeMismatch / missingField. ErrorDetail is built by a POSITIONAL literal so
-// the offending value is carried without naming the field (the covered module stays whole-file free of
-// the boxed result-type token; its only permitted occurrence is the ErrorDetail field declaration).
+// distinguishes typeMismatch / missingField. ErrorDetail is built by a KEYED literal (vet-clean also
+// where it is the shared package's type); the boxed result-type token occurs only as an ErrorDetail
+// field name (its declaration and this literal's key), never as a type.
 func deTypeMismatch(model, field, expected, actualWire, raw string) *BehaviorError {
-	return &BehaviorError{Code: "TYPE_MISMATCH", Message: "node '" + model + "': " + field + ": expected " + expected + ", got " + actualWire, Detail: &ErrorDetail{"typeMismatch", model, field, expected, actualWire, raw, nil}}
+	return &BehaviorError{Code: "TYPE_MISMATCH", Message: "node '" + model + "': " + field + ": expected " + expected + ", got " + actualWire, Detail: &ErrorDetail{Kind: "typeMismatch", Model: model, Field: field, ExpectedType: expected, ActualWireType: actualWire, RawValue: raw}}
 }
 
 func deMissingField(model, field, expected string) *BehaviorError {
-	return &BehaviorError{Code: "MISSING_PROP", Message: "node '" + model + "': " + field + ": required field is absent", Detail: &ErrorDetail{"missingField", model, field, expected, "", "", nil}}
+	return &BehaviorError{Code: "MISSING_PROP", Message: "node '" + model + "': " + field + ": required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: model, Field: field, ExpectedType: expected}}
 }
 
 // Typed struct declarations (outType-derived; hash-dedup — shared type plan).
