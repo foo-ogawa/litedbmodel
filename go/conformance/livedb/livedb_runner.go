@@ -231,11 +231,6 @@ func i64(m map[string]any, k string) int64 {
 	return int64(f)
 }
 
-func str(m map[string]any, k string) string {
-	s, _ := m[k].(string)
-	return s
-}
-
 // optStr maps an optional predicate input (Feed's `status` / `since`) to a *string — nil when the key
 // is absent (the SKIP-drop case) or JSON null.
 func optStr(m map[string]any, k string) *string {
@@ -264,15 +259,6 @@ func i64s(m map[string]any, k string) []int64 {
 	for i, e := range arr {
 		f, _ := e.(float64)
 		out[i] = int64(f)
-	}
-	return out
-}
-
-func strs(m map[string]any, k string) []string {
-	arr, _ := m[k].([]any)
-	out := make([]string, len(arr))
-	for i, e := range arr {
-		out[i], _ = e.(string)
 	}
 	return out
 }
