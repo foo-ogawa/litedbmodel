@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.4] - 2026-12-05
+
+**間接の依存の minimatch の脆弱性（GHSA-3924-r96c-gp9w）を修正した。**
+
+### Security
+
+- lockfile（`package-lock.json`・`benchmark/package-lock.json`）の minimatch を 11.0.8 から 11.0.10 に更新した。
+  minimatch 11.0.6〜11.0.9 に、共有のマッチャーのキャッシュで proto のキーがキーの重み付けを回避できる脆弱性
+  （GHSA-3924-r96c-gp9w・low）があった。minimatch は開発時の依存（eslint・glob）の間接の依存で、公開物の実行経路には含まれない（#412）。
+
 ## [2.3.3] - 2026-12-02
 
 **Go ランタイムが SQLite のファイルを開けるようにし、nullable の列の write と read の行の組み立てを修正し、behavior-contracts を 0.13.3 に統一した。**
