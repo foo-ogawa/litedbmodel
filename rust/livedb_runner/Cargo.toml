@@ -24,7 +24,7 @@ litedbmodel_runtime = { path = "../litedbmodel_runtime", default-features = fals
 # is written against that crate API). Not used directly except for the shared BehaviorError type.
 behavior-contracts = { version = "=0.13.3", default-features = false }
 # Parse the pure-JSON corpus + build the machine-comparable result/summary (a runner-only dep).
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
 
 [features]
 default = []

@@ -25,7 +25,7 @@ orm_bench_common = { path = "../orm_bench_common" }
 litedbmodel_runtime = { path = "../litedbmodel_runtime", default-features = false }
 # Read the ONE seed SSoT (`benchmark/crosslang/.setup/<dialect>.json`, emitted from orm-domain.ts) at
 # runtime — the cell hand-writes NO schema/seed. serde_json is a bench-only dep (NOT in the runtime).
-serde_json = "1"
+serde_json = "1.0.157"
 # Pin the transitive behavior-contracts to the EXACT version the rust/ workspace lock uses — the
 # runtime is written against that rust-crate API (mirrors rust/e1_native_proof/Cargo.toml). Not used
 # directly here — a version-alignment pin only.
