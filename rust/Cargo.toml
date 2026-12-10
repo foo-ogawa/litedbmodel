@@ -18,4 +18,4 @@ license = "MIT"
 # Published crate — NO local `path = "../.."` (the no-local-deps gate forbids it).
 behavior-contracts = { version = "0.13.3", default-features = false }
 # In-process SQLite for the conformance bar (bundled amalgamation → no system dep).
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled"] }

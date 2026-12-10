@@ -1,6 +1,6 @@
 [package]
 name = "litedbmodel_runtime"
-version = "2.3.5"
+version = "2.3.6"
 edition.workspace = true
 license.workspace = true
 description = "Native SQL execution core shared by generated litedbmodel Rust modules."
@@ -37,10 +37,12 @@ rust_decimal = { version = "1", optional = true, features = ["db-tokio-postgres"
 chrono = { version = "0.4.20", optional = true, default-features = false }
 deadpool-postgres = { version = "0.14", optional = true, features = ["rt_tokio_1"] }
 deadpool = { version = "0.13.1", optional = true, default-features = false, features = ["managed", "rt_tokio_1"] }
-sqlx = { version = "0.8.1", optional = true, default-features = false, features = ["runtime-tokio", "mysql", "chrono"] }
+sqlx = { version = "0.9.1", optional = true, default-features = false, features = ["runtime-tokio", "mysql", "mysql-rsa", "chrono"] }
+# Lower bound for the URL parser pulled in by sqlx-core (RUSTSEC-2026-0592, fixed in 2.5.9).
+url = { version = "2.5.9", optional = true }
 tokio = { version = "1.53.3", optional = true, features = ["rt-multi-thread", "sync", "macros"] }
 futures-util = { version = "0.3", optional = true }
 
 [features]
 default = []
-livedb = ["dep:tokio-postgres", "dep:deadpool-postgres", "dep:deadpool", "dep:sqlx", "dep:tokio", "dep:futures-util", "dep:rust_decimal", "dep:chrono"]
+livedb = ["dep:tokio-postgres", "dep:deadpool-postgres", "dep:deadpool", "dep:sqlx", "dep:url", "dep:tokio", "dep:futures-util", "dep:rust_decimal", "dep:chrono"]
