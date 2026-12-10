@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.6] - 2026-12-10
+
+**rust の依存の advisory（RUSTSEC-2026-0459・RUSTSEC-2023-0071・RUSTSEC-2026-0592・RUSTSEC-2026-0002・RUSTSEC-2026-0253）を修正した。**
+
+### Security
+
+- `litedbmodel_runtime` の rusqlite を 0.41（libsqlite3-sys 0.39.1。RUSTSEC-2026-0459 の修正版）にした。
+- `litedbmodel_runtime` の `livedb` の feature の sqlx を 0.9.1 にし、MySQL の RSA 認証を保つため `mysql-rsa` を有効にした。rsa は 0.10.0 に解決される（RUSTSEC-2023-0071 の修正版）。
+- `livedb` の feature に url の下限 2.5.9 を宣言した（RUSTSEC-2026-0592 の修正版）。
+- `rust/orm_bench_sdk`（公開しない）の rusqlite を 0.41、mysql を 28（lru 0.18 以上。RUSTSEC-2026-0002・RUSTSEC-2026-0253 の修正版）にした。
+- 修正版の無い chrono（RUSTSEC-2026-0543）は変更していない（#418）。
+
 ## [2.3.5] - 2026-12-10
 
 **rust の公開しない crate の serde_json の advisory（RUSTSEC-2026-0649・RUSTSEC-2026-0650・RUSTSEC-2026-0659）を修正した。**

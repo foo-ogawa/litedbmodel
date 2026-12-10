@@ -835,7 +835,7 @@ dependencies = [
 
 [[package]]
 name = "litedbmodel_runtime"
-version = "2.3.5"
+version = "2.3.6"
 dependencies = [
  "behavior-contracts",
  "chrono",
