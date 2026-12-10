@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.5] - 2026-12-10
+
+**rust の公開しない crate の serde_json の advisory（RUSTSEC-2026-0649・RUSTSEC-2026-0650・RUSTSEC-2026-0659）を修正した。**
+
+### Security
+
+- `rust/livedb_runner`・`rust/orm_bench`・`rust/orm_bench_sdk`・`rust/orm_bench_common` の serde_json の宣言の下限を 1.0.157 にし、
+  各 Cargo.lock の serde_json を 1.0.157 に更新した。公開している `litedbmodel_runtime` は serde_json に依存しない（#415）。
+
 ## [2.3.4] - 2026-12-05
 
 **間接の依存の minimatch の脆弱性（GHSA-3924-r96c-gp9w）を修正した。**
