@@ -471,7 +471,9 @@ fn insert_ignore_race(d: &MysqlDriver, t: &str, ddl: &str, ignore: &str) {
         .block_on(async {
             use sqlx::Connection;
             let mut c = sqlx::MySqlConnection::connect(&common::mysql_url()).await?;
-            sqlx::raw_sql(&trigger).execute(&mut c).await?;
+            sqlx::raw_sql(sqlx::AssertSqlSafe(trigger.as_str()))
+                .execute(&mut c)
+                .await?;
             c.close().await
         })
         .expect("trigger");

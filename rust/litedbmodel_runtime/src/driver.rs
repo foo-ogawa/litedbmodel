@@ -632,11 +632,8 @@ impl PreparedStatement for SqlitePrepared<'_> {
             .prepare_cached(&self.sql)
             .map_err(|e| map_sqlite_error(&e))?;
         // Interned ONCE per statement: the per-cell key is then a borrow, not an allocation.
-        let col_names: Vec<&'static str> = stmt
-            .column_names()
-            .iter()
-            .map(|c| intern_wire_key(c))
-            .collect();
+        let col_names: Vec<&'static str> =
+            stmt.column_names().map(|c| intern_wire_key(c)).collect();
         let param_refs: Vec<&dyn rusqlite::ToSql> =
             bound.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
         let mut rows = stmt

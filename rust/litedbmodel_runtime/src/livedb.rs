@@ -1182,7 +1182,7 @@ impl MysqlDriver {
                 .await
                 .map_err(|e| driver_failure(format!("mysql acquire: {e}")))?;
             for stmt in statements {
-                sqlx::query(stmt)
+                sqlx::query(sqlx::AssertSqlSafe(stmt.as_str()))
                     .execute(&mut conn.raw)
                     .await
                     .map_err(|e| conn.fail(&format!("mysql ddl {stmt:?}"), e))?;
@@ -1995,7 +1995,7 @@ async fn my_all_on_conn(
         return out;
     }
 
-    let q = bind_my(sqlx::query(sql), params)?;
+    let q = bind_my(sqlx::query(sqlx::AssertSqlSafe(sql)), params)?;
     let rows = q
         .fetch_all(&mut conn.raw)
         .await
@@ -2022,15 +2022,21 @@ async fn my_returning_on_conn(
                 ReselectBind::LastId | ReselectBind::HighId => Value::Null,
             });
         }
-        let rows = bind_my(sqlx::query(&rs.select_sql), &sel_params)?
-            .fetch_all(&mut conn.raw)
-            .await
-            .map_err(|e| conn.fail(&format!("mysql pre-select [{}]", rs.select_sql), e))?;
+        let rows = bind_my(
+            sqlx::query(sqlx::AssertSqlSafe(rs.select_sql.as_str())),
+            &sel_params,
+        )?
+        .fetch_all(&mut conn.raw)
+        .await
+        .map_err(|e| conn.fail(&format!("mysql pre-select [{}]", rs.select_sql), e))?;
         let out = my_rows_to_wire(&rows)?;
-        let deleted = bind_my(sqlx::query(&rs.write_sql), params)?
-            .execute(&mut conn.raw)
-            .await
-            .map_err(|e| conn.fail(&format!("mysql write [{}]", rs.write_sql), e))?;
+        let deleted = bind_my(
+            sqlx::query(sqlx::AssertSqlSafe(rs.write_sql.as_str())),
+            params,
+        )?
+        .execute(&mut conn.raw)
+        .await
+        .map_err(|e| conn.fail(&format!("mysql write [{}]", rs.write_sql), e))?;
         // The DELETE must have removed exactly the locked pre-image.
         let written = written_row_count(rs.written, deleted.rows_affected() as i64);
         check_recovered(out.len(), written, &rs.write_sql)?;
@@ -2048,14 +2054,20 @@ async fn my_returning_on_conn(
                 _ => Value::Null,
             })
             .collect();
-        let keys = bind_my(sqlx::query(&rs.lock_sql), &lock_params)?
-            .fetch_all(&mut conn.raw)
-            .await
-            .map_err(|e| conn.fail(&format!("mysql lock [{}]", rs.lock_sql), e))?;
-        bind_my(sqlx::query(&rs.write_sql), params)?
-            .execute(&mut conn.raw)
-            .await
-            .map_err(|e| conn.fail(&format!("mysql write [{}]", rs.write_sql), e))?;
+        let keys = bind_my(
+            sqlx::query(sqlx::AssertSqlSafe(rs.lock_sql.as_str())),
+            &lock_params,
+        )?
+        .fetch_all(&mut conn.raw)
+        .await
+        .map_err(|e| conn.fail(&format!("mysql lock [{}]", rs.lock_sql), e))?;
+        bind_my(
+            sqlx::query(sqlx::AssertSqlSafe(rs.write_sql.as_str())),
+            params,
+        )?
+        .execute(&mut conn.raw)
+        .await
+        .map_err(|e| conn.fail(&format!("mysql write [{}]", rs.write_sql), e))?;
         if keys.is_empty() {
             return Ok(Vec::new());
         }
@@ -2074,22 +2086,28 @@ async fn my_returning_on_conn(
             );
         }
         let select_sql = keyed_select_sql(rs, keys.len());
-        let rows = bind_my(sqlx::query(&select_sql), &key_values)?
-            .fetch_all(&mut conn.raw)
-            .await
-            .map_err(|e| conn.fail(&format!("mysql re-select [{select_sql}]"), e))?;
+        let rows = bind_my(
+            sqlx::query(sqlx::AssertSqlSafe(select_sql.as_str())),
+            &key_values,
+        )?
+        .fetch_all(&mut conn.raw)
+        .await
+        .map_err(|e| conn.fail(&format!("mysql re-select [{select_sql}]"), e))?;
         check_recovered(rows.len(), Some(keys.len() as i64), &rs.write_sql)?;
         return my_rows_to_wire(&rows);
     }
     if !rs.anchor_sql.is_empty() {
-        sqlx::query(&rs.anchor_sql)
+        sqlx::query(sqlx::AssertSqlSafe(rs.anchor_sql.as_str()))
             .fetch_all(&mut conn.raw)
             .await
             .map_err(|e| conn.fail(&format!("mysql anchor [{}]", rs.anchor_sql), e))?;
     }
-    let exec_res = match bind_my(sqlx::query(&rs.write_sql), params)?
-        .execute(&mut conn.raw)
-        .await
+    let exec_res = match bind_my(
+        sqlx::query(sqlx::AssertSqlSafe(rs.write_sql.as_str())),
+        params,
+    )?
+    .execute(&mut conn.raw)
+    .await
     {
         Ok(r) => r,
         // An insert-or-ignore's duplicate key: the conflict it skips — it wrote nothing (only the
@@ -2129,17 +2147,20 @@ async fn my_returning_on_conn(
             ReselectBind::Param(i) => param_at(*i)?,
         });
     }
-    let rows = bind_my(sqlx::query(&rs.select_sql), &sel_params)?
-        .fetch_all(&mut conn.raw)
-        .await
-        .map_err(|e| conn.fail(&format!("mysql re-select [{}]", rs.select_sql), e))?;
+    let rows = bind_my(
+        sqlx::query(sqlx::AssertSqlSafe(rs.select_sql.as_str())),
+        &sel_params,
+    )?
+    .fetch_all(&mut conn.raw)
+    .await
+    .map_err(|e| conn.fail(&format!("mysql re-select [{}]", rs.select_sql), e))?;
     check_recovered(rows.len(), written, &rs.write_sql)?;
     my_rows_to_wire(&rows)
 }
 
 /// Run a tx-control literal on `conn` (raw_sql: MySQL rejects it in the prepared protocol, error 1295).
 async fn my_tx_control(conn: &mut MyConn, sql: &str) -> Result<(), SqlFailure> {
-    sqlx::raw_sql(sql)
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
         .execute(&mut conn.raw)
         .await
         .map(|_| ())
@@ -2173,7 +2194,7 @@ async fn my_run_on_conn(
         // BEGIN/COMMIT/ROLLBACK/SET carry no params; run via raw_sql (the pre-#93 driver path). The
         // affected-row summary is irrelevant for tx-control (the tx runtime ignores it).
         debug_assert!(params.is_empty(), "tx-control statement carries no params");
-        sqlx::raw_sql(sql)
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
             .execute(&mut conn.raw)
             .await
             .map_err(|e| conn.fail(&format!("mysql tx-control [{sql}]"), e))?;
@@ -2182,7 +2203,7 @@ async fn my_run_on_conn(
             last_insert_rowid: 0,
         });
     }
-    let q = bind_my(sqlx::query(sql), params)?;
+    let q = bind_my(sqlx::query(sqlx::AssertSqlSafe(sql)), params)?;
     let res = q
         .execute(&mut conn.raw)
         .await
@@ -2265,7 +2286,7 @@ impl Driver for MysqlDriver {
                 .map_err(|e| driver_failure(format!("mysql acquire (tx): {e}")))?;
             // Isolation SET (if any) BEFORE BEGIN — it scopes the immediately-following transaction.
             for sql in before_begin {
-                sqlx::raw_sql(sql)
+                sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))
                     .execute(&mut conn.raw)
                     .await
                     .map_err(|e| conn.fail(&format!("mysql tx prelude [{sql}]"), e))?;
@@ -2277,7 +2298,7 @@ impl Driver for MysqlDriver {
                 .await
                 .map_err(|e| conn.fail("mysql BEGIN", e))?;
             for sql in after_begin {
-                sqlx::raw_sql(sql)
+                sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))
                     .execute(&mut conn.raw)
                     .await
                     .map_err(|e| conn.fail(&format!("mysql tx post-begin [{sql}]"), e))?;
@@ -2318,7 +2339,7 @@ impl Driver for MysqlDriver {
                 .await
                 .map_err(|e| driver_failure(format!("mysql acquire (session): {e}")))?;
             for sql in setup {
-                sqlx::raw_sql(sql)
+                sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))
                     .execute(&mut conn.raw)
                     .await
                     .map_err(|e| conn.fail(&format!("mysql session setup [{sql}]"), e))?;
@@ -2359,7 +2380,10 @@ impl SessionConnection for MySession<'_> {
             let mut result = Ok(());
             if !poison {
                 for sql in &reset {
-                    if let Err(e) = sqlx::raw_sql(sql).execute(&mut conn.raw).await {
+                    if let Err(e) = sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))
+                        .execute(&mut conn.raw)
+                        .await
+                    {
                         result = Err(conn.fail(&format!("mysql session reset [{sql}]"), e));
                         break;
                     }
