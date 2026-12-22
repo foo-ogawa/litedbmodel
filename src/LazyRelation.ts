@@ -33,7 +33,7 @@
  */
 
 import { DBModel } from './DBModel';
-import { type ConditionObject } from './DBConditions';
+import { putCondition, type ConditionObject } from './DBConditions';
 import { type Conds, createColumn, orderToString, condsToRecord } from './Column';
 import type { SelectOptions } from './types';
 import { getSqlCastMap } from './decorators';
@@ -411,10 +411,8 @@ export class LazyRelationContext {
     values: unknown[],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const conditions: ConditionObject = {
-      ...config.conditions,
-      [targetKey]: values,
-    };
+    const conditions: ConditionObject = { ...config.conditions };
+    putCondition(conditions, targetKey, values);
 
     const options: SelectOptions = {};
     if (config.order) options.order = config.order;
@@ -597,10 +595,8 @@ export class LazyRelationContext {
     
     // Build CTE SQL using buildSelectSQL for the inner query
     const cteParams: unknown[] = [];
-    const cteConditions: ConditionObject = {
-      [targetKey]: values,
-      ...config.conditions,
-    };
+    const cteConditions: ConditionObject = { ...config.conditions };
+    putCondition(cteConditions, targetKey, values);
     const { sql: cteSql } = TargetClass.buildSelectSQL(
       cteConditions,
       {

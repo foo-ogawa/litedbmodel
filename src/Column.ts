@@ -20,6 +20,7 @@
 
 import { DBNotNullValue, dbTupleIn, DBCast, DBCastArray, DBToken } from './DBValues';
 import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment } from './SqlFragment';
+import { putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
 import type { DriverTypeCast } from './drivers/types';
 
 // ============================================
@@ -1031,7 +1032,7 @@ export function condsToRecord(
   conditions: Conds,
   typeCast?: DriverTypeCast
 ): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
+  const result: ConditionObject = {};
   
   for (const cond of conditions) {
     // Skip SKIP elements
@@ -1040,19 +1041,19 @@ export function condsToRecord(
     }
     if (isOrCond(cond)) {
       const orGroups = cond.conditions.map(group => condsToRecord(group as Conds, typeCast));
-      result['__or__'] = orGroups;
+      putCondition(result, '__or__', orGroups);
     } else if (isAnySqlFragment(cond)) {
       // Direct SqlCondition / SqlFragment / SqlTypedFragment as condition element
       const kv = sqlFragmentToKeyValue(cond);
       if (kv !== null) {
         const [key, value] = kv;
-        result[key] = value;
+        putCondition(result, key, value as ConditionValue);
       }
     } else {
       const kv = condToKeyValue(cond as Cond, typeCast);
       if (kv === null) continue;
       const [key, value] = kv;
-      result[key] = value;
+      putCondition(result, key, value as ConditionValue);
     }
   }
   return result;

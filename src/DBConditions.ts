@@ -2,7 +2,7 @@
  * litedbmodel - Condition Builder
  */
 
-import { DBToken, DBSubquery, DBExists, type SqlCastFormatter } from './DBValues';
+import { DBToken, DBSubquery, DBExists, asOperand, type SqlCastFormatter } from './DBValues';
 
 // ============================================
 // Types
@@ -67,7 +67,7 @@ export class DBConditions {
     for (const [key, value] of Object.entries(this.conditions)) {
       const sql = this.compileCondition(key, value, params, formatter);
       if (sql) {
-        parts.push(sql);
+        parts.push(asOperand(sql));
       }
     }
 
@@ -138,7 +138,7 @@ export class DBConditions {
         // Multiple raw conditions - join with AND
         const rawParts = value.filter(v => typeof v === 'string') as string[];
         if (rawParts.length > 0) {
-          return rawParts.join(' AND ');
+          return rawParts.map(asOperand).join(' AND ');
         }
       }
       return '';
@@ -288,3 +288,15 @@ export function normalizeConditions(
   return new DBConditions(conditions);
 }
 
+
+/**
+ * Add one AND member to a condition object. The object holds one value per key (a column, a SQL text, or a
+ * special key such as `__or__`), so a member whose key is taken goes in as a nested group of its own;
+ * assigning it would drop the member already there from the WHERE.
+ * @internal
+ */
+export function putCondition(target: ConditionObject, key: string, value: ConditionValue): void {
+  let slot = key;
+  for (let n = 1; Object.prototype.hasOwnProperty.call(target, slot); n++) slot = `__and_${n}__`;
+  target[slot] = slot === key ? value : new DBConditions({ [key]: value });
+}
