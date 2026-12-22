@@ -79,14 +79,15 @@ describe.each(['sqlite', 'postgres', 'mysql'] as const)('%s', (driver) => {
   };
 
   // SQLite rejects a CTE that reads a table of its own name
-  const named = it.skipIf(driver === 'sqlite');
-  named('without a limit', async () => {
-    expect(await load('all')).toEqual([[2, 3, 4, 5], [7, 8]]);
-  });
-  named('the first rows of each parent', async () => {
-    expect(await load('few')).toEqual([[2, 3], [7, 8]]);
-    expect(await load('fewByPair')).toEqual([[2, 4], [8]]);
-  });
+  if (driver !== 'sqlite') {
+    it('without a limit', async () => {
+      expect(await load('all')).toEqual([[2, 3, 4, 5], [7, 8]]);
+    });
+    it('the first rows of each parent', async () => {
+      expect(await load('few')).toEqual([[2, 3], [7, 8]]);
+      expect(await load('fewByPair')).toEqual([[2, 4], [8]]);
+    });
+  }
   it('the first rows of each parent, for a QUERY named as no table', async () => {
     expect(await load('fewDerived')).toEqual([[2, 3], [7, 8]]);
     expect(await load('fewDerivedByPair')).toEqual([[2, 4], [8]]);

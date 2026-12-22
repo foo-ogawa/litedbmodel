@@ -27,6 +27,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `litedbmodel` の値（`dbNull()`・`sql` など）を `litedbmodel/scp`・`litedbmodel/drivers` に渡した場合に、正しく認識されなかった。
 - SQL の中のプレースホルダーの判定から、PostgreSQL の E の引用符とドル引用符の中を除いた。5 言語の判定をそろえた（#425）。
 - Go・Rust の runtime が、日時の値の秒未満を捨てていた。Go は `DATE` の列に `00:00:00` を付けていた。
+  Go の SQLite の日時の列は、driver が日時の値に変換するため、保存した文字列の書式（`T`・`Z`）は戻らない。
 - Go の runtime が、64 ビットの整数の範囲を超える小数を、誤った整数に変換していた。
 - Python の runtime で、SQLite の `COMMIT` が失敗した後に、トランザクションが開いたまま残っていた。
 - PHP・Python の runtime が、PostgreSQL の SQL の文字列の中の `$1` などを、プレースホルダーとして扱っていた。

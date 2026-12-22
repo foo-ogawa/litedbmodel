@@ -106,7 +106,7 @@ const SKIP_BUDGET = 0;
 
 /**
  * The public methods of a TestCase subclass that phpunit does NOT collect as tests, with what they are.
- * All four are `#[DataProvider]`/`dataProvider` sources, which must be public for phpunit to call them.
+ * All are `#[DataProvider]`/`dataProvider` sources, which must be public for phpunit to call them.
  *
  * BIDIRECTIONAL: an entry whose method is gone, is no longer declared by a TestCase subclass, or is now
  * collected AS a test is stale and red — otherwise it would go on excusing a method that stopped being
@@ -117,6 +117,7 @@ const PROVIDERS = [
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::liveDrivers',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareTest::rawExecuteRoutingCases',
   'LiteDbModel\\Runtime\\Tests\\RenderTest::orderByNullsCases',
+  'LiteDbModel\\Runtime\\Tests\\RenderTest::placeholderVectors',
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::dialects',
 ];
 

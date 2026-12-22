@@ -9,8 +9,8 @@
 const DATETIME_ARRAY = 'timestamp[]';
 
 /**
- * The names that `NULL::<name>` reads as a built-in type, never as a table: the types of `pg_catalog`
- * (PostgreSQL 16) and the SQL spellings of them.
+ * The names that `NULL::"<name>"` reads as a built-in type, never as a table: the types of `pg_catalog`
+ * (PostgreSQL 16).
  */
 const BUILT_IN_TYPES: ReadonlySet<string> = new Set(
   (
@@ -22,15 +22,16 @@ const BUILT_IN_TYPES: ReadonlySet<string> = new Set(
     'numrange oid oidvector path point polygon record refcursor regclass regcollation regconfig regdictionary ' +
     'regnamespace regoper regoperator regproc regprocedure regrole regtype table_am_handler text tid time ' +
     'timestamp timestamptz timetz trigger tsm_handler tsmultirange tsquery tsrange tstzmultirange tstzrange ' +
-    'tsvector txid_snapshot unknown uuid varbit varchar void xid xid8 xml ' +
-    'bigint boolean character dec decimal float int integer nchar real smallint'
+    'tsvector txid_snapshot unknown uuid varbit varchar void xid xid8 xml'
   ).split(' '),
 );
 
-/** Whether an unqualified table name is read as a built-in type: folded to lower case unless quoted. */
-function namesBuiltInType(table: string): boolean {
-  const quoted = /^"((?:[^"]|"")*)"$/.exec(table);
-  return BUILT_IN_TYPES.has(quoted ? quoted[1] : table.toLowerCase());
+/**
+ * An unquoted table name, quoted as PostgreSQL folds it: as a type name, a table named `position` or `none`
+ * is a syntax error without the quotes. A name with a schema, or quoted already, is left as written.
+ */
+function quoteTableName(table: string): string {
+  return /^[^\s".]+$/.test(table) ? `"${table.replace(/[A-Z]/g, (c) => c.toLowerCase())}"` : table;
 }
 
 /** `<ref> = ANY(?)` over an array parameter of `arrayType` (`int[]`, `timestamp[]`, …). */
@@ -47,7 +48,9 @@ export function pgAnyOf(ref: string, arrayType: string): string {
  */
 export function pgUnnestArray(arrayType: string, table: string, column: string): string {
   if (arrayType !== DATETIME_ARRAY) return `?::${arrayType}`;
-  const typed = namesBuiltInType(table) ? `(SELECT ${column} FROM ${table} LIMIT 0)` : `(NULL::${table}).${column}`;
+  const row = quoteTableName(table);
+  const builtIn = row.startsWith('"') && row.endsWith('"') && BUILT_IN_TYPES.has(row.slice(1, -1));
+  const typed = builtIn ? `(SELECT ${column} FROM ${table} LIMIT 0)` : `(NULL::${row}).${column}`;
   return `COALESCE(?, ARRAY[${typed}])`;
 }
 

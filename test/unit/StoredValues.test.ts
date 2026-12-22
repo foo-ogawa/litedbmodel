@@ -95,3 +95,27 @@ it('a LIKE pattern matches its special characters literally when the condition n
   expect(await like('50%')).toEqual([1]);
   expect(await like('_b\\')).toEqual([3]);
 });
+
+describe('an undefined condition value', () => {
+  class Kinds extends Base {
+    @column.number({ primaryKey: true }) id?: number;
+    @column.text() t?: string;
+    @column.datetime() at?: string;
+    @column.date() d?: string;
+    @column.uuid() u?: string;
+    @column.boolean() b?: boolean;
+    @column.bigint() n?: bigint;
+    @column.decimal() m?: string;
+    @column.json<unknown>() j?: unknown;
+  }
+  model('sv_kinds')(Kinds);
+  const cols = Kinds as unknown as Record<string, never>;
+  it.each(['t', 'at', 'd', 'u', 'b', 'n', 'm', 'j'])('names no row of a %s column that is null; null names it', async (name) => {
+    await Base.execute('DROP TABLE IF EXISTS sv_kinds');
+    await Base.execute('CREATE TABLE sv_kinds (id INTEGER PRIMARY KEY, t TEXT, at TEXT, d TEXT, u TEXT, b INTEGER, n INTEGER, m TEXT, j TEXT)');
+    await Base.execute('INSERT INTO sv_kinds (id) VALUES (1)');
+    await Base.transaction(() => Kinds.delete([[cols[name], undefined]] as never));
+    expect(await Kinds.count([])).toBe(1);
+    expect(await Kinds.count([[cols[name], null]] as never)).toBe(1);
+  });
+});

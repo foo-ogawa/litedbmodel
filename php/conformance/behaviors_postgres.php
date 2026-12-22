@@ -2589,7 +2589,7 @@ namespace {
             $t_n0 = null;
             $produced_n0 = false;
             // op 'n0' (executeSQL)
-            $payload_n0 = ["opts" => (object) ["db" => null, "guard" => null, "whereDynamic" => null, "write" => (object) ["returning" => false]], "params" => [$rows_at, $rows_id], "sql" => "INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE(?, ARRAY[(NULL::conf_stamps).at]), ?::bigint[]) AS v(at, id)"];
+            $payload_n0 = ["opts" => (object) ["db" => null, "guard" => null, "whereDynamic" => null, "write" => (object) ["returning" => false]], "params" => [$rows_at, $rows_id], "sql" => "INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE(?, ARRAY[(NULL::\"conf_stamps\").at]), ?::bigint[]) AS v(at, id)"];
             try {
                 $w_n0 = \LiteDbModel\Runtime\Leaves::executeSQL($payload_n0);
             } catch (\Exception $err_n0) {
@@ -2626,7 +2626,7 @@ namespace {
             $t_n0 = null;
             $produced_n0 = false;
             // op 'n0' (executeSQL)
-            $payload_n0 = ["opts" => (object) ["db" => null, "guard" => null, "whereDynamic" => null, "write" => (object) ["returning" => false]], "params" => [$rows_id, $rows_at], "sql" => "UPDATE conf_stamps AS t SET at = v.at FROM UNNEST(?::bigint[], COALESCE(?, ARRAY[(NULL::conf_stamps).at])) AS v(id, at) WHERE t.id = v.id"];
+            $payload_n0 = ["opts" => (object) ["db" => null, "guard" => null, "whereDynamic" => null, "write" => (object) ["returning" => false]], "params" => [$rows_id, $rows_at], "sql" => "UPDATE conf_stamps AS t SET at = v.at FROM UNNEST(?::bigint[], COALESCE(?, ARRAY[(NULL::\"conf_stamps\").at])) AS v(id, at) WHERE t.id = v.id"];
             try {
                 $w_n0 = \LiteDbModel\Runtime\Leaves::executeSQL($payload_n0);
             } catch (\Exception $err_n0) {

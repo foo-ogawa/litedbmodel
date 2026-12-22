@@ -2175,7 +2175,7 @@ def create_stamps(rows_id, rows_at):
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)
-    payload_n0 = {"opts": {"db": None, "guard": None, "whereDynamic": None, "write": {"returning": False}}, "params": [rows_at, rows_id], "sql": "INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE(?, ARRAY[(NULL::conf_stamps).at]), ?::bigint[]) AS v(at, id)"}
+    payload_n0 = {"opts": {"db": None, "guard": None, "whereDynamic": None, "write": {"returning": False}}, "params": [rows_at, rows_id], "sql": "INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE(?, ARRAY[(NULL::\"conf_stamps\").at]), ?::bigint[]) AS v(at, id)"}
     try:
         w_n0 = _bc_leaf_execute_sql(payload_n0)
     except Exception as err_n0:
@@ -2205,7 +2205,7 @@ def move_stamps(rows_id, rows_at):
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)
-    payload_n0 = {"opts": {"db": None, "guard": None, "whereDynamic": None, "write": {"returning": False}}, "params": [rows_id, rows_at], "sql": "UPDATE conf_stamps AS t SET at = v.at FROM UNNEST(?::bigint[], COALESCE(?, ARRAY[(NULL::conf_stamps).at])) AS v(id, at) WHERE t.id = v.id"}
+    payload_n0 = {"opts": {"db": None, "guard": None, "whereDynamic": None, "write": {"returning": False}}, "params": [rows_id, rows_at], "sql": "UPDATE conf_stamps AS t SET at = v.at FROM UNNEST(?::bigint[], COALESCE(?, ARRAY[(NULL::\"conf_stamps\").at])) AS v(id, at) WHERE t.id = v.id"}
     try:
         w_n0 = _bc_leaf_execute_sql(payload_n0)
     except Exception as err_n0:

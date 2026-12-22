@@ -122,6 +122,7 @@ const LIVE_TESTS = [
   'TestPhaseCRoutingWriterStickyLive',
   'TestPhaseDLiveTxControlVisiblePG',
   'TestPhaseDLiveTxControlVisibleRollbackPG',
+  'TestTimeCellTextRoundTripsLivePg',
   'TestTxBoundaryMysql',
   'TestTxBoundaryPostgres',
   'TestTxRetryAfterAdminShutdownLivePG',

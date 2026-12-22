@@ -54,7 +54,7 @@ function defineModels() {
   }
   const Note = NoteModel as typeof NoteModel & ColumnsOf<NoteModel>;
 
-  // Tables whose unquoted names PostgreSQL reads as built-in types
+  // Tables whose unquoted names PostgreSQL reads as built-in types or as SQL syntax
   @model('point')
   class PointModel extends Base {
     @column.number({ primaryKey: true }) id?: number;
@@ -66,9 +66,15 @@ function defineModels() {
     @column.number({ primaryKey: true }) id?: number;
     @column.datetime() at?: string;
   }
+  @model('position')
+  class PositionModel extends Base {
+    @column.number({ primaryKey: true }) id?: number;
+    @column.datetime() at?: string;
+  }
+  const Position = PositionModel as typeof PositionModel & ColumnsOf<PositionModel>;
   const QualifiedDate = DateModel as typeof DateModel & ColumnsOf<DateModel>;
 
-  return { Base, Event, Slot, Note, Point, QualifiedDate };
+  return { Base, Event, Slot, Note, Point, Position, QualifiedDate };
 }
 
 /** The stored values as UTC wall-clock text, whatever the session's time zone. */
@@ -79,20 +85,21 @@ beforeAll(async () => {
   useSession('UTC');
   admin = defineModels();
   await admin.Base.execute('DROP SCHEMA IF EXISTS dtz_s CASCADE');
-  for (const t of ['dtz_event', 'dtz_slot', 'dtz_note', 'public.point']) await admin.Base.execute(`DROP TABLE IF EXISTS ${t}`);
+  for (const t of ['dtz_event', 'dtz_slot', 'dtz_note', 'public.point', 'position']) await admin.Base.execute(`DROP TABLE IF EXISTS ${t}`);
   await admin.Base.execute('CREATE TABLE dtz_event (id int PRIMARY KEY, plain timestamp, zoned timestamptz)');
   await admin.Base.execute('CREATE TABLE dtz_slot (room int, at timestamptz, label text, PRIMARY KEY (room, at))');
   await admin.Base.execute('CREATE TABLE dtz_note (id int PRIMARY KEY, room int, at timestamptz)');
   await admin.Base.execute('CREATE TABLE public.point (id int PRIMARY KEY, at timestamptz)');
+  await admin.Base.execute('CREATE TABLE position (id int PRIMARY KEY, at timestamptz)');
   await admin.Base.execute('CREATE SCHEMA dtz_s');
   await admin.Base.execute('CREATE TABLE dtz_s.date (id int PRIMARY KEY, at timestamptz)');
 });
 beforeEach(async () => {
-  for (const t of ['dtz_event', 'dtz_slot', 'dtz_note', 'public.point', 'dtz_s.date']) await admin.Base.execute(`TRUNCATE ${t}`);
+  for (const t of ['dtz_event', 'dtz_slot', 'dtz_note', 'public.point', 'position', 'dtz_s.date']) await admin.Base.execute(`TRUNCATE ${t}`);
 });
 afterAll(async () => {
   await admin.Base.execute('DROP SCHEMA IF EXISTS dtz_s CASCADE');
-  for (const t of ['dtz_event', 'dtz_slot', 'dtz_note', 'public.point']) await admin.Base.execute(`DROP TABLE IF EXISTS ${t}`);
+  for (const t of ['dtz_event', 'dtz_slot', 'dtz_note', 'public.point', 'position']) await admin.Base.execute(`DROP TABLE IF EXISTS ${t}`);
   await closeAllPools();
   if (savedOptions === undefined) delete process.env.PGOPTIONS;
   else process.env.PGOPTIONS = savedOptions;
@@ -133,6 +140,7 @@ describe.each(['UTC', 'Asia/Tokyo', 'America/New_York'])('session time zone %s',
     expect(await idsOf([[col, [new Date(ISO), new Date(LATER)]]])).toEqual([1, 2]);
     expect(await idsOf([[sql`${col} >= ?`, LATER]])).toEqual([2]);
     expect(await idsOf([[col, null]])).toEqual([3]);
+    expect(await idsOf([[col, undefined]])).toEqual([]);
     // What was read finds its own row again
     const [read] = await Event.find([[Event.id, 1]] as never);
     expect(await idsOf([[col, read[name]]])).toEqual([1]);
@@ -156,8 +164,8 @@ describe.each(['UTC', 'Asia/Tokyo', 'America/New_York'])('session time zone %s',
     expect(byTuple.map((s) => s.label)).toEqual(['b']);
   });
 
-  it('a table named as a built-in type takes batches', async () => {
-    for (const M of [m.Point, m.QualifiedDate]) {
+  it('a table named as a built-in type or an SQL word takes batches', async () => {
+    for (const M of [m.Point, m.Position, m.QualifiedDate]) {
       await m.Base.transaction(async () => {
         await M.createMany([1, 2].map((id) => [[M.id, id], [M.at, new Date(ISO)]]) as never);
         await M.updateMany([[[M.id, 2], [M.at, new Date(LATER)]]] as never, { keyColumns: M.id } as never);

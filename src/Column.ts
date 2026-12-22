@@ -966,12 +966,13 @@ export function isOrCond(cond: CondElement | CondElementOf<any>): cond is OrCond
 /**
  * Bind a condition value the way the column's family writes it (`typeCast` is the driver's), so a
  * value matches what a create / update stored — a `Date` on a `@column.datetime()` column included.
- * An array is an IN list: each element binds on its own.
+ * An array is an IN list: each element binds on its own. `undefined` stays itself: a serializer writes it as
+ * NULL, and a condition would then name every row whose column is null.
  * @internal
  */
 export function serializeCondValue(col: Column<any, any>, value: unknown, typeCast?: DriverTypeCast): unknown {
   const serialize = col.serialize;
-  if (serialize === undefined) return value;
+  if (serialize === undefined || value === undefined) return value;
   return Array.isArray(value) ? value.map(v => serialize(v, typeCast)) : serialize(value, typeCast);
 }
 
