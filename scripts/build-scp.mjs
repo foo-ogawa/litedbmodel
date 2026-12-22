@@ -31,7 +31,7 @@
 import { build } from 'esbuild';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -59,6 +59,27 @@ const ENTRIES = [
  */
 const alwaysExternal = ['better-sqlite3', 'pg', 'mysql2', 'mysql2/promise'];
 
+/**
+ * The modules whose classes and marks tell what a value IS (`dbNull()`, a `sql` fragment, a condition, an
+ * error a caller catches). Every entry must hold the SAME ones, or a value made by `litedbmodel` is an
+ * unknown object to `litedbmodel/scp`; so the bundles load the files `tsc` emitted, which
+ * `litedbmodel/drivers` loads already, instead of carrying copies.
+ */
+const SHARED = ['DBValues', 'SqlFragment', 'Column', 'DBConditions', 'types'].map((name) => resolve(root, 'src', name));
+
+/** Resolve {@link SHARED} to the emitted `dist/<module>.js`, relative to the bundle at `outfile`. */
+const shareModules = (outfile) => ({
+  name: 'share-modules',
+  setup(b) {
+    b.onResolve({ filter: /^\./ }, ({ path, resolveDir }) => {
+      const source = resolve(resolveDir, path);
+      if (!SHARED.includes(source)) return undefined;
+      const target = relative(dirname(outfile), resolve(root, 'dist', `${relative(resolve(root, 'src'), source)}.js`));
+      return { path: target.startsWith('.') ? target : `./${target}`, external: true };
+    });
+  },
+});
+
 async function run() {
   for (const { src, out, esm } of ENTRIES) {
     const entryPoints = [resolve(root, src)];
@@ -68,6 +89,7 @@ async function run() {
       await build({
         ...common,
         outfile: resolve(root, `${out}.mjs`),
+        plugins: [shareModules(resolve(root, `${out}.mjs`))],
         format: 'esm',
         external: [...alwaysExternal, 'behavior-contracts'],
       });
@@ -76,6 +98,7 @@ async function run() {
     await build({
       ...common,
       outfile: resolve(root, `${out}.cjs`),
+      plugins: [shareModules(resolve(root, `${out}.cjs`))],
       format: 'cjs',
       external: alwaysExternal,
     });

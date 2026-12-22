@@ -1,0 +1,96 @@
+/** Values, counts and retries on a live PostgreSQL. */
+import 'reflect-metadata';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { DBModel, closeAllPools, column, hasMany, model } from '../../src';
+import type { ColumnsOf } from '../../src';
+import { pgConfig } from '../helpers/setup';
+
+const Base = DBModel.createDBBase({ ...pgConfig, driver: 'postgres' });
+
+@model('pgv_row')
+class RowModel extends Base {
+  @column.number({ primaryKey: true }) id?: number;
+  @column.number() amount?: number;
+  @column.stringArray() tags?: string[];
+  @hasMany(() => [Row.id, Child.row_id], { order: () => Child.id.asc() })
+  declare children: Promise<ChildModel[]>;
+  @hasMany(() => [Row.id, Child.row_id], { limit: 2, order: () => Child.id.asc() })
+  declare fewChildren: Promise<ChildModel[]>;
+}
+const Row = RowModel as typeof RowModel & ColumnsOf<RowModel>;
+
+@model('pgv_child')
+class ChildModel extends Base {
+  @column.number({ primaryKey: true }) id?: number;
+  @column.number() row_id?: number;
+}
+const Child = ChildModel as typeof ChildModel & ColumnsOf<ChildModel>;
+
+const BIG = 5_000_000_000;
+
+beforeAll(async () => {
+  for (const t of ['pgv_child', 'pgv_row']) await Base.execute(`DROP TABLE IF EXISTS ${t}`);
+  await Base.execute('CREATE TABLE pgv_row (id bigint PRIMARY KEY, amount numeric, tags text[])');
+  await Base.execute('CREATE TABLE pgv_child (id int PRIMARY KEY, row_id bigint)');
+});
+beforeEach(async () => { await Base.execute('TRUNCATE pgv_row, pgv_child'); });
+afterAll(async () => {
+  for (const t of ['pgv_child', 'pgv_row']) await Base.execute(`DROP TABLE IF EXISTS ${t}`);
+  await closeAllPools();
+});
+
+describe('integers past 32 bits', () => {
+  it('are batch-written, looked up and followed', async () => {
+    await Base.transaction(async () => {
+      await Row.createMany([[[Row.id, 1], [Row.amount, 1]], [[Row.id, BIG], [Row.amount, 2.5]], [[Row.id, BIG + 1], [Row.amount, BIG]]] as never);
+      await Row.updateMany([[[Row.id, BIG + 1], [Row.amount, 7.25]], [[Row.id, 1], [Row.amount, 3]]] as never, { keyColumns: Row.id } as never);
+      await Child.createMany([[[Child.id, 1], [Child.row_id, BIG]], [[Child.id, 2], [Child.row_id, 1]]] as never);
+    });
+    const { rows } = await Base.execute('SELECT id::text, amount::text FROM pgv_row ORDER BY id');
+    expect(rows).toEqual([{ id: '1', amount: '3' }, { id: String(BIG), amount: '2.5' }, { id: String(BIG + 1), amount: '7.25' }]);
+    const found = await Row.findById({ values: [[1], [BIG]] }, { order: 'id' });
+    expect(found.map((r) => Number(r.id))).toEqual([1, BIG]);
+    for (const rel of ['children', 'fewChildren'] as const) {
+      expect(await Promise.all(found.map(async (r) => (await r[rel]).map((c) => Number(c.id))))).toEqual([[2], [1]]);
+    }
+  });
+});
+
+it('a text array column keeps every string, written one row or many at a time', async () => {
+  const tags = ['', 'null', ' padded ', 'a,b', '{c}', '"d"', '\\', 'line\nbreak'];
+  await Base.transaction(async () => {
+    await Row.create([[Row.id, 1], [Row.tags, tags]] as never);
+    await Row.createMany([[[Row.id, 2], [Row.tags, tags]], [[Row.id, 3], [Row.tags, []]]] as never);
+  });
+  const rows = await Row.find([], { order: 'id' });
+  expect(rows.map((r) => r.tags)).toEqual([tags, tags, []]);
+});
+
+it('execute reports the rows a write changed', async () => {
+  await Base.execute('INSERT INTO pgv_row (id) VALUES (1), (2), (3)');
+  expect((await Base.execute('UPDATE pgv_row SET amount = 1 WHERE id < 3')).rowCount).toBe(2);
+  expect((await Base.execute('DELETE FROM pgv_row')).rowCount).toBe(3);
+  expect((await Base.execute('SELECT * FROM pgv_row')).rowCount).toBe(0);
+});
+
+describe('a deadlock is retried', () => {
+  it.each(['without', 'with'] as const)('%s a middleware', async (middleware) => {
+    if (middleware === 'with') DBModel.use(DBModel.createMiddleware({ execute: async function (next: (...a: unknown[]) => unknown, ...args: unknown[]) { return next(...args); } } as never) as never);
+    try {
+      await Base.execute('INSERT INTO pgv_row (id, amount) VALUES (1, 0), (2, 0)');
+      const attempts = { a: 0, b: 0 };
+      const cross = (name: 'a' | 'b', first: number, second: number) => Base.transaction(async () => {
+        attempts[name]++;
+        await Base.execute('UPDATE pgv_row SET amount = amount + 1 WHERE id = ?', [first]);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        await Base.execute('UPDATE pgv_row SET amount = amount + 1 WHERE id = ?', [second]);
+      }, { retryDuration: 10 });
+      await Promise.all([cross('a', 1, 2), cross('b', 2, 1)]);
+      expect(attempts.a + attempts.b).toBeGreaterThan(2);
+      const { rows } = await Base.execute('SELECT amount::int AS n FROM pgv_row ORDER BY id');
+      expect(rows.map((r) => Number(r.n))).toEqual([2, 2]);
+    } finally {
+      DBModel.clearMiddlewares();
+    }
+  }, 20000);
+});

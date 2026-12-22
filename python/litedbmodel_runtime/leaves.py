@@ -36,7 +36,8 @@ import contextvars
 import json
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, TypeVar, Union
 
-from .driver import Driver, rewrite_unquoted_placeholders
+from .dialect import to_dollar_placeholders
+from .driver import Driver
 from .errors import LimitExceededError
 from .exec_context import (
     ExecutionContext,
@@ -342,15 +343,15 @@ def group_children(ports: Mapping[str, Any]) -> List[Any]:
 
 
 def render_placeholders(sql: str, dialect_name: str) -> str:
-    """Render ``?`` → the dialect placeholder form: PG ``$N`` (quote-aware), MySQL/SQLite keep ``?``.
+    """Render each placeholder ``?`` → the dialect placeholder form: PG ``$N``, MySQL/SQLite keep ``?``.
 
     Byte-for-byte port of the TS ``renderPlaceholders``: PostgreSQL rewrites each ``?`` to ``$1,
-    $2, …`` left-to-right, skipping any ``?`` inside a single-quoted string literal. MySQL/SQLite
+    $2, …`` left-to-right, skipping any ``?`` that is text (``driver.placeholder_positions``). MySQL/SQLite
     leave the text unchanged.
     """
     if dialect_name != "postgres":
         return sql
-    return rewrite_unquoted_placeholders(sql, lambda n: f"${n}")
+    return to_dollar_placeholders(sql)
 
 
 # The DEFERRED PG array-cast token: a placeholder in the STATIC SQL where the ``= ANY(?::<T>[])``

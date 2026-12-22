@@ -38,6 +38,7 @@ import { type Conds, createColumn, orderToString, condsToRecord } from './Column
 import type { SelectOptions } from './types';
 import { getSqlCastMap } from './decorators';
 import { keyIdentity, dedupeKeyTuples } from './scp/grouping';
+import { inferPgType, pgAnyOf, pgUnnestArray } from './drivers/pg-array-param';
 
 // ============================================
 // Type Inference Helpers
@@ -47,23 +48,16 @@ import { keyIdentity, dedupeKeyTuples } from './scp/grouping';
  * Infer PostgreSQL array type from sample values or use sqlCast if provided
  */
 function inferPgArrayType(values: unknown[], sqlCast?: string): string {
-  // If sqlCast is provided, use it with [] suffix
-  if (sqlCast) return `${sqlCast}[]`;
-  
-  if (values.length === 0) return 'text[]';
-  
-  const sample = values[0];
-  if (typeof sample === 'number') {
-    // Check if all are integers
-    if (values.every(v => Number.isInteger(v))) {
-      return 'int[]';
-    }
-    return 'numeric[]';
-  }
-  if (typeof sample === 'bigint') return 'bigint[]';
-  if (typeof sample === 'boolean') return 'boolean[]';
-  if (sample instanceof Date) return 'timestamp[]';
-  return 'text[]';
+  return `${sqlCast ?? inferPgType(values)}[]`;
+}
+
+/**
+ * The array parameter of `UNNEST` holding key values of the target's `column`. A QUERY model has no table
+ * to take a datetime's type from (its name is a CTE, and reading that CTE twice stops PostgreSQL from
+ * inlining it), so its keys keep the declared cast.
+ */
+function keyArrayParam(target: typeof DBModel, column: string, pgType: string): string {
+  return target.isQueryBased() ? `?::${pgType}` : pgUnnestArray(pgType, target.getTableName(), column);
 }
 
 // ============================================
@@ -310,10 +304,10 @@ export class LazyRelationContext {
         (relationMap.get(keyValue) as unknown[]).push(result);
       }
     } else {
-      // Map results by target key (belongsTo, hasOne)
+      // One row per key (belongsTo, hasOne): the first, as the relation's order puts it
       for (const result of results) {
         const keyValue = this.getTargetKeyValue(result, targetKeys, config);
-        relationMap.set(keyValue, result);
+        if (!relationMap.has(keyValue)) relationMap.set(keyValue, result);
       }
     }
 
@@ -337,7 +331,7 @@ export class LazyRelationContext {
     
     // Build conditions
     const conditions: ConditionObject = mergeConditions(
-      { __raw__: [`${tableName}.${targetKey} = ANY(?::${pgType})`, [values]] },
+      { __raw__: [pgAnyOf(`${tableName}.${targetKey}`, pgType), [values]] },
       config.conditions,
     );
     
@@ -373,8 +367,7 @@ export class LazyRelationContext {
     // Build unnest parameters with type inference (use sqlCast if available)
     const unnestParams = columnArrays.map((arr, index) => {
       const sqlCast = sqlCastMap.get(targetKeys[index]);
-      const pgType = inferPgArrayType(arr, sqlCast);
-      return `?::${pgType}`;
+      return keyArrayParam(TargetClass, targetKeys[index], inferPgArrayType(arr, sqlCast));
     }).join(', ');
     
     const unnestAlias = `_unnest_${tableName}`;
@@ -494,7 +487,6 @@ export class LazyRelationContext {
     const { sql: lateralSql } = TargetClass.buildSelectSQL(
       lateralConditions,
       {
-        tableName,
         order: config.order || undefined,
         limit,
       },
@@ -502,7 +494,7 @@ export class LazyRelationContext {
     );
     
     // Build final SQL
-    const sql = `SELECT ${tableName}.* FROM unnest(?::${pgType}) AS _keys(key) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
+    const sql = `SELECT ${tableName}.* FROM unnest(${keyArrayParam(TargetClass, targetKey, pgType)}) AS _keys(key) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
     const params = [values, ...lateralParams];
     
     // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
@@ -532,8 +524,7 @@ export class LazyRelationContext {
     // Build unnest parameters (use sqlCast if available)
     const unnestParams = columnArrays.map((arr, index) => {
       const sqlCast = sqlCastMap.get(targetKeys[index]);
-      const pgType = inferPgArrayType(arr, sqlCast);
-      return `?::${pgType}`;
+      return keyArrayParam(TargetClass, targetKeys[index], inferPgArrayType(arr, sqlCast));
     }).join(', ');
     
     const keyAliases = targetKeys.map((_, i) => `key${i}`).join(', ');
@@ -548,7 +539,6 @@ export class LazyRelationContext {
     const { sql: lateralSql } = TargetClass.buildSelectSQL(
       lateralConditions,
       {
-        tableName,
         order: config.order || undefined,
         limit,
       },
@@ -585,7 +575,6 @@ export class LazyRelationContext {
     values: unknown[],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const tableName = TargetClass.getTableName();
     const limit = config.limit!;
     const orderBy = config.order || targetKey;
     
@@ -596,7 +585,6 @@ export class LazyRelationContext {
       cteConditions,
       {
         select: `*, ROW_NUMBER() OVER (PARTITION BY ${targetKey} ORDER BY ${orderBy}) AS _rn`,
-        tableName,
       },
       cteParams
     );
@@ -625,13 +613,12 @@ export class LazyRelationContext {
     tuples: unknown[][],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const tableName = TargetClass.getTableName();
     const limit = config.limit!;
     const orderBy = config.order || targetKeys.join(', ');
     const partitionBy = targetKeys.join(', ');
     
     // Build CTE params and SQL
-    const cteParams: unknown[] = tuples.flat();
+    const cteParams: unknown[] = [];
     
     // Build composite IN clause placeholders
     const tuplePlaceholders = tuples.map(() => {
@@ -641,14 +628,13 @@ export class LazyRelationContext {
     
     // Build CTE conditions (composite IN + additional conditions)
     const inClause = `(${targetKeys.join(', ')}) IN (${tuplePlaceholders})`;
-    const cteConditions: ConditionObject = TargetClass._scopedConditions(mergeConditions({ __raw__: inClause }, config.conditions));
+    const cteConditions: ConditionObject = TargetClass._scopedConditions(mergeConditions({ __raw__: [inClause, tuples.flat()] }, config.conditions));
     
     // Build inner SQL using buildSelectSQL
     const { sql: cteSql } = TargetClass.buildSelectSQL(
       cteConditions,
       {
         select: `*, ROW_NUMBER() OVER (PARTITION BY ${partitionBy} ORDER BY ${orderBy}) AS _rn`,
-        tableName,
       },
       cteParams
     );

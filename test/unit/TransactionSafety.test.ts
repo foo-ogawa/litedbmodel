@@ -17,6 +17,8 @@ import type { Logger, DBConnection } from '../../src/drivers/types';
 import { DBModel, getTransactionConnection } from '../../src/DBModel';
 import { DBHandler } from '../../src/DBHandler';
 import { TransactionClosedError } from '../../src/types';
+import { isConnectionError } from '../../src/connection-errors';
+import { isRetryableTxError } from '../../src/scp/tx-options';
 import * as publicApi from '../../src';
 import { fakePgPool, fakeMysqlPool, sentSql } from '../helpers/fakePools';
 
@@ -354,7 +356,7 @@ describe('DBModel.transaction (v1 branch)', () => {
 
     it('is not a retryable error', () => {
       const error = new TransactionClosedError(true);
-      expect((DBModel as unknown as { isRetryableError(e: Error): boolean }).isRetryableError(error)).toBe(false);
+      expect(isRetryableTxError(error, isConnectionError)).toBe(false);
     });
 
     it('COMMITs when func awaits every query, including through Promise.all', async () => {

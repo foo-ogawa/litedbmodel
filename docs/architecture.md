@@ -389,8 +389,9 @@ compile`）。「中間 IR の形」ではなく、次の2つが実体である:
   リーフ（`` `assembleDynamicWhere` (`src/scp/leaves.ts`) ``）が生存断片を連結する（文字列 scan はしない）。
 - **`?`→`$N` はプレースホルダ変換であって最終 SQL 確定後**（PG のみ・左から機械変換1パス）。SKIP で形が
   変わるため生成段では確定できない。`` `toDollarPlaceholders` (`src/scp/dialect.ts`) `` が最終フラットテキストを
-  一度だけ走査する（番号振り直し問題は設計から消滅）。ランタイムの `` `renderPlaceholders`
-  (`src/scp/makesql/handler.ts`) `` は quote-aware（文字列リテラル内の `?` はプレースホルダにしない）。
+  一度だけ走査する（番号振り直し問題は設計から消滅）。どの `?` がプレースホルダかの判定は 1 つ（`` `replacePlaceholders`
+  (`src/DBValues.ts`) ``。文字列・引用符付きの名前・コメント・ドル引用符の中の `?` は対象外）で、5 言語の一致を
+  `conformance/vectors/placeholders.tsv` で確かめる。
 - **IN リストの件数展開もランタイム/ドライバ側**: 非空配列は方言のサーバ側展開（PG `= ANY(?)`・MySQL
   `JSON_TABLE`・SQLite `json_each`）で **ONE param・静的テキスト**、**空配列は `1 = 0`**（param なし・v1 と一致。
   `src/scp/makesql/json-array.ts`）。

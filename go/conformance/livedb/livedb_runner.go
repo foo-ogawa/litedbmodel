@@ -514,6 +514,42 @@ var dispatch = map[string]entryFn{
 		}
 		return my.RenameNotes(ctx, rows)
 	},
+	"createStamps": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
+		if postgres {
+			return pg.CreateStamps(ctx, optI64s(in, "rows_id"), optStrs(in, "rows_at"))
+		}
+		rows := make([]my.CreateStampsRecord, 0)
+		for _, r := range records(in) {
+			rows = append(rows, my.CreateStampsRecord{At: optStr(r, "at"), Id: optI64(r, "id")})
+		}
+		return my.CreateStamps(ctx, rows)
+	},
+	"moveStamps": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
+		if postgres {
+			return pg.MoveStamps(ctx, optI64s(in, "rows_id"), optStrs(in, "rows_at"))
+		}
+		rows := make([]my.MoveStampsRecord, 0)
+		for _, r := range records(in) {
+			rows = append(rows, my.MoveStampsRecord{At: optStr(r, "at"), Id: optI64(r, "id")})
+		}
+		return my.MoveStamps(ctx, rows)
+	},
+	"stampsAt": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
+		if postgres {
+			return pg.StampsAt(ctx, *optStr(in, "at"))
+		}
+		return my.StampsAt(ctx, *optStr(in, "at"))
+	},
+	"stampsIn": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
+		times := make([]string, 0)
+		for _, t := range optStrs(in, "times") {
+			times = append(times, *t)
+		}
+		if postgres {
+			return pg.StampsIn(ctx, times)
+		}
+		return my.StampsIn(ctx, times)
+	},
 }
 
 // callEntry runs one vector's endpoint. The catch-all is kept as a runtime guard, but it is no

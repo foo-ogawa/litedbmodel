@@ -18,7 +18,7 @@
 import type { DBDriver, DBConnection, QueryResult, Logger } from './drivers/types';
 import type { DBConfig } from './types';
 import { defaultLogger } from './drivers/types';
-import { setTypeCastImpl, type TypeCastFunctions } from './TypeCast';
+import { defaultTypeCast, setTypeCastImpl, type TypeCastFunctions } from './TypeCast';
 
 // Static imports for drivers (pg/better-sqlite3/mysql2 are still optional at runtime)
 import { PostgresDriver, closeAllPools as closeAllPostgresPools } from './drivers/postgres';
@@ -66,13 +66,13 @@ function createDriver(config: DBConfig, options?: DBHandlerOptions): DBDriver {
 /**
  * Get type cast functions for the specified driver.
  */
-function getTypeCastForDriver(driverType: 'postgres' | 'sqlite' | 'mysql'): TypeCastFunctions {
+export function getTypeCastForDriver(driverType: 'postgres' | 'sqlite' | 'mysql'): TypeCastFunctions {
   if (driverType === 'sqlite') {
     return {
       castToDatetime: SqliteHelper.castToDatetime,
       castToBoolean: SqliteHelper.castToBoolean,
       castToIntegerArray: SqliteHelper.castToIntegerArray,
-      castToNumericArray: (val: unknown) => SqliteHelper.castToIntegerArray(val).map((v: number) => v as number | null),
+      castToNumericArray: defaultTypeCast.castToNumericArray,
       castToStringArray: SqliteHelper.castToStringArray,
       castToBooleanArray: (val: unknown) => {
         const arr = SqliteHelper.castToStringArray(val);
@@ -89,7 +89,7 @@ function getTypeCastForDriver(driverType: 'postgres' | 'sqlite' | 'mysql'): Type
       castToDatetime: MysqlHelper.castToDatetime,
       castToBoolean: MysqlHelper.castToBoolean,
       castToIntegerArray: MysqlHelper.castToIntegerArray,
-      castToNumericArray: (val: unknown) => MysqlHelper.castToIntegerArray(val).map((v: number) => v as number | null),
+      castToNumericArray: defaultTypeCast.castToNumericArray,
       castToStringArray: MysqlHelper.castToStringArray,
       castToBooleanArray: (val: unknown) => {
         const arr = MysqlHelper.castToStringArray(val);

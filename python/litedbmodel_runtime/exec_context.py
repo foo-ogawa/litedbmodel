@@ -747,7 +747,17 @@ def with_transaction_decided(
                 _tx_control("ROLLBACK")
                 destroy = False
                 return decision.value
-            _tx_control("COMMIT")
+            try:
+                _tx_control("COMMIT")
+            except BaseException:
+                # A refused COMMIT can leave the tx open (SQLite: a deferred constraint), and the driver may
+                # keep the connection: end it, BEST-EFFORT, then re-raise the ORIGINAL failure. destroy
+                # stays True.
+                try:
+                    _tx_control("ROLLBACK")
+                except Exception:
+                    pass
+                raise
             destroy = False
             # WRITER-STICKY (Phase C-1, read-your-writes): a committed tx marks the sticky clock so
             # subsequent reads within `writer_sticky_duration` route to the writer pool (v1

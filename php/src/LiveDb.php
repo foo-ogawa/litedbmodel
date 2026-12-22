@@ -58,23 +58,16 @@ final class LiveDb
  */
 final class PgLivePdo extends \PDO
 {
-    private static function rewrite(string $sql): string
-    {
-        // Every `$<digits>` on the compiled surface is a bound param position (the render pipeline
-        // never emits a `$N` inside a string literal), so a global replace is safe.
-        return preg_replace('/\$\d+/', '?', $sql) ?? $sql;
-    }
-
     #[\ReturnTypeWillChange]
     public function prepare(string $query, array $options = []): \PDOStatement|false
     {
-        return parent::prepare(self::rewrite($query), $options);
+        return parent::prepare(StaticBundle::positionalPlaceholders($query), $options);
     }
 
     #[\ReturnTypeWillChange]
     public function exec(string $statement): int|false
     {
-        return parent::exec(self::rewrite($statement));
+        return parent::exec(StaticBundle::positionalPlaceholders($statement));
     }
 }
 
@@ -501,10 +494,11 @@ final class MysqlReturning
             throw new \RuntimeException("scp write(mysql): a write…RETURNING needs a WHERE to recover its rows ('{$writeSql}')");
         }
         $whereSql = trim(substr($writeSql, $wherePos + strlen(' where ')));
-        $leading = substr_count(substr($writeSql, 0, $wherePos), '?');
         $binds = [];
-        for ($i = 0, $n = substr_count($whereSql, '?'); $i < $n; $i++) {
-            $binds[] = new ReselectBind('param', $leading + $i);
+        for ($n = 0, $at = StaticBundle::nextPlaceholder($writeSql, 0); $at !== null; $n++, $at = StaticBundle::nextPlaceholder($writeSql, $at + 1)) {
+            if ($at > $wherePos) {
+                $binds[] = new ReselectBind('param', $n);
+            }
         }
         // The DELETE: its pre-image is a LOCKING read — it reads the latest committed rows (not an older
         // snapshot) and holds them, so no other session can remove them first — and the DELETE must

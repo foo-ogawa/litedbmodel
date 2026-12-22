@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 import { DBBoolValue, DBNullValue, DBNotNullValue, DBImmediateValue, DBToken, DBSubquery, DBExists, type SubqueryCondition, type SqlCastFormatter } from './DBValues';
 import { getSqlCastFormatter } from './drivers';
 import { normalizeConditions, withDefaultFilter, defaultFilterFragment, type ConditionObject } from './DBConditions';
-import { initDBHandler, getDBHandler, createHandlerWithConnection, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
+import { initDBHandler, getDBHandler, createHandlerWithConnection, getTypeCastForDriver, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, TransactionOptions, LimitConfig, DBConfigOptions, PkeyResult, InternalInsertOptions, InternalUpdateOptions, InternalDeleteOptions, ReturningKey } from './types';
 import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContextError } from './types';
 import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, orderToString, createOrCond } from './Column';
@@ -14,8 +14,10 @@ import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFra
 import { createMiddleware as createMiddlewareFn, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
 import { serializeRecord, getColumnMeta, getPrimaryKey, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
 import { getTypeCast, getSqlBuilder } from './drivers';
+import { getTypeCast as currentTypeCast, type TypeCastFunctions } from './TypeCast';
 import { defaultLogger, type DriverTypeCast } from './drivers/types';
 import { isConnectionError, isUnretriedConnectionError, assertNestedConnection, createTransactionGuard } from './connection-errors';
+import { isRetryableTxError } from './scp/tx-options';
 
 // Import LazyRelation module (static import for Vitest compatibility)
 import { LazyRelationContext, type RelationType, type RelationConfig } from './LazyRelation';
@@ -97,6 +99,9 @@ export function getTransactionClient(): DBConnection | undefined {
 // ============================================
 // DBModel - Base Model Class
 // ============================================
+
+/** The casts of each driver, made once. */
+const readTypeCasts: Partial<Record<'postgres' | 'mysql' | 'sqlite', TypeCastFunctions>> = {};
 
 /**
  * Base class for all database models in litedbmodel.
@@ -471,6 +476,20 @@ export abstract class DBModel {
   }
 
   /**
+   * The casts for the values this model's driver returns; the configured ones where no handler is
+   * initialized. Read by the `typeCastFromDB` that `@model` generates. @internal
+   */
+  static _readTypeCast(): TypeCastFunctions {
+    let driver: 'postgres' | 'mysql' | 'sqlite';
+    try {
+      driver = this.getDriverType();
+    } catch {
+      return currentTypeCast();
+    }
+    return readTypeCasts[driver] ??= getTypeCastForDriver(driver);
+  }
+
+  /**
    * Get SQL cast formatter for the current driver.
    * Returns undefined if DBHandler is not initialized (safe for tests).
    * @internal
@@ -748,6 +767,25 @@ export abstract class DBModel {
   // ============================================
 
   /**
+   * The `WITH …` in front of a statement that reads this model, its values appended to `params`: the custom
+   * CTE first, then the QUERY of a query-based model under the model's name, unless the custom CTE took it.
+   * @internal
+   */
+  private static _withClause(custom: SelectOptions['cte'], params: unknown[], withQuery = true): string {
+    const ctes: string[] = [];
+    if (custom) {
+      ctes.push(`${custom.name} AS (${custom.sql})`);
+      params.push(...(custom.params ?? []));
+    }
+    const query = withQuery && custom?.name !== this.getCTEAlias() ? this._resolveQuery() : null;
+    if (query) {
+      ctes.push(`${this.getCTEAlias()} AS (${query.sql})`);
+      params.push(...query.params);
+    }
+    return ctes.length > 0 ? `WITH ${ctes.join(', ')} ` : '';
+  }
+
+  /**
    * Build SELECT SQL from conditions and options
    * @internal
    */
@@ -757,27 +795,11 @@ export abstract class DBModel {
     options: SelectOptions = {}
   ): { sql: string; params: unknown[] } {
     const params: unknown[] = [];
-    const isQueryBased = this.isQueryBased();
-    const cteAlias = this.getCTEAlias();
-    const tableName = options.tableName || (isQueryBased ? cteAlias : this.TABLE_NAME);
+    const tableName = options.tableName || (this.isQueryBased() ? this.getCTEAlias() : this.TABLE_NAME);
     const selectCols = options.select || this.SELECT_COLUMN;
 
-    // Parameter order (matches SQL order):
-    // 1. CTE params (WITH clause)
-    // 2. Query params (query-based model)
-    // 3. Join params (FROM/JOIN clause)
-    // 4. Condition params (WHERE clause, added by compile)
-
-    // Handle custom CTE params first
-    if (options.cte?.params && options.cte.params.length > 0) {
-      params.push(...options.cte.params);
-    }
-
-    // Handle QUERY params (prepended to all other params)
-    const queryParams = this.getQueryParams();
-    if (queryParams.length > 0) {
-      params.push(...queryParams);
-    }
+    // The values are bound in the order of the text: WITH, then JOIN, then WHERE
+    let sql = this._withClause(options.cte, params);
 
     // Handle JOIN params (prepended to condition params)
     if (options.joinParams && options.joinParams.length > 0) {
@@ -787,24 +809,6 @@ export abstract class DBModel {
     // Get formatter for driver-specific SQL type casting (safe for tests)
     const formatter = this._getSqlCastFormatter();
     const whereClause = this._whereClause(conditions, params, formatter);
-
-    // Build CTE prefix
-    let sql = '';
-    
-    // Custom CTE takes precedence
-    if (options.cte) {
-      sql = `WITH ${options.cte.name} AS (${options.cte.sql}) `;
-    }
-    
-    // Query-based CTE (append with comma if custom CTE exists)
-    const querySQL = this._getQuerySQL();
-    if (isQueryBased && querySQL) {
-      if (sql) {
-        sql = sql.slice(0, -1) + `, ${cteAlias} AS (${querySQL}) `;
-      } else {
-        sql = `WITH ${cteAlias} AS (${querySQL}) `;
-      }
-    }
 
     sql += `SELECT ${selectCols} FROM ${tableName}`;
     
@@ -874,13 +878,11 @@ export abstract class DBModel {
     params: unknown[] = []
   ): { sql: string; params: unknown[] } {
     // Build SQL fragment (without FIND_FILTER for flexibility)
-    const tableName = options.tableName || this.TABLE_NAME;
+    const tableName = options.tableName || (this.isQueryBased() ? this.getCTEAlias() : this.TABLE_NAME);
     const selectCols = options.select || this.SELECT_COLUMN;
 
-    // Handle CTE params first
-    if (options.cte?.params && options.cte.params.length > 0) {
-      params.push(...options.cte.params);
-    }
+    // A statement that reads the custom CTE itself does not read this model
+    let sql = this._withClause(options.cte, params, !options.cte || tableName !== options.cte.name);
 
     // Handle JOIN params
     if (options.joinParams && options.joinParams.length > 0) {
@@ -891,14 +893,6 @@ export abstract class DBModel {
     // Get formatter for driver-specific SQL type casting (safe for tests)
     const formatter = this._getSqlCastFormatter();
     const whereClause = normalizedCond.compile(params, formatter);
-
-    // Build SQL
-    let sql = '';
-    
-    // Custom CTE
-    if (options.cte) {
-      sql = `WITH ${options.cte.name} AS (${options.cte.sql}) `;
-    }
 
     sql += `SELECT ${selectCols} FROM ${tableName}`;
     
@@ -1046,7 +1040,7 @@ export abstract class DBModel {
     } else {
       // Condition object mode
       const options = optionsOrParams as SelectOptions;
-      shouldCheckLimit = effectiveHardLimit != null && !options.limit;
+      shouldCheckLimit = effectiveHardLimit != null && options.limit === undefined;
       const effectiveOptions = (shouldCheckLimit && effectiveHardLimit != null)
         ? { ...options, limit: effectiveHardLimit + 1 }
         : options;
@@ -1082,26 +1076,13 @@ export abstract class DBModel {
     options: { tableName?: string } = {}
   ): Promise<number> {
     const params: unknown[] = [];
-    const isQueryBased = this.isQueryBased();
-    const cteAlias = this.getCTEAlias();
-    const tableName = options.tableName || (isQueryBased ? cteAlias : this.TABLE_NAME);
+    const tableName = options.tableName || (this.isQueryBased() ? this.getCTEAlias() : this.TABLE_NAME);
 
-    // Handle QUERY params first (prepended to all other params)
-    const queryParams = this.getQueryParams();
-    if (queryParams.length > 0) {
-      params.push(...queryParams);
-    }
+    let sql = this._withClause(undefined, params);
 
     // Get formatter for driver-specific SQL type casting (safe for tests)
     const formatter = this._getSqlCastFormatter();
     const whereClause = this._whereClause(conditions, params, formatter);
-
-    // Build CTE prefix if query-based
-    let sql = '';
-    const countQuerySQL = this._getQuerySQL();
-    if (isQueryBased && countQuerySQL) {
-      sql = `WITH ${cteAlias} AS (${countQuerySQL}) `;
-    }
 
     sql += `SELECT COUNT(*) as count FROM ${tableName}`;
     if (whereClause) {
@@ -1796,16 +1777,6 @@ export abstract class DBModel {
   }
 
   /**
-   * Get the QUERY SQL string (resolves SqlFragment if needed).
-   * @internal
-   */
-  protected static _getQuerySQL(): string | null {
-    if (this.QUERY === null) return null;
-    if (typeof this.QUERY === 'string') return this.QUERY;
-    return this.QUERY.sql;
-  }
-
-  /**
    * Get query parameters (set via withQuery()).
    * @internal
    */
@@ -2304,6 +2275,8 @@ export abstract class DBModel {
 
   /**
    * Generate LIKE pattern string
+   *
+   * On SQLite the condition must name the escape character: [sql`${User.name} LIKE ? ESCAPE '\\'`, pattern]
    */
   static makeLikeString(
     src: string,
@@ -2388,7 +2361,7 @@ export abstract class DBModel {
       
       // Apply hardLimit + 1 to detect overflow without fetching all records
       const hardLimit = this._limitConfig.findHardLimit; // the calling model's own cap, not the root's (#354)
-      const shouldCheckLimit = hardLimit != null && !opts?.limit;
+      const shouldCheckLimit = hardLimit != null && opts?.limit === undefined;
       const effectiveOpts = shouldCheckLimit
         ? { ...opts, limit: hardLimit + 1 }
         : opts;
@@ -2984,8 +2957,8 @@ export abstract class DBModel {
       // -fallback op (CTE / QUERY view / updateMany / findById) join a `transaction(fn)` correctly.
       const rt = this._getScpRuntime();
       if (rt !== null && this._scpUsable()) {
-        const { rows } = await this._scpRawExecute(s, p || [], rt);
-        return { rows, rowCount: rows.length };
+        const { rows, rowCount } = await this._scpRawExecute(s, p || [], rt);
+        return { rows, rowCount: rowCount ?? rows.length };
       }
 
       const handler = this.getHandler();
@@ -3217,7 +3190,7 @@ export abstract class DBModel {
           retryOnError &&
           attempt < retryLimit &&
           !isUnretriedConnectionError(error, { committing, givenConnection: options.connection !== undefined }) &&
-          this.isRetryableError(error as Error)
+          isRetryableTxError(error, isConnectionError)
         ) {
           afterConnectionError = isConnectionError(error as Error);
           await this.sleep(retryDuration * Math.pow(2, attempt - 1));
@@ -3267,24 +3240,6 @@ export abstract class DBModel {
     };
     if (scpConnection) scpAcquired.set(connection, scpConnection);
     return connection;
-  }
-
-  /**
-   * Check if error is retryable (deadlock, serialization failure, etc.)
-   */
-  private static isRetryableError(error: Error): boolean {
-    if (isConnectionError(error)) {
-      return true;
-    }
-
-    const message = error.message || '';
-    return (
-      message.includes('The transaction might succeed if retried') ||
-      message.includes('try restarting transaction') ||
-      message.includes('could not serialize access due to concurrent update') ||
-      message.includes('Deadlock found') ||
-      message.includes('Lock wait timeout exceeded')
-    );
   }
 
   /**

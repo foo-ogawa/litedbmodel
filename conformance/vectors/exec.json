@@ -4453,7 +4453,7 @@
             "$bigint": "1"
           },
           "lastInsertRowid": {
-            "$bigint": "4"
+            "$bigint": "3"
           }
         }
       ],
@@ -4664,7 +4664,7 @@
             "$bigint": "1"
           },
           "lastInsertRowid": {
-            "$bigint": "4"
+            "$bigint": "3"
           }
         }
       ],
@@ -5128,7 +5128,7 @@
             "$bigint": "2"
           },
           "lastInsertRowid": {
-            "$bigint": "4"
+            "$bigint": "3"
           }
         }
       ],
@@ -5969,7 +5969,7 @@
             "$bigint": "0"
           },
           "lastInsertRowid": {
-            "$bigint": "4"
+            "$bigint": "3"
           }
         }
       ],
@@ -6236,7 +6236,7 @@
             "$bigint": "1"
           },
           "lastInsertRowid": {
-            "$bigint": "4"
+            "$bigint": "3"
           }
         }
       ],
@@ -6501,7 +6501,7 @@
             "$bigint": "0"
           },
           "lastInsertRowid": {
-            "$bigint": "4"
+            "$bigint": "3"
           }
         }
       ],
@@ -6765,7 +6765,7 @@
             "$bigint": "1"
           },
           "lastInsertRowid": {
-            "$bigint": "4"
+            "$bigint": "3"
           }
         }
       ],
@@ -7009,7 +7009,7 @@
             "$bigint": "1"
           },
           "lastInsertRowid": {
-            "$bigint": "4"
+            "$bigint": "3"
           }
         }
       ],
@@ -8718,6 +8718,515 @@
           },
           "label": "gamma",
           "ts": "2026-03-15 23:59:59"
+        }
+      ],
+      "expectedCap": null
+    },
+    {
+      "name": "createStamps: batch INSERT of a datetime column [sqlite]",
+      "kind": "exec",
+      "dialect": "sqlite",
+      "entry": "createStamps",
+      "input": {
+        "rows": [
+          {
+            "id": 4,
+            "at": "2026-06-01 04:30:00"
+          },
+          {
+            "id": 5,
+            "at": "2026-06-03 00:00:00"
+          }
+        ]
+      },
+      "case": "createStamps: batch INSERT of a datetime column",
+      "expectedStatements": [
+        {
+          "sql": "INSERT INTO conf_stamps (at, id) SELECT json_extract(value, '$.at'), json_extract(value, '$.id') FROM json_each(?)",
+          "params": [
+            "[{\"id\":4,\"at\":\"2026-06-01 04:30:00\"},{\"id\":5,\"at\":\"2026-06-03 00:00:00\"}]"
+          ]
+        }
+      ],
+      "expectedResult": [
+        {
+          "changes": {
+            "$bigint": "2"
+          },
+          "lastInsertRowid": {
+            "$bigint": "5"
+          }
+        }
+      ],
+      "expectedDbState": [
+        {
+          "query": "SELECT id FROM conf_stamps WHERE at = '2026-06-01 04:30:00' ORDER BY id",
+          "rows": [
+            {
+              "id": {
+                "$bigint": "2"
+              }
+            },
+            {
+              "id": {
+                "$bigint": "4"
+              }
+            }
+          ]
+        }
+      ],
+      "expectedCap": null
+    },
+    {
+      "name": "createStamps: batch INSERT of a datetime column [postgres]",
+      "kind": "exec",
+      "dialect": "postgres",
+      "entry": "createStamps",
+      "input": {
+        "rows_id": [
+          4,
+          5
+        ],
+        "rows_at": [
+          "2026-06-01 04:30:00",
+          "2026-06-03 00:00:00"
+        ]
+      },
+      "case": "createStamps: batch INSERT of a datetime column",
+      "expectedStatements": [
+        {
+          "sql": "INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE($1, ARRAY[(NULL::\"conf_stamps\").at]), $2::bigint[]) AS v(at, id)",
+          "params": [
+            [
+              "2026-06-01 04:30:00",
+              "2026-06-03 00:00:00"
+            ],
+            [
+              4,
+              5
+            ]
+          ]
+        }
+      ],
+      "expectedResult": [
+        {
+          "changes": {
+            "$bigint": "2"
+          },
+          "lastInsertRowid": {
+            "$bigint": "0"
+          }
+        }
+      ],
+      "expectedDbState": [
+        {
+          "query": "SELECT id FROM conf_stamps WHERE at = '2026-06-01 04:30:00' ORDER BY id",
+          "rows": [
+            {
+              "id": {
+                "$bigint": "2"
+              }
+            },
+            {
+              "id": {
+                "$bigint": "4"
+              }
+            }
+          ]
+        }
+      ],
+      "expectedCap": null
+    },
+    {
+      "name": "createStamps: batch INSERT of a datetime column [mysql]",
+      "kind": "exec",
+      "dialect": "mysql",
+      "entry": "createStamps",
+      "input": {
+        "rows": [
+          {
+            "id": 4,
+            "at": "2026-06-01 04:30:00"
+          },
+          {
+            "id": 5,
+            "at": "2026-06-03 00:00:00"
+          }
+        ]
+      },
+      "case": "createStamps: batch INSERT of a datetime column",
+      "expectedStatements": [
+        {
+          "sql": "INSERT INTO conf_stamps (at, id) SELECT JSON_UNQUOTE(jt.at), JSON_UNQUOTE(jt.id) FROM JSON_TABLE(?, '$[*]' COLUMNS(at JSON PATH '$.at', id JSON PATH '$.id')) jt",
+          "params": [
+            "[{\"id\":4,\"at\":\"2026-06-01 04:30:00\"},{\"id\":5,\"at\":\"2026-06-03 00:00:00\"}]"
+          ]
+        }
+      ],
+      "expectedResult": [
+        {
+          "changes": {
+            "$bigint": "2"
+          },
+          "lastInsertRowid": {
+            "$bigint": "0"
+          }
+        }
+      ],
+      "expectedDbState": [
+        {
+          "query": "SELECT id FROM conf_stamps WHERE at = '2026-06-01 04:30:00' ORDER BY id",
+          "rows": [
+            {
+              "id": {
+                "$bigint": "2"
+              }
+            },
+            {
+              "id": {
+                "$bigint": "4"
+              }
+            }
+          ]
+        }
+      ],
+      "expectedCap": null
+    },
+    {
+      "name": "moveStamps: batch UPDATE of a datetime column [sqlite]",
+      "kind": "exec",
+      "dialect": "sqlite",
+      "entry": "moveStamps",
+      "input": {
+        "rows": [
+          {
+            "id": 1,
+            "at": "2026-06-01 04:30:00"
+          },
+          {
+            "id": 2,
+            "at": "2026-06-01 03:00:00"
+          }
+        ]
+      },
+      "case": "moveStamps: batch UPDATE of a datetime column",
+      "expectedStatements": [
+        {
+          "sql": "UPDATE conf_stamps SET at = (SELECT json_extract(je.value, '$.at') FROM json_each(?) je WHERE json_extract(je.value, '$.id') = conf_stamps.id LIMIT 1) WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?))",
+          "params": [
+            "[{\"id\":1,\"at\":\"2026-06-01 04:30:00\"},{\"id\":2,\"at\":\"2026-06-01 03:00:00\"}]",
+            "[{\"id\":1,\"at\":\"2026-06-01 04:30:00\"},{\"id\":2,\"at\":\"2026-06-01 03:00:00\"}]"
+          ]
+        }
+      ],
+      "expectedResult": [
+        {
+          "changes": {
+            "$bigint": "2"
+          },
+          "lastInsertRowid": {
+            "$bigint": "3"
+          }
+        }
+      ],
+      "expectedDbState": [
+        {
+          "query": "SELECT id FROM conf_stamps WHERE at = '2026-06-01 04:30:00' ORDER BY id",
+          "rows": [
+            {
+              "id": {
+                "$bigint": "1"
+              }
+            }
+          ]
+        }
+      ],
+      "expectedCap": null
+    },
+    {
+      "name": "moveStamps: batch UPDATE of a datetime column [postgres]",
+      "kind": "exec",
+      "dialect": "postgres",
+      "entry": "moveStamps",
+      "input": {
+        "rows_id": [
+          1,
+          2
+        ],
+        "rows_at": [
+          "2026-06-01 04:30:00",
+          "2026-06-01 03:00:00"
+        ]
+      },
+      "case": "moveStamps: batch UPDATE of a datetime column",
+      "expectedStatements": [
+        {
+          "sql": "UPDATE conf_stamps AS t SET at = v.at FROM UNNEST($1::bigint[], COALESCE($2, ARRAY[(NULL::\"conf_stamps\").at])) AS v(id, at) WHERE t.id = v.id",
+          "params": [
+            [
+              1,
+              2
+            ],
+            [
+              "2026-06-01 04:30:00",
+              "2026-06-01 03:00:00"
+            ]
+          ]
+        }
+      ],
+      "expectedResult": [
+        {
+          "changes": {
+            "$bigint": "2"
+          },
+          "lastInsertRowid": {
+            "$bigint": "0"
+          }
+        }
+      ],
+      "expectedDbState": [
+        {
+          "query": "SELECT id FROM conf_stamps WHERE at = '2026-06-01 04:30:00' ORDER BY id",
+          "rows": [
+            {
+              "id": {
+                "$bigint": "1"
+              }
+            }
+          ]
+        }
+      ],
+      "expectedCap": null
+    },
+    {
+      "name": "moveStamps: batch UPDATE of a datetime column [mysql]",
+      "kind": "exec",
+      "dialect": "mysql",
+      "entry": "moveStamps",
+      "input": {
+        "rows": [
+          {
+            "id": 1,
+            "at": "2026-06-01 04:30:00"
+          },
+          {
+            "id": 2,
+            "at": "2026-06-01 03:00:00"
+          }
+        ]
+      },
+      "case": "moveStamps: batch UPDATE of a datetime column",
+      "expectedStatements": [
+        {
+          "sql": "UPDATE conf_stamps AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', at JSON PATH '$.at')) AS v ON u.id = v.id SET u.at = JSON_UNQUOTE(v.at)",
+          "params": [
+            "[{\"id\":1,\"at\":\"2026-06-01 04:30:00\"},{\"id\":2,\"at\":\"2026-06-01 03:00:00\"}]"
+          ]
+        }
+      ],
+      "expectedResult": [
+        {
+          "changes": {
+            "$bigint": "2"
+          },
+          "lastInsertRowid": {
+            "$bigint": "0"
+          }
+        }
+      ],
+      "expectedDbState": [
+        {
+          "query": "SELECT id FROM conf_stamps WHERE at = '2026-06-01 04:30:00' ORDER BY id",
+          "rows": [
+            {
+              "id": {
+                "$bigint": "1"
+              }
+            }
+          ]
+        }
+      ],
+      "expectedCap": null
+    },
+    {
+      "name": "stampsAt: a datetime equality [sqlite]",
+      "kind": "exec",
+      "dialect": "sqlite",
+      "entry": "stampsAt",
+      "input": {
+        "at": "2026-06-01 04:30:00"
+      },
+      "case": "stampsAt: a datetime equality",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id FROM conf_stamps WHERE at = ? ORDER BY id ASC",
+          "params": [
+            "2026-06-01 04:30:00"
+          ]
+        }
+      ],
+      "expectedResult": [
+        {
+          "id": {
+            "$bigint": "2"
+          }
+        }
+      ],
+      "expectedCap": null
+    },
+    {
+      "name": "stampsAt: a datetime equality [postgres]",
+      "kind": "exec",
+      "dialect": "postgres",
+      "entry": "stampsAt",
+      "input": {
+        "at": "2026-06-01 04:30:00"
+      },
+      "case": "stampsAt: a datetime equality",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id FROM conf_stamps WHERE at = $1 ORDER BY id ASC",
+          "params": [
+            "2026-06-01 04:30:00"
+          ]
+        }
+      ],
+      "expectedResult": [
+        {
+          "id": {
+            "$bigint": "2"
+          }
+        }
+      ],
+      "expectedCap": null
+    },
+    {
+      "name": "stampsAt: a datetime equality [mysql]",
+      "kind": "exec",
+      "dialect": "mysql",
+      "entry": "stampsAt",
+      "input": {
+        "at": "2026-06-01 04:30:00"
+      },
+      "case": "stampsAt: a datetime equality",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id FROM conf_stamps WHERE at = ? ORDER BY id ASC",
+          "params": [
+            "2026-06-01 04:30:00"
+          ]
+        }
+      ],
+      "expectedResult": [
+        {
+          "id": {
+            "$bigint": "2"
+          }
+        }
+      ],
+      "expectedCap": null
+    },
+    {
+      "name": "stampsIn: a datetime IN-list [sqlite]",
+      "kind": "exec",
+      "dialect": "sqlite",
+      "entry": "stampsIn",
+      "input": {
+        "times": [
+          "2026-06-01 03:00:00",
+          "2026-06-02 00:00:00"
+        ]
+      },
+      "case": "stampsIn: a datetime IN-list",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id FROM conf_stamps WHERE at IN (SELECT value FROM json_each(?)) ORDER BY id ASC",
+          "params": [
+            "[\"2026-06-01 03:00:00\",\"2026-06-02 00:00:00\"]"
+          ]
+        }
+      ],
+      "expectedResult": [
+        {
+          "id": {
+            "$bigint": "1"
+          }
+        },
+        {
+          "id": {
+            "$bigint": "3"
+          }
+        }
+      ],
+      "expectedCap": null
+    },
+    {
+      "name": "stampsIn: a datetime IN-list [postgres]",
+      "kind": "exec",
+      "dialect": "postgres",
+      "entry": "stampsIn",
+      "input": {
+        "times": [
+          "2026-06-01 03:00:00",
+          "2026-06-02 00:00:00"
+        ]
+      },
+      "case": "stampsIn: a datetime IN-list",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id FROM conf_stamps WHERE at = ANY($1) ORDER BY id ASC",
+          "params": [
+            [
+              "2026-06-01 03:00:00",
+              "2026-06-02 00:00:00"
+            ]
+          ]
+        }
+      ],
+      "expectedResult": [
+        {
+          "id": {
+            "$bigint": "1"
+          }
+        },
+        {
+          "id": {
+            "$bigint": "3"
+          }
+        }
+      ],
+      "expectedCap": null
+    },
+    {
+      "name": "stampsIn: a datetime IN-list [mysql]",
+      "kind": "exec",
+      "dialect": "mysql",
+      "entry": "stampsIn",
+      "input": {
+        "times": [
+          "2026-06-01 03:00:00",
+          "2026-06-02 00:00:00"
+        ]
+      },
+      "case": "stampsIn: a datetime IN-list",
+      "expectedStatements": [
+        {
+          "sql": "SELECT id FROM conf_stamps WHERE at IN (SELECT JSON_UNQUOTE(v) FROM JSON_TABLE(?, '$[*]' COLUMNS(v JSON PATH '$')) jt) ORDER BY id ASC",
+          "params": [
+            "[\"2026-06-01 03:00:00\",\"2026-06-02 00:00:00\"]"
+          ]
+        }
+      ],
+      "expectedResult": [
+        {
+          "id": {
+            "$bigint": "1"
+          }
+        },
+        {
+          "id": {
+            "$bigint": "3"
+          }
         }
       ],
       "expectedCap": null

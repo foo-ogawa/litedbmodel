@@ -13,7 +13,8 @@ import type {
   SqlBuildResult,
 } from './types';
 import { takeScope } from './types';
-import { castToJson } from './PostgresHelper';
+import { castToJson, pgArrayLiteral } from './PostgresHelper';
+import { inferPgType, pgAnyOf, pgUnnestArray } from './pg-array-param';
 import { DBToken } from '../DBValues';
 import { formatUTCDate } from '../TypeCast';
 
@@ -29,23 +30,7 @@ export const postgresTypeCast: DriverTypeCast = {
 
   serializeArray<T>(val: T[]): string {
     if (val === null || val === undefined) return null as unknown as string;
-    // PostgreSQL array format: {val1,val2,val3}
-    const escaped = val.map(v => {
-      if (v === null) return 'NULL';
-      if (typeof v === 'string') {
-        // Escape backslashes and quotes
-        const esc = (v as string).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-        // Quote if contains special chars
-        if ((v as string).includes(',') || (v as string).includes('{') || 
-            (v as string).includes('}') || (v as string).includes('"') || 
-            (v as string).includes(' ')) {
-          return `"${esc}"`;
-        }
-        return esc;
-      }
-      return String(v);
-    });
-    return `{${escaped.join(',')}}`;
+    return pgArrayLiteral(val);
   },
 
   deserializeArray<T>(val: unknown): T[] | null {
@@ -122,34 +107,6 @@ function buildJsonToTypeExpr(colRef: string, pgType: string): string {
   return colRef;
 }
 
-/**
- * Infer PostgreSQL type from JavaScript value
- */
-function inferPgType(val: unknown): string {
-  if (val === null || val === undefined) return 'text';
-  if (typeof val === 'number') {
-    return Number.isInteger(val) ? 'int' : 'numeric';
-  }
-  if (typeof val === 'bigint') return 'bigint';
-  if (typeof val === 'boolean') return 'boolean';
-  if (typeof val === 'string') return 'text';
-  if (val instanceof Date) return 'timestamp';
-  if (Array.isArray(val)) {
-    if (val.length === 0) return 'text[]';
-    const first = val.find(v => v !== null && v !== undefined);
-    if (first === undefined) return 'text[]';
-    if (typeof first === 'number') {
-      return Number.isInteger(first) ? 'int[]' : 'numeric[]';
-    }
-    if (typeof first === 'boolean') return 'boolean[]';
-    if (typeof first === 'string') return 'text[]';
-    if (first instanceof Date) return 'timestamp[]';
-    return 'jsonb';  // Complex array -> JSONB
-  }
-  if (typeof val === 'object') return 'jsonb';
-  return 'text';
-}
-
 // ============================================
 // PostgreSQL SQL Builder
 // ============================================
@@ -187,15 +144,7 @@ export const postgresSqlBuilder: SqlBuilder = {
         const sqlCast = sqlCastMap.get(col);
         // Find first non-null value to infer type
         let pgType = sqlCast;
-        if (!pgType && rawRecords) {
-          for (const r of rawRecords) {
-            const val = r[col];
-            if (val !== null && val !== undefined && !(val instanceof DBToken)) {
-              pgType = inferPgType(val);
-              break;
-            }
-          }
-        }
+        if (!pgType && rawRecords) pgType = inferPgType(rawRecords.map((r) => r[col]).filter((v) => !(v instanceof DBToken)));
         pgType = pgType || 'text';
 
         const isArrayType = pgType.endsWith('[]') && pgType !== 'jsonb' && pgType !== 'json';
@@ -234,7 +183,7 @@ export const postgresSqlBuilder: SqlBuilder = {
           unnestArrays.push(`?::text[]`);
           selectExprs.push(`v.${col}::${pgType}`);
         } else {
-          unnestArrays.push(`?::${pgType}[]`);
+          unnestArrays.push(pgUnnestArray(`${pgType}[]`, tableName, col));
           selectExprs.push(`v.${col}`);
         }
       }
@@ -342,15 +291,7 @@ export const postgresSqlBuilder: SqlBuilder = {
     for (const col of allColumns) {
       const sqlCast = sqlCastMap.get(col);
       let pgType = sqlCast;
-      if (!pgType && rawRecords) {
-        for (const r of rawRecords) {
-          const val = r[col];
-          if (val !== null && val !== undefined && !(val instanceof DBToken)) {
-            pgType = inferPgType(val);
-            break;
-          }
-        }
-      }
+      if (!pgType && rawRecords) pgType = inferPgType(rawRecords.map((r) => r[col]).filter((v) => !(v instanceof DBToken)));
       pgType = pgType || 'text';
       colTypes.set(col, pgType);
 
@@ -379,9 +320,7 @@ export const postgresSqlBuilder: SqlBuilder = {
       if (isArrayType || isJsonType) {
         unnestArrays.push(`?::text[]`);
       } else {
-        // Use timestamptz for timestamp type to handle ISO 8601 strings correctly
-        const castType = pgType === 'timestamp' ? 'timestamptz' : pgType;
-        unnestArrays.push(`?::${castType}[]`);
+        unnestArrays.push(pgUnnestArray(`${pgType}[]`, tableName, col));
       }
     }
 
@@ -443,9 +382,9 @@ export const postgresSqlBuilder: SqlBuilder = {
       const colValues = pkeyValues.map(v => v[0]);
       params.push(colValues);
       const sqlCast = sqlCastMap?.get(pkeyColumns[0]);
-      const pgType = sqlCast || inferPgType(colValues.find(v => v !== null && v !== undefined));
+      const pgType = sqlCast || inferPgType(colValues);
       const filter = takeScope(scope, params);
-      const sql = `SELECT ${selectColumn} FROM ${tableName} WHERE ${pkeyColumns[0]} = ANY(?::${pgType}[])${filter === '' ? '' : ` AND ${filter}`}`;
+      const sql = `SELECT ${selectColumn} FROM ${tableName} WHERE ${pgAnyOf(pkeyColumns[0], `${pgType}[]`)}${filter === '' ? '' : ` AND ${filter}`}`;
       return { sql, params };
     }
 
@@ -455,8 +394,8 @@ export const postgresSqlBuilder: SqlBuilder = {
       const colValues = pkeyValues.map(v => v[i]);
       params.push(colValues);
       const sqlCast = sqlCastMap?.get(pkeyColumns[i]);
-      const pgType = sqlCast || inferPgType(colValues.find(v => v !== null && v !== undefined));
-      unnestArrays.push(`?::${pgType}[]`);
+      const pgType = sqlCast || inferPgType(colValues);
+      unnestArrays.push(pgUnnestArray(`${pgType}[]`, tableName, pkeyColumns[i]));
     }
     const filter = takeScope(scope, params);
     const sql = `SELECT ${selectColumn} FROM ${tableName} ` +
@@ -470,6 +409,5 @@ export const postgresSqlBuilder: SqlBuilder = {
     return columns.map(col => `${prefix}${col}`).join(', ');
   },
 
-  inferPgType,
 };
 

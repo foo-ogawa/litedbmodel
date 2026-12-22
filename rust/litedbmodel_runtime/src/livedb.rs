@@ -52,6 +52,7 @@ use crate::connection_routing::{
 use crate::driver::{Driver, PreparedStatement, RunInfo};
 use crate::errors::SqlFailure;
 use crate::exec_context::{SessionConnection, TxConnection};
+use crate::sql_render::placeholder_positions;
 use crate::wire::{WireRow, WireValue};
 
 fn driver_failure(msg: impl Into<String>) -> SqlFailure {
@@ -645,10 +646,10 @@ impl ToSql for PgParam {
             }
             // A timestamp/date target (`= ANY($1)` over a TIMESTAMP/DATE column, #46 item 4): PG
             // infers `timestamp[]` and expects TIMESTAMP binary — `String::to_sql` only accepts text
-            // types and fails. Parse the canonical `YYYY-MM-DD[ HH:MM:SS]` text via chrono and bind
+            // types and fails. Parse the canonical `YYYY-MM-DD[ HH:MM:SS[.ffffff]]` text via chrono and bind
             // the native temporal (tokio-postgres with-chrono-0_4 encodes the binary form).
             PgParam::Str(s) if matches!(*ty, PgType::TIMESTAMP | PgType::TIMESTAMPTZ) => {
-                let dt = chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S")
+                let dt = chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S%.f")
                     .or_else(|_| {
                         chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
                             .map(|d| d.and_hms_opt(0, 0, 0).unwrap())
@@ -785,6 +786,13 @@ fn to_pg_param(v: &Value) -> Result<PgParam, SqlFailure> {
     }
 }
 
+/// The canonical text of a timestamp cell, as PostgreSQL prints it: `YYYY-MM-DD HH:MM:SS`, with its
+/// sub-second digits (at most 6, no trailing zero) when it has any.
+fn timestamp_text(at: chrono::NaiveDateTime) -> String {
+    let text = at.format("%Y-%m-%d %H:%M:%S%.6f").to_string();
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 /// Decode one Postgres column DIRECTLY into the BC-owned [`WireValue`] (one-pass row assembly — no bc
 /// [`Value`] detour), matching the SQLite conformance row encoding. Numbers ride as raw decimal text
 /// ([`WireValue::int`]/[`WireValue::float`]); dates/uuid canonicalize to their text form; NULL → [`WireValue::Null`].
@@ -821,14 +829,10 @@ fn pg_cell_to_wire(row: &tokio_postgres::Row, idx: usize) -> Result<WireValue, S
         // is the v2 read contract (a TIMESTAMP column round-trips as its text, never a driver-native type).
         PgType::TIMESTAMP => row
             .try_get::<_, Option<chrono::NaiveDateTime>>(idx)
-            .map(|o| o.map(|d| WireValue::Str(d.format("%Y-%m-%d %H:%M:%S").to_string().into()))),
+            .map(|o| o.map(|d| WireValue::Str(timestamp_text(d).into()))),
         PgType::TIMESTAMPTZ => row
             .try_get::<_, Option<chrono::DateTime<chrono::Utc>>>(idx)
-            .map(|o| {
-                o.map(|d| {
-                    WireValue::Str(d.naive_utc().format("%Y-%m-%d %H:%M:%S").to_string().into())
-                })
-            }),
+            .map(|o| o.map(|d| WireValue::Str(timestamp_text(d.naive_utc()).into()))),
         PgType::DATE => row
             .try_get::<_, Option<chrono::NaiveDate>>(idx)
             .map(|o| o.map(|d| WireValue::Str(d.format("%Y-%m-%d").to_string().into()))),
@@ -1282,11 +1286,11 @@ fn my_cell_to_wire(row: &MySqlRow, idx: usize) -> Result<WireValue, SqlFailure> 
         // the SAME `YYYY-MM-DD HH:MM:SS` text the seed + the SQLite/PG read use (date→canonical string is
         // the v2 read contract; conformance uses TEXT so this arm is inert there).
         row.try_get::<chrono::DateTime<chrono::Utc>, _>(idx)
-            .map(|d| WireValue::Str(d.naive_utc().format("%Y-%m-%d %H:%M:%S").to_string().into()))
+            .map(|d| WireValue::Str(timestamp_text(d.naive_utc()).into()))
     } else if type_name.contains("DATETIME") {
         // MySQL DATETIME (no tz) maps to `NaiveDateTime`.
         row.try_get::<chrono::NaiveDateTime, _>(idx)
-            .map(|d| WireValue::Str(d.format("%Y-%m-%d %H:%M:%S").to_string().into()))
+            .map(|d| WireValue::Str(timestamp_text(d).into()))
     } else if type_name == "DATE" {
         row.try_get::<chrono::NaiveDate, _>(idx)
             .map(|d| WireValue::Str(d.format("%Y-%m-%d").to_string().into()))
@@ -1708,9 +1712,10 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
         )));
     };
     let where_sql = write_sql[wpos + " where ".len()..].trim().to_string();
-    let leading = write_sql[..wpos].matches('?').count();
-    let binds: Vec<ReselectBind> = (0..where_sql.matches('?').count())
-        .map(|i| ReselectBind::Param(leading + i))
+    let binds: Vec<ReselectBind> = placeholder_positions(&write_sql)
+        .enumerate()
+        .filter(|(_, at)| *at > wpos)
+        .map(|(n, _)| ReselectBind::Param(n))
         .collect();
     // The DELETE: its pre-image is a LOCKING read — it reads the latest committed rows (not an older
     // snapshot) and holds them, so no other session can remove them first — and the DELETE must remove
@@ -2465,6 +2470,28 @@ mod tests {
     use tokio_postgres::types::private::BytesMut;
     use tokio_postgres::types::{FromSql, IsNull};
 
+    /// The MySQL RETURNING recovery binds the placeholders of the write's WHERE, and only those.
+    #[test]
+    fn mysql_reselect_binds_the_placeholder_vectors() {
+        for (text, rendered) in crate::sql_render::tests::placeholder_vectors() {
+            let rs = build_mysql_reselect(&format!(
+                "UPDATE t SET a = '?', b = ? WHERE {text} RETURNING id /*scp:pk=id;ai=*/"
+            ))
+            .unwrap()
+            .unwrap();
+            let count = text.matches('?').count() - rendered.matches('?').count();
+            let bound: Vec<usize> = rs
+                .lock_binds
+                .iter()
+                .map(|b| match b {
+                    ReselectBind::Param(i) => *i,
+                    _ => panic!("{text}: not a param bind"),
+                })
+                .collect();
+            assert_eq!(bound, (1..=count).collect::<Vec<_>>(), "{text}");
+        }
+    }
+
     #[test]
     fn pg_pool_config_keeps_the_conn_string_sslmode() {
         let base = "host=localhost port=5433 user=u password=p dbname=d";
@@ -2651,6 +2678,14 @@ mod tests {
             )
             .to_string(),
             "2024-01-02 03:04:05"
+        );
+        assert_eq!(
+            bound::<chrono::NaiveDateTime>(
+                &PgParam::Str("2024-01-02 03:04:05.0607".into()),
+                &PgType::TIMESTAMP
+            )
+            .to_string(),
+            "2024-01-02 03:04:05.060700"
         );
         assert_eq!(
             bound::<chrono::NaiveDate>(&PgParam::Str("2024-01-02".into()), &PgType::DATE)

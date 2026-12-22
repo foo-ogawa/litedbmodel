@@ -168,7 +168,7 @@ export function sqliteInsertJson(opts: JsonInsertOptions): MakeSQL {
 
   let sql: string;
   if (onConflict && onConflictIgnore) {
-    sql = `INSERT OR IGNORE INTO ${tableName} (${columns.join(', ')}) ${source}`;
+    sql = `INSERT INTO ${tableName} (${columns.join(', ')}) ${source} WHERE true ON CONFLICT (${onConflict.join(', ')}) DO NOTHING`;
   } else if (onConflict && onConflictUpdate) {
     const updateCols = onConflictUpdate === 'all' ? columns : onConflictUpdate;
     const updateClauses = updateCols.map((c) => `${c} = excluded.${c}`);
@@ -176,7 +176,7 @@ export function sqliteInsertJson(opts: JsonInsertOptions): MakeSQL {
     // parser cannot tell whether `ON CONFLICT` binds to the SELECT's source or is the upsert clause
     // unless a `WHERE` terminates the SELECT — without it SQLite raises `near "DO": syntax error`.
     // A `WHERE true` is the standard, semantically-neutral terminator (SQLite docs "Parsing Ambiguity").
-    // Only this SELECT-sourced upsert path needs it; `INSERT OR IGNORE` and the plain INSERT do not.
+    // Every SELECT-sourced `ON CONFLICT` needs it; the plain INSERT does not.
     sql = `INSERT INTO ${tableName} (${columns.join(', ')}) ${source} WHERE true ON CONFLICT (${onConflict.join(', ')}) DO UPDATE SET ${updateClauses.join(', ')}`;
   } else {
     sql = `INSERT INTO ${tableName} (${columns.join(', ')}) ${source}`;

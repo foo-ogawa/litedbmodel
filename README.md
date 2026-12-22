@@ -651,6 +651,18 @@ await User.find([
 ]);
 ```
 
+To search for text that may hold `%`, `_` or `\`, escape it with `makeLikeString`. PostgreSQL and MySQL escape
+with `\` by default; SQLite has no default, so name the escape character there:
+
+```typescript
+await User.find([[sql`${User.name} LIKE ?`, User.makeLikeString(text)]]);               // PostgreSQL, MySQL
+await User.find([[sql`${User.name} LIKE ? ESCAPE '\\'`, User.makeLikeString(text)]]);   // SQLite
+```
+
+A `?` in the text is a placeholder unless it is inside a string, a quoted name or a comment. The PostgreSQL
+JSONB operators `?`, `?|` and `?&` cannot be told apart from one, so call their functions instead:
+`jsonb_exists(col, ?)`, `jsonb_exists_any(col, ?)`, `jsonb_exists_all(col, ?)`.
+
 ### OR Conditions and ORDER BY
 
 ```typescript

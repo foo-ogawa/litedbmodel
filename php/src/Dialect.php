@@ -42,7 +42,7 @@ final class Dialect
     /**
      * Convert the fully-assembled, param-flattened SQL text's `?` placeholders to this dialect's
      * final placeholder style (render.ts `finalize` / dialect.ts `finalizePlaceholders`).
-     * SQLite/MySQL: identity. Postgres: a single left-to-right pass replacing the Nth `?` with
+     * SQLite/MySQL: identity. Postgres: a single left-to-right pass replacing the Nth placeholder with
      * `$N` (spec §8 final one-pass — no number-reassignment problem).
      */
     public function finalizePlaceholders(string $sql): string
@@ -56,19 +56,7 @@ final class Dialect
     /** Postgres `?`→`$1,$2,…` one-pass (dialect.ts `toDollarPlaceholders`). */
     public static function toDollarPlaceholders(string $sql): string
     {
-        $n = 0;
-        $out = '';
-        $len = strlen($sql);
-        for ($i = 0; $i < $len; $i++) {
-            $ch = $sql[$i];
-            if ($ch === '?') {
-                $n += 1;
-                $out .= '$' . $n;
-            } else {
-                $out .= $ch;
-            }
-        }
-        return $out;
+        return StaticBundle::renderPlaceholders($sql, 'postgres');
     }
 
     /**

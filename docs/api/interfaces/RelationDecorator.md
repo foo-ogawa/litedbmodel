@@ -2,7 +2,7 @@
 
 # Interface: RelationDecorator\<Value\>
 
-Defined in: [decorators.ts:367](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L367)
+Defined in: [decorators.ts:369](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L369)
 
 What a relation decorator may be applied to, under either protocol.
 
@@ -18,7 +18,7 @@ What a relation decorator may be applied to, under either protocol.
 <This extends Partial<Record<Key, Value>>, Key extends string | symbol>(target: This, propertyKey: Key): void;
 ```
 
-Defined in: [decorators.ts:368](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L368)
+Defined in: [decorators.ts:370](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L370)
 
 ### Type Parameters
 
@@ -44,7 +44,7 @@ Defined in: [decorators.ts:368](https://github.com/foo-ogawa/litedbmodel/blob/ma
 <This>(value: undefined, context: ClassFieldDecoratorContext<This, Value>): void;
 ```
 
-Defined in: [decorators.ts:372](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L372)
+Defined in: [decorators.ts:374](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L374)
 
 ### Type Parameters
 

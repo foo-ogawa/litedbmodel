@@ -6,7 +6,7 @@
 function dbUuidIn(values: string[]): DBCastArray;
 ```
 
-Defined in: [DBValues.ts:619](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L619)
+Defined in: [DBValues.ts:640](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L640)
 
 Create a type-cast UUID array for IN clause
 

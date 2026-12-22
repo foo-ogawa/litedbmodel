@@ -763,21 +763,10 @@ func wireKeyCell(cell wire.WireValue) keyCell {
 		return keyCell{kind: 1, num: p.Got}
 	}
 	if p := cell.AsFloat(); p.Kind == wireProbeGot {
-		// A whole float folds onto the integer key, but ONLY from inside int64's range — tested
-		// DIRECTLY, never by round-tripping through `int64(f)`. That conversion is
-		// implementation-defined out of range, and the two implementations disagree in a way that
-		// decides this: arm64's `fcvtzs` SATURATES to MaxInt64, whose float64 rounds back up to 2^63,
-		// so `f == float64(int64(f))` held for f = 2^63 and put it in MaxInt64's bucket — a child keyed
-		// 2^63 nested under the parent keyed MaxInt64. x86-64's `cvttsd2si` yields MinInt64 instead, so
-		// the same code was correct there and CI (x86) could never see it (#262).
-		// Both bounds are exactly representable as a float64; the upper one is EXCLUSIVE because
-		// `float64(MaxInt64)` rounds up to 2^63. The range test also excludes ±Inf and NaN, which fall
-		// through to the bits branch. Same rule, same constants as rust `grouping.rs` and php
-		// `Grouping.php` — this was the one of the four runtimes still spelling it as a round-trip.
-		const i64MinF = -9223372036854775808.0 // MinInt64, exact
-		const i64SupF = 9223372036854775808.0  // 2^63, the first float64 past MaxInt64
-		if p.Got == math.Trunc(p.Got) && p.Got >= i64MinF && p.Got < i64SupF {
-			return keyCell{kind: 1, num: int64(p.Got)}
+		// A whole float inside int64's range folds onto the integer key; any other (±Inf and NaN too) keys
+		// by its bits.
+		if n, ok := wholeInt64(p.Got); ok {
+			return keyCell{kind: 1, num: n}
 		}
 		return keyCell{kind: 2, num: int64(math.Float64bits(p.Got))}
 	}
@@ -951,7 +940,8 @@ func inferPgArrayType(values []bc.Value) string {
 		// fractional value is numeric.
 		allInt := true
 		for _, v := range values {
-			if f, ok := v.(float64); !ok || f != float64(int64(f)) {
+			f, ok := v.(float64)
+			if _, whole := wholeInt64(f); !ok || !whole {
 				allInt = false
 				break
 			}
@@ -987,32 +977,115 @@ func arrayBinds(params []bc.Value) [][]bc.Value {
 	return out
 }
 
-// renderPlaceholders rewrites `?` → the dialect placeholder form: PG `$N` (quote-aware), MySQL/SQLite
-// keep `?`. Byte-for-byte port of the TS renderPlaceholders: a `?` inside a single-quoted string
-// literal is NOT a placeholder.
+// isWordByte reports a character that continues an SQL identifier (`\w` or `$`): an `E` or a `$` right
+// after one belongs to the identifier and opens nothing.
+func isWordByte(c byte) bool {
+	return c == '_' || c == '$' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// endAfter is the index just past the first `closer` in sql at or after `from`, or -1.
+func endAfter(sql string, from int, closer string) int {
+	if at := strings.Index(sql[from:], closer); at >= 0 {
+		return from + at + len(closer)
+	}
+	return -1
+}
+
+// escapeStringEnd is the index just past the `'` that closes the escape string (`E'…'`) whose content
+// starts at i, or -1: `\` escapes the next character and a doubled quote continues the string (unless nothing
+// closes it later, in which case the last doubled quote holds the closing one).
+func escapeStringEnd(sql string, i int) int {
+	end := -1
+	for i < len(sql) {
+		switch {
+		case sql[i] == '\\':
+			i += 2
+		case sql[i] != '\'':
+			i++
+		case strings.HasPrefix(sql[i+1:], "'"):
+			end = i + 1
+			i += 2
+		default:
+			return i + 1
+		}
+	}
+	return end
+}
+
+// textEnd is the index just past the text the character at i opens: a string, an escape string (`E'…'`), a
+// quoted name (in double quotes or backticks), a line or block comment or a dollar-quoted string
+// (`$tag$ … $tag$`). An opener that is never closed is an ordinary character: the scan resumes after it.
+func textEnd(sql string, i int) int {
+	end := -1
+	switch c := sql[i]; c {
+	case '\'', '"', '`':
+		if c == '\'' && i > 0 && sql[i-1]|0x20 == 'e' && (i == 1 || !isWordByte(sql[i-2])) {
+			end = escapeStringEnd(sql, i+1)
+		}
+		if end < 0 {
+			end = endAfter(sql, i+1, sql[i:i+1])
+		}
+	case '-':
+		if strings.HasPrefix(sql[i:], "--") {
+			if end = strings.IndexByte(sql[i:], '\n'); end >= 0 {
+				return i + end
+			}
+			return len(sql)
+		}
+	case '/':
+		if strings.HasPrefix(sql[i:], "/*") {
+			end = endAfter(sql, i+2, "*/")
+		}
+	case '$':
+		if i > 0 && isWordByte(sql[i-1]) {
+			break
+		}
+		tag := i + 1
+		for tag < len(sql) && sql[tag] != '$' && isWordByte(sql[tag]) {
+			tag++
+		}
+		if tag < len(sql) && sql[tag] == '$' && !(sql[i+1] >= '0' && sql[i+1] <= '9') {
+			end = endAfter(sql, tag+1, sql[i:tag+1])
+		}
+	}
+	if end < 0 {
+		return i + 1
+	}
+	return end
+}
+
+// nextPlaceholder is the index of the first placeholder `?` of sql at or after `from` (0, or just past the
+// previous placeholder), or -1 — the ONE reading of which `?` is a placeholder and which is text ([textEnd]).
+// Port of the TS replacePlaceholders; conformance/vectors/placeholders.tsv holds what the runtimes agree on.
+func nextPlaceholder(sql string, from int) int {
+	for i := from; ; {
+		at := strings.IndexAny(sql[i:], "?'\"`-/$")
+		if at < 0 {
+			return -1
+		}
+		i += at
+		if sql[i] == '?' {
+			return i
+		}
+		i = textEnd(sql, i)
+	}
+}
+
+// renderPlaceholders rewrites each placeholder ([nextPlaceholder]) → the dialect placeholder form: PG
+// `$N`, MySQL/SQLite keep `?`.
 func renderPlaceholders(sql, dialectName string) string {
 	if dialectName != "postgres" {
 		return sql
 	}
 	var out strings.Builder
-	index := 0
-	inString := false
-	for _, ch := range sql {
-		if inString {
-			out.WriteRune(ch)
-			if ch == '\'' {
-				inString = false
-			}
-		} else if ch == '\'' {
-			out.WriteRune(ch)
-			inString = true
-		} else if ch == '?' {
-			index++
-			fmt.Fprintf(&out, "$%d", index)
-		} else {
-			out.WriteRune(ch)
-		}
+	start := 0
+	for n, at := 1, nextPlaceholder(sql, 0); at >= 0; n, at = n+1, nextPlaceholder(sql, start) {
+		out.WriteString(sql[start:at])
+		out.WriteByte('$')
+		out.WriteString(strconv.Itoa(n))
+		start = at + 1
 	}
+	out.WriteString(sql[start:])
 	return out.String()
 }
 

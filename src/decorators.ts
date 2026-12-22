@@ -10,14 +10,11 @@
 
 import 'reflect-metadata';
 import { type Column, type OrderSpec, createColumn, orderToString, type Conds } from './Column';
+import { pgArrayLiteral } from './drivers/PostgresHelper';
 import type { DriverTypeCast } from './drivers/types';
 import {
-  castToIntegerArray,
-  castToNumericArray,
-  castToStringArray,
-  castToBooleanArray,
-  castToDatetimeArray,
-  castToJson,
+  getTypeCast,
+  type TypeCastFunctions,
   formatLocalDate,
 } from './TypeCast';
 import { materializeCell } from './scp/coltype';
@@ -52,8 +49,13 @@ const RELATIONS_KEY = Symbol('litedbmodel:relations');
 // Types
 // ============================================
 
-/** Type cast function signature */
-type TypeCastFn = (value: unknown) => unknown;
+/** Type cast of one read value; `model` is the class it is read for, whose driver decides how arrays and JSON arrive. */
+type TypeCastFn = (value: unknown, model: unknown) => unknown;
+
+/** The casts of `model`'s own driver. */
+function castsOf(model: unknown): TypeCastFunctions {
+  return (model as { _readTypeCast?: () => TypeCastFunctions })._readTypeCast?.() ?? getTypeCast();
+}
 
 /** Serialize function signature (converts JS value to DB value) */
 type SerializeFn = (value: unknown, typeCast?: DriverTypeCast) => unknown;
@@ -508,21 +510,7 @@ function serializeArray(val: unknown, typeCast?: DriverTypeCast): unknown {
     return typeCast.serializeArray(val);
   }
   
-  // Fallback: PostgreSQL array format {val1,val2,val3}
-  const escaped = val.map(v => {
-    if (v === null) return 'NULL';
-    if (typeof v === 'string') {
-      // Escape backslashes and quotes
-      const esc = v.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-      // Quote if contains special chars
-      if (v.includes(',') || v.includes('{') || v.includes('}') || v.includes('"') || v.includes(' ')) {
-        return `"${esc}"`;
-      }
-      return esc;
-    }
-    return String(v);
-  });
-  return `{${escaped.join(',')}}`;
+  return pgArrayLiteral(val);
 }
 
 /**
@@ -761,10 +749,10 @@ export const column = Object.assign(
      */
     stringArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string[] | null | undefined>(
-        (v) => {
+        (v, model) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
-          return castToStringArray(v);
+          return castsOf(model).castToStringArray(v);
         },
         serializeArray,
         'text[]'
@@ -777,10 +765,10 @@ export const column = Object.assign(
      */
     intArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<number[] | null | undefined>(
-        (v) => {
+        (v, model) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
-          return castToIntegerArray(v);
+          return castsOf(model).castToIntegerArray(v);
         },
         serializeArray,
         'int[]'
@@ -793,10 +781,10 @@ export const column = Object.assign(
      */
     numericArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<(number | null)[] | null | undefined>(
-        (v) => {
+        (v, model) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
-          return castToNumericArray(v);
+          return castsOf(model).castToNumericArray(v);
         },
         serializeArray,
         'numeric[]'
@@ -809,10 +797,10 @@ export const column = Object.assign(
      */
     booleanArray: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<(boolean | null)[] | null | undefined>(
-        (v) => {
+        (v, model) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
-          return castToBooleanArray(v);
+          return castsOf(model).castToBooleanArray(v);
         },
         serializeBooleanArray,
         'boolean[]'
@@ -829,10 +817,10 @@ export const column = Object.assign(
         // TZ-shifted JS Date. The array family used to be the one place a `Date` still came back, so
         // `JSON.stringify` of a row silently re-rendered those elements in UTC — the exact hazard #9
         // closed for the scalar.
-        (v) => {
+        (v, model) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
-          return castToDatetimeArray(v).map((d) => (d === null ? null : materializeCell(d, 'date')));
+          return castsOf(model).castToDatetimeArray(v).map((d) => (d === null ? null : materializeCell(d, 'date')));
         },
         // DateTime arrays serialize each Date to ISO string
         (val) => {
@@ -855,10 +843,10 @@ export const column = Object.assign(
      */
     json: <T = Record<string, unknown>>(columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<T | null | undefined>(
-        (v) => {
+        (v, model) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
-          return castToJson(v) as T;
+          return castsOf(model).castToJson(v) as T;
         },
         serializeJson,
         'jsonb'
@@ -923,7 +911,7 @@ export const column = Object.assign(
       serializeFn?: SerializeFn,
       columnNameOrOptions?: string | ColumnOptions
     ) =>
-      createColumnDecorator<T | null | undefined>(castFn, serializeFn)(columnNameOrOptions),
+      createColumnDecorator<T | null | undefined>((value) => castFn(value), serializeFn)(columnNameOrOptions),
   }
 );
 
@@ -1377,7 +1365,7 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
       // Apply decorator-defined type casts (pre-filtered, no condition check)
       for (const [propKey, typeCast] of typeCastColumns) {
         const currentValue = (this as Record<string, unknown>)[propKey];
-        (this as Record<string, unknown>)[propKey] = typeCast(currentValue);
+        (this as Record<string, unknown>)[propKey] = typeCast(currentValue, this.constructor);
       }
     };
   }

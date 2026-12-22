@@ -13,7 +13,7 @@
  */
 
 import type { Handler, HandlerCtx, Value } from 'behavior-contracts/runtime';
-import { replacePlaceholders } from '../../DBValues';
+import { toDollarPlaceholders } from '../dialect';
 import { assembleMakeSQL, type MakeSQL, type AssembledSql } from './makesql';
 
 /** A driver seam: run an already-rendered `{ sql, params }` and return result rows. */
@@ -39,9 +39,7 @@ export type Dialect = 'postgres' | 'mysql' | 'sqlite';
  * So `renderPlaceholders` is a pure `?`→`$N` mapping with a fixed placeholder count.
  */
 export function renderPlaceholders(sql: string, dialect: Dialect): string {
-  if (dialect !== 'postgres') return sql;
-  let index = 0;
-  return replacePlaceholders(sql, () => `$${++index}`);
+  return dialect === 'postgres' ? toDollarPlaceholders(sql) : sql;
 }
 
 /**

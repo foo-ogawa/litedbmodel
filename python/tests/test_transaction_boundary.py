@@ -382,6 +382,27 @@ def test_commit_serialization_failure_is_still_retried():
     assert runs == 2
 
 
+def test_failed_commit_is_rolled_back():
+    # A deferred foreign key is checked at COMMIT, and SQLite leaves the transaction open when it fails: the
+    # runtime must end it, or the refused rows stay on the shared connection and no later BEGIN can run.
+    driver = SqliteDriver.in_memory([
+        "CREATE TABLE parents (id INTEGER PRIMARY KEY)",
+        "CREATE TABLE children (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parents (id) DEFERRABLE INITIALLY DEFERRED)",
+    ])
+    ctx = context_for_driver(driver)
+
+    def insert(table, *values):
+        marks = ", ".join("?" for _ in values)
+        return run_guarded(current_context(ctx), f"INSERT INTO {table} VALUES ({marks})", list(values), "WRITE", table)
+
+    with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+        transaction(ctx, lambda: insert("children", 1, 9), TransactionOptions(), "sqlite")
+    assert not driver.conn.in_transaction
+
+    transaction(ctx, lambda: (insert("parents", 9), insert("children", 2, 9)), TransactionOptions(), "sqlite")
+    assert driver.prepare("SELECT id FROM children").all([]) == [{"id": 2}]
+
+
 def _recording_pool():
     closed = []
 

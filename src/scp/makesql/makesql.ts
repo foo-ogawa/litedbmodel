@@ -33,6 +33,7 @@
  */
 
 import type { CatalogEntry } from 'behavior-contracts/runtime';
+import { splitAtPlaceholders } from '../../DBValues';
 
 /** The single catalog leaf name. Everything SQL is a `makeSQL`. */
 export const MAKESQL = 'makeSQL' as const;
@@ -133,7 +134,7 @@ export interface AssembledSql {
  *
  * - If `skip` is true, this component contributes nothing: returns empty text + no
  *   params (the caller composes over the survivors).
- * - Otherwise interleave the literal `sql` (split on `?`) with each param: a bound
+ * - Otherwise interleave the literal `sql` (cut at its placeholders) with each param: a bound
  *   value emits a single `?` and contributes its value; a nested `makeSQL` splices
  *   its assembled `sql` and contributes its assembled params (recursively). A nested
  *   `makeSQL` that is itself skipped contributes empty text + no params.
@@ -141,7 +142,7 @@ export interface AssembledSql {
 export function assembleMakeSQL(node: MakeSQL): AssembledSql {
   if (node.skip === true) return { sql: '', params: [] };
 
-  const chunks = node.sql.split('?');
+  const chunks = splitAtPlaceholders(node.sql);
   if (chunks.length - 1 !== node.params.length) {
     throw new Error(
       `makeSQL placeholder/param mismatch: ${chunks.length - 1} '?' vs ${node.params.length} params in ${JSON.stringify(node.sql)}`

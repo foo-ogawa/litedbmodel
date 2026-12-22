@@ -457,6 +457,10 @@ mod imp {
     impl_to_compare!(my::RelabelTagsReturningRow { id, label });
     impl_to_compare!(pg::RemoveTagsReturningRow { id, label });
     impl_to_compare!(my::RemoveTagsReturningRow { id, label });
+    impl_to_compare!(pg::StampsAtRow { id });
+    impl_to_compare!(my::StampsAtRow { id });
+    impl_to_compare!(pg::StampsInRow { id });
+    impl_to_compare!(my::StampsInRow { id });
 
     // ── input decode (corpus JSON → the entry's positional native args) ───────────────────────────────
 
@@ -889,6 +893,52 @@ mod imp {
                     })
                     .collect();
                 my::renameNotes(rows).map(|r| r.to_compare())
+            }
+        }),
+        ("createStamps", |pg, input| {
+            if pg {
+                pg::createStamps(in_opt_i64s(input, "rows_id"), in_opt_strs(input, "rows_at"))
+                    .map(|r| r.to_compare())
+            } else {
+                let rows = in_records(input)
+                    .iter()
+                    .map(|r| my::CreateStampsRecord {
+                        at: in_opt_str(r, "at"),
+                        id: in_opt_i64(r, "id"),
+                    })
+                    .collect();
+                my::createStamps(rows).map(|r| r.to_compare())
+            }
+        }),
+        ("moveStamps", |pg, input| {
+            if pg {
+                pg::moveStamps(in_opt_i64s(input, "rows_id"), in_opt_strs(input, "rows_at"))
+                    .map(|r| r.to_compare())
+            } else {
+                let rows = in_records(input)
+                    .iter()
+                    .map(|r| my::MoveStampsRecord {
+                        at: in_opt_str(r, "at"),
+                        id: in_opt_i64(r, "id"),
+                    })
+                    .collect();
+                my::moveStamps(rows).map(|r| r.to_compare())
+            }
+        }),
+        ("stampsAt", |pg, input| {
+            let at = in_opt_str(input, "at").expect("at");
+            if pg {
+                pg::stampsAt(at).map(|r| r.to_compare())
+            } else {
+                my::stampsAt(at).map(|r| r.to_compare())
+            }
+        }),
+        ("stampsIn", |pg, input| {
+            let times = in_opt_strs(input, "times").into_iter().flatten().collect();
+            if pg {
+                pg::stampsIn(times).map(|r| r.to_compare())
+            } else {
+                my::stampsIn(times).map(|r| r.to_compare())
             }
         }),
     ];

@@ -62,8 +62,8 @@
  *   - vitest exiting non-zero for a reason none of the above explains. Unmodelled ⇒ red.
  *
  * Then PHASE 2, at the bottom of this file: the live files are run AGAIN against a database that is NOT
- * THERE, and a test that PASSES anyway never dialled one. 423 tests across the 17 live files, none
- * passing except the 38 in OFFLINE_TESTS.
+ * THERE, and a test that PASSES anyway never dialled one. 423 tests across the live files, none
+ * passing except the ones in OFFLINE_TESTS.
  *
  * #230 stopped this from LYING for `Mysql.test.ts`: it reported all 28 as PASSED with no MySQL —
  * `isMysqlAvailable()` failed and every test then did `if (!mysqlAvailable) return;`, a PASS for a test
@@ -134,6 +134,7 @@ const LIVE_FILES = [
   'test/integration/ConcurrentRequests.test.ts',
   'test/integration/ConnectionErrorRetry.test.ts',
   'test/integration/ConnectionRouting.test.ts',
+  'test/integration/DatetimeTimezone.test.ts',
   'test/integration/DeclaredTypeContract.test.ts',
   'test/integration/EmitterEndToEnd.test.ts',
   'test/integration/LazyRelation.test.ts',
@@ -141,9 +142,11 @@ const LIVE_FILES = [
   'test/integration/Mysql.test.ts',
   'test/integration/MysqlReturning.test.ts',
   'test/integration/NamedDbCodegen.test.ts',
+  'test/integration/PgValues.test.ts',
   'test/integration/PhaseF2ReadContract.test.ts',
   'test/integration/PkeyResult.test.ts',
   'test/integration/Postgres.test.ts',
+  'test/integration/QueryModelRelation.test.ts',
   'test/integration/ReadmeConformance.test.ts',
   'test/integration/RelationNestedGraph.test.ts',
   'test/integration/ScpDialect.test.ts',
@@ -169,7 +172,7 @@ const OFFLINE_FILES = ['test/integration/MiddlewareHooks.test.ts', 'test/integra
  * The individual tests INSIDE a live file that legitimately pass with no server, and must — the same
  * device php's and python's gates use for their offline corpus checks.
  *
- * Five live files are mixed: `ReadmeConformance`, `SkipPattern` and `DeclaredTypeContract` run their
+ * Six live files are mixed: `ReadmeConformance`, `SkipPattern`, `QueryModelRelation` and `DeclaredTypeContract` run their
  * SQLite dialect leg in-process while their PG/MySQL legs skip or fail, `MultiDB` asserts class
  * structure that needs no connection, and `Postgres` has one error-path test that throws before
  * dialling. Naming them is what
@@ -190,6 +193,9 @@ const OFFLINE_TESTS = [
   "test/integration/MultiDB.test.ts › createDBBase() createDBBase() returns proper class structure should have independent instances",
   "test/integration/MultiDB.test.ts › createDBBase() createDBBase() returns proper class structure should return a class that extends DBModel",
   "test/integration/Postgres.test.ts › DBModel advanced operations Error handling should throw error when reloading without primary key",
+  "test/integration/QueryModelRelation.test.ts › buildSelectSQL puts the QUERY beside a custom CTE, once",
+  "test/integration/QueryModelRelation.test.ts › sqlite buildSelectSQL of a QUERY model reads the QUERY",
+  "test/integration/QueryModelRelation.test.ts › sqlite the first rows of each parent, for a QUERY named as no table",
   "test/integration/ReadmeConformance.test.ts › README conformance — sqlite README §CRUD — createMany returning + updateMany (keyColumns) returning + delete returning",
   "test/integration/ReadmeConformance.test.ts › README conformance — sqlite README §Column Decorators — @column.date() reads a DATE as a YYYY-MM-DD string; @column.datetime() reads a TIMESTAMP",
   "test/integration/ReadmeConformance.test.ts › README conformance — sqlite README §Column Decorators — the declared read contract holds live (string→string, number→number, boolean→boolean, datetime column)",

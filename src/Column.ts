@@ -316,6 +316,15 @@ export interface Column<ValueType = unknown, ModelType = unknown> {
 // ============================================
 
 /**
+ * Whether a condition casts its value to the column's declared family. A datetime is not cast: its family
+ * does not say whether the column is a `timestamp` or a `timestamptz`, so the column decides, as it does
+ * for a `create` / `update`.
+ */
+function castsConditionValue(sqlCast: string | undefined): sqlCast is string {
+  return sqlCast !== undefined && sqlCast !== 'timestamp';
+}
+
+/**
  * Create a callable Column instance.
  *
  * @typeParam ValueType - The TypeScript type of the column value
@@ -395,8 +404,8 @@ export function createColumn<ValueType, ModelType = unknown>(
   });
   // __model is a phantom type - not set at runtime, only used for TypeScript type checking
 
-  // Condition builder methods - wrap with DBCast if sqlCast is specified
-  if (sqlCast) {
+  // Condition builder methods - wrap with DBCast if the family casts its values
+  if (castsConditionValue(sqlCast)) {
     // With type casting (e.g., UUID columns)
     fn.eq = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '=') });
     fn.ne = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '!=') });
@@ -957,12 +966,13 @@ export function isOrCond(cond: CondElement | CondElementOf<any>): cond is OrCond
 /**
  * Bind a condition value the way the column's family writes it (`typeCast` is the driver's), so a
  * value matches what a create / update stored — a `Date` on a `@column.datetime()` column included.
- * An array is an IN list: each element binds on its own.
+ * An array is an IN list: each element binds on its own. `undefined` stays itself: a serializer writes it as
+ * NULL, and a condition would then name every row whose column is null.
  * @internal
  */
 export function serializeCondValue(col: Column<any, any>, value: unknown, typeCast?: DriverTypeCast): unknown {
   const serialize = col.serialize;
-  if (serialize === undefined) return value;
+  if (serialize === undefined || value === undefined) return value;
   return Array.isArray(value) ? value.map(v => serialize(v, typeCast)) : serialize(value, typeCast);
 }
 
@@ -1015,7 +1025,7 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
   }
   const bound = serializeCondValue(col, value, typeCast);
   
-  if (sqlCast) {
+  if (castsConditionValue(sqlCast) && bound !== null) {
     // Wrap value with DBCast/DBCastArray for type casting
     if (Array.isArray(bound)) {
       return [nameOf(col), new DBCastArray(bound, sqlCast)];
