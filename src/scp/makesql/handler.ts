@@ -28,11 +28,8 @@ export type Dialect = 'postgres' | 'mysql' | 'sqlite';
  *
  * - PostgreSQL: `?` → `$1, $2, …` left-to-right, **quote-aware** — a `?` inside a
  *   single-quoted SQL string literal is NOT a placeholder and is left untouched (mirrors
- *   `litedbmodel.rs` `rewrite_placeholders`, #42). For SQL with no literal `?` (all
- *   compiled forms today) this is byte-identical to the original naive
- *   `src/drivers/postgres.ts` `convertPlaceholders`; it only diverges — correctly — when a
- *   string literal contains a `?` (e.g. a Raw-SQL escape hatch), which the naive form would
- *   mis-number.
+ *   `litedbmodel.rs` `rewrite_placeholders`, #42). The v1 driver (`src/drivers/postgres.ts`) renders with
+ *   it too.
  * - MySQL / SQLite: `?` unchanged.
  *
  * There is NO array placeholder-count-expansion for ANY dialect (epic #43/#45): every

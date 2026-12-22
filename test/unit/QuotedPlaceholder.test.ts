@@ -1,9 +1,11 @@
 /** A `?` inside quotes is text: it takes no value, and the conditions after it keep theirs. */
 import 'reflect-metadata';
-import { describe, expect, it } from 'vitest';
+import { createRequire } from 'node:module';
+import { afterEach, describe, expect, it } from 'vitest';
 import { DBModel, column, condsToRecord, model, sql } from '../../src';
 import type { ColumnsOf } from '../../src';
 import { DBConditions } from '../../src/DBConditions';
+import { PostgresDriver, closeAllPools } from '../../src/drivers';
 
 const Base = DBModel.createDBBase({ database: ':memory:', driver: 'sqlite', max: 1 } as never);
 @model('qp_item')
@@ -31,5 +33,26 @@ describe('a ? inside quotes', () => {
     await Base.execute('CREATE TABLE qp_item (id INTEGER PRIMARY KEY, name TEXT)');
     await Base.execute("INSERT INTO qp_item VALUES (1, 'a?'), (2, 'b?')");
     expect((await Item.find([[`${Item.name} LIKE '%?%'`], [Item.id, 2]] as never)).map((r) => r.id)).toEqual([2]);
+  });
+});
+
+describe('the v1 PostgreSQL driver', () => {
+  const { Pool } = createRequire(import.meta.url)('pg') as { Pool: { prototype: { query: unknown } } };
+  const original = Pool.prototype.query;
+  afterEach(async () => {
+    Pool.prototype.query = original;
+    await closeAllPools();
+  });
+
+  it('numbers the placeholders and leaves a quoted ? as written', async () => {
+    const sent: unknown[] = [];
+    Pool.prototype.query = async (query: unknown, values?: unknown) => {
+      sent.push(typeof query === 'string' ? { text: query, values } : query);
+      return { rows: [], rowCount: 0 };
+    };
+    const driver = new PostgresDriver({ config: { host: 'quoted.invalid', port: 1, database: 'd', user: 'u', password: 'p' } });
+    await driver.execute("SELECT 1 FROM t WHERE a LIKE '%?%' AND b = ? AND c <> 'it''s ?' AND d = ?", [1, 2]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ text: "SELECT 1 FROM t WHERE a LIKE '%?%' AND b = $1 AND c <> 'it''s ?' AND d = $2", values: [1, 2] });
   });
 });

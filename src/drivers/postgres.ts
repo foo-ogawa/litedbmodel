@@ -9,6 +9,7 @@ import type { DBConfig, DBDriver, DBDriverOptions, DBConnection, QueryResult, Lo
 import { defaultLogger } from './types';
 import { isConnectionError, guardLeasedClient, guardIdlePoolErrors, acquireCheckedConnection } from '../connection-errors';
 import { configurePgDeboxTypeParsers } from '../scp/makesql/pool-executor';
+import { renderPlaceholders } from '../scp/makesql/handler';
 import { isResendableStatement } from '../scp/middleware';
 import { resolveTxOptions } from '../scp/tx-options';
 
@@ -115,14 +116,6 @@ export async function closeAllPools(): Promise<void> {
   clearQueryCache();
 }
 
-/**
- * Convert ?-style placeholders to PostgreSQL-style ($1, $2, ...)
- */
-function convertPlaceholders(sql: string): string {
-  let index = 0;
-  return sql.replace(/\?/g, () => `$${++index}`);
-}
-
 // ============================================
 // Unified Query Cache
 // ============================================
@@ -165,7 +158,7 @@ function resolveQuery(sql: string): CachedQuery {
     }
     return cached;
   }
-  const convertedSql = convertPlaceholders(sql);
+  const convertedSql = renderPlaceholders(sql, 'postgres');
   // Multi-statement detection without intermediate allocations
   let isMulti = false;
   let end = convertedSql.length - 1;
