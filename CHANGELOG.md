@@ -23,6 +23,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - middleware を登録した場合に、PostgreSQL の deadlock と直列化の失敗を再試行していなかった。
 - `find` の `limit: 0` が、`findHardLimit` を設定した場合に適用されていなかった。
 - SQLite の `onConflictIgnore` が、指定した列の重複以外の制約の違反も無視していた。
+- `QUERY` を持つモデルへの `limit` 付きの relation と、そのモデルの `buildSelectSQL` が、`QUERY` を使用していなかった（#426）。
 - `litedbmodel` の値（`dbNull()`・`sql` など）を `litedbmodel/scp`・`litedbmodel/drivers` に渡した場合に、正しく認識されなかった。
 - SQL の中のプレースホルダーの判定から、PostgreSQL の E の引用符とドル引用符の中を除いた。5 言語の判定をそろえた（#425）。
 

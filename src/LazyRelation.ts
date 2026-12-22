@@ -487,7 +487,6 @@ export class LazyRelationContext {
     const { sql: lateralSql } = TargetClass.buildSelectSQL(
       lateralConditions,
       {
-        tableName,
         order: config.order || undefined,
         limit,
       },
@@ -540,7 +539,6 @@ export class LazyRelationContext {
     const { sql: lateralSql } = TargetClass.buildSelectSQL(
       lateralConditions,
       {
-        tableName,
         order: config.order || undefined,
         limit,
       },
@@ -577,7 +575,6 @@ export class LazyRelationContext {
     values: unknown[],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const tableName = TargetClass.getTableName();
     const limit = config.limit!;
     const orderBy = config.order || targetKey;
     
@@ -588,7 +585,6 @@ export class LazyRelationContext {
       cteConditions,
       {
         select: `*, ROW_NUMBER() OVER (PARTITION BY ${targetKey} ORDER BY ${orderBy}) AS _rn`,
-        tableName,
       },
       cteParams
     );
@@ -617,13 +613,12 @@ export class LazyRelationContext {
     tuples: unknown[][],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const tableName = TargetClass.getTableName();
     const limit = config.limit!;
     const orderBy = config.order || targetKeys.join(', ');
     const partitionBy = targetKeys.join(', ');
     
     // Build CTE params and SQL
-    const cteParams: unknown[] = tuples.flat();
+    const cteParams: unknown[] = [];
     
     // Build composite IN clause placeholders
     const tuplePlaceholders = tuples.map(() => {
@@ -633,14 +628,13 @@ export class LazyRelationContext {
     
     // Build CTE conditions (composite IN + additional conditions)
     const inClause = `(${targetKeys.join(', ')}) IN (${tuplePlaceholders})`;
-    const cteConditions: ConditionObject = TargetClass._scopedConditions(mergeConditions({ __raw__: inClause }, config.conditions));
+    const cteConditions: ConditionObject = TargetClass._scopedConditions(mergeConditions({ __raw__: [inClause, tuples.flat()] }, config.conditions));
     
     // Build inner SQL using buildSelectSQL
     const { sql: cteSql } = TargetClass.buildSelectSQL(
       cteConditions,
       {
         select: `*, ROW_NUMBER() OVER (PARTITION BY ${partitionBy} ORDER BY ${orderBy}) AS _rn`,
-        tableName,
       },
       cteParams
     );

@@ -767,6 +767,25 @@ export abstract class DBModel {
   // ============================================
 
   /**
+   * The `WITH …` in front of a statement that reads this model, its values appended to `params`: the custom
+   * CTE first, then the QUERY of a query-based model under the model's name, unless the custom CTE took it.
+   * @internal
+   */
+  private static _withClause(custom: SelectOptions['cte'], params: unknown[], withQuery = true): string {
+    const ctes: string[] = [];
+    if (custom) {
+      ctes.push(`${custom.name} AS (${custom.sql})`);
+      params.push(...(custom.params ?? []));
+    }
+    const query = withQuery && custom?.name !== this.getCTEAlias() ? this._resolveQuery() : null;
+    if (query) {
+      ctes.push(`${this.getCTEAlias()} AS (${query.sql})`);
+      params.push(...query.params);
+    }
+    return ctes.length > 0 ? `WITH ${ctes.join(', ')} ` : '';
+  }
+
+  /**
    * Build SELECT SQL from conditions and options
    * @internal
    */
@@ -776,27 +795,11 @@ export abstract class DBModel {
     options: SelectOptions = {}
   ): { sql: string; params: unknown[] } {
     const params: unknown[] = [];
-    const isQueryBased = this.isQueryBased();
-    const cteAlias = this.getCTEAlias();
-    const tableName = options.tableName || (isQueryBased ? cteAlias : this.TABLE_NAME);
+    const tableName = options.tableName || (this.isQueryBased() ? this.getCTEAlias() : this.TABLE_NAME);
     const selectCols = options.select || this.SELECT_COLUMN;
 
-    // Parameter order (matches SQL order):
-    // 1. CTE params (WITH clause)
-    // 2. Query params (query-based model)
-    // 3. Join params (FROM/JOIN clause)
-    // 4. Condition params (WHERE clause, added by compile)
-
-    // Handle custom CTE params first
-    if (options.cte?.params && options.cte.params.length > 0) {
-      params.push(...options.cte.params);
-    }
-
-    // Handle QUERY params (prepended to all other params)
-    const queryParams = this.getQueryParams();
-    if (queryParams.length > 0) {
-      params.push(...queryParams);
-    }
+    // The values are bound in the order of the text: WITH, then JOIN, then WHERE
+    let sql = this._withClause(options.cte, params);
 
     // Handle JOIN params (prepended to condition params)
     if (options.joinParams && options.joinParams.length > 0) {
@@ -806,24 +809,6 @@ export abstract class DBModel {
     // Get formatter for driver-specific SQL type casting (safe for tests)
     const formatter = this._getSqlCastFormatter();
     const whereClause = this._whereClause(conditions, params, formatter);
-
-    // Build CTE prefix
-    let sql = '';
-    
-    // Custom CTE takes precedence
-    if (options.cte) {
-      sql = `WITH ${options.cte.name} AS (${options.cte.sql}) `;
-    }
-    
-    // Query-based CTE (append with comma if custom CTE exists)
-    const querySQL = this._getQuerySQL();
-    if (isQueryBased && querySQL) {
-      if (sql) {
-        sql = sql.slice(0, -1) + `, ${cteAlias} AS (${querySQL}) `;
-      } else {
-        sql = `WITH ${cteAlias} AS (${querySQL}) `;
-      }
-    }
 
     sql += `SELECT ${selectCols} FROM ${tableName}`;
     
@@ -893,13 +878,11 @@ export abstract class DBModel {
     params: unknown[] = []
   ): { sql: string; params: unknown[] } {
     // Build SQL fragment (without FIND_FILTER for flexibility)
-    const tableName = options.tableName || this.TABLE_NAME;
+    const tableName = options.tableName || (this.isQueryBased() ? this.getCTEAlias() : this.TABLE_NAME);
     const selectCols = options.select || this.SELECT_COLUMN;
 
-    // Handle CTE params first
-    if (options.cte?.params && options.cte.params.length > 0) {
-      params.push(...options.cte.params);
-    }
+    // A statement that reads the custom CTE itself does not read this model
+    let sql = this._withClause(options.cte, params, !options.cte || tableName !== options.cte.name);
 
     // Handle JOIN params
     if (options.joinParams && options.joinParams.length > 0) {
@@ -910,14 +893,6 @@ export abstract class DBModel {
     // Get formatter for driver-specific SQL type casting (safe for tests)
     const formatter = this._getSqlCastFormatter();
     const whereClause = normalizedCond.compile(params, formatter);
-
-    // Build SQL
-    let sql = '';
-    
-    // Custom CTE
-    if (options.cte) {
-      sql = `WITH ${options.cte.name} AS (${options.cte.sql}) `;
-    }
 
     sql += `SELECT ${selectCols} FROM ${tableName}`;
     
@@ -1101,26 +1076,13 @@ export abstract class DBModel {
     options: { tableName?: string } = {}
   ): Promise<number> {
     const params: unknown[] = [];
-    const isQueryBased = this.isQueryBased();
-    const cteAlias = this.getCTEAlias();
-    const tableName = options.tableName || (isQueryBased ? cteAlias : this.TABLE_NAME);
+    const tableName = options.tableName || (this.isQueryBased() ? this.getCTEAlias() : this.TABLE_NAME);
 
-    // Handle QUERY params first (prepended to all other params)
-    const queryParams = this.getQueryParams();
-    if (queryParams.length > 0) {
-      params.push(...queryParams);
-    }
+    let sql = this._withClause(undefined, params);
 
     // Get formatter for driver-specific SQL type casting (safe for tests)
     const formatter = this._getSqlCastFormatter();
     const whereClause = this._whereClause(conditions, params, formatter);
-
-    // Build CTE prefix if query-based
-    let sql = '';
-    const countQuerySQL = this._getQuerySQL();
-    if (isQueryBased && countQuerySQL) {
-      sql = `WITH ${cteAlias} AS (${countQuerySQL}) `;
-    }
 
     sql += `SELECT COUNT(*) as count FROM ${tableName}`;
     if (whereClause) {
@@ -1812,16 +1774,6 @@ export abstract class DBModel {
       fragmentParams.push(...this._queryParams);
     }
     return { sql: this.QUERY.sql, params: fragmentParams };
-  }
-
-  /**
-   * Get the QUERY SQL string (resolves SqlFragment if needed).
-   * @internal
-   */
-  protected static _getQuerySQL(): string | null {
-    if (this.QUERY === null) return null;
-    if (typeof this.QUERY === 'string') return this.QUERY;
-    return this.QUERY.sql;
   }
 
   /**
