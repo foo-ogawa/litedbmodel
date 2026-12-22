@@ -126,6 +126,32 @@ npm install mysql2        # MySQL
 npm install better-sqlite3  # SQLite
 ```
 
+### Connecting to MySQL 8
+
+MySQL 8 authenticates with `caching_sha2_password` by default. Without TLS, `mysql2` 3.26.0 and later
+rejects that connection unless you choose how the password is protected. Set one of these in `mysql2`,
+which is passed to the `mysql2` driver as it is:
+
+```typescript
+DBModel.setConfig({
+  driver: 'mysql',
+  host: 'db.example.com',
+  database: 'mydb',
+  user: 'user',
+  password: 'pass',
+  mysql2: {
+    ssl: { ca: readFileSync('ca.pem'), verifyIdentity: true },  // connect over TLS (recommended)
+    // serverPublicKey: readFileSync('public_key.pem'),  // without TLS: the server's trusted RSA public key
+    // allowPublicKeyRetrieval: true,  // without TLS: request the key from the server, unverified
+  },
+});
+```
+
+- `allowPublicKeyRetrieval` lets anyone on the network path substitute their own key and recover the
+  password. Use it only on a network you trust, such as a local test server.
+- `serverPublicKey` and `allowPublicKeyRetrieval` take effect with `mysql2` 3.26.0 or later. `mysql2` 3.25.x
+  ignores both with a warning and requests the key from the server, so `serverPublicKey` does not pin it.
+
 ### Code Generation (optional)
 
 [**litedbmodel-gen**](https://www.npmjs.com/package/litedbmodel-gen) generates model column definitions from SQL DDL (`schema.sql`). Column definitions inside markers are auto-updated when the schema changes; hand-written code (relations, methods, exports) is preserved.
@@ -885,6 +911,12 @@ await DBModel.transaction(
   { rollbackOnly: true }
 );
 ```
+
+### Overlapping transactions on SQLite
+
+SQLite runs on one connection. Transactions that overlap run one after the other, and a statement outside
+them waits until the open transaction ends. A wait longer than `timeout` (seconds, default 30) is an error,
+so do not wait inside a transaction for work that needs the connection outside it.
 
 ### Transactions on an acquired connection
 

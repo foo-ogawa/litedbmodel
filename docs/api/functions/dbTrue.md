@@ -6,7 +6,7 @@
 function dbTrue(): DBBoolValue;
 ```
 
-Defined in: [DBValues.ts:352](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBValues.ts#L352)
+Defined in: [DBValues.ts:395](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBValues.ts#L395)
 
 Create a boolean TRUE value
 

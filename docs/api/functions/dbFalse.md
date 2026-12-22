@@ -6,7 +6,7 @@
 function dbFalse(): DBBoolValue;
 ```
 
-Defined in: [DBValues.ts:359](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBValues.ts#L359)
+Defined in: [DBValues.ts:402](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBValues.ts#L402)
 
 Create a boolean FALSE value
 

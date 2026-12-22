@@ -50,6 +50,7 @@ use it, start with the [API Guide](../api-guide.md).
 - [SqlTypedFragment](interfaces/SqlTypedFragment.md)
 - [SqlCondition](interfaces/SqlCondition.md)
 - [ColumnOptions](interfaces/ColumnOptions.md)
+- [Mysql2ConnectionOptions](interfaces/Mysql2ConnectionOptions.md)
 - [DBConfig](interfaces/DBConfig.md)
 - [SelectOptions](interfaces/SelectOptions.md)
 - [InsertOptions](interfaces/InsertOptions.md)
@@ -66,7 +67,7 @@ use it, start with the [API Guide](../api-guide.md).
 type SkipType = typeof SKIP;
 ```
 
-Defined in: [Column.ts:791](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L791)
+Defined in: [Column.ts:792](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L792)
 
 ***
 
@@ -194,7 +195,7 @@ still work and can be used when you want to be explicit about the conversion.
 const SKIP: typeof SKIP;
 ```
 
-Defined in: [Column.ts:790](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L790)
+Defined in: [Column.ts:791](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L791)
 
 Sentinel value to skip a field in create/update operations.
 Use with conditional expressions to keep code as expressions instead of statements.
