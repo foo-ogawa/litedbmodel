@@ -35,6 +35,7 @@ import { normalizeSqlTypeToken, sqlTypeToBcScalar } from '../coltype';
 import { PG_ARRAY_CAST_TOKEN, inferPgArrayType } from './compile-relation';
 import { pgTypeSpecimen } from './tx';
 import type { Dialect } from './handler';
+import { pgUnnestArray } from '../../drivers/pg-array-param';
 
 /** Dialects that use the single-JSON-param array forms (everything except PostgreSQL). */
 export type JsonArrayDialect = 'mysql' | 'sqlite';
@@ -169,13 +170,21 @@ export function inListPredicate(dialect: Dialect, col: string, columnType?: stri
  * This is the ONE text for composite membership: the relation batch builders
  * ({@link import('./compile-relation').compileCompositeKeyStaticUnlimited}) consume the same function.
  */
-export function tupleInPredicate(dialect: Dialect, table: string, columns: readonly string[], columnTypes?: readonly (string | undefined)[]): string {
+export function tupleInPredicate(
+  dialect: Dialect,
+  table: string,
+  columns: readonly string[],
+  columnTypes?: readonly (string | undefined)[],
+  fromQuery = false,
+): string {
   const qualified = columns.map((k) => `${table}.${k}`);
   if (dialect === 'postgres') {
     const unnest = columns
-      .map((_, i) => {
+      .map((column, i) => {
         const declared = columnTypes?.[i];
-        return `?::${declared === undefined ? PG_ARRAY_CAST_TOKEN : inferPgArrayType([pgTypeSpecimen(declared)])}`;
+        const arrayType = declared === undefined ? PG_ARRAY_CAST_TOKEN : inferPgArrayType([pgTypeSpecimen(declared)]);
+        // A QUERY view-model reads a CTE: there is no table to take a datetime's type from
+        return fromQuery ? `?::${arrayType}` : pgUnnestArray(arrayType, table, column);
       })
       .join(', ');
     return `(${qualified.join(', ')}) IN (SELECT * FROM UNNEST(${unnest}))`;

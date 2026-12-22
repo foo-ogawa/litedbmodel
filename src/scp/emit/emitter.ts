@@ -365,7 +365,7 @@ class EmitContext {
       // The BOUNDED predicates — this read's static WHERE, whatever else it declares. (An all-optional
       // read compiles an EMPTY condition set, which is the same no-WHERE statement it always was.)
       // AND the model's default filter (`@model({ filter })`), as every v1 `find` does.
-      conditions: withDefaultFilter(this.conditions(model, where.filter((p) => !isOptional(p))), findFilterOf(model, this.spec.dialect)),
+      conditions: withDefaultFilter(this.conditions(model, where.filter((p) => !isOptional(p)), endpoint.view !== undefined), findFilterOf(model, this.spec.dialect)),
       ...(endpoint.view !== undefined ? { cte: cteOf(endpoint.view) } : {}),
       ...(endpoint.order !== undefined ? { order: endpoint.order } : {}),
       ...(limit !== undefined ? { limit } : {}),
@@ -761,7 +761,7 @@ class EmitContext {
    * (the comparison + membership forms), or a `DBExists` / `DBSubquery` token — so the WHERE text is
    * produced by `DBConditions` exactly as the imperative path produces it.
    */
-  private conditions(model: ModelClassLike, where: readonly Predicate[]): ConditionObject {
+  private conditions(model: ModelClassLike, where: readonly Predicate[], fromQuery = false): ConditionObject {
     const out: ConditionObject = {};
     // The condition object is keyed BY THE SQL FRAGMENT; `putCondition` keeps a repeat as its own AND member.
     const put = (key: string, value: ConditionValue): void => putCondition(out, key, value);
@@ -798,7 +798,7 @@ class EmitContext {
         // The predicate carries its own `?`s (one per array param on PG, one JSON param elsewhere), so
         // it rides `DBConditions`' custom-operator route: the value list fills them positionally.
         put(
-          tupleInPredicate(this.spec.dialect, tableNameOf(model), p.columns, p.columns.map((c) => this.sqlTypeOf(model, c))),
+          tupleInPredicate(this.spec.dialect, tableNameOf(model), p.columns, p.columns.map((c) => this.sqlTypeOf(model, c)), fromQuery),
           this.tupleInParams(model, p).map((d) => new ParamRef(d.name)) as unknown as ConditionValue,
         );
         continue;

@@ -38,6 +38,7 @@ import { type Conds, createColumn, orderToString, condsToRecord } from './Column
 import type { SelectOptions } from './types';
 import { getSqlCastMap } from './decorators';
 import { keyIdentity, dedupeKeyTuples } from './scp/grouping';
+import { pgAnyOf, pgUnnestArray } from './drivers/pg-array-param';
 
 // ============================================
 // Type Inference Helpers
@@ -64,6 +65,15 @@ function inferPgArrayType(values: unknown[], sqlCast?: string): string {
   if (typeof sample === 'boolean') return 'boolean[]';
   if (sample instanceof Date) return 'timestamp[]';
   return 'text[]';
+}
+
+/**
+ * The array parameter of `UNNEST` holding key values of the target's `column`. A QUERY model has no table
+ * to take a datetime's type from (its name is a CTE, and reading that CTE twice stops PostgreSQL from
+ * inlining it), so its keys keep the declared cast.
+ */
+function keyArrayParam(target: typeof DBModel, column: string, pgType: string): string {
+  return target.isQueryBased() ? `?::${pgType}` : pgUnnestArray(pgType, target.getTableName(), column);
 }
 
 // ============================================
@@ -337,7 +347,7 @@ export class LazyRelationContext {
     
     // Build conditions
     const conditions: ConditionObject = mergeConditions(
-      { __raw__: [`${tableName}.${targetKey} = ANY(?::${pgType})`, [values]] },
+      { __raw__: [pgAnyOf(`${tableName}.${targetKey}`, pgType), [values]] },
       config.conditions,
     );
     
@@ -373,8 +383,7 @@ export class LazyRelationContext {
     // Build unnest parameters with type inference (use sqlCast if available)
     const unnestParams = columnArrays.map((arr, index) => {
       const sqlCast = sqlCastMap.get(targetKeys[index]);
-      const pgType = inferPgArrayType(arr, sqlCast);
-      return `?::${pgType}`;
+      return keyArrayParam(TargetClass, targetKeys[index], inferPgArrayType(arr, sqlCast));
     }).join(', ');
     
     const unnestAlias = `_unnest_${tableName}`;
@@ -502,7 +511,7 @@ export class LazyRelationContext {
     );
     
     // Build final SQL
-    const sql = `SELECT ${tableName}.* FROM unnest(?::${pgType}) AS _keys(key) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
+    const sql = `SELECT ${tableName}.* FROM unnest(${keyArrayParam(TargetClass, targetKey, pgType)}) AS _keys(key) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
     const params = [values, ...lateralParams];
     
     // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
@@ -532,8 +541,7 @@ export class LazyRelationContext {
     // Build unnest parameters (use sqlCast if available)
     const unnestParams = columnArrays.map((arr, index) => {
       const sqlCast = sqlCastMap.get(targetKeys[index]);
-      const pgType = inferPgArrayType(arr, sqlCast);
-      return `?::${pgType}`;
+      return keyArrayParam(TargetClass, targetKeys[index], inferPgArrayType(arr, sqlCast));
     }).join(', ');
     
     const keyAliases = targetKeys.map((_, i) => `key${i}`).join(', ');

@@ -36,6 +36,7 @@ import { pgTypeSpecimen } from './tx';
 import type { MakeSQL } from './makesql';
 import { compileSelect } from './compile-select';
 import type { Dialect } from './handler';
+import { pgAnyOf, pgUnnestArray } from '../../drivers/pg-array-param';
 
 /**
  * The PG ELEMENT type of a value set — the ONE type inference every PG cast in this module is built
@@ -257,7 +258,7 @@ export function compileSingleKeyUnlimited(
     const sqlCast = opts.sqlCastMap?.get(opts.targetKey);
     const pgType = pgArrayCastType(opts.values, sqlCast, opts.deferPgArrayCast);
     const conditions: ConditionObject = mergeConditions(
-      { __raw__: [`${opts.tableName}.${opts.targetKey} = ANY(?::${pgType})`, [opts.values]] },
+      { __raw__: [pgAnyOf(`${opts.tableName}.${opts.targetKey}`, pgType), [opts.values]] },
       opts.conditions,
     );
     return compileSelect({
@@ -307,7 +308,7 @@ export function compileSingleKeyLimited(
       limit: opts.limit,
     });
     const sql =
-      `SELECT ${opts.tableName}.* FROM unnest(?::${pgType}) AS _keys(key) ` +
+      `SELECT ${opts.tableName}.* FROM unnest(${pgUnnestArray(pgType, opts.tableName, opts.targetKey)}) AS _keys(key) ` +
       `CROSS JOIN LATERAL (${inner.sql}) ${opts.tableName}`;
     return { sql, params: [opts.values, ...inner.params] };
   }
@@ -351,7 +352,7 @@ export function compileCompositeKeyUnlimited(
   if (opts.dialect === 'postgres') {
     const columnArrays = transpose(targetKeys, tuples);
     const unnestParams = columnArrays
-      .map((arr, i) => `?::${inferPgArrayType(arr, opts.sqlCastMap?.get(targetKeys[i]))}`)
+      .map((arr, i) => pgUnnestArray(inferPgArrayType(arr, opts.sqlCastMap?.get(targetKeys[i])), tableName, targetKeys[i]))
       .join(', ');
     const unnestAlias = `_unnest_${tableName}`;
     const columnAliases = targetKeys.map((k) => `_unnest_${tableName}_${k}`).join(', ');
@@ -404,7 +405,7 @@ export function compileCompositeKeyLimited(
   if (opts.dialect === 'postgres') {
     const columnArrays = transpose(targetKeys, tuples);
     const unnestParams = columnArrays
-      .map((arr, i) => `?::${inferPgArrayType(arr, opts.sqlCastMap?.get(targetKeys[i]))}`)
+      .map((arr, i) => pgUnnestArray(inferPgArrayType(arr, opts.sqlCastMap?.get(targetKeys[i])), tableName, targetKeys[i]))
       .join(', ');
     const keyAliases = targetKeys.map((_, i) => `key${i}`).join(', ');
     const keyConditions = targetKeys

@@ -14,6 +14,7 @@ import type {
 } from './types';
 import { takeScope } from './types';
 import { castToJson } from './PostgresHelper';
+import { pgAnyOf, pgUnnestArray } from './pg-array-param';
 import { DBToken } from '../DBValues';
 import { formatUTCDate } from '../TypeCast';
 
@@ -234,7 +235,7 @@ export const postgresSqlBuilder: SqlBuilder = {
           unnestArrays.push(`?::text[]`);
           selectExprs.push(`v.${col}::${pgType}`);
         } else {
-          unnestArrays.push(`?::${pgType}[]`);
+          unnestArrays.push(pgUnnestArray(`${pgType}[]`, tableName, col));
           selectExprs.push(`v.${col}`);
         }
       }
@@ -379,9 +380,7 @@ export const postgresSqlBuilder: SqlBuilder = {
       if (isArrayType || isJsonType) {
         unnestArrays.push(`?::text[]`);
       } else {
-        // Use timestamptz for timestamp type to handle ISO 8601 strings correctly
-        const castType = pgType === 'timestamp' ? 'timestamptz' : pgType;
-        unnestArrays.push(`?::${castType}[]`);
+        unnestArrays.push(pgUnnestArray(`${pgType}[]`, tableName, col));
       }
     }
 
@@ -445,7 +444,7 @@ export const postgresSqlBuilder: SqlBuilder = {
       const sqlCast = sqlCastMap?.get(pkeyColumns[0]);
       const pgType = sqlCast || inferPgType(colValues.find(v => v !== null && v !== undefined));
       const filter = takeScope(scope, params);
-      const sql = `SELECT ${selectColumn} FROM ${tableName} WHERE ${pkeyColumns[0]} = ANY(?::${pgType}[])${filter === '' ? '' : ` AND ${filter}`}`;
+      const sql = `SELECT ${selectColumn} FROM ${tableName} WHERE ${pgAnyOf(pkeyColumns[0], `${pgType}[]`)}${filter === '' ? '' : ` AND ${filter}`}`;
       return { sql, params };
     }
 
@@ -456,7 +455,7 @@ export const postgresSqlBuilder: SqlBuilder = {
       params.push(colValues);
       const sqlCast = sqlCastMap?.get(pkeyColumns[i]);
       const pgType = sqlCast || inferPgType(colValues.find(v => v !== null && v !== undefined));
-      unnestArrays.push(`?::${pgType}[]`);
+      unnestArrays.push(pgUnnestArray(`${pgType}[]`, tableName, pkeyColumns[i]));
     }
     const filter = takeScope(scope, params);
     const sql = `SELECT ${selectColumn} FROM ${tableName} ` +
