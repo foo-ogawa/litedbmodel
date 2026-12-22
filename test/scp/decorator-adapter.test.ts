@@ -15,6 +15,7 @@ import type { ColumnsOf } from '../../src';
 import 'reflect-metadata';
 import { describe, it, expect } from 'vitest';
 import { model, column, hasMany, belongsTo, hasOne } from '../../src/decorators';
+import { createColumn } from '../../src/Column';
 import {
   deriveModelColumns,
   columnSqlType,
@@ -313,6 +314,22 @@ describe('F1 relations — @hasMany/@belongsTo/@hasOne → RelationDecl → Rela
     const posts = decls.find((d) => d.name === 'posts')!;
     expect(posts).toMatchObject({ name: 'posts', kind: 'hasMany', targetTable: 'tenant_posts', parentKeys: ['tenant_id', 'id'], targetKeys: ['tenant_id', 'author_id'] });
     expect(posts.parentKey).toBeUndefined();
+  });
+
+  it('a target is the model its key column belongs to, not another model of the same class name', () => {
+    const other = { Post: Profile } as Record<string, unknown>;
+    const decls = deriveRelationDecls(User as never, (name) => other[name] as never, 'sqlite');
+    expect(decls.map((d) => d.targetTable).sort()).toEqual(['posts', 'profiles']);
+  });
+
+  it('a target key made with createColumn is resolved by class name', () => {
+    @model('bare_owner')
+    class BareOwner {
+      declare static id: ColumnsOf<BareOwner>['id'];
+      @column.number() id?: number;
+      @hasMany(() => [BareOwner.id, createColumn('author_id', 'posts', 'Post')]) declare posts: Promise<Post[]>;
+    }
+    expect(deriveRelationDecls(BareOwner as never, resolve, 'sqlite')).toMatchObject([{ targetTable: 'posts', targetKey: 'author_id' }]);
   });
 
   it('compileRelationOps is byte-identical to compileRelationOp over the derived decl', () => {

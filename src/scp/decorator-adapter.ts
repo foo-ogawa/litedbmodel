@@ -322,9 +322,8 @@ export function modelColumnResolver(
  * `hardLimit` carry from the decorator `options`.
  *
  * @param modelClass the parent (source) `@model` class.
- * @param resolveTargetModel model NAME → the target `@model` class (the decorator records the target
- *   model NAME on the key column; the caller supplies the registry — same lazy-resolution shape v1's
- *   `_loadRelation` uses).
+ * @param resolveTargetModel model NAME → the target `@model` class, for a key column that carries no
+ *   model class of its own (as `DBModel._loadRelation` resolves it).
  */
 export function deriveRelationDecls(
   modelClass: ModelClassLike,
@@ -345,7 +344,7 @@ export function relationDeclOf(
   dialect: DialectName = 'sqlite',
 ): { decl: RelationDecl; targetModel: ModelClassLike } {
   const parsed = parseKeys(rel.keysFactory());
-  const targetModel = resolveTargetModel(parsed.targetModelName);
+  const targetModel = parsed.target.modelClass ?? resolveTargetModel(parsed.target.modelName);
   const targetTable = tableNameOf(targetModel);
   const select = targetProjection(targetModel);
   const order = rel.options?.order ? orderToString(rel.options.order() as OrderSpec) : undefined;
@@ -402,10 +401,11 @@ export function compileRelationOps(
 
 // ── internal helpers ───────────────────────────────────────────────────────────────────────────
 
-/** A relation Column marker as the decorator records it (`{ columnName, modelName }`, `src/Column.ts`). */
+/** A relation Column marker as the decorator records it (`src/Column.ts`). */
 interface RelColumn {
   readonly columnName: string;
   readonly modelName: string;
+  readonly modelClass?: ModelClassLike;
 }
 type RelKeyPair = readonly [RelColumn, RelColumn];
 
@@ -414,7 +414,7 @@ function parseKeys(keys: unknown): {
   composite: boolean;
   sourceKeys: string[];
   targetKeys: string[];
-  targetModelName: string;
+  target: RelColumn;
 } {
   const arr = keys as readonly unknown[];
   const composite = Array.isArray(arr[0]);
@@ -424,11 +424,11 @@ function parseKeys(keys: unknown): {
       composite: true,
       sourceKeys: pairs.map((p) => p[0].columnName),
       targetKeys: pairs.map((p) => p[1].columnName),
-      targetModelName: pairs[0][1].modelName,
+      target: pairs[0][1],
     };
   }
   const [src, tgt] = arr as unknown as RelKeyPair;
-  return { composite: false, sourceKeys: [src.columnName], targetKeys: [tgt.columnName], targetModelName: tgt.modelName };
+  return { composite: false, sourceKeys: [src.columnName], targetKeys: [tgt.columnName], target: tgt };
 }
 
 /** The target model's projected columns (its own `@column` DB column names — the relation child props). */
