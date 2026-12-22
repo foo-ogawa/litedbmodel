@@ -160,6 +160,13 @@ export interface Column<ValueType = unknown, ModelType = unknown> {
   /** The model class name (for debugging and static analysis) */
   readonly modelName: string;
 
+  /**
+   * The model `@model` made this column for — what a relation's key column names as its target. Class
+   * names are not unique, so `modelName` does not identify it. Absent on a bare `createColumn` column.
+   * @internal
+   */
+  readonly modelClass?: object;
+
   /** Brand for type discrimination - enables static analysis to distinguish from regular variables */
   readonly _brand: 'Column';
 

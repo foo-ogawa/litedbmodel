@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.10] - 2026-12-22
+
+**同じ名前の class のモデルが複数ある場合に、relation が別のモデルを読む誤りを修正した。**
+
+### Fixed
+
+- 別々のファイルや DB に同じ名前の class のモデルがあると、`@hasMany`・`@belongsTo`・`@hasOne` が、宣言した相手ではなく、後から
+  登録された同名のモデルを読んでいた（#437）。relation は、宣言に渡した列を持つモデルを読む。SCP の relation も同じ。
+
 ## [2.3.9] - 2026-12-22
 
 **`create`・`createMany`・`update`・`updateMany` で、値が `undefined` の列を書き込まないようにした。日時の残る誤りを修正した。**

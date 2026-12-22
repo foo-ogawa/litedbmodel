@@ -1952,14 +1952,14 @@ export abstract class DBModel {
    * Loads relation data with batch loading support.
    *
    * @param relationType - The type of relation ('hasMany', 'belongsTo', 'hasOne')
-   * @param targetModelName - The target model class name (for lookup)
+   * @param target - The target's key column, which names the target model
    * @param config - Relation configuration from decorator
    * @returns Promise of related records
    * @internal
    */
   async _loadRelation(
     relationType: RelationType,
-    targetModelName: string,
+    target: Column,
     config: {
       sourceKeys: string[];
       targetKeys: string[];
@@ -1970,10 +1970,9 @@ export abstract class DBModel {
       relationName?: string;
     }
   ): Promise<DBModel | DBModel[] | null> {
-    // Get target class from registry
-    const TargetClass = DBModel._getModelByName(targetModelName);
+    const TargetClass = (target.modelClass as typeof DBModel | undefined) ?? DBModel._getModelByName(target.modelName);
     if (!TargetClass) {
-      throw new Error(`Model '${targetModelName}' not found. Ensure it is decorated with @model and imported before use.`);
+      throw new Error(`Model '${target.modelName}' not found. Ensure it is decorated with @model and imported before use.`);
     }
 
     // Build RelationConfig
