@@ -200,15 +200,12 @@ export class SqliteDriver implements DBDriver {
     // The next caller waits for this holder, and for the ones before it
     const lent = previous ? previous.then(() => held) : held;
     this.lent = lent;
-    const free = (): void => {
-      release();
-      if (this.lent === lent) this.lent = null;
-    };
+    void lent.then(() => { if (this.lent === lent) this.lent = null; });
     try {
       if (previous) await this.untilReleased(previous);
-      return new SqliteConnection(this.getDb(), free);
+      return new SqliteConnection(this.getDb(), release);
     } catch (error) {
-      free();
+      release();
       throw error;
     }
   }

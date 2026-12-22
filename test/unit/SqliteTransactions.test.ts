@@ -57,9 +57,11 @@ describe('overlapping transactions', () => {
     const holding = Base.transaction(async () => { await insert(1, 'a1'); await new Promise<void>((resolve) => { finish = resolve; }); });
     await tick(1);
     await expect(Base.transaction(async () => { await insert(2, 'b1'); })).rejects.toThrow(/timeout/i);
+    // Giving up does not free the connection: whoever asks next still waits for its holder
+    await expect(insert(3, 'outside')).rejects.toThrow(/timeout/i);
     finish();
     await holding;
-    await Base.transaction(async () => { await insert(3, 'c1'); });
+    await Base.transaction(async () => { await insert(4, 'c1'); });
     expect(await labels()).toEqual(['a1', 'c1']);
   });
 });
