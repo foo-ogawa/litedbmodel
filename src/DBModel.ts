@@ -14,6 +14,7 @@ import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFra
 import { createMiddleware as createMiddlewareFn, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
 import { serializeRecord, getColumnMeta, getPrimaryKey, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
 import { getTypeCast, getSqlBuilder } from './drivers';
+import { castsWrittenValue } from './drivers/pg-array-param';
 import { getTypeCast as currentTypeCast, type TypeCastFunctions } from './TypeCast';
 import { defaultLogger, type DriverTypeCast } from './drivers/types';
 import { isConnectionError, isUnretriedConnectionError, assertNestedConnection, createTransactionGuard } from './connection-errors';
@@ -1328,7 +1329,7 @@ export abstract class DBModel {
         // Apply SQL type cast if defined
         // Skip explicit cast for timestamp/date types - pg driver handles Date objects correctly
         const sqlCast = sqlCastMap.get(col);
-        if (sqlCast && formatter && sqlCast !== 'timestamp' && sqlCast !== 'date') {
+        if (formatter && castsWrittenValue(sqlCast)) {
           setClauses.push(`${col} = ${formatter('?', sqlCast)}`);
         } else {
           setClauses.push(`${col} = ?`);
@@ -1763,7 +1764,7 @@ export abstract class DBModel {
    * Handles both string and SqlFragment QUERY types.
    * @internal
    */
-  protected static _resolveQuery(): { sql: string; params: unknown[] } | null {
+  static _resolveQuery(): { sql: string; params: unknown[] } | null {
     if (this.QUERY === null) return null;
     if (typeof this.QUERY === 'string') {
       return { sql: this.QUERY, params: this._queryParams ? [...this._queryParams] : [] };

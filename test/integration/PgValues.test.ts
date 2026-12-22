@@ -94,3 +94,29 @@ describe('a deadlock is retried', () => {
     }
   }, 20000);
 });
+
+it('a column no row of a batch gives a value is written as NULL, whatever its type', async () => {
+  @model('pgv_any')
+  class AnyModel extends Base {
+    @column.number({ primaryKey: true }) id?: number;
+    @column.number() n?: number;
+    @column.passthrough() list?: unknown;
+    @column.passthrough() doc?: unknown;
+    @column.custom((v) => v as string, (v) => v ?? 'none') kept?: string;
+  }
+  const Any = AnyModel as typeof AnyModel & ColumnsOf<AnyModel>;
+  await Base.execute('DROP TABLE IF EXISTS pgv_any');
+  await Base.execute(`CREATE TABLE pgv_any (id serial PRIMARY KEY, n int DEFAULT 7, list int[] DEFAULT '{1}', doc jsonb DEFAULT '1', kept text)`);
+  try {
+    const none = [[Any.n, null], [Any.list, null], [Any.doc, null], [Any.kept, null]];
+    const empty = { n: null, list: null, doc: null, kept: 'none' };
+    await Base.transaction(() => Any.createMany([none, none] as never));
+    await Base.transaction(() => Any.createMany([3, 4, 5].map((id) => [[Any.id, id]]) as never));
+    await Base.transaction(() => Any.updateMany([[[Any.id, 3], ...none], [[Any.id, 4], [Any.kept, 'x'], [Any.n, null]]] as never, { keyColumns: Any.id } as never));
+    const { rows } = await Base.execute('SELECT n, list, doc, kept FROM pgv_any ORDER BY id');
+    expect(rows.slice(0, 3)).toEqual([empty, empty, empty]);
+    expect(rows.slice(3).map((r) => [r.n === null, r.list !== null, r.doc !== null, r.kept])).toEqual([[true, true, true, 'x'], [false, true, true, null]]);
+  } finally {
+    await Base.execute('DROP TABLE pgv_any');
+  }
+});

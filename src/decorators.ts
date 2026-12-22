@@ -828,7 +828,8 @@ export const column = Object.assign(
           if (!Array.isArray(val)) return val;
           const mapped = val.map(v => v === null ? 'NULL' : (v instanceof Date ? v.toISOString() : String(v)));
           return `{${mapped.join(',')}}`;
-        }
+        },
+        'timestamp[]'
       )(columnNameOrOptions),
 
     // ============================================

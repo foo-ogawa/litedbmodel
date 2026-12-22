@@ -16,6 +16,7 @@
  */
 
 import { postgresSqlBuilder } from '../../drivers/PostgresSqlBuilder';
+import { castsWrittenValue } from '../../drivers/pg-array-param';
 import { mysqlSqlBuilder } from '../../drivers/MysqlSqlBuilder';
 import { sqliteSqlBuilder } from '../../drivers/SqliteSqlBuilder';
 import type {
@@ -253,7 +254,7 @@ export function compileUpdateSingle(opts: {
     } else {
       params.push(val);
       const sqlCast = sqlCastMap.get(col);
-      if (sqlCast && formatter && sqlCast !== 'timestamp' && sqlCast !== 'date') {
+      if (formatter && castsWrittenValue(sqlCast)) {
         setClauses.push(`${col} = ${formatter('?', sqlCast)}`);
       } else {
         setClauses.push(`${col} = ?`);

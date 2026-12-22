@@ -160,7 +160,7 @@ import { SKIP } from 'litedbmodel';
 
 const pkey = await User.create([
   [User.name, body.name],
-  [User.email, body.email ?? SKIP],  // Skip if undefined
+  [User.email, body.email ?? SKIP],  // Skip if null or undefined
 ]);
 
 // Create multiple records

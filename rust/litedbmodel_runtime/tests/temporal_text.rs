@@ -72,3 +72,95 @@ fn mysql_timestamps_keep_their_sub_second_digits() {
     round_trips(&d, &t, "?");
     d.exec_ddl(&[format!("DROP TABLE {t}")]).expect("drop");
 }
+
+/// A string with an offset names the same instant whichever way it is written. A TIMESTAMPTZ takes that instant;
+/// a TIMESTAMP takes the wall clock and ignores the offset, as PostgreSQL reads the text itself.
+#[test]
+fn pg_takes_a_datetime_with_an_offset() {
+    common::require_live_db("LITEDBMODEL_TX_ISOLATION");
+    let d = PostgresDriver::connect(&common::pg_conn_string()).expect("pg connect");
+    let read = |sql: &str, text: &str| -> String {
+        let rows = d
+            .prepare(sql)
+            .all(&[Value::Str(text.to_string())])
+            .unwrap_or_else(|e| panic!("{text}: {e:?}"));
+        let WireValue::Row(row) = &rows[0] else {
+            panic!("not a row")
+        };
+        match &row.entries[0].1 {
+            WireValue::Str(s) => s.to_string(),
+            _ => panic!("not text"),
+        }
+    };
+    for (text, instant, wall) in [
+        (
+            "2024-06-01T03:00:00Z",
+            "2024-06-01 03:00:00",
+            "2024-06-01 03:00:00",
+        ),
+        (
+            "2024-06-01T03:00:00.250Z",
+            "2024-06-01 03:00:00.25",
+            "2024-06-01 03:00:00.25",
+        ),
+        (
+            "2024-06-01T12:00:00+09:00",
+            "2024-06-01 03:00:00",
+            "2024-06-01 12:00:00",
+        ),
+        (
+            "2024-05-31 23:00:00-04",
+            "2024-06-01 03:00:00",
+            "2024-05-31 23:00:00",
+        ),
+        (
+            "2024-06-01 08:30:00.5+0530",
+            "2024-06-01 03:00:00.5",
+            "2024-06-01 08:30:00.5",
+        ),
+        (
+            "2024-06-01T03:00:00",
+            "2024-06-01 03:00:00",
+            "2024-06-01 03:00:00",
+        ),
+        (
+            "2024-06-01 03:00:00",
+            "2024-06-01 03:00:00",
+            "2024-06-01 03:00:00",
+        ),
+        ("2024-06-01", "2024-06-01 00:00:00", "2024-06-01 00:00:00"),
+    ] {
+        assert_eq!(
+            read("SELECT $1::timestamptz AS v", text),
+            instant,
+            "{text} as timestamptz"
+        );
+        assert_eq!(
+            read("SELECT $1::timestamp AS v", text),
+            wall,
+            "{text} as timestamp"
+        );
+        assert_eq!(
+            read(
+                &format!("SELECT ('{text}'::timestamp)::text AS v WHERE $1::text <> ''"),
+                text
+            ),
+            wall,
+            "the server's own reading"
+        );
+    }
+    // Not a datetime: refused, never read as another one
+    for text in [
+        "2024-06-01T03:00:00+25:00",
+        "2024-06-01T03:00",
+        "yesterday",
+        "",
+    ] {
+        assert!(
+            d.prepare("SELECT $1::timestamptz AS v")
+                .all(&[Value::Str(text.to_string())])
+                .is_err(),
+            "{text}"
+        );
+    }
+}

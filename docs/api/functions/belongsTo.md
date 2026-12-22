@@ -6,7 +6,7 @@
 function belongsTo<Value = unknown>(keys: KeysFactory, options?: RelationDecoratorOptions): RelationDecorator<Value>;
 ```
 
-Defined in: [decorators.ts:1038](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L1038)
+Defined in: [decorators.ts:1039](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L1039)
 
 BelongsTo relation decorator (N:1).
 Defines a many-to-one relationship where this model belongs to a parent record.

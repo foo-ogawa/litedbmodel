@@ -21,6 +21,7 @@
 import { DBNoValue, DBNotNullValue, dbTupleIn, DBCast, DBCastArray, DBToken } from './DBValues';
 import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment } from './SqlFragment';
 import type { DriverTypeCast } from './drivers/types';
+import { castsConditionValue } from './drivers/pg-array-param';
 import { putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
 
 // ============================================
@@ -314,15 +315,6 @@ export interface Column<ValueType = unknown, ModelType = unknown> {
 // ============================================
 // Column Factory Function
 // ============================================
-
-/**
- * Whether a condition casts its value to the column's declared family. A datetime is not cast: its family
- * does not say whether the column is a `timestamp` or a `timestamptz`, so the column decides, as it does
- * for a `create` / `update`.
- */
-function castsConditionValue(sqlCast: string | undefined): sqlCast is string {
-  return sqlCast !== undefined && sqlCast !== 'timestamp';
-}
 
 /**
  * Create a callable Column instance.
@@ -794,7 +786,7 @@ export type WriteValue<V> = V | (V extends string ? Date | bigint : never);
 // ============================================
 
 /**
- * Sentinel value to skip a field in create/update operations.
+ * Sentinel value to skip a field in create/update operations. An `undefined` value skips it too.
  * Use with conditional expressions to keep code as expressions instead of statements.
  *
  * @example
@@ -816,7 +808,7 @@ export type SkipType = typeof SKIP;
 
 /**
  * Convert tuple pairs to a record object.
- * Filters out pairs where value is SKIP.
+ * Leaves out a pair whose value is SKIP or `undefined`: a column with no value given is not written.
  * Used internally by create/update methods.
  * @internal
  */
@@ -825,7 +817,7 @@ export function pairsToRecord(
 ): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const [col, value] of pairs) {
-    if (value !== SKIP) {
+    if (value !== SKIP && value !== undefined) {
       result[col.columnName] = value;
     }
   }
