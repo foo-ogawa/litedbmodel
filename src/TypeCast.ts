@@ -4,6 +4,8 @@
  * Provides database-agnostic type conversion utilities.
  * The actual implementation is selected based on the configured driver.
  */
+import { pgArrayParse } from './drivers/PostgresHelper';
+
 
 // ============================================
 // Type Cast Interface
@@ -33,7 +35,7 @@ export interface TypeCastFunctions {
  * Default type cast implementation that works for most databases.
  * This is used when no specific driver is configured.
  */
-const defaultTypeCast: TypeCastFunctions = {
+export const defaultTypeCast: TypeCastFunctions = {
   castToDatetime(val: unknown): Date | null {
     if (val === null || val === undefined) return null;
     if (val instanceof Date) return val;
@@ -75,7 +77,7 @@ const defaultTypeCast: TypeCastFunctions = {
         }
       } catch {
         // Try PostgreSQL array format
-        return parsePostgresArray(val).map((v) => {
+        return pgArrayParse(val).map((v) => {
           const n = parseInt(v, 10);
           return isNaN(n) ? 0 : n;
         });
@@ -104,7 +106,7 @@ const defaultTypeCast: TypeCastFunctions = {
           });
         }
       } catch {
-        return parsePostgresArray(val).map((v) => {
+        return pgArrayParse(val).map((v) => {
           if (v === 'NULL' || v === '') return null;
           const n = parseFloat(v);
           return isNaN(n) ? null : n;
@@ -122,7 +124,7 @@ const defaultTypeCast: TypeCastFunctions = {
         const parsed = JSON.parse(val);
         if (Array.isArray(parsed)) return parsed.map((v) => String(v));
       } catch {
-        return parsePostgresArray(val);
+        return pgArrayParse(val);
       }
     }
     return [];
@@ -140,7 +142,7 @@ const defaultTypeCast: TypeCastFunctions = {
           return parsed.map((v) => defaultTypeCast.castToBoolean(v));
         }
       } catch {
-        return parsePostgresArray(val).map((v) => defaultTypeCast.castToBoolean(v));
+        return pgArrayParse(val).map((v) => defaultTypeCast.castToBoolean(v));
       }
     }
     return [];
@@ -158,7 +160,7 @@ const defaultTypeCast: TypeCastFunctions = {
           return parsed.map((v) => defaultTypeCast.castToDatetime(v));
         }
       } catch {
-        return parsePostgresArray(val).map((v) => defaultTypeCast.castToDatetime(v));
+        return pgArrayParse(val).map((v) => defaultTypeCast.castToDatetime(v));
       }
     }
     return [];
@@ -175,59 +177,6 @@ const defaultTypeCast: TypeCastFunctions = {
     }
   },
 };
-
-/**
- * Parse PostgreSQL array literal string
- */
-function parsePostgresArray(literal: string): string[] {
-  if (!literal || literal === '{}') return [];
-
-  let content = literal.trim();
-  if (content.startsWith('{') && content.endsWith('}')) {
-    content = content.slice(1, -1);
-  }
-
-  if (content === '') return [];
-
-  const result: string[] = [];
-  let current = '';
-  let inQuotes = false;
-  let escaped = false;
-
-  for (let i = 0; i < content.length; i++) {
-    const char = content[i];
-
-    if (escaped) {
-      current += char;
-      escaped = false;
-      continue;
-    }
-
-    if (char === '\\') {
-      escaped = true;
-      continue;
-    }
-
-    if (char === '"') {
-      inQuotes = !inQuotes;
-      continue;
-    }
-
-    if (char === ',' && !inQuotes) {
-      result.push(current);
-      current = '';
-      continue;
-    }
-
-    current += char;
-  }
-
-  if (current !== '' || result.length > 0) {
-    result.push(current);
-  }
-
-  return result;
-}
 
 // ============================================
 // Global Type Cast Provider

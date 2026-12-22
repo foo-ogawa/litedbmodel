@@ -37,32 +37,29 @@ import { putCondition, type ConditionObject } from './DBConditions';
 import { type Conds, createColumn, orderToString, condsToRecord } from './Column';
 import type { SelectOptions } from './types';
 import { getSqlCastMap } from './decorators';
+import { equalsAny, inferPgType, unnestParam } from './drivers/pg-array-type';
 
 // ============================================
 // Type Inference Helpers
 // ============================================
 
+/** The PostgreSQL type of the keys that match `column` of `target`: declared, or inferred from the values. */
+function keyType(target: typeof DBModel, column: string, values: unknown[]): string {
+  return getSqlCastMap(target).get(column) ?? inferPgType(values);
+}
+
 /**
- * Infer PostgreSQL array type from sample values or use sqlCast if provided
+ * The array parameter of an `UNNEST` over key values of `target`.`column`. A QUERY model has no table to take a
+ * datetime's type from, and reading its CTE a second time would keep PostgreSQL from inlining it.
  */
-function inferPgArrayType(values: unknown[], sqlCast?: string): string {
-  // If sqlCast is provided, use it with [] suffix
-  if (sqlCast) return `${sqlCast}[]`;
-  
-  if (values.length === 0) return 'text[]';
-  
-  const sample = values[0];
-  if (typeof sample === 'number') {
-    // Check if all are integers
-    if (values.every(v => Number.isInteger(v))) {
-      return 'int[]';
-    }
-    return 'numeric[]';
-  }
-  if (typeof sample === 'bigint') return 'bigint[]';
-  if (typeof sample === 'boolean') return 'boolean[]';
-  if (sample instanceof Date) return 'timestamp[]';
-  return 'text[]';
+function keyParam(target: typeof DBModel, column: string, values: unknown[]): string {
+  const type = keyType(target, column, values);
+  return target.isQueryBased() ? `?::${type}[]` : unnestParam(type, target.getTableName(), column);
+}
+
+/** A key as the text it is looked up by. A `Date` counts to the millisecond, which `String()` leaves out. */
+function keyText(tuple: unknown[]): string {
+  return tuple.map(v => String(v instanceof Date ? v.getTime() : v)).join('\x00');
 }
 
 // ============================================
@@ -157,10 +154,9 @@ export class LazyRelationContext {
     // A key with a null/undefined part relates to nothing — the rule batchLoadRelation already applies
     // when it collects the keys to load. Stringified, NULL became 'null' (and '' in a composite) and
     // matched a related row whose key is that text, loaded because another record of the batch references it (#357).
-    // Composite key: join with NUL separator (faster than JSON.stringify)
     const result = tuple.some(v => v === undefined || v === null)
       ? undefined
-      : relationMap.get(isCompositeKey ? tuple.join('\x00') : String(tuple[0]));
+      : relationMap.get(keyText(tuple));
 
     if (relationType === 'hasMany') {
       return (result as T[]) || [];
@@ -312,10 +308,10 @@ export class LazyRelationContext {
         (relationMap.get(keyValue) as unknown[]).push(result);
       }
     } else {
-      // Map results by target key (belongsTo, hasOne)
+      // Map results by target key (belongsTo, hasOne): of several rows, the first in the relation's order
       for (const result of results) {
         const keyValue = this.getTargetKeyValue(result, targetKeys, config);
-        relationMap.set(keyValue, result);
+        if (!relationMap.has(keyValue)) relationMap.set(keyValue, result);
       }
     }
 
@@ -332,14 +328,10 @@ export class LazyRelationContext {
     config: RelationConfig
   ): Promise<DBModel[]> {
     const tableName = TargetClass.getTableName();
-    // Get sqlCast from target model's column metadata
-    const sqlCastMap = getSqlCastMap(TargetClass);
-    const sqlCast = sqlCastMap.get(targetKey);
-    const pgType = inferPgArrayType(values, sqlCast);
     
     // Build conditions
     const conditions: ConditionObject = {
-      __raw__: [`${tableName}.${targetKey} = ANY(?::${pgType})`, [values]],
+      __raw__: [equalsAny(`${tableName}.${targetKey}`, keyType(TargetClass, targetKey, values)), [values]],
       ...config.conditions,
     };
     
@@ -364,20 +356,12 @@ export class LazyRelationContext {
   ): Promise<DBModel[]> {
     const tableName = TargetClass.getTableName();
     
-    // Get sqlCast map from target model
-    const sqlCastMap = getSqlCastMap(TargetClass);
-    
     // Transpose tuples to column arrays: [[1,a], [2,b]] -> [[1,2], [a,b]]
     const columnArrays: unknown[][] = targetKeys.map((_, colIndex) => 
       tuples.map(tuple => tuple[colIndex])
     );
     
-    // Build unnest parameters with type inference (use sqlCast if available)
-    const unnestParams = columnArrays.map((arr, index) => {
-      const sqlCast = sqlCastMap.get(targetKeys[index]);
-      const pgType = inferPgArrayType(arr, sqlCast);
-      return `?::${pgType}`;
-    }).join(', ');
+    const unnestParams = columnArrays.map((arr, index) => keyParam(TargetClass, targetKeys[index], arr)).join(', ');
     
     const unnestAlias = `_unnest_${tableName}`;
     const columnAliases = targetKeys.map(k => `_unnest_${tableName}_${k}`).join(', ');
@@ -480,22 +464,17 @@ export class LazyRelationContext {
     config: RelationConfig
   ): Promise<DBModel[]> {
     const tableName = TargetClass.getTableName();
-    // Get sqlCast from target model's column metadata
-    const sqlCastMap = getSqlCastMap(TargetClass);
-    const sqlCast = sqlCastMap.get(targetKey);
-    const pgType = inferPgArrayType(values, sqlCast);
     const limit = config.limit!;
     
     // Build LATERAL inner SQL using buildSelectSQL
     const lateralParams: unknown[] = [];
-    const lateralConditions: ConditionObject = {
+    const lateralConditions = TargetClass._withFilter({
       __raw__: `${tableName}.${targetKey} = _keys.key`,
       ...config.conditions,
-    };
+    });
     const { sql: lateralSql } = TargetClass.buildSelectSQL(
       lateralConditions,
       {
-        tableName,
         order: config.order || undefined,
         limit,
       },
@@ -503,7 +482,7 @@ export class LazyRelationContext {
     );
     
     // Build final SQL
-    const sql = `SELECT ${tableName}.* FROM unnest(?::${pgType}) AS _keys(key) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
+    const sql = `SELECT ${tableName}.* FROM unnest(${keyParam(TargetClass, targetKey, values)}) AS _keys(key) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
     const params = [values, ...lateralParams];
     
     // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
@@ -522,20 +501,12 @@ export class LazyRelationContext {
     const tableName = TargetClass.getTableName();
     const limit = config.limit!;
     
-    // Get sqlCast map from target model
-    const sqlCastMap = getSqlCastMap(TargetClass);
-    
     // Transpose tuples to column arrays
     const columnArrays: unknown[][] = targetKeys.map((_, colIndex) => 
       tuples.map(tuple => tuple[colIndex])
     );
     
-    // Build unnest parameters (use sqlCast if available)
-    const unnestParams = columnArrays.map((arr, index) => {
-      const sqlCast = sqlCastMap.get(targetKeys[index]);
-      const pgType = inferPgArrayType(arr, sqlCast);
-      return `?::${pgType}`;
-    }).join(', ');
+    const unnestParams = columnArrays.map((arr, index) => keyParam(TargetClass, targetKeys[index], arr)).join(', ');
     
     const keyAliases = targetKeys.map((_, i) => `key${i}`).join(', ');
     
@@ -545,14 +516,13 @@ export class LazyRelationContext {
       .map((key, i) => `${tableName}.${key} = _keys.key${i}`)
       .join(' AND ');
     
-    const lateralConditions: ConditionObject = {
+    const lateralConditions = TargetClass._withFilter({
       __raw__: keyConditions,
       ...config.conditions,
-    };
+    });
     const { sql: lateralSql } = TargetClass.buildSelectSQL(
       lateralConditions,
       {
-        tableName,
         order: config.order || undefined,
         limit,
       },
@@ -589,7 +559,6 @@ export class LazyRelationContext {
     values: unknown[],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const tableName = TargetClass.getTableName();
     const limit = config.limit!;
     const orderBy = config.order || targetKey;
     
@@ -598,10 +567,9 @@ export class LazyRelationContext {
     const cteConditions: ConditionObject = { ...config.conditions };
     putCondition(cteConditions, targetKey, values);
     const { sql: cteSql } = TargetClass.buildSelectSQL(
-      cteConditions,
+      TargetClass._withFilter(cteConditions),
       {
         select: `*, ROW_NUMBER() OVER (PARTITION BY ${targetKey} ORDER BY ${orderBy}) AS _rn`,
-        tableName,
       },
       cteParams
     );
@@ -630,13 +598,12 @@ export class LazyRelationContext {
     tuples: unknown[][],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const tableName = TargetClass.getTableName();
     const limit = config.limit!;
     const orderBy = config.order || targetKeys.join(', ');
     const partitionBy = targetKeys.join(', ');
     
     // Build CTE params and SQL
-    const cteParams: unknown[] = tuples.flat();
+    const cteParams: unknown[] = [];
     
     // Build composite IN clause placeholders
     const tuplePlaceholders = tuples.map(() => {
@@ -646,17 +613,16 @@ export class LazyRelationContext {
     
     // Build CTE conditions (composite IN + additional conditions)
     const inClause = `(${targetKeys.join(', ')}) IN (${tuplePlaceholders})`;
-    const cteConditions: ConditionObject = {
-      __raw__: inClause,
+    const cteConditions = TargetClass._withFilter({
+      __raw__: [inClause, tuples.flat()],
       ...config.conditions,
-    };
+    });
     
     // Build inner SQL using buildSelectSQL
     const { sql: cteSql } = TargetClass.buildSelectSQL(
       cteConditions,
       {
         select: `*, ROW_NUMBER() OVER (PARTITION BY ${partitionBy} ORDER BY ${orderBy}) AS _rn`,
-        tableName,
       },
       cteParams
     );
@@ -700,13 +666,7 @@ export class LazyRelationContext {
     targetKeys: string[],
     _config: RelationConfig
   ): string {
-    if (targetKeys.length === 1) {
-      return String((result as unknown as Record<string, unknown>)[targetKeys[0]]);
-    }
-    // Composite key: join with NUL separator (faster than JSON.stringify)
-    return targetKeys
-      .map(key => (result as unknown as Record<string, unknown>)[key])
-      .join('\x00');
+    return keyText(targetKeys.map(key => (result as unknown as Record<string, unknown>)[key]));
   }
 
   /**
@@ -722,7 +682,7 @@ export class LazyRelationContext {
     
     for (const keyValues of compositeKeyValues) {
       const tuple = sourceKeys.map(k => keyValues[k]);
-      const key = tuple.join('\x00');
+      const key = keyText(tuple);
       if (!seen.has(key)) {
         seen.add(key);
         result.push(tuple);

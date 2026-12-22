@@ -133,7 +133,7 @@ export const sqliteSqlBuilder: SqlBuilder = {
 
     if (onConflict) {
       if (onConflictIgnore) {
-        sql = `INSERT OR IGNORE INTO ${tableName} (${columns.join(', ')}) VALUES ${valueRows.join(', ')}`;
+        sql = `INSERT INTO ${tableName} (${columns.join(', ')}) VALUES ${valueRows.join(', ')} ON CONFLICT (${onConflict.join(', ')}) DO NOTHING`;
       } else if (onConflictUpdate) {
         const updateCols = onConflictUpdate === 'all' ? columns : onConflictUpdate;
         const updateClauses = updateCols.map(c => `${c} = excluded.${c}`);
@@ -159,6 +159,7 @@ export const sqliteSqlBuilder: SqlBuilder = {
       updateColumns,
       records,
       skipMap = new Map(),
+      filter,
       returning,
     } = options;
 
@@ -223,7 +224,7 @@ export const sqliteSqlBuilder: SqlBuilder = {
       }
     }
     
-    let sql = `UPDATE ${tableName} SET ${setClauses.join(', ')} WHERE ${whereClause}`;
+    let sql = `UPDATE ${tableName} SET ${setClauses.join(', ')} WHERE ${whereClause}${filter?.(params) ?? ''}`;
 
     if (returning) {
       sql += ` RETURNING ${returning}`;
@@ -233,14 +234,14 @@ export const sqliteSqlBuilder: SqlBuilder = {
   },
 
   buildFindByPkeys(options: FindByPkeysOptions): SqlBuildResult {
-    const { tableName, pkeyColumns, pkeyValues, selectColumn } = options;
+    const { tableName, pkeyColumns, pkeyValues, selectColumn, filter } = options;
     const params: unknown[] = [];
 
     if (pkeyColumns.length === 1) {
       // Single PK: WHERE id IN (?, ?, ...)
       const placeholders = pkeyValues.map(() => '?').join(', ');
       params.push(...pkeyValues.map(v => v[0]));
-      const sql = `SELECT ${selectColumn} FROM ${tableName} WHERE ${pkeyColumns[0]} IN (${placeholders})`;
+      const sql = `SELECT ${selectColumn} FROM ${tableName} WHERE ${pkeyColumns[0]} IN (${placeholders})${filter?.(params) ?? ''}`;
       return { sql, params };
     }
 
@@ -251,11 +252,12 @@ export const sqliteSqlBuilder: SqlBuilder = {
       params.push(...pkValueTuple);
       rowPlaceholders.push(`(${rowVals})`);
     }
-    const onConditions = pkeyColumns.map(col => `t.${col} = v.${col}`).join(' AND ');
+    // The value columns are numbered: named as the table's, they would make an unqualified name ambiguous
+    const onConditions = pkeyColumns.map((col, i) => `t.${col} = v._v${i}`).join(' AND ');
     const selectCol = selectColumn === '*' ? 't.*' : selectColumn;
-    const sql = `WITH v(${pkeyColumns.join(', ')}) AS (VALUES ${rowPlaceholders.join(', ')}) ` +
+    const sql = `WITH v(${pkeyColumns.map((_, i) => `_v${i}`).join(', ')}) AS (VALUES ${rowPlaceholders.join(', ')}) ` +
           `SELECT ${selectCol} FROM ${tableName} AS t ` +
-          `JOIN v ON ${onConditions}`;
+          `JOIN v ON ${onConditions}${filter?.(params) ?? ''}`;
     return { sql, params };
   },
 

@@ -18,7 +18,7 @@
 import type { DBDriver, DBConnection, QueryResult, Logger } from './drivers/types';
 import type { DBConfig } from './types';
 import { defaultLogger } from './drivers/types';
-import { setTypeCastImpl, type TypeCastFunctions } from './TypeCast';
+import { defaultTypeCast, setTypeCastImpl, type TypeCastFunctions } from './TypeCast';
 
 // Static imports for drivers (pg/better-sqlite3/mysql2 are still optional at runtime)
 import { PostgresDriver, closeAllPools as closeAllPostgresPools } from './drivers/postgres';
@@ -62,57 +62,57 @@ function createDriver(config: DBConfig, options?: DBHandlerOptions): DBDriver {
   }
 }
 
+/** How the values of each kind of database are read. */
+const READ_CASTS: Record<'postgres' | 'sqlite' | 'mysql', TypeCastFunctions> = {
+  sqlite: {
+    castToDatetime: SqliteHelper.castToDatetime,
+    castToBoolean: SqliteHelper.castToBoolean,
+    castToIntegerArray: SqliteHelper.castToIntegerArray,
+    castToNumericArray: defaultTypeCast.castToNumericArray,
+    castToStringArray: SqliteHelper.castToStringArray,
+    castToBooleanArray: (val: unknown) => {
+      const arr = SqliteHelper.castToStringArray(val);
+      return arr.map((v: string) => SqliteHelper.castToBoolean(v));
+    },
+    castToDatetimeArray: (val: unknown) => {
+      const arr = SqliteHelper.castToStringArray(val);
+      return arr.map((v: string) => SqliteHelper.castToDatetime(v));
+    },
+    castToJson: SqliteHelper.castToJson,
+  },
+  mysql: {
+    castToDatetime: MysqlHelper.castToDatetime,
+    castToBoolean: MysqlHelper.castToBoolean,
+    castToIntegerArray: MysqlHelper.castToIntegerArray,
+    castToNumericArray: defaultTypeCast.castToNumericArray,
+    castToStringArray: MysqlHelper.castToStringArray,
+    castToBooleanArray: (val: unknown) => {
+      const arr = MysqlHelper.castToStringArray(val);
+      return arr.map((v: string) => MysqlHelper.castToBoolean(v));
+    },
+    castToDatetimeArray: (val: unknown) => {
+      const arr = MysqlHelper.castToStringArray(val);
+      return arr.map((v: string) => MysqlHelper.castToDatetime(v));
+    },
+    castToJson: MysqlHelper.castToJson,
+  },
+  postgres: {
+    castToDatetime: PostgresHelper.castToDatetime,
+    castToBoolean: PostgresHelper.castToBoolean,
+    castToIntegerArray: PostgresHelper.castToIntegerArray,
+    castToNumericArray: PostgresHelper.castToNumericArray,
+    castToStringArray: PostgresHelper.castToStringArray,
+    castToBooleanArray: PostgresHelper.castToBooleanArray,
+    castToDatetimeArray: PostgresHelper.castToDatetimeArray,
+    castToJson: PostgresHelper.castToJson,
+  },
+};
+
 /**
  * Get type cast functions for the specified driver.
  */
-function getTypeCastForDriver(driverType: 'postgres' | 'sqlite' | 'mysql'): TypeCastFunctions {
-  if (driverType === 'sqlite') {
-    return {
-      castToDatetime: SqliteHelper.castToDatetime,
-      castToBoolean: SqliteHelper.castToBoolean,
-      castToIntegerArray: SqliteHelper.castToIntegerArray,
-      castToNumericArray: (val: unknown) => SqliteHelper.castToIntegerArray(val).map((v: number) => v as number | null),
-      castToStringArray: SqliteHelper.castToStringArray,
-      castToBooleanArray: (val: unknown) => {
-        const arr = SqliteHelper.castToStringArray(val);
-        return arr.map((v: string) => SqliteHelper.castToBoolean(v));
-      },
-      castToDatetimeArray: (val: unknown) => {
-        const arr = SqliteHelper.castToStringArray(val);
-        return arr.map((v: string) => SqliteHelper.castToDatetime(v));
-      },
-      castToJson: SqliteHelper.castToJson,
-    };
-  } else if (driverType === 'mysql') {
-    return {
-      castToDatetime: MysqlHelper.castToDatetime,
-      castToBoolean: MysqlHelper.castToBoolean,
-      castToIntegerArray: MysqlHelper.castToIntegerArray,
-      castToNumericArray: (val: unknown) => MysqlHelper.castToIntegerArray(val).map((v: number) => v as number | null),
-      castToStringArray: MysqlHelper.castToStringArray,
-      castToBooleanArray: (val: unknown) => {
-        const arr = MysqlHelper.castToStringArray(val);
-        return arr.map((v: string) => MysqlHelper.castToBoolean(v));
-      },
-      castToDatetimeArray: (val: unknown) => {
-        const arr = MysqlHelper.castToStringArray(val);
-        return arr.map((v: string) => MysqlHelper.castToDatetime(v));
-      },
-      castToJson: MysqlHelper.castToJson,
-    };
-  } else {
-    // PostgreSQL (default)
-    return {
-      castToDatetime: PostgresHelper.castToDatetime,
-      castToBoolean: PostgresHelper.castToBoolean,
-      castToIntegerArray: PostgresHelper.castToIntegerArray,
-      castToNumericArray: PostgresHelper.castToNumericArray,
-      castToStringArray: PostgresHelper.castToStringArray,
-      castToBooleanArray: PostgresHelper.castToBooleanArray,
-      castToDatetimeArray: PostgresHelper.castToDatetimeArray,
-      castToJson: PostgresHelper.castToJson,
-    };
-  }
+export function getTypeCastForDriver(driverType: 'postgres' | 'sqlite' | 'mysql'): TypeCastFunctions {
+  return READ_CASTS[driverType];
 }
 
 // ============================================

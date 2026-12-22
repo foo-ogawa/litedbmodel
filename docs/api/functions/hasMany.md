@@ -6,7 +6,7 @@
 function hasMany(keys: KeysFactory, options?: RelationDecoratorOptions): PropertyDecorator;
 ```
 
-Defined in: [decorators.ts:806](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/decorators.ts#L806)
+Defined in: [decorators.ts:784](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/decorators.ts#L784)
 
 HasMany relation decorator (1:N).
 Defines a one-to-many relationship where this model has many related records.

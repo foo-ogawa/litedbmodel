@@ -227,6 +227,9 @@ export function empty2null(val: unknown): unknown | DBImmediateValue {
 
 /**
  * Generate LIKE pattern string (same as PostgreSQL)
+ *
+ * SQLite has no default escape character for LIKE, so the condition must name it, or an escaped `%`, `_` or
+ * `\` matches nothing: [sql`${User.name} LIKE ? ESCAPE '\\'`, makeLikeString(text)]
  */
 export function makeLikeString(
   src: string,

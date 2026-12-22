@@ -5,8 +5,8 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { DBBoolValue, DBNullValue, DBNotNullValue, DBImmediateValue, DBToken, DBSubquery, DBExists, type SubqueryCondition, type SqlCastFormatter } from './DBValues';
 import { getSqlCastFormatter } from './drivers';
-import { normalizeConditions, type ConditionObject } from './DBConditions';
-import { initDBHandler, getDBHandler, createHandlerWithConnection, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
+import { DBConditions, normalizeConditions, putCondition, type ConditionObject } from './DBConditions';
+import { initDBHandler, getDBHandler, getTypeCastForDriver, createHandlerWithConnection, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, TransactionOptions, LimitConfig, DBConfigOptions, PkeyResult, InternalInsertOptions, InternalUpdateOptions, InternalDeleteOptions } from './types';
 import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContextError, TransactionClosedError } from './types';
 import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, orderToString, createOrCond } from './Column';
@@ -14,6 +14,7 @@ import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFra
 import { createMiddleware as createMiddlewareFn, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
 import { serializeRecord, getColumnMeta, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
 import { getTypeCast, getSqlBuilder } from './drivers';
+import { getTypeCast as getReadTypeCast, type TypeCastFunctions } from './TypeCast';
 import type { DriverTypeCast } from './drivers/types';
 import { isConnectionError, isReadOnlyStatement, DEFAULT_RETRY_LIMIT } from './connection-errors';
 import { WriterStickyClock } from './WriterStickyClock';
@@ -356,6 +357,19 @@ export abstract class DBModel {
   }
 
   /**
+   * The conversions a value read from this model's database goes through. They are the model's own driver's:
+   * another database opened by the process reads its arrays and JSON differently.
+   * @internal
+   */
+  static _getReadCasts(): TypeCastFunctions {
+    try {
+      return getTypeCastForDriver(this.getDriverType());
+    } catch {
+      return getReadTypeCast(); // DBHandler not initialized
+    }
+  }
+
+  /**
    * Get a DBHandler instance for this model: the transaction's handler inside a transaction, else the
    * default handler (whose reads `execute()` sends to the writer inside `withWriter()` or while
    * writer-sticky).
@@ -589,6 +603,59 @@ export abstract class DBModel {
   // ============================================
 
   /**
+   * The model's default filter (`@model({ filter })`), or `undefined` when it has none.
+   */
+  private static _defaultFilter(): DBConditions | undefined {
+    if (!this.FIND_FILTER) return undefined;
+    const filter = new DBConditions(condsToRecord(this.FIND_FILTER, this._getConditionTypeCast()) as ConditionObject);
+    return filter.isEmpty() ? undefined : filter;
+  }
+
+  /**
+   * `conditions` with the default filter as one more member, for a statement that reads this model's rows.
+   * @internal
+   */
+  static _withFilter(conditions: ConditionObject): ConditionObject {
+    const filter = this._defaultFilter();
+    if (!filter) return conditions;
+    const all = { ...conditions };
+    putCondition(all, '__filter__', filter);
+    return all;
+  }
+
+  /**
+   * ` AND (<the default filter>)`, its values appended to `params`, or an empty string: for a statement that must
+   * have conditions of its own first.
+   */
+  private static _filterClause(params: unknown[]): string {
+    const sql = this._defaultFilter()?.compile(params, this._getSqlCastFormatter());
+    return sql ? ` AND (${sql})` : '';
+  }
+
+  /** What a SELECT of this model reads: its table, or the name its QUERY is bound to. */
+  private static _source(): string {
+    return this.isQueryBased() ? this.getCTEAlias() : this.TABLE_NAME;
+  }
+
+  /**
+   * The WITH clause of a SELECT, its values appended to `params`: the caller's CTE, then the model's QUERY. The
+   * QUERY is left out where the statement reads the caller's CTE in place of the model.
+   */
+  private static _with(cte: SelectOptions['cte'], params: unknown[], readsModel = true): string {
+    const members: string[] = [];
+    if (cte) {
+      params.push(...(cte.params ?? []));
+      members.push(`${cte.name} AS (${cte.sql})`);
+    }
+    const query = readsModel && cte?.name !== this.getCTEAlias() ? this._resolveQuery() : null;
+    if (query) {
+      params.push(...query.params);
+      members.push(`${this.getCTEAlias()} AS (${query.sql})`);
+    }
+    return members.length === 0 ? '' : `WITH ${members.join(', ')} `;
+  }
+
+  /**
    * Build SELECT SQL from conditions and options
    * @internal
    */
@@ -598,60 +665,13 @@ export abstract class DBModel {
     options: SelectOptions = {}
   ): { sql: string; params: unknown[] } {
     const params: unknown[] = [];
-    const isQueryBased = this.isQueryBased();
-    const cteAlias = this.getCTEAlias();
-    const tableName = options.tableName || (isQueryBased ? cteAlias : this.TABLE_NAME);
+    const tableName = options.tableName || this._source();
     const selectCols = options.select || this.SELECT_COLUMN;
 
-    // Parameter order (matches SQL order):
-    // 1. CTE params (WITH clause)
-    // 2. Query params (query-based model)
-    // 3. Join params (FROM/JOIN clause)
-    // 4. Condition params (WHERE clause, added by compile)
-
-    // Handle custom CTE params first
-    if (options.cte?.params && options.cte.params.length > 0) {
-      params.push(...options.cte.params);
-    }
-
-    // Handle QUERY params (prepended to all other params)
-    const queryParams = this.getQueryParams();
-    if (queryParams.length > 0) {
-      params.push(...queryParams);
-    }
-
-    // Handle JOIN params (prepended to condition params)
-    if (options.joinParams && options.joinParams.length > 0) {
-      params.push(...options.joinParams);
-    }
-
-    const normalizedCond = normalizeConditions(conditions);
-    if (this.FIND_FILTER) {
-      const filterCondition = condsToRecord(this.FIND_FILTER, this._getConditionTypeCast()) as ConditionObject;
-      normalizedCond.add(filterCondition);
-    }
-
-    // Get formatter for driver-specific SQL type casting (safe for tests)
-    const formatter = this._getSqlCastFormatter();
-    const whereClause = normalizedCond.compile(params, formatter);
-
-    // Build CTE prefix
-    let sql = '';
-    
-    // Custom CTE takes precedence
-    if (options.cte) {
-      sql = `WITH ${options.cte.name} AS (${options.cte.sql}) `;
-    }
-    
-    // Query-based CTE (append with comma if custom CTE exists)
-    const querySQL = this._getQuerySQL();
-    if (isQueryBased && querySQL) {
-      if (sql) {
-        sql = sql.slice(0, -1) + `, ${cteAlias} AS (${querySQL}) `;
-      } else {
-        sql = `WITH ${cteAlias} AS (${querySQL}) `;
-      }
-    }
+    // The values are bound in the order of the text: WITH, then JOIN, then WHERE
+    let sql = this._with(options.cte, params);
+    params.push(...(options.joinParams ?? []));
+    const whereClause = normalizeConditions(this._withFilter(conditions)).compile(params, this._getSqlCastFormatter());
 
     sql += `SELECT ${selectCols} FROM ${tableName}`;
     
@@ -721,31 +741,12 @@ export abstract class DBModel {
     params: unknown[] = []
   ): { sql: string; params: unknown[] } {
     // Build SQL fragment (without FIND_FILTER for flexibility)
-    const tableName = options.tableName || this.TABLE_NAME;
+    const tableName = options.tableName || this._source();
     const selectCols = options.select || this.SELECT_COLUMN;
 
-    // Handle CTE params first
-    if (options.cte?.params && options.cte.params.length > 0) {
-      params.push(...options.cte.params);
-    }
-
-    // Handle JOIN params
-    if (options.joinParams && options.joinParams.length > 0) {
-      params.push(...options.joinParams);
-    }
-
-    const normalizedCond = normalizeConditions(conditions);
-    // Get formatter for driver-specific SQL type casting (safe for tests)
-    const formatter = this._getSqlCastFormatter();
-    const whereClause = normalizedCond.compile(params, formatter);
-
-    // Build SQL
-    let sql = '';
-    
-    // Custom CTE
-    if (options.cte) {
-      sql = `WITH ${options.cte.name} AS (${options.cte.sql}) `;
-    }
+    let sql = this._with(options.cte, params, tableName !== options.cte?.name);
+    params.push(...(options.joinParams ?? []));
+    const whereClause = normalizeConditions(conditions).compile(params, this._getSqlCastFormatter());
 
     sql += `SELECT ${selectCols} FROM ${tableName}`;
     
@@ -842,7 +843,7 @@ export abstract class DBModel {
     } else {
       // Condition object mode
       const options = optionsOrParams as SelectOptions;
-      shouldCheckLimit = effectiveHardLimit != null && !options.limit;
+      shouldCheckLimit = effectiveHardLimit != null && options.limit === undefined;
       const effectiveOptions = (shouldCheckLimit && effectiveHardLimit != null)
         ? { ...options, limit: effectiveHardLimit + 1 }
         : options;
@@ -878,32 +879,10 @@ export abstract class DBModel {
     options: { tableName?: string } = {}
   ): Promise<number> {
     const params: unknown[] = [];
-    const isQueryBased = this.isQueryBased();
-    const cteAlias = this.getCTEAlias();
-    const tableName = options.tableName || (isQueryBased ? cteAlias : this.TABLE_NAME);
+    const tableName = options.tableName || this._source();
 
-    // Handle QUERY params first (prepended to all other params)
-    const queryParams = this.getQueryParams();
-    if (queryParams.length > 0) {
-      params.push(...queryParams);
-    }
-
-    const normalizedCond = normalizeConditions(conditions);
-    if (this.FIND_FILTER) {
-      const filterCondition = condsToRecord(this.FIND_FILTER, this._getConditionTypeCast()) as ConditionObject;
-      normalizedCond.add(filterCondition);
-    }
-
-    // Get formatter for driver-specific SQL type casting (safe for tests)
-    const formatter = this._getSqlCastFormatter();
-    const whereClause = normalizedCond.compile(params, formatter);
-
-    // Build CTE prefix if query-based
-    let sql = '';
-    const countQuerySQL = this._getQuerySQL();
-    if (isQueryBased && countQuerySQL) {
-      sql = `WITH ${cteAlias} AS (${countQuerySQL}) `;
-    }
+    let sql = this._with(undefined, params);
+    const whereClause = normalizeConditions(this._withFilter(conditions)).compile(params, this._getSqlCastFormatter());
 
     sql += `SELECT COUNT(*) as count FROM ${tableName}`;
     if (whereClause) {
@@ -1013,16 +992,28 @@ export abstract class DBModel {
       ? 'all' as const
       : options.onConflictUpdate?.map(toColName);
 
-    // A driver without RETURNING (MySQL) cannot tell from an upsert's result which rows it wrote: an updated
-    // row is not in the inserted-id range. So the upsert is sent without RETURNING and its rows are
-    // re-selected by the conflict-key tuples, as updateMany re-selects by its key tuples (#367 / #382).
-    const reselectByConflictKey = options.returning !== undefined && !sqlBuilder.supportsReturning &&
-      onConflictCols !== undefined && onConflictUpdateCols !== undefined && sqlBuilder.buildSelectPkeys !== undefined;
+    // A driver without RETURNING (MySQL) reports an inserted-id range and a count. Neither tells which rows an
+    // upsert updated (#367 / #382), nor the keys the caller chose, so those rows are re-selected: an upsert's by
+    // the conflict key, others by the returned primary key.
+    const reselects = options.returning !== undefined && !sqlBuilder.supportsReturning && sqlBuilder.buildSelectPkeys !== undefined;
+    const returned = options.returning?.split(',').map((c) => c.trim()) ?? [];
+    const isPlain = (v: unknown): boolean => v !== undefined && v !== null && !(v instanceof DBToken);
 
     // Execute INSERT for each group
     const allResults: InstanceType<T>[] = [];
 
-    for (const { columns, records: groupRecords, rawRecords: groupRawRecords } of groupedByPattern.values()) {
+    // Which rows an INSERT IGNORE of several skipped is not reported either: it is sent a row at a time
+    const oneByOne = reselects && onConflictCols !== undefined && options.onConflictIgnore === true;
+    const groups = [...groupedByPattern.values()].flatMap((group) => !oneByOne ? [group] : group.records.map((record, i) => (
+      { columns: group.columns, records: [record], rawRecords: [group.rawRecords[i]] }
+    )));
+
+    for (const { columns, records: groupRecords, rawRecords: groupRawRecords } of groups) {
+      const generated = returned.filter((c) => !groupRecords.every((r) => isPlain(r[c])));
+      let reselectKey: string[] | undefined;
+      if (reselects && onConflictCols && onConflictUpdateCols) reselectKey = onConflictCols;
+      else if (reselects && generated.length === 0 && (onConflictCols || !options.conflict)) reselectKey = returned;
+
       // Use SqlBuilder to build the INSERT SQL
       const buildResult = sqlBuilder.buildInsert({
         tableName,
@@ -1033,7 +1024,8 @@ export abstract class DBModel {
         onConflict: onConflictCols,
         onConflictIgnore: options.onConflictIgnore,
         onConflictUpdate: onConflictUpdateCols,
-        returning: reselectByConflictKey ? undefined : options.returning,
+        returning: reselectKey ? undefined : options.returning,
+        autoIncrement: generated.length === 1 ? generated[0] : undefined,
       });
 
       // Handle legacy conflict option (raw SQL string)
@@ -1048,15 +1040,16 @@ export abstract class DBModel {
       }
 
       let result = await this.execute(sql, buildResult.params);
-      if (reselectByConflictKey) {
-        const keyValues = groupRecords.map((r) => onConflictCols!.map((c) => r[c]));
-        if (keyValues.some((tuple) => tuple.some((v) => v === undefined || v === null || v instanceof DBToken))) {
-          throw new Error(`upsert with returning: every row needs a plain value for each conflict column (${onConflictCols!.join(', ')}) to re-select the rows it wrote`);
+      if (reselectKey && !(oneByOne && result.rowCount === 0)) {
+        const key = reselectKey;
+        const keyValues = groupRecords.map((r) => key.map((c) => r[c]));
+        if (!keyValues.every((tuple) => tuple.every(isPlain))) {
+          throw new Error(`upsert with returning: every row needs a plain value for each conflict column (${key.join(', ')}) to re-select the rows it wrote`);
         }
         const selectBuild = sqlBuilder.buildSelectPkeys!({
           tableName,
-          pkeyColumns: options.returning!.split(',').map((c) => c.trim()),
-          keyColumns: onConflictCols!,
+          pkeyColumns: returned,
+          keyColumns: key,
           keyValues,
         });
         result = await this.execute(selectBuild.sql, selectBuild.params);
@@ -1121,7 +1114,7 @@ export abstract class DBModel {
       throw new Error('UPDATE requires conditions');
     }
 
-    let sql = `UPDATE ${tableName} SET ${setClauses.join(', ')} WHERE ${whereClause}`;
+    let sql = `UPDATE ${tableName} SET ${setClauses.join(', ')} WHERE ${whereClause}${this._filterClause(params)}`;
 
     if (options.returning) {
       sql += ` RETURNING ${options.returning}`;
@@ -1155,7 +1148,7 @@ export abstract class DBModel {
       throw new Error('DELETE requires conditions');
     }
 
-    let sql = `DELETE FROM ${tableName} WHERE ${whereClause}`;
+    let sql = `DELETE FROM ${tableName} WHERE ${whereClause}${this._filterClause(params)}`;
 
     if (options.returning) {
       sql += ` RETURNING ${options.returning}`;
@@ -1213,7 +1206,7 @@ export abstract class DBModel {
       throw new Error(`${operation} requires conditions`);
     }
     const tableName = this.getUpdateTableName();
-    const selectSql = `SELECT DISTINCT ${pkeyColumnNames.join(', ')} FROM ${tableName} WHERE ${whereClause} FOR UPDATE`;
+    const selectSql = `SELECT DISTINCT ${pkeyColumnNames.join(', ')} FROM ${tableName} WHERE ${whereClause}${this._filterClause(selectParams)} FOR UPDATE`;
     const rows = (await this.execute(selectSql, selectParams)).rows as Record<string, unknown>[];
     const locked: ConditionObject = pkeyColumnNames.length === 1
       ? { [pkeyColumnNames[0]]: rows.map(row => row[pkeyColumnNames[0]]) }
@@ -1515,16 +1508,6 @@ export abstract class DBModel {
       fragmentParams.push(...this._queryParams);
     }
     return { sql: this.QUERY.sql, params: fragmentParams };
-  }
-
-  /**
-   * Get the QUERY SQL string (resolves SqlFragment if needed).
-   * @internal
-   */
-  protected static _getQuerySQL(): string | null {
-    if (this.QUERY === null) return null;
-    if (typeof this.QUERY === 'string') return this.QUERY;
-    return this.QUERY.sql;
   }
 
   /**
@@ -2024,6 +2007,8 @@ export abstract class DBModel {
 
   /**
    * Generate LIKE pattern string
+   *
+   * On SQLite the condition must name the escape character: [sql`${User.name} LIKE ? ESCAPE '\\'`, pattern]
    */
   static makeLikeString(
     src: string,
@@ -2108,7 +2093,7 @@ export abstract class DBModel {
       
       // Apply hardLimit + 1 to detect overflow without fetching all records
       const hardLimit = this._limitConfig.findHardLimit; // the calling model's own cap, not the root's (#354)
-      const shouldCheckLimit = hardLimit != null && !opts?.limit;
+      const shouldCheckLimit = hardLimit != null && opts?.limit === undefined;
       const effectiveOpts = shouldCheckLimit
         ? { ...opts, limit: hardLimit + 1 }
         : opts;
@@ -2216,6 +2201,7 @@ export abstract class DBModel {
         pkeyValues: values,
         selectColumn,
         sqlCastMap,
+        filter: (p) => this._filterClause(p),
       });
       
       let sql = buildResult.sql;
@@ -2641,7 +2627,24 @@ export abstract class DBModel {
         sqlCastMap,
         skipMap,
         returning,
+        filter: (p) => this._filterClause(p),
       });
+
+      // A driver without RETURNING re-selects the PKs of the rows by their keys
+      const selectPkeys = async (lock = ''): Promise<PkeyResult> => {
+        const selectBuild = sqlBuilder.buildSelectPkeys!({
+          tableName,
+          pkeyColumns: pkeyColumnNames,
+          keyColumns: keyColumnNames,
+          keyValues: rowRecords.map(r => keyColumnNames.map(col => r[col])),
+          filter: (p) => this._filterClause(p),
+        });
+        const selected = await this.execute(selectBuild.sql + lock, selectBuild.params);
+        return this._buildPkeyResult(selected.rows as Record<string, unknown>[], pkeyColumns);
+      };
+      const reselects = opts.returning === true && !sqlBuilder.supportsReturning && sqlBuilder.buildSelectPkeys !== undefined;
+      // The write may change what the default filter tests, so with one its rows are read, and locked, first
+      const written = reselects && this._defaultFilter() ? await selectPkeys(' FOR UPDATE') : undefined;
 
       // Execute the update
       const result = await this.execute(buildResult.sql, buildResult.params);
@@ -2649,23 +2652,9 @@ export abstract class DBModel {
       if (!opts.returning) {
         return null;
       }
-
-      // Build PkeyResult
-      if (!sqlBuilder.supportsReturning && sqlBuilder.buildSelectPkeys) {
-        // Driver doesn't support RETURNING - use SELECT to get affected PKs
-        const keyValues = rowRecords.map(r => keyColumnNames.map(col => r[col]));
-        const selectBuild = sqlBuilder.buildSelectPkeys({
-          tableName,
-          pkeyColumns: pkeyColumnNames,
-          keyColumns: keyColumnNames,
-          keyValues,
-        });
-        const selectResult = await this.execute(selectBuild.sql, selectBuild.params);
-        return this._buildPkeyResult(selectResult.rows as Record<string, unknown>[], pkeyColumns);
-      } else {
-        // PostgreSQL/SQLite: Use RETURNING result
-        return this._buildPkeyResult(result.rows as Record<string, unknown>[], pkeyColumns);
-      }
+      if (reselects) return written ?? selectPkeys();
+      // PostgreSQL/SQLite: Use RETURNING result
+      return this._buildPkeyResult(result.rows as Record<string, unknown>[], pkeyColumns);
     };
     return this._applyMiddleware('updateMany', core, [rows, options]);
   }
@@ -2970,11 +2959,15 @@ export abstract class DBModel {
       return true;
     }
 
+    // PostgreSQL SQLSTATE: every serialization failure and deadlock, whatever the server's message says
+    const code = (error as { code?: unknown }).code;
     const message = error.message || '';
     return (
+      code === '40001' ||
+      code === '40P01' ||
       message.includes('The transaction might succeed if retried') ||
-      message.includes('try restarting transaction') ||
       message.includes('could not serialize access due to concurrent update') ||
+      message.includes('try restarting transaction') ||
       message.includes('Deadlock found') ||
       message.includes('Lock wait timeout exceeded')
     );

@@ -98,16 +98,17 @@ export const mysqlTypeCast: DriverTypeCast = {
  * MySQL SQL Builder implementation
  */
 /**
- * `JOIN (VALUES ROW(?, …), …) AS v(cols) ON t.c = v.c AND …` — matches rows of the table aliased `t`
- * against whole key tuples (never per column). Pushes the tuple values onto `params` in order.
+ * `JOIN (VALUES ROW(?, …), …) AS v(_v0, …) ON t.c = v._v0 AND …` — matches rows of the table aliased `t`
+ * against whole key tuples (never per column). Pushes the tuple values onto `params` in order. The value columns
+ * are numbered: named as the table's, they would make an unqualified name ambiguous.
  */
 function keyTupleJoin(columns: string[], tuples: unknown[][], params: unknown[]): string {
   const rows = tuples.map(tuple => {
     params.push(...tuple);
     return `ROW(${tuple.map(() => '?').join(', ')})`;
   });
-  const on = columns.map(col => `t.${col} = v.${col}`).join(' AND ');
-  return `JOIN (VALUES ${rows.join(', ')}) AS v(${columns.join(', ')}) ON ${on}`;
+  const on = columns.map((col, i) => `t.${col} = v._v${i}`).join(' AND ');
+  return `JOIN (VALUES ${rows.join(', ')}) AS v(${columns.map((_, i) => `_v${i}`).join(', ')}) ON ${on}`;
 }
 
 export const mysqlSqlBuilder: SqlBuilder = {
@@ -124,6 +125,7 @@ export const mysqlSqlBuilder: SqlBuilder = {
       onConflictIgnore,
       onConflictUpdate,
       returning,
+      autoIncrement,
     } = options;
 
     const params: unknown[] = [];
@@ -161,7 +163,7 @@ export const mysqlSqlBuilder: SqlBuilder = {
 
     // MySQL doesn't support RETURNING natively, but the driver simulates it
     if (returning) {
-      sql += ` RETURNING ${returning}`;
+      sql += ` RETURNING ${returning}${autoIncrement ? ` /*auto_increment=${autoIncrement}*/` : ''}`;
     }
 
     return { sql, params };
@@ -174,6 +176,7 @@ export const mysqlSqlBuilder: SqlBuilder = {
       updateColumns,
       records,
       skipMap = new Map(),
+      filter,
     } = options;
 
     const params: unknown[] = [];
@@ -219,61 +222,64 @@ export const mysqlSqlBuilder: SqlBuilder = {
       valueRowDefs.push(`ROW(${rowValues.join(', ')})`);
     }
 
+    // Numbered, as in keyTupleJoin
+    const valueOf = new Map(allValueCols.map((col, i) => [col, `_v${i}`]));
+
     // Build SET clause with IF for skip flags
     const setClauses: string[] = [];
     for (const col of updateColumns) {
       if (skipColumnsNeeded.has(col)) {
-        setClauses.push(`t.${col} = IF(v._skip_${col}, t.${col}, v.${col})`);
+        setClauses.push(`t.${col} = IF(v.${valueOf.get(`_skip_${col}`)}, t.${col}, v.${valueOf.get(col)})`);
       } else {
-        setClauses.push(`t.${col} = v.${col}`);
+        setClauses.push(`t.${col} = v.${valueOf.get(col)}`);
       }
     }
 
     // Build WHERE clause for key columns
-    const whereConditions = keyColumns.map(col => `t.${col} = v.${col}`);
+    const whereConditions = keyColumns.map(col => `t.${col} = v.${valueOf.get(col)}`);
 
     const sql = `UPDATE ${tableName} AS t ` +
-          `JOIN (VALUES ${valueRowDefs.join(', ')}) AS v(${allValueCols.join(', ')}) ` +
-          `ON ${whereConditions.join(' AND ')} ` +
+          `JOIN (VALUES ${valueRowDefs.join(', ')}) AS v(${[...valueOf.values()].join(', ')}) ` +
+          `ON ${whereConditions.join(' AND ')}${filter?.(params) ?? ''} ` +
           `SET ${setClauses.join(', ')}`;
 
     return { sql, params };
   },
 
   buildSelectPkeys(options: SelectPkeysOptions): SqlBuildResult {
-    const { tableName, pkeyColumns, keyColumns, keyValues } = options;
+    const { tableName, pkeyColumns, keyColumns, keyValues, filter } = options;
     const params: unknown[] = [];
 
     if (keyColumns.length === 1) {
       // Single key: WHERE col IN (?)
       params.push(keyValues.map(kv => kv[0]));
-      const sql = `SELECT DISTINCT ${pkeyColumns.join(', ')} FROM ${tableName} WHERE ${keyColumns[0]} IN (?)`;
+      const sql = `SELECT DISTINCT ${pkeyColumns.join(', ')} FROM ${tableName} WHERE ${keyColumns[0]} IN (?)${filter?.(params) ?? ''}`;
       return { sql, params };
     }
 
     // Composite key: match the key TUPLES (#375). Per-column `k1 IN (…) AND k2 IN (…)` matched the
     // cross product of the values, i.e. rows the UPDATE (which joins on the tuples) never touched.
     const join = keyTupleJoin(keyColumns, keyValues, params);
-    const sql = `SELECT DISTINCT ${pkeyColumns.map(col => `t.${col}`).join(', ')} FROM ${tableName} AS t ${join}`;
+    const sql = `SELECT DISTINCT ${pkeyColumns.map(col => `t.${col}`).join(', ')} FROM ${tableName} AS t ${join}${filter?.(params) ?? ''}`;
     return { sql, params };
   },
 
   buildFindByPkeys(options: FindByPkeysOptions): SqlBuildResult {
-    const { tableName, pkeyColumns, pkeyValues, selectColumn } = options;
+    const { tableName, pkeyColumns, pkeyValues, selectColumn, filter } = options;
     const params: unknown[] = [];
 
     if (pkeyColumns.length === 1) {
       // Single PK: WHERE id IN (?, ?, ...)
       const placeholders = pkeyValues.map(() => '?').join(', ');
       params.push(...pkeyValues.map(v => v[0]));
-      const sql = `SELECT ${selectColumn} FROM ${tableName} WHERE ${pkeyColumns[0]} IN (${placeholders})`;
+      const sql = `SELECT ${selectColumn} FROM ${tableName} WHERE ${pkeyColumns[0]} IN (${placeholders})${filter?.(params) ?? ''}`;
       return { sql, params };
     }
 
     // Composite PK: JOIN (VALUES ROW(...)) AS v ON ...
     const join = keyTupleJoin(pkeyColumns, pkeyValues, params);
     const selectCol = selectColumn === '*' ? 't.*' : selectColumn;
-    const sql = `SELECT ${selectCol} FROM ${tableName} AS t ${join}`;
+    const sql = `SELECT ${selectCol} FROM ${tableName} AS t ${join}${filter?.(params) ?? ''}`;
     return { sql, params };
   },
 

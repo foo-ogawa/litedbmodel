@@ -164,6 +164,18 @@ export const castToJsonArray = castToJson;
 // ============================================
 
 /**
+ * Write an array as a PostgreSQL array literal. Every string is quoted: unquoted, `NULL` is a null, blanks at
+ * the ends are dropped and an empty string is no element at all.
+ */
+export function pgArrayLiteral(values: readonly unknown[]): string {
+  const elements = values.map((v) => {
+    if (v === null || v === undefined) return 'NULL';
+    return typeof v === 'string' ? `"${v.replace(/["\\]/g, '\\$&')}"` : String(v);
+  });
+  return `{${elements.join(',')}}`;
+}
+
+/**
  * Parse a PostgreSQL array literal string
  *
  * @example
@@ -219,9 +231,7 @@ export function pgArrayParse(literal: string): string[] {
   }
 
   // Push last element
-  if (current !== '' || result.length > 0) {
-    result.push(current);
-  }
+  result.push(current);
 
   return result;
 }
