@@ -1,7 +1,7 @@
 /** What is written is what is read back, and what is asked for is what is returned (SQLite). */
 import 'reflect-metadata';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DBModel, belongsTo, column, hasOne, model } from '../../src';
+import { DBModel, belongsTo, column, hasOne, model, sql } from '../../src';
 import type { ColumnsOf } from '../../src';
 import { postgresTypeCast } from '../../src/drivers/PostgresSqlBuilder';
 import { pgArrayParse } from '../../src/drivers/PostgresHelper';
@@ -85,4 +85,13 @@ describe('a PostgreSQL array literal', () => {
   it('keeps null, numbers and booleans as they were', () => {
     expect(postgresTypeCast.serializeArray([null, 1.5, true])).toBe('{NULL,1.5,true}');
   });
+});
+
+it('a LIKE pattern matches its special characters literally when the condition names the escape', async () => {
+  await Base.execute("INSERT INTO sv_row VALUES (1, '50% off', NULL, 7), (2, '500 off', NULL, 7), (3, 'a_b\\c', NULL, 7)");
+  const like = async (text: string) => (await Row.find(
+    [[sql`${Row.name} LIKE ? ESCAPE '\\'`, DBModel.makeLikeString(text)]] as never,
+  )).map((r) => r.id);
+  expect(await like('50%')).toEqual([1]);
+  expect(await like('_b\\')).toEqual([3]);
 });

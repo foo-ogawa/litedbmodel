@@ -6,7 +6,7 @@
 function formatUTCDate(d: Date): string;
 ```
 
-Defined in: [TypeCast.ts:316](https://github.com/foo-ogawa/litedbmodel/blob/main/src/TypeCast.ts#L316)
+Defined in: [TypeCast.ts:314](https://github.com/foo-ogawa/litedbmodel/blob/main/src/TypeCast.ts#L314)
 
 Format Date as YYYY-MM-DD using UTC components
 

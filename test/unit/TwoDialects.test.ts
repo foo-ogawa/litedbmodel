@@ -10,7 +10,7 @@ function defineRow(config: DBConfig) {
   class Row extends Base {
     @column.number({ primaryKey: true }) id?: number;
     @column.stringArray() tags?: string[];
-    @column.json() data?: unknown;
+    @column.json<unknown>() data?: unknown;
     @column.custom((v, extra: unknown = 'default') => `${String(v)}/${String(extra)}`) note?: string;
   }
   return Row;

@@ -99,6 +99,32 @@ try {
       if (!required && !err) problems.push(`${mode.toUpperCase()} ${spec} loads, but SUBPATHS declares it unsupported — update the declaration.`);
     }
   }
+
+  // A value made by one entry is the same kind of value to the others.
+  const together = `
+    const conds = root.condsToRecord([
+      ['deleted_at', root.dbNull()],
+      [root.sql\`\${root.createColumn('id', 't', 'T')} > ?\`, 5],
+      root.sql\`\${root.createColumn('age', 't', 'T')} IS NOT NULL\`,
+    ]);
+    const where = scp.compileWhere(conds, 'sqlite');
+    const seen = JSON.stringify([where.sql, where.params]);
+    if (seen !== JSON.stringify(['deleted_at IS NULL AND id > ? AND age IS NOT NULL', [5]])) throw new Error('scp reads root conditions as ' + seen);
+    const tags = new root.DBConditions({ tags: drivers.jsonStringArray(['a']) }).compile([]);
+    if (tags !== 'tags = \\'["a"]\\'') throw new Error('root reads a driver literal as ' + tags);
+  `;
+  for (const mode of ['cjs', 'esm']) {
+    const file = join(dir, `together.${mode === 'cjs' ? 'cjs' : 'mjs'}`);
+    const names = [['root', PKG.name], ['scp', `${PKG.name}/scp`], ['drivers', `${PKG.name}/drivers`]];
+    const imports = names.map(([n, spec]) => (mode === 'cjs' ? `const ${n} = require('${spec}');` : `import * as ${n} from '${spec}';`));
+    writeFileSync(file, `${imports.join('\n')}\n${together}`);
+    try {
+      run(process.execPath, [file], dir);
+    } catch (e) {
+      const out = `${e.stderr ?? ''}${e.stdout ?? ''}`;
+      problems.push(`${mode.toUpperCase()} the entries together — ${out.split('\n').find((l) => /^\s*(?:\w*Error)\b.*:/.test(l))?.trim() ?? 'failed with no error line'}`);
+    }
+  }
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

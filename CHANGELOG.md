@@ -5,6 +5,31 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.8] - 2026-12-22
+
+**PostgreSQL の日時の値、配列・整数の値、SQL の中のプレースホルダーの判定などの誤りを修正した。**
+
+### Fixed
+
+- PostgreSQL のセッションの時間帯が UTC 以外の場合に、`createMany`・`updateMany`・条件・キーの日時の値がずれていた。
+  日時の値を列の型（`timestamp`・`timestamptz`）として解釈する。`QUERY` を持つモデルの複合キーの relation は変更していない。
+- 日時・UUID・真偽値などの列の条件に `null` を指定した場合に、`IS NULL` としていなかった。
+- PostgreSQL の文字列の配列で、空の文字列・`null` という文字列・前後の空白が、別の値として保存されていた。
+- 型を宣言していない列で、32 ビットを超える整数、または整数と小数が混在する一括の書き込みが失敗していた。
+- 複数の種類の DB を使用するプロセスで、配列と JSON の列が、後から開いた DB の規則で読み取られていた。
+- SQLite・MySQL の `@column.numericArray` が、小数を切り捨て、`null` を 0 にしていた。
+- `hasOne`・`belongsTo` に複数の行が一致した場合に、並び順の最初の行ではなく最後の行を返していた。
+- `DBModel.execute` の `rowCount` が、PostgreSQL・MySQL の更新・削除で 0 になっていた。
+- middleware を登録した場合に、PostgreSQL の deadlock と直列化の失敗を再試行していなかった。
+- `find` の `limit: 0` が、`findHardLimit` を設定した場合に適用されていなかった。
+- SQLite の `onConflictIgnore` が、指定した列の重複以外の制約の違反も無視していた。
+- `litedbmodel` の値（`dbNull()`・`sql` など）を `litedbmodel/scp`・`litedbmodel/drivers` に渡した場合に、正しく認識されなかった。
+- SQL の中のプレースホルダーの判定から、PostgreSQL の E の引用符とドル引用符の中を除いた。5 言語の判定をそろえた（#425）。
+
+### Notes
+
+- 日時の列を使用する生成物と、SQLite の `onConflictIgnore` を使用する生成物は、`bc generate` で作り直す。
+
 ## [2.3.7] - 2026-12-22
 
 **mysql2 の宣言の下限を、GHSA-f763-mv98-7rv9 の修正版 3.25.0 に引き上げ、mysql2 の TLS・公開鍵の設定を指定できるようにした。**

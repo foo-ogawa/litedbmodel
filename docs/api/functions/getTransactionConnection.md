@@ -6,7 +6,7 @@
 function getTransactionConnection(): DBConnection | undefined;
 ```
 
-Defined in: [DBModel.ts:85](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L85)
+Defined in: [DBModel.ts:87](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L87)
 
 Get current transaction connection (if in a transaction)
 

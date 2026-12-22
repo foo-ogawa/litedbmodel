@@ -1,0 +1,29 @@
+a = ? AND b = ?	a = $1 AND b = $2
+no placeholder	no placeholder
+a = '?' AND b = ?	a = '?' AND b = $1
+a = 'it''s ?' AND b = ?	a = 'it''s ?' AND b = $1
+a = '' AND b = ?	a = '' AND b = $1
+"a?" = ? AND "it's" = ?	"a?" = $1 AND "it's" = $2
+"a""?" = ?	"a""?" = $1
+`a?` = ? AND `it's` = ?	`a?` = $1 AND `it's` = $2
+a = ? -- don't ask?␤ AND b = ?	a = $1 -- don't ask?␤ AND b = $2
+a = ? -- the end?	a = $1 -- the end?
+/* it's ? */ a = ? /* ? */ AND b = ?	/* it's ? */ a = $1 /* ? */ AND b = $2
+/* two␤lines ? */ a = ?	/* two␤lines ? */ a = $1
+a = '-- ?' AND b = '/*' AND c = ? AND d = '*/'	a = '-- ?' AND b = '/*' AND c = $1 AND d = '*/'
+a = E'\'?' AND b = ?	a = E'\'?' AND b = $1
+a = e'\\' AND b = ?	a = e'\\' AND b = $1
+a = E'it''s \'?\'' AND b = ?	a = E'it''s \'?\'' AND b = $1
+a LIKE ? ESCAPE '\' AND b LIKE ? ESCAPE '\'	a LIKE $1 ESCAPE '\' AND b LIKE $2 ESCAPE '\'
+a LIKE ? ESCAPE'\' AND b LIKE ? ESCAPE'\'	a LIKE $1 ESCAPE'\' AND b LIKE $2 ESCAPE'\'
+a = $$?$$ AND b = ?	a = $$?$$ AND b = $1
+a = $$it's ?$$ AND b = ?	a = $$it's ?$$ AND b = $1
+a = $q$ $$ ? $$ $q$ AND b = ?	a = $q$ $$ ? $$ $q$ AND b = $1
+a = $1 AND b = ?	a = $1 AND b = $1
+a$b$c = ? AND d$b$e = ?	a$b$c = $1 AND d$b$e = $2
+a - -? = ?	a - -$1 = $2
+a / ? * ?	a / $1 * $2
+a = ? AND b = 'open ?	a = $1 AND b = 'open $2
+a = ? /* open ?	a = $1 /* open $2
+a = ? AND b = $x$ open ?	a = $1 AND b = $x$ open $2
+名 = '？?' AND b = ?	名 = '？?' AND b = $1

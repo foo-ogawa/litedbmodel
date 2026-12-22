@@ -133,12 +133,33 @@ export function numberText(value: unknown, what: string): string {
 }
 
 /**
+ * What a SQL text holds that a `?` in it is not a placeholder of, then the placeholder itself: an escape
+ * string (`E'…'`, where `\` escapes), a string, a quoted name (`"…"`, `` `…` ``), a line or block comment
+ * and a dollar-quoted string (`$tag$ … $tag$`). An opener that is never closed is an ordinary character.
+ */
+const TEXT_OR_PLACEHOLDER =
+  /(?<![\w$])[eE]'(?:[^'\\]|\\[\s\S]|'')*'|'[^']*'|"[^"]*"|`[^`]*`|--[^\n]*|\/\*[\s\S]*?\*\/|(?<![\w$])\$([A-Za-z_]\w*)?\$[\s\S]*?\$\1\$|\?/g;
+
+/**
  * `text` with every placeholder replaced: the one reading of which `?` is a placeholder, for the conditions
- * that bind values and for the PostgreSQL `$N` render alike. A `?` in a string, a quoted name or a comment
- * is text and stays. @internal
+ * that bind values, the PostgreSQL `$N` render and the assembly of nested statements alike. The other
+ * runtimes port it; `conformance/vectors/placeholders.tsv` holds what all five agree on. @internal
  */
 export function replacePlaceholders(text: string, replace: () => string): string {
-  return text.replace(/'[^']*'|"[^"]*"|`[^`]*`|--[^\n]*|\/\*[\s\S]*?\*\/|\?/g, (part) => (part === '?' ? replace() : part));
+  return text.replace(TEXT_OR_PLACEHOLDER, (part) => (part === '?' ? replace() : part));
+}
+
+/** `text` cut at its placeholders: one more piece than there are placeholders. @internal */
+export function splitAtPlaceholders(text: string): string[] {
+  const pieces: string[] = [];
+  let start = 0;
+  for (const match of text.matchAll(TEXT_OR_PLACEHOLDER)) {
+    if (match[0] !== '?') continue;
+    pieces.push(text.slice(start, match.index));
+    start = match.index + 1;
+  }
+  pieces.push(text.slice(start));
+  return pieces;
 }
 
 /** What binds no tighter than AND in some dialect (`||` is OR on MySQL). */

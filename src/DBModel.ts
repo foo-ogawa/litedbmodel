@@ -2323,6 +2323,8 @@ export abstract class DBModel {
 
   /**
    * Generate LIKE pattern string
+   *
+   * On SQLite the condition must name the escape character: [sql`${User.name} LIKE ? ESCAPE '\\'`, pattern]
    */
   static makeLikeString(
     src: string,
