@@ -1009,6 +1009,12 @@ await DBModel.transaction(
 - A PostgreSQL backend ended by the server (`pg_terminate_backend`, a shutdown or a failover; SQLSTATE
   `57P01`) counts as a connection error and is retried the same way.
 
+### Overlapping transactions on SQLite
+
+SQLite runs on one connection. Transactions that overlap run one after the other, and a statement outside
+them waits until the open transaction ends. A wait longer than `timeout` (seconds, default 30) is an error,
+so do not wait inside a transaction for work that needs the connection outside it.
+
 ### Transactions on an acquired connection
 
 `transaction()` takes a new writer connection each time it is not nested. To take connections in the

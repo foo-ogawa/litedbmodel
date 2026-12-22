@@ -61,6 +61,20 @@ export class DBToken {
   }
 }
 
+/**
+ * The value of a condition that has none: the text is the whole predicate and nothing is bound, whatever
+ * `?` it holds. @internal
+ */
+export class DBNoValue extends DBToken {
+  constructor() {
+    super(true);
+  }
+
+  compile(_params: unknown[], key?: string): string {
+    return key ?? '';
+  }
+}
+
 // ============================================
 // DBImmediateValue - Literal value (no parameter binding)
 // ============================================
@@ -116,6 +130,32 @@ export function numberText(value: unknown, what: string): string {
     throw new TypeError(`${what} must be a finite number (got ${typeof value})`);
   }
   return String(value);
+}
+
+/** What binds no tighter than AND in some dialect (`||` is OR on MySQL). */
+const LOOSER_THAN_AND = /\b(?:OR|XOR)\b|\|\|/i;
+
+/**
+ * Whether `sql` is ONE `( … )` group. A parenthesis in a literal, a quoted name or a comment is not
+ * syntax, so a text that may hold one is never reported as a group.
+ */
+function isOneGroup(sql: string): boolean {
+  if (!sql.startsWith('(') || /['"`\\$#]|--|\/\*/.test(sql)) return false;
+  let depth = 0;
+  for (let i = 0; i < sql.length; i++) {
+    if (sql[i] === '(') depth++;
+    else if (sql[i] === ')' && --depth === 0) return i === sql.length - 1;
+  }
+  return false;
+}
+
+/**
+ * A predicate as an operand of AND / OR — parenthesized when the operator it is joined with would split an
+ * OR inside it. An extra pair of parentheses changes nothing and a missing one changes the rows, so the
+ * text is left as written only when it certainly needs no group. @internal
+ */
+export function asOperand(sql: string): string {
+  return LOOSER_THAN_AND.test(sql) && !isOneGroup(sql.trim()) ? `(${sql})` : sql;
 }
 
 // ============================================
@@ -757,7 +797,7 @@ export class DBSubquery extends DBToken {
       }
     }
 
-    const whereClause = whereParts.length > 0 ? ` WHERE ${whereParts.join(' AND ')}` : '';
+    const whereClause = whereParts.length > 0 ? ` WHERE ${whereParts.map(asOperand).join(' AND ')}` : '';
     const selectClause = this.selectColumns.map(c => this.formatColumn(c)).join(', ');
     const subquery = `SELECT ${selectClause} FROM ${this.tableName}${whereClause}`;
 
@@ -839,7 +879,7 @@ export class DBExists extends DBToken {
       }
     }
 
-    const whereClause = whereParts.length > 0 ? ` WHERE ${whereParts.join(' AND ')}` : '';
+    const whereClause = whereParts.length > 0 ? ` WHERE ${whereParts.map(asOperand).join(' AND ')}` : '';
     const subquery = `SELECT 1 FROM ${this.tableName}${whereClause}`;
 
     return `${this.operator} (${subquery})`;

@@ -17,6 +17,8 @@ interface BetterSqlite3Database {
 }
 
 interface BetterSqlite3Statement {
+  /** Whether the statement returns rows (a SELECT, a RETURNING, a WITH that ends in either, …). */
+  readonly reader: boolean;
   run(...params: unknown[]): { changes: number; lastInsertRowid: number | bigint };
   all(...params: unknown[]): unknown[];
   get(...params: unknown[]): unknown;
@@ -93,10 +95,21 @@ function convertParams(params: unknown[]): unknown[] {
   });
 }
 
+/** Run one statement with converted parameters. The prepared statement says whether it returns rows. */
+function runStatement(db: BetterSqlite3Database, sql: string, params: unknown[]): QueryResult {
+  const stmt = db.prepare(sql);
+  if (stmt.reader) {
+    const rows = allExactRows(stmt, params);
+    return { rows, rowCount: rows.length };
+  }
+  return { rows: [], rowCount: stmt.run(...params).changes };
+}
+
 // ============================================
 // SQLite Connection Wrapper
 // ============================================
 
+/** The database's one connection, in the hands of one holder until `release` ({@link SqliteDriver.getConnection}). */
 class SqliteConnection implements DBConnection {
   /**
    * `logger` is not optional: this wrapper is the path a POOLED connection executes on, and it used to log
@@ -105,34 +118,15 @@ class SqliteConnection implements DBConnection {
    * most of them: the lazy-relation reads and the writes). A debug view that shows some of the SQL is worse
    * than none, because it reads as complete.
    */
-  constructor(private db: BetterSqlite3Database, private logger: Logger) {}
+  constructor(private db: BetterSqlite3Database, private logger: Logger, private giveBack: () => void) {}
 
   async query(sql: string, params?: unknown[]): Promise<QueryResult> {
     this.logger.debug(`SQL: ${sql}`, params ?? []);
-    const stmt = this.db.prepare(sql);
-    const normalizedSql = sql.trim().toUpperCase();
-    const convertedParams = convertParams(params || []);
-
-    // Determine if this is a SELECT-like query that returns data
-    // Note: WITH can be followed by UPDATE/DELETE without RETURNING, which doesn't return data
-    const isSelectLike = normalizedSql.startsWith('SELECT') ||
-      normalizedSql.includes('RETURNING');
-    
-    // WITH ... SELECT returns data, but WITH ... UPDATE/DELETE without RETURNING doesn't
-    const isWithSelect = normalizedSql.startsWith('WITH') && !normalizedSql.includes('UPDATE') && !normalizedSql.includes('DELETE');
-    
-    if (isSelectLike || isWithSelect) {
-      const rows = allExactRows(stmt, convertedParams);
-      return { rows, rowCount: rows.length };
-    } else {
-      // INSERT, UPDATE, DELETE
-      const result = stmt.run(...convertedParams);
-      return { rows: [], rowCount: result.changes };
-    }
+    return runStatement(this.db, sql, convertParams(params || []));
   }
 
   release(_error?: Error | boolean): void {
-    // SQLite doesn't have connection pooling, so this is a no-op
+    this.giveBack();
   }
 }
 
@@ -153,6 +147,8 @@ export class SqliteDriver implements DBDriver {
   private db: BetterSqlite3Database | null = null;
   private config: DBConfig;
   private logger: Logger;
+  /** Settles once every caller that took or queued for the connection has given it back; `null` ⇒ free. */
+  private queue: Promise<void> | null = null;
 
   constructor(options: DBDriverOptions) {
     this.config = options.config;
@@ -184,30 +180,18 @@ export class SqliteDriver implements DBDriver {
   }
 
   /**
-   * Execute a read query
+   * Execute a query outside a transaction. While one is open on the connection the statement queues behind
+   * it: run in between, it would be committed or rolled back with it.
    */
   async execute(sql: string, params: unknown[] = []): Promise<QueryResult> {
+    const turn = this.queue !== null && this.db?.inTransaction ? await this.getConnection() : undefined;
     const db = this.getDb();
     const convertedParams = convertParams(params);
     this.logger.debug(`SQL: ${sql}`, convertedParams);
 
     const startTime = Date.now();
     try {
-      const stmt = db.prepare(sql);
-      const normalizedSql = sql.trim().toUpperCase();
-
-      let result: QueryResult;
-      if (
-        normalizedSql.startsWith('SELECT') ||
-        normalizedSql.startsWith('WITH') ||
-        normalizedSql.includes('RETURNING')
-      ) {
-        const rows = allExactRows(stmt, convertedParams);
-        result = { rows, rowCount: rows.length };
-      } else {
-        const runResult = stmt.run(...convertedParams);
-        result = { rows: [], rowCount: runResult.changes };
-      }
+      const result = runStatement(db, sql, convertedParams);
 
       const duration = Date.now() - startTime;
       this.logger.debug(`Query completed in ${duration}ms, rows: ${result.rowCount}`);
@@ -215,6 +199,8 @@ export class SqliteDriver implements DBDriver {
     } catch (error) {
       this.logger.error(`Query failed: ${sql}`, error);
       throw error;
+    } finally {
+      turn?.release();
     }
   }
 
@@ -226,10 +212,40 @@ export class SqliteDriver implements DBDriver {
   }
 
   /**
-   * Get a connection (returns wrapper around the single db connection)
+   * Take the connection. SQLite has one, so callers get it one at a time in the order they ask (overlapping
+   * transactions run one after the other), and wait as long as for a pooled one: `DBConfig.timeout`.
    */
   async getConnection(): Promise<DBConnection> {
-    return new SqliteConnection(this.getDb(), this.logger);
+    const ahead = this.queue;
+    let settle!: () => void;
+    const mine = new Promise<void>((resolve) => { settle = resolve; });
+    const queue = ahead === null ? mine : ahead.then(() => mine);
+    this.queue = queue;
+    // Free only once everyone ahead is done too: a caller that gave up waiting frees nothing
+    void queue.then(() => { if (this.queue === queue) this.queue = null; });
+    try {
+      if (ahead !== null) await this.waitFor(ahead);
+      return new SqliteConnection(this.getDb(), this.logger, settle);
+    } catch (error) {
+      settle();
+      throw error;
+    }
+  }
+
+  private async waitFor(ahead: Promise<void>): Promise<void> {
+    const seconds = this.config.timeout || 30;
+    let timer: NodeJS.Timeout | undefined;
+    const tooLong = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`SQLite: timeout after ${seconds}s waiting for the connection held by another transaction`)),
+        seconds * 1000
+      );
+    });
+    try {
+      await Promise.race([ahead, tooLong]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**

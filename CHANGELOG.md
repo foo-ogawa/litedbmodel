@@ -22,6 +22,17 @@ project adheres to [Semantic Versioning](https://semver.org/).
   （MySQL 8 の既定の認証）を既定で拒否する。これまでの litedbmodel には、この 3 つを指定する方法が無かった。
   `serverPublicKey`・`allowPublicKeyRetrieval` が有効なのは mysql2 3.26.0 以上で、3.25.x では警告が出て無視される。
 
+### Fixed
+
+- 条件を連結するときに、必要な括弧を付けるようにした。既に括弧で囲まれた条件と、括弧が不要な条件の SQL は変わらない。
+  relation の `where` に該当する条件を宣言している場合は、`bc generate` で生成物を作り直す（5 言語共通。runtime の変更はない）。
+- 条件の値の束縛で、引用符の中の文字をプレースホルダーとして扱わないようにした。
+- `updateMany` の値と key に、`create`・`update` と同じ列の変換を適用するようにした。
+- SQLite の接続を 1 件ずつ順に貸し出し、重なった `transaction()` を順に実行するようにした。トランザクションの外の文は、
+  進行中のトランザクションの終了を待つ。待ち時間の上限は `DBConfig.timeout`（既定 30 秒）で、超えた場合は例外とする。
+- `BEGIN` に失敗した場合は `ROLLBACK` を発行しないようにした。
+- SQLite のトランザクションの中で、`WITH` で始まる一部の読み取りが結果を返さなかった問題を修正した。
+
 ## [2.3.6] - 2026-12-10
 
 **rust の依存の advisory（RUSTSEC-2026-0459・RUSTSEC-2023-0071・RUSTSEC-2026-0592・RUSTSEC-2026-0002・RUSTSEC-2026-0253）を修正した。**

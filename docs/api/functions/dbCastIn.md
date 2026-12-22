@@ -6,7 +6,7 @@
 function dbCastIn(values: unknown[], sqlType: string): DBCastArray;
 ```
 
-Defined in: [DBValues.ts:555](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L555)
+Defined in: [DBValues.ts:595](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L595)
 
 Create a type-cast array for IN clause
 
