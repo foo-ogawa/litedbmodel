@@ -27,11 +27,34 @@ const BUILT_IN_TYPES: ReadonlySet<string> = new Set(
 );
 
 /**
- * An unquoted table name, quoted as PostgreSQL folds it: as a type name, a table named `position` or `none`
- * is a syntax error without the quotes. A name with a schema, or quoted already, is left as written.
+ * Whether a single value written to a column is cast to the column's declared type. A datetime, in an array or
+ * not, is typed by the column, for the reason above; so is a date, which every form of the value already fits.
  */
-function quoteTableName(table: string): string {
-  return /^[^\s".]+$/.test(table) ? `"${table.replace(/[A-Z]/g, (c) => c.toLowerCase())}"` : table;
+export function castsWrittenValue(sqlCast: string | undefined): sqlCast is string {
+  return sqlCast !== undefined && sqlCast !== 'timestamp' && sqlCast !== 'date' && sqlCast !== DATETIME_ARRAY;
+}
+
+/** Whether a condition casts its value to the column's declared type: every one but a datetime's. */
+export function castsConditionValue(sqlCast: string | undefined): sqlCast is string {
+  return sqlCast !== undefined && sqlCast !== 'timestamp' && sqlCast !== DATETIME_ARRAY;
+}
+
+/** The name PostgreSQL reads an identifier as: folded to lower case unless quoted. `undefined` for a qualified one. */
+function nameOf(identifier: string): string | undefined {
+  if (/^[^\s".]+$/.test(identifier)) return identifier.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const quoted = /^"((?:[^"]|"")*)"$/.exec(identifier);
+  return quoted ? quoted[1].replace(/""/g, '"') : undefined;
+}
+
+/** An identifier in quotes, so that one named as an SQL word (`position`) is not read as it. */
+function quoted(identifier: string): string {
+  const name = nameOf(identifier);
+  return name === undefined ? identifier : `"${name.replace(/"/g, '""')}"`;
+}
+
+/** Whether `NULL::<table>` is a value of a built-in type instead of a row of the table. */
+function namesBuiltInType(table: string): boolean {
+  return BUILT_IN_TYPES.has(nameOf(table) ?? '');
 }
 
 /** `<ref> = ANY(?)` over an array parameter of `arrayType` (`int[]`, `timestamp[]`, …). */
@@ -40,18 +63,44 @@ export function pgAnyOf(ref: string, arrayType: string): string {
 }
 
 /**
- * An array parameter of `arrayType` to `UNNEST`, holding values of `table`.`column`.
- *
- * For a datetime the second argument of `COALESCE` is only there for its type, which PostgreSQL gives to
- * the untyped parameter; the parameter is never NULL. `(NULL::table).column` needs no privilege on the
- * column, so a role that may only INSERT can use it.
+ * An array parameter that has the type of `specimen`, an expression of the element type. `COALESCE` gives the
+ * untyped parameter the type of its other argument; the parameter is never NULL.
+ */
+function arrayTypedAs(specimen: string): string {
+  return `COALESCE(?, ARRAY[${specimen}])`;
+}
+
+/**
+ * An array parameter of `arrayType` to `UNNEST`, holding values of `table`.`column`. A field of a NULL row
+ * needs no privilege on the column, so a role that may only INSERT can use it.
  */
 export function pgUnnestArray(arrayType: string, table: string, column: string): string {
   if (arrayType !== DATETIME_ARRAY) return `?::${arrayType}`;
-  const row = quoteTableName(table);
-  const builtIn = row.startsWith('"') && row.endsWith('"') && BUILT_IN_TYPES.has(row.slice(1, -1));
-  const typed = builtIn ? `(SELECT ${column} FROM ${table} LIMIT 0)` : `(NULL::${row}).${column}`;
-  return `COALESCE(?, ARRAY[${typed}])`;
+  return arrayTypedAs(namesBuiltInType(table) ? `(SELECT ${column} FROM ${table} LIMIT 0)` : `(NULL::${quoted(table)}).${column}`);
+}
+
+/**
+ * An array parameter to `UNNEST` holding datetimes of a `column` of the rows `query` returns, none of which is
+ * read. The text holds `query`, so the parameters of `query` follow the array's.
+ */
+export function pgDatetimeArrayOfQuery(query: string, column: string): string {
+  return arrayTypedAs(`(SELECT ${column} FROM (${query}) AS _q LIMIT 0)`);
+}
+
+/** Whether an array type is a datetime's, which no cast names. */
+export function isDatetimeArray(arrayType: string): boolean {
+  return arrayType === DATETIME_ARRAY;
+}
+
+/**
+ * The datetime array in the JSON text `json`, as the type of `table`.`column`. The row that names the types has
+ * every field NULL rather than being NULL: PostgreSQL then takes the fields as valid, where it would refuse the
+ * missing value of another column whose domain is NOT NULL.
+ */
+export function pgDatetimeArrayFromJson(json: string, table: string, column: string): string {
+  const row = namesBuiltInType(table) ? `(SELECT _r FROM ${table} AS _r LIMIT 0)` : `ROW((NULL::${quoted(table)}).*)::${quoted(table)}`;
+  const key = (nameOf(column) ?? column).replace(/'/g, "''");
+  return `(jsonb_populate_record(${row}, jsonb_build_object('${key}', ${json}::jsonb))).${quoted(column)}`;
 }
 
 const INT32_MAX = 2147483647;

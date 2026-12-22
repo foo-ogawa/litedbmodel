@@ -490,6 +490,15 @@ SQL テキストが一致しても DB 挙動が一致するとは限らない（
   `NULLS FIRST/LAST`、MySQL は先頭に `<expr> IS NULL` ソートキーを足して等価に emulate する。
 - **照合（collation）・timezone・浮動小数の意味は明示的にスコープ外**（silent に既定へ潰さず、規約の外だと
   ドキュメントする）。
+- **`timestamptz` の値の形とセッションの時間帯は、言語間の保証に含めない**（決定）。DBModel API（TypeScript）は、
+  日時の値の型を列から取り、セッションの時間帯によらず同じ時刻を読み書きする（`` `pgUnnestArray`
+  (`src/drivers/pg-array-param.ts`) ``）。一方で、次の経路は時間帯の影響を受ける。
+  - Go・Rust のランタイムは、`timestamptz` を UTC の日時のオフセットの無い文字列で返す。TypeScript・Python・PHP は
+    セッションの時間帯のオフセットが付いた文字列を返す。
+  - 生成物の複合キーの relation は、キーを JSON で渡す。オフセットの無い文字列は、セッションの時間帯の日時として読まれる。
+  - `QUERY`（view）の endpoint の、日時を含む複合キーの IN は、`timestamp` として変換する。
+
+  生成物で `timestamptz` を扱う場合は、セッションの時間帯を UTC にする（`UTC` では全ての経路が同じ時刻になる）。
 - プレースホルダ・INSERT conflict 節・guard INSERT など、SQL テキストの方言差はすべて `Dialect` 戦略
   （`src/scp/dialect.ts` の凍結レコード `SQLITE` / `POSTGRES` / `MYSQL`）に閉じ、エンジンコードに散在する
   `?:` を置かない。

@@ -74,7 +74,7 @@ export type KeyTypeResolver = (table: string, column: string) => BcScalar;
  *  - `date`       → `DATE`        (`@column.date()` — read de-box: YYYY-MM-DD string)
  *  - `uuid`       → `UUID`        (`@column.uuid()`)
  *  - `jsonb`      → `JSONB`       (`@column.json()`)
- *  - `text[]` / `int[]` / `numeric[]` / `boolean[]` → the array token (`@column.*Array()`)
+ *  - `text[]` / `int[]` / `numeric[]` / `boolean[]` / `timestamp[]` → the array token (`@column.*Array()`)
  */
 export const COLUMN_FAMILY_SQL_TYPE: Readonly<Record<string, string>> = {
   boolean: 'BOOLEAN',
@@ -88,6 +88,7 @@ export const COLUMN_FAMILY_SQL_TYPE: Readonly<Record<string, string>> = {
   'int[]': 'INT[]',
   'numeric[]': 'NUMERIC[]',
   'boolean[]': 'BOOLEAN[]',
+  'timestamp[]': 'TIMESTAMP[]',
 };
 
 /**

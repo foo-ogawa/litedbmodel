@@ -6,7 +6,7 @@
 function model<T extends { new (...args: unknown[]): object }>(constructor: T): T;
 ```
 
-Defined in: [decorators.ts:1137](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L1137)
+Defined in: [decorators.ts:1136](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L1136)
 
 ## Type Parameters
 
@@ -30,7 +30,7 @@ Defined in: [decorators.ts:1137](https://github.com/foo-ogawa/litedbmodel/blob/m
 function model(tableName: string): ModelClassDecorator;
 ```
 
-Defined in: [decorators.ts:1141](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L1141)
+Defined in: [decorators.ts:1140](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L1140)
 
 ## Parameters
 
@@ -48,7 +48,7 @@ Defined in: [decorators.ts:1141](https://github.com/foo-ogawa/litedbmodel/blob/m
 function model(tableName: string, options: ModelOptions): ModelClassDecorator;
 ```
 
-Defined in: [decorators.ts:1143](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L1143)
+Defined in: [decorators.ts:1142](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L1142)
 
 ## Parameters
 

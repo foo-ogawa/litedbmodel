@@ -149,6 +149,7 @@ const LIVE_TESTS = [
   'mysql_timestamps_keep_their_sub_second_digits',
   'one_transaction_owns_one_connection_mysql',
   'one_transaction_owns_one_connection_pg',
+  'pg_takes_a_datetime_with_an_offset',
   'pg_timestamps_keep_their_sub_second_digits',
   'phase_c_connection_routing_and_config',
   'tx_body_panic_leaves_no_open_transaction_mysql',

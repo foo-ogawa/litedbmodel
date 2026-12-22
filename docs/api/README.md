@@ -1,7 +1,7 @@
 # litedbmodel API Reference
 
 <!--@embedoc:package_version-->
-**Version:** litedbmodel **2.3.8**
+**Version:** litedbmodel **2.3.9**
 <!--@embedoc:end-->
 
 The public API of the `litedbmodel` package, generated from the sources by `npm run docs`. For how to
@@ -79,7 +79,7 @@ use it, start with the [API Guide](../api-guide.md).
 type WriteValue<V> = V | (V extends string ? Date | bigint : never);
 ```
 
-Defined in: [Column.ts:790](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L790)
+Defined in: [Column.ts:782](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L782)
 
 What a column ACCEPTS on write, given the type it READS BACK.
 
@@ -104,7 +104,7 @@ from a plain text one — all of them read `string` — so the widening applies 
 type SkipType = typeof SKIP;
 ```
 
-Defined in: [Column.ts:815](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L815)
+Defined in: [Column.ts:807](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L807)
 
 ***
 
@@ -233,10 +233,10 @@ reports the migration instead (see `requireColumnFamily`).
 | <a id="numericarray"></a> `numericArray` | `(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<(number \| null)[] \| null \| undefined>` | Numeric array type conversion (numeric[], allows null elements) Preserves null for nullable columns, undefined stays undefined<br><br>**Column** .numericArray() values?: (number \| null)[];<br><br>**Example** | [decorators.ts:782](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L782) |
 | <a id="booleanarray"></a> `booleanArray` | `(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<(boolean \| null)[] \| null \| undefined>` | Boolean array type conversion (boolean[]) Preserves null for nullable columns, undefined stays undefined<br><br>**Column** .booleanArray() flags?: (boolean \| null)[];<br><br>**Example** | [decorators.ts:798](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L798) |
 | <a id="datetimearray"></a> `datetimeArray` | `(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<(string \| null)[] \| null \| undefined>` | DateTime array type conversion (timestamp[]) Preserves null for nullable columns, undefined stays undefined<br><br>**Column** .datetimeArray() event_dates?: (string \| null)[];<br><br>**Example** | [decorators.ts:814](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L814) |
-| <a id="json"></a> `json` | `<T = Record<string, unknown>>(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<T \| null \| undefined>` | JSON/JSONB type conversion Preserves null for nullable columns, undefined stays undefined<br><br>**Column** .json() metadata?: Record<string, unknown>;<br><br>**Column** .json<UserSettings>() settings?: UserSettings;<br><br>**Examples** | [decorators.ts:844](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L844) |
-| <a id="uuid"></a> `uuid` | `(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<string \| null \| undefined>` | UUID type with automatic casting for PostgreSQL. Automatically adds ::uuid cast to conditions and INSERT/UPDATE values. Preserves null for nullable columns, undefined stays undefined.<br><br>**Example** `@column.uuid() id?: string;` `@column.uuid({ primaryKey: true }) id?: string;` `// Conditions automatically cast to UUID:` `await User.find([[User.id, 'uuid-string']]);` `// → WHERE id = ?::uuid` `// IN clauses also cast:` `await User.find([[User.id, ['uuid1', 'uuid2']]]);` `// → WHERE id IN (?::uuid, ?::uuid)` | [decorators.ts:878](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L878) |
-| <a id="passthrough"></a> `passthrough` | `(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<unknown>` | The driver's value, UNCAST — for a column whose type the library has no cast for (`BYTEA` / `BLOB` arrives as a driver Buffer, a vendor type as whatever the driver decodes). It states "this column is passed through", which is a DECLARATION; the removed bare `@column()` was the absence of one, and produced this same passthrough by accident for every unresolvable type.<br><br>**Column** .passthrough() payload?: unknown;<br><br>**Example** | [decorators.ts:901](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L901) |
-| <a id="custom"></a> `custom` | `<T>(castFn: (value: unknown) => T, serializeFn?: SerializeFn \| undefined, columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<T \| null \| undefined>` | Custom type conversion with user-provided function<br><br>**Column** .custom((v) => String(v).toUpperCase()) status?: string;<br><br>**Column** .custom((v) => v, (v) => JSON.stringify(v)) data?: MyType; // with serializer<br><br>**Examples** | [decorators.ts:909](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L909) |
+| <a id="json"></a> `json` | `<T = Record<string, unknown>>(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<T \| null \| undefined>` | JSON/JSONB type conversion Preserves null for nullable columns, undefined stays undefined<br><br>**Column** .json() metadata?: Record<string, unknown>;<br><br>**Column** .json<UserSettings>() settings?: UserSettings;<br><br>**Examples** | [decorators.ts:843](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L843) |
+| <a id="uuid"></a> `uuid` | `(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<string \| null \| undefined>` | UUID type with automatic casting for PostgreSQL. Automatically adds ::uuid cast to conditions and INSERT/UPDATE values. Preserves null for nullable columns, undefined stays undefined.<br><br>**Example** `@column.uuid() id?: string;` `@column.uuid({ primaryKey: true }) id?: string;` `// Conditions automatically cast to UUID:` `await User.find([[User.id, 'uuid-string']]);` `// → WHERE id = ?::uuid` `// IN clauses also cast:` `await User.find([[User.id, ['uuid1', 'uuid2']]]);` `// → WHERE id IN (?::uuid, ?::uuid)` | [decorators.ts:877](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L877) |
+| <a id="passthrough"></a> `passthrough` | `(columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<unknown>` | The driver's value, UNCAST — for a column whose type the library has no cast for (`BYTEA` / `BLOB` arrives as a driver Buffer, a vendor type as whatever the driver decodes). It states "this column is passed through", which is a DECLARATION; the removed bare `@column()` was the absence of one, and produced this same passthrough by accident for every unresolvable type.<br><br>**Column** .passthrough() payload?: unknown;<br><br>**Example** | [decorators.ts:900](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L900) |
+| <a id="custom"></a> `custom` | `<T>(castFn: (value: unknown) => T, serializeFn?: SerializeFn \| undefined, columnNameOrOptions?: string \|`[`ColumnOptions`](interfaces/ColumnOptions.md)`\| undefined) =>`[`ColumnDecorator`](interfaces/ColumnDecorator.md)`<T \| null \| undefined>` | Custom type conversion with user-provided function<br><br>**Column** .custom((v) => String(v).toUpperCase()) status?: string;<br><br>**Column** .custom((v) => v, (v) => JSON.stringify(v)) data?: MyType; // with serializer<br><br>**Examples** | [decorators.ts:908](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L908) |
 
 ### Other
 
@@ -246,9 +246,9 @@ reports the migration instead (see `requireColumnFamily`).
 const SKIP: typeof SKIP;
 ```
 
-Defined in: [Column.ts:814](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L814)
+Defined in: [Column.ts:806](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L806)
 
-Sentinel value to skip a field in create/update operations.
+Sentinel value to skip a field in create/update operations. An `undefined` value skips it too.
 Use with conditional expressions to keep code as expressions instead of statements.
 
 ##### Example

@@ -54,6 +54,54 @@ function defineModels() {
   }
   const Note = NoteModel as typeof NoteModel & ColumnsOf<NoteModel>;
 
+  // Notes through a QUERY, named as the table it reads and as no table; `half` is a column of the QUERY only
+  @model('dtz_note')
+  class SameNameModel extends Base {
+    static QUERY = sql`SELECT id, room, at, at AS half FROM dtz_note WHERE id > ${0}`;
+    @column.number({ primaryKey: true }) id?: number;
+    @column.number() room?: number;
+    @column.datetime() at?: string;
+    @column.datetime() half?: string;
+  }
+  const SameName = SameNameModel as typeof SameNameModel & ColumnsOf<SameNameModel>;
+  @model('dtz_view')
+  class ViewModel extends Base {
+    static QUERY = 'SELECT room, at AS half, max(id) AS id FROM dtz_note GROUP BY room, at';
+    @column.number({ primaryKey: true }) id?: number;
+    @column.number() room?: number;
+    @column.datetime() half?: string;
+  }
+  const View = ViewModel as typeof ViewModel & ColumnsOf<ViewModel>;
+  @model('dtz_slot')
+  class QuerySlotModel extends Base {
+    @column.number({ primaryKey: true }) room?: number;
+    @column.datetime({ primaryKey: true }) at?: string;
+    @column.text() label?: string;
+    @hasMany(() => [[QuerySlot.room, SameName.room], [QuerySlot.at, SameName.half]])
+    declare same: Promise<SameNameModel[]>;
+    @hasMany(() => [[QuerySlot.room, SameName.room], [QuerySlot.at, SameName.half]], { limit: 5 })
+    declare fewSame: Promise<SameNameModel[]>;
+    @hasMany(() => [QuerySlot.at, SameName.half], { limit: 5 })
+    declare fewSameByTime: Promise<SameNameModel[]>;
+    @hasMany(() => [[QuerySlot.room, View.room], [QuerySlot.at, View.half]])
+    declare view: Promise<ViewModel[]>;
+    @hasMany(() => [[QuerySlot.room, View.room], [QuerySlot.at, View.half]], { limit: 5 })
+    declare fewView: Promise<ViewModel[]>;
+    @hasMany(() => [QuerySlot.at, View.half], { limit: 5 })
+    declare fewViewByTime: Promise<ViewModel[]>;
+  }
+  const QuerySlot = QuerySlotModel as typeof QuerySlotModel & ColumnsOf<QuerySlotModel>;
+
+  @model('dtz_days')
+  class DaysModel extends Base {
+    @column.number({ primaryKey: true }) id?: number;
+    @column.datetimeArray() plain?: (string | null)[];
+    @column.datetimeArray() zoned?: (string | null)[];
+    @column.datetimeArray() mixedCase?: (string | null)[];
+    @column.datetimeArray('"Quoted"') quoted?: (string | null)[];
+  }
+  const Days = DaysModel as typeof DaysModel & ColumnsOf<DaysModel>;
+
   // Tables whose unquoted names PostgreSQL reads as built-in types or as SQL syntax
   @model('point')
   class PointModel extends Base {
@@ -74,7 +122,7 @@ function defineModels() {
   const Position = PositionModel as typeof PositionModel & ColumnsOf<PositionModel>;
   const QualifiedDate = DateModel as typeof DateModel & ColumnsOf<DateModel>;
 
-  return { Base, Event, Slot, Note, Point, Position, QualifiedDate };
+  return { Base, Event, Slot, Note, Point, Position, QualifiedDate, QuerySlot, Days };
 }
 
 /** The stored values as UTC wall-clock text, whatever the session's time zone. */
@@ -85,21 +133,26 @@ beforeAll(async () => {
   useSession('UTC');
   admin = defineModels();
   await admin.Base.execute('DROP SCHEMA IF EXISTS dtz_s CASCADE');
-  for (const t of ['dtz_event', 'dtz_slot', 'dtz_note', 'public.point', 'position']) await admin.Base.execute(`DROP TABLE IF EXISTS ${t}`);
+  for (const t of ['dtz_event', 'dtz_slot', 'dtz_note', 'dtz_days', 'public.point', 'position']) await admin.Base.execute(`DROP TABLE IF EXISTS ${t}`);
   await admin.Base.execute('CREATE TABLE dtz_event (id int PRIMARY KEY, plain timestamp, zoned timestamptz)');
   await admin.Base.execute('CREATE TABLE dtz_slot (room int, at timestamptz, label text, PRIMARY KEY (room, at))');
   await admin.Base.execute('CREATE TABLE dtz_note (id int PRIMARY KEY, room int, at timestamptz)');
+  // A NOT NULL domain, a dropped and a generated column beside the arrays
+  await admin.Base.execute('DROP DOMAIN IF EXISTS dtz_required');
+  await admin.Base.execute('CREATE DOMAIN dtz_required AS int NOT NULL DEFAULT 1');
+  await admin.Base.execute('CREATE TABLE dtz_days (id int PRIMARY KEY, gone int, plain timestamp[], zoned timestamptz[], mixedCase timestamptz[], "Quoted" timestamptz[], need dtz_required, twice int GENERATED ALWAYS AS (id * 2) STORED)');
+  await admin.Base.execute('ALTER TABLE dtz_days DROP COLUMN gone');
   await admin.Base.execute('CREATE TABLE public.point (id int PRIMARY KEY, at timestamptz)');
   await admin.Base.execute('CREATE TABLE position (id int PRIMARY KEY, at timestamptz)');
   await admin.Base.execute('CREATE SCHEMA dtz_s');
   await admin.Base.execute('CREATE TABLE dtz_s.date (id int PRIMARY KEY, at timestamptz)');
 });
 beforeEach(async () => {
-  for (const t of ['dtz_event', 'dtz_slot', 'dtz_note', 'public.point', 'position', 'dtz_s.date']) await admin.Base.execute(`TRUNCATE ${t}`);
+  for (const t of ['dtz_event', 'dtz_slot', 'dtz_note', 'dtz_days', 'public.point', 'position', 'dtz_s.date']) await admin.Base.execute(`TRUNCATE ${t}`);
 });
 afterAll(async () => {
   await admin.Base.execute('DROP SCHEMA IF EXISTS dtz_s CASCADE');
-  for (const t of ['dtz_event', 'dtz_slot', 'dtz_note', 'public.point', 'position']) await admin.Base.execute(`DROP TABLE IF EXISTS ${t}`);
+  for (const t of ['dtz_event', 'dtz_slot', 'dtz_note', 'dtz_days', 'public.point', 'position']) await admin.Base.execute(`DROP TABLE IF EXISTS ${t}`);
   await closeAllPools();
   if (savedOptions === undefined) delete process.env.PGOPTIONS;
   else process.env.PGOPTIONS = savedOptions;
@@ -176,10 +229,33 @@ describe.each(['UTC', 'Asia/Tokyo', 'America/New_York'])('session time zone %s',
   });
 });
 
+it.each(['UTC', 'Asia/Tokyo', 'America/New_York'])('datetime arrays hold the same instants written one row or many at a time (%s)', async (timezone) => {
+  useSession(timezone);
+  const { Base, Days } = defineModels();
+  const list = [ISO, null, LATER, '2026-11-01T06:30:00.250Z', '9999-12-31T23:59:59.999Z'];
+  const both = (value: unknown) => [[Days.plain, value], [Days.zoned, value], [Days.mixedCase, value], [Days.quoted, value]];
+  await Base.transaction(async () => {
+    await Days.create([[Days.id, 1], ...both(list)] as never);
+    await Days.createMany([[[Days.id, 2], ...both(list)], [[Days.id, 3], ...both(null)], [[Days.id, 4], ...both([])]] as never);
+    await Days.createMany([5, 6].map((id) => [[Days.id, id]]) as never);
+    await Days.updateMany([[[Days.id, 5], ...both(list)], [[Days.id, 6], ...both([])]] as never, { keyColumns: Days.id } as never);
+  });
+  const { rows } = await admin.Base.execute('SELECT id, plain::text AS plain, zoned::text AS zoned, (mixedCase IS NOT DISTINCT FROM zoned AND "Quoted" IS NOT DISTINCT FROM zoned) AS same FROM dtz_days ORDER BY id');
+  const [one, , empty] = [rows[0], rows[2], rows[3]];
+  expect(one.plain).toBe('{"2024-06-01 03:00:00",NULL,"2024-06-01 04:30:00","2026-11-01 06:30:00.25","9999-12-31 23:59:59.999"}');
+  expect(one.zoned).toBe('{"2024-06-01 03:00:00+00",NULL,"2024-06-01 04:30:00+00","2026-11-01 06:30:00.25+00","9999-12-31 23:59:59.999+00"}');
+  expect(empty).toMatchObject({ plain: '{}', zoned: '{}' });
+  expect(rows.map((r) => r.same)).toEqual(Array(6).fill(true));
+  expect(rows[1]).toMatchObject({ plain: one.plain, zoned: one.zoned });
+  expect(rows[2]).toMatchObject({ plain: null, zoned: null });
+  expect(rows[4]).toMatchObject({ plain: one.plain, zoned: one.zoned });
+  expect(rows[5]).toMatchObject({ plain: '{}', zoned: '{}' });
+});
+
 describe('relations keyed by a datetime', () => {
   it('tell apart the two readings of a repeated local hour', async () => {
     useSession('America/New_York');
-    const { Slot, Note } = defineModels();
+    const { Slot, Note, QuerySlot } = defineModels();
     // 01:30 happens twice on 2026-11-01: at -04 (05:30Z) and, an hour later, at -05 (06:30Z)
     const both = ['2026-11-01T05:30:00Z', '2026-11-01T06:30:00Z'];
     await admin.Base.execute("INSERT INTO dtz_slot VALUES (1, ?, 'first'), (1, ?, 'second')", both);
@@ -193,6 +269,10 @@ describe('relations keyed by a datetime', () => {
       expect(await ids(slot.fewSameTime)).toEqual([id]);
       const [note] = await Note.find([[Note.id, id]] as never);
       expect((await note.slot)?.label).toBe(label);
+    }
+    const slots = await QuerySlot.find([], { order: 'at' });
+    for (const name of ['same', 'fewSame', 'fewSameByTime', 'view', 'fewView', 'fewViewByTime'] as const) {
+      expect(await Promise.all(slots.map(async (s) => (await s[name] as { id?: number }[]).map((r) => r.id)))).toEqual([[1], [2]]);
     }
   });
 });

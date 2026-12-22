@@ -646,18 +646,14 @@ impl ToSql for PgParam {
             }
             // A timestamp/date target (`= ANY($1)` over a TIMESTAMP/DATE column, #46 item 4): PG
             // infers `timestamp[]` and expects TIMESTAMP binary — `String::to_sql` only accepts text
-            // types and fails. Parse the canonical `YYYY-MM-DD[ HH:MM:SS[.ffffff]]` text via chrono and bind
-            // the native temporal (tokio-postgres with-chrono-0_4 encodes the binary form).
+            // types and fails. Parse the text ([`parse_timestamp`]) and bind the native temporal
+            // (tokio-postgres with-chrono-0_4 encodes the binary form).
             PgParam::Str(s) if matches!(*ty, PgType::TIMESTAMP | PgType::TIMESTAMPTZ) => {
-                let dt = chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S%.f")
-                    .or_else(|_| {
-                        chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
-                            .map(|d| d.and_hms_opt(0, 0, 0).unwrap())
-                    })
+                parse_timestamp(s, *ty == PgType::TIMESTAMPTZ)
                     .map_err(|e| -> Box<dyn std::error::Error + Sync + Send> {
                         format!("scp pg driver: malformed timestamp text {s:?}: {e}").into()
-                    })?;
-                dt.to_sql(ty, out)
+                    })?
+                    .to_sql(ty, out)
             }
             PgParam::Str(s) if *ty == PgType::DATE => {
                 let d = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(
@@ -784,6 +780,24 @@ fn to_pg_param(v: &Value) -> Result<PgParam, SqlFailure> {
             other.type_name()
         ))),
     }
+}
+
+/// Read `YYYY-MM-DD[( |T)HH:MM:SS[.ffffff][offset]]`, the offset `Z`, `±HH`, `±HHMM` or `±HH:MM`. As in
+/// PostgreSQL, a text with an offset is an instant to a TIMESTAMPTZ (`zoned`), here its UTC wall clock, and to
+/// a TIMESTAMP the wall clock it shows. A text without one is taken as it is.
+fn parse_timestamp(text: &str, zoned: bool) -> chrono::ParseResult<chrono::NaiveDateTime> {
+    use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime};
+    let text = text.replacen('T', " ", 1);
+    if let Ok(at) = DateTime::parse_from_str(&text, "%Y-%m-%d %H:%M:%S%.f%#z") {
+        return Ok(if zoned {
+            at.naive_utc()
+        } else {
+            at.naive_local()
+        });
+    }
+    NaiveDateTime::parse_from_str(&text, "%Y-%m-%d %H:%M:%S%.f").or_else(|_| {
+        NaiveDate::parse_from_str(&text, "%Y-%m-%d").map(|d| d.and_time(NaiveTime::MIN))
+    })
 }
 
 /// The canonical text of a timestamp cell, as PostgreSQL prints it: `YYYY-MM-DD HH:MM:SS`, with its

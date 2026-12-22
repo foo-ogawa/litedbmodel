@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.9] - 2026-12-22
+
+**`create`・`createMany`・`update`・`updateMany` で、値が `undefined` の列を書き込まないようにした。日時の残る誤りを修正した。**
+
+### Changed
+
+- 値が `undefined` の列を、`SKIP` と同じく書き込みの対象から除外する（#430）。`create`・`createMany` は列の既定値になり、
+  `update`・`updateMany` は現在の値を保つ。これまでは、列の種類・操作・DB によって、`NULL` を書き込む場合と除外する場合が
+  あった。`NULL` を書き込むには `null` を指定する。1.2 系の動作は変更しない。
+
+### Fixed
+
+- PostgreSQL のセッションの時間帯が UTC 以外の場合に、次の日時の値がずれていた（#427）。
+  - `QUERY` を持つモデルへの、複合キーまたは `limit` 付きの relation のキー
+  - `@column.datetimeArray` の `timestamptz[]` の列への `createMany`・`updateMany`
+- SQLite・MySQL の `@column.datetimeArray` の列を、PostgreSQL の配列の形式で書き込んでいた（#435）。SQLite では読み出すと空の
+  配列になり、MySQL ではエラーになっていた。2.3.8 以前で SQLite に書き込んだ値は、`{…}` の形式の文字列で DB に残っている。
+  読み出すには、JSON の配列の形式（`["…",null]`）に変換する。
+- `@column.datetimeArray` の列に、文字列の配列を `createMany`・`updateMany` で書き込むと、エラーになっていた。
+- PostgreSQL の `createMany`・`updateMany` で、型の宣言の無い列の値が全ての行で `null` の場合に、エラーになっていた（#433）。
+- Rust の runtime が、`Z` またはオフセットの付いた日時の文字列を、PostgreSQL の引数として受け付けていなかった（#428）。
+
+### Notes
+
+- `timestamptz` の値の形とセッションの時間帯は、言語間の保証に含めない（#429）。生成物で `timestamptz` を扱う場合は、
+  セッションの時間帯を UTC にする。詳細は docs/architecture.md の 13 節に記載した。
+- `filter` の列に表の名前を付けると、`updateMany` と複合主キーの `findById` がエラーになることを README に記載した。
+
 ## [2.3.8] - 2026-12-22
 
 **PostgreSQL の日時の値、配列・整数の値、SQL の中のプレースホルダーの判定などの誤りを修正した。**

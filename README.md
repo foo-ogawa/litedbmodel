@@ -261,6 +261,8 @@ export const Entry = EntryModel.asModel();
 
 **`filter` applies to every operation that addresses existing rows** — `find`, `findOne`, `count`, `findById`, `update`, `delete`, `updateMany`, every relation load that targets the model, and the generated code of a declared read / update / delete / `updateMany` / `deleteMany` endpoint. It is ANDed after the operation's own conditions as one group (`… AND (<filter>)`). An `update` / `delete` still needs conditions of its own: the filter alone never selects the rows to write. It does not apply to `create` / `createMany` / upsert (no existing row is selected), to raw SQL (`query` / `execute`), or to the subquery of an `exists()` / `inSubquery()` condition. A MySQL `updateMany` endpoint declared with `returning` on a model with a `filter` is rejected when the code is generated.
 
+Do not qualify the columns of a `filter` with the table name: `updateMany` and a composite-key `findById` alias the table, so they fail on a condition such as `entries.is_deleted = false`. Write the column alone, as `[Entry.is_deleted, false]` does.
+
 ---
 
 ## Column Decorators
@@ -778,9 +780,14 @@ await User.find([
 | Operation | SKIP Behavior |
 |-----------|---------------|
 | `find` / `findOne` / `count` | Condition excluded from WHERE |
-| `create` / `update` | Column excluded from INSERT/UPDATE |
+| `create` | Column excluded from INSERT → DB DEFAULT applied |
+| `update` | Column excluded from UPDATE → existing value retained |
 | `createMany` | Column excluded → DB DEFAULT applied |
 | `updateMany` | Column excluded → existing value retained |
+
+An `undefined` value is treated as `SKIP` in `create`, `createMany`, `update` and `updateMany`: a column given no
+value is not written. Pass `null` to write NULL. (In the 1.2 line, `undefined` may write NULL.) In a condition,
+`undefined` matches no row; use `SKIP` to leave the condition out.
 
 ```typescript
 // createMany - SKIPped columns get DEFAULT value

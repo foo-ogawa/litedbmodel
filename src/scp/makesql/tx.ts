@@ -27,6 +27,7 @@ import { assembleMakeSQL } from './makesql';
 import { sqliteInsertJson, mysqlInsertJson, sqliteUpdateManyJson, mysqlUpdateManyJson } from './json-batch';
 import { encodeJsonParam, inListPredicate } from './json-array';
 import { postgresSqlBuilder } from '../../drivers/PostgresSqlBuilder';
+import { castsWrittenValue } from '../../drivers/pg-array-param';
 import { takeScope, type ScopeFragment } from '../../drivers/types';
 import { declaredColumnTypes, sqlTypeToBcScalar, sqlTypeToMaterializeClass, type ColumnTypeResolver } from '../coltype';
 import { renderPlaceholders, type Dialect as MakeSQLDialect } from './handler';
@@ -270,7 +271,7 @@ function collectSqlCast(ports: Record<string, unknown>): Map<string, string> {
  */
 function castPlaceholder(dialect: MakeSQLDialect, sqlCastMap: Map<string, string>, column: string): string {
   const sqlCast = sqlCastMap.get(column);
-  if (dialect !== 'postgres' || sqlCast === undefined || sqlCast === 'timestamp' || sqlCast === 'date') return '?';
+  if (dialect !== 'postgres' || !castsWrittenValue(sqlCast)) return '?';
   return formatterFor('postgres')('?', sqlCast);
 }
 

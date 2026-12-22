@@ -38,7 +38,7 @@ import { type Conds, createColumn, orderToString, condsToRecord } from './Column
 import type { SelectOptions } from './types';
 import { getSqlCastMap } from './decorators';
 import { keyIdentity, dedupeKeyTuples } from './scp/grouping';
-import { inferPgType, pgAnyOf, pgUnnestArray } from './drivers/pg-array-param';
+import { inferPgType, isDatetimeArray, pgAnyOf, pgUnnestArray, pgDatetimeArrayOfQuery } from './drivers/pg-array-param';
 
 // ============================================
 // Type Inference Helpers
@@ -51,13 +51,19 @@ function inferPgArrayType(values: unknown[], sqlCast?: string): string {
   return `${sqlCast ?? inferPgType(values)}[]`;
 }
 
+/** An array parameter of `UNNEST`, and the values its text binds. */
+interface KeyArray { readonly sql: string; readonly params: readonly unknown[]; readonly readsQuery: boolean }
+
 /**
- * The array parameter of `UNNEST` holding key values of the target's `column`. A QUERY model has no table
- * to take a datetime's type from (its name is a CTE, and reading that CTE twice stops PostgreSQL from
- * inlining it), so its keys keep the declared cast.
+ * The key values of the target's `column` as an array to `UNNEST`. The type of a datetime comes from the
+ * target's table, or from the QUERY of a QUERY model: from its text, since a second reference to the CTE would
+ * stop PostgreSQL from inlining it.
  */
-function keyArrayParam(target: typeof DBModel, column: string, pgType: string): string {
-  return target.isQueryBased() ? `?::${pgType}` : pgUnnestArray(pgType, target.getTableName(), column);
+function keyArray(target: typeof DBModel, column: string, values: unknown[], sqlCast?: string): KeyArray {
+  const pgType = inferPgArrayType(values, sqlCast);
+  const query = isDatetimeArray(pgType) ? target._resolveQuery() : null;
+  if (query) return { sql: pgDatetimeArrayOfQuery(query.sql, column), params: [values, ...query.params], readsQuery: true };
+  return { sql: pgUnnestArray(pgType, target.getTableName(), column), params: [values], readsQuery: false };
 }
 
 // ============================================
@@ -364,26 +370,25 @@ export class LazyRelationContext {
       tuples.map(tuple => tuple[colIndex])
     );
     
-    // Build unnest parameters with type inference (use sqlCast if available)
-    const unnestParams = columnArrays.map((arr, index) => {
-      const sqlCast = sqlCastMap.get(targetKeys[index]);
-      return keyArrayParam(TargetClass, targetKeys[index], inferPgArrayType(arr, sqlCast));
-    }).join(', ');
+    const keys = columnArrays.map((arr, i) => keyArray(TargetClass, targetKeys[i], arr, sqlCastMap.get(targetKeys[i])));
+    const keyParams = keys.flatMap((key) => key.params);
     
     const unnestAlias = `_unnest_${tableName}`;
     const columnAliases = targetKeys.map(k => `_unnest_${tableName}_${k}`).join(', ');
-    
-    // Build JOIN clause with unnest
     const joinConditions = targetKeys
       .map(key => `${tableName}.${key} = ${unnestAlias}._unnest_${tableName}_${key}`)
       .join(' AND ');
     
-    const joinClause = `JOIN unnest(${unnestParams}) AS ${unnestAlias}(${columnAliases}) ON ${joinConditions}`;
-    
-    const options: SelectOptions = {
-      join: joinClause,
-      joinParams: columnArrays,
-    };
+    // Keys that hold the QUERY go into a CTE before the model's own: past it, a QUERY named as the table it
+    // reads would read itself.
+    const readsQuery = keys.some((key) => key.readsQuery);
+    const unnest = `unnest(${keys.map((key) => key.sql).join(', ')})`;
+    const options: SelectOptions = readsQuery
+      ? {
+          cte: { name: unnestAlias, sql: `SELECT * FROM ${unnest} AS _k(${columnAliases})`, params: keyParams },
+          join: `JOIN ${unnestAlias} ON ${joinConditions}`,
+        }
+      : { join: `JOIN ${unnest} AS ${unnestAlias}(${columnAliases}) ON ${joinConditions}`, joinParams: keyParams };
     if (config.order) options.order = config.order;
     
     return await TargetClass._selectForRelation(config.conditions || {}, options, {
@@ -474,7 +479,6 @@ export class LazyRelationContext {
     // Get sqlCast from target model's column metadata
     const sqlCastMap = getSqlCastMap(TargetClass);
     const sqlCast = sqlCastMap.get(targetKey);
-    const pgType = inferPgArrayType(values, sqlCast);
     const limit = config.limit!;
     
     // Build LATERAL inner SQL using buildSelectSQL
@@ -494,8 +498,9 @@ export class LazyRelationContext {
     );
     
     // Build final SQL
-    const sql = `SELECT ${tableName}.* FROM unnest(${keyArrayParam(TargetClass, targetKey, pgType)}) AS _keys(key) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
-    const params = [values, ...lateralParams];
+    const key = keyArray(TargetClass, targetKey, values, sqlCast);
+    const sql = `SELECT ${tableName}.* FROM unnest(${key.sql}) AS _keys(key) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
+    const params = [...key.params, ...lateralParams];
     
     // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
     return await TargetClass._selectForRelation(sql, params);
@@ -521,11 +526,8 @@ export class LazyRelationContext {
       tuples.map(tuple => tuple[colIndex])
     );
     
-    // Build unnest parameters (use sqlCast if available)
-    const unnestParams = columnArrays.map((arr, index) => {
-      const sqlCast = sqlCastMap.get(targetKeys[index]);
-      return keyArrayParam(TargetClass, targetKeys[index], inferPgArrayType(arr, sqlCast));
-    }).join(', ');
+    const keys = columnArrays.map((arr, i) => keyArray(TargetClass, targetKeys[i], arr, sqlCastMap.get(targetKeys[i])));
+    const unnestParams = keys.map((key) => key.sql).join(', ');
     
     const keyAliases = targetKeys.map((_, i) => `key${i}`).join(', ');
     
@@ -547,7 +549,7 @@ export class LazyRelationContext {
     
     // Build final SQL
     const sql = `SELECT ${tableName}.* FROM unnest(${unnestParams}) AS _keys(${keyAliases}) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
-    const params = [...columnArrays, ...lateralParams];
+    const params = [...keys.flatMap((key) => key.params), ...lateralParams];
     
     // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
     return await TargetClass._selectForRelation(sql, params);
