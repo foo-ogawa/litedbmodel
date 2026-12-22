@@ -26,13 +26,16 @@ The chain is **merge-to-`main` → GitHub Release → publish workflows**, mirro
    Release (`gh release create vX.Y.Z`) **and** pushes the Go submodule tag `go/vX.Y.Z` on the same
    commit. Idempotent: a re-run is a no-op if the tag already exists; the Go-tag step self-heals a
    transiently-missing tag.
-2. The three registry publishers chain off `workflow_run: ["GitHub Release"] completed` (GitHub does
-   **not** re-fire `release: published` for a token-created release, so they cannot rely on it):
-   - **`publish.yml`** → npm (`litedbmodel`)
-   - **`publish-pypi.yml`** → PyPI (`litedbmodel-runtime`)
-   - **`publish-crates.yml`** → crates.io (`litedbmodel_runtime`)
-   Each is **idempotent** (skips if that version already exists on the registry) and each runs its
-   own dry-run/build/test before uploading.
+2. The three registry publishers follow (GitHub does **not** re-fire `release: published` for a
+   token-created release, so they cannot rely on it):
+   - **`publish.yml`** → npm (`litedbmodel`), off `workflow_run: ["GitHub Release"] completed`
+   - **`publish-pypi.yml`** → PyPI (`litedbmodel-runtime`), dispatched on the `vX.Y.Z` tag
+   - **`publish-crates.yml`** → crates.io (`litedbmodel_runtime`), dispatched on the `vX.Y.Z` tag
+   The `dispatch-publishers` job of `release.yml` sends the two dispatches: crates.io refuses an OIDC
+   token issued to a `workflow_run` event.
+   Each is **idempotent** (skips if that version already exists on the registry), publishes only the
+   commit the `vX.Y.Z` tag points at, and runs its own dry-run/build before uploading. To run a failed
+   one again, re-run it, or start it on the tag: `gh workflow run publish-crates.yml --ref vX.Y.Z`.
 3. **Packagist** (`litedbmodel/runtime`) needs no workflow — its repo webhook syncs the new
    `vX.Y.Z` tag automatically. (First release only: submit the repo once at packagist.org.)
 4. **Go** needs no upload — `go get .../litedbmodel/go/v2@vX.Y.Z` resolves the `go/vX.Y.Z` tag that
@@ -58,8 +61,8 @@ which is what makes an ordinary non-release PR safe.
 
 ### One-time prerequisites — MUST be configured before the release sequence
 
-Status verified **2026-08-01** against `foo-ogawa/litedbmodel` and the registries themselves. All four
-secrets are present and four of the five registries are live — npm `2.2.3`, PyPI present, crates.io
+Status verified **2026-08-01** against `foo-ogawa/litedbmodel` and the registries themselves. Four of
+the five registries are live — npm `2.2.3`, PyPI present, crates.io
 `2.2.3`, and the Go tag needs no registry. **Packagist is the one ❌ left**, and it blocks only the PHP
 package: `litedbmodel/runtime` is still a 404 there, so a tag push syncs nothing until the repo is
 submitted once at packagist.org. Everything else below is background for the next reader.
@@ -69,8 +72,7 @@ submitted once at packagist.org. Everything else below is background for the nex
 | Secret | Purpose | Status |
 |---|---|---|
 | — | npm publish (`litedbmodel`) | **No secret.** `publish.yml` uses npm **trusted publishing** (OIDC, `id-token: write`): the trusted publisher on npmjs.com is `foo-ogawa/litedbmodel` + `publish.yml`, no environment, `npm publish` allowed. The former `NPM_TOKEN` (a token that bypassed 2FA) is to be deleted |
-| `PYPI_API_TOKEN` | PyPI publish (`litedbmodel-runtime`) | ✅ present |
-| `CARGO_REGISTRY_TOKEN` | crates.io publish (`litedbmodel_runtime`) | ✅ present — the publishing account needs a verified email |
+| — | PyPI publish (`litedbmodel-runtime`) and crates.io publish (`litedbmodel_runtime`) | **No secret.** `publish-pypi.yml` and `publish-crates.yml` use **trusted publishing** (OIDC, `id-token: write`); the registrations are in C below |
 | `BEHAVIOR_CONTRACTS_PAT` | private `behavior-contracts` **Go** module fetch (CI + go build) | ✅ present — fine-grained PAT, **Contents: Read on `foo-ogawa/behavior-contracts`** (same name graphddb uses) |
 
 **B. `release` GitHub Environment — exists, and carries NO protection rules ON PURPOSE.** The three
@@ -84,8 +86,8 @@ prompt that shows none of the diff it is approving.
 | Registry | Name | Status / action |
 |---|---|---|
 | npm | `litedbmodel` | ✅ owned by foo-ogawa (v1.2.10) — v2.0.0 publishes over it |
-| PyPI | `litedbmodel-runtime` | 🆓 unclaimed (404). First publish claims it. Project doesn't exist yet, so a project-scoped token can't be minted — use an **account-scoped** `PYPI_API_TOKEN` for the first release, **or (recommended) configure PyPI Trusted Publishing (OIDC)** and drop the token entirely |
-| crates.io | `litedbmodel_runtime` | 🆓 likely free (novel name). Needs `CARGO_REGISTRY_TOKEN` + verified-email account |
+| PyPI | `litedbmodel-runtime` | Trusted publisher: `foo-ogawa/litedbmodel` + `publish-pypi.yml` + environment `release` |
+| crates.io | `litedbmodel_runtime` | Trusted publisher: `foo-ogawa/litedbmodel` + `publish-crates.yml` + environment `release` |
 | Packagist | `litedbmodel/runtime` | ❌ not submitted (404). **First release only: submit the repo once at packagist.org** and connect the GitHub→Packagist webhook (thereafter tag pushes auto-sync) |
 
 **D. Downstream note (not a publish blocker):** the Go module fetches `behavior-contracts` from its

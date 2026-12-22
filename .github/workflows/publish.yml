@@ -35,6 +35,8 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -55,6 +57,17 @@ jobs:
           if npm view "litedbmodel@${VERSION}" version >/dev/null 2>&1; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
             echo "Version ${VERSION} is already on npm"
+            exit 0
+          fi
+
+          # A release run also completes, successfully, for a later commit that
+          # leaves the version alone (the tag already exists, so it checks
+          # nothing). Only the commit the tag points at is that version.
+          TAG="v${VERSION}"
+          git fetch --no-tags --depth=1 origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          if [ "$(git rev-parse "${TAG}^{commit}")" != "$(git rev-parse HEAD)" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "${TAG} points at $(git rev-parse "${TAG}^{commit}"), not at the checked-out $(git rev-parse HEAD)"
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi

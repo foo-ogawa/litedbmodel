@@ -15,6 +15,8 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.pkg.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -128,3 +130,24 @@ jobs:
           echo "  The tag is pushed but consumers cannot 'go get' it. Most likely the module path in"
           echo "  go/go.mod does not carry the /vN suffix Go requires from major 2 on (#265)."
           exit 1
+
+  # crates.io refuses an OIDC token issued to a workflow_run event, so the publishers that
+  # authenticate to crates.io and PyPI are dispatched here instead of chaining off this workflow
+  # (a workflow_dispatch sent with GITHUB_TOKEN does start a run). Each runs on the release tag,
+  # the commit this workflow released, and skips a version its registry already has, so sending
+  # it on every push is safe.
+  dispatch-publishers:
+    needs: release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Start the crates.io and PyPI publishers on the release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          for workflow in publish-crates.yml publish-pypi.yml; do
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/dispatches" -f ref="$TAG"
+          done

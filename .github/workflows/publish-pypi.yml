@@ -3,24 +3,20 @@ name: Publish Runtime to PyPI
 # Publishes the Python SCP runtime (`litedbmodel-runtime`) to PyPI. Mirrors graphddb's
 # publish-pypi.yml: the runtime version is the npm package.json SSoT (synced into
 # python/pyproject.toml by scripts/sync-versions.mjs), and the job is idempotent — if that
-# exact version is already on PyPI it skips (so a release that didn't touch the runtime never
-# double-publishes).
+# exact version is already on PyPI it skips.
+#
+# release.yml dispatches this workflow on the release tag. `release` covers a Release a person creates
+# (one created with GITHUB_TOKEN starts no workflow). A manual run goes on the tag as well:
+# `gh workflow run publish-pypi.yml --ref vX.Y.Z`.
 #
 # The owner gate is the PR approval into `main`, which only the owner can give — not the `release`
 # Environment this job targets, which carries no protection rules on purpose (RELEASING.md, "Where the
-# owner signs off"). Requires the repo secret PYPI_API_TOKEN.
+# owner signs off"). Authenticates with PyPI trusted publishing (OIDC): no repository secret. twine
+# uses it when no username or password is given.
 
 on:
-  # The GitHub Release is created by the "GitHub Release" workflow using the default GITHUB_TOKEN,
-  # and GitHub does NOT re-trigger workflows from a token-created release event — so
-  # `release: published` alone never fires here. Chain off the "GitHub Release" workflow completing
-  # instead (same pattern as the npm publisher). `workflow_dispatch` allows a manual publish.
   release:
     types: [published]
-  workflow_run:
-    workflows: ["GitHub Release"]
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -28,18 +24,13 @@ permissions:
 
 jobs:
   publish:
-    # The workflow_run trigger matches a workflow by NAME and a branch by NAME only, so the run is checked
-    # to be release.yml of THIS repository, started by a push to main (or its dispatch), before a
-    # publish.
-    if: >-
-      github.event_name == 'release' ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
-       github.event.workflow_run.head_repository.full_name == github.repository &&
-       github.event.workflow_run.path == '.github/workflows/release.yml')
     runs-on: ubuntu-latest
     environment: release
+    permissions:
+      contents: read
+      # PyPI trusted publishing (OIDC): the job exchanges its GitHub OIDC token for a short-lived
+      # upload token. Trusted publisher: foo-ogawa/litedbmodel + publish-pypi.yml + environment release.
+      id-token: write
     steps:
       - uses: actions/checkout@v4
 
@@ -73,13 +64,22 @@ jobs:
           if [ "$CODE" = "200" ]; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
             echo "Version ${VERSION} is already on PyPI"
+            exit 0
+          fi
+
+          # Only the commit the release tag points at is that version.
+          TAG="v${VERSION}"
+          git fetch --no-tags --depth=1 origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          if [ "$(git rev-parse "${TAG}^{commit}")" != "$(git rev-parse HEAD)" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "${TAG} points at $(git rev-parse "${TAG}^{commit}"), not at the checked-out $(git rev-parse HEAD)"
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Install build tooling
         if: steps.need.outputs.publish == 'true'
-        run: python -m pip install --upgrade build twine pip-audit
+        run: python -m pip install build==1.6.1 twine==7.0.0 pip-audit==2.10.1
 
       - name: Audit runtime dependencies
         if: steps.need.outputs.publish == 'true'
@@ -100,7 +100,4 @@ jobs:
       - name: Publish to PyPI
         if: steps.need.outputs.publish == 'true'
         working-directory: python
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
         run: twine upload dist/*
