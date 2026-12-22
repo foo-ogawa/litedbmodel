@@ -67,7 +67,7 @@ use it, start with the [API Guide](../api-guide.md).
 type SkipType = typeof SKIP;
 ```
 
-Defined in: [Column.ts:794](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L794)
+Defined in: [Column.ts:801](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L801)
 
 ***
 
@@ -195,7 +195,7 @@ still work and can be used when you want to be explicit about the conversion.
 const SKIP: typeof SKIP;
 ```
 
-Defined in: [Column.ts:793](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L793)
+Defined in: [Column.ts:800](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L800)
 
 Sentinel value to skip a field in create/update operations.
 Use with conditional expressions to keep code as expressions instead of statements.

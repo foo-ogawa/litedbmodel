@@ -898,7 +898,7 @@ Also clears the context cache to force reload from DB.
 typeCastFromDB(): void;
 ```
 
-Defined in: [DBModel.ts:1817](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1817)
+Defined in: [DBModel.ts:1816](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1816)
 
 Called after loading from DB to convert types
 Override in derived class to implement type conversions
@@ -924,7 +924,7 @@ typeCastFromDB(): void {
 getPkey(): Record<string, unknown> | null;
 ```
 
-Defined in: [DBModel.ts:1829](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1829)
+Defined in: [DBModel.ts:1828](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1828)
 
 Get primary key as object
 
@@ -942,7 +942,7 @@ Object with primary key column names and values, or null if not set
 setPkey(key: unknown): void;
 ```
 
-Defined in: [DBModel.ts:1850](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1850)
+Defined in: [DBModel.ts:1849](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1849)
 
 Set primary key value
 
@@ -964,7 +964,7 @@ Set primary key value
 getPkeyString(): string;
 ```
 
-Defined in: [DBModel.ts:1868](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1868)
+Defined in: [DBModel.ts:1867](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1867)
 
 Get primary key as string (for logging, caching, etc.)
 
@@ -980,7 +980,7 @@ Get primary key as string (for logging, caching, etc.)
 getSingleColId(): unknown;
 ```
 
-Defined in: [DBModel.ts:1880](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1880)
+Defined in: [DBModel.ts:1879](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1879)
 
 Get single-column ID value
 
@@ -998,7 +998,7 @@ ID value or undefined
 clone<T extends DBModel>(this: T): T;
 ```
 
-Defined in: [DBModel.ts:1895](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1895)
+Defined in: [DBModel.ts:1894](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1894)
 
 Create a shallow copy of the model instance
 
@@ -1026,7 +1026,7 @@ Create a shallow copy of the model instance
 assign(source: Partial<this>): this;
 ```
 
-Defined in: [DBModel.ts:1903](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1903)
+Defined in: [DBModel.ts:1902](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1902)
 
 Copy properties from another object
 
@@ -1048,7 +1048,7 @@ Copy properties from another object
 toObject(): Record<string, unknown>;
 ```
 
-Defined in: [DBModel.ts:1914](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1914)
+Defined in: [DBModel.ts:1913](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1913)
 
 Convert to plain object
 
@@ -1064,7 +1064,7 @@ Convert to plain object
 toJSON(): Record<string, unknown>;
 ```
 
-Defined in: [DBModel.ts:1927](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1927)
+Defined in: [DBModel.ts:1926](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1926)
 
 Convert to JSON-serializable object
 
@@ -1080,7 +1080,7 @@ Convert to JSON-serializable object
 static fromObject<T extends DBModel>(this: new () => T, obj: Record<string, unknown>): T;
 ```
 
-Defined in: [DBModel.ts:1938](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1938)
+Defined in: [DBModel.ts:1937](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1937)
 
 Create an instance from a plain object
 
@@ -1109,7 +1109,7 @@ Create an instance from a plain object
 static fromObjects<T extends DBModel>(this: new () => T, objs: Record<string, unknown>[]): T[];
 ```
 
-Defined in: [DBModel.ts:1951](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1951)
+Defined in: [DBModel.ts:1950](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1950)
 
 Create multiple instances from an array of plain objects
 
@@ -1138,7 +1138,7 @@ Create multiple instances from an array of plain objects
 static columnList<T extends DBModel>(records: T[], columnName: string): unknown[];
 ```
 
-Defined in: [DBModel.ts:1961](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1961)
+Defined in: [DBModel.ts:1960](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1960)
 
 Get column values from an array of model instances
 
@@ -1167,7 +1167,7 @@ Get column values from an array of model instances
 static hashByProperty<T extends DBModel>(records: T[], propertyKey: string): Record<string, T>;
 ```
 
-Defined in: [DBModel.ts:1971](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1971)
+Defined in: [DBModel.ts:1970](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1970)
 
 Create a hash map by property value
 
@@ -1196,7 +1196,7 @@ Create a hash map by property value
 static groupByProperty<T extends DBModel>(records: T[], propertyKey: string): Record<string, T[]>;
 ```
 
-Defined in: [DBModel.ts:1986](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1986)
+Defined in: [DBModel.ts:1985](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L1985)
 
 Group records by property value
 
@@ -1225,7 +1225,7 @@ Group records by property value
 static idList<T extends DBModel>(records: T[], column?: string): unknown[];
 ```
 
-Defined in: [DBModel.ts:2004](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2004)
+Defined in: [DBModel.ts:2003](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2003)
 
 Get ID list from records
 
@@ -1254,7 +1254,7 @@ Get ID list from records
 static makeLikeString(src: string, front?: boolean, back?: boolean): string;
 ```
 
-Defined in: [DBModel.ts:2014](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2014)
+Defined in: [DBModel.ts:2013](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2013)
 
 Generate LIKE pattern string
 
@@ -1280,7 +1280,7 @@ On SQLite the condition must name the escape character: [sql`${User.name} LIKE ?
 static or<T extends typeof DBModel>(this: T, ...condGroups: readonly CondsOf<T>[]): OrCondOf<T>;
 ```
 
-Defined in: [DBModel.ts:2051](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2051)
+Defined in: [DBModel.ts:2050](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2050)
 
 Create a type-safe OR condition for this model.
 All columns in the conditions must belong to this model.
@@ -1328,7 +1328,7 @@ OR condition that can be used in find(), findOne(), etc.
 static find<T extends typeof DBModel>(this: T, conditions: CondsOf<T>, options?: SelectOptions): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [DBModel.ts:2087](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2087)
+Defined in: [DBModel.ts:2086](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2086)
 
 Find all records using type-safe condition tuples.
 All columns in conditions must belong to this model.
@@ -1379,7 +1379,7 @@ Array of model instances
 static findOne<T extends typeof DBModel>(this: T, conditions: CondsOf<T>, options?: SelectOptions): Promise<InstanceType<T> | null>;
 ```
 
-Defined in: [DBModel.ts:2133](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2133)
+Defined in: [DBModel.ts:2132](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2132)
 
 Find first record using type-safe condition tuples.
 
@@ -1419,7 +1419,7 @@ Model instance or null
 static findById<T extends typeof DBModel>(this: T, pkeyResult: Pick<PkeyResult, 'values'>, options?: SelectOptions): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [DBModel.ts:2172](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2172)
+Defined in: [DBModel.ts:2171](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2171)
 
 Find records by primary key using PkeyResult format.
 Efficiently fetches multiple records by their primary keys.
@@ -1471,7 +1471,7 @@ Array of model instances (empty array if no matches)
 static count<T extends typeof DBModel>(this: T, conditions: CondsOf<T>): Promise<number>;
 ```
 
-Defined in: [DBModel.ts:2238](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2238)
+Defined in: [DBModel.ts:2237](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2237)
 
 Count records using type-safe condition tuples.
 
@@ -1508,7 +1508,7 @@ Count
 static create<T extends typeof DBModel, P extends readonly (readonly [Column<any, any>, any])[]>(this: T, pairs: P & CVs<P>, options?: InsertOptions<InstanceType<T>>): Promise<PkeyResult | null>;
 ```
 
-Defined in: [DBModel.ts:2273](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2273)
+Defined in: [DBModel.ts:2272](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2272)
 
 Create a new record using type-safe column-value tuples.
 Value types are validated at compile time.
@@ -1559,7 +1559,7 @@ null by default, or PkeyResult if returning: true
 static createMany<T extends typeof DBModel>(this: T, pairsArray: readonly (readonly (readonly [Column<any, any>, any])[])[], options?: InsertOptions<InstanceType<T>>): Promise<PkeyResult | null>;
 ```
 
-Defined in: [DBModel.ts:2343](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2343)
+Defined in: [DBModel.ts:2342](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2342)
 
 Create multiple records using type-safe column-value tuples.
 
@@ -1608,7 +1608,7 @@ null by default, or PkeyResult if returning: true
 static update<T extends typeof DBModel, V extends readonly (readonly [Column<any, any>, any])[]>(this: T, conditions: CondsOf<T>, values: V & CVs<V>, options?: UpdateOptions): Promise<PkeyResult | null>;
 ```
 
-Defined in: [DBModel.ts:2413](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2413)
+Defined in: [DBModel.ts:2412](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2412)
 
 Update records using type-safe column-value tuples.
 Value types are validated at compile time.
@@ -1661,7 +1661,7 @@ null by default, or PkeyResult if returning: true
 static delete<T extends typeof DBModel>(this: T, conditions: CondsOf<T>, options?: DeleteOptions): Promise<PkeyResult | null>;
 ```
 
-Defined in: [DBModel.ts:2478](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2478)
+Defined in: [DBModel.ts:2477](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2477)
 
 Delete records matching conditions
 
@@ -1704,7 +1704,7 @@ null by default, or PkeyResult if returning: true
 static updateMany<T extends typeof DBModel>(this: T, rows: readonly (readonly (readonly [Column<any, any>, any])[])[], options: UpdateManyOptions): Promise<PkeyResult | null>;
 ```
 
-Defined in: [DBModel.ts:2542](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2542)
+Defined in: [DBModel.ts:2541](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2541)
 
 Update multiple records with different values per row.
 Uses efficient bulk update strategies (UNNEST for PostgreSQL, VALUES for MySQL/SQLite).
@@ -1754,7 +1754,7 @@ null by default, or PkeyResult if returning: true
 static execute(sql: string, params?: unknown[]): Promise<ExecuteResult>;
 ```
 
-Defined in: [DBModel.ts:2690](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2690)
+Defined in: [DBModel.ts:2689](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2689)
 
 Execute raw SQL query.
 Accepts either a SQL string with params, or a `SqlFragment` from `sql` tagged template.
@@ -1794,7 +1794,7 @@ QueryResult with rows, rowCount
 static execute(fragment: SqlFragment | SqlCondition | SqlTypedFragment): Promise<ExecuteResult>;
 ```
 
-Defined in: [DBModel.ts:2691](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2691)
+Defined in: [DBModel.ts:2690](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2690)
 
 Execute raw SQL query.
 Accepts either a SQL string with params, or a `SqlFragment` from `sql` tagged template.
@@ -1833,7 +1833,7 @@ const result = await DBModel.execute(
 static query<T extends typeof DBModel>(this: T, sql: string, params?: unknown[]): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [DBModel.ts:2746](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2746)
+Defined in: [DBModel.ts:2745](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2745)
 
 Execute raw SQL and return model instances.
 The SQL should return columns matching the model's properties.
@@ -1882,7 +1882,7 @@ Model instances
 static inTransaction(): boolean;
 ```
 
-Defined in: [DBModel.ts:2778](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2778)
+Defined in: [DBModel.ts:2777](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2777)
 
 Check if currently in a transaction
 
@@ -1898,7 +1898,7 @@ Check if currently in a transaction
 static transaction<R>(func: () => Promise<R>, options?: TransactionOptions): Promise<R>;
 ```
 
-Defined in: [DBModel.ts:2816](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2816)
+Defined in: [DBModel.ts:2815](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2815)
 
 Execute a function within a transaction
 All model operations inside the callback will use the same database connection.
@@ -1957,7 +1957,7 @@ Result of the function
 static acquireConnection(): Promise<DBConnection>;
 ```
 
-Defined in: [DBModel.ts:2942](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2942)
+Defined in: [DBModel.ts:2941](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2941)
 
 Acquire a writer connection (the one `transaction()` takes) and return it. Pass it as
 `TransactionOptions.connection` to open transactions on it, so that connections can be taken in
@@ -1976,7 +1976,7 @@ twice; `release(error)` destroys the connection instead of returning it to the p
 static getCurrentConnection(): DBConnection | null;
 ```
 
-Defined in: [DBModel.ts:3000](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3000)
+Defined in: [DBModel.ts:2999](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2999)
 
 Get current transaction connection
 Use this to execute raw SQL queries within a transaction
@@ -2006,7 +2006,7 @@ Current DBConnection if in a transaction, null otherwise
 static getCurrentClient(): DBConnection | null;
 ```
 
-Defined in: [DBModel.ts:3008](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3008)
+Defined in: [DBModel.ts:3007](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3007)
 
 > **Deprecated** Use getCurrentConnection() instead
 
@@ -2022,7 +2022,7 @@ Defined in: [DBModel.ts:3008](https://github.com/foo-ogawa/litedbmodel/blob/v1.x
 static withWriter<R>(func: () => Promise<R>): Promise<R>;
 ```
 
-Defined in: [DBModel.ts:3033](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3033)
+Defined in: [DBModel.ts:3032](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3032)
 
 Execute a function with explicit writer connection access.
 Use this when you need to read from writer to avoid replication lag.
@@ -2068,7 +2068,7 @@ Result of the function
 static createDBBase(config: DBConfig, options?: DBConfigOptions): typeof DBModel;
 ```
 
-Defined in: [DBModel.ts:3095](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3095)
+Defined in: [DBModel.ts:3094](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3094)
 
 Create an independent database base class.
 Use this to connect to multiple databases with isolated configurations.
@@ -2127,7 +2127,7 @@ A new DBModel subclass with its own connection pool
 reload(forUpdate?: boolean): Promise<this | null>;
 ```
 
-Defined in: [DBModel.ts:3168](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3168)
+Defined in: [DBModel.ts:3167](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3167)
 
 Reload this instance from the database
 
