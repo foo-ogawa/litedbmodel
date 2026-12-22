@@ -6,6 +6,7 @@ import { DBModel, column, condsToRecord, model, sql } from '../../src';
 import type { ColumnsOf } from '../../src';
 import { DBConditions } from '../../src/DBConditions';
 import { PostgresDriver, closeAllPools } from '../../src/drivers';
+import { renderPlaceholders } from '../../src/scp/makesql/handler';
 
 const Base = DBModel.createDBBase({ database: ':memory:', driver: 'sqlite', max: 1 } as never);
 @model('qp_item')
@@ -33,6 +34,27 @@ describe('a ? inside quotes', () => {
     await Base.execute('CREATE TABLE qp_item (id INTEGER PRIMARY KEY, name TEXT)');
     await Base.execute("INSERT INTO qp_item VALUES (1, 'a?'), (2, 'b?')");
     expect((await Item.find([[`${Item.name} LIKE '%?%'`], [Item.id, 2]] as never)).map((r) => r.id)).toEqual([2]);
+  });
+});
+
+describe('the PostgreSQL placeholders', () => {
+  it.each([
+    ["a = '?' AND b = ?", "a = '?' AND b = $1"],
+    ["a = 'it''s ?' AND b = ?", "a = 'it''s ?' AND b = $1"],
+    [`"a?" = ? AND "it's" = ?`, `"a?" = $1 AND "it's" = $2`],
+    ["a = ? -- don't ask?\n AND b = ?", "a = $1 -- don't ask?\n AND b = $2"],
+    ["/* it's ? */ a = ? /* ? */ AND b = ?", "/* it's ? */ a = $1 /* ? */ AND b = $2"],
+    ["a = '-- ?' AND b = '/*' AND c = ? AND d = '*/'", "a = '-- ?' AND b = '/*' AND c = $1 AND d = '*/'"],
+  ])('%s', (text, rendered) => {
+    expect(renderPlaceholders(text, 'postgres')).toBe(rendered);
+    expect(renderPlaceholders(text, 'mysql')).toBe(text);
+  });
+
+  it('are the ones a condition binds', () => {
+    const params: unknown[] = [];
+    const where = new DBConditions({ "name = ? /* it's ? */": 'x', '"a?" = ?': 1 }).compile(params);
+    expect(params).toEqual(['x', 1]);
+    expect(renderPlaceholders(where, 'postgres')).toBe(`name = $1 /* it's ? */ AND "a?" = $2`);
   });
 });
 

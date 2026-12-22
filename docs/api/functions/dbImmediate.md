@@ -6,7 +6,7 @@
 function dbImmediate(value: string): DBImmediateValue;
 ```
 
-Defined in: [DBValues.ts:460](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L460)
+Defined in: [DBValues.ts:469](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L469)
 
 Create an immediate value (literal, no binding)
 

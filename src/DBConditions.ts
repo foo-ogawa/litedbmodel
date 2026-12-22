@@ -2,7 +2,7 @@
  * litedbmodel - Condition Builder
  */
 
-import { DBToken, DBSubquery, DBExists, asOperand, type SqlCastFormatter } from './DBValues';
+import { DBToken, DBSubquery, DBExists, asOperand, replacePlaceholders, type SqlCastFormatter } from './DBValues';
 
 // ============================================
 // Types
@@ -21,11 +21,6 @@ export type ConditionValue =
 
 /** @internal */
 export type ConditionObject = Record<string, ConditionValue>;
-
-/** `text` with every placeholder replaced. A `?` inside quotes is text and stays. */
-function replacePlaceholders(text: string, replace: () => string): string {
-  return text.replace(/'[^']*'|"[^"]*"|`[^`]*`|\?/g, (part) => (part === '?' ? replace() : part));
-}
 
 function countPlaceholders(text: string): number {
   let count = 0;

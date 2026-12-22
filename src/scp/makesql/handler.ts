@@ -13,6 +13,7 @@
  */
 
 import type { Handler, HandlerCtx, Value } from 'behavior-contracts/runtime';
+import { replacePlaceholders } from '../../DBValues';
 import { assembleMakeSQL, type MakeSQL, type AssembledSql } from './makesql';
 
 /** A driver seam: run an already-rendered `{ sql, params }` and return result rows. */
@@ -26,10 +27,9 @@ export type Dialect = 'postgres' | 'mysql' | 'sqlite';
 /**
  * Render `?` placeholders into the dialect form.
  *
- * - PostgreSQL: `?` → `$1, $2, …` left-to-right, **quote-aware** — a `?` inside a
- *   single-quoted SQL string literal is NOT a placeholder and is left untouched (mirrors
- *   `litedbmodel.rs` `rewrite_placeholders`, #42). The v1 driver (`src/drivers/postgres.ts`) renders with
- *   it too.
+ * - PostgreSQL: `?` → `$1, $2, …` left-to-right. A `?` in a string literal, a quoted name or a comment is
+ *   NOT a placeholder and is left untouched ({@link replacePlaceholders}). The v1 driver
+ *   (`src/drivers/postgres.ts`) renders with it too.
  * - MySQL / SQLite: `?` unchanged.
  *
  * There is NO array placeholder-count-expansion for ANY dialect (epic #43/#45): every
@@ -40,24 +40,8 @@ export type Dialect = 'postgres' | 'mysql' | 'sqlite';
  */
 export function renderPlaceholders(sql: string, dialect: Dialect): string {
   if (dialect !== 'postgres') return sql;
-  let out = '';
   let index = 0;
-  let inString = false;
-  for (let i = 0; i < sql.length; i++) {
-    const ch = sql[i];
-    if (inString) {
-      out += ch;
-      if (ch === "'") inString = false; // end of string literal (SQL '' escape re-opens on the next ')
-    } else if (ch === "'") {
-      out += ch;
-      inString = true;
-    } else if (ch === '?') {
-      out += `$${++index}`;
-    } else {
-      out += ch;
-    }
-  }
-  return out;
+  return replacePlaceholders(sql, () => `$${++index}`);
 }
 
 /**

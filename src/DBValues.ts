@@ -132,6 +132,15 @@ export function numberText(value: unknown, what: string): string {
   return String(value);
 }
 
+/**
+ * `text` with every placeholder replaced: the one reading of which `?` is a placeholder, for the conditions
+ * that bind values and for the PostgreSQL `$N` render alike. A `?` in a string, a quoted name or a comment
+ * is text and stays. @internal
+ */
+export function replacePlaceholders(text: string, replace: () => string): string {
+  return text.replace(/'[^']*'|"[^"]*"|`[^`]*`|--[^\n]*|\/\*[\s\S]*?\*\/|\?/g, (part) => (part === '?' ? replace() : part));
+}
+
 /** What binds no tighter than AND in some dialect (`||` is OR on MySQL). */
 const LOOSER_THAN_AND = /\b(?:OR|XOR)\b|\|\|/i;
 
