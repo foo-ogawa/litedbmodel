@@ -5,6 +5,16 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.7] - 2026-12-22
+
+**mysql2 の宣言の下限を、GHSA-f763-mv98-7rv9 の修正版 3.25.0 に引き上げた。**
+
+### Security
+
+- `peerDependencies`・`devDependencies` の mysql2 の下限を `^3.25.0` にした（GHSA-f763-mv98-7rv9・high の修正版）。
+  これまでの下限 `^3.23.1` は、修正前の版を範囲に含んでいた。mysql2 3.24.6 以前を使用している場合は、3.25.0 以上に更新する。
+- lockfile（`package-lock.json`）の mysql2 を 3.24.6 から 3.27.0 に更新した（#420）。
+
 ## [2.3.6] - 2026-12-10
 
 **rust の依存の advisory（RUSTSEC-2026-0459・RUSTSEC-2023-0071・RUSTSEC-2026-0592・RUSTSEC-2026-0002・RUSTSEC-2026-0253）を修正した。**
