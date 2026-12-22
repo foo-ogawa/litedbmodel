@@ -8,6 +8,7 @@
 import type { DBConfig, DBDriver, DBDriverOptions, DBConnection, QueryResult, Logger } from './types';
 import { defaultLogger } from './types';
 import { isConnectionError, isResendableStatement, acquireCheckedConnection, DEFAULT_RETRY_LIMIT } from '../connection-errors';
+import { replacePlaceholders } from '../DBConditions';
 
 // pg types (loaded dynamically)
 type Pool = import('pg').Pool;
@@ -113,7 +114,7 @@ export async function closeAllPools(): Promise<void> {
  */
 function convertPlaceholders(sql: string): string {
   let index = 0;
-  return sql.replace(/\?/g, () => `$${++index}`);
+  return replacePlaceholders(sql, () => `$${++index}`);
 }
 
 // ============================================

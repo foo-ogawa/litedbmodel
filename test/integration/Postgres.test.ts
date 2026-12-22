@@ -96,6 +96,15 @@ describe.skipIf(skipIntegrationTests)('DBModel', () => {
       });
     });
 
+    it('should treat a ? inside quotes as text, with and without a value', async () => {
+      const users = await User.find([
+        [`${User.name} <> '?'`],
+        [`${User.name} LIKE ? AND ${User.email} NOT LIKE '%?%'`, 'Ali%'],
+      ]);
+
+      expect(users.map((u) => u.name)).toEqual(['Alice']);
+    });
+
     it('should select with ordering', async () => {
       const users = await User.find([], { order: 'name DESC' });
 

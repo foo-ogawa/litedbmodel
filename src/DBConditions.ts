@@ -22,9 +22,12 @@ export type ConditionValue =
 /** @internal */
 export type ConditionObject = Record<string, ConditionValue>;
 
-/** `text` with each placeholder replaced. A `?` inside quotes is text, not a placeholder. */
-function replacePlaceholders(text: string, replace: () => string): string {
-  return text.replace(/'[^']*'|"[^"]*"|`[^`]*`|\?/g, (part) => (part === '?' ? replace() : part));
+/**
+ * `text` with each placeholder replaced. A `?` inside quotes (`E'…'` and `$tag$…$tag$` included) or a comment is text, not a placeholder.
+ * @internal
+ */
+export function replacePlaceholders(text: string, replace: () => string): string {
+  return text.replace(/\b[Ee]'[^'\\]*(?:(?:\\[\s\S]|'')[^'\\]*)*'|'[^']*'|"[^"]*"|`[^`]*`|--[^\r\n]*|\/\*[\s\S]*?\*\/|(?<![\w$])(\$(?:[A-Za-z_]\w*)?\$)[\s\S]*?\1|\?/g, (part) => (part === '?' ? replace() : part));
 }
 
 function countPlaceholders(text: string): number {
