@@ -18,6 +18,8 @@
 //! them. This mirrors the TS runtime, which likewise only calls `finalizePlaceholders` /
 //! `orderByNulls`.
 
+use crate::sql_render::render_placeholders;
+
 /// A frozen dialect strategy: the render-time text producers a thin runtime consumes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
@@ -36,7 +38,7 @@ impl Dialect {
         }
     }
 
-    /// Replace each `?` with `$1, $2, …` for Postgres; identity for SQLite/MySQL.
+    /// Replace each placeholder with `$1, $2, …` for Postgres; identity for SQLite/MySQL.
     pub fn finalize_placeholders(self, sql: &str) -> String {
         match self {
             Dialect::Postgres => to_dollar_placeholders(sql),
@@ -61,25 +63,12 @@ impl Dialect {
     }
 }
 
-/// Replace each `?` with `$1, $2, …` left-to-right (Postgres §8 final one-pass).
+/// Replace each placeholder `?` with `$1, $2, …` left-to-right (Postgres §8 final one-pass).
 ///
-/// Byte-identical to the TS `toDollarPlaceholders`: it runs ONCE over the fully-assembled,
-/// param-flattened SQL text, so placeholder numbering is a plain running counter (the
-/// number-reassignment problem cannot reappear). Every `?` on the compiled surface is a bound
-/// param position — the render pipeline never emits a literal `?` inside a string literal.
+/// It runs ONCE over the fully-assembled, param-flattened SQL text, so placeholder numbering is a plain
+/// running counter (the number-reassignment problem cannot reappear).
 pub fn to_dollar_placeholders(sql: &str) -> String {
-    let mut n = 0u32;
-    let mut out = String::with_capacity(sql.len());
-    for ch in sql.chars() {
-        if ch == '?' {
-            n += 1;
-            out.push('$');
-            out.push_str(&n.to_string());
-        } else {
-            out.push(ch);
-        }
-    }
-    out
+    render_placeholders(sql, "postgres")
 }
 
 /// Resolve a dialect name to its strategy (fail-closed — no silent default).

@@ -19,27 +19,19 @@ from __future__ import annotations
 
 from typing import Callable, Dict
 
+from .driver import rewrite_unquoted_placeholders
+
 # Known dialects (spec §4 breadth: PG/MySQL/SQLite).
 DIALECT_NAMES = ("sqlite", "postgres", "mysql")
 
 
 def to_dollar_placeholders(sql: str) -> str:
-    """Replace each `?` with `$1, $2, …` left-to-right (Postgres §8 final one-pass).
+    """Replace each placeholder `?` with `$1, $2, …` left-to-right (Postgres §8 final one-pass).
 
-    Byte-identical to the TS `toDollarPlaceholders`: it runs ONCE over the fully-assembled,
-    param-flattened SQL text, so placeholder numbering is a plain running counter (the
-    number-reassignment problem cannot reappear). Every `?` on the compiled surface is a bound
-    param position — the render pipeline never emits a literal `?` inside a string literal.
+    It runs ONCE over the fully-assembled, param-flattened SQL text, so placeholder numbering is a plain
+    running counter (the number-reassignment problem cannot reappear).
     """
-    n = 0
-    out = []
-    for ch in sql:
-        if ch == "?":
-            n += 1
-            out.append(f"${n}")
-        else:
-            out.append(ch)
-    return "".join(out)
+    return rewrite_unquoted_placeholders(sql, lambda n: f"${n}")
 
 
 def _identity(sql: str) -> str:

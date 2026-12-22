@@ -12,7 +12,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - PostgreSQL のセッションの時間帯が UTC 以外の場合に、`createMany`・`updateMany`・条件・キーの日時の値がずれていた。
-  日時の値を列の型（`timestamp`・`timestamptz`）として解釈する。`QUERY` を持つモデルの複合キーの relation は変更していない。
+  日時の値を列の型（`timestamp`・`timestamptz`）として解釈する。残る経路は #427 に記載した。
 - 日時・UUID・真偽値などの列の条件に `null` を指定した場合に、`IS NULL` としていなかった。
 - PostgreSQL の文字列の配列で、空の文字列・`null` という文字列・前後の空白が、別の値として保存されていた。
 - 型を宣言していない列で、32 ビットを超える整数、または整数と小数が混在する一括の書き込みが失敗していた。
@@ -26,6 +26,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `QUERY` を持つモデルへの `limit` 付きの relation と、そのモデルの `buildSelectSQL` が、`QUERY` を使用していなかった（#426）。
 - `litedbmodel` の値（`dbNull()`・`sql` など）を `litedbmodel/scp`・`litedbmodel/drivers` に渡した場合に、正しく認識されなかった。
 - SQL の中のプレースホルダーの判定から、PostgreSQL の E の引用符とドル引用符の中を除いた。5 言語の判定をそろえた（#425）。
+- Go・Rust の runtime が、日時の値の秒未満を捨てていた。Go は `DATE` の列に `00:00:00` を付けていた。
+- Go の runtime が、64 ビットの整数の範囲を超える小数を、誤った整数に変換していた。
+- Python の runtime で、SQLite の `COMMIT` が失敗した後に、トランザクションが開いたまま残っていた。
+- PHP・Python の runtime が、PostgreSQL の SQL の文字列の中の `$1` などを、プレースホルダーとして扱っていた。
 
 ### Notes
 

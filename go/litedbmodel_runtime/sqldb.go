@@ -19,7 +19,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -178,9 +177,9 @@ func toDriverParam(v bc.Value) any {
 		// A rendered whole number may arrive as float64 (a JS-number-valued param). go-sql-driver's
 		// binary prepared-statement protocol sends a float64 as DOUBLE,
 		// which MySQL rejects for an integer slot such as `LIMIT ?` (Error 1210). Bind an integral
-		// value as int64 so it lands in the integer slot; both drivers coerce int↔numeric otherwise.
-		if t == math.Trunc(t) && !math.IsInf(t, 0) {
-			return int64(t)
+		// value int64 can hold as int64 so it lands in the integer slot; both drivers coerce int↔numeric otherwise.
+		if n, ok := wholeInt64(t); ok {
+			return n
 		}
 		return v
 	default:
@@ -227,7 +226,7 @@ func jsStringify(v bc.Value) string {
 // TS row encoding: an INTEGER column stays an exact int64 (the wire carries int and float as DISTINCT
 // kinds, so a column declared `Int` cannot be satisfied by a float), real → float, bool → bool,
 // text/[]byte → string, NULL → null. (The bc-int / `$bigint` encoding is reserved for render-path
-// arithmetic values, not rows.)
+// arithmetic values, not rows.) A time cell depends on its column too, so scanRows renders it ([timeText]).
 func scanCell(v any) wire.WireValue {
 	switch t := v.(type) {
 	case nil:
@@ -242,16 +241,35 @@ func scanCell(v any) wire.WireValue {
 		return wire.WireStr(string(t))
 	case string:
 		return wire.WireStr(t)
-	case time.Time:
-		// A TIMESTAMP/DATE column the pgx stdlib driver scans as a native time.Time (MySQL/SQLite return
-		// these as text and land in the string/[]byte arms). Canonicalize to the SAME `YYYY-MM-DD
-		// HH:MM:SS` wall-clock text the seed uses and the rust driver's pg_cell_to_wire emits, so a
-		// TIMESTAMP column reads identically across dialects — NOT Go's default `%v` (`… +0000 UTC`),
-		// which is a driver-native rendering below the v2 date→canonical-string read contract.
-		return wire.WireStr(t.UTC().Format("2006-01-02 15:04:05"))
 	default:
 		return wire.WireStr(fmt.Sprintf("%v", t))
 	}
+}
+
+// timeText is the canonical text of a time cell, the SAME one the rust driver's pg_cell_to_wire emits and
+// PostgreSQL prints: the UTC wall clock `YYYY-MM-DD HH:MM:SS`, with its sub-second digits (at most 6, no
+// trailing zero) when it has any — NOT Go's default `%v` (`… +0000 UTC`), a driver-native rendering below
+// the v2 date→canonical-string read contract. A DATE column's cell is its date; SQLite types no value, so
+// one that holds a time of day keeps it.
+func timeText(t time.Time, isDate bool) string {
+	t = t.UTC()
+	if isDate && t.Equal(t.Truncate(24*time.Hour)) {
+		return t.Format("2006-01-02")
+	}
+	return t.Format("2006-01-02 15:04:05.999999")
+}
+
+// dateColumns reports which columns of the result set the driver types as DATE.
+func dateColumns(rows *sql.Rows) ([]bool, error) {
+	types, err := rows.ColumnTypes()
+	if err != nil {
+		return nil, mapSqliteError(err)
+	}
+	out := make([]bool, len(types))
+	for i, ct := range types {
+		out[i] = ct.DatabaseTypeName() == "DATE"
+	}
+	return out, nil
 }
 
 // queryRows runs a SELECT/RETURNING statement and returns the rows as wire rows (column order
@@ -289,6 +307,7 @@ func scanRows(rows *sql.Rows) ([]wire.WireValue, error) {
 	for i := range raw {
 		ptrs[i] = &raw[i]
 	}
+	var isDate []bool // which columns are DATE, looked up at the first time cell
 	var out []wire.WireValue
 	for rows.Next() {
 		if err := rows.Scan(ptrs...); err != nil {
@@ -296,6 +315,17 @@ func scanRows(rows *sql.Rows) ([]wire.WireValue, error) {
 		}
 		fields := make([]wire.WireField, len(cols))
 		for i, c := range cols {
+			// The pgx and SQLite drivers scan a TIMESTAMP/DATE column as a native time.Time (MySQL returns
+			// these as text).
+			if t, ok := raw[i].(time.Time); ok {
+				if isDate == nil {
+					if isDate, err = dateColumns(rows); err != nil {
+						return nil, err
+					}
+				}
+				fields[i] = wire.WireField{Key: c, Val: wire.WireStr(timeText(t, isDate[i]))}
+				continue
+			}
 			fields[i] = wire.WireField{Key: c, Val: scanCell(raw[i])}
 		}
 		out = append(out, wire.WireRowOf(fields))

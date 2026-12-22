@@ -258,8 +258,8 @@ def test_release_runs_exactly_once_on_raising_commit():
 
     with pytest.raises(RuntimeError, match="commit-boom"):
         with_transaction(ctx, body)
-    # COMMIT raised → the connection is poisoned → RELEASE(destroy) runs once (not leaked).
-    assert d.log == ["BEGIN", "INSERT INTO t VALUES (1)", "COMMIT", "RELEASE(destroy)"]
+    # COMMIT raised → the open tx is rolled back → the connection is poisoned → RELEASE(destroy) runs once.
+    assert d.log == ["BEGIN", "INSERT INTO t VALUES (1)", "COMMIT", "ROLLBACK", "RELEASE(destroy)"]
     assert d.last_tx.released is True
     assert d.log.count("RELEASE(destroy)") == 1  # exactly once (no double-release)
 

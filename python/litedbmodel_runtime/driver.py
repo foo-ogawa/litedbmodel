@@ -401,8 +401,6 @@ def _close_quietly(conn: Any) -> None:
         pass
 
 
-# `$1`, `$2`, … (Postgres render output).
-_DOLLAR_RE = re.compile(r"\$\d+")
 # The write's target table — the identifier after INSERT INTO / UPDATE / DELETE FROM.
 _WRITE_TABLE_RE = re.compile(r"\b(?:INSERT\s+(?:IGNORE\s+)?INTO|UPDATE|DELETE\s+FROM)\s+([A-Za-z0-9_.\"`]+)", re.IGNORECASE)
 # The INSERT column list `INSERT [IGNORE] INTO <t> (c1, c2, …)` — for extracting client-PK values.
@@ -553,48 +551,54 @@ class _MysqlReselect(NamedTuple):
     duplicate_is_skip: bool = False
 
 
+# What a SQL text holds that a `?` in it is not a placeholder of: an escape string (`E'…'`, where `\`
+# escapes), a string, a quoted name (`"…"`, `` `…` ``), a line or block comment and a dollar-quoted string
+# (`$tag$ … $tag$`). An opener that is never closed is an ordinary character.
+_TEXT = (
+    r"""(?<![\w$])[eE]'(?:[^'\\]|\\[\s\S]|'')*'|'[^']*'|"[^"]*"|`[^`]*`|--[^\n]*|/\*[\s\S]*?\*/"""
+    r"""|(?<![\w$])\$((?:[A-Za-z_]\w*)?)\$[\s\S]*?\$\1\$"""
+)
+_TEXT_OR_PLACEHOLDER_RE = re.compile(_TEXT + r"|\?", re.ASCII)
+# The same over the Postgres render output, whose placeholders are `$1`, `$2`, …
+_TEXT_OR_NUMBERED_RE = re.compile(_TEXT + r"|(?<![\w$])\$(?P<numbered>\d+)", re.ASCII)
+
+
 def _dollar_to_pyformat(sql: str) -> str:
-    """Postgres `$N` → DB-API `%s` (positional). Render already numbers left-to-right 1..N, so a
-    plain replace preserves order. Literal `%` is doubled so psycopg/pymysql don't treat it as a
-    format directive (the rendered SQL never contains a literal `%`, but this keeps the seam safe).
+    """Postgres `$N` → DB-API `%s` (positional). Render already numbers left-to-right 1..N, so replacing
+    them in place preserves order; a `$1` that is text stays. Literal `%` is doubled so psycopg/pymysql
+    don't treat it as a format directive.
     """
-    return _DOLLAR_RE.sub("%s", sql.replace("%", "%%"))
+    return _TEXT_OR_NUMBERED_RE.sub(lambda m: "%s" if m["numbered"] else m[0], sql.replace("%", "%%"))
+
+
+def placeholder_positions(sql: str) -> List[int]:
+    """Where the placeholders of ``sql`` are, in order — the ONE reading of which ``?`` is a placeholder and
+    which is text. Port of the TS ``replacePlaceholders``; ``conformance/vectors/placeholders.tsv`` holds
+    what the runtimes agree on."""
+    return [m.start() for m in _TEXT_OR_PLACEHOLDER_RE.finditer(sql) if m.group() == "?"]
 
 
 def rewrite_unquoted_placeholders(sql: str, render: Callable[[int], str]) -> str:
-    """Rewrite every ``?`` that is NOT inside a single-quoted SQL string literal, in order, to
-    ``render(n)`` (``n`` = 1-based placeholder ordinal). A ``?`` inside a literal is TEXT, not a
-    placeholder, and is left exactly as it is.
+    """Rewrite every placeholder of ``sql`` (:func:`placeholder_positions`), in order, to ``render(n)``
+    (``n`` = 1-based placeholder ordinal). A ``?`` that is text is left exactly as it is.
 
-    The ONE quote-aware ``?`` walk on this plane: both the dialect placeholder render
-    (:func:`litedbmodel_runtime.leaves.render_placeholders` — PG ``$N``) and the DB-API
-    paramstyle conversion (:func:`_qmark_to_pyformat` — PyMySQL ``%s``) go through it, so the two
-    cannot disagree about which ``?`` is a placeholder. They did: a naive ``str.replace`` rewrote a
-    quoted ``?`` as a placeholder and bound a value into a string literal, while the render skipped
-    it (the same class of split #202 names).
+    Both the dialect placeholder render (:func:`litedbmodel_runtime.leaves.render_placeholders` — PG
+    ``$N``) and the DB-API paramstyle conversion (:func:`_qmark_to_pyformat` — PyMySQL ``%s``) go through
+    it, so the two cannot disagree about which ``?`` is a placeholder.
     """
     out: List[str] = []
-    index = 0
-    in_string = False
-    for ch in sql:
-        if in_string:
-            out.append(ch)
-            if ch == "'":
-                in_string = False
-        elif ch == "'":
-            out.append(ch)
-            in_string = True
-        elif ch == "?":
-            index += 1
-            out.append(render(index))
-        else:
-            out.append(ch)
+    start = 0
+    for n, at in enumerate(placeholder_positions(sql), 1):
+        out.append(sql[start:at])
+        out.append(render(n))
+        start = at + 1
+    out.append(sql[start:])
     return "".join(out)
 
 
 def _qmark_to_pyformat(sql: str) -> str:
     """MySQL render keeps `?`; PyMySQL binds `%s`. Rewrite each PLACEHOLDER `?` to `%s` (literal `%`
-    doubled). A `?` inside a string literal is TEXT — PyMySQL substitutes positionally over the whole
+    doubled). A `?` in a literal is TEXT — PyMySQL substitutes positionally over the whole
     text, so rewriting one would bind a value INSIDE the literal and shift every later value."""
     return rewrite_unquoted_placeholders(sql.replace("%", "%%"), lambda _n: "%s")
 
@@ -787,8 +791,7 @@ def _build_mysql_reselect(sql: str):
     if where_pos < 0:
         raise ValueError(f"scp write(mysql): a write…RETURNING needs a WHERE to recover its rows ({write_sql!r})")
     where_sql = write_sql[where_pos + len(" where "):].strip()
-    leading = write_sql[:where_pos].count("?")
-    binds = [("param", leading + i) for i in range(where_sql.count("?"))]
+    binds = [("param", n) for n, at in enumerate(placeholder_positions(write_sql)) if at > where_pos]
     # The DELETE: its pre-image is a LOCKING read — it reads the latest committed rows (not an older
     # snapshot) and holds them, so no other session can remove them first — and the DELETE must remove
     # exactly those rows: its affected count is checked against the pre-image ("affected").

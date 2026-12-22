@@ -159,12 +159,3 @@ export function assemble(nodes: Node[], scope: Scope): { sql: string; params: un
   }
   return { sql, params };
 }
-
-/**
- * PostgreSQL dialect render: `?` → `$1, $2, …`, left to right. A compiled form holds no quoted `?`, so this
- * is what the driver's `renderPlaceholders` (`../makesql/handler`) renders for it.
- */
-export function toPostgres(sql: string): string {
-  let index = 0;
-  return sql.replace(/\?/g, () => `$${++index}`);
-}

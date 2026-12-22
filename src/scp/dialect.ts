@@ -49,6 +49,8 @@
  * (documented, not silently defaulted).
  */
 
+import { replacePlaceholders } from '../DBValues';
+
 /** The SQL dialects the Backend Compile targets (spec §4 breadth: PG/MySQL/SQLite). */
 export type DialectName = 'sqlite' | 'postgres' | 'mysql';
 
@@ -128,25 +130,15 @@ export interface Dialect {
 // ── `?`→`$N` final one-pass (Postgres only) ───────────────────────────────────
 
 /**
- * Replace each `?` placeholder in a fully-assembled SQL string with `$1, $2, …` left-to-right
+ * Replace each placeholder in a fully-assembled SQL string with `$1, $2, …` left-to-right
  * (Postgres). This is the spec §8 "最終1パス" conversion: it runs ONCE over the final flat SQL
  * text, so placeholder numbering is a plain running counter — the number-reassignment problem
- * cannot reappear (there is no per-fragment renumbering). Every `?` is a bound param position
- * (the render pipeline never emits a literal `?` inside a string literal — values are always
- * parameterized), so a naive scan is correct for the compiled surface.
+ * cannot reappear (there is no per-fragment renumbering). Which `?` is a placeholder is
+ * `replacePlaceholders`'s reading: one in a string, a quoted name or a comment is text.
  */
 export function toDollarPlaceholders(sql: string): string {
   let n = 0;
-  let out = '';
-  for (const ch of sql) {
-    if (ch === '?') {
-      n += 1;
-      out += `$${n}`;
-    } else {
-      out += ch;
-    }
-  }
-  return out;
+  return replacePlaceholders(sql, () => `$${++n}`);
 }
 
 // ── Shared conflict-clause rendering (parameterized by the SET-assignment form) ─

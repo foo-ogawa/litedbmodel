@@ -810,10 +810,11 @@ func buildMysqlReselect(sql string) (*mysqlReselect, error) {
 		return nil, fmt.Errorf("scp write(mysql): a write…RETURNING needs a WHERE to recover its rows (%q)", writeSQL)
 	}
 	whereSQL := strings.TrimSpace(writeSQL[wherePos+len(" where "):])
-	leading := strings.Count(writeSQL[:wherePos], "?")
 	binds := []reselectBind{}
-	for i := 0; i < strings.Count(whereSQL, "?"); i++ {
-		binds = append(binds, reselectBind{kind: "param", index: leading + i})
+	for n, at := 0, nextPlaceholder(writeSQL, 0); at >= 0; n, at = n+1, nextPlaceholder(writeSQL, at+1) {
+		if at > wherePos {
+			binds = append(binds, reselectBind{kind: "param", index: n})
+		}
 	}
 	// The DELETE: its pre-image is a LOCKING read — it reads the latest committed rows (not an older
 	// snapshot) and holds them, so no other session can remove them first — and the DELETE must remove

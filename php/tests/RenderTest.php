@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace LiteDbModel\Runtime\Tests;
 
 use LiteDbModel\Runtime\Dialect;
+use LiteDbModel\Runtime\MysqlReturning;
+use LiteDbModel\Runtime\ReselectBind;
 use LiteDbModel\Runtime\StaticBundle;
 use PHPUnit\Framework\TestCase;
 
@@ -23,6 +25,49 @@ final class RenderTest extends TestCase
         // A `?` inside a string literal is NOT a placeholder (mirrors TS renderPlaceholders).
         $this->assertSame("SELECT '?' AS q WHERE a = \$1", StaticBundle::renderPlaceholders("SELECT '?' AS q WHERE a = ?", 'postgres'));
         $this->assertSame('a = ? AND b = ?', StaticBundle::renderPlaceholders('a = ? AND b = ?', 'sqlite'));
+    }
+
+    /**
+     * @dataProvider placeholderVectors
+     */
+    public function testPlaceholderVectors(string $text, string $rendered): void
+    {
+        $this->assertSame($rendered, StaticBundle::renderPlaceholders($text, 'postgres'));
+        $this->assertSame($rendered, Dialect::forName('postgres')->finalizePlaceholders($text));
+        $this->assertSame($text, StaticBundle::renderPlaceholders($text, 'mysql'));
+        // The MySQL RETURNING recovery binds the same placeholders of the write's WHERE.
+        $reselect = MysqlReturning::build("UPDATE t SET a = '?', b = ? WHERE {$text} RETURNING id /*scp:pk=id;ai=*/");
+        $this->assertNotNull($reselect);
+        $expected = [];
+        for ($i = 0, $n = substr_count($text, '?') - substr_count($rendered, '?'); $i < $n; $i++) {
+            $expected[] = ['param', $i + 1];
+        }
+        $this->assertSame($expected, array_map(static fn (ReselectBind $b): array => [$b->kind, $b->index], $reselect->lockBinds));
+    }
+
+    public function testNumberedPlaceholdersAreToldFromText(): void
+    {
+        $this->assertSame("a = '$1' AND b = ?", StaticBundle::positionalPlaceholders("a = '$1' AND b = $1"));
+        $this->assertSame(
+            'a = ? AND b = $q$ $2 $q$ AND c = ? -- $3',
+            StaticBundle::positionalPlaceholders('a = $1 AND b = $q$ $2 $q$ AND c = $2 -- $3'),
+        );
+        $this->assertSame('"a$1" = ? AND b$1 = ?', StaticBundle::positionalPlaceholders('"a$1" = $1 AND b$1 = $12'));
+    }
+
+    /**
+     * One vector per line: the text, a tab, its PostgreSQL render. U+2424 stands for a newline.
+     *
+     * @return array<string, array{string,string}>
+     */
+    public static function placeholderVectors(): array
+    {
+        $out = [];
+        foreach (explode("\n", trim((string) file_get_contents(dirname(__DIR__, 2) . '/conformance/vectors/placeholders.tsv'))) as $line) {
+            [$text, $rendered] = explode("\t", str_replace('␤', "\n", $line));
+            $out[$text] = [$text, $rendered];
+        }
+        return $out;
     }
 
     /**

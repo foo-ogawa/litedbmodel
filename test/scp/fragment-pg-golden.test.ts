@@ -16,7 +16,6 @@ import { LazyRelationContext } from '../../src/LazyRelation';
 import { DBConditions } from '../../src/DBConditions';
 import {
   assemble,
-  toPostgres,
   compileBelongsTo,
   compileHasManyLimited,
   compileHasManyAny,
@@ -24,6 +23,7 @@ import {
   type Node,
   type Scope,
 } from '../../src/scp/fragment';
+import { toDollarPlaceholders as toPostgres } from '../../src/scp/dialect';
 
 // ---------------------------------------------------------------------------
 // Capturing models: drive the ORIGINAL builders WITHOUT a live DB.

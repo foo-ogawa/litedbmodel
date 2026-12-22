@@ -44,6 +44,7 @@ import { executeSQLAsync, type AsyncLeafContext } from '../leaves';
 import { type TransactionOptions, checkWriteAllowed } from '../tx-options';
 import { isConnectionError } from '../../connection-errors';
 import { DBConditions, type ConditionObject } from '../../DBConditions';
+import { splitAtPlaceholders } from '../../DBValues';
 
 // ── Expression IR alias (a statement param is a closed-set bc Expression node) ──
 
@@ -618,7 +619,7 @@ function compileWriteNodeSql(node: WriteNodeLike, dialect: MakeSQLDialect, resol
         if (dialect === 'mysql' && scoped.length > 0 && stringPort(ports, 'returning') !== undefined) {
           throw new Error(`compileWriteNode: a MySQL batch UPDATE … RETURNING on a model with a default filter (@model({ filter })) cannot recover exactly the rows it writes — declare it without RETURNING`);
         }
-        const nQ = (shape.sql.match(/\?/g) ?? []).length - scoped.length;
+        const nQ = splitAtPlaceholders(shape.sql).length - 1 - scoped.length;
         const marker = { __batchRows: { columns, refs, dialect } };
         // Carry `pk` (the SAME pkPort SSoT) so the mysql RETURNING re-select orders the recovered rows by
         // the real key (matching pg/sqlite RETURNING order). `batch:true` keeps the tx-chain rejecting it.

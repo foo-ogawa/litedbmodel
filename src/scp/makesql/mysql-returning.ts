@@ -44,6 +44,7 @@
 
 // TYPE-only (erased at compile time), so the tx module can import this one back without a cycle.
 import type { TxOp } from './tx';
+import { splitAtPlaceholders } from '../../DBValues';
 
 /** MySQL's duplicate-key error (`ER_DUP_ENTRY`): the conflict a {@link MysqlReselect.duplicateIsSkip} write skipped. */
 export const MYSQL_ER_DUP_ENTRY = 1062;
@@ -279,7 +280,7 @@ function parseIgnoreHint(hintRegion: string): boolean {
 
 /** The `?` count of a SQL fragment (the write's params are positional, so a count IS an index). */
 function placeholders(fragment: string): number {
-  return (fragment.match(/\?/g) ?? []).length;
+  return splitAtPlaceholders(fragment).length - 1;
 }
 
 /**

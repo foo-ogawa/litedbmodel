@@ -12,16 +12,15 @@ namespace LiteDbModel\Runtime;
  * here are the final render-layer helpers the leaf transport (`{@see Leaves}::executeSQL`) — and the
  * conformance runner's expected-value encoder — apply once a statement's SQL text AND its bound params
  * are final: resolve each deferred PG array-cast token from the array that fills it, encode a PG array
- * literal PDO can bind, and rewrite `?` → the dialect placeholder form (`$N` for Postgres, quote-aware).
+ * literal PDO can bind, and rewrite `?` → the dialect placeholder form (`$N` for Postgres).
  */
 final class StaticBundle
 {
     // ── Dialect placeholder render (port of handler.ts renderPlaceholders) ──────
 
     /**
-     * Render `?` → the dialect placeholder form: PG `$N` (quote-aware), MySQL/SQLite keep `?`.
-     * Byte-for-byte port of the TS renderPlaceholders: a `?` inside a single-quoted string literal
-     * is NOT a placeholder.
+     * Render each placeholder `?` ({@see nextPlaceholder()}) → the dialect placeholder form: PG `$N`,
+     * MySQL/SQLite keep `?`.
      */
     public static function renderPlaceholders(string $sql, string $dialectName): string
     {
@@ -29,27 +28,125 @@ final class StaticBundle
             return $sql;
         }
         $out = '';
-        $index = 0;
-        $inString = false;
+        $start = 0;
+        for ($n = 1; ($at = self::nextPlaceholder($sql, $start)) !== null; $n++) {
+            $out .= substr($sql, $start, $at - $start) . '$' . $n;
+            $start = $at + 1;
+        }
+        return $out . substr($sql, $start);
+    }
+
+    /**
+     * The index of the first placeholder `?` of $sql at or after $from (0, or just past the previous
+     * placeholder), or null — the ONE reading of which `?` is a placeholder and which is text
+     * ({@see textEnd()}). Port of the TS replacePlaceholders; conformance/vectors/placeholders.tsv holds
+     * what the runtimes agree on.
+     */
+    public static function nextPlaceholder(string $sql, int $from): ?int
+    {
         $len = strlen($sql);
-        for ($i = 0; $i < $len; $i++) {
-            $ch = $sql[$i];
-            if ($inString) {
-                $out .= $ch;
-                if ($ch === "'") {
-                    $inString = false;
-                }
-            } elseif ($ch === "'") {
-                $out .= $ch;
-                $inString = true;
-            } elseif ($ch === '?') {
-                $index += 1;
-                $out .= '$' . $index;
-            } else {
-                $out .= $ch;
+        for ($i = $from; ($i += strcspn($sql, '?\'"`-/$', $i)) < $len; $i = self::textEnd($sql, $i)) {
+            if ($sql[$i] === '?') {
+                return $i;
             }
         }
-        return $out;
+        return null;
+    }
+
+    /**
+     * The inverse of the PostgreSQL render: each numbered placeholder `$N` of $sql → `?`. A `$1` inside a
+     * text ({@see textEnd()}) or an identifier is not one.
+     */
+    public static function positionalPlaceholders(string $sql): string
+    {
+        $out = '';
+        $start = 0;
+        $len = strlen($sql);
+        for ($i = 0; ($i += strcspn($sql, '\'"`-/$', $i)) < $len;) {
+            $digits = $sql[$i] === '$' && !self::isWordAt($sql, $i - 1) ? strspn($sql, '0123456789', $i + 1) : 0;
+            if ($digits === 0) {
+                $i = self::textEnd($sql, $i);
+                continue;
+            }
+            $out .= substr($sql, $start, $i - $start) . '?';
+            $start = $i += 1 + $digits;
+        }
+        return $out . substr($sql, $start);
+    }
+
+    /**
+     * The index just past the text the character at $i opens: a string, an escape string (`E'…'`), a quoted
+     * name (`"…"`, `` `…` ``), a line or block comment or a dollar-quoted string (`$tag$ … $tag$`). An
+     * opener that is never closed is an ordinary character: the scan resumes after it.
+     */
+    private static function textEnd(string $sql, int $i): int
+    {
+        $end = null;
+        switch ($sql[$i]) {
+            case "'":
+                if ($i > 0 && ($sql[$i - 1] === 'E' || $sql[$i - 1] === 'e') && !self::isWordAt($sql, $i - 2)) {
+                    $end = self::escapeStringEnd($sql, $i + 1);
+                }
+                $end ??= self::endAfter($sql, $i + 1, "'");
+                break;
+            case '"':
+            case '`':
+                $end = self::endAfter($sql, $i + 1, $sql[$i]);
+                break;
+            case '-':
+                if (substr_compare($sql, '--', $i, 2) === 0) {
+                    return $i + strcspn($sql, "\n", $i);
+                }
+                break;
+            case '/':
+                if (substr_compare($sql, '/*', $i, 2) === 0) {
+                    $end = self::endAfter($sql, $i + 2, '*/');
+                }
+                break;
+            case '$':
+                if (!self::isWordAt($sql, $i - 1) && preg_match('/\G\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/', $sql, $tag, 0, $i) === 1) {
+                    $end = self::endAfter($sql, $i + strlen($tag[0]), $tag[0]);
+                }
+                break;
+        }
+        return $end ?? $i + 1;
+    }
+
+    /**
+     * The index just past the `'` that closes the escape string whose content starts at $i, or null: `\`
+     * escapes the next character and `''` continues the string (unless nothing closes it later, in which
+     * case the last `''` holds the closing `'`).
+     */
+    private static function escapeStringEnd(string $sql, int $i): ?int
+    {
+        $end = null;
+        $len = strlen($sql);
+        while ($i < $len && ($i += strcspn($sql, "'\\", $i)) < $len) {
+            if ($sql[$i] === '\\') {
+                $i += 2;
+            } elseif (($sql[$i + 1] ?? '') === "'") {
+                $end = $i + 1;
+                $i += 2;
+            } else {
+                return $i + 1;
+            }
+        }
+        return $end;
+    }
+
+    /** The index just past the first $closer at or after $from, or null. */
+    private static function endAfter(string $sql, int $from, string $closer): ?int
+    {
+        $at = strpos($sql, $closer, $from);
+        return $at === false ? null : $at + strlen($closer);
+    }
+
+    private const WORD = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$';
+
+    /** Whether the character at $i continues an SQL identifier: an `E` or a `$` right after one opens nothing. */
+    private static function isWordAt(string $sql, int $i): bool
+    {
+        return $i >= 0 && strspn($sql, self::WORD, $i, 1) === 1;
     }
 
     /**

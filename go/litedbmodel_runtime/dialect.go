@@ -25,7 +25,7 @@ type Dialect interface {
 	Name() string
 	// FinalizePlaceholders converts the fully-assembled `?`-placeholder SQL text to this dialect's
 	// final placeholder style. SQLite/MySQL: identity. Postgres: a single left-to-right pass
-	// replacing the Nth `?` with `$N` (spec §8 final one-pass). Runs ONCE over the final text.
+	// replacing the Nth placeholder `?` with `$N` (spec §8 final one-pass). Runs ONCE over the final text.
 	FinalizePlaceholders(sql string) string
 	// OrderByNulls renders a deterministic NULL-ordering ORDER BY term (spec §13). PG/SQLite use
 	// native `NULLS FIRST/LAST`; MySQL emulates with a leading `<expr> IS NULL` sort key.
@@ -38,22 +38,6 @@ type Dialect interface {
 	// GuardInsert renders a bare do-nothing GUARD INSERT (the gate-first idempotency/unique guard,
 	// spec §6). SQLite/Postgres emit a trailing `ON CONFLICT DO NOTHING`; MySQL emits `INSERT IGNORE`.
 	GuardInsert(table string, columns []string, placeholders string) string
-}
-
-// toDollarPlaceholders replaces each `?` with `$1, $2, …` left-to-right (Postgres, spec §8 final
-// one-pass). Ported EXACTLY from dialect.ts toDollarPlaceholders. Runs once over the final flat SQL.
-func toDollarPlaceholders(sql string) string {
-	n := 0
-	var out strings.Builder
-	for _, ch := range sql {
-		if ch == '?' {
-			n++
-			fmt.Fprintf(&out, "$%d", n)
-		} else {
-			out.WriteRune(ch)
-		}
-	}
-	return out.String()
 }
 
 // onConflictClause renders the "has-a-column-target" upsert/ignore clause shared by SQLite/Postgres
@@ -113,8 +97,10 @@ func (sqliteDialect) GuardInsert(table string, columns []string, placeholders st
 
 type postgresDialect struct{}
 
-func (postgresDialect) Name() string                           { return "postgres" }
-func (postgresDialect) FinalizePlaceholders(sql string) string { return toDollarPlaceholders(sql) }
+func (postgresDialect) Name() string { return "postgres" }
+func (postgresDialect) FinalizePlaceholders(sql string) string {
+	return renderPlaceholders(sql, "postgres")
+}
 func (postgresDialect) OrderByNulls(expr, dir, nulls string) string {
 	return fmt.Sprintf("%s %s NULLS %s", expr, dir, nulls)
 }
