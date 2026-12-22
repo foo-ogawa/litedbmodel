@@ -390,7 +390,7 @@ function goldenInsertJson(
   let sql: string;
   const list = `${tableName} (${cols.join(', ')})`;
   if (opts.onConflict && opts.onConflictIgnore) {
-    sql = dialect === 'mysql' ? `INSERT IGNORE INTO ${list} ${source}` : `INSERT OR IGNORE INTO ${list} ${source}`;
+    sql = dialect === 'mysql' ? `INSERT IGNORE INTO ${list} ${source}` : `INSERT INTO ${list} ${source} WHERE true ON CONFLICT (${opts.onConflict.join(', ')}) DO NOTHING`;
   } else if (opts.onConflict && opts.onConflictUpdate) {
     const upd = opts.onConflictUpdate === 'all' ? cols : opts.onConflictUpdate;
     sql = dialect === 'mysql'

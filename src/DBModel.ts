@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 import { DBBoolValue, DBNullValue, DBNotNullValue, DBImmediateValue, DBToken, DBSubquery, DBExists, type SubqueryCondition, type SqlCastFormatter } from './DBValues';
 import { getSqlCastFormatter } from './drivers';
 import { normalizeConditions, withDefaultFilter, defaultFilterFragment, type ConditionObject } from './DBConditions';
-import { initDBHandler, getDBHandler, createHandlerWithConnection, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
+import { initDBHandler, getDBHandler, createHandlerWithConnection, getTypeCastForDriver, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, TransactionOptions, LimitConfig, DBConfigOptions, PkeyResult, InternalInsertOptions, InternalUpdateOptions, InternalDeleteOptions, ReturningKey } from './types';
 import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContextError } from './types';
 import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, orderToString, createOrCond } from './Column';
@@ -14,8 +14,10 @@ import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFra
 import { createMiddleware as createMiddlewareFn, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
 import { serializeRecord, getColumnMeta, getPrimaryKey, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
 import { getTypeCast, getSqlBuilder } from './drivers';
+import { getTypeCast as currentTypeCast, type TypeCastFunctions } from './TypeCast';
 import { defaultLogger, type DriverTypeCast } from './drivers/types';
 import { isConnectionError, isUnretriedConnectionError, assertNestedConnection, createTransactionGuard } from './connection-errors';
+import { isRetryableTxError } from './scp/tx-options';
 
 // Import LazyRelation module (static import for Vitest compatibility)
 import { LazyRelationContext, type RelationType, type RelationConfig } from './LazyRelation';
@@ -97,6 +99,9 @@ export function getTransactionClient(): DBConnection | undefined {
 // ============================================
 // DBModel - Base Model Class
 // ============================================
+
+/** The casts of each driver, made once. */
+const readTypeCasts: Partial<Record<'postgres' | 'mysql' | 'sqlite', TypeCastFunctions>> = {};
 
 /**
  * Base class for all database models in litedbmodel.
@@ -468,6 +473,20 @@ export abstract class DBModel {
    */
   static getDriverType(): 'postgres' | 'mysql' | 'sqlite' {
     return this.getHandler().getDriverType();
+  }
+
+  /**
+   * The casts for the values this model's driver returns; the configured ones where no handler is
+   * initialized. Read by the `typeCastFromDB` that `@model` generates. @internal
+   */
+  static _readTypeCast(): TypeCastFunctions {
+    let driver: 'postgres' | 'mysql' | 'sqlite';
+    try {
+      driver = this.getDriverType();
+    } catch {
+      return currentTypeCast();
+    }
+    return readTypeCasts[driver] ??= getTypeCastForDriver(driver);
   }
 
   /**
@@ -1046,7 +1065,7 @@ export abstract class DBModel {
     } else {
       // Condition object mode
       const options = optionsOrParams as SelectOptions;
-      shouldCheckLimit = effectiveHardLimit != null && !options.limit;
+      shouldCheckLimit = effectiveHardLimit != null && options.limit === undefined;
       const effectiveOptions = (shouldCheckLimit && effectiveHardLimit != null)
         ? { ...options, limit: effectiveHardLimit + 1 }
         : options;
@@ -2388,7 +2407,7 @@ export abstract class DBModel {
       
       // Apply hardLimit + 1 to detect overflow without fetching all records
       const hardLimit = this._limitConfig.findHardLimit; // the calling model's own cap, not the root's (#354)
-      const shouldCheckLimit = hardLimit != null && !opts?.limit;
+      const shouldCheckLimit = hardLimit != null && opts?.limit === undefined;
       const effectiveOpts = shouldCheckLimit
         ? { ...opts, limit: hardLimit + 1 }
         : opts;
@@ -2984,8 +3003,8 @@ export abstract class DBModel {
       // -fallback op (CTE / QUERY view / updateMany / findById) join a `transaction(fn)` correctly.
       const rt = this._getScpRuntime();
       if (rt !== null && this._scpUsable()) {
-        const { rows } = await this._scpRawExecute(s, p || [], rt);
-        return { rows, rowCount: rows.length };
+        const { rows, rowCount } = await this._scpRawExecute(s, p || [], rt);
+        return { rows, rowCount: rowCount ?? rows.length };
       }
 
       const handler = this.getHandler();
@@ -3217,7 +3236,7 @@ export abstract class DBModel {
           retryOnError &&
           attempt < retryLimit &&
           !isUnretriedConnectionError(error, { committing, givenConnection: options.connection !== undefined }) &&
-          this.isRetryableError(error as Error)
+          isRetryableTxError(error, isConnectionError)
         ) {
           afterConnectionError = isConnectionError(error as Error);
           await this.sleep(retryDuration * Math.pow(2, attempt - 1));
@@ -3267,24 +3286,6 @@ export abstract class DBModel {
     };
     if (scpConnection) scpAcquired.set(connection, scpConnection);
     return connection;
-  }
-
-  /**
-   * Check if error is retryable (deadlock, serialization failure, etc.)
-   */
-  private static isRetryableError(error: Error): boolean {
-    if (isConnectionError(error)) {
-      return true;
-    }
-
-    const message = error.message || '';
-    return (
-      message.includes('The transaction might succeed if retried') ||
-      message.includes('try restarting transaction') ||
-      message.includes('could not serialize access due to concurrent update') ||
-      message.includes('Deadlock found') ||
-      message.includes('Lock wait timeout exceeded')
-    );
   }
 
   /**

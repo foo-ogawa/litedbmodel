@@ -50,3 +50,39 @@ export function pgUnnestArray(arrayType: string, table: string, column: string):
   const typed = namesBuiltInType(table) ? `(SELECT ${column} FROM ${table} LIMIT 0)` : `(NULL::${table}).${column}`;
   return `COALESCE(?, ARRAY[${typed}])`;
 }
+
+const INT32_MAX = 2147483647;
+
+/** The PostgreSQL type that holds every one of `values`, JS numbers of an undeclared column. */
+function pgNumberType(values: readonly unknown[]): string {
+  if (!values.every((v) => typeof v === 'bigint' || Number.isSafeInteger(Number(v)))) return 'numeric';
+  return values.every((v) => Number(v) >= -INT32_MAX - 1 && Number(v) <= INT32_MAX) ? 'int' : 'bigint';
+}
+
+/** The PostgreSQL type of one value, for a column that declares none. */
+function pgValueType(value: unknown): string {
+  if (typeof value === 'number') return pgNumberType([value]);
+  if (typeof value === 'bigint') return 'bigint';
+  if (typeof value === 'boolean') return 'boolean';
+  if (value instanceof Date) return 'timestamp';
+  if (Array.isArray(value)) {
+    const element = value.find((v) => v !== null && v !== undefined);
+    if (element === undefined) return 'text[]';
+    const type = pgValueType(element);
+    return type === 'jsonb' || type.endsWith('[]') ? 'jsonb' : `${type}[]`;
+  }
+  return typeof value === 'object' && value !== null ? 'jsonb' : 'text';
+}
+
+/**
+ * The PostgreSQL type of a column that declares none, from the values bound to it. One value gives the
+ * family; for numbers every value counts, since one fraction or one integer past 32 bits needs a wider type.
+ */
+export function inferPgType(values: readonly unknown[]): string {
+  const present = values.filter((v) => v !== null && v !== undefined);
+  if (present.length === 0) return 'text';
+  if (typeof present[0] === 'number') return pgNumberType(present);
+  const type = pgValueType(present.find((v) => !Array.isArray(v) || v.some((e) => e !== null && e !== undefined)) ?? present[0]);
+  if (!['int[]', 'bigint[]', 'numeric[]'].includes(type)) return type;
+  return `${pgNumberType(present.flat().filter((v) => v !== null && v !== undefined))}[]`;
+}

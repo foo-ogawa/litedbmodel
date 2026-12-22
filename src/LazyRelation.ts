@@ -38,7 +38,7 @@ import { type Conds, createColumn, orderToString, condsToRecord } from './Column
 import type { SelectOptions } from './types';
 import { getSqlCastMap } from './decorators';
 import { keyIdentity, dedupeKeyTuples } from './scp/grouping';
-import { pgAnyOf, pgUnnestArray } from './drivers/pg-array-param';
+import { inferPgType, pgAnyOf, pgUnnestArray } from './drivers/pg-array-param';
 
 // ============================================
 // Type Inference Helpers
@@ -48,23 +48,7 @@ import { pgAnyOf, pgUnnestArray } from './drivers/pg-array-param';
  * Infer PostgreSQL array type from sample values or use sqlCast if provided
  */
 function inferPgArrayType(values: unknown[], sqlCast?: string): string {
-  // If sqlCast is provided, use it with [] suffix
-  if (sqlCast) return `${sqlCast}[]`;
-  
-  if (values.length === 0) return 'text[]';
-  
-  const sample = values[0];
-  if (typeof sample === 'number') {
-    // Check if all are integers
-    if (values.every(v => Number.isInteger(v))) {
-      return 'int[]';
-    }
-    return 'numeric[]';
-  }
-  if (typeof sample === 'bigint') return 'bigint[]';
-  if (typeof sample === 'boolean') return 'boolean[]';
-  if (sample instanceof Date) return 'timestamp[]';
-  return 'text[]';
+  return `${sqlCast ?? inferPgType(values)}[]`;
 }
 
 /**
@@ -320,10 +304,10 @@ export class LazyRelationContext {
         (relationMap.get(keyValue) as unknown[]).push(result);
       }
     } else {
-      // Map results by target key (belongsTo, hasOne)
+      // One row per key (belongsTo, hasOne): the first, as the relation's order puts it
       for (const result of results) {
         const keyValue = this.getTargetKeyValue(result, targetKeys, config);
-        relationMap.set(keyValue, result);
+        if (!relationMap.has(keyValue)) relationMap.set(keyValue, result);
       }
     }
 

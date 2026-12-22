@@ -33,7 +33,7 @@ export interface TypeCastFunctions {
  * Default type cast implementation that works for most databases.
  * This is used when no specific driver is configured.
  */
-const defaultTypeCast: TypeCastFunctions = {
+export const defaultTypeCast: TypeCastFunctions = {
   castToDatetime(val: unknown): Date | null {
     if (val === null || val === undefined) return null;
     if (val instanceof Date) return val;
@@ -222,9 +222,7 @@ function parsePostgresArray(literal: string): string[] {
     current += char;
   }
 
-  if (current !== '' || result.length > 0) {
-    result.push(current);
-  }
+  result.push(current);
 
   return result;
 }

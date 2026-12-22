@@ -254,9 +254,9 @@ describe('F1 writes — create/update/delete byte-identical to hand-written SCP'
   it('upsert onConflictIgnore (DO NOTHING) carries', () => {
     const opts = { tableName: 'posts', records: [{ author_id: 1, title: 'a' }], onConflict: ['id'], onConflictIgnore: true, returning: 'id' };
     const adapter = compileCreateBundle(Post as never, 'create', opts, 'sqlite');
-    // SQLite's DO-NOTHING verb is `INSERT OR IGNORE` (v1 sqliteSqlBuilder); the ignore carried end-to-end
+    // SQLite's DO NOTHING clause (v1 sqliteSqlBuilder); the ignore carried end-to-end
     // AND the typed-model outType annotation succeeded (writeouttype now recognizes the OR IGNORE verb).
-    expect(adapter.statement?.sql).toMatch(/INSERT OR IGNORE/i);
+    expect(adapter.statement?.sql).toMatch(/ON CONFLICT \(.*\) DO NOTHING/i);
     expect(adapter.outputType).toBeDefined();
   });
 

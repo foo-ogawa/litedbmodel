@@ -36,25 +36,15 @@ import { pgTypeSpecimen } from './tx';
 import type { MakeSQL } from './makesql';
 import { compileSelect } from './compile-select';
 import type { Dialect } from './handler';
-import { pgAnyOf, pgUnnestArray } from '../../drivers/pg-array-param';
+import { inferPgType, pgAnyOf, pgUnnestArray } from '../../drivers/pg-array-param';
 
 /**
  * The PG ELEMENT type of a value set — the ONE type inference every PG cast in this module is built
  * on ({@link inferPgArrayType} appends `[]`; the composite key-row expansion casts each key column
- * with it). Reproduces the ORIGINAL `LazyRelation.inferPgArrayType`'s element decision (the PG
- * anchor — NOT the .rs coarse text-folding).
+ * with it), shared with the v1 builders ({@link inferPgType}).
  */
 export function inferPgElementType(values: unknown[]): string {
-  if (values.length === 0) return 'text';
-  const sample = values[0];
-  if (typeof sample === 'number') {
-    if (values.every((v) => Number.isInteger(v))) return 'int';
-    return 'numeric';
-  }
-  if (typeof sample === 'bigint') return 'bigint';
-  if (typeof sample === 'boolean') return 'boolean';
-  if (sample instanceof Date) return 'timestamp';
-  return 'text';
+  return inferPgType(values);
 }
 
 /**

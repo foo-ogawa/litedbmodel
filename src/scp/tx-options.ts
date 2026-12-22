@@ -11,7 +11,7 @@
  * It builds ON the Phase A {@link import('./exec-context').ExecutionContext} + owned-connection
  * ownership (`withTransactionAsync`); it does NOT re-implement connection ownership — it layers the
  * options/guards/retry/isolation on top of that seam. It mirrors v1 `src/DBModel.ts`
- * (`transaction` :2787, `checkWriteAllowed` :886, `isRetryableError` :2865) but on the SCP seam.
+ * (`transaction` :2787, `checkWriteAllowed` :886, `isRetryableError`) but on the SCP seam.
  */
 
 import { WriteOutsideTransactionError, WriteInReadOnlyContextError } from '../types';
@@ -165,7 +165,7 @@ export function resolveTxOptions(opts: TransactionOptions = {}): ResolvedTxOptio
  * Is `error` a RETRYABLE transaction failure — a deadlock, a serialization failure, or a broken
  * connection — for which re-running the whole transaction can succeed? Classification is by the
  * driver's stable error CODE first (PG `SQLSTATE`, MySQL `errno`), with the v1 message substrings as
- * a fallback (mirrors v1 `DBModel.isRetryableError` :2865). A data conflict (unique/FK/check) is NOT
+ * a fallback; the v1 transaction loop decides by it too. A data conflict (unique/FK/check) is NOT
  * retryable — re-running would fail identically.
  *
  * Codes (per dialect):

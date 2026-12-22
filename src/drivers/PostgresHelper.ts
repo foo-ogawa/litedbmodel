@@ -219,11 +219,21 @@ export function pgArrayParse(literal: string): string[] {
   }
 
   // Push last element
-  if (current !== '' || result.length > 0) {
-    result.push(current);
-  }
+  result.push(current);
 
   return result;
+}
+
+/**
+ * A PostgreSQL array literal (`{…}`). Every string is quoted: unquoted, an empty string, `null`, and
+ * leading or trailing white space do not read back as themselves.
+ */
+export function pgArrayLiteral(values: readonly unknown[]): string {
+  const elements = values.map((v) => {
+    if (v === null || v === undefined) return 'NULL';
+    return typeof v === 'string' ? `"${v.replace(/[\\"]/g, '\\$&')}"` : String(v);
+  });
+  return `{${elements.join(',')}}`;
 }
 
 // ============================================

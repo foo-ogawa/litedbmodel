@@ -134,7 +134,7 @@ export const sqliteSqlBuilder: SqlBuilder = {
 
     if (onConflict) {
       if (onConflictIgnore) {
-        sql = `INSERT OR IGNORE INTO ${tableName} (${columns.join(', ')}) VALUES ${valueRows.join(', ')}`;
+        sql = `INSERT INTO ${tableName} (${columns.join(', ')}) VALUES ${valueRows.join(', ')} ON CONFLICT (${onConflict.join(', ')}) DO NOTHING`;
       } else if (onConflictUpdate) {
         const updateCols = onConflictUpdate === 'all' ? columns : onConflictUpdate;
         const updateClauses = updateCols.map(c => `${c} = excluded.${c}`);

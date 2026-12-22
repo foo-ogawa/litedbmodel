@@ -321,11 +321,6 @@ export interface SqlBuilder {
    */
   buildReturning(tableName: string, columns: string[], alias?: string): string | undefined;
 
-  /**
-   * Infer PostgreSQL type from JavaScript value
-   * Returns null for non-PostgreSQL drivers
-   */
-  inferPgType?(val: unknown): string;
 }
 
 
