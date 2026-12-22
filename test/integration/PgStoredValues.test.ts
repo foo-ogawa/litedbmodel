@@ -43,6 +43,42 @@ function defineModels() {
   }
   const Log = LogModel as typeof LogModel & ColumnsOf<LogModel>;
 
+  // Logs through a QUERY named as the table it reads, and through a grouped one with a column of its own
+  @model('psv_log')
+  class RecentModel extends Base {
+    static QUERY = sql`SELECT * FROM psv_log WHERE id >= ${0}`;
+    @column.number({ primaryKey: true }) id?: number;
+    @column.number() event?: number;
+    @column.datetime() at?: Date;
+  }
+  const Recent = RecentModel as typeof RecentModel & ColumnsOf<RecentModel>;
+  @model('psv_latest')
+  class LatestModel extends Base {
+    static QUERY = 'SELECT event, at AS seen, max(id) AS id FROM psv_log GROUP BY event, at';
+    @column.number({ primaryKey: true }) id?: number;
+    @column.number() event?: number;
+    @column.datetime() seen?: Date;
+  }
+  const Latest = LatestModel as typeof LatestModel & ColumnsOf<LatestModel>;
+  @model('psv_event')
+  class QueriedModel extends Base {
+    @column.number({ primaryKey: true }) id?: number;
+    @column.datetime() zoned?: Date;
+    @hasMany(() => [[Queried.id, Recent.event], [Queried.zoned, Recent.at]])
+    declare recent: Promise<RecentModel[]>;
+    @hasMany(() => [[Queried.id, Recent.event], [Queried.zoned, Recent.at]], { limit: 3 })
+    declare fewRecent: Promise<RecentModel[]>;
+    @hasMany(() => [Queried.zoned, Recent.at], { limit: 3 })
+    declare fewRecentByTime: Promise<RecentModel[]>;
+    @hasMany(() => [[Queried.id, Latest.event], [Queried.zoned, Latest.seen]])
+    declare latest: Promise<LatestModel[]>;
+    @hasMany(() => [[Queried.id, Latest.event], [Queried.zoned, Latest.seen]], { limit: 3 })
+    declare fewLatest: Promise<LatestModel[]>;
+    @hasMany(() => [Queried.zoned, Latest.seen], { limit: 3 })
+    declare fewLatestByTime: Promise<LatestModel[]>;
+  }
+  const Queried = QueriedModel as typeof QueriedModel & ColumnsOf<QueriedModel>;
+
   // An SQL word and a type of pg_catalog as table names
   @model('position')
   class PositionModel extends Base {
@@ -68,7 +104,7 @@ function defineModels() {
     declare children: Promise<ValueModel[]>;
   }
   const Value = ValueModel as typeof ValueModel & ColumnsOf<ValueModel>;
-  return { Base, Event, Log, Position, Point, Value };
+  return { Base, Event, Log, Position, Point, Value, Queried };
 }
 
 describe.skipIf(skipIntegrationTests)('PostgreSQL', () => {
@@ -138,6 +174,10 @@ describe.skipIf(skipIntegrationTests)('PostgreSQL', () => {
       for (const name of ['logs', 'fewLogs', 'ownLogs', 'fewOwnLogs'] as const) {
         expect(await Promise.all(events.map(async (e) => (await e[name]).map((l) => l.id)))).toEqual([[0], [1], [2], [3]]);
       }
+      const queried = await m.Queried.find([], { order: 'id' });
+      for (const name of ['recent', 'fewRecent', 'fewRecentByTime', 'latest', 'fewLatest', 'fewLatestByTime'] as const) {
+        expect(await Promise.all(queried.map(async (e) => (await e[name] as { id?: number }[]).map((l) => l.id)))).toEqual([[0], [1], [2], [3]]);
+      }
       const logs = await m.Log.find([], { order: 'id' });
       expect(await Promise.all(logs.map(async (l) => (await l.owner)?.id))).toEqual([0, 1, 2, 3]);
     });
@@ -187,6 +227,29 @@ describe.skipIf(skipIntegrationTests)('PostgreSQL', () => {
     expect(await Value.count([[Value.ref, undefined]] as never)).toBe(0);
     await Base.transaction(() => Value.delete([[Value.ref, undefined]] as never));
     expect(await Value.count([])).toBe(1);
+  });
+
+  it('a batch in which a column has no value at all writes NULL, whatever the type of the column', async () => {
+    const { Base } = admin;
+    @model('psv_value')
+    class UntypedModel extends Base {
+      @column.number({ primaryKey: true }) id?: number;
+      @column.number() amount?: number;
+      @column() tags?: string[];
+      @column.number() parent?: number;
+    }
+    const Untyped = UntypedModel as typeof UntypedModel & ColumnsOf<UntypedModel>;
+    const none = [[Untyped.amount, null], [Untyped.tags, null]] as const;
+    await admin.Base.execute("INSERT INTO psv_value (id, amount, tags, parent) VALUES (3, 1, '{a}', 1), (4, 1, '{a}', 1)");
+    await Base.transaction(async () => {
+      await Untyped.createMany([1, 2].map((id) => [[Untyped.id, id], ...none]) as never);
+      await Untyped.updateMany([[[Untyped.id, 3], ...none], [[Untyped.id, 4], [Untyped.amount, null], [Untyped.parent, 9]]] as never, { keyColumns: Untyped.id });
+    });
+    const { rows } = await Base.execute('SELECT id::int, amount, tags, parent::int FROM psv_value ORDER BY id');
+    expect(rows).toEqual([
+      { id: 1, amount: null, tags: null, parent: null }, { id: 2, amount: null, tags: null, parent: null },
+      { id: 3, amount: null, tags: null, parent: 1 }, { id: 4, amount: null, tags: ['a'], parent: 9 },
+    ]);
   });
 
   it('a deadlock is retried', async () => {

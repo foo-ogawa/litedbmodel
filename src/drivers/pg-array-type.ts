@@ -22,10 +22,33 @@ const CATALOG_TYPES = new Set(
 
 /**
  * `@column.datetime()` stands for `timestamp` and `timestamptz` alike, and a cast to the wrong one moves the
- * value by the session's time zone. Its values are bound without a cast wherever the column can type them.
+ * value by the session's time zone. So does a cast of `@column.datetimeArray()`. Their values are bound without
+ * a cast wherever the column can type them.
  */
 export function isDatetime(pgType: string): boolean {
-  return pgType === 'timestamp';
+  return pgType === 'timestamp' || pgType === 'timestamp[]';
+}
+
+/** Whether a single written value is cast to the declared type of its column: not a datetime, nor a date. */
+export function castsWritten(sqlCast: string | undefined): sqlCast is string {
+  return sqlCast !== undefined && sqlCast !== 'date' && !isDatetime(sqlCast);
+}
+
+/** The name PostgreSQL reads an identifier as: lower case unless quoted. `undefined` for one with a schema. */
+function readName(identifier: string): string | undefined {
+  if (/^[^\s".]+$/.test(identifier)) return identifier.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  return /^"(?:[^"]|"")*"$/.test(identifier) ? identifier.slice(1, -1).replace(/""/g, '"') : undefined;
+}
+
+/** `identifier` in quotes: unquoted, one named as an SQL word (`position`) is a syntax error. */
+function inQuotes(identifier: string): string {
+  const name = readName(identifier);
+  return name === undefined ? identifier : `"${name.replace(/"/g, '""')}"`;
+}
+
+/** Whether `NULL::<table>` names a type of the catalog in place of the row type of the table. */
+function isCatalogType(table: string): boolean {
+  return CATALOG_TYPES.has(readName(table) ?? '');
 }
 
 /** `<ref> = ANY(<array of pgType>)`. */
@@ -34,17 +57,38 @@ export function equalsAny(ref: string, pgType: string): string {
 }
 
 /**
- * The array parameter of an `UNNEST` whose values belong to `table`.`column`. A datetime array has no column to
- * take its type from there, so the never-NULL parameter shares a `COALESCE` with an array of the column's type.
- * The field of a NULL row needs no privilege on the column: a role that may only INSERT can write.
+ * A never-NULL array parameter, typed by an expression of the element's type: the two share a `COALESCE`.
+ */
+function arrayLike(element: string): string {
+  return `COALESCE(?, ARRAY[${element}])`;
+}
+
+/**
+ * The array parameter of an `UNNEST` whose values belong to `table`.`column`. A datetime array takes its type
+ * from the column. The field of a NULL row needs no privilege on it: a role that may only INSERT can write.
  */
 export function unnestParam(pgType: string, table: string, column: string): string {
   if (!isDatetime(pgType)) return `?::${pgType}[]`;
-  // Quoted, a table named as an SQL word (`position`) is not one; unquoted names fold to lower case
-  const type = /^[^\s".]+$/.test(table) ? `"${table.replace(/[A-Z]/g, (c) => c.toLowerCase())}"` : table;
-  return CATALOG_TYPES.has(type.replace(/^"([^"]*)"$/, '$1'))
-    ? `COALESCE(?, ARRAY[(SELECT ${column} FROM ${table} LIMIT 0)])`
-    : `COALESCE(?, ARRAY[(NULL::${type}).${column}])`;
+  return arrayLike(isCatalogType(table) ? `(SELECT ${column} FROM ${table} LIMIT 0)` : `(NULL::${inQuotes(table)}).${column}`);
+}
+
+/**
+ * The same for datetimes that belong to a `column` of what `query` returns. No row is read; the values of
+ * `query` are bound after the array.
+ */
+export function unnestDatetimesOf(query: string, column: string): string {
+  return arrayLike(`(SELECT ${column} FROM (${query}) AS _q LIMIT 0)`);
+}
+
+/**
+ * The datetimes of a JSON array text, as the array type of `table`.`column`, which the row type of the table
+ * gives. The row holds NULLs instead of being NULL, or PostgreSQL would test the domains of its other columns.
+ */
+export function datetimesFromJson(json: string, table: string, column: string): string {
+  const type = inQuotes(table);
+  const row = isCatalogType(table) ? `(SELECT _r FROM ${table} AS _r LIMIT 0)` : `ROW((NULL::${type}).*)::${type}`;
+  const key = (readName(column) ?? column).replace(/'/g, "''");
+  return `(jsonb_populate_record(${row}, jsonb_build_object('${key}', ${json}::jsonb))).${inQuotes(column)}`;
 }
 
 /** The narrowest of int / bigint / numeric that holds every number. */

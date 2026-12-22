@@ -37,7 +37,7 @@ import { putCondition, type ConditionObject } from './DBConditions';
 import { type Conds, createColumn, orderToString, condsToRecord } from './Column';
 import type { SelectOptions } from './types';
 import { getSqlCastMap } from './decorators';
-import { equalsAny, inferPgType, unnestParam } from './drivers/pg-array-type';
+import { equalsAny, inferPgType, isDatetime, unnestDatetimesOf, unnestParam } from './drivers/pg-array-type';
 
 // ============================================
 // Type Inference Helpers
@@ -49,12 +49,23 @@ function keyType(target: typeof DBModel, column: string, values: unknown[]): str
 }
 
 /**
- * The array parameter of an `UNNEST` over key values of `target`.`column`. A QUERY model has no table to take a
- * datetime's type from, and reading its CTE a second time would keep PostgreSQL from inlining it.
+ * `unnest(…)` over the key values, one array per column of `target`, and the values it binds. A QUERY model has no
+ * table to take the type of a datetime from: its keys take it from the text of the QUERY (`readsQuery`), whose
+ * values are bound again. Read through its CTE a second time, the QUERY would not be inlined.
  */
-function keyParam(target: typeof DBModel, column: string, values: unknown[]): string {
-  const type = keyType(target, column, values);
-  return target.isQueryBased() ? `?::${type}[]` : unnestParam(type, target.getTableName(), column);
+function unnestKeys(target: typeof DBModel, columns: string[], arrays: unknown[][]): { sql: string; params: unknown[]; readsQuery: boolean } {
+  const query = target._resolveQuery();
+  const params: unknown[] = [];
+  let readsQuery = false;
+  const args = columns.map((column, i) => {
+    const type = keyType(target, column, arrays[i]);
+    params.push(arrays[i]);
+    if (!query || !isDatetime(type)) return unnestParam(type, target.getTableName(), column);
+    readsQuery = true;
+    params.push(...query.params);
+    return unnestDatetimesOf(query.sql, column);
+  });
+  return { sql: `unnest(${args.join(', ')})`, params, readsQuery };
 }
 
 /** A key as the text it is looked up by. A `Date` counts to the millisecond, which `String()` leaves out. */
@@ -361,7 +372,7 @@ export class LazyRelationContext {
       tuples.map(tuple => tuple[colIndex])
     );
     
-    const unnestParams = columnArrays.map((arr, index) => keyParam(TargetClass, targetKeys[index], arr)).join(', ');
+    const keys = unnestKeys(TargetClass, targetKeys, columnArrays);
     
     const unnestAlias = `_unnest_${tableName}`;
     const columnAliases = targetKeys.map(k => `_unnest_${tableName}_${k}`).join(', ');
@@ -371,12 +382,14 @@ export class LazyRelationContext {
       .map(key => `${tableName}.${key} = ${unnestAlias}._unnest_${tableName}_${key}`)
       .join(' AND ');
     
-    const joinClause = `JOIN unnest(${unnestParams}) AS ${unnestAlias}(${columnAliases}) ON ${joinConditions}`;
-    
-    const options: SelectOptions = {
-      join: joinClause,
-      joinParams: columnArrays,
-    };
+    // Keys that read the QUERY go into a CTE of their own, before the model's: a QUERY named as the table it reads
+    // means the table only there.
+    const options: SelectOptions = keys.readsQuery
+      ? {
+          cte: { name: unnestAlias, sql: `SELECT * FROM ${keys.sql} AS _k(${columnAliases})`, params: keys.params },
+          join: `JOIN ${unnestAlias} ON ${joinConditions}`,
+        }
+      : { join: `JOIN ${keys.sql} AS ${unnestAlias}(${columnAliases}) ON ${joinConditions}`, joinParams: keys.params };
     if (config.order) options.order = config.order;
     
     return await TargetClass._selectForRelation(config.conditions || {}, options, {
@@ -482,8 +495,9 @@ export class LazyRelationContext {
     );
     
     // Build final SQL
-    const sql = `SELECT ${tableName}.* FROM unnest(${keyParam(TargetClass, targetKey, values)}) AS _keys(key) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
-    const params = [values, ...lateralParams];
+    const keys = unnestKeys(TargetClass, [targetKey], [values]);
+    const sql = `SELECT ${tableName}.* FROM ${keys.sql} AS _keys(key) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
+    const params = [...keys.params, ...lateralParams];
     
     // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
     return await TargetClass._selectForRelation(sql, params);
@@ -505,8 +519,6 @@ export class LazyRelationContext {
     const columnArrays: unknown[][] = targetKeys.map((_, colIndex) => 
       tuples.map(tuple => tuple[colIndex])
     );
-    
-    const unnestParams = columnArrays.map((arr, index) => keyParam(TargetClass, targetKeys[index], arr)).join(', ');
     
     const keyAliases = targetKeys.map((_, i) => `key${i}`).join(', ');
     
@@ -530,8 +542,9 @@ export class LazyRelationContext {
     );
     
     // Build final SQL
-    const sql = `SELECT ${tableName}.* FROM unnest(${unnestParams}) AS _keys(${keyAliases}) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
-    const params = [...columnArrays, ...lateralParams];
+    const keys = unnestKeys(TargetClass, targetKeys, columnArrays);
+    const sql = `SELECT ${tableName}.* FROM ${keys.sql} AS _keys(${keyAliases}) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
+    const params = [...keys.params, ...lateralParams];
     
     // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
     return await TargetClass._selectForRelation(sql, params);
