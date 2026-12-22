@@ -6,7 +6,7 @@
 function condsToRecord(conditions: Conds, typeCast?: DriverTypeCast): Record<string, unknown>;
 ```
 
-Defined in: [Column.ts:1031](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L1031)
+Defined in: [Column.ts:1036](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L1036)
 
 ## Parameters
 

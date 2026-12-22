@@ -22,6 +22,17 @@ export type ConditionValue =
 /** @internal */
 export type ConditionObject = Record<string, ConditionValue>;
 
+/** `text` with each placeholder replaced. A `?` inside quotes is text, not a placeholder. */
+function replacePlaceholders(text: string, replace: () => string): string {
+  return text.replace(/'[^']*'|"[^"]*"|`[^`]*`|\?/g, (part) => (part === '?' ? replace() : part));
+}
+
+function countPlaceholders(text: string): number {
+  let count = 0;
+  replacePlaceholders(text, () => { count++; return '?'; });
+  return count;
+}
+
 // ============================================
 // DBConditions - Condition Builder Class
 // ============================================
@@ -163,7 +174,7 @@ export class DBConditions {
     }
 
     // A key with its own `?` placeholders: the value fills them, `null`, booleans and arrays included
-    if (key.includes('?')) {
+    if (countPlaceholders(key) > 0) {
       return this.compileCustomOperator(key, value, params);
     }
 
@@ -211,10 +222,10 @@ export class DBConditions {
     params: unknown[]
   ): string {
     const values = Array.isArray(value) ? value : [value];
-    const placeholders = key.split('?').length - 1;
+    const placeholders = countPlaceholders(key);
     if (placeholders === 1 && Array.isArray(value)) {
       params.push(...values);
-      return key.replace('?', () => values.map(() => '?').join(', ') || 'NULL');
+      return replacePlaceholders(key, () => values.map(() => '?').join(', ') || 'NULL');
     }
     if (values.length !== placeholders) {
       throw new Error(`condition '${key}' has ${placeholders} placeholder(s) but ${values.length} value(s)`);

@@ -104,6 +104,21 @@ export class DBToken {
   }
 }
 
+/**
+ * Stands for the value of a condition that has none: the text is the whole predicate, and a `?` in it is
+ * text, never a placeholder to fill.
+ * @internal
+ */
+export class DBNoValue extends DBToken {
+  constructor() {
+    super(true);
+  }
+
+  compile(_params: unknown[], key?: string): string {
+    return key ?? '';
+  }
+}
+
 // ============================================
 // DBImmediateValue - Literal value (no parameter binding)
 // ============================================

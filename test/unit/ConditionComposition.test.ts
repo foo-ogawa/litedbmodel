@@ -196,4 +196,23 @@ describe('values fill the placeholders of their own condition', () => {
     // (a `null` interpolated by the tag is written as NULL, not bound)
     if (value !== null) expect(whereOf([sql`${Item.name} = ${value}`, [Item.tenant, 1]])).toEqual({ text: 'name = ? AND tenant = ?', params: [value, 1] });
   });
+
+  describe('a ? inside quotes is text', () => {
+    it.each<[string, unknown[], string, unknown[]]>([
+      ['no value (text)', [`name LIKE '%?%'`], "name LIKE '%?%'", []],
+      ['no value (sql tag)', sql`${Item.name} LIKE '%?%'` as never, "name LIKE '%?%'", []],
+      ['no value, quote escaped by a backslash', [String.raw`name = '\'?'`], String.raw`name = '\'?'`, []],
+      ['a value beside it', [`name LIKE '%?%' AND age = ?`, 10], "name LIKE '%?%' AND age = ?", [10]],
+      ['a list beside it', [`name <> '?' AND age IN (?)`, [10, 20]], "name <> '?' AND age IN (?, ?)", [10, 20]],
+      ['a quoted name', [`"a?" = ?`, 10], '"a?" = ?', [10]],
+      ['a doubled quote', [`name = 'it''s ?' AND age = ?`, 10], "name = 'it''s ?' AND age = ?", [10]],
+    ])('%s', (_name, cond, text, params) => {
+      expect(whereOf([cond, [Item.tenant, 1]])).toEqual({ text: `${text} AND tenant = ?`, params: [...params, 1] });
+    });
+
+    it('the conditions after it get their own values', async () => {
+      await Base.execute("UPDATE cc_item SET name = 'a?b' WHERE id IN (3, 4)");
+      expect(await selectedBy(Item, [[`${Item.name} LIKE '%?%'`], [Item.id, 4]])).toEqual(everyOperation([4]));
+    });
+  });
 });

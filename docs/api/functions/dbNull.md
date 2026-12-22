@@ -6,7 +6,7 @@
 function dbNull(): DBNullValue;
 ```
 
-Defined in: [DBValues.ts:381](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBValues.ts#L381)
+Defined in: [DBValues.ts:396](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBValues.ts#L396)
 
 Create a NULL value
 
