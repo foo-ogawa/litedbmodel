@@ -162,6 +162,11 @@ export class DBConditions {
       return `(${value.compile(params, formatter)})`;
     }
 
+    // A key with its own `?` placeholders: the value fills them, `null`, booleans and arrays included
+    if (key.includes('?')) {
+      return this.compileCustomOperator(key, value, params);
+    }
+
     // Handle null
     if (value === null) {
       return `${key} IS NULL`;
@@ -178,11 +183,6 @@ export class DBConditions {
 
     // Handle array (IN clause)
     if (Array.isArray(value)) {
-      // Check if key contains custom operator with ?
-      if (key.includes('?')) {
-        return this.compileCustomOperator(key, value, params);
-      }
-
       if (value.length === 0) {
         return '1 = 0'; // Always false
       }
@@ -194,12 +194,6 @@ export class DBConditions {
       return `${key} IN (${placeholders.join(', ')})`;
     }
 
-    // Check if key contains custom operator (e.g., "column > ?")
-    // The ? in the key is the placeholder itself, just push params
-    if (key.includes('?')) {
-      return this.compileCustomOperator(key, value, params);
-    }
-
     // Default: equality
     params.push(value);
     return `${key} = ?`;
@@ -207,23 +201,25 @@ export class DBConditions {
 
   /**
    * Compile custom operator condition
-   * Key already contains ? placeholders, just push params in order
+   * The key holds the `?` placeholders and the values are bound by position, so there must be one value per
+   * placeholder: any other count would give a later condition the wrong value. An array for a single
+   * placeholder is a list (`IN (?)`); an empty one matches nothing.
    */
   protected compileCustomOperator(
     key: string,
     value: ConditionValue,
     params: unknown[]
   ): string {
-    if (Array.isArray(value)) {
-      // Multiple placeholders - push all values
-      for (const v of value) {
-        params.push(v);
-      }
-    } else {
-      // Single placeholder
-      params.push(value);
+    const values = Array.isArray(value) ? value : [value];
+    const placeholders = key.split('?').length - 1;
+    if (placeholders === 1 && Array.isArray(value)) {
+      params.push(...values);
+      return key.replace('?', () => values.map(() => '?').join(', ') || 'NULL');
     }
-    // Return key as-is (already contains ? placeholders)
+    if (values.length !== placeholders) {
+      throw new Error(`condition '${key}' has ${placeholders} placeholder(s) but ${values.length} value(s)`);
+    }
+    params.push(...values);
     return key;
   }
 

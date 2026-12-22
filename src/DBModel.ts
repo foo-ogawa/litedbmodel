@@ -2575,7 +2575,11 @@ export abstract class DBModel {
       const keyColumnNames = columnsToNames(keyColumnsArray);
 
       // Convert rows to record format
-      const rowRecords = rowsInput.map(pairs => pairsToRecord(pairs));
+      const rawRecords = rowsInput.map(pairs => pairsToRecord(pairs));
+      // Values are stored through the column's serializer, key columns included, as create / update store them
+      const driverType = this.getDriverType();
+      const sqlBuilder = getSqlBuilder(driverType);
+      const rowRecords = rawRecords.map(r => serializeRecord(this, r, sqlBuilder.typeCast));
 
       // Get union of all value columns across all records (for SKIP support)
       const valueColumnSet = new Set<string>();
@@ -2604,11 +2608,9 @@ export abstract class DBModel {
       }
 
       const tableName = this.getUpdateTableName();
-      const driverType = this.getDriverType();
       const pkeyColumns = this._getPkeyColumnsWithDefault();
       const pkeyColumnNames = columnsToNames(pkeyColumns);
       const sqlCastMap = getSqlCastMap(this);
-      const sqlBuilder = getSqlBuilder(driverType);
 
       // Build skipMap for SqlBuilder
       const skipMap = new Map<number, Set<string>>();
@@ -2635,7 +2637,7 @@ export abstract class DBModel {
         keyColumns: keyColumnNames,
         updateColumns: valueColumnNames,
         records: rowRecords,
-        rawRecords: rowRecords,
+        rawRecords,
         sqlCastMap,
         skipMap,
         returning,
@@ -2861,6 +2863,7 @@ export abstract class DBModel {
       // A given connection is released by whoever acquired it, never here
       const connection = options.connection ?? await handler.getConnection(afterConnectionError ? retryLimit : undefined);
       let destroyConnection = false;
+      let begun = false;
       let committing = false;
       // func sees the connection only through this guard; BEGIN/COMMIT/ROLLBACK use `connection` directly
       let closed = false;
@@ -2883,6 +2886,7 @@ export abstract class DBModel {
 
       try {
         await connection.query('BEGIN');
+        begun = true;
 
         const context: TransactionContext = { connection: guarded, opened: connection };
         let result: R;
@@ -2911,7 +2915,8 @@ export abstract class DBModel {
       } catch (error) {
         destroyConnection = true;
         try {
-          await connection.query('ROLLBACK');
+          // Without a BEGIN of ours there is nothing to undo, and the connection may hold someone else's transaction
+          if (begun) await connection.query('ROLLBACK');
         } catch {
           // ROLLBACK failed — connection is in an unknown state.
           // destroyConnection is already true; original error is preserved.

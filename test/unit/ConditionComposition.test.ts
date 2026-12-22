@@ -168,3 +168,32 @@ describe('a sql condition is ANDed as a unit', () => {
     expect(where([Item.or([[Item.age, 1]], [[Item.age, 2]]), [Item.tenant, 1]])).toBe('((age = ?) OR (age = ?)) AND tenant = ?');
   });
 });
+
+describe('values fill the placeholders of their own condition', () => {
+  const whereOf = (conds: unknown[]) => {
+    const params: unknown[] = [];
+    const text = Item.buildSelectSQL(condsToRecord(conds as never) as never, {}, params).sql.split(' WHERE ')[1];
+    return { text, params };
+  };
+
+  it.each<[string, unknown[]]>([
+    ['more values than placeholders', [sql`${Item.age} BETWEEN ? AND ?`, [1, 2, 3]]],
+    ['fewer values than placeholders', [sql`${Item.age} BETWEEN ? AND ?`, [1]]],
+    ['one value for two placeholders', [sql`${Item.age} BETWEEN ? AND ?`, 1]],
+  ])('%s is an error', async (_name, cond) => {
+    expect(() => whereOf([cond, [Item.tenant, 1]])).toThrow(/placeholder/);
+    await expect((async () => Item.find([cond, [Item.tenant, 1]] as never))()).rejects.toThrow(/placeholder/);
+  });
+
+  it('an array for one placeholder is a list', async () => {
+    expect(whereOf([[sql`${Item.id} IN (?)`, [1, 4]], [Item.tenant, 1]])).toEqual({ text: 'id IN (?, ?) AND tenant = ?', params: [1, 4, 1] });
+    expect(ids(await Item.find([[sql`${Item.id} IN (?)`, [1, 4]], [Item.tenant, 1]] as never))).toEqual([1]);
+    expect(await Item.find([[sql`${Item.id} IN (?)`, []]] as never)).toEqual([]);
+  });
+
+  it.each([true, false, null])('%s is bound to its placeholder', (value) => {
+    expect(whereOf([[sql`${Item.name} = ?`, value], [Item.tenant, 1]])).toEqual({ text: 'name = ? AND tenant = ?', params: [value, 1] });
+    // (a `null` interpolated by the tag is written as NULL, not bound)
+    if (value !== null) expect(whereOf([sql`${Item.name} = ${value}`, [Item.tenant, 1]])).toEqual({ text: 'name = ? AND tenant = ?', params: [value, 1] });
+  });
+});

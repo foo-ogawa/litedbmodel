@@ -57,6 +57,18 @@ export function asOperand(sql: string): string {
   return LOOSER_THAN_AND.test(sql) && !isOneGroup(sql.trim()) ? `(${sql})` : sql;
 }
 
+/**
+ * A number written into the SQL text. The declared type does not hold at run time, so anything but a
+ * finite number is refused.
+ * @internal
+ */
+export function numberText(value: number, what: string): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new TypeError(`${what} must be a finite number (got ${typeof value})`);
+  }
+  return String(value);
+}
+
 // ============================================
 // DBToken - Base class for value wrappers
 // ============================================

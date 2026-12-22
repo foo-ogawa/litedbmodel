@@ -17,6 +17,8 @@ interface BetterSqlite3Database {
 }
 
 interface BetterSqlite3Statement {
+  /** Whether the statement returns rows (SELECT, RETURNING, WITH … SELECT, a reading PRAGMA …) */
+  readonly reader: boolean;
   run(...params: unknown[]): { changes: number; lastInsertRowid: number | bigint };
   all(...params: unknown[]): unknown[];
   get(...params: unknown[]): unknown;
@@ -56,37 +58,33 @@ function convertParams(params: unknown[]): unknown[] {
 }
 
 // ============================================
+// Statement Execution
+// ============================================
+
+/** Run one statement; the statement itself says whether it returns rows. */
+function runStatement(db: BetterSqlite3Database, sql: string, params: unknown[]): QueryResult {
+  const stmt = db.prepare(sql);
+  if (stmt.reader) {
+    const rows = stmt.all(...params) as Record<string, unknown>[];
+    return { rows, rowCount: rows.length };
+  }
+  return { rows: [], rowCount: stmt.run(...params).changes };
+}
+
+// ============================================
 // SQLite Connection Wrapper
 // ============================================
 
+/** The database's one connection, lent to one holder at a time (see SqliteDriver.getConnection). */
 class SqliteConnection implements DBConnection {
-  constructor(private db: BetterSqlite3Database) {}
+  constructor(private db: BetterSqlite3Database, private onRelease: () => void) {}
 
   async query(sql: string, params?: unknown[]): Promise<QueryResult> {
-    const stmt = this.db.prepare(sql);
-    const normalizedSql = sql.trim().toUpperCase();
-    const convertedParams = convertParams(params || []);
-
-    // Determine if this is a SELECT-like query that returns data
-    // Note: WITH can be followed by UPDATE/DELETE without RETURNING, which doesn't return data
-    const isSelectLike = normalizedSql.startsWith('SELECT') ||
-      normalizedSql.includes('RETURNING');
-    
-    // WITH ... SELECT returns data, but WITH ... UPDATE/DELETE without RETURNING doesn't
-    const isWithSelect = normalizedSql.startsWith('WITH') && !normalizedSql.includes('UPDATE') && !normalizedSql.includes('DELETE');
-    
-    if (isSelectLike || isWithSelect) {
-      const rows = stmt.all(...convertedParams) as Record<string, unknown>[];
-      return { rows, rowCount: rows.length };
-    } else {
-      // INSERT, UPDATE, DELETE
-      const result = stmt.run(...convertedParams);
-      return { rows: [], rowCount: result.changes };
-    }
+    return runStatement(this.db, sql, convertParams(params || []));
   }
 
   release(_error?: Error | boolean): void {
-    // SQLite doesn't have connection pooling, so this is a no-op
+    this.onRelease();
   }
 }
 
@@ -107,6 +105,8 @@ export class SqliteDriver implements DBDriver {
   private db: BetterSqlite3Database | null = null;
   private config: DBConfig;
   private logger: Logger;
+  /** Settles when the connection is free: the end of the queue of its holders. `null`: nobody holds it. */
+  private lent: Promise<void> | null = null;
 
   constructor(options: DBDriverOptions) {
     this.config = options.config;
@@ -138,30 +138,38 @@ export class SqliteDriver implements DBDriver {
   }
 
   /**
-   * Execute a read query
+   * Wait for the connection to be released, as long as a pool lets a caller wait for one
+   * (`DBConfig.timeout`).
+   */
+  private async untilReleased(lent: Promise<void>): Promise<void> {
+    const seconds = this.config.timeout || 30;
+    let timer: NodeJS.Timeout | undefined;
+    const expired = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`SQLite: timeout after ${seconds}s waiting for the transaction open on the database to end`)),
+        seconds * 1000
+      );
+    });
+    try {
+      await Promise.race([lent, expired]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Execute a query outside a transaction. While a transaction is open the statement waits for its turn:
+   * run in between, it would be committed or rolled back with it.
    */
   async execute(sql: string, params: unknown[] = []): Promise<QueryResult> {
+    const turn = this.lent && this.db?.inTransaction ? await this.getConnection() : null;
     const db = this.getDb();
     const convertedParams = convertParams(params);
     this.logger.debug(`SQL: ${sql}`, convertedParams);
 
     const startTime = Date.now();
     try {
-      const stmt = db.prepare(sql);
-      const normalizedSql = sql.trim().toUpperCase();
-
-      let result: QueryResult;
-      if (
-        normalizedSql.startsWith('SELECT') ||
-        normalizedSql.startsWith('WITH') ||
-        normalizedSql.includes('RETURNING')
-      ) {
-        const rows = stmt.all(...convertedParams) as Record<string, unknown>[];
-        result = { rows, rowCount: rows.length };
-      } else {
-        const runResult = stmt.run(...convertedParams);
-        result = { rows: [], rowCount: runResult.changes };
-      }
+      const result = runStatement(db, sql, convertedParams);
 
       const duration = Date.now() - startTime;
       this.logger.debug(`Query completed in ${duration}ms, rows: ${result.rowCount}`);
@@ -169,6 +177,8 @@ export class SqliteDriver implements DBDriver {
     } catch (error) {
       this.logger.error(`Query failed: ${sql}`, error);
       throw error;
+    } finally {
+      turn?.release();
     }
   }
 
@@ -180,10 +190,27 @@ export class SqliteDriver implements DBDriver {
   }
 
   /**
-   * Get a connection (returns wrapper around the single db connection)
+   * Lend the connection. SQLite has one, so it goes to one holder at a time, in the order asked:
+   * overlapping transactions run one after the other.
    */
   async getConnection(): Promise<DBConnection> {
-    return new SqliteConnection(this.getDb());
+    const previous = this.lent;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    // The next caller waits for this holder, and for the ones before it
+    const lent = previous ? previous.then(() => held) : held;
+    this.lent = lent;
+    const free = (): void => {
+      release();
+      if (this.lent === lent) this.lent = null;
+    };
+    try {
+      if (previous) await this.untilReleased(previous);
+      return new SqliteConnection(this.getDb(), free);
+    } catch (error) {
+      free();
+      throw error;
+    }
   }
 
   /**
