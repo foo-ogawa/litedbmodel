@@ -20,6 +20,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - PostgreSQL のセッションの時間帯が UTC 以外の場合に、次の日時の値がずれていた（#427）。
   - `QUERY` を持つモデルへの、複合キーまたは `limit` 付きの relation のキー
   - `@column.datetimeArray` の `timestamptz[]` の列への `createMany`・`updateMany`
+- SQLite・MySQL の `@column.datetimeArray` の列を、PostgreSQL の配列の形式で書き込んでいた（#435）。SQLite では読み出すと空の
+  配列になり、MySQL ではエラーになっていた。2.3.8 以前で SQLite に書き込んだ値は、`{…}` の形式の文字列で DB に残っている。
+  読み出すには、JSON の配列の形式（`["…",null]`）に変換する。
 - `@column.datetimeArray` の列に、文字列の配列を `createMany`・`updateMany` で書き込むと、エラーになっていた。
 - PostgreSQL の `createMany`・`updateMany` で、型の宣言の無い列の値が全ての行で `null` の場合に、エラーになっていた（#433）。
 - Rust の runtime が、`Z` またはオフセットの付いた日時の文字列を、PostgreSQL の引数として受け付けていなかった（#428）。

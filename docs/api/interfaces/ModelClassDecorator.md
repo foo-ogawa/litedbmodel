@@ -2,7 +2,7 @@
 
 # Interface: ModelClassDecorator
 
-Defined in: [decorators.ts:1132](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L1132)
+Defined in: [decorators.ts:1130](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L1130)
 
 A class decorator that works under both protocols.
 
@@ -12,7 +12,7 @@ A class decorator that works under both protocols.
 <T extends { new (...args: unknown[]): object }>(constructor: T): T;
 ```
 
-Defined in: [decorators.ts:1133](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L1133)
+Defined in: [decorators.ts:1131](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L1131)
 
 ### Type Parameters
 
@@ -36,7 +36,7 @@ Defined in: [decorators.ts:1133](https://github.com/foo-ogawa/litedbmodel/blob/m
 <T extends { new (...args: unknown[]): object }>(value: T, context: ClassDecoratorContext): T;
 ```
 
-Defined in: [decorators.ts:1134](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L1134)
+Defined in: [decorators.ts:1132](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L1132)
 
 ### Type Parameters
 

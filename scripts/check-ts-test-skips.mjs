@@ -134,6 +134,7 @@ const LIVE_FILES = [
   'test/integration/ConcurrentRequests.test.ts',
   'test/integration/ConnectionErrorRetry.test.ts',
   'test/integration/ConnectionRouting.test.ts',
+  'test/integration/DatetimeArrays.test.ts',
   'test/integration/DatetimeTimezone.test.ts',
   'test/integration/DeclaredTypeContract.test.ts',
   'test/integration/EmitterEndToEnd.test.ts',
@@ -184,6 +185,7 @@ const OFFLINE_FILES = ['test/integration/MiddlewareHooks.test.ts', 'test/integra
  * a database, so it must not be excused), and an entry whose test is gone is stale.
  */
 const OFFLINE_TESTS = [
+  "test/integration/DatetimeArrays.test.ts › sqlite",
   "test/integration/DeclaredTypeContract.test.ts › declared type === value type (#286) sqlite a text column REFUSES a value it cannot serialize (no silent {} in the row)",
   "test/integration/DeclaredTypeContract.test.ts › declared type === value type (#286) sqlite an integer keeps its exact value, and JSON needs a conversion at the boundary",
   "test/integration/DeclaredTypeContract.test.ts › declared type === value type (#286) sqlite every column reads back as the type its family declares",
