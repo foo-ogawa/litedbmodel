@@ -6,7 +6,7 @@
 function formatLocalDate(d: Date): string;
 ```
 
-Defined in: [TypeCast.ts:308](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/TypeCast.ts#L308)
+Defined in: [TypeCast.ts:257](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/TypeCast.ts#L257)
 
 Format Date as YYYY-MM-DD using local time components
 

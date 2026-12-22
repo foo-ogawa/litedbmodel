@@ -22,6 +22,7 @@ import { DBNoValue, DBNotNullValue, dbTupleIn, DBCast, DBCastArray, DBToken } fr
 import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment } from './SqlFragment';
 import { putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
 import type { DriverTypeCast } from './drivers/types';
+import { isDatetime } from './drivers/pg-array-type';
 
 // ============================================
 // OrderColumn Class (Type-safe ORDER BY)
@@ -396,7 +397,8 @@ export function createColumn<ValueType, ModelType = unknown>(
   // __model is a phantom type - not set at runtime, only used for TypeScript type checking
 
   // Condition builder methods - wrap with DBCast if sqlCast is specified
-  if (sqlCast) {
+  // A datetime takes the type of its column (see isDatetime)
+  if (sqlCast && !isDatetime(sqlCast)) {
     // With type casting (e.g., UUID columns)
     fn.eq = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '=') });
     fn.ne = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '!=') });
@@ -943,12 +945,13 @@ export function isOrCond(cond: CondElement | CondElementOf<any>): cond is OrCond
 /**
  * Bind a condition value the way the column's family writes it (`typeCast` is the driver's), so a
  * value matches what a create / update stored — a `Date` on a `@column.datetime()` column included.
- * An array is an IN list: each element binds on its own.
+ * An array is an IN list: each element binds on its own. `undefined` stays itself: written as NULL, it would name
+ * every row whose column is null.
  * @internal
  */
 export function serializeCondValue(col: Column<any, any>, value: unknown, typeCast?: DriverTypeCast): unknown {
   const serialize = col.serialize;
-  if (serialize === undefined) return value;
+  if (serialize === undefined || value === undefined) return value;
   return Array.isArray(value) ? value.map(v => serialize(v, typeCast)) : serialize(value, typeCast);
 }
 
@@ -999,7 +1002,8 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast): [string, unknown
   }
   const bound = serializeCondValue(col, value, typeCast);
   
-  if (sqlCast) {
+  // A datetime takes the type of its column (see isDatetime), and null is IS NULL
+  if (sqlCast && !isDatetime(sqlCast) && bound !== null) {
     // Wrap value with DBCast/DBCastArray for type casting
     if (Array.isArray(bound)) {
       return [col.columnName, new DBCastArray(bound, sqlCast)];

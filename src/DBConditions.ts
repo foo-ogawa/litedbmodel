@@ -163,17 +163,15 @@ export class DBConditions {
       return value.compile(params, key, formatter);
     }
 
-    // Skip other nested conditions (keys starting with __)
-    if (key.startsWith('__')) {
-      if (value instanceof DBConditions) {
-        return `(${value.compile(params, formatter)})`;
-      }
-      return '';
+    // Handle nested DBConditions; one that holds no condition adds nothing
+    if (value instanceof DBConditions) {
+      const sql = value.compile(params, formatter);
+      return sql && `(${sql})`;
     }
 
-    // Handle nested DBConditions
-    if (value instanceof DBConditions) {
-      return `(${value.compile(params, formatter)})`;
+    // Skip other special keys (starting with __)
+    if (key.startsWith('__')) {
+      return '';
     }
 
     // A key with its own `?` placeholders: the value fills them, `null`, booleans and arrays included

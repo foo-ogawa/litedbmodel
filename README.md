@@ -231,12 +231,22 @@ export const Entry = EntryModel.asModel();
 | Option | Type | Description |
 |--------|------|-------------|
 | `order` | `() => OrderSpec` | Default ORDER BY for `find()` |
-| `filter` | `() => Conds` | Auto-applied WHERE conditions |
+| `filter` | `() => Conds` | Conditions every operation on the existing rows applies (see below) |
 | `select` | `string` | Default SELECT columns |
 | `updateTable` | `string` | Table name for INSERT/UPDATE |
 | `group` | `() => Column \| string` | Default GROUP BY |
 
 > **Note:** Options using model columns (`order`, `filter`, `group`) require lazy evaluation `() =>` because the model isn't fully defined when the decorator runs.
+
+**`filter` applies to every operation on the model's existing rows**: `find`, `findOne`, `count`, `findById`,
+`update`, `delete`, `updateMany` and the relations that load the model. It is ANDed with the operation's own
+conditions, and an `update` / `delete` still needs conditions of its own. It does not apply to `create`,
+`createMany` and upserts, to raw SQL (`query`, `execute`), or inside `exists()` / `inSubquery()`. To reach the rows
+it leaves out, use raw SQL or a model of the same table without a `filter`.
+
+Do not qualify the columns of a `filter` with the table name: `updateMany` and a composite-key `findById` alias the
+table, so they fail on a condition such as `entries.is_deleted = false`. Write the column alone, as
+`[Entry.is_deleted, false]` and `` sql`${Entry.is_deleted} = ${false}` `` do.
 
 ---
 
@@ -585,6 +595,17 @@ await User.find([
   sql`${User.deleted_at} IS NULL`,
 ]);
 ```
+
+To search for text that may hold `%`, `_` or `\`, escape it with `makeLikeString`. PostgreSQL and MySQL take `\` as
+the escape character by default. SQLite has no default, so the condition names it:
+
+```typescript
+await User.find([[sql`${User.name} LIKE ?`, User.makeLikeString(text)]]);               // PostgreSQL, MySQL
+await User.find([[sql`${User.name} LIKE ? ESCAPE '\\'`, User.makeLikeString(text)]]);   // SQLite
+```
+
+The PostgreSQL JSONB operators `?`, `?|` and `?&` cannot be told apart from a placeholder. Call `jsonb_exists`,
+`jsonb_exists_any` and `jsonb_exists_all` instead.
 
 ### OR Conditions and ORDER BY
 

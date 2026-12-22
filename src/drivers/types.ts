@@ -179,6 +179,12 @@ export interface DriverTypeCast {
 // ============================================
 
 /**
+ * ` AND (<the model's default filter>)`, or an empty string for a model that has none.
+ * @internal
+ */
+export type FilterClause = (params: unknown[]) => string;
+
+/**
  * Options for building INSERT SQL
  * @internal
  */
@@ -198,6 +204,8 @@ export interface InsertBuildOptions {
   onConflictUpdate?: 'all' | string[];
   /** RETURNING clause */
   returning?: string;
+  /** The returned column the database numbers (AUTO_INCREMENT), for a driver without RETURNING to find the rows by */
+  autoIncrement?: string;
 }
 
 /**
@@ -217,6 +225,8 @@ export interface UpdateManyBuildOptions {
   skipMap?: Map<number, Set<string>>;
   /** RETURNING clause */
   returning?: string;
+  /** The model's default filter: its values are appended to `params`, its text ANDed after the key predicate */
+  filter?: FilterClause;
 }
 
 /**
@@ -237,6 +247,8 @@ export interface SelectPkeysOptions {
   pkeyColumns: string[];
   keyColumns: string[];
   keyValues: unknown[][];
+  /** The model's default filter: its values are appended to `params`, its text ANDed after the key predicate */
+  filter?: FilterClause;
 }
 
 /**
@@ -249,6 +261,8 @@ export interface FindByPkeysOptions {
   pkeyValues: unknown[][];
   selectColumn: string;
   sqlCastMap?: Map<string, string>;
+  /** The model's default filter: its values are appended to `params`, its text ANDed after the key predicate */
+  filter?: FilterClause;
 }
 
 /**
@@ -295,11 +309,5 @@ export interface SqlBuilder {
    * @returns Formatted RETURNING clause or undefined if not supported
    */
   buildReturning(tableName: string, columns: string[], alias?: string): string | undefined;
-
-  /**
-   * Infer PostgreSQL type from JavaScript value
-   * Returns null for non-PostgreSQL drivers
-   */
-  inferPgType?(val: unknown): string;
 }
 

@@ -763,7 +763,7 @@ describe('DBModel integration: QUERY as SqlFragment', () => {
     }
 
     expect(QFModel.isQueryBased()).toBe(true);
-    expect((QFModel as any)._getQuerySQL()).toBe('SELECT id, name FROM users WHERE active = ?');
+    expect((QFModel as any)._resolveQuery().sql).toBe('SELECT id, name FROM users WHERE active = ?');
     expect(QFModel.getQueryParams()).toEqual([true]);
   });
 

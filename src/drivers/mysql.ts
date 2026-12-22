@@ -178,11 +178,26 @@ function convertOnConflictToMysql(sql: string): string {
 }
 
 /**
- * Extract table name from INSERT statement
+ * The rows an `INSERT … RETURNING` wrote, which MySQL cannot return itself: those whose AUTO_INCREMENT column,
+ * named by the `auto_increment` comment the SQL builder adds (`id` in a statement written by hand), counts up
+ * from `insertId`. `undefined` when the INSERT generated no such value.
  */
-function extractTableName(sql: string): string | null {
-  const match = sql.match(/INSERT INTO\s+(\w+)/i);
-  return match ? match[1] : null;
+async function selectInserted(
+  query: (sql: string, params: unknown[]) => Promise<[unknown, ...unknown[]]>,
+  insertSql: string,
+  returning: string,
+  result: unknown,
+): Promise<QueryResult | undefined> {
+  const { insertId = 0, affectedRows = 1 } = result as { insertId?: number; affectedRows?: number };
+  const table = /^\s*INSERT\s+(?:IGNORE\s+)?INTO\s+([\w.`]+)/i.exec(insertSql)?.[1];
+  if (table === undefined || affectedRows <= 0 || insertId <= 0) return undefined;
+  const key = /\/\*auto_increment=(.+)\*\/$/.exec(returning)?.[1] ?? 'id';
+  const columns = returning.replace(/\s*\/\*auto_increment=.+\*\/$/, '');
+  const [rows] = await query(
+    `SELECT ${columns} FROM ${table} WHERE ${key} >= ? AND ${key} < ? ORDER BY ${key}`,
+    [insertId, insertId + affectedRows],
+  );
+  return { rows: rows as Record<string, unknown>[], rowCount: (rows as unknown[]).length };
 }
 
 /**
@@ -236,26 +251,9 @@ class MysqlConnection implements DBConnection {
     
     // For INSERT with RETURNING, fetch the affected rows
     if (hasReturning) {
-      const resultObj = result as unknown as Record<string, unknown>;
-      const tableName = extractTableName(sql);
-      
-      if (tableName && sql.trim().toUpperCase().startsWith('INSERT')) {
-        const insertId = resultObj.insertId as number;
-        const affectedRows = (resultObj.affectedRows as number) ?? 1;
-        
-        if (affectedRows > 0 && insertId > 0) {
-          const cols = returningCols === '*' ? '*' : returningCols;
-          const selectSql = `SELECT ${cols} FROM ${tableName} WHERE id >= ? AND id < ?`;
-          const [selectResult] = await this.connection.query(selectSql, [insertId, insertId + affectedRows]);
-          const rows = selectResult as unknown as Record<string, unknown>[];
-          return {
-            rows,
-            rowCount: rows.length,
-          };
-        }
-      }
+      const inserted = await selectInserted((s, p) => this.connection.query(s, p), sql, returningCols, result);
+      if (inserted) return inserted;
     }
-    
     // Regular write result
     const resultObj = result as unknown as Record<string, unknown>;
     const rowCount = (resultObj.affectedRows as number) ?? 0;
@@ -332,26 +330,10 @@ export class MysqlDriver implements DBDriver {
       
       // For INSERT/UPDATE/DELETE with RETURNING, fetch the affected rows
       if (hasReturning) {
-        const resultObj = result as unknown as Record<string, unknown>;
-        const tableName = extractTableName(sql);
-        
-        if (tableName && sql.trim().toUpperCase().startsWith('INSERT')) {
-          const insertId = resultObj.insertId as number;
-          const affectedRows = (resultObj.affectedRows as number) ?? 1;
-          
-          // For single insert, use insertId
-          // For bulk insert, fetch rows from insertId to insertId + affectedRows - 1
-          if (affectedRows > 0 && insertId > 0) {
-            const cols = returningCols === '*' ? '*' : returningCols;
-            const selectSql = `SELECT ${cols} FROM ${tableName} WHERE id >= ? AND id < ?`;
-            const [selectResult] = await pool.query(selectSql, [insertId, insertId + affectedRows]);
-            const rows = selectResult as unknown as Record<string, unknown>[];
-            this.logger.debug(`Insert completed in ${duration}ms, rows: ${rows.length}`);
-            return {
-              rows,
-              rowCount: rows.length,
-            };
-          }
+        const inserted = await selectInserted((s, p) => pool.query(s, p), sql, returningCols, result);
+        if (inserted) {
+          this.logger.debug(`Insert completed in ${duration}ms, rows: ${inserted.rowCount}`);
+          return inserted;
         }
       }
       
@@ -406,24 +388,10 @@ export class MysqlDriver implements DBDriver {
       
       // For INSERT/UPDATE/DELETE with RETURNING, fetch the affected rows
       if (hasReturning) {
-        const resultObj = result as unknown as Record<string, unknown>;
-        const tableName = extractTableName(sql);
-        
-        if (tableName && sql.trim().toUpperCase().startsWith('INSERT')) {
-          const insertId = resultObj.insertId as number;
-          const affectedRows = (resultObj.affectedRows as number) ?? 1;
-          
-          if (affectedRows > 0 && insertId > 0) {
-            const cols = returningCols === '*' ? '*' : returningCols;
-            const selectSql = `SELECT ${cols} FROM ${tableName} WHERE id >= ? AND id < ?`;
-            const [selectResult] = await conn.query(selectSql, [insertId, insertId + affectedRows]);
-            const rows = selectResult as unknown as Record<string, unknown>[];
-            this.logger.debug(`Insert completed in ${duration}ms, rows: ${rows.length}`);
-            return {
-              rows,
-              rowCount: rows.length,
-            };
-          }
+        const inserted = await selectInserted((s, p) => conn.query(s, p), sql, returningCols, result);
+        if (inserted) {
+          this.logger.debug(`Insert completed in ${duration}ms, rows: ${inserted.rowCount}`);
+          return inserted;
         }
       }
       
