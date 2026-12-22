@@ -2,6 +2,7 @@
  * litedbmodel - Type Definitions
  */
 
+import type { SecureContextOptions } from 'node:tls';
 import type { Column, OrderSpec, Conds } from './Column';
 import type { DBConnection } from './drivers/types';
 
@@ -62,6 +63,35 @@ export interface ModelOptions {
 // Database Configuration
 // ============================================
 
+/** The `SecureContextOptions` that `mysql2` reads from `ssl`; it ignores the others. */
+type Mysql2SecureContextOption =
+  | 'pfx' | 'key' | 'passphrase' | 'cert' | 'ca' | 'crl'
+  | 'ciphers' | 'ecdhCurve' | 'sigalgs' | 'secureOptions' | 'minVersion' | 'maxVersion';
+
+/**
+ * Connection security options of the `mysql2` driver, passed to `mysql2` as they are. An option that is
+ * not set keeps the `mysql2` default. See the `mysql2` documentation for their meaning.
+ *
+ * MySQL 8 authenticates with `caching_sha2_password` by default. Over a connection without TLS, `mysql2`
+ * 3.26.0 and later rejects it unless `serverPublicKey` or `allowPublicKeyRetrieval` is set.
+ */
+export interface Mysql2ConnectionOptions {
+  /** TLS options, or the name of a `mysql2` SSL profile. Prefer TLS over the two options below. */
+  readonly ssl?: string | (Pick<SecureContextOptions, Mysql2SecureContextOption> & { rejectUnauthorized?: boolean; verifyIdentity?: boolean });
+  /**
+   * The server's trusted RSA public key (PEM), used to encrypt the password without TLS.
+   * Effective with `mysql2` 3.26.0 or later: 3.25.x ignores it with a warning and requests the key from
+   * the server, so the key is NOT pinned there.
+   */
+  readonly serverPublicKey?: string | Buffer;
+  /**
+   * Allow requesting the server's RSA public key without TLS. The key cannot be verified: anyone on the
+   * network path can substitute their own and recover the password.
+   * Effective with `mysql2` 3.26.0 or later: 3.25.x ignores it with a warning and always requests the key.
+   */
+  readonly allowPublicKeyRetrieval?: boolean;
+}
+
 /**
  * Database connection configuration.
  * Used in `DBConfigOptions.config` and `DBConfigOptions.writerConfig`.
@@ -106,6 +136,8 @@ export interface DBConfig {
   keepAlive?: boolean;
   /** Delay in milliseconds before first keepalive probe (default: 10000) */
   keepAliveInitialDelayMillis?: number;
+  /** TLS and public key options of the `mysql2` driver (`driver: 'mysql'` only) */
+  mysql2?: Mysql2ConnectionOptions;
 }
 
 // ============================================

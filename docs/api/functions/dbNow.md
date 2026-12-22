@@ -6,7 +6,7 @@
 function dbNow(): DBImmediateValue;
 ```
 
-Defined in: [DBValues.ts:366](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBValues.ts#L366)
+Defined in: [DBValues.ts:424](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBValues.ts#L424)
 
 Create a NOW() value
 

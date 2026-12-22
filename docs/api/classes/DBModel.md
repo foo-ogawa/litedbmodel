@@ -1752,7 +1752,7 @@ null by default, or PkeyResult if returning: true
 static execute(sql: string, params?: unknown[]): Promise<ExecuteResult>;
 ```
 
-Defined in: [DBModel.ts:2698](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2698)
+Defined in: [DBModel.ts:2700](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2700)
 
 Execute raw SQL query.
 Accepts either a SQL string with params, or a `SqlFragment` from `sql` tagged template.
@@ -1792,7 +1792,7 @@ QueryResult with rows, rowCount
 static execute(fragment: SqlFragment | SqlCondition | SqlTypedFragment): Promise<ExecuteResult>;
 ```
 
-Defined in: [DBModel.ts:2699](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2699)
+Defined in: [DBModel.ts:2701](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2701)
 
 Execute raw SQL query.
 Accepts either a SQL string with params, or a `SqlFragment` from `sql` tagged template.
@@ -1831,7 +1831,7 @@ const result = await DBModel.execute(
 static query<T extends typeof DBModel>(this: T, sql: string, params?: unknown[]): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [DBModel.ts:2754](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2754)
+Defined in: [DBModel.ts:2756](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2756)
 
 Execute raw SQL and return model instances.
 The SQL should return columns matching the model's properties.
@@ -1880,7 +1880,7 @@ Model instances
 static inTransaction(): boolean;
 ```
 
-Defined in: [DBModel.ts:2786](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2786)
+Defined in: [DBModel.ts:2788](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2788)
 
 Check if currently in a transaction
 
@@ -1896,7 +1896,7 @@ Check if currently in a transaction
 static transaction<R>(func: () => Promise<R>, options?: TransactionOptions): Promise<R>;
 ```
 
-Defined in: [DBModel.ts:2824](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2824)
+Defined in: [DBModel.ts:2826](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2826)
 
 Execute a function within a transaction
 All model operations inside the callback will use the same database connection.
@@ -1955,7 +1955,7 @@ Result of the function
 static acquireConnection(): Promise<DBConnection>;
 ```
 
-Defined in: [DBModel.ts:2947](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2947)
+Defined in: [DBModel.ts:2952](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L2952)
 
 Acquire a writer connection (the one `transaction()` takes) and return it. Pass it as
 `TransactionOptions.connection` to open transactions on it, so that connections can be taken in
@@ -1974,7 +1974,7 @@ twice; `release(error)` destroys the connection instead of returning it to the p
 static getCurrentConnection(): DBConnection | null;
 ```
 
-Defined in: [DBModel.ts:3001](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3001)
+Defined in: [DBModel.ts:3006](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3006)
 
 Get current transaction connection
 Use this to execute raw SQL queries within a transaction
@@ -2004,7 +2004,7 @@ Current DBConnection if in a transaction, null otherwise
 static getCurrentClient(): DBConnection | null;
 ```
 
-Defined in: [DBModel.ts:3009](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3009)
+Defined in: [DBModel.ts:3014](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3014)
 
 > **Deprecated** Use getCurrentConnection() instead
 
@@ -2020,7 +2020,7 @@ Defined in: [DBModel.ts:3009](https://github.com/foo-ogawa/litedbmodel/blob/v1.x
 static withWriter<R>(func: () => Promise<R>): Promise<R>;
 ```
 
-Defined in: [DBModel.ts:3034](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3034)
+Defined in: [DBModel.ts:3039](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3039)
 
 Execute a function with explicit writer connection access.
 Use this when you need to read from writer to avoid replication lag.
@@ -2066,7 +2066,7 @@ Result of the function
 static createDBBase(config: DBConfig, options?: DBConfigOptions): typeof DBModel;
 ```
 
-Defined in: [DBModel.ts:3096](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3096)
+Defined in: [DBModel.ts:3101](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3101)
 
 Create an independent database base class.
 Use this to connect to multiple databases with isolated configurations.
@@ -2125,7 +2125,7 @@ A new DBModel subclass with its own connection pool
 reload(forUpdate?: boolean): Promise<this | null>;
 ```
 
-Defined in: [DBModel.ts:3169](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3169)
+Defined in: [DBModel.ts:3174](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBModel.ts#L3174)
 
 Reload this instance from the database
 

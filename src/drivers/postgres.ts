@@ -11,6 +11,7 @@ import { isConnectionError, isResendableStatement, acquireCheckedConnection, DEF
 
 // pg types (loaded dynamically)
 type Pool = import('pg').Pool;
+type PoolConfig = import('pg').PoolConfig;
 type PoolClient = import('pg').PoolClient;
 
 // ============================================
@@ -37,10 +38,31 @@ function getPgModule(): typeof import('pg') {
 }
 
 /**
- * Get pool cache key from config
+ * The options a pool is opened with, read by both the pool and its cache key.
+ */
+function poolOptions(config: DBConfig): PoolConfig {
+  return {
+    host: config.host,
+    port: config.port,
+    database: config.database,
+    user: config.user,
+    password: config.password,
+    max: config.max || 10,
+    connectionTimeoutMillis: (config.timeout || 30) * 1000,
+    idleTimeoutMillis: config.idleTimeoutMillis ?? 10000,
+    query_timeout: (config.queryTimeout || 30) * 1000,
+    // Server-side limit too: query_timeout alone leaves the statement (and its locks) running
+    statement_timeout: (config.queryTimeout || 30) * 1000,
+    keepAlive: config.keepAlive,
+    keepAliveInitialDelayMillis: config.keepAliveInitialDelayMillis,
+  };
+}
+
+/**
+ * Cache key of a pool: all of its options, so that only configurations opening the same pool share one.
  */
 function getPoolKey(config: DBConfig): string {
-  return `${config.host}:${config.port}/${config.database}`;
+  return JSON.stringify(poolOptions(config));
 }
 
 /**
@@ -52,21 +74,7 @@ function getPool(config: DBConfig): Pool {
   let pool = pools.get(key);
   if (!pool) {
     const { Pool } = getPgModule();
-    pool = new Pool({
-      host: config.host,
-      port: config.port,
-      database: config.database,
-      user: config.user,
-      password: config.password,
-      max: config.max || 10,
-      connectionTimeoutMillis: (config.timeout || 30) * 1000,
-      idleTimeoutMillis: config.idleTimeoutMillis ?? 10000,
-      query_timeout: (config.queryTimeout || 30) * 1000,
-      // Server-side limit too: query_timeout alone leaves the statement (and its locks) running
-      statement_timeout: (config.queryTimeout || 30) * 1000,
-      keepAlive: config.keepAlive,
-      keepAliveInitialDelayMillis: config.keepAliveInitialDelayMillis,
-    });
+    pool = new Pool(poolOptions(config));
     pool.on('error', (err) => {
       // Prevent unhandled error crash from idle client disconnections
       defaultLogger.warn('Pool idle client error', err);

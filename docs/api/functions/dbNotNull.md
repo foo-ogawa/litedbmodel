@@ -6,7 +6,7 @@
 function dbNotNull(): DBNotNullValue;
 ```
 
-Defined in: [DBValues.ts:345](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBValues.ts#L345)
+Defined in: [DBValues.ts:403](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBValues.ts#L403)
 
 Create a NOT NULL value
 
