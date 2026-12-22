@@ -27,6 +27,7 @@ export {
   type DBConfig,
   type DBConnection,
 } from './DBHandler';
+export type { Mysql2ConnectionOptions } from './types';
 export { DBConditions, DBOrConditions, and, or as _legacyOr, normalizeConditions, type ConditionObject, type ConditionValue } from './DBConditions';
 
 // ============================================

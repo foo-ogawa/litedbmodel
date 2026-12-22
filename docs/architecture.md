@@ -454,6 +454,8 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
    （`constraint_violation` / `foreign_key_violation` / `retryable` / `driver_error`）と bc の `PolicyKind`
    （fail / retry / continue）を運ぶ。未知コードは loud（silent catch-all にしない）。
 5. **各言語ランタイム**: 実行コンテキスト・接続ルーティング・relation grouping・列型 de-box・typed-object。
+   TS の MySQL の pool は、v1 driver・SCP の runtime とも `` `mysqlConnectionOptions` (`src/scp/makesql/pool-executor.ts`) ``
+   が組み立てる接続先と `DBConfig.mysql2`（TLS・公開鍵。既定は mysql2 のまま）で開く。
 
 **bc から得る（実装しない）:** component-graph IR 構造・Expression 評価・Execution Plan 実行・
 `runBehavior` / `validateEnvelope`・codegen 基盤・conformance runner。

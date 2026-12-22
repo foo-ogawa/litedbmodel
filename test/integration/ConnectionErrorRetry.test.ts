@@ -181,7 +181,7 @@ describe.skipIf(skipIntegrationTests)('a retry after the pool\'s connections wer
     await pgAdmin.connect();
     await pgAdmin.query(`DROP TABLE IF EXISTS ${TBL}`);
     await pgAdmin.query(`CREATE TABLE ${TBL} (id serial PRIMARY KEY, label text NOT NULL)`);
-    myAdmin = await mysql.createConnection({ host: mysqlConfig.host, port: mysqlConfig.port, database: mysqlConfig.database, user: mysqlConfig.user, password: mysqlConfig.password });
+    myAdmin = await mysql.createConnection({ host: mysqlConfig.host, port: mysqlConfig.port, database: mysqlConfig.database, user: mysqlConfig.user, password: mysqlConfig.password, allowPublicKeyRetrieval: true });
     await myAdmin.query(`DROP TABLE IF EXISTS ${TBL}`);
     await myAdmin.query(`CREATE TABLE ${TBL} (id int AUTO_INCREMENT PRIMARY KEY, label varchar(32) NOT NULL)`);
   });
@@ -290,7 +290,7 @@ describe.skipIf(skipIntegrationTests)('a retry after the pool\'s connections wer
 
   it('SCP withTransactionAsync (mysql) retries on a live connection and commits once', async () => {
     const proxy = await staleProxy(mysqlConfig.host!, mysqlConfig.port!);
-    const pool = mysql.createPool({ host: '127.0.0.1', port: proxy.port, database: mysqlConfig.database, user: mysqlConfig.user, password: mysqlConfig.password, connectionLimit: POOL_SIZE });
+    const pool = mysql.createPool({ host: '127.0.0.1', port: proxy.port, database: mysqlConfig.database, user: mysqlConfig.user, password: mysqlConfig.password, allowPublicKeyRetrieval: true, connectionLimit: POOL_SIZE });
     try {
       const killed = await idsOf(POOL_SIZE, () => pool.getConnection(), mysqlId, (c) => c.release());
       proxy.stale();

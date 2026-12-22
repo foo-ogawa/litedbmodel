@@ -8,6 +8,7 @@
 import 'reflect-metadata';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { DBModel, model, column, ColumnsOf, closeAllPools } from '../../src';
+import { MysqlDriver } from '../../src/drivers';
 import { mysqlConfig } from '../helpers/setup';
 import type { DBConfig } from '../../src';
 
@@ -836,5 +837,25 @@ describe('MySQL Driver', () => {
       expect(found2!.timestamp_val).toBeNull();
     });
   });
-});
 
+  describe('DBConfig.mysql2', () => {
+    // The test server's certificate is self-signed.
+    const tlsConfig: DBConfig = { ...testConfig, mysql2: { ssl: { rejectUnauthorized: false } } };
+    const cipherSql = "SHOW SESSION STATUS LIKE 'Ssl_cipher'";
+
+    it('connects DBModel over TLS with mysql2.ssl', async () => {
+      const Tls = DBModel.createDBBase(tlsConfig);
+      const { rows } = await Tls.execute(cipherSql);
+      expect(rows[0].Value).not.toBe('');
+      const plain = await DBModel.execute(cipherSql);
+      expect(plain.rows[0].Value).toBe('');
+    });
+
+    it('connects the v1 driver over TLS with mysql2.ssl', async () => {
+      const { rows } = await new MysqlDriver({ config: tlsConfig }).execute(cipherSql);
+      expect(rows[0].Value).not.toBe('');
+      const plain = await new MysqlDriver({ config: testConfig }).execute(cipherSql);
+      expect(plain.rows[0].Value).toBe('');
+    });
+  });
+});

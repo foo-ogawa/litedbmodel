@@ -7,13 +7,20 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [2.3.7] - 2026-12-22
 
-**mysql2 の宣言の下限を、GHSA-f763-mv98-7rv9 の修正版 3.25.0 に引き上げた。**
+**mysql2 の宣言の下限を、GHSA-f763-mv98-7rv9 の修正版 3.25.0 に引き上げ、mysql2 の TLS・公開鍵の設定を指定できるようにした。**
 
 ### Security
 
 - `peerDependencies`・`devDependencies` の mysql2 の下限を `^3.25.0` にした（GHSA-f763-mv98-7rv9・high の修正版）。
   これまでの下限 `^3.23.1` は、修正前の版を範囲に含んでいた。mysql2 3.24.6 以前を使用している場合は、3.25.0 以上に更新する。
 - lockfile（`package-lock.json`）の mysql2 を 3.24.6 から 3.27.0 に更新した（#420）。
+
+### Added
+
+- `DBConfig.mysql2`（`ssl`・`serverPublicKey`・`allowPublicKeyRetrieval`）を追加した。値は `mysql2` にそのまま渡し、
+  指定しない項目は `mysql2` の既定のままとする。mysql2 3.26.0 以降は、TLS なしの接続で `caching_sha2_password`
+  （MySQL 8 の既定の認証）を既定で拒否する。これまでの litedbmodel には、この 3 つを指定する方法が無かった。
+  `serverPublicKey`・`allowPublicKeyRetrieval` が有効なのは mysql2 3.26.0 以上で、3.25.x では警告が出て無視される。
 
 ## [2.3.6] - 2026-12-10
 

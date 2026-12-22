@@ -71,13 +71,14 @@ const MY = {
   database: process.env.TEST_MYSQL_DB || 'testdb',
   user: process.env.TEST_MYSQL_USER || 'testuser',
   password: process.env.TEST_MYSQL_PASSWORD || 'testpass',
+  allowPublicKeyRetrieval: true, // MySQL 8 default auth without TLS, against the local test server only
   connectionLimit: 8,
 };
 
 // The same connection params as ConnectionConfig fields (no driver-specific `max`/`connectionLimit`,
 // which the ConnectionConfig contract expresses as `maxPool`) — for feeding buildRoutingConfig.
 const PG_CONN = { host: PG.host, port: PG.port, database: PG.database, user: PG.user, password: PG.password } as const;
-const MY_CONN = { host: MY.host, port: MY.port, database: MY.database, user: MY.user, password: MY.password } as const;
+const MY_CONN = { host: MY.host, port: MY.port, database: MY.database, user: MY.user, password: MY.password, mysql2: { allowPublicKeyRetrieval: MY.allowPublicKeyRetrieval } } as const;
 
 const TBL = 'scp_route';
 

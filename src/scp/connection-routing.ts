@@ -35,6 +35,7 @@
  */
 
 import type { AsyncConnectionPool } from './exec-context';
+import type { Mysql2ConnectionOptions } from '../types';
 import { currentRequestScope } from '../RequestScope';
 
 // ── The runtime config (C3) — mirrors v1 DBConfig/DBConfigOptions ──────────────
@@ -88,6 +89,8 @@ export interface ConnectionConfig {
   readonly searchPath?: string;
   /** MySQL connection charset / PG client_encoding set on each pooled connection. */
   readonly charset?: string;
+  /** Options of the TypeScript `mysql2` driver; the native ports use other drivers and have no counterpart. */
+  readonly mysql2?: Mysql2ConnectionOptions;
 }
 
 /** The resolved (defaults-applied) config the pool builder consumes — no `undefined` holes on the knobs. */
@@ -107,6 +110,7 @@ export interface ResolvedConnectionConfig {
   readonly idleTimeoutMillis: number;
   readonly searchPath?: string;
   readonly charset?: string;
+  readonly mysql2?: Mysql2ConnectionOptions;
 }
 
 /**
@@ -130,6 +134,7 @@ export function resolveConnectionConfig(config: ConnectionConfig = {}): Resolved
     idleTimeoutMillis: config.idleTimeoutMillis ?? 10000,
     ...(config.searchPath !== undefined ? { searchPath: config.searchPath } : {}),
     ...(config.charset !== undefined ? { charset: config.charset } : {}),
+    ...(config.mysql2 !== undefined ? { mysql2: config.mysql2 } : {}),
   };
 }
 

@@ -60,6 +60,7 @@ use it, start with the [API Guide](../api-guide.md).
 - [SqlTypedFragment](interfaces/SqlTypedFragment.md)
 - [SqlCondition](interfaces/SqlCondition.md)
 - [ColumnOptions](interfaces/ColumnOptions.md)
+- [Mysql2ConnectionOptions](interfaces/Mysql2ConnectionOptions.md)
 - [DBConfig](interfaces/DBConfig.md)
 - [SelectOptions](interfaces/SelectOptions.md)
 - [InsertOptions](interfaces/InsertOptions.md)

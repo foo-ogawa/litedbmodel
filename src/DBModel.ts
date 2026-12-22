@@ -289,6 +289,7 @@ export abstract class DBModel {
           ...(config.idleTimeoutMillis !== undefined ? { idleTimeoutMillis: config.idleTimeoutMillis } : {}),
           ...(config.keepAlive !== undefined ? { keepAlive: config.keepAlive } : {}),
           ...(config.keepAliveInitialDelayMillis !== undefined ? { keepAliveInitialDelayMillis: config.keepAliveInitialDelayMillis } : {}),
+          ...(config.mysql2 !== undefined ? { mysql2: config.mysql2 } : {}),
           driver: driver as 'postgres' | 'mysql',
         },
         {
