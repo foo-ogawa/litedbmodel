@@ -955,21 +955,20 @@ function isCompositeKeys(keys: KeyPair | CompositeKeyPairs): keys is CompositeKe
 function parseKeys(keys: KeyPair | CompositeKeyPairs): {
   sourceKeys: string[];
   targetKeys: string[];
-  targetModelName: string;
+  target: Column;
 } {
   if (isCompositeKeys(keys)) {
     // Composite keys: [[sourceKey1, targetKey1], [sourceKey2, targetKey2], ...]
     const sourceKeys = keys.map(pair => pair[0].columnName);
     const targetKeys = keys.map(pair => pair[1].columnName);
-    const targetModelName = keys[0][1].modelName;
-    return { sourceKeys, targetKeys, targetModelName };
+    return { sourceKeys, targetKeys, target: keys[0][1] };
   } else {
     // Single key pair: [sourceKey, targetKey]
     const [sourceKey, targetKey] = keys;
     return {
       sourceKeys: [sourceKey.columnName],
       targetKeys: [targetKey.columnName],
-      targetModelName: targetKey.modelName,
+      target: targetKey,
     };
   }
 }
@@ -1046,8 +1045,10 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
   // Use tableName if provided, otherwise derive from model name (lowercase)
   const effectiveTableName = tableName ?? modelName.toLowerCase();
   for (const [propKey, meta] of columns) {
+    const col = createColumn(meta.columnName, effectiveTableName, modelName, propKey, meta.sqlCast, meta.serialize);
+    Object.defineProperty(col, 'modelClass', { value: constructor });
     Object.defineProperty(constructor, propKey, {
-      value: createColumn(meta.columnName, effectiveTableName, modelName, propKey, meta.sqlCast, meta.serialize),
+      value: col,
       writable: false,
       enumerable: true,
       configurable: false,
@@ -1112,12 +1113,12 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
         // Slow path: load relation and cache result
         // Call the factory to get keys (lazy resolution for circular references)
         const keys = keysFactory();
-        const { sourceKeys, targetKeys, targetModelName } = parseKeys(keys);
+        const { sourceKeys, targetKeys, target } = parseKeys(keys);
 
         // Build relation config
         const order = options?.order ? orderToString(options.order()) : null;
         // Call internal relation method
-        return this._loadRelation(type, targetModelName, {
+        return this._loadRelation(type, target, {
           sourceKeys,
           targetKeys,
           order,
@@ -1140,8 +1141,7 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
     configurable: false,
   });
 
-  // 7. Register model in the registry for relation resolution
-  // This is done lazily to support circular references
+  // 7. Register model in the registry, for a relation whose key column carries no model class
   // The DBModel._registerModel method is called with the constructor
   const ctor = constructor as unknown as { _registerModel?: (name: string, cls: unknown) => void };
   if (typeof ctor._registerModel === 'function') {
