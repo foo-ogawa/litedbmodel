@@ -6,7 +6,7 @@
 function model<T extends { new (...args: unknown[]): object }>(constructor: T): T;
 ```
 
-Defined in: [decorators.ts:913](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/decorators.ts#L913)
+Defined in: [decorators.ts:910](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/decorators.ts#L910)
 
 Model class decorator.
 
@@ -87,7 +87,7 @@ const posts = await user.posts;  // Batch loads with other users in context
 function model(tableName: string): <T extends { new (...args: unknown[]): object }>(constructor: T) => T;
 ```
 
-Defined in: [decorators.ts:917](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/decorators.ts#L917)
+Defined in: [decorators.ts:914](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/decorators.ts#L914)
 
 ## Parameters
 
@@ -105,7 +105,7 @@ Defined in: [decorators.ts:917](https://github.com/foo-ogawa/litedbmodel/blob/v1
 function model(tableName: string, options: ModelOptions): <T extends { new (...args: unknown[]): object }>(constructor: T) => T;
 ```
 
-Defined in: [decorators.ts:921](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/decorators.ts#L921)
+Defined in: [decorators.ts:918](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/decorators.ts#L918)
 
 ## Parameters
 

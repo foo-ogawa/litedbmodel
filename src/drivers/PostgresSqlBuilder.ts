@@ -13,7 +13,7 @@ import type {
   SqlBuildResult,
 } from './types';
 import { castToJson, pgArrayLiteral } from './PostgresHelper';
-import { equalsAny, inferPgType, unnestParam } from './pg-array-type';
+import { castsWritten, datetimesFromJson, equalsAny, inferPgType, isDatetime, unnestParam } from './pg-array-type';
 import { DBToken } from '../DBValues';
 import { formatUTCDate } from '../TypeCast';
 
@@ -94,10 +94,11 @@ function getArrayElementType(arrayType: string): string {
  * Build SQL expression to convert JSON text to target PostgreSQL type.
  * Handles NULL and empty array values gracefully.
  */
-function buildJsonToTypeExpr(colRef: string, pgType: string): string {
+function buildJsonToTypeExpr(colRef: string, pgType: string, table: string, column: string): string {
   if (pgType === 'jsonb' || pgType === 'json') {
     return `${colRef}::${pgType}`;
   }
+  if (isDatetime(pgType)) return datetimesFromJson(colRef, table, column);
   if (pgType.endsWith('[]')) {
     const elemType = getArrayElementType(pgType);
     // Use CASE to handle NULL values (jsonb_array_elements_text fails on NULL)
@@ -105,6 +106,14 @@ function buildJsonToTypeExpr(colRef: string, pgType: string): string {
     return `CASE WHEN ${colRef} IS NULL THEN NULL ELSE COALESCE((SELECT array_agg(elem::${elemType}) FROM jsonb_array_elements_text(${colRef}::jsonb) AS elem), ARRAY[]::${pgType}) END`;
   }
   return colRef;
+}
+
+/**
+ * Whether a batch holds no value for a column that declares no type. There is no type to bind its NULLs with;
+ * written as `NULL`, they take the column's.
+ */
+function givesNoValue(records: Record<string, unknown>[], column: string, sqlCast: string | undefined): boolean {
+  return sqlCast === undefined && records.every((r) => r[column] === null || r[column] === undefined);
 }
 
 // ============================================
@@ -175,13 +184,13 @@ export const postgresSqlBuilder: SqlBuilder = {
         // Scalar types: pass as their actual type
         if (isArrayType) {
           unnestArrays.push(`?::text[]`);
-          selectExprs.push(buildJsonToTypeExpr(`v.${col}`, pgType));
+          selectExprs.push(buildJsonToTypeExpr(`v.${col}`, pgType, tableName, col));
         } else if (isJsonType) {
           unnestArrays.push(`?::text[]`);
           selectExprs.push(`v.${col}::${pgType}`);
         } else {
           unnestArrays.push(unnestParam(pgType, tableName, col));
-          selectExprs.push(`v.${col}`);
+          selectExprs.push(givesNoValue(records, col, sqlCast) ? 'NULL' : `v.${col}`);
         }
       }
 
@@ -227,7 +236,7 @@ export const postgresSqlBuilder: SqlBuilder = {
           const sqlCast = sqlCastMap.get(col);
           // Skip explicit cast for timestamp/date types - pg driver handles Date objects correctly
           // Explicit cast interferes with pg's Date serialization
-          if (sqlCast && sqlCast !== 'timestamp' && sqlCast !== 'date') {
+          if (castsWritten(sqlCast)) {
             rowValues.push(`?::${sqlCast}`);
           } else {
             rowValues.push('?');
@@ -341,11 +350,11 @@ export const postgresSqlBuilder: SqlBuilder = {
 
       let valueExpr: string;
       if (isArrayType) {
-        valueExpr = buildJsonToTypeExpr(`v.${valueOf.get(col)}`, pgType);
+        valueExpr = buildJsonToTypeExpr(`v.${valueOf.get(col)}`, pgType, tableName, col);
       } else if (isJsonType) {
         valueExpr = `v.${valueOf.get(col)}::${pgType}`;
       } else {
-        valueExpr = `v.${valueOf.get(col)}`;
+        valueExpr = givesNoValue(records, col, sqlCastMap.get(col)) ? 'NULL' : `v.${valueOf.get(col)}`;
       }
 
       if (skipColumnsNeeded.has(col)) {

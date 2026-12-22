@@ -726,6 +726,9 @@ await User.find([
 | `createMany` | Column excluded → DB DEFAULT applied |
 | `updateMany` | Column excluded → existing value retained |
 
+Pass `SKIP`, not `undefined`, for a column that has no value to write: depending on the column and the operation,
+`undefined` writes NULL or leaves the column out. (From 2.3.9 on, the 2.x line treats `undefined` as `SKIP`.)
+
 ```typescript
 // createMany - SKIPped columns get DEFAULT value
 await User.createMany([

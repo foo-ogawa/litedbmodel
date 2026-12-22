@@ -618,13 +618,10 @@ export const column = Object.assign(
           if (v === null) return null;
           return casts.castToDatetimeArray(v);
         },
-        // DateTime arrays serialize each Date to ISO string
-        (val) => {
-          if (val === null || val === undefined) return null;
-          if (!Array.isArray(val)) return val;
-          const mapped = val.map(v => v === null ? 'NULL' : (v instanceof Date ? v.toISOString() : String(v)));
-          return `{${mapped.join(',')}}`;
-        }
+        // Written as the driver writes any array, each Date as its ISO string
+        (val, typeCast) => serializeArray(Array.isArray(val) ? val.map((v) => (v instanceof Date ? v.toISOString() : v)) : val, typeCast),
+        false,
+        'timestamp[]'
       )(columnNameOrOptions),
 
     // ============================================
