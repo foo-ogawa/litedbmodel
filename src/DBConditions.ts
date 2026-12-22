@@ -2,7 +2,7 @@
  * litedbmodel - Condition Builder
  */
 
-import { DBToken, DBSubquery, DBExists, type SqlCastFormatter } from './DBValues';
+import { DBToken, DBSubquery, DBExists, asOperand, replacePlaceholders, type SqlCastFormatter } from './DBValues';
 
 // ============================================
 // Types
@@ -21,6 +21,12 @@ export type ConditionValue =
 
 /** @internal */
 export type ConditionObject = Record<string, ConditionValue>;
+
+function countPlaceholders(text: string): number {
+  let count = 0;
+  replacePlaceholders(text, () => { count++; return '?'; });
+  return count;
+}
 
 // ============================================
 // DBConditions - Condition Builder Class
@@ -67,7 +73,7 @@ export class DBConditions {
     for (const [key, value] of Object.entries(this.conditions)) {
       const sql = this.compileCondition(key, value, params, formatter);
       if (sql) {
-        parts.push(sql);
+        parts.push(asOperand(sql));
       }
     }
 
@@ -138,7 +144,7 @@ export class DBConditions {
         // Multiple raw conditions - join with AND
         const rawParts = value.filter(v => typeof v === 'string') as string[];
         if (rawParts.length > 0) {
-          return rawParts.join(' AND ');
+          return rawParts.map(asOperand).join(' AND ');
         }
       }
       return '';
@@ -164,7 +170,7 @@ export class DBConditions {
 
     // A key carrying its own `?` placeholders (e.g. "column > ?", sql`${Col} BETWEEN ? AND ?`): the value
     // fills them — whatever its type, `null` and booleans included — so it is bound, never rendered.
-    if (key.includes('?')) {
+    if (countPlaceholders(key) > 0) {
       return this.compileCustomOperator(key, value, params);
     }
 
@@ -212,7 +218,7 @@ export class DBConditions {
     value: ConditionValue,
     params: unknown[]
   ): string {
-    const placeholderCount = (key.match(/\?/g) || []).length;
+    const placeholderCount = countPlaceholders(key);
     const valueCount = Array.isArray(value) ? value.length : 1;
     // A single `?` receiving an array is the `IN (?)` list idiom (any length); otherwise one value per `?`.
     if (!(Array.isArray(value) && placeholderCount === 1) && valueCount !== placeholderCount) {
@@ -229,7 +235,7 @@ export class DBConditions {
       if (placeholderCount === 1 && value.length === 0) {
         // Empty `IN (?)` list — expand to `IN (NULL)` (a valid, matches-nothing membership test)
         // rather than the invalid `IN ()` or a `?` with no bound param. No params pushed.
-        return key.replace('?', 'NULL');
+        return replacePlaceholders(key, () => 'NULL');
       }
       // Push all values regardless of expansion (positional binding order).
       for (const v of value) {
@@ -237,7 +243,7 @@ export class DBConditions {
       }
       if (placeholderCount === 1 && value.length !== 1) {
         const expanded = value.map(() => '?').join(', ');
-        return key.replace('?', expanded);
+        return replacePlaceholders(key, () => expanded);
       }
     } else {
       // Single placeholder

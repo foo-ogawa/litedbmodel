@@ -423,11 +423,34 @@ export function pgPoolFactory(pg: PgFactoryModuleLike): PoolFactory {
 export type MysqlOwnedPoolWithEnd = MysqlOwnedPoolLike & { end(): Promise<void> };
 
 /**
+ * The `mysql2` options that say where and how to connect, and how values arrive: the connection target,
+ * {@link Mysql2ConnectionOptions}, and the read-path de-box ({@link mysqlDeboxPoolOptions}). The v1 driver
+ * (`src/drivers/mysql.ts`) and {@link mysqlPoolFactory} both build their pools on it and add their sizing.
+ *
+ * `ssl` is copied because `mysql2` writes `rejectUnauthorized` into the object it is given.
+ */
+export function mysqlConnectionOptions(
+  config: Pick<ResolvedConnectionConfig, 'host' | 'port' | 'database' | 'user' | 'password' | 'mysql2'>,
+): Record<string, unknown> {
+  const { ssl, serverPublicKey, allowPublicKeyRetrieval } = config.mysql2 ?? {};
+  return {
+    ...(config.host !== undefined ? { host: config.host } : {}),
+    ...(config.port !== undefined ? { port: config.port } : {}),
+    ...(config.database !== undefined ? { database: config.database } : {}),
+    ...(config.user !== undefined ? { user: config.user } : {}),
+    ...(config.password !== undefined ? { password: config.password } : {}),
+    ...(ssl !== undefined ? { ssl: typeof ssl === 'string' ? ssl : { ...ssl } } : {}),
+    ...(serverPublicKey !== undefined ? { serverPublicKey } : {}),
+    ...(allowPublicKeyRetrieval !== undefined ? { allowPublicKeyRetrieval } : {}),
+    ...mysqlDeboxPoolOptions,
+  };
+}
+
+/**
  * A {@link PoolFactory} for `mysql2/promise`: constructs a `mysql2.createPool(...)` from a
  * {@link ResolvedConnectionConfig}, applying the pool SIZING (`connectionLimit` = `maxPool`) +
  * `enableKeepAlive` / `keepAliveInitialDelay` AT CONSTRUCTION (the config is the sole source of the
- * cap) plus the read-path de-box options ({@link mysqlDeboxPoolOptions}). Connection params flow from
- * the config. Returns the owned-connection adapter + closer.
+ * cap) on top of {@link mysqlConnectionOptions}. Returns the owned-connection adapter + closer.
  *
  * NB: mysql2 has no `min` idle floor — `minPool` is a no-op there (a documented per-driver deviation;
  * the SIZING CAP that matters — `maxPool` → `connectionLimit` — is honored). `createPool` is the
@@ -436,11 +459,7 @@ export type MysqlOwnedPoolWithEnd = MysqlOwnedPoolLike & { end(): Promise<void> 
 export function mysqlPoolFactory(mysql2: { createPool(config: Record<string, unknown>): MysqlOwnedPoolWithEnd }): PoolFactory {
   return (config: ResolvedConnectionConfig, _role: 'reader' | 'writer'): { pool: AsyncConnectionPool; close: PoolCloser } => {
     const pool = mysql2.createPool({
-      ...(config.host !== undefined ? { host: config.host } : {}),
-      ...(config.port !== undefined ? { port: config.port } : {}),
-      ...(config.database !== undefined ? { database: config.database } : {}),
-      ...(config.user !== undefined ? { user: config.user } : {}),
-      ...(config.password !== undefined ? { password: config.password } : {}),
+      ...mysqlConnectionOptions(config),
       // SIZING (construction knob): connectionLimit = maxPool (the sole source of the cap).
       connectionLimit: config.maxPool,
       connectTimeout: config.connectTimeoutMillis,
@@ -448,7 +467,6 @@ export function mysqlPoolFactory(mysql2: { createPool(config: Record<string, unk
       // keepAlive (construction knob).
       enableKeepAlive: config.keepAlive,
       ...(config.keepAlive ? { keepAliveInitialDelay: config.keepAliveInitialDelayMillis } : {}),
-      ...mysqlDeboxPoolOptions,
     });
     const acquireTimeout = config.connectTimeoutMillis > 0 ? config.connectTimeoutMillis : undefined; // 0 ⇒ no limit
     return { pool: mysqlConnectionPool(pool, acquireTimeout), close: () => pool.end() };

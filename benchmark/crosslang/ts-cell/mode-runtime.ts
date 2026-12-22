@@ -120,7 +120,8 @@ let sink: unknown;
 
 export async function openRuntime(dialect: Dialect): Promise<Cell> {
   const setup = setupFor(dialect);
-  const config = dialect === 'sqlite' ? SQLITE_CONFIG : dialect === 'postgres' ? PG_CONFIG : MYSQL_CONFIG;
+  const mysqlConfig = { ...MYSQL_CONFIG, mysql2: { allowPublicKeyRetrieval: MYSQL_CONFIG.allowPublicKeyRetrieval } };
+  const config = dialect === 'sqlite' ? SQLITE_CONFIG : dialect === 'postgres' ? PG_CONFIG : mysqlConfig;
   // Count at the SCP middleware seam, not the runtime driver's logger. Phase F-2 (#105) routes DBModel
   // through the SCP runtime whenever it is usable, so the driver logger sees only the statements that
   // fall back to runtime — on PostgreSQL that was ZERO, and the counter read 0 for a query that ran.

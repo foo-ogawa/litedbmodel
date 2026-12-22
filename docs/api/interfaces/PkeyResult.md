@@ -2,7 +2,7 @@
 
 # Interface: PkeyResult
 
-Defined in: [types.ts:27](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L27)
+Defined in: [types.ts:28](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L28)
 
 Result of write operations when returning: true is specified.
 Contains primary key column(s) and their values for affected rows.
@@ -21,6 +21,6 @@ Contains primary key column(s) and their values for affected rows.
 
 | Property | Type | Description | Defined in |
 | ------ | ------ | ------ | ------ |
-| <a id="key"></a> `key` | [`Column`](../interfaces/Column.md)`[]` | Primary key column(s) | [types.ts:29](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L29) |
-| <a id="values"></a> `values` | `unknown[][]` | 2D array of primary key values (each inner array is one row's PK values) | [types.ts:31](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L31) |
+| <a id="key"></a> `key` | [`Column`](../interfaces/Column.md)`[]` | Primary key column(s) | [types.ts:30](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L30) |
+| <a id="values"></a> `values` | `unknown[][]` | 2D array of primary key values (each inner array is one row's PK values) | [types.ts:32](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L32) |
 

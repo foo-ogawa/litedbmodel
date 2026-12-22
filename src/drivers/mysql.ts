@@ -10,7 +10,7 @@ import { defaultLogger } from './types';
 import { isConnectionError, acquireCheckedConnection } from '../connection-errors';
 import { isResendableStatement } from '../scp/middleware';
 import { resolveTxOptions } from '../scp/tx-options';
-import { mysqlDeboxPoolOptions, mysqlReturning, type MysqlQueryLike } from '../scp/makesql/pool-executor';
+import { mysqlConnectionOptions, mysqlReturning, type MysqlQueryLike } from '../scp/makesql/pool-executor';
 import { buildMysqlReselect } from '../scp/makesql/mysql-returning';
 
 // mysql2 types (loaded dynamically)
@@ -27,21 +27,7 @@ interface Mysql2PoolConnection {
 }
 
 interface Mysql2Module {
-  createPool(config: {
-    host?: string;
-    port?: number;
-    database: string;
-    user?: string;
-    password?: string;
-    waitForConnections?: boolean;
-    connectionLimit?: number;
-    connectTimeout?: number;
-    idleTimeout?: number;
-    // v1/v2 read de-box (issue #9/#59): BIGINT → exact string, date family → native textual string.
-    supportBigNumbers?: boolean;
-    bigNumberStrings?: boolean;
-    dateStrings?: boolean;
-  }): Mysql2Pool;
+  createPool(config: Record<string, unknown>): Mysql2Pool;
 }
 
 // ============================================
@@ -71,22 +57,14 @@ function getMysql2Module(): Mysql2Module {
 /**
  * The options a pool is constructed from — the ONE derivation both the pool and its cache key read.
  */
-function poolOptions(config: DBConfig): Parameters<Mysql2Module['createPool']>[0] {
+function poolOptions(config: DBConfig): Record<string, unknown> {
   return {
-    host: config.host,
-    port: config.port,
-    database: config.database,
-    user: config.user,
-    password: config.password,
+    // The connection target, `DBConfig.mysql2` and the read de-box, as the v2 SCP pool-executor sets them.
+    ...mysqlConnectionOptions(config),
     waitForConnections: true,
     connectionLimit: config.max || 10,
     connectTimeout: (config.timeout || 30) * 1000,
     idleTimeout: config.idleTimeoutMillis ?? 10000,
-    // Read de-box (issue #9): make BIGINT arrive as an exact string (else mysql2 rounds it to a JS
-    // number past 2^53) and the DATE/TIMESTAMP/DATETIME family arrive as its native textual string
-    // (else a TZ-shifted JS Date) — the coercible forms `materializeCell` (int64/date) expects. Same
-    // options the v2 SCP pool-executor sets (`mysqlDeboxPoolOptions`).
-    ...mysqlDeboxPoolOptions,
   };
 }
 

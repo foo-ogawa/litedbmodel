@@ -1,7 +1,7 @@
 # litedbmodel API Reference
 
 <!--@embedoc:package_version-->
-**Version:** litedbmodel **2.3.6**
+**Version:** litedbmodel **2.3.7**
 <!--@embedoc:end-->
 
 The public API of the `litedbmodel` package, generated from the sources by `npm run docs`. For how to
@@ -60,6 +60,7 @@ use it, start with the [API Guide](../api-guide.md).
 - [SqlTypedFragment](interfaces/SqlTypedFragment.md)
 - [SqlCondition](interfaces/SqlCondition.md)
 - [ColumnOptions](interfaces/ColumnOptions.md)
+- [Mysql2ConnectionOptions](interfaces/Mysql2ConnectionOptions.md)
 - [DBConfig](interfaces/DBConfig.md)
 - [SelectOptions](interfaces/SelectOptions.md)
 - [InsertOptions](interfaces/InsertOptions.md)

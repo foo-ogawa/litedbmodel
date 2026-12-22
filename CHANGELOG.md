@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.7] - 2026-12-22
+
+**mysql2 の宣言の下限を、GHSA-f763-mv98-7rv9 の修正版 3.25.0 に引き上げ、mysql2 の TLS・公開鍵の設定を指定できるようにした。**
+
+### Security
+
+- `peerDependencies`・`devDependencies` の mysql2 の下限を `^3.25.0` にした（GHSA-f763-mv98-7rv9・high の修正版）。
+  これまでの下限 `^3.23.1` は、修正前の版を範囲に含んでいた。mysql2 3.24.6 以前を使用している場合は、3.25.0 以上に更新する。
+- lockfile（`package-lock.json`）の mysql2 を 3.24.6 から 3.27.0 に更新した（#420）。
+
+### Added
+
+- `DBConfig.mysql2`（`ssl`・`serverPublicKey`・`allowPublicKeyRetrieval`）を追加した。値は `mysql2` にそのまま渡し、
+  指定しない項目は `mysql2` の既定のままとする。mysql2 3.26.0 以降は、TLS なしの接続で `caching_sha2_password`
+  （MySQL 8 の既定の認証）を既定で拒否する。これまでの litedbmodel には、この 3 つを指定する方法が無かった。
+  `serverPublicKey`・`allowPublicKeyRetrieval` が有効なのは mysql2 3.26.0 以上で、3.25.x では警告が出て無視される。
+
+### Fixed
+
+- 条件を連結するときに、必要な括弧を付けるようにした。既に括弧で囲まれた条件と、括弧が不要な条件の SQL は変わらない。
+  relation の `where` に該当する条件を宣言している場合は、`bc generate` で生成物を作り直す（5 言語共通。runtime の変更はない）。
+- 条件の値の束縛と、PostgreSQL の v1 の driver のプレースホルダーの変換で、引用符の中の文字をプレースホルダーとして扱わないようにした（#423）。
+- `updateMany` の値と key に、`create`・`update` と同じ列の変換を適用するようにした。
+- SQLite の接続を 1 件ずつ順に貸し出し、重なった `transaction()` を順に実行するようにした。トランザクションの外の文は、
+  進行中のトランザクションの終了を待つ。待ち時間の上限は `DBConfig.timeout`（既定 30 秒）で、超えた場合は例外とする。
+- `BEGIN` に失敗した場合は `ROLLBACK` を発行しないようにした。
+- SQLite のトランザクションの中で、`WITH` で始まる一部の読み取りが結果を返さなかった問題を修正した。
+
 ## [2.3.6] - 2026-12-10
 
 **rust の依存の advisory（RUSTSEC-2026-0459・RUSTSEC-2023-0071・RUSTSEC-2026-0592・RUSTSEC-2026-0002・RUSTSEC-2026-0253）を修正した。**

@@ -218,6 +218,7 @@ export const MYSQL_CONFIG = {
   database: env('TEST_MYSQL_DB', 'testdb'),
   user: env('TEST_MYSQL_USER', 'testuser'),
   password: env('TEST_MYSQL_PASSWORD', 'testpass'),
+  allowPublicKeyRetrieval: true, // MySQL 8 default auth without TLS, against the local bench server only
 } as const;
 
 export const SQLITE_CONFIG = { database: ':memory:', driver: 'sqlite' } as const;

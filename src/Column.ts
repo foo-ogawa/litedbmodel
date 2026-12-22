@@ -18,7 +18,7 @@
  * ```
  */
 
-import { DBNotNullValue, dbTupleIn, DBCast, DBCastArray, DBToken } from './DBValues';
+import { DBNoValue, DBNotNullValue, dbTupleIn, DBCast, DBCastArray, DBToken } from './DBValues';
 import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment } from './SqlFragment';
 import type { DriverTypeCast } from './drivers/types';
 import { putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
@@ -966,6 +966,11 @@ export function serializeCondValue(col: Column<any, any>, value: unknown, typeCa
   return Array.isArray(value) ? value.map(v => serialize(v, typeCast)) : serialize(value, typeCast);
 }
 
+/** The member of a condition that has no value: `true`, or where a `?` in the text would take it, no value at all. */
+function withoutValue(text: string): [string, unknown] {
+  return [text, text.includes('?') ? new DBNoValue() : true];
+}
+
 /**
  * Convert a single condition to key-value pair.
  * Returns null if the condition should be skipped.
@@ -975,7 +980,7 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
   const nameOf = (c: Column<any, any>): string => (qualifier === undefined ? c.columnName : `${qualifier}.${c.columnName}`);
   if (cond.length === 1) {
     // No value condition like [${User.deleted_at} IS NULL]
-    return [cond[0] as string, true]; // Use true as placeholder for DBConditions
+    return withoutValue(cond[0] as string);
   }
   const [keyOrCol, value] = cond;
   // Skip if value is SKIP
@@ -1035,7 +1040,7 @@ function sqlFragmentToKeyValue(
 ): [string, unknown] | null {
   if (frag.params.length === 0) {
     // Value-free condition (e.g., IS NULL)
-    return [frag.sql, true];
+    return withoutValue(frag.sql);
   }
   if (frag.params.length === 1) {
     return [frag.sql, frag.params[0]];
