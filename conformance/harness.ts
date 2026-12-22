@@ -291,7 +291,16 @@ class ConfLine {
   @column.text() sku?: string;
 }
 
-const MODEL_REGISTRY: Record<string, unknown> = { ConfUser, ConfPost, ConfTag, ConfTyped, ConfDoc, ConfLine, ConfNote };
+/** A `@column.datetime()` written in batches and looked up: the bound value takes the COLUMN's own type. */
+@model('conf_stamps')
+class ConfStamp {
+  declare static id: Column<number, ConfStamp>;
+
+  @column.number({ primaryKey: true }) id?: number;
+  @column.datetime() at?: string;
+}
+
+const MODEL_REGISTRY: Record<string, unknown> = { ConfUser, ConfPost, ConfTag, ConfTyped, ConfDoc, ConfLine, ConfNote, ConfStamp };
 
 /** Model NAME → class, as `relationDeclOf` resolves a relation's target model. */
 const conformanceModels = (name: string): ModelClassLike => MODEL_REGISTRY[name] as ModelClassLike;
@@ -602,6 +611,10 @@ const ENDPOINTS: EndpointSet = {
   removeNote: { kind: 'delete', model: ConfNote, where: [{ column: 'id', op: 'eq', param: 'id' }] },
   removeNotes: { kind: 'deleteMany', model: ConfNote, keyColumn: 'id', param: 'ids' },
   renameNotes: { kind: 'updateMany', model: ConfNote, keyColumns: ['id'], columns: ['body'], param: 'rows' },
+  createStamps: { kind: 'createMany', model: ConfStamp, columns: ['id', 'at'], param: 'rows' },
+  moveStamps: { kind: 'updateMany', model: ConfStamp, keyColumns: ['id'], columns: ['at'], param: 'rows' },
+  stampsAt: { kind: 'read', model: ConfStamp, select: ['id'], where: [{ column: 'at', op: 'eq', param: 'at' }], order: 'id ASC' },
+  stampsIn: { kind: 'read', model: ConfStamp, select: ['id'], where: [{ kind: 'in', column: 'at', param: 'times' }], order: 'id ASC' },
 };
 
 /**
@@ -610,6 +623,7 @@ const ENDPOINTS: EndpointSet = {
  */
 export const SCHEMA: readonly string[] = [
   'DROP TABLE IF EXISTS conf_notes',
+  'DROP TABLE IF EXISTS conf_stamps',
   'DROP TABLE IF EXISTS conf_lines',
   'DROP TABLE IF EXISTS conf_docs',
   'DROP TABLE IF EXISTS conf_typed',
@@ -648,6 +662,10 @@ export const SCHEMA: readonly string[] = [
   "INSERT INTO conf_notes (id, author_id, body, archived) VALUES (2, 1, 'n2 archived', 1)",
   "INSERT INTO conf_notes (id, author_id, body, archived) VALUES (3, 2, 'n3', 0)",
   "INSERT INTO conf_notes (id, author_id, body, archived) VALUES (4, 3, 'n4 archived', 1)",
+  'CREATE TABLE conf_stamps (id INT PRIMARY KEY, at TIMESTAMP NULL)',
+  "INSERT INTO conf_stamps (id, at) VALUES (1, '2026-06-01 03:00:00')",
+  "INSERT INTO conf_stamps (id, at) VALUES (2, '2026-06-01 04:30:00')",
+  "INSERT INTO conf_stamps (id, at) VALUES (3, '2026-06-02 00:00:00')",
 ];
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -1136,6 +1154,10 @@ const TAGS_STATE = 'SELECT id, post_id, label FROM conf_tags ORDER BY id';
 const NOTES_STATE = 'SELECT id, author_id, body, archived FROM conf_notes ORDER BY id';
 const DOCS_STATE = 'SELECT doc_id, title FROM conf_docs ORDER BY doc_id';
 const LINES_STATE = 'SELECT order_id, line_no, sku FROM conf_lines ORDER BY order_id, line_no';
+const STAMPS_STATE = "SELECT id FROM conf_stamps WHERE at = '2026-06-01 04:30:00' ORDER BY id";
+/** The rows of a batch of stamps, as the dialect's own batch input: a column at a time on PostgreSQL. */
+const stampRows = (d: DialectName, ids: number[], times: string[]): Record<string, unknown> =>
+  d === 'postgres' ? { rows_id: ids, rows_at: times } : { rows: ids.map((id, i) => ({ id, at: times[i] })) };
 
 const EXEC_CASES: readonly ExecCase[] = [
   { id: 'posts: author page', entry: 'posts', input: { authorId: 1 } },
@@ -1294,6 +1316,11 @@ const EXEC_CASES: readonly ExecCase[] = [
   // boolean-valued column as an Int, IDENTICALLY on SQLite / live PostgreSQL / live MySQL. The
   // §10 cross-check below is what makes it a decoder assertion rather than three separate goldens.
   { id: 'typedRows: date + bool columns are PROJECTED and decode identically', entry: 'typedRows', input: {} },
+  // A datetime batch-written and looked up. The projection stays off the column itself: `typedRows` pins that.
+  { id: 'createStamps: batch INSERT of a datetime column', entry: 'createStamps', input: (d) => stampRows(d, [4, 5], ['2026-06-01 04:30:00', '2026-06-03 00:00:00']), writes: true, dbState: [STAMPS_STATE] },
+  { id: 'moveStamps: batch UPDATE of a datetime column', entry: 'moveStamps', input: (d) => stampRows(d, [1, 2], ['2026-06-01 04:30:00', '2026-06-01 03:00:00']), writes: true, dbState: [STAMPS_STATE] },
+  { id: 'stampsAt: a datetime equality', entry: 'stampsAt', input: { at: '2026-06-01 04:30:00' } },
+  { id: 'stampsIn: a datetime IN-list', entry: 'stampsIn', input: { times: ['2026-06-01 03:00:00', '2026-06-02 00:00:00'] } },
   // The find hard-limit SKIP cases: `null` disables the cap, and an endpoint that declares its own
   // LIMIT is never capped — both must run normally (no throw), on every dialect.
   { id: 'guard: findHardLimit null → no cap baked', entry: 'posts', input: { authorId: 1 }, config: { findHardLimit: null } },
