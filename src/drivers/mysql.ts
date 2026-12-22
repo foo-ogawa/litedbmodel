@@ -33,6 +33,9 @@ interface Mysql2Module {
     connectionLimit?: number;
     connectTimeout?: number;
     idleTimeout?: number;
+    ssl?: string | object;
+    serverPublicKey?: string | Buffer;
+    allowPublicKeyRetrieval?: boolean;
   }): Mysql2Pool;
 }
 
@@ -61,10 +64,32 @@ function getMysql2Module(): Mysql2Module {
 }
 
 /**
- * Get pool cache key from config
+ * The options a pool is opened with, read by both the pool and its cache key.
+ */
+function poolOptions(config: DBConfig): Parameters<Mysql2Module['createPool']>[0] {
+  const { ssl, serverPublicKey, allowPublicKeyRetrieval } = config.mysql2 ?? {};
+  return {
+    host: config.host,
+    port: config.port,
+    database: config.database,
+    user: config.user,
+    password: config.password,
+    waitForConnections: true,
+    connectionLimit: config.max || 10,
+    connectTimeout: (config.timeout || 30) * 1000,
+    idleTimeout: config.idleTimeoutMillis ?? 10000,
+    // Copied: mysql2 writes `rejectUnauthorized` into the object it is given.
+    ...(ssl !== undefined ? { ssl: typeof ssl === 'string' ? ssl : { ...ssl } } : {}),
+    ...(serverPublicKey !== undefined ? { serverPublicKey } : {}),
+    ...(allowPublicKeyRetrieval !== undefined ? { allowPublicKeyRetrieval } : {}),
+  };
+}
+
+/**
+ * Cache key of a pool: all of its options, so that only configurations opening the same pool share one.
  */
 function getPoolKey(config: DBConfig): string {
-  return `${config.host}:${config.port}/${config.database}`;
+  return JSON.stringify(poolOptions(config));
 }
 
 /**
@@ -76,17 +101,7 @@ function getPool(config: DBConfig): Mysql2Pool {
   let pool = pools.get(key);
   if (!pool) {
     const mysql2 = getMysql2Module();
-    pool = mysql2.createPool({
-      host: config.host,
-      port: config.port,
-      database: config.database,
-      user: config.user,
-      password: config.password,
-      waitForConnections: true,
-      connectionLimit: config.max || 10,
-      connectTimeout: (config.timeout || 30) * 1000,
-      idleTimeout: config.idleTimeoutMillis ?? 10000,
-    });
+    pool = mysql2.createPool(poolOptions(config));
     pools.set(key, pool);
   }
 

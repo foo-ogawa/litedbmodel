@@ -225,6 +225,7 @@ export type {
   LimitConfig,
   ModelOptions,
   DBConfigOptions,
+  Mysql2ConnectionOptions,
   PkeyResult,
 } from './types';
 export { 

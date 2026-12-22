@@ -37,6 +37,7 @@ const testConfig: DBConfig = {
   database: process.env.TEST_MYSQL_DB || 'testdb',
   user: process.env.TEST_MYSQL_USER || 'testuser',
   password: process.env.TEST_MYSQL_PASSWORD || 'testpass',
+  mysql2: { allowPublicKeyRetrieval: true }, // MySQL 8 default auth without TLS, against the local test server only
   driver: 'mysql',
 };
 
