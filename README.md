@@ -244,6 +244,10 @@ conditions, and an `update` / `delete` still needs conditions of its own. It doe
 `createMany` and upserts, to raw SQL (`query`, `execute`), or inside `exists()` / `inSubquery()`. To reach the rows
 it leaves out, use raw SQL or a model of the same table without a `filter`.
 
+Do not qualify the columns of a `filter` with the table name: `updateMany` and a composite-key `findById` alias the
+table, so they fail on a condition such as `entries.is_deleted = false`. Write the column alone, as
+`[Entry.is_deleted, false]` and `` sql`${Entry.is_deleted} = ${false}` `` do.
+
 ---
 
 ## Column Decorators
