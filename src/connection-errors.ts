@@ -1,4 +1,4 @@
-import { TransactionClosedError } from './types';
+import { TransactionClosedError, TransactionRolledBackError } from './types';
 
 /**
  * Check if an error indicates a broken/stale connection.
@@ -109,6 +109,26 @@ export function guardLeasedClient(
   };
 }
 
+/** What the gate of a transaction asks its connection. */
+export interface TransactionConnection {
+  /**
+   * After a statement of a transaction failed with `error`: has the database undone the whole transaction, so that the
+   * next statement would run outside it? A connection without this is never asked (PostgreSQL refuses such statements).
+   */
+  transactionEnded?(error: unknown): boolean | Promise<boolean>;
+}
+
+/**
+ * Check the answer to the COMMIT of a transaction in which `failure` was the last failure of a statement. PostgreSQL
+ * answers `ROLLBACK` when it undid the transaction. An answer without a `command` is taken as a COMMIT.
+ */
+export function assertCommitted(answer: { readonly command?: string } | undefined, failure: unknown): void {
+  if (answer?.command === 'ROLLBACK') throw new TransactionRolledBackError(failure, true);
+}
+
+/** PostgreSQL's answer to a statement after the one whose failure undid the transaction. */
+const IN_FAILED_TRANSACTION = '25P02';
+
 /**
  * The gate through which a transaction body reaches its connection (v1 `DBModel.transaction` and scp
  * `withTransactionAsync` both use it). BEGIN/COMMIT/ROLLBACK do not go through it.
@@ -122,19 +142,39 @@ export function guardLeasedClient(
  *   but one was unfinished, it throws {@link TransactionClosedError} so the transaction rolls back. If the
  *   body failed and one was unfinished, it throws the same error with the body's error as its `cause`
  *   (not retried, whatever the body's error was); with none unfinished the body's error is thrown as is.
+ * - When a failure ended the whole transaction ({@link TransactionConnection.transactionEnded}), the statements after it
+ *   are not started, since each would be committed by itself: one that would overlap a running statement waits for it
+ *   first, and does not count as unfinished. A COMMIT then would report what was not saved:
+ *   {@link TransactionGuard.assertOpen}, called before it, throws {@link TransactionRolledBackError}.
+ *   {@link TransactionGuard.failure} is the last failure of a statement.
  */
 export interface TransactionGuard {
   run<T>(query: () => Promise<T>): Promise<T>;
   settle<R>(body: () => Promise<R>): Promise<R>;
+  failure(): unknown;
+  ended(): boolean;
+  assertOpen(): void;
 }
 
-export function createTransactionGuard(logger: { error(message: string, ...args: unknown[]): void }): TransactionGuard {
+export function createTransactionGuard(logger: { error(message: string, ...args: unknown[]): void }, conn: TransactionConnection): TransactionGuard {
   let closed = false;
+  let ended = false;
+  let failure: unknown;
+  /** The last statement started. */
+  let last: Promise<unknown> | undefined;
   const unfinished = new Set<Promise<unknown>>();
   const track = async <T>(started: Promise<T>): Promise<T> => {
     unfinished.add(started);
     try {
       return await started;
+    } catch (error) {
+      if (!ended && (error as { code?: unknown } | null)?.code !== IN_FAILED_TRANSACTION) failure = error;
+      try {
+        if (!ended && (await conn.transactionEnded?.(error))) ended = true;
+      } catch {
+        // The connection is lost too: what comes after fails by itself, and `error` is what the statement failed with
+      }
+      throw error;
     } finally {
       unfinished.delete(started);
     }
@@ -148,7 +188,12 @@ export function createTransactionGuard(logger: { error(message: string, ...args:
         rejected.catch(() => undefined);
         return rejected;
       }
-      return track(query());
+      const send = (): Promise<T> => (ended ? Promise.reject<T>(new TransactionRolledBackError(failure)) : query());
+      // Whether the transaction still is there is known once the statement before has ended
+      const waits = conn.transactionEnded !== undefined && unfinished.size > 0;
+      const sent = track(waits ? last!.then(send, send) : send());
+      last = sent;
+      return sent;
     },
     async settle<R>(body: () => Promise<R>): Promise<R> {
       let outcome: { value: R } | { error: unknown };
@@ -160,11 +205,16 @@ export function createTransactionGuard(logger: { error(message: string, ...args:
       closed = true;
       const pending = [...unfinished];
       await Promise.allSettled(pending);
-      if (pending.length > 0) {
+      if (pending.length > 0 && !ended) { // after `ended`, what was waiting was never sent
         throw new TransactionClosedError(true, 'error' in outcome ? { cause: outcome.error } : undefined);
       }
       if ('error' in outcome) throw outcome.error;
       return outcome.value;
+    },
+    failure: () => failure,
+    ended: () => ended,
+    assertOpen() {
+      if (ended) throw new TransactionRolledBackError(failure);
     },
   };
 }

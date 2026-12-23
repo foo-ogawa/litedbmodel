@@ -17,7 +17,7 @@ import { getTypeCast, getSqlBuilder } from './drivers';
 import { castsWrittenValue } from './drivers/pg-array-param';
 import { getTypeCast as currentTypeCast, type TypeCastFunctions } from './TypeCast';
 import { defaultLogger, selectOf, type DriverTypeCast } from './drivers/types';
-import { isConnectionError, isUnretriedConnectionError, assertNestedConnection, createTransactionGuard } from './connection-errors';
+import { isConnectionError, isUnretriedConnectionError, assertNestedConnection, createTransactionGuard, assertCommitted, type TransactionConnection } from './connection-errors';
 import { isRetryableTxError } from './scp/tx-options';
 
 // Import LazyRelation module (static import for Vitest compatibility)
@@ -1387,8 +1387,8 @@ export abstract class DBModel {
    */
   protected static _scpPinnedQuery(pin: PinnedTx, rt: RuntimeContext): DBConnection['query'] {
     return (sql, params) => runWithPinnedAsyncConnection(rt.ctx, pin, async () => {
-      const { rows, rowCount } = await this._scpRawExecute(sql, params ?? [], rt);
-      return { rows, rowCount: rowCount ?? rows.length };
+      const { rows, rowCount, command } = await this._scpRawExecute(sql, params ?? [], rt);
+      return { rows, rowCount: rowCount ?? rows.length, ...(command === undefined ? {} : { command }) };
     });
   }
 
@@ -3105,7 +3105,7 @@ export abstract class DBModel {
         const conn = options.connection ?? await handler.getConnection(afterConnectionError ? retryLimit : undefined);
         connection = conn;
         // func sees the connection only through this guard; BEGIN/COMMIT/ROLLBACK use `conn` directly
-        const guard = createTransactionGuard(this._configOptions.logger ?? defaultLogger);
+        const guard = createTransactionGuard(this._configOptions.logger ?? defaultLogger, conn);
         const guarded: DBConnection = {
           query: (sql, params) => guard.run(() => conn.query(sql, params)),
           release: (error) => conn.release(error),
@@ -3118,10 +3118,11 @@ export abstract class DBModel {
 
         if (rollbackOnly) {
           // Rollback instead of commit (for preview/dry-run scenarios)
-          await conn.query('ROLLBACK');
+          if (!guard.ended()) await conn.query('ROLLBACK');
         } else {
+          guard.assertOpen();
           committing = true;
-          await conn.query('COMMIT');
+          assertCommitted(await conn.query('COMMIT'), guard.failure());
           if (options.useWriterAfterTransaction ?? true) handler.writerSticky.mark();
         }
         return result;
@@ -3168,22 +3169,25 @@ export abstract class DBModel {
     let query: DBConnection['query'];
     let free: (error?: Error | boolean) => void;
     let scpConnection: AsyncConnection | undefined;
+    let owned: TransactionConnection;
     if (rt !== null && this._scpUsable()) {
       const pool = rt.ctx.connectionPoolFor({ write: true });
       const conn = await pool.acquire();
-      scpConnection = conn;
+      owned = scpConnection = conn;
       query = this._scpPinnedQuery({ conn, db: null, opened: conn }, rt);
       free = (error) => {
         pool.release(conn, !!error).catch((e: unknown) => (this._configOptions.logger ?? defaultLogger).error('Failed to release the acquired connection', e));
       };
     } else {
       const conn = await this.getHandler().getConnection();
+      owned = conn;
       query = (sql, params) => conn.query(sql, params);
       free = (error) => conn.release(error);
     }
     let released = false;
     const connection: DBConnection = {
       query,
+      transactionEnded: owned.transactionEnded?.bind(owned),
       release: (error) => {
         if (released) return;
         released = true;

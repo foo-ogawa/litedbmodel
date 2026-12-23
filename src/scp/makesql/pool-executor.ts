@@ -183,7 +183,7 @@ export interface PgQueryTypes {
 }
 /** The pg `PoolClient`: parameterized `query`, and `release(destroy?)` back to the pool. */
 export interface PgPoolClientLike extends LeasedClientLike {
-  query(text: string | { text: string; name?: string; types?: PgQueryTypes }, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
+  query(text: string | { text: string; name?: string; types?: PgQueryTypes }, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null; command?: string }>;
   release(destroy?: Error | boolean): void;
   /** The parser of a column type. A client without it decodes every row its own way. */
   getTypeParser?(oid: number, format: 'text' | 'binary'): (value: string) => unknown;
@@ -219,7 +219,9 @@ class PgConnection implements AsyncConnection {
   }
 
   async run(sql: string, params: readonly unknown[]): Promise<RunInfo> {
-    return { changes: (await this.query(sql, params)).rowCount ?? 0, lastInsertRowid: 0 };
+    const { rowCount, command } = await this.query(sql, params);
+    const changes = rowCount ?? 0;
+    return command === 'ROLLBACK' ? { changes, lastInsertRowid: 0, command } : { changes, lastInsertRowid: 0 };
   }
 
   release(destroy: boolean): void {
@@ -412,6 +414,17 @@ export async function runMysqlStatement(conn: MysqlQueryLike, sql: string, param
   }
 }
 
+/**
+ * Has MySQL undone the whole transaction of `conn`, in which a statement failed with `error`? A deadlock (1213) does; a
+ * lock that took too long (1205) does where the server is set to.
+ */
+export async function mysqlTransactionEnded(conn: MysqlQueryLike, error: unknown): Promise<boolean> {
+  const { errno } = error as { errno?: unknown };
+  if (errno !== 1205) return errno === 1213;
+  const [rows] = await conn.query('SELECT @@innodb_rollback_on_timeout AS ends');
+  return Number((rows as { ends: unknown }[])[0].ends) === 1;
+}
+
 /** One leased mysql2 connection as an {@link AsyncConnection}. */
 class MysqlConnection implements AsyncConnection {
   constructor(private readonly conn: MysqlPoolConnLike) {}
@@ -424,6 +437,10 @@ class MysqlConnection implements AsyncConnection {
   async run(sql: string, params: readonly unknown[]): Promise<RunInfo> {
     const result = (await runMysqlStatement(this.conn, sql, params, null)) as { affectedRows?: number; insertId?: number } | undefined;
     return { changes: result?.affectedRows ?? 0, lastInsertRowid: result?.insertId ?? 0 };
+  }
+
+  transactionEnded(error: unknown): Promise<boolean> {
+    return mysqlTransactionEnded(this.conn, error);
   }
 
   release(destroy: boolean): void {

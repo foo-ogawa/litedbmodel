@@ -21,6 +21,7 @@ export type SqlFailureKind =
   | 'retryable' // BUSY / LOCKED — a transient contention error (Policy Kind: retry)
   | 'driver_error' // anything else — loud, non-retryable
   | 'write_outside_transaction' // refused before it was sent: no transaction is open where the write runs
+  | 'transaction_rolled_back' // the database undid the transaction, whose function caught the failure and went on (`retryable` when that one is)
   | 'write_in_read_only_context'; // refused before it was sent: inside `withWriter` / `withReadOnly`
 
 /**
@@ -103,9 +104,9 @@ export interface SqlFailureInfo {
   readonly kind: SqlFailureKind;
   /** Absent when no constraint was broken, or one of another sort. */
   readonly constraint?: SqlConstraint;
-  /** PostgreSQL's SQLSTATE, MySQL's error number, or SQLite's `SQLITE_*` name. Empty for a write that was not sent. */
+  /** PostgreSQL's SQLSTATE, MySQL's error number, or SQLite's `SQLITE_*` name. Empty for an error of this package. */
   readonly code: string;
-  /** The driver's own error, or the one that refused the write. */
+  /** The driver's own error, or that of this package. */
   readonly cause: Error;
 }
 
@@ -134,10 +135,11 @@ const FAILURE_CLASSES: ReadonlyMap<string, FailureClass> = new Map([
   ['SQLITE_BUSY', RETRYABLE], ['SQLITE_LOCKED', RETRYABLE],
 ]);
 
-/** The errors of a write that was refused, by name as `SqlFailure` is. */
-const REFUSED_WRITES: ReadonlyMap<string, SqlFailureKind> = new Map([
+/** The errors of this package that say what became of a write, by name as `SqlFailure` is. */
+const OWN_ERRORS: ReadonlyMap<string, SqlFailureKind> = new Map([
   ['WriteOutsideTransactionError', 'write_outside_transaction'],
   ['WriteInReadOnlyContextError', 'write_in_read_only_context'],
+  ['TransactionRolledBackError', 'transaction_rolled_back'],
 ]);
 
 /** The database's code on a driver's error, or `undefined` when the error is not a database's answer. */
@@ -159,8 +161,11 @@ export function sqlFailureOf(e: unknown): SqlFailureInfo | undefined {
   // By name: the package's two entry points carry a copy of the class each
   const cause = e instanceof Error && e.name === 'SqlFailure' ? e.cause : e;
   if (!(cause instanceof Error)) return undefined;
-  const refused = REFUSED_WRITES.get(cause.name);
-  if (refused !== undefined) return { kind: refused, code: '', cause };
+  const refused = OWN_ERRORS.get(cause.name);
+  if (refused !== undefined) {
+    const retry = refused === 'transaction_rolled_back' && sqlFailureOf(cause.cause)?.kind === 'retryable';
+    return { kind: retry ? 'retryable' : refused, code: '', cause };
+  }
   const code = databaseCode(cause);
   if (code === undefined) return undefined;
   const [kind, constraint] = FAILURE_CLASSES.get(code) ?? (code.startsWith('SQLITE_CONSTRAINT') ? OTHER_CONSTRAINT : ['driver_error']);

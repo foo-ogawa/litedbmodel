@@ -27,6 +27,7 @@ use it, start with the [API Guide](../api-guide.md).
 
 - [LimitExceededError](classes/LimitExceededError.md)
 - [TransactionClosedError](classes/TransactionClosedError.md)
+- [TransactionRolledBackError](classes/TransactionRolledBackError.md)
 - [WriteOutsideTransactionError](classes/WriteOutsideTransactionError.md)
 - [WriteInReadOnlyContextError](classes/WriteInReadOnlyContextError.md)
 

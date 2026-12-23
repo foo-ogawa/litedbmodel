@@ -125,6 +125,11 @@ class SqliteConnection implements DBConnection {
     return runStatement(this.db, sql, convertParams(params || []));
   }
 
+  /** A failure such as that of `INSERT OR ROLLBACK`, or a full disk, undoes the transaction. */
+  transactionEnded(): boolean {
+    return !this.db.inTransaction;
+  }
+
   release(_error?: Error | boolean): void {
     this.giveBack();
   }

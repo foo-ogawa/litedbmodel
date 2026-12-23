@@ -480,6 +480,24 @@ export class TransactionClosedError extends Error {
 }
 
 /**
+ * Error thrown when the database undid a transaction whose function caught the failure of a statement and went on.
+ * Nothing the function wrote was saved. The failure is its `cause`; when that one can be retried, so can the transaction.
+ *
+ * @category Errors
+ */
+export class TransactionRolledBackError extends Error {
+  /** @param savepoint a savepoint would have kept the transaction (PostgreSQL) */
+  constructor(cause: unknown, savepoint = false) {
+    super(
+      'The transaction was rolled back: a statement in it failed, and nothing was saved. Let that error leave the transaction' +
+        (savepoint ? ', or run the statement in a savepoint.' : '.'),
+      { cause },
+    );
+    this.name = 'TransactionRolledBackError';
+  }
+}
+
+/**
  * Error thrown when attempting write operations outside a transaction.
  * 
  * @category Errors

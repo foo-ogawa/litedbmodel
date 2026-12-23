@@ -237,6 +237,7 @@ export {
   WriteOutsideTransactionError, 
   WriteInReadOnlyContextError,
   TransactionClosedError,
+  TransactionRolledBackError,
 } from './types';
 
 // ============================================

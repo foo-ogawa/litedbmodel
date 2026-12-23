@@ -6,6 +6,7 @@
  */
 
 import type { DBConfig } from '../types';
+import type { TransactionConnection } from '../connection-errors';
 export type { DBConfig };
 
 /**
@@ -26,6 +27,8 @@ export interface Logger {
 export interface QueryResult {
   rows: Record<string, unknown>[];
   rowCount: number;
+  /** `ROLLBACK` on the answer to a COMMIT that saved nothing (PostgreSQL). @internal */
+  command?: string;
 }
 
 /**
@@ -33,7 +36,7 @@ export interface QueryResult {
  * Represents a single connection (used in transactions)
  * @internal
  */
-export interface DBConnection {
+export interface DBConnection extends TransactionConnection {
   /** Execute a query on this connection */
   query(sql: string, params?: unknown[]): Promise<QueryResult>;
   /**

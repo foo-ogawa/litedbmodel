@@ -10,7 +10,7 @@ import { defaultLogger } from './types';
 import { isConnectionError, acquireCheckedConnection } from '../connection-errors';
 import { isResendableStatement } from '../scp/middleware';
 import { resolveTxOptions } from '../scp/tx-options';
-import { mysqlConnectionOptions, mysqlConnectionPool, runMysqlStatement, takeMysqlConnection, type MysqlQueryLike } from '../scp/makesql/pool-executor';
+import { mysqlConnectionOptions, mysqlConnectionPool, mysqlTransactionEnded, runMysqlStatement, takeMysqlConnection, type MysqlQueryLike } from '../scp/makesql/pool-executor';
 import { buildMysqlReselect } from '../scp/makesql/mysql-returning';
 import { resolveConnectionConfig, sessionStatements } from '../scp/connection-routing';
 import { PooledDriver, closeDrivers } from './pooled';
@@ -191,6 +191,10 @@ class MysqlConnection implements DBConnection {
     const convertedSql = convertOnConflictToMysql(sql);
     this.logger.debug(`SQL: ${convertedSql}`, params ?? []);
     return runMysql(this.connection, convertedSql, convertParams(params || []));
+  }
+
+  transactionEnded(error: unknown): Promise<boolean> {
+    return mysqlTransactionEnded(this.connection, error);
   }
 
   release(error?: Error | boolean): void {

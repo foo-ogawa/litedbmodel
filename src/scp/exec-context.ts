@@ -75,7 +75,7 @@ import {
 } from './connection-routing';
 import type { Dialect } from './makesql/handler';
 import { activeSqlMiddlewares, registryIn } from './middleware';
-import { isConnectionError as defaultIsConnectionError, isUnretriedConnectionError, assertNestedConnection, createTransactionGuard, acquireCheckedConnection } from '../connection-errors';
+import { isConnectionError as defaultIsConnectionError, isUnretriedConnectionError, assertNestedConnection, createTransactionGuard, acquireCheckedConnection, assertCommitted, type TransactionConnection } from '../connection-errors';
 import { defaultLogger } from '../drivers/types';
 
 // ── Statement intent & the driver contact (§5) ────────────────────────────────
@@ -101,6 +101,8 @@ export type Rows = Record<string, unknown>[];
 export interface RunInfo {
   readonly changes: number;
   readonly lastInsertRowid: number | bigint;
+  /** `ROLLBACK` on the answer to a COMMIT that saved nothing (PostgreSQL). @internal */
+  readonly command?: string;
 }
 
 /**
@@ -139,7 +141,7 @@ export interface RawStmt {
 export type RowDecoding = 'server-text';
 
 /** The async twin: one OWNED pooled connection (PG client / mysql2 connection). */
-export interface AsyncConnection {
+export interface AsyncConnection extends TransactionConnection {
   execute(sql: string, params: readonly unknown[], decoding?: RowDecoding): Promise<Rows>;
   run(sql: string, params: readonly unknown[]): Promise<RunInfo>;
 }
@@ -698,7 +700,7 @@ export async function withTransactionAsync<R>(
       // statement started in the body but reaching the connection later (or after the connection was
       // returned to the pool) is rejected instead of being sent. BEGIN/COMMIT/ROLLBACK go through the
       // middleware chain onto `conn` directly, not through the pin.
-      const guard = createTransactionGuard(defaultLogger);
+      const guard = createTransactionGuard(defaultLogger, conn);
       const pinned: AsyncConnection = {
         execute: (sql, params, decoding) => guard.run(() => conn.execute(sql, params, decoding)),
         run: (sql, params) => guard.run(() => conn.run(sql, params)),
@@ -712,8 +714,12 @@ export async function withTransactionAsync<R>(
           for (const begin of begins) await control(begin);
           const r = await guard.settle(() => fn(txCtx));
           // rollbackOnly (dry-run): ROLLBACK but still return the body result — no committed change.
-          if (!resolved.rollbackOnly) committing = true;
-          await control(resolved.rollbackOnly ? 'ROLLBACK' : 'COMMIT');
+          if (!resolved.rollbackOnly) {
+            guard.assertOpen();
+            committing = true;
+          }
+          const answer = await control(resolved.rollbackOnly ? 'ROLLBACK' : 'COMMIT');
+          if (!resolved.rollbackOnly) assertCommitted(answer, guard.failure());
           return { ok: true, value: r };
         } catch (error) {
           try {

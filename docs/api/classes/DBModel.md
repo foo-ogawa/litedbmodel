@@ -1956,7 +1956,7 @@ Result of the function
 static acquireConnection(): Promise<DBConnection>;
 ```
 
-Defined in: [DBModel.ts:3166](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3166)
+Defined in: [DBModel.ts:3167](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3167)
 
 Acquire a writer connection (the one `transaction()` takes) and return it. Pass it as
 `TransactionOptions.connection` to open transactions on it, so that connections can be taken in the
@@ -1976,7 +1976,7 @@ the SCP writer pool's connection (`withTransactionAsync` runs on it); on the v1 
 static getCurrentConnection(): DBConnection | null;
 ```
 
-Defined in: [DBModel.ts:3220](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3220)
+Defined in: [DBModel.ts:3224](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3224)
 
 Get current transaction connection
 Use this to execute raw SQL queries within a transaction
@@ -2006,7 +2006,7 @@ Current DBConnection if in a transaction, null otherwise
 static getCurrentClient(): DBConnection | null;
 ```
 
-Defined in: [DBModel.ts:3228](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3228)
+Defined in: [DBModel.ts:3232](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3232)
 
 > **Deprecated** Use getCurrentConnection() instead
 
@@ -2022,7 +2022,7 @@ Defined in: [DBModel.ts:3228](https://github.com/foo-ogawa/litedbmodel/blob/main
 static withWriter<R>(func: () => Promise<R>): Promise<R>;
 ```
 
-Defined in: [DBModel.ts:3253](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3253)
+Defined in: [DBModel.ts:3257](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3257)
 
 Execute a function with explicit writer connection access.
 Use this when you need to read from writer to avoid replication lag.
@@ -2068,7 +2068,7 @@ Result of the function
 static createDBBase(config: DBConfig, options?: DBConfigOptions): typeof DBModel;
 ```
 
-Defined in: [DBModel.ts:3317](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3317)
+Defined in: [DBModel.ts:3321](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3321)
 
 Create an independent database base class.
 Use this to connect to multiple databases with isolated configurations.
@@ -2127,7 +2127,7 @@ A new DBModel subclass with its own connection pool
 reload(forUpdate?: boolean): Promise<this | null>;
 ```
 
-Defined in: [DBModel.ts:3340](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3340)
+Defined in: [DBModel.ts:3344](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3344)
 
 Reload this instance from the database
 

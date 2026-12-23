@@ -120,10 +120,12 @@ class PostgresConnection implements DBConnection {
     const q = statements.resolve(sql);
     this.logger.debug(`SQL: ${q.convertedSql}`, params ?? []);
     const result = await this.client.query(pgRequest(q, params, this.config));
-    return {
+    const answer: QueryResult = {
       rows: result.rows as Record<string, unknown>[],
       rowCount: result.rowCount ?? 0,
     };
+    if (result.command === 'ROLLBACK') answer.command = result.command;
+    return answer;
   }
 
   release(error?: Error | boolean): void {

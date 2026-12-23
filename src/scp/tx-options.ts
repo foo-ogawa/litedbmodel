@@ -177,6 +177,8 @@ export function resolveTxOptions(opts: TransactionOptions = {}): ResolvedTxOptio
  */
 export function isRetryableTxError(error: unknown, isConnectionError: (e: Error) => boolean): boolean {
   if (!(error instanceof Error)) return false;
+  // The transaction was undone by the failure that is the cause: by name, as each entry point of the package has the class
+  if (error.name === 'TransactionRolledBackError') return isRetryableTxError(error.cause, isConnectionError);
   if (isConnectionError(error)) return true;
 
   // PG: SQLSTATE on `error.code` (5-char string). MySQL: errno on `error.errno` (number) or `code`.

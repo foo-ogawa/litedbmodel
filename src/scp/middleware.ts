@@ -547,6 +547,8 @@ export function isResendableStatement(sql: string): boolean {
 export interface RawResult {
   readonly rows: Rows;
   readonly rowCount: number | null;
+  /** `ROLLBACK` on the answer to a COMMIT that saved nothing (PostgreSQL). @internal */
+  readonly command?: string;
 }
 
 /**
@@ -573,7 +575,7 @@ export async function rawExecuteAsync(ctx: AsyncExecutionContext, sql: string, p
     return { rows, rowCount: rows.length };
   }
   const info = await seamRunAsync(ctx, sql, params);
-  return { rows: [], rowCount: info.changes };
+  return info.command === undefined ? { rows: [], rowCount: info.changes } : { rows: [], rowCount: info.changes, command: info.command };
 }
 
 /**
