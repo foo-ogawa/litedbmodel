@@ -749,7 +749,31 @@ func (g *settleGuard) settle() bool {
 // time, until the body has returned.
 type settleGuardConnection struct {
 	settleGuard
-	conn Connection
+	conn    Connection
+	sent    bool // the last COMMIT or ROLLBACK reached the connection
+	outside bool // the connection is outside the transaction
+}
+
+// finish sends the COMMIT or the ROLLBACK through the seam of ctx, which holds the connection itself. A middleware can
+// answer it without passing it on; the transaction is then rolled back on the connection, unseen by the middleware.
+func (g *settleGuardConnection) finish(ctx *ExecutionContext, sql string) error {
+	g.sent = false
+	goCtx := ctx.goContext()
+	_, err := ctx.middleware.wrapWrite(sql, nil, func(s string, p []any) (RunInfo, error) { return g.send(goCtx, s, p) })
+	if !g.sent && (err == nil || sql == "ROLLBACK") { // the caller rolls a failed COMMIT back
+		_, _ = g.send(goCtx, "ROLLBACK", nil)
+	}
+	return err
+}
+
+func (g *settleGuardConnection) send(ctx context.Context, sql string, args []any) (RunInfo, error) {
+	g.sent = true
+	info, err := execOn(ctx, g.conn, sql, "", args)
+	if g.undone && driverCode(err) != "" {
+		err = nil // SQLite refuses the ROLLBACK of a transaction it has undone
+	}
+	g.outside = err == nil
+	return info, err
 }
 
 // note keeps the failure of a statement, and whether the server undid the whole transaction on it. Called while holding
@@ -901,27 +925,15 @@ func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLev
 	guard := &settleGuardConnection{settleGuard: settleGuard{turn: make(chan struct{}, 1)}, conn: conn}
 	txCtx := ctx.WithTxConnection(guard)
 	ctlCtx := ctx.WithTxConnection(conn)
-	// poisoned ⇒ the connection is in an unknown state, so release DESTROYS it instead of pooling it. It
-	// starts TRUE and only a COMMIT/ROLLBACK that COMPLETED clears it (rust `TxGuard` / python
-	// `destroy = True`): every other way out — a failed BEGIN, a failed ROLLBACK, a body that PANICKED —
-	// would otherwise hand the pool a connection still inside an open transaction, which the next request
-	// on it reads from and (MySQL) commits with its own BEGIN (#347).
-	poisoned := true
-	defer func() { release(poisoned) }()
+	// A connection is DESTROYED instead of pooled unless a COMMIT/ROLLBACK that COMPLETED on it left it outside the
+	// transaction (rust `TxGuard` / python `destroy = True`): every other way out — a failed BEGIN, a failed ROLLBACK,
+	// a body that PANICKED — would otherwise hand the pool a connection still inside an open transaction, which the
+	// next request on it reads from and (MySQL) commits with its own BEGIN (#347).
+	defer func() { release(!guard.outside) }()
 	defer guard.settle() // a panicking body settles too (runs before the release above)
-	// rollback ends an unsuccessful transaction: ROLLBACK through the seam (middleware-visible); a clean
-	// ROLLBACK proves the connection reusable, a failed one leaves it poisoned. The ONE way a transaction
-	// whose body did not succeed ends, whether the body returned an error or panicked.
-	rollback := func() error {
-		_, e := Run(ctlCtx, "ROLLBACK", nil, WriteIntent())
-		if guard.undone && driverCode(e) != "" {
-			e = nil // SQLite refuses the ROLLBACK of a transaction it has undone; the connection is outside one
-		}
-		if e == nil {
-			poisoned = false
-		}
-		return e
-	}
+	// rollback ends an unsuccessful transaction: ROLLBACK through the seam (middleware-visible). The ONE way a
+	// transaction whose body did not succeed ends, whether the body returned an error or panicked.
+	rollback := func() error { return guard.finish(ctlCtx, "ROLLBACK") }
 
 	// (2) BEGIN (+ isolation SET) THROUGH the seam on the pinned conn — middleware observes it.
 	for _, begin := range begins {
@@ -946,7 +958,7 @@ func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLev
 	pendingAtSettle := guard.settle()
 	if bodyErr != nil || pendingAtSettle {
 		// A body error, or a query the body did not wait for, rolls back (best-effort; a failed ROLLBACK
-		// leaves the connection poisoned ⇒ destroyed on release).
+		// leaves the connection inside it ⇒ destroyed on release).
 		_ = rollback()
 		if !pendingAtSettle {
 			return zero, bodyErr // the original failure is surfaced
@@ -969,13 +981,13 @@ func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLev
 		return result, nil
 	}
 	if guard.undone {
-		poisoned = false // the connection is outside any transaction
+		guard.outside = true
 		return zero, TransactionRolledBack(guard.failure)
 	}
 	aborted := inFailedTransaction(conn)
 	// (4b) COMMIT through the seam — middleware observes it. A failed COMMIT rolls back (best-effort; a
-	// failed ROLLBACK leaves the connection poisoned).
-	if _, e := Run(ctlCtx, "COMMIT", nil, WriteIntent()); e != nil {
+	// failed ROLLBACK leaves the connection inside the transaction).
+	if e := guard.finish(ctlCtx, "COMMIT"); e != nil {
 		_ = rollback()
 		f := mapSqliteError(e)
 		// A connection error AT COMMIT leaves the outcome unknown (the server may have committed before
@@ -984,7 +996,6 @@ func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLev
 		f.commitOutcomeUnknown = IsConnectionError(f)
 		return zero, f
 	}
-	poisoned = false // the COMMIT completed ⇒ the connection is clean
 	if aborted {
 		return zero, commitRolledBack(guard.failure)
 	}

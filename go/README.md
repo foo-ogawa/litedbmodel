@@ -66,6 +66,10 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
   `Transaction` fails in it. One you began with `db.Exec("BEGIN")` does not count: `database/sql` may run the next
   statement on another connection.
 - SQL you run yourself with `Run`, `Execute` or `RawExecute` is not checked.
+- A middleware sees every statement, `BEGIN`, `COMMIT` and `ROLLBACK` included, and need not call `next`. A transaction whose
+  `COMMIT` is not passed on is not committed: it is rolled back, although `Transaction` returns the value of its function.
+- On a PostgreSQL driver you wrapped, `Transaction` does not see that the server answered the `COMMIT` with a rollback, which it
+  does after a failed statement, and returns no error. Return the error of every statement from the function.
 
 ## bc runtime-core is CONSUMED, not reimplemented
 
