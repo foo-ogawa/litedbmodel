@@ -1066,6 +1066,19 @@ def upsert(email, name):
 
 
 def create_many(rows):
+    in1 = rows
+    if _bc_isinstance(rows, _bc_list):
+        in1 = []
+        for in2 in rows:
+            in3 = in2
+            if _bc_isinstance(in2, _bc_dict):
+                in3 = {}
+                if ("email" in in2):
+                    in3["email"] = in2["email"]
+                if ("name" in in2):
+                    in3["name"] = in2["name"]
+            in1.append(in3)
+    rows = in1
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)
@@ -1096,6 +1109,19 @@ def create_many(rows):
 
 
 def upsert_many(rows):
+    in1 = rows
+    if _bc_isinstance(rows, _bc_list):
+        in1 = []
+        for in2 in rows:
+            in3 = in2
+            if _bc_isinstance(in2, _bc_dict):
+                in3 = {}
+                if ("email" in in2):
+                    in3["email"] = in2["email"]
+                if ("name" in in2):
+                    in3["name"] = in2["name"]
+            in1.append(in3)
+    rows = in1
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)
@@ -1126,6 +1152,19 @@ def upsert_many(rows):
 
 
 def update_many(rows):
+    in1 = rows
+    if _bc_isinstance(rows, _bc_list):
+        in1 = []
+        for in2 in rows:
+            in3 = in2
+            if _bc_isinstance(in2, _bc_dict):
+                in3 = {}
+                if ("id" in in2):
+                    in3["id"] = in2["id"]
+                if ("name" in in2):
+                    in3["name"] = in2["name"]
+            in1.append(in3)
+    rows = in1
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)

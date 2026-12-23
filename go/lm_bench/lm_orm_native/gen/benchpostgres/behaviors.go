@@ -9,8 +9,8 @@ package benchpostgres
 import (
 	"context"
 	"errors"
-	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime"
+	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
 // ExpectedSpecVersions are the spec versions baked at generation time (provenance only — the module
@@ -596,7 +596,13 @@ func NestedFindAll(ctx context.Context) ([]UserWithPosts, error) {
 	produced_n0 = true
 	// ── op 'n1' (pluck, parent:n0) ──
 	if produced_n0 {
-		payload_n1 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n0)}})
+		payload_n1 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n0)}})
 		wire_n1, wire_n1Err := litedbmodel_runtime.PluckKeys(ctx, payload_n1)
 		if wire_n1Err != nil {
 			return nil, opFailed("n1", "fail", wire_n1Err)
@@ -634,7 +640,19 @@ func NestedFindAll(ctx context.Context) ([]UserWithPosts, error) {
 	}
 	// ── op 'n3' (group, parent:n0) ──
 	if produced_n0 {
-		payload_n3 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n2)}, wire.WireField{Key: "fk", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"author_id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "into", Val: wire.WireStr("posts")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n0)}, wire.WireField{Key: "pk", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
+		payload_n3 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n2)}, wire.WireField{Key: "fk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"author_id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "into", Val: wire.WireStr("posts")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n0)}, wire.WireField{Key: "pk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
 		wire_n3, wire_n3Err := litedbmodel_runtime.GroupChildren(ctx, payload_n3)
 		if wire_n3Err != nil {
 			return nil, opFailed("n3", "fail", wire_n3Err)
@@ -793,7 +811,13 @@ func NestedFindFirst(ctx context.Context, name string) ([]UserWithPosts, error) 
 	produced_n0 = true
 	// ── op 'n1' (pluck, parent:n0) ──
 	if produced_n0 {
-		payload_n1 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n0)}})
+		payload_n1 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n0)}})
 		wire_n1, wire_n1Err := litedbmodel_runtime.PluckKeys(ctx, payload_n1)
 		if wire_n1Err != nil {
 			return nil, opFailed("n1", "fail", wire_n1Err)
@@ -831,7 +855,19 @@ func NestedFindFirst(ctx context.Context, name string) ([]UserWithPosts, error) 
 	}
 	// ── op 'n3' (group, parent:n0) ──
 	if produced_n0 {
-		payload_n3 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n2)}, wire.WireField{Key: "fk", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"author_id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "into", Val: wire.WireStr("posts")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n0)}, wire.WireField{Key: "pk", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
+		payload_n3 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n2)}, wire.WireField{Key: "fk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"author_id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "into", Val: wire.WireStr("posts")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n0)}, wire.WireField{Key: "pk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
 		wire_n3, wire_n3Err := litedbmodel_runtime.GroupChildren(ctx, payload_n3)
 		if wire_n3Err != nil {
 			return nil, opFailed("n3", "fail", wire_n3Err)
@@ -990,7 +1026,13 @@ func NestedFindUnique(ctx context.Context, email string) ([]UserWithPosts, error
 	produced_n0 = true
 	// ── op 'n1' (pluck, parent:n0) ──
 	if produced_n0 {
-		payload_n1 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n0)}})
+		payload_n1 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n0)}})
 		wire_n1, wire_n1Err := litedbmodel_runtime.PluckKeys(ctx, payload_n1)
 		if wire_n1Err != nil {
 			return nil, opFailed("n1", "fail", wire_n1Err)
@@ -1028,7 +1070,19 @@ func NestedFindUnique(ctx context.Context, email string) ([]UserWithPosts, error
 	}
 	// ── op 'n3' (group, parent:n0) ──
 	if produced_n0 {
-		payload_n3 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n2)}, wire.WireField{Key: "fk", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"author_id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "into", Val: wire.WireStr("posts")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n0)}, wire.WireField{Key: "pk", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
+		payload_n3 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n2)}, wire.WireField{Key: "fk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"author_id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "into", Val: wire.WireStr("posts")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n0)}, wire.WireField{Key: "pk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
 		wire_n3, wire_n3Err := litedbmodel_runtime.GroupChildren(ctx, payload_n3)
 		if wire_n3Err != nil {
 			return nil, opFailed("n3", "fail", wire_n3Err)
@@ -1199,7 +1253,13 @@ func NestedRelations(ctx context.Context) ([]UserWithPostsAndComments, error) {
 	produced_n0 = true
 	// ── op 'n1' (pluck, parent:n0) ──
 	if produced_n0 {
-		payload_n1 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n0)}})
+		payload_n1 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n0)}})
 		wire_n1, wire_n1Err := litedbmodel_runtime.PluckKeys(ctx, payload_n1)
 		if wire_n1Err != nil {
 			return nil, opFailed("n1", "fail", wire_n1Err)
@@ -1237,7 +1297,13 @@ func NestedRelations(ctx context.Context) ([]UserWithPostsAndComments, error) {
 	}
 	// ── op 'n3' (pluck, parent:n2) ──
 	if produced_n2 {
-		payload_n3 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n2)}})
+		payload_n3 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n2)}})
 		wire_n3, wire_n3Err := litedbmodel_runtime.PluckKeys(ctx, payload_n3)
 		if wire_n3Err != nil {
 			return nil, opFailed("n3", "fail", wire_n3Err)
@@ -1275,7 +1341,19 @@ func NestedRelations(ctx context.Context) ([]UserWithPostsAndComments, error) {
 	}
 	// ── op 'n5' (group, parent:n2) ──
 	if produced_n2 {
-		payload_n5 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n4)}, wire.WireField{Key: "fk", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"post_id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "into", Val: wire.WireStr("comments")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n2)}, wire.WireField{Key: "pk", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
+		payload_n5 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n4)}, wire.WireField{Key: "fk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"post_id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "into", Val: wire.WireStr("comments")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n2)}, wire.WireField{Key: "pk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
 		wire_n5, wire_n5Err := litedbmodel_runtime.GroupChildren(ctx, payload_n5)
 		if wire_n5Err != nil {
 			return nil, opFailed("n5", "fail", wire_n5Err)
@@ -1294,7 +1372,19 @@ func NestedRelations(ctx context.Context) ([]UserWithPostsAndComments, error) {
 	}
 	// ── op 'n6' (group, parent:n0) ──
 	if produced_n0 {
-		payload_n6 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n5)}, wire.WireField{Key: "fk", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"author_id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "into", Val: wire.WireStr("posts")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n0)}, wire.WireField{Key: "pk", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
+		payload_n6 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n5)}, wire.WireField{Key: "fk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"author_id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "into", Val: wire.WireStr("posts")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n0)}, wire.WireField{Key: "pk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
 		wire_n6, wire_n6Err := litedbmodel_runtime.GroupChildren(ctx, payload_n6)
 		if wire_n6Err != nil {
 			return nil, opFailed("n6", "fail", wire_n6Err)
@@ -1511,7 +1601,13 @@ func CompositeRelations(ctx context.Context) ([]TenantUserWithPosts, error) {
 	produced_n0 = true
 	// ── op 'n1' (pluck, parent:n0) ──
 	if produced_n0 {
-		payload_n1 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"tenant_id", "user_id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n0)}})
+		payload_n1 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"tenant_id", "user_id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n0)}})
 		wire_n1, wire_n1Err := litedbmodel_runtime.PluckKeys(ctx, payload_n1)
 		if wire_n1Err != nil {
 			return nil, opFailed("n1", "fail", wire_n1Err)
@@ -1549,7 +1645,13 @@ func CompositeRelations(ctx context.Context) ([]TenantUserWithPosts, error) {
 	}
 	// ── op 'n3' (pluck, parent:n2) ──
 	if produced_n2 {
-		payload_n3 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"tenant_id", "post_id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n2)}})
+		payload_n3 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"tenant_id", "post_id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n2)}})
 		wire_n3, wire_n3Err := litedbmodel_runtime.PluckKeys(ctx, payload_n3)
 		if wire_n3Err != nil {
 			return nil, opFailed("n3", "fail", wire_n3Err)
@@ -1587,7 +1689,19 @@ func CompositeRelations(ctx context.Context) ([]TenantUserWithPosts, error) {
 	}
 	// ── op 'n5' (group, parent:n2) ──
 	if produced_n2 {
-		payload_n5 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n4)}, wire.WireField{Key: "fk", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"tenant_id", "post_id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "into", Val: wire.WireStr("comments")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n2)}, wire.WireField{Key: "pk", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"tenant_id", "post_id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
+		payload_n5 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n4)}, wire.WireField{Key: "fk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"tenant_id", "post_id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "into", Val: wire.WireStr("comments")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n2)}, wire.WireField{Key: "pk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"tenant_id", "post_id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
 		wire_n5, wire_n5Err := litedbmodel_runtime.GroupChildren(ctx, payload_n5)
 		if wire_n5Err != nil {
 			return nil, opFailed("n5", "fail", wire_n5Err)
@@ -1606,7 +1720,19 @@ func CompositeRelations(ctx context.Context) ([]TenantUserWithPosts, error) {
 	}
 	// ── op 'n6' (group, parent:n0) ──
 	if produced_n0 {
-		payload_n6 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n5)}, wire.WireField{Key: "fk", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"tenant_id", "user_id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "into", Val: wire.WireStr("posts")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n0)}, wire.WireField{Key: "pk", Val: func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range []string{"tenant_id", "user_id"} { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
+		payload_n6 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n5)}, wire.WireField{Key: "fk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"tenant_id", "user_id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "into", Val: wire.WireStr("posts")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n0)}, wire.WireField{Key: "pk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"tenant_id", "user_id"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
 		wire_n6, wire_n6Err := litedbmodel_runtime.GroupChildren(ctx, payload_n6)
 		if wire_n6Err != nil {
 			return nil, opFailed("n6", "fail", wire_n6Err)
@@ -1785,9 +1911,63 @@ func Create(ctx context.Context, email string, name string) ([]WriteSummary, err
 	_ = produced_n0
 	// ── op 'n0' (executeSQL) ──
 	pf_n0, pe_n0 := func() ([]wire.WireField, error) {
-		ex_56 := WriteMode{Returning: false}
-		ex_57 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_56}
-		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue { o0 := &ex_57; if o0 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue { o1 := (*o0).Db; if o1 == nil { return wire.WireNull() }; return wire.WireStr((*o1)) }()}, {Key: "guard", Val: func() wire.WireValue { o1 := (*o0).Guard; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue { o2 := (*o1).Model; if o2 == nil { return wire.WireNull() }; return wire.WireStr((*o2)) }()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}}) }()}, {Key: "whereDynamic", Val: func() wire.WireValue { o1 := (*o0).WhereDynamic; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue { it2 := []wire.WireValue{}; for _, e2 := range (*o1).Frags { it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue { it4 := []wire.WireValue{}; for _, e4 := range e2.Params { it4 = append(it4, func() wire.WireValue { o5 := e4; if o5 == nil { return wire.WireNull() }; return (*o5) }()) }; return wire.WireListOf(it4) }()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}})) }; return wire.WireListOf(it2) }()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}}) }()}, {Key: "write", Val: func() wire.WireValue { o1 := (*o0).Write; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}}) }()}}) }()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(email), wire.WireStr(name)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) VALUES (?, ?)")}}, nil
+		ex_0 := WriteMode{Returning: false}
+		ex_1 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_0}
+		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
+			o0 := &ex_1
+			if o0 == nil {
+				return wire.WireNull()
+			}
+			return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue {
+				o1 := (*o0).Db
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireStr((*o1))
+			}()}, {Key: "guard", Val: func() wire.WireValue {
+				o1 := (*o0).Guard
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue {
+					o2 := (*o1).Model
+					if o2 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireStr((*o2))
+				}()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}})
+			}()}, {Key: "whereDynamic", Val: func() wire.WireValue {
+				o1 := (*o0).WhereDynamic
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue {
+					it2 := []wire.WireValue{}
+					for _, e2 := range (*o1).Frags {
+						it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue {
+							it4 := []wire.WireValue{}
+							for _, e4 := range e2.Params {
+								it4 = append(it4, func() wire.WireValue {
+									o5 := e4
+									if o5 == nil {
+										return wire.WireNull()
+									}
+									return (*o5)
+								}())
+							}
+							return wire.WireListOf(it4)
+						}()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}}))
+					}
+					return wire.WireListOf(it2)
+				}()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}})
+			}()}, {Key: "write", Val: func() wire.WireValue {
+				o1 := (*o0).Write
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
+			}()}})
+		}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(email), wire.WireStr(name)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) VALUES (?, ?)")}}, nil
 	}()
 	if pe_n0 != nil {
 		return nil, pe_n0
@@ -1867,9 +2047,63 @@ func Update(ctx context.Context, id int64, name string) ([]WriteSummary, error) 
 	_ = produced_n0
 	// ── op 'n0' (executeSQL) ──
 	pf_n0, pe_n0 := func() ([]wire.WireField, error) {
-		ex_58 := WriteMode{Returning: false}
-		ex_59 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_58}
-		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue { o0 := &ex_59; if o0 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue { o1 := (*o0).Db; if o1 == nil { return wire.WireNull() }; return wire.WireStr((*o1)) }()}, {Key: "guard", Val: func() wire.WireValue { o1 := (*o0).Guard; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue { o2 := (*o1).Model; if o2 == nil { return wire.WireNull() }; return wire.WireStr((*o2)) }()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}}) }()}, {Key: "whereDynamic", Val: func() wire.WireValue { o1 := (*o0).WhereDynamic; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue { it2 := []wire.WireValue{}; for _, e2 := range (*o1).Frags { it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue { it4 := []wire.WireValue{}; for _, e4 := range e2.Params { it4 = append(it4, func() wire.WireValue { o5 := e4; if o5 == nil { return wire.WireNull() }; return (*o5) }()) }; return wire.WireListOf(it4) }()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}})) }; return wire.WireListOf(it2) }()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}}) }()}, {Key: "write", Val: func() wire.WireValue { o1 := (*o0).Write; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}}) }()}}) }()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(name), wire.WireInt(id)})}, wire.WireField{Key: "sql", Val: wire.WireStr("UPDATE benchmark_users SET name = ? WHERE id = ?")}}, nil
+		ex_2 := WriteMode{Returning: false}
+		ex_3 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_2}
+		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
+			o0 := &ex_3
+			if o0 == nil {
+				return wire.WireNull()
+			}
+			return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue {
+				o1 := (*o0).Db
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireStr((*o1))
+			}()}, {Key: "guard", Val: func() wire.WireValue {
+				o1 := (*o0).Guard
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue {
+					o2 := (*o1).Model
+					if o2 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireStr((*o2))
+				}()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}})
+			}()}, {Key: "whereDynamic", Val: func() wire.WireValue {
+				o1 := (*o0).WhereDynamic
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue {
+					it2 := []wire.WireValue{}
+					for _, e2 := range (*o1).Frags {
+						it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue {
+							it4 := []wire.WireValue{}
+							for _, e4 := range e2.Params {
+								it4 = append(it4, func() wire.WireValue {
+									o5 := e4
+									if o5 == nil {
+										return wire.WireNull()
+									}
+									return (*o5)
+								}())
+							}
+							return wire.WireListOf(it4)
+						}()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}}))
+					}
+					return wire.WireListOf(it2)
+				}()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}})
+			}()}, {Key: "write", Val: func() wire.WireValue {
+				o1 := (*o0).Write
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
+			}()}})
+		}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(name), wire.WireInt(id)})}, wire.WireField{Key: "sql", Val: wire.WireStr("UPDATE benchmark_users SET name = ? WHERE id = ?")}}, nil
 	}()
 	if pe_n0 != nil {
 		return nil, pe_n0
@@ -1949,9 +2183,63 @@ func Upsert(ctx context.Context, email string, name string) ([]IdRow, error) {
 	_ = produced_n0
 	// ── op 'n0' (executeSQL) ──
 	pf_n0, pe_n0 := func() ([]wire.WireField, error) {
-		ex_60 := WriteMode{Returning: true}
-		ex_61 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_60}
-		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue { o0 := &ex_61; if o0 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue { o1 := (*o0).Db; if o1 == nil { return wire.WireNull() }; return wire.WireStr((*o1)) }()}, {Key: "guard", Val: func() wire.WireValue { o1 := (*o0).Guard; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue { o2 := (*o1).Model; if o2 == nil { return wire.WireNull() }; return wire.WireStr((*o2)) }()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}}) }()}, {Key: "whereDynamic", Val: func() wire.WireValue { o1 := (*o0).WhereDynamic; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue { it2 := []wire.WireValue{}; for _, e2 := range (*o1).Frags { it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue { it4 := []wire.WireValue{}; for _, e4 := range e2.Params { it4 = append(it4, func() wire.WireValue { o5 := e4; if o5 == nil { return wire.WireNull() }; return (*o5) }()) }; return wire.WireListOf(it4) }()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}})) }; return wire.WireListOf(it2) }()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}}) }()}, {Key: "write", Val: func() wire.WireValue { o1 := (*o0).Write; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}}) }()}}) }()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(email), wire.WireStr(name)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name RETURNING id")}}, nil
+		ex_4 := WriteMode{Returning: true}
+		ex_5 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_4}
+		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
+			o0 := &ex_5
+			if o0 == nil {
+				return wire.WireNull()
+			}
+			return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue {
+				o1 := (*o0).Db
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireStr((*o1))
+			}()}, {Key: "guard", Val: func() wire.WireValue {
+				o1 := (*o0).Guard
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue {
+					o2 := (*o1).Model
+					if o2 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireStr((*o2))
+				}()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}})
+			}()}, {Key: "whereDynamic", Val: func() wire.WireValue {
+				o1 := (*o0).WhereDynamic
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue {
+					it2 := []wire.WireValue{}
+					for _, e2 := range (*o1).Frags {
+						it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue {
+							it4 := []wire.WireValue{}
+							for _, e4 := range e2.Params {
+								it4 = append(it4, func() wire.WireValue {
+									o5 := e4
+									if o5 == nil {
+										return wire.WireNull()
+									}
+									return (*o5)
+								}())
+							}
+							return wire.WireListOf(it4)
+						}()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}}))
+					}
+					return wire.WireListOf(it2)
+				}()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}})
+			}()}, {Key: "write", Val: func() wire.WireValue {
+				o1 := (*o0).Write
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
+			}()}})
+		}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(email), wire.WireStr(name)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name RETURNING id")}}, nil
 	}()
 	if pe_n0 != nil {
 		return nil, pe_n0
@@ -2046,9 +2334,75 @@ func CreateMany(ctx context.Context, rows []NewUser) ([]WriteSummary, error) {
 	// ── op 'n2' (executeSQL, parent:n0) ──
 	if produced_n0 {
 		pf_n2, pe_n2 := func() ([]wire.WireField, error) {
-			ex_62 := WriteMode{Returning: false}
-			ex_63 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_62}
-			return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue { o0 := &ex_63; if o0 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue { o1 := (*o0).Db; if o1 == nil { return wire.WireNull() }; return wire.WireStr((*o1)) }()}, {Key: "guard", Val: func() wire.WireValue { o1 := (*o0).Guard; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue { o2 := (*o1).Model; if o2 == nil { return wire.WireNull() }; return wire.WireStr((*o2)) }()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}}) }()}, {Key: "whereDynamic", Val: func() wire.WireValue { o1 := (*o0).WhereDynamic; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue { it2 := []wire.WireValue{}; for _, e2 := range (*o1).Frags { it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue { it4 := []wire.WireValue{}; for _, e4 := range e2.Params { it4 = append(it4, func() wire.WireValue { o5 := e4; if o5 == nil { return wire.WireNull() }; return (*o5) }()) }; return wire.WireListOf(it4) }()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}})) }; return wire.WireListOf(it2) }()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}}) }()}, {Key: "write", Val: func() wire.WireValue { o1 := (*o0).Write; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}}) }()}}) }()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range t_n0 { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }(), func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range t_n1 { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) SELECT v.email, v.name FROM UNNEST(?::text[], ?::text[]) AS v(email, name)")}}, nil
+			ex_6 := WriteMode{Returning: false}
+			ex_7 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_6}
+			return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
+				o0 := &ex_7
+				if o0 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue {
+					o1 := (*o0).Db
+					if o1 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireStr((*o1))
+				}()}, {Key: "guard", Val: func() wire.WireValue {
+					o1 := (*o0).Guard
+					if o1 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue {
+						o2 := (*o1).Model
+						if o2 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireStr((*o2))
+					}()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}})
+				}()}, {Key: "whereDynamic", Val: func() wire.WireValue {
+					o1 := (*o0).WhereDynamic
+					if o1 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue {
+						it2 := []wire.WireValue{}
+						for _, e2 := range (*o1).Frags {
+							it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue {
+								it4 := []wire.WireValue{}
+								for _, e4 := range e2.Params {
+									it4 = append(it4, func() wire.WireValue {
+										o5 := e4
+										if o5 == nil {
+											return wire.WireNull()
+										}
+										return (*o5)
+									}())
+								}
+								return wire.WireListOf(it4)
+							}()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}}))
+						}
+						return wire.WireListOf(it2)
+					}()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}})
+				}()}, {Key: "write", Val: func() wire.WireValue {
+					o1 := (*o0).Write
+					if o1 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
+				}()}})
+			}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{func() wire.WireValue {
+				it0 := []wire.WireValue{}
+				for _, e0 := range t_n0 {
+					it0 = append(it0, wire.WireStr(e0))
+				}
+				return wire.WireListOf(it0)
+			}(), func() wire.WireValue {
+				it0 := []wire.WireValue{}
+				for _, e0 := range t_n1 {
+					it0 = append(it0, wire.WireStr(e0))
+				}
+				return wire.WireListOf(it0)
+			}()})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) SELECT v.email, v.name FROM UNNEST(?::text[], ?::text[]) AS v(email, name)")}}, nil
 		}()
 		if pe_n2 != nil {
 			return nil, pe_n2
@@ -2154,9 +2508,75 @@ func UpsertMany(ctx context.Context, rows []NewUser) ([]WriteSummary, error) {
 	// ── op 'n2' (executeSQL, parent:n0) ──
 	if produced_n0 {
 		pf_n2, pe_n2 := func() ([]wire.WireField, error) {
-			ex_64 := WriteMode{Returning: false}
-			ex_65 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_64}
-			return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue { o0 := &ex_65; if o0 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue { o1 := (*o0).Db; if o1 == nil { return wire.WireNull() }; return wire.WireStr((*o1)) }()}, {Key: "guard", Val: func() wire.WireValue { o1 := (*o0).Guard; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue { o2 := (*o1).Model; if o2 == nil { return wire.WireNull() }; return wire.WireStr((*o2)) }()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}}) }()}, {Key: "whereDynamic", Val: func() wire.WireValue { o1 := (*o0).WhereDynamic; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue { it2 := []wire.WireValue{}; for _, e2 := range (*o1).Frags { it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue { it4 := []wire.WireValue{}; for _, e4 := range e2.Params { it4 = append(it4, func() wire.WireValue { o5 := e4; if o5 == nil { return wire.WireNull() }; return (*o5) }()) }; return wire.WireListOf(it4) }()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}})) }; return wire.WireListOf(it2) }()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}}) }()}, {Key: "write", Val: func() wire.WireValue { o1 := (*o0).Write; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}}) }()}}) }()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range t_n0 { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }(), func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range t_n1 { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) SELECT v.email, v.name FROM UNNEST(?::text[], ?::text[]) AS v(email, name) ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name")}}, nil
+			ex_8 := WriteMode{Returning: false}
+			ex_9 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_8}
+			return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
+				o0 := &ex_9
+				if o0 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue {
+					o1 := (*o0).Db
+					if o1 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireStr((*o1))
+				}()}, {Key: "guard", Val: func() wire.WireValue {
+					o1 := (*o0).Guard
+					if o1 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue {
+						o2 := (*o1).Model
+						if o2 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireStr((*o2))
+					}()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}})
+				}()}, {Key: "whereDynamic", Val: func() wire.WireValue {
+					o1 := (*o0).WhereDynamic
+					if o1 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue {
+						it2 := []wire.WireValue{}
+						for _, e2 := range (*o1).Frags {
+							it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue {
+								it4 := []wire.WireValue{}
+								for _, e4 := range e2.Params {
+									it4 = append(it4, func() wire.WireValue {
+										o5 := e4
+										if o5 == nil {
+											return wire.WireNull()
+										}
+										return (*o5)
+									}())
+								}
+								return wire.WireListOf(it4)
+							}()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}}))
+						}
+						return wire.WireListOf(it2)
+					}()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}})
+				}()}, {Key: "write", Val: func() wire.WireValue {
+					o1 := (*o0).Write
+					if o1 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
+				}()}})
+			}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{func() wire.WireValue {
+				it0 := []wire.WireValue{}
+				for _, e0 := range t_n0 {
+					it0 = append(it0, wire.WireStr(e0))
+				}
+				return wire.WireListOf(it0)
+			}(), func() wire.WireValue {
+				it0 := []wire.WireValue{}
+				for _, e0 := range t_n1 {
+					it0 = append(it0, wire.WireStr(e0))
+				}
+				return wire.WireListOf(it0)
+			}()})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) SELECT v.email, v.name FROM UNNEST(?::text[], ?::text[]) AS v(email, name) ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name")}}, nil
 		}()
 		if pe_n2 != nil {
 			return nil, pe_n2
@@ -2262,9 +2682,75 @@ func UpdateMany(ctx context.Context, rows []UserPatch) ([]WriteSummary, error) {
 	// ── op 'n2' (executeSQL, parent:n0) ──
 	if produced_n0 {
 		pf_n2, pe_n2 := func() ([]wire.WireField, error) {
-			ex_66 := WriteMode{Returning: false}
-			ex_67 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_66}
-			return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue { o0 := &ex_67; if o0 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue { o1 := (*o0).Db; if o1 == nil { return wire.WireNull() }; return wire.WireStr((*o1)) }()}, {Key: "guard", Val: func() wire.WireValue { o1 := (*o0).Guard; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue { o2 := (*o1).Model; if o2 == nil { return wire.WireNull() }; return wire.WireStr((*o2)) }()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}}) }()}, {Key: "whereDynamic", Val: func() wire.WireValue { o1 := (*o0).WhereDynamic; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue { it2 := []wire.WireValue{}; for _, e2 := range (*o1).Frags { it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue { it4 := []wire.WireValue{}; for _, e4 := range e2.Params { it4 = append(it4, func() wire.WireValue { o5 := e4; if o5 == nil { return wire.WireNull() }; return (*o5) }()) }; return wire.WireListOf(it4) }()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}})) }; return wire.WireListOf(it2) }()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}}) }()}, {Key: "write", Val: func() wire.WireValue { o1 := (*o0).Write; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}}) }()}}) }()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range t_n0 { it0 = append(it0, wire.WireInt(e0)) }; return wire.WireListOf(it0) }(), func() wire.WireValue { it0 := []wire.WireValue{}; for _, e0 := range t_n1 { it0 = append(it0, wire.WireStr(e0)) }; return wire.WireListOf(it0) }()})}, wire.WireField{Key: "sql", Val: wire.WireStr("UPDATE benchmark_users AS t SET name = v.name FROM UNNEST(?::int[], ?::text[]) AS v(id, name) WHERE t.id = v.id")}}, nil
+			ex_10 := WriteMode{Returning: false}
+			ex_11 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_10}
+			return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
+				o0 := &ex_11
+				if o0 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue {
+					o1 := (*o0).Db
+					if o1 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireStr((*o1))
+				}()}, {Key: "guard", Val: func() wire.WireValue {
+					o1 := (*o0).Guard
+					if o1 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue {
+						o2 := (*o1).Model
+						if o2 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireStr((*o2))
+					}()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}})
+				}()}, {Key: "whereDynamic", Val: func() wire.WireValue {
+					o1 := (*o0).WhereDynamic
+					if o1 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue {
+						it2 := []wire.WireValue{}
+						for _, e2 := range (*o1).Frags {
+							it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue {
+								it4 := []wire.WireValue{}
+								for _, e4 := range e2.Params {
+									it4 = append(it4, func() wire.WireValue {
+										o5 := e4
+										if o5 == nil {
+											return wire.WireNull()
+										}
+										return (*o5)
+									}())
+								}
+								return wire.WireListOf(it4)
+							}()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}}))
+						}
+						return wire.WireListOf(it2)
+					}()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}})
+				}()}, {Key: "write", Val: func() wire.WireValue {
+					o1 := (*o0).Write
+					if o1 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
+				}()}})
+			}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{func() wire.WireValue {
+				it0 := []wire.WireValue{}
+				for _, e0 := range t_n0 {
+					it0 = append(it0, wire.WireInt(e0))
+				}
+				return wire.WireListOf(it0)
+			}(), func() wire.WireValue {
+				it0 := []wire.WireValue{}
+				for _, e0 := range t_n1 {
+					it0 = append(it0, wire.WireStr(e0))
+				}
+				return wire.WireListOf(it0)
+			}()})}, wire.WireField{Key: "sql", Val: wire.WireStr("UPDATE benchmark_users AS t SET name = v.name FROM UNNEST(?::int[], ?::text[]) AS v(id, name) WHERE t.id = v.id")}}, nil
 		}()
 		if pe_n2 != nil {
 			return nil, pe_n2
@@ -2349,9 +2835,63 @@ func NestedCreate(ctx context.Context, email string, name string, title string) 
 	_ = produced_n1
 	// ── op 'n0' (executeSQL) ──
 	pf_n0, pe_n0 := func() ([]wire.WireField, error) {
-		ex_68 := WriteMode{Returning: true}
-		ex_69 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_68}
-		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue { o0 := &ex_69; if o0 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue { o1 := (*o0).Db; if o1 == nil { return wire.WireNull() }; return wire.WireStr((*o1)) }()}, {Key: "guard", Val: func() wire.WireValue { o1 := (*o0).Guard; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue { o2 := (*o1).Model; if o2 == nil { return wire.WireNull() }; return wire.WireStr((*o2)) }()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}}) }()}, {Key: "whereDynamic", Val: func() wire.WireValue { o1 := (*o0).WhereDynamic; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue { it2 := []wire.WireValue{}; for _, e2 := range (*o1).Frags { it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue { it4 := []wire.WireValue{}; for _, e4 := range e2.Params { it4 = append(it4, func() wire.WireValue { o5 := e4; if o5 == nil { return wire.WireNull() }; return (*o5) }()) }; return wire.WireListOf(it4) }()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}})) }; return wire.WireListOf(it2) }()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}}) }()}, {Key: "write", Val: func() wire.WireValue { o1 := (*o0).Write; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}}) }()}}) }()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(email), wire.WireStr(name)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id")}}, nil
+		ex_12 := WriteMode{Returning: true}
+		ex_13 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_12}
+		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
+			o0 := &ex_13
+			if o0 == nil {
+				return wire.WireNull()
+			}
+			return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue {
+				o1 := (*o0).Db
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireStr((*o1))
+			}()}, {Key: "guard", Val: func() wire.WireValue {
+				o1 := (*o0).Guard
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue {
+					o2 := (*o1).Model
+					if o2 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireStr((*o2))
+				}()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}})
+			}()}, {Key: "whereDynamic", Val: func() wire.WireValue {
+				o1 := (*o0).WhereDynamic
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue {
+					it2 := []wire.WireValue{}
+					for _, e2 := range (*o1).Frags {
+						it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue {
+							it4 := []wire.WireValue{}
+							for _, e4 := range e2.Params {
+								it4 = append(it4, func() wire.WireValue {
+									o5 := e4
+									if o5 == nil {
+										return wire.WireNull()
+									}
+									return (*o5)
+								}())
+							}
+							return wire.WireListOf(it4)
+						}()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}}))
+					}
+					return wire.WireListOf(it2)
+				}()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}})
+			}()}, {Key: "write", Val: func() wire.WireValue {
+				o1 := (*o0).Write
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
+			}()}})
+		}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(email), wire.WireStr(name)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id")}}, nil
 	}()
 	if pe_n0 != nil {
 		return nil, pe_n0
@@ -2406,9 +2946,63 @@ func NestedCreate(ctx context.Context, email string, name string, title string) 
 		for mk_n1 := range over_n1 {
 			oel_n1 := over_n1[mk_n1]
 			pf_n1, pe_n1 := func() ([]wire.WireField, error) {
-				ex_70 := WriteMode{Returning: false}
-				ex_71 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_70}
-				return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue { o0 := &ex_71; if o0 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue { o1 := (*o0).Db; if o1 == nil { return wire.WireNull() }; return wire.WireStr((*o1)) }()}, {Key: "guard", Val: func() wire.WireValue { o1 := (*o0).Guard; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue { o2 := (*o1).Model; if o2 == nil { return wire.WireNull() }; return wire.WireStr((*o2)) }()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}}) }()}, {Key: "whereDynamic", Val: func() wire.WireValue { o1 := (*o0).WhereDynamic; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue { it2 := []wire.WireValue{}; for _, e2 := range (*o1).Frags { it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue { it4 := []wire.WireValue{}; for _, e4 := range e2.Params { it4 = append(it4, func() wire.WireValue { o5 := e4; if o5 == nil { return wire.WireNull() }; return (*o5) }()) }; return wire.WireListOf(it4) }()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}})) }; return wire.WireListOf(it2) }()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}}) }()}, {Key: "write", Val: func() wire.WireValue { o1 := (*o0).Write; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}}) }()}}) }()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireInt(oel_n1.Id), wire.WireStr(title)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)")}}, nil
+				ex_14 := WriteMode{Returning: false}
+				ex_15 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_14}
+				return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
+					o0 := &ex_15
+					if o0 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue {
+						o1 := (*o0).Db
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireStr((*o1))
+					}()}, {Key: "guard", Val: func() wire.WireValue {
+						o1 := (*o0).Guard
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue {
+							o2 := (*o1).Model
+							if o2 == nil {
+								return wire.WireNull()
+							}
+							return wire.WireStr((*o2))
+						}()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}})
+					}()}, {Key: "whereDynamic", Val: func() wire.WireValue {
+						o1 := (*o0).WhereDynamic
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue {
+							it2 := []wire.WireValue{}
+							for _, e2 := range (*o1).Frags {
+								it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue {
+									it4 := []wire.WireValue{}
+									for _, e4 := range e2.Params {
+										it4 = append(it4, func() wire.WireValue {
+											o5 := e4
+											if o5 == nil {
+												return wire.WireNull()
+											}
+											return (*o5)
+										}())
+									}
+									return wire.WireListOf(it4)
+								}()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}}))
+							}
+							return wire.WireListOf(it2)
+						}()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}})
+					}()}, {Key: "write", Val: func() wire.WireValue {
+						o1 := (*o0).Write
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
+					}()}})
+				}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireInt(oel_n1.Id), wire.WireStr(title)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)")}}, nil
 			}()
 			if pe_n1 != nil {
 				return nil, pe_n1
@@ -2496,9 +3090,63 @@ func NestedUpsert(ctx context.Context, email string, name string, title string) 
 	_ = produced_n1
 	// ── op 'n0' (executeSQL) ──
 	pf_n0, pe_n0 := func() ([]wire.WireField, error) {
-		ex_72 := WriteMode{Returning: true}
-		ex_73 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_72}
-		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue { o0 := &ex_73; if o0 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue { o1 := (*o0).Db; if o1 == nil { return wire.WireNull() }; return wire.WireStr((*o1)) }()}, {Key: "guard", Val: func() wire.WireValue { o1 := (*o0).Guard; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue { o2 := (*o1).Model; if o2 == nil { return wire.WireNull() }; return wire.WireStr((*o2)) }()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}}) }()}, {Key: "whereDynamic", Val: func() wire.WireValue { o1 := (*o0).WhereDynamic; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue { it2 := []wire.WireValue{}; for _, e2 := range (*o1).Frags { it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue { it4 := []wire.WireValue{}; for _, e4 := range e2.Params { it4 = append(it4, func() wire.WireValue { o5 := e4; if o5 == nil { return wire.WireNull() }; return (*o5) }()) }; return wire.WireListOf(it4) }()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}})) }; return wire.WireListOf(it2) }()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}}) }()}, {Key: "write", Val: func() wire.WireValue { o1 := (*o0).Write; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}}) }()}}) }()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(email), wire.WireStr(name)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name RETURNING id")}}, nil
+		ex_16 := WriteMode{Returning: true}
+		ex_17 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_16}
+		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
+			o0 := &ex_17
+			if o0 == nil {
+				return wire.WireNull()
+			}
+			return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue {
+				o1 := (*o0).Db
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireStr((*o1))
+			}()}, {Key: "guard", Val: func() wire.WireValue {
+				o1 := (*o0).Guard
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue {
+					o2 := (*o1).Model
+					if o2 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireStr((*o2))
+				}()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}})
+			}()}, {Key: "whereDynamic", Val: func() wire.WireValue {
+				o1 := (*o0).WhereDynamic
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue {
+					it2 := []wire.WireValue{}
+					for _, e2 := range (*o1).Frags {
+						it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue {
+							it4 := []wire.WireValue{}
+							for _, e4 := range e2.Params {
+								it4 = append(it4, func() wire.WireValue {
+									o5 := e4
+									if o5 == nil {
+										return wire.WireNull()
+									}
+									return (*o5)
+								}())
+							}
+							return wire.WireListOf(it4)
+						}()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}}))
+					}
+					return wire.WireListOf(it2)
+				}()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}})
+			}()}, {Key: "write", Val: func() wire.WireValue {
+				o1 := (*o0).Write
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
+			}()}})
+		}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(email), wire.WireStr(name)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name RETURNING id")}}, nil
 	}()
 	if pe_n0 != nil {
 		return nil, pe_n0
@@ -2553,9 +3201,63 @@ func NestedUpsert(ctx context.Context, email string, name string, title string) 
 		for mk_n1 := range over_n1 {
 			oel_n1 := over_n1[mk_n1]
 			pf_n1, pe_n1 := func() ([]wire.WireField, error) {
-				ex_74 := WriteMode{Returning: false}
-				ex_75 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_74}
-				return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue { o0 := &ex_75; if o0 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue { o1 := (*o0).Db; if o1 == nil { return wire.WireNull() }; return wire.WireStr((*o1)) }()}, {Key: "guard", Val: func() wire.WireValue { o1 := (*o0).Guard; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue { o2 := (*o1).Model; if o2 == nil { return wire.WireNull() }; return wire.WireStr((*o2)) }()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}}) }()}, {Key: "whereDynamic", Val: func() wire.WireValue { o1 := (*o0).WhereDynamic; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue { it2 := []wire.WireValue{}; for _, e2 := range (*o1).Frags { it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue { it4 := []wire.WireValue{}; for _, e4 := range e2.Params { it4 = append(it4, func() wire.WireValue { o5 := e4; if o5 == nil { return wire.WireNull() }; return (*o5) }()) }; return wire.WireListOf(it4) }()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}})) }; return wire.WireListOf(it2) }()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}}) }()}, {Key: "write", Val: func() wire.WireValue { o1 := (*o0).Write; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}}) }()}}) }()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireInt(oel_n1.Id), wire.WireStr(title)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)")}}, nil
+				ex_18 := WriteMode{Returning: false}
+				ex_19 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_18}
+				return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
+					o0 := &ex_19
+					if o0 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue {
+						o1 := (*o0).Db
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireStr((*o1))
+					}()}, {Key: "guard", Val: func() wire.WireValue {
+						o1 := (*o0).Guard
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue {
+							o2 := (*o1).Model
+							if o2 == nil {
+								return wire.WireNull()
+							}
+							return wire.WireStr((*o2))
+						}()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}})
+					}()}, {Key: "whereDynamic", Val: func() wire.WireValue {
+						o1 := (*o0).WhereDynamic
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue {
+							it2 := []wire.WireValue{}
+							for _, e2 := range (*o1).Frags {
+								it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue {
+									it4 := []wire.WireValue{}
+									for _, e4 := range e2.Params {
+										it4 = append(it4, func() wire.WireValue {
+											o5 := e4
+											if o5 == nil {
+												return wire.WireNull()
+											}
+											return (*o5)
+										}())
+									}
+									return wire.WireListOf(it4)
+								}()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}}))
+							}
+							return wire.WireListOf(it2)
+						}()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}})
+					}()}, {Key: "write", Val: func() wire.WireValue {
+						o1 := (*o0).Write
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
+					}()}})
+				}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireInt(oel_n1.Id), wire.WireStr(title)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)")}}, nil
 			}()
 			if pe_n1 != nil {
 				return nil, pe_n1
@@ -2643,9 +3345,63 @@ func NestedUpdate(ctx context.Context, id int64, name string, title string) ([][
 	_ = produced_n1
 	// ── op 'n0' (executeSQL) ──
 	pf_n0, pe_n0 := func() ([]wire.WireField, error) {
-		ex_76 := WriteMode{Returning: true}
-		ex_77 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_76}
-		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue { o0 := &ex_77; if o0 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue { o1 := (*o0).Db; if o1 == nil { return wire.WireNull() }; return wire.WireStr((*o1)) }()}, {Key: "guard", Val: func() wire.WireValue { o1 := (*o0).Guard; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue { o2 := (*o1).Model; if o2 == nil { return wire.WireNull() }; return wire.WireStr((*o2)) }()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}}) }()}, {Key: "whereDynamic", Val: func() wire.WireValue { o1 := (*o0).WhereDynamic; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue { it2 := []wire.WireValue{}; for _, e2 := range (*o1).Frags { it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue { it4 := []wire.WireValue{}; for _, e4 := range e2.Params { it4 = append(it4, func() wire.WireValue { o5 := e4; if o5 == nil { return wire.WireNull() }; return (*o5) }()) }; return wire.WireListOf(it4) }()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}})) }; return wire.WireListOf(it2) }()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}}) }()}, {Key: "write", Val: func() wire.WireValue { o1 := (*o0).Write; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}}) }()}}) }()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(name), wire.WireInt(id)})}, wire.WireField{Key: "sql", Val: wire.WireStr("UPDATE benchmark_users SET name = ? WHERE id = ? RETURNING id")}}, nil
+		ex_20 := WriteMode{Returning: true}
+		ex_21 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_20}
+		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
+			o0 := &ex_21
+			if o0 == nil {
+				return wire.WireNull()
+			}
+			return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue {
+				o1 := (*o0).Db
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireStr((*o1))
+			}()}, {Key: "guard", Val: func() wire.WireValue {
+				o1 := (*o0).Guard
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue {
+					o2 := (*o1).Model
+					if o2 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireStr((*o2))
+				}()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}})
+			}()}, {Key: "whereDynamic", Val: func() wire.WireValue {
+				o1 := (*o0).WhereDynamic
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue {
+					it2 := []wire.WireValue{}
+					for _, e2 := range (*o1).Frags {
+						it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue {
+							it4 := []wire.WireValue{}
+							for _, e4 := range e2.Params {
+								it4 = append(it4, func() wire.WireValue {
+									o5 := e4
+									if o5 == nil {
+										return wire.WireNull()
+									}
+									return (*o5)
+								}())
+							}
+							return wire.WireListOf(it4)
+						}()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}}))
+					}
+					return wire.WireListOf(it2)
+				}()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}})
+			}()}, {Key: "write", Val: func() wire.WireValue {
+				o1 := (*o0).Write
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
+			}()}})
+		}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(name), wire.WireInt(id)})}, wire.WireField{Key: "sql", Val: wire.WireStr("UPDATE benchmark_users SET name = ? WHERE id = ? RETURNING id")}}, nil
 	}()
 	if pe_n0 != nil {
 		return nil, pe_n0
@@ -2700,9 +3456,63 @@ func NestedUpdate(ctx context.Context, id int64, name string, title string) ([][
 		for mk_n1 := range over_n1 {
 			oel_n1 := over_n1[mk_n1]
 			pf_n1, pe_n1 := func() ([]wire.WireField, error) {
-				ex_78 := WriteMode{Returning: false}
-				ex_79 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_78}
-				return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue { o0 := &ex_79; if o0 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue { o1 := (*o0).Db; if o1 == nil { return wire.WireNull() }; return wire.WireStr((*o1)) }()}, {Key: "guard", Val: func() wire.WireValue { o1 := (*o0).Guard; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue { o2 := (*o1).Model; if o2 == nil { return wire.WireNull() }; return wire.WireStr((*o2)) }()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}}) }()}, {Key: "whereDynamic", Val: func() wire.WireValue { o1 := (*o0).WhereDynamic; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue { it2 := []wire.WireValue{}; for _, e2 := range (*o1).Frags { it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue { it4 := []wire.WireValue{}; for _, e4 := range e2.Params { it4 = append(it4, func() wire.WireValue { o5 := e4; if o5 == nil { return wire.WireNull() }; return (*o5) }()) }; return wire.WireListOf(it4) }()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}})) }; return wire.WireListOf(it2) }()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}}) }()}, {Key: "write", Val: func() wire.WireValue { o1 := (*o0).Write; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}}) }()}}) }()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(title), wire.WireInt(oel_n1.Id)})}, wire.WireField{Key: "sql", Val: wire.WireStr("UPDATE benchmark_posts SET title = ? WHERE author_id = ?")}}, nil
+				ex_22 := WriteMode{Returning: false}
+				ex_23 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_22}
+				return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
+					o0 := &ex_23
+					if o0 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue {
+						o1 := (*o0).Db
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireStr((*o1))
+					}()}, {Key: "guard", Val: func() wire.WireValue {
+						o1 := (*o0).Guard
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue {
+							o2 := (*o1).Model
+							if o2 == nil {
+								return wire.WireNull()
+							}
+							return wire.WireStr((*o2))
+						}()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}})
+					}()}, {Key: "whereDynamic", Val: func() wire.WireValue {
+						o1 := (*o0).WhereDynamic
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue {
+							it2 := []wire.WireValue{}
+							for _, e2 := range (*o1).Frags {
+								it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue {
+									it4 := []wire.WireValue{}
+									for _, e4 := range e2.Params {
+										it4 = append(it4, func() wire.WireValue {
+											o5 := e4
+											if o5 == nil {
+												return wire.WireNull()
+											}
+											return (*o5)
+										}())
+									}
+									return wire.WireListOf(it4)
+								}()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}}))
+							}
+							return wire.WireListOf(it2)
+						}()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}})
+					}()}, {Key: "write", Val: func() wire.WireValue {
+						o1 := (*o0).Write
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
+					}()}})
+				}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(title), wire.WireInt(oel_n1.Id)})}, wire.WireField{Key: "sql", Val: wire.WireStr("UPDATE benchmark_posts SET title = ? WHERE author_id = ?")}}, nil
 			}()
 			if pe_n1 != nil {
 				return nil, pe_n1
@@ -2790,9 +3600,63 @@ func Delete(ctx context.Context, email string, name string) ([][]WriteSummary, e
 	_ = produced_n1
 	// ── op 'n0' (executeSQL) ──
 	pf_n0, pe_n0 := func() ([]wire.WireField, error) {
-		ex_80 := WriteMode{Returning: true}
-		ex_81 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_80}
-		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue { o0 := &ex_81; if o0 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue { o1 := (*o0).Db; if o1 == nil { return wire.WireNull() }; return wire.WireStr((*o1)) }()}, {Key: "guard", Val: func() wire.WireValue { o1 := (*o0).Guard; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue { o2 := (*o1).Model; if o2 == nil { return wire.WireNull() }; return wire.WireStr((*o2)) }()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}}) }()}, {Key: "whereDynamic", Val: func() wire.WireValue { o1 := (*o0).WhereDynamic; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue { it2 := []wire.WireValue{}; for _, e2 := range (*o1).Frags { it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue { it4 := []wire.WireValue{}; for _, e4 := range e2.Params { it4 = append(it4, func() wire.WireValue { o5 := e4; if o5 == nil { return wire.WireNull() }; return (*o5) }()) }; return wire.WireListOf(it4) }()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}})) }; return wire.WireListOf(it2) }()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}}) }()}, {Key: "write", Val: func() wire.WireValue { o1 := (*o0).Write; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}}) }()}}) }()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(email), wire.WireStr(name)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id")}}, nil
+		ex_24 := WriteMode{Returning: true}
+		ex_25 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_24}
+		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
+			o0 := &ex_25
+			if o0 == nil {
+				return wire.WireNull()
+			}
+			return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue {
+				o1 := (*o0).Db
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireStr((*o1))
+			}()}, {Key: "guard", Val: func() wire.WireValue {
+				o1 := (*o0).Guard
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue {
+					o2 := (*o1).Model
+					if o2 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireStr((*o2))
+				}()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}})
+			}()}, {Key: "whereDynamic", Val: func() wire.WireValue {
+				o1 := (*o0).WhereDynamic
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue {
+					it2 := []wire.WireValue{}
+					for _, e2 := range (*o1).Frags {
+						it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue {
+							it4 := []wire.WireValue{}
+							for _, e4 := range e2.Params {
+								it4 = append(it4, func() wire.WireValue {
+									o5 := e4
+									if o5 == nil {
+										return wire.WireNull()
+									}
+									return (*o5)
+								}())
+							}
+							return wire.WireListOf(it4)
+						}()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}}))
+					}
+					return wire.WireListOf(it2)
+				}()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}})
+			}()}, {Key: "write", Val: func() wire.WireValue {
+				o1 := (*o0).Write
+				if o1 == nil {
+					return wire.WireNull()
+				}
+				return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
+			}()}})
+		}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(email), wire.WireStr(name)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) VALUES (?, ?) RETURNING id")}}, nil
 	}()
 	if pe_n0 != nil {
 		return nil, pe_n0
@@ -2847,9 +3711,63 @@ func Delete(ctx context.Context, email string, name string) ([][]WriteSummary, e
 		for mk_n1 := range over_n1 {
 			oel_n1 := over_n1[mk_n1]
 			pf_n1, pe_n1 := func() ([]wire.WireField, error) {
-				ex_82 := WriteMode{Returning: false}
-				ex_83 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_82}
-				return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue { o0 := &ex_83; if o0 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue { o1 := (*o0).Db; if o1 == nil { return wire.WireNull() }; return wire.WireStr((*o1)) }()}, {Key: "guard", Val: func() wire.WireValue { o1 := (*o0).Guard; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue { o2 := (*o1).Model; if o2 == nil { return wire.WireNull() }; return wire.WireStr((*o2)) }()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}}) }()}, {Key: "whereDynamic", Val: func() wire.WireValue { o1 := (*o0).WhereDynamic; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue { it2 := []wire.WireValue{}; for _, e2 := range (*o1).Frags { it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue { it4 := []wire.WireValue{}; for _, e4 := range e2.Params { it4 = append(it4, func() wire.WireValue { o5 := e4; if o5 == nil { return wire.WireNull() }; return (*o5) }()) }; return wire.WireListOf(it4) }()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}})) }; return wire.WireListOf(it2) }()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}}) }()}, {Key: "write", Val: func() wire.WireValue { o1 := (*o0).Write; if o1 == nil { return wire.WireNull() }; return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}}) }()}}) }()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireInt(oel_n1.Id)})}, wire.WireField{Key: "sql", Val: wire.WireStr("DELETE FROM benchmark_users WHERE id = ?")}}, nil
+				ex_26 := WriteMode{Returning: false}
+				ex_27 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_26}
+				return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
+					o0 := &ex_27
+					if o0 == nil {
+						return wire.WireNull()
+					}
+					return wire.WireRowOf([]wire.WireField{{Key: "db", Val: func() wire.WireValue {
+						o1 := (*o0).Db
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireStr((*o1))
+					}()}, {Key: "guard", Val: func() wire.WireValue {
+						o1 := (*o0).Guard
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireRowOf([]wire.WireField{{Key: "limit", Val: wire.WireInt((*o1).Limit)}, {Key: "model", Val: func() wire.WireValue {
+							o2 := (*o1).Model
+							if o2 == nil {
+								return wire.WireNull()
+							}
+							return wire.WireStr((*o2))
+						}()}, {Key: "relation", Val: wire.WireStr((*o1).Relation)}})
+					}()}, {Key: "whereDynamic", Val: func() wire.WireValue {
+						o1 := (*o0).WhereDynamic
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireRowOf([]wire.WireField{{Key: "frags", Val: func() wire.WireValue {
+							it2 := []wire.WireValue{}
+							for _, e2 := range (*o1).Frags {
+								it2 = append(it2, wire.WireRowOf([]wire.WireField{{Key: "params", Val: func() wire.WireValue {
+									it4 := []wire.WireValue{}
+									for _, e4 := range e2.Params {
+										it4 = append(it4, func() wire.WireValue {
+											o5 := e4
+											if o5 == nil {
+												return wire.WireNull()
+											}
+											return (*o5)
+										}())
+									}
+									return wire.WireListOf(it4)
+								}()}, {Key: "skipped", Val: wire.WireBool(e2.Skipped)}, {Key: "sql", Val: wire.WireStr(e2.Sql)}}))
+							}
+							return wire.WireListOf(it2)
+						}()}, {Key: "lead", Val: wire.WireStr((*o1).Lead)}, {Key: "tail", Val: wire.WireStr((*o1).Tail)}, {Key: "tailParams", Val: wire.WireListOf((*o1).TailParams)}})
+					}()}, {Key: "write", Val: func() wire.WireValue {
+						o1 := (*o0).Write
+						if o1 == nil {
+							return wire.WireNull()
+						}
+						return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
+					}()}})
+				}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireInt(oel_n1.Id)})}, wire.WireField{Key: "sql", Val: wire.WireStr("DELETE FROM benchmark_users WHERE id = ?")}}, nil
 			}()
 			if pe_n1 != nil {
 				return nil, pe_n1

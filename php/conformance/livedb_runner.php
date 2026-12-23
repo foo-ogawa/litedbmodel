@@ -93,6 +93,33 @@ function valuesEqual(mixed $a, mixed $b): bool
     return canonJson($a) === canonJson($b);
 }
 
+/**
+ * The JSON-DOCUMENT string a batch-record / IN-list array binds as on MySQL, parsed to its value, so the
+ * comparison reads its CONTENT and the key ORDER of a record does not matter — the go leg's
+ * `normalizeJSONParam` twin. The generated module rebuilds an input record in the order of its declared
+ * type, the TS leg keeps the order of the input, and JSON_TABLE extracts by `$.name`, so both are the
+ * SAME param. A wrong value, a missing/extra key, or a non-JSON param still fails.
+ */
+function normalizeJsonParam(mixed $p): mixed
+{
+    if (!is_string($p) || !in_array(ltrim($p)[0] ?? '', ['[', '{'], true)) {
+        return $p;
+    }
+    $parsed = json_decode($p);
+    return json_last_error() === JSON_ERROR_NONE ? $parsed : $p;
+}
+
+/**
+ * A statement log with each param JSON-normalized (the observed and the expected log both pass here).
+ *
+ * @param list<array{sql: string, params: list<mixed>}> $statements
+ * @return list<array{sql: string, params: list<mixed>}>
+ */
+function normalizedStatements(array $statements): array
+{
+    return array_map(static fn (array $s): array => ['sql' => $s['sql'], 'params' => array_map(normalizeJsonParam(...), $s['params'])], $statements);
+}
+
 // ── the statement TAP: what the leaf transport actually handed the driver ─────
 //
 // A SQL-level middleware on the runtime's OWN seam — the sanctioned interception point, and the SAME
@@ -187,9 +214,10 @@ function runVector(object $mod, string $dialect, \PDO $pdo, array $vector): arra
     $input = (array) $vector['input'];
     $result = Leaves::withTransport($pdo, $dialect, static fn (): mixed => callEntry($mod, $name, $input));
     $problems = [];
-    $expectedStatements = expectedStatementsFor((string) $vector['dialect'], $vector['expectedStatements']);
-    if (!valuesEqual($GLOBALS['STATEMENT_LOG'], $expectedStatements)) {
-        $problems[] = 'statements ' . canonJson($GLOBALS['STATEMENT_LOG']) . ' != ' . canonJson($expectedStatements);
+    $statements = normalizedStatements($GLOBALS['STATEMENT_LOG']);
+    $expectedStatements = normalizedStatements(expectedStatementsFor((string) $vector['dialect'], $vector['expectedStatements']));
+    if (!valuesEqual($statements, $expectedStatements)) {
+        $problems[] = 'statements ' . canonJson($statements) . ' != ' . canonJson($expectedStatements);
     }
     if (!valuesEqual($result, $vector['expectedResult'])) {
         $problems[] = 'result ' . canonJson($result) . ' != ' . canonJson($vector['expectedResult']);

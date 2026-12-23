@@ -69,9 +69,9 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "behavior-contracts"
-version = "0.13.3"
+version = "0.13.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "10b1769b9a90b076b8a00b60a9c25a47fe3c1c4bc473d3f124f3cb566c237fd7"
+checksum = "d34572ca9db2b052ae1099f566faa1aa023b85e1131ea473d25b379319993536"
 
 [[package]]
 name = "bitflags"
@@ -835,7 +835,7 @@ dependencies = [
 
 [[package]]
 name = "litedbmodel_runtime"
-version = "2.3.10"
+version = "2.3.11"
 dependencies = [
  "behavior-contracts",
  "chrono",

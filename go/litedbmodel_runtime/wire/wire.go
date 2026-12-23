@@ -133,21 +133,21 @@ type WireList struct {
 }
 
 const (
-	wireNull uint8 = 0
-	wireStr  uint8 = 1
-	wireInt  uint8 = 2
+	wireNull  uint8 = 0
+	wireStr   uint8 = 1
+	wireInt   uint8 = 2
 	wireFloat uint8 = 6
-	wireBool uint8 = 3
-	wireRow  uint8 = 4
-	wireList uint8 = 5
+	wireBool  uint8 = 3
+	wireRow   uint8 = 4
+	wireList  uint8 = 5
 )
 
 // constructors the consumer's transport uses to build the result (numbers carried natively).
-func WireStr(s string) WireValue          { return WireValue{kind: wireStr, str: s} }
-func WireInt(n int64) WireValue           { return WireValue{kind: wireInt, i64v: n} }
-func WireFloat(f float64) WireValue       { return WireValue{kind: wireFloat, f64v: f} }
-func WireBool(b bool) WireValue           { return WireValue{kind: wireBool, bl: b} }
-func WireNull() WireValue                 { return WireValue{kind: wireNull} }
+func WireStr(s string) WireValue             { return WireValue{kind: wireStr, str: s} }
+func WireInt(n int64) WireValue              { return WireValue{kind: wireInt, i64v: n} }
+func WireFloat(f float64) WireValue          { return WireValue{kind: wireFloat, f64v: f} }
+func WireBool(b bool) WireValue              { return WireValue{kind: wireBool, bl: b} }
+func WireNull() WireValue                    { return WireValue{kind: wireNull} }
 func WireRowOf(fields []WireField) WireValue { return WireValue{kind: wireRow, Entries: fields} }
 func WireListOf(items []WireValue) WireValue { return WireValue{kind: wireList, Items: items} }
 
@@ -160,6 +160,78 @@ func WireRowOfFields(fields []WireField) WireRow { return WireRow{entries: field
 // IsNull — is this the wire null value? A batched/fanout transport returns a WireList of aligned results; a
 // DANGLING fanout id is a WireNull element (the covered runner classifies it with the row probe).
 func (w WireValue) IsNull() bool { return w.kind == wireNull }
+
+// WireType — the JSON type name of the value: "null", "boolean", "number" (an int and a float alike), "string",
+// "array" or "object". What the covered plane's Wire.typeOf reads.
+func (w WireValue) WireType() string {
+	switch w.kind {
+	case wireStr:
+		return "string"
+	case wireInt, wireFloat:
+		return "number"
+	case wireBool:
+		return "boolean"
+	case wireRow:
+		return "object"
+	case wireList:
+		return "array"
+	default:
+		return "null"
+	}
+}
+
+// StringOrNil / BoolOrNil / IntOrNil / FloatOrNil — narrow the value to one declared type, nil when it is another
+// type. IntOrNil accepts a float with no fractional part inside the int64 range; FloatOrNil widens an int.
+func (w WireValue) StringOrNil() *string {
+	if w.kind != wireStr {
+		return nil
+	}
+	s := w.str
+	return &s
+}
+
+func (w WireValue) BoolOrNil() *bool {
+	if w.kind != wireBool {
+		return nil
+	}
+	b := w.bl
+	return &b
+}
+
+func (w WireValue) IntOrNil() *int64 {
+	switch w.kind {
+	case wireInt:
+		n := w.i64v
+		return &n
+	case wireFloat:
+		if f := w.f64v; f >= -9223372036854775808.0 && f < 9223372036854775808.0 && float64(int64(f)) == f {
+			n := int64(f)
+			return &n
+		}
+	}
+	return nil
+}
+
+func (w WireValue) FloatOrNil() *float64 {
+	switch w.kind {
+	case wireFloat:
+		f := w.f64v
+		return &f
+	case wireInt:
+		f := float64(w.i64v)
+		return &f
+	}
+	return nil
+}
+
+// ArrayOrNil — the elements of an array value (each stays an opaque WireValue), nil when the value is not an array.
+func (w WireValue) ArrayOrNil() *[]WireValue {
+	if w.kind != wireList {
+		return nil
+	}
+	items := w.Items
+	return &items
+}
 
 func (w *WireValue) wireTag() string {
 	switch w.kind {
@@ -225,6 +297,7 @@ func (r WireRow) at(field string, pos *int) *WireValue {
 	}
 	return nil
 }
+
 // Entries — the row's fields as they are. A dynamic-keyed map de-box walks these directly instead of
 // materialising a []string of keys per row and then looking each one up again.
 func (r WireRow) Entries() []WireField { return r.entries }
@@ -232,21 +305,40 @@ func (r WireRow) Entries() []WireField { return r.entries }
 // Probe<Kind> — read a field BY NAME, once (the payload read the consumer's leaf transport does: each of
 // its ports is read one time, so there is no position to carry). Probe<Kind>At is the SAME read carrying
 // the result set's resolved position — what the generated per-row de-box calls.
-func (r WireRow) ProbeString(field string) StringProbe { pos := 0; return ProbeStringOf(r.at(field, &pos)) }
-func (r WireRow) ProbeInt(field string) IntProbe       { pos := 0; return ProbeIntOf(r.at(field, &pos)) }
-func (r WireRow) ProbeFloat(field string) FloatProbe   { pos := 0; return ProbeFloatOf(r.at(field, &pos)) }
-func (r WireRow) ProbeBool(field string) BoolProbe     { pos := 0; return ProbeBoolOf(r.at(field, &pos)) }
-func (r WireRow) ProbeRow(field string) RowProbe       { pos := 0; return ProbeRowOf(r.at(field, &pos)) }
-func (r WireRow) ProbeList(field string) ListProbe     { pos := 0; return ProbeListOf(r.at(field, &pos)) }
+func (r WireRow) ProbeString(field string) StringProbe {
+	pos := 0
+	return ProbeStringOf(r.at(field, &pos))
+}
+func (r WireRow) ProbeInt(field string) IntProbe { pos := 0; return ProbeIntOf(r.at(field, &pos)) }
+func (r WireRow) ProbeFloat(field string) FloatProbe {
+	pos := 0
+	return ProbeFloatOf(r.at(field, &pos))
+}
+func (r WireRow) ProbeBool(field string) BoolProbe { pos := 0; return ProbeBoolOf(r.at(field, &pos)) }
+func (r WireRow) ProbeRow(field string) RowProbe   { pos := 0; return ProbeRowOf(r.at(field, &pos)) }
+func (r WireRow) ProbeList(field string) ListProbe { pos := 0; return ProbeListOf(r.at(field, &pos)) }
 
-func (r WireRow) ProbeStringAt(field string, pos *int) StringProbe { return ProbeStringOf(r.at(field, pos)) }
-func (r WireRow) ProbeIntAt(field string, pos *int) IntProbe       { return ProbeIntOf(r.at(field, pos)) }
-func (r WireRow) ProbeFloatAt(field string, pos *int) FloatProbe   { return ProbeFloatOf(r.at(field, pos)) }
-func (r WireRow) ProbeBoolAt(field string, pos *int) BoolProbe     { return ProbeBoolOf(r.at(field, pos)) }
-func (r WireRow) ProbeRowAt(field string, pos *int) RowProbe       { return ProbeRowOf(r.at(field, pos)) }
-func (r WireRow) ProbeListAt(field string, pos *int) ListProbe     { return ProbeListOf(r.at(field, pos)) }
+func (r WireRow) ProbeStringAt(field string, pos *int) StringProbe {
+	return ProbeStringOf(r.at(field, pos))
+}
+func (r WireRow) ProbeIntAt(field string, pos *int) IntProbe { return ProbeIntOf(r.at(field, pos)) }
+func (r WireRow) ProbeFloatAt(field string, pos *int) FloatProbe {
+	return ProbeFloatOf(r.at(field, pos))
+}
+func (r WireRow) ProbeBoolAt(field string, pos *int) BoolProbe { return ProbeBoolOf(r.at(field, pos)) }
+func (r WireRow) ProbeRowAt(field string, pos *int) RowProbe   { return ProbeRowOf(r.at(field, pos)) }
+func (r WireRow) ProbeListAt(field string, pos *int) ListProbe { return ProbeListOf(r.at(field, pos)) }
 
+// ProbeValue / ProbeValueAt / ElemValue — an OPAQUE position (a declared `value`): the wire itself, nil when the producer did not send it.
+func (r WireRow) ProbeValue(field string) *WireValue {
+	pos := 0
+	return r.at(field, &pos)
+}
+func (r WireRow) ProbeValueAt(field string, pos *int) *WireValue { return r.at(field, pos) }
+
+func (l WireList) Items() []WireValue           { return l.items }
 func (l WireList) Len() int                     { return len(l.items) }
+func (l WireList) ElemValue(i int) *WireValue   { return &l.items[i] }
 func (l WireList) ElemString(i int) StringProbe { return ProbeStringOf(&l.items[i]) }
 func (l WireList) ElemInt(i int) IntProbe       { return ProbeIntOf(&l.items[i]) }
 func (l WireList) ElemFloat(i int) FloatProbe   { return ProbeFloatOf(&l.items[i]) }

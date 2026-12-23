@@ -117,6 +117,25 @@ def _eq(a: Any, b: Any) -> bool:
     return _dumps(a) == _dumps(b)
 
 
+def _normalize_json_param(p: Any) -> Any:
+    """The JSON-DOCUMENT string a batch-record / IN-list array binds as on MySQL, parsed to its value, so
+    the comparison reads its CONTENT and the key ORDER of a record does not matter — the go leg's
+    ``normalizeJSONParam`` twin. The generated module rebuilds an input record in the order of its
+    declared type, the TS leg keeps the order of the input, and JSON_TABLE extracts by ``$.name``, so
+    both are the SAME param. A wrong value, a missing/extra key, or a non-JSON param still fails."""
+    if not isinstance(p, str) or not p.lstrip().startswith(("[", "{")):
+        return p
+    try:
+        return json.loads(p)
+    except ValueError:
+        return p
+
+
+def _statements(log: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """A statement log with each param JSON-normalized (the observed and the expected log both pass here)."""
+    return [{"sql": s["sql"], "params": [_normalize_json_param(p) for p in s["params"]]} for s in log]
+
+
 # ── the statement TAP: what the leaf transport actually handed the driver ─────────────────────
 
 
@@ -197,8 +216,9 @@ def _run_vector(module: Any, dialect: str, driver: Any, tap: _TapDriver, v: Dict
     entry = _entry(module, v["entry"])
     result = with_leaf_transport(tap, dialect, lambda: _call(entry, v["input"]))
     problems: List[str] = []
-    if not _eq(tap.log, v["expectedStatements"]):
-        problems.append(f"statements {_dumps(tap.log)} != {_dumps(v['expectedStatements'])}")
+    got_statements, want_statements = _statements(tap.log), _statements(v["expectedStatements"])
+    if not _eq(got_statements, want_statements):
+        problems.append(f"statements {_dumps(got_statements)} != {_dumps(want_statements)}")
     if not _eq(result, v["expectedResult"]):
         problems.append(f"result {_dumps(result)} != {_dumps(v['expectedResult'])}")
     for s in v.get("expectedDbState") or []:

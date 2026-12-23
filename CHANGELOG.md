@@ -5,6 +5,44 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.11] - 2026-12-23
+
+**behavior-contracts を 0.13.34 に更新した。`bc generate` の生成物を使用している場合は、更新後に再生成が必要。**
+
+### Security
+
+- Go の module の golang.org/x/text を 0.41.0（GO-2026-5970・GO-2026-6629 の修正版。不正な入力による無限ループと panic）、
+  golang.org/x/sys を 0.44.0（GO-2026-5024 の修正版。Windows の文字列の長さの桁あふれ）に引き上げた。
+- Rust の `livedb` の feature の futures-util の下限を 0.3.7 に引き上げた（RUSTSEC-2020-0059・RUSTSEC-2020-0062 の修正版。データ競合）。
+- Rust の `livedb` の feature の rust_decimal の下限を 1.10.0 に引き上げ、RUSTSEC-2026-0178 に該当する tokio-postgres 0.6 以前を範囲から除外した（サービス停止）。
+- Python の extra `test` の pytest の下限を 9.0.3 に引き上げた（GHSA-6w46-j5rx-g56g の修正版。一時ディレクトリの扱いの不備）。
+  pytest 9.0.3 は Python 3.10 以上を要求するため、Python 3.9 では extra `test` を導入できない。ランタイム本体は、これまでどおり
+  Python 3.9 で使用できる。
+
+### Changed
+
+- behavior-contracts を 0.13.3 から 0.13.34 に更新した（npm・Go・Rust。#440）。
+  - `bc generate` の生成物を再生成し、各言語の litedbmodel のランタイムを同時に 2.3.11 に更新する。再生成するまで、`bc check` は
+    差分を報告する。
+  - behavior-contracts を自身の `dependencies` に置いている場合は、`0.13.34` に固定する。
+- Python・PHP の生成物で、`createMany`・`updateMany` などの行の配列の引数は、宣言に無いキーを除外し、省略された nullable の列を
+  `null` として扱う。MySQL・SQLite に渡す JSON の引数は、キーの順序が変わることがある。実行する SQL と書き込まれる値は同じ。
+- デコレーターで宣言したモデルとエンドポイントは、変更せずに再生成できる。`@behavior` のメソッドを自身で記述している場合は、
+  次の記述が生成時にエラーになる。全ての項目は behavior-contracts の CHANGELOG に記載がある。
+  - 引数の既定値（`a = 1`）。`a?: T` と宣言し、本体で `a ?? 1` と記述する。
+  - 省略可能な配列への `map`・`filter`・`some`・`reduce`。`(xs ?? [])` とするか、`null` の検査で分岐する。
+  - 省略可能なメンバーの `x === null`。`x == null` とする。欠損を `null` として返す場合は `return v ?? null` とする。
+  - Unicode フラグの無い正規表現。`/\S/u` のように `u` を付ける。
+  - 並べ替えていない `Object.keys(m)` の順序の使用。`Object.keys(m).toSorted()` とする。
+  - 宣言した型に無いメンバーを持つ値を `@leaf` に渡すこと。必要なメンバーだけを渡す（`L.read({ id: row.id })`）。
+  - `int` と `float` が混在する算術と大小の比較。`x * 100.0` のように型をそろえる。
+  - 同じ class の `@behavior` のメソッドの `this.m(...)` での呼び出し。共通の処理は、`@behavior` を付けないメソッドに移す。
+
+### Fixed
+
+- 真偽値などを返す `@leaf` の呼び出しを `&&`・`||`・`??` の右辺に直接記述すると、条件に関わらず実行されていた。該当する `@behavior` は、
+  再生成すると修正される。
+
 ## [2.3.10] - 2026-12-22
 
 **同じ名前の class のモデルが複数ある場合に、relation が別のモデルを読む誤りを修正した。**
