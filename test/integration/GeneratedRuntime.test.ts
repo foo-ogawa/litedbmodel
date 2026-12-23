@@ -188,6 +188,35 @@ describe('lists', () => {
     expect(await onMysql.query(my, [[]])).toEqual([]);
   });
 
+  it('a list bound in several places is written once, and every place gets its own values', () => {
+    const rt = new SqlRuntime({ exec: contextForDriver(new Database(':memory:')), dialect: 'sqlite' });
+    let written = 0;
+    const list = [{ get id() { written++; return 9007199254740993n; } }];
+    const other = [{ id: 2n }];
+    const [row] = rt.query(rt.statement('SELECT ? AS a, ? AS b, ? AS c, ? AS d, ? AS e, ? AS f'), [list, 'between', list, other, [{ id: 3n }], list]);
+    const text = '[{"id":9007199254740993}]';
+    expect(row).toEqual({ a: text, b: 'between', c: text, d: '[{"id":2}]', e: '[{"id":3}]', f: text });
+    expect(written).toBe(1);
+  });
+
+  it('the text of a list keeps every digit of an integer, whatever else the list holds', () => {
+    const rt = new SqlRuntime({ exec: contextForDriver(new Database(':memory:')), dialect: 'sqlite' });
+    const [min, max] = [-(2n ** 63n), 2n ** 63n - 1n];
+    const lists: [unknown[], string][] = [
+      [[1n, -2n, 9007199254740993n], '[1,-2,9007199254740993]'],
+      [[[1n, 9007199254740993n], [2n, 3n]], '[[1,9007199254740993],[2,3]]'],
+      [[min, max], '[-9223372036854775808,9223372036854775807]'],
+      [[[max + 1n, 1n], [min - 1n, 2n]], '[["9223372036854775808",1],["-9223372036854775809",2]]'],
+      [['a"b', '日本'], '["a\\"b","日本"]'],
+      [[[1n, 'a"b'], [null, 2n]], '[[1,"a\\"b"],[null,2]]'],
+      [[1n, null, true, 1.5], '[1,null,true,1.5]'],
+      [[{ id: 1n, name: 'a' }], '[{"id":1,"name":"a"}]'],
+      [[], '[]'],
+      [[[]], '[[]]'],
+    ];
+    for (const [list, text] of lists) expect(rt.query(rt.statement('SELECT ? AS v'), [list])).toEqual([{ v: text }]);
+  });
+
   it('an array cast left to the values is resolved on a prepared statement too', async () => {
     const q = onPg.statement(`SELECT id FROM ${T}_p WHERE id = ANY(?::@@PG_ARRAY_CAST@@)`);
     expect(await onPg.query(q, [[]])).toEqual([]);

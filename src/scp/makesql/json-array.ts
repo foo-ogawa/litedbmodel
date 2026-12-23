@@ -217,7 +217,21 @@ export function tupleInPredicate(
  *    SQLite's `json_each` coerces JSON booleans natively, so it keeps them as-is.
  */
 export function encodeJsonArrayParam(dialect: Dialect, values: readonly unknown[]): string {
-  return encodeJsonParam(dialect, values);
+  return integersJson(values) ?? encodeJsonParam(dialect, values);
+}
+
+/**
+ * The text of a list that holds only bc `int`s within i64, or only tuples of them — the key sets of a relation —
+ * the same as {@link encodeJsonParam} writes it. `undefined` for any other list.
+ */
+function integersJson(values: readonly unknown[]): string | undefined {
+  let json = '';
+  for (const v of values) {
+    const text = Array.isArray(v) ? integersJson(v) : typeof v === 'bigint' && v >= INT64_MIN && v <= INT64_MAX ? v.toString() : undefined;
+    if (text === undefined) return undefined;
+    json += json === '' ? text : `,${text}`;
+  }
+  return `[${json}]`;
 }
 
 /**

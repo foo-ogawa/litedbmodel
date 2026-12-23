@@ -67,9 +67,15 @@ function bindValues(dialect: Dialect, statement: string, params: readonly unknow
   if (dialect === 'postgres') {
     for (const param of params) if (Array.isArray(param)) sql = resolvePgArrayCast(sql, param);
   }
-  const bound = params.map((p, i) => {
-    if (!Array.isArray(p) || (dialect === 'postgres' && !isTupleSet(p, sql, i))) return p;
-    return encodeJsonArrayParam(dialect, p);
+  const bound: unknown[] = [];
+  params.forEach((p, i) => {
+    if (!Array.isArray(p) || (dialect === 'postgres' && !isTupleSet(p, sql, i))) {
+      bound.push(p);
+      return;
+    }
+    // A statement can bind one list in several places (SQLite's batch UPDATE does): its text is written once.
+    const text = bound[params.indexOf(p)];
+    bound.push(typeof text === 'string' ? text : encodeJsonArrayParam(dialect, p));
   });
   return { sql, bound };
 }
