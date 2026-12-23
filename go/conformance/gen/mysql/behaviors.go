@@ -1047,8 +1047,12 @@ func UsersWithPosts(ctx context.Context) ([]UsersWithPostsRow, error) {
 func RacksWithBins(ctx context.Context, siteId int64) ([]RacksWithBinsRow, error) {
 	conf_racks := []RacksWithBinsRow{}
 	var mismatch error
+	type conf_racksPositions struct {
+		first int
+		more  []int
+	}
 	conf_racksKeys := [][]int64{}
-	conf_racksByKey := map[[2]int64]int{}
+	conf_racksByKey := map[[2]int64]conf_racksPositions{}
 	for row, err := range rt.Query(ctx, nil, "SELECT site_id, rack_no FROM conf_racks WHERE site_id = ? ORDER BY rack_no ASC", columnsRacksWithBins_n0, siteId) {
 		if err != nil {
 			return nil, opFailed("n0", "fail", err)
@@ -1071,8 +1075,14 @@ func RacksWithBins(ctx context.Context, siteId int64) ([]RacksWithBinsRow, error
 		if item.Site_id == nil || item.Rack_no == nil {
 			continue
 		}
-		conf_racksByKey[[2]int64{*item.Site_id, *item.Rack_no}] = pos
-		conf_racksKeys = append(conf_racksKeys, []int64{*item.Site_id, *item.Rack_no})
+		key := [2]int64{*item.Site_id, *item.Rack_no}
+		if prior, ok := conf_racksByKey[key]; ok {
+			prior.more = append(prior.more, pos)
+			conf_racksByKey[key] = prior
+		} else {
+			conf_racksByKey[key] = conf_racksPositions{first: pos}
+			conf_racksKeys = append(conf_racksKeys, []int64{*item.Site_id, *item.Rack_no})
+		}
 	}
 	if mismatch != nil {
 		return nil, mismatch
@@ -1081,8 +1091,12 @@ func RacksWithBins(ctx context.Context, siteId int64) ([]RacksWithBinsRow, error
 		return conf_racks, nil
 	}
 
+	type binsPositions struct {
+		first [2]int
+		more  [][2]int
+	}
 	binsKeys := [][]int64{}
-	binsByKey := map[[2]int64][2]int{}
+	binsByKey := map[[2]int64]binsPositions{}
 	for row, err := range rt.Query(ctx, nil, "SELECT site_id, bin_no, rack_no FROM conf_bins WHERE (conf_bins.site_id, conf_bins.rack_no) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 DECIMAL(65,30) PATH '$[1]')) jt) ORDER BY bin_no ASC", columnsRacksWithBins_n2, conf_racksKeys) {
 		if err != nil {
 			return nil, opFailed("n2", "fail", err)
@@ -1106,17 +1120,40 @@ func RacksWithBins(ctx context.Context, siteId int64) ([]RacksWithBinsRow, error
 		if item.Site_id == nil || item.Rack_no == nil {
 			continue
 		}
-		owner, ok := conf_racksByKey[[2]int64{*item.Site_id, *item.Rack_no}]
+		found, ok := conf_racksByKey[[2]int64{*item.Site_id, *item.Rack_no}]
 		if !ok {
 			continue
 		}
-		pos := [2]int{owner, len(conf_racks[owner].Bins)}
-		conf_racks[owner].Bins = append(conf_racks[owner].Bins, item)
-		if item.Site_id == nil || item.Bin_no == nil {
-			continue
+		for i := 0; i <= len(found.more); i++ {
+			owner := found.first
+			if i > 0 {
+				owner = found.more[i-1]
+			}
+			child := item
+			if i < len(found.more) {
+				if child.Bin_no != nil {
+					value := *child.Bin_no
+					child.Bin_no = &value
+				}
+				valueRack_no := *child.Rack_no
+				child.Rack_no = &valueRack_no
+				valueSite_id := *child.Site_id
+				child.Site_id = &valueSite_id
+			}
+			pos := [2]int{owner, len(conf_racks[owner].Bins)}
+			conf_racks[owner].Bins = append(conf_racks[owner].Bins, child)
+			if item.Site_id == nil || item.Bin_no == nil {
+				continue
+			}
+			key := [2]int64{*item.Site_id, *item.Bin_no}
+			if prior, ok := binsByKey[key]; ok {
+				prior.more = append(prior.more, pos)
+				binsByKey[key] = prior
+			} else {
+				binsByKey[key] = binsPositions{first: pos}
+				binsKeys = append(binsKeys, []int64{*item.Site_id, *item.Bin_no})
+			}
 		}
-		binsByKey[[2]int64{*item.Site_id, *item.Bin_no}] = pos
-		binsKeys = append(binsKeys, []int64{*item.Site_id, *item.Bin_no})
 	}
 	if mismatch != nil {
 		return nil, mismatch
@@ -1148,11 +1185,28 @@ func RacksWithBins(ctx context.Context, siteId int64) ([]RacksWithBinsRow, error
 		if item.Site_id == nil || item.Bin_no == nil {
 			continue
 		}
-		owner, ok := binsByKey[[2]int64{*item.Site_id, *item.Bin_no}]
+		found, ok := binsByKey[[2]int64{*item.Site_id, *item.Bin_no}]
 		if !ok {
 			continue
 		}
-		conf_racks[owner[0]].Bins[owner[1]].Items = append(conf_racks[owner[0]].Bins[owner[1]].Items, item)
+		for i := 0; i <= len(found.more); i++ {
+			owner := found.first
+			if i > 0 {
+				owner = found.more[i-1]
+			}
+			child := item
+			if i < len(found.more) {
+				valueBin_no := *child.Bin_no
+				child.Bin_no = &valueBin_no
+				if child.Item_no != nil {
+					value := *child.Item_no
+					child.Item_no = &value
+				}
+				valueSite_id := *child.Site_id
+				child.Site_id = &valueSite_id
+			}
+			conf_racks[owner[0]].Bins[owner[1]].Items = append(conf_racks[owner[0]].Bins[owner[1]].Items, child)
+		}
 	}
 	if mismatch != nil {
 		return nil, mismatch

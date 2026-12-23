@@ -373,8 +373,14 @@ namespace {
                 if ($site_id === null || $rack_no === null) {
                     continue;
                 }
-                $conf_racksByKey[$site_id][$rack_no] = $item;
-                $conf_racksKeys[] = [$site_id, $rack_no];
+                if (!isset($conf_racksByKey[$site_id][$rack_no])) {
+                    $conf_racksByKey[$site_id][$rack_no] = $item;
+                    $conf_racksKeys[] = [$site_id, $rack_no];
+                } elseif (is_array($conf_racksByKey[$site_id][$rack_no])) {
+                    $conf_racksByKey[$site_id][$rack_no][] = $item;
+                } else {
+                    $conf_racksByKey[$site_id][$rack_no] = [$conf_racksByKey[$site_id][$rack_no], $item];
+                }
             }
             if ($conf_racksByKey === []) {
                 return $conf_racks;
@@ -393,8 +399,8 @@ namespace {
                 if ($site_id === null || $rack_no === null) {
                     continue;
                 }
-                $owner = $conf_racksByKey[$site_id][$rack_no] ?? null;
-                if ($owner === null) {
+                $found = $conf_racksByKey[$site_id][$rack_no] ?? null;
+                if ($found === null) {
                     continue;
                 }
                 $item = (object) [
@@ -403,12 +409,23 @@ namespace {
                     "site_id" => $site_id,
                     "items" => [],
                 ];
-                $owner->bins[] = $item;
-                if ($site_id === null || $bin_no === null) {
-                    continue;
+                $last = is_array($found) ? count($found) - 1 : 0;
+                for ($i = 0; $i <= $last; $i++) {
+                    $owner = $last ? $found[$i] : $found;
+                    $child = $i === $last ? $item : clone $item;
+                    $owner->bins[] = $child;
+                    if ($site_id === null || $bin_no === null) {
+                        continue;
+                    }
+                    if (!isset($binsByKey[$site_id][$bin_no])) {
+                        $binsByKey[$site_id][$bin_no] = $child;
+                        $binsKeys[] = [$site_id, $bin_no];
+                    } elseif (is_array($binsByKey[$site_id][$bin_no])) {
+                        $binsByKey[$site_id][$bin_no][] = $child;
+                    } else {
+                        $binsByKey[$site_id][$bin_no] = [$binsByKey[$site_id][$bin_no], $child];
+                    }
                 }
-                $binsByKey[$site_id][$bin_no] = $item;
-                $binsKeys[] = [$site_id, $bin_no];
             }
             if ($binsByKey === []) {
                 return $conf_racks;
@@ -425,8 +442,8 @@ namespace {
                 if ($site_id === null || $bin_no === null) {
                     continue;
                 }
-                $owner = $binsByKey[$site_id][$bin_no] ?? null;
-                if ($owner === null) {
+                $found = $binsByKey[$site_id][$bin_no] ?? null;
+                if ($found === null) {
                     continue;
                 }
                 $item = (object) [
@@ -434,7 +451,12 @@ namespace {
                     "item_no" => $item_no,
                     "site_id" => $site_id,
                 ];
-                $owner->items[] = $item;
+                $last = is_array($found) ? count($found) - 1 : 0;
+                for ($i = 0; $i <= $last; $i++) {
+                    $owner = $last ? $found[$i] : $found;
+                    $child = $i === $last ? $item : clone $item;
+                    $owner->items[] = $child;
+                }
             }
             return $conf_racks;
         }

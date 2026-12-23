@@ -409,7 +409,7 @@ class EmitContext {
     lines.push(`const ${parentVar}: ${parentType} = ${this.fetch(name, statement, rows(own), parentVar, sites)};`);
     const graph = this.relations({
       model, parents: { expr: parentVar, type: parentType }, obj: rowObj, count, selections, lines, sites, fresh, at: `endpoint '${name}'`,
-      unique: endpoint.view === undefined, base: name, final: `${cap1(name)}Row`,
+      base: name, final: `${cap1(name)}Row`,
     });
     lines.push(`return ${graph.expr};`);
     return { name, params, returnType: resultType(`${cap1(name)}Row`, count), lines, sites };
@@ -523,7 +523,7 @@ class EmitContext {
       if (sel.with.length > 0) {
         const nested = this.relations({
           ...level, model: targetModel, parents: children, obj: childObj, count: 'many', selections: normalizeSelections(sel.with),
-          at: `${at}.${sel.name}`, unique: true, base: `${level.base}_${sel.name}`, final: childName,
+          at: `${at}.${sel.name}`, base: `${level.base}_${sel.name}`, final: childName,
         });
         childObj = nested.obj;
         children = nested;
@@ -535,7 +535,6 @@ class EmitContext {
       const type = resultType(this.declareInterface(last ? level.final : `${level.final}With${i + 1}`, obj), level.count);
       const foreign = targetKeyCols(op);
       lines.push(`const ${graphVar}: ${type} = ${this.direct.attach(`${level.base}_${sel.name}Graph`, { parents, children, key, foreign, field: sel.name, single, type })};`);
-      if (level.unique && decl.kind !== 'belongsTo' && coversPrimaryKey(model, key)) sites[graphVar] = '{ unique: true }';
       parents = { expr: graphVar, type };
     });
     return { obj, ...parents };
@@ -940,17 +939,9 @@ interface RelationLevel {
   readonly sites: Record<string, string>;
   readonly fresh: (base: string) => string;
   readonly at: string;
-  /** The parents are rows of the model's table, each of them once. */
-  readonly unique: boolean;
   /** The names of the leaves and interfaces are derived from these. */
   readonly base: string;
   readonly final: string;
-}
-
-/** Whether `columns` hold the model's declared primary key, so that no two of its rows share them. */
-function coversPrimaryKey(model: ModelClassLike, columns: readonly string[]): boolean {
-  const key = getPrimaryKey(model);
-  return key.declared && key.columns.every((c) => columns.includes(c));
 }
 
 /** The values a statement binds, each with the type of the parameter or the constant it is. */

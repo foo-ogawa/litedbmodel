@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { emitBehaviorModule, resetLimitConfig, setLimitConfig, type EndpointSet } from '../../src/scp';
 import type { ModelClassLike } from '../../src/scp/decorator-adapter';
-import { EMIT_COLUMN_OPTIONS, EMIT_ENDPOINTS, Keyed, KeyedChild, NAMED_DB, NAMED_DB_ENDPOINTS, emitModels, Post, NamedUser, TenantUser, User } from './emit-models';
+import { EMIT_COLUMN_OPTIONS, EMIT_ENDPOINTS, Keyed, NAMED_DB, NAMED_DB_ENDPOINTS, emitModels, Post, NamedUser, TenantUser, User } from './emit-models';
 
 /**
  * The endpoints a dialect can express. ONE declaration is deliberately NOT emittable everywhere and is
@@ -638,10 +638,9 @@ describe('emitter — what each leaf declares', () => {
     expect(readers('sqlite')).toEqual(['id:-', 'flag:intBool', 'price:numericText', 'doc:numericText']);
   });
 
-  it('declares the parents of a relation unique only where their key is the primary key', () => {
-    expect(site(direct('postgres', { it: { kind: 'read', model: Keyed, with: ['children'] } }))).toContain('childrenGraph: { unique: true }');
-    expect(site(direct('postgres', { it: { kind: 'read', model: KeyedChild, with: ['parent'] } }))).not.toContain('unique');
-    expect(site(direct('postgres', { it: { kind: 'read', model: Keyed, view: { query: { sql: 'SELECT id FROM keyed', params: [] } }, with: ['children'] } }))).not.toContain('unique');
+  it('does not promise that the parents of a relation are unique by their primary key', () => {
+    // A table may lack the key its model declares, and children would then go to one of the parents only.
+    expect(site(direct('postgres', { it: { kind: 'read', model: Keyed, with: ['children'] } }))).not.toContain('unique');
   });
 
   it('sends what a statement asks of its connection to its preparation', () => {

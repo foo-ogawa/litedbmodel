@@ -328,7 +328,13 @@ def racks_with_bins(siteId):
         if v_site_id is None or v_rack_no is None:
             continue
         key = (v_site_id, v_rack_no)
-        conf_racks_by_site_id_and_rack_no[key] = item
+        prior = conf_racks_by_site_id_and_rack_no.get(key)
+        if prior is None:
+            conf_racks_by_site_id_and_rack_no[key] = item
+        elif type(prior) is list:
+            prior.append(item)
+        else:
+            conf_racks_by_site_id_and_rack_no[key] = [prior, item]
     if not conf_racks_by_site_id_and_rack_no:
         return conf_racks
     try:
@@ -345,15 +351,36 @@ def racks_with_bins(siteId):
             v_site_id = rt.to_int(v_site_id, "RacksWithBinsRow_bins", "site_id", "opt(int)")
         if v_site_id is None or v_rack_no is None:
             continue
-        owner = conf_racks_by_site_id_and_rack_no.get((v_site_id, v_rack_no))
-        if owner is None:
+        found = conf_racks_by_site_id_and_rack_no.get((v_site_id, v_rack_no))
+        if found is None:
             continue
-        item = {"bin_no": v_bin_no, "rack_no": v_rack_no, "site_id": v_site_id, "items": []}
-        owner["bins"].append(item)
-        if v_site_id is None or v_bin_no is None:
-            continue
-        key = (v_site_id, v_bin_no)
-        bins_by_site_id_and_bin_no[key] = item
+        if type(found) is list:
+            for owner in found:
+                item = {"bin_no": v_bin_no, "rack_no": v_rack_no, "site_id": v_site_id, "items": []}
+                owner["bins"].append(item)
+                if v_site_id is None or v_bin_no is None:
+                    continue
+                key = (v_site_id, v_bin_no)
+                prior = bins_by_site_id_and_bin_no.get(key)
+                if prior is None:
+                    bins_by_site_id_and_bin_no[key] = item
+                elif type(prior) is list:
+                    prior.append(item)
+                else:
+                    bins_by_site_id_and_bin_no[key] = [prior, item]
+        else:
+            item = {"bin_no": v_bin_no, "rack_no": v_rack_no, "site_id": v_site_id, "items": []}
+            found["bins"].append(item)
+            if v_site_id is None or v_bin_no is None:
+                continue
+            key = (v_site_id, v_bin_no)
+            prior = bins_by_site_id_and_bin_no.get(key)
+            if prior is None:
+                bins_by_site_id_and_bin_no[key] = item
+            elif type(prior) is list:
+                prior.append(item)
+            else:
+                bins_by_site_id_and_bin_no[key] = [prior, item]
     if not bins_by_site_id_and_bin_no:
         return conf_racks
     try:
@@ -369,11 +396,16 @@ def racks_with_bins(siteId):
             v_site_id = rt.to_int(v_site_id, "RacksWithBinsRow_bins_items", "site_id", "opt(int)")
         if v_site_id is None or v_bin_no is None:
             continue
-        owner = bins_by_site_id_and_bin_no.get((v_site_id, v_bin_no))
-        if owner is None:
+        found = bins_by_site_id_and_bin_no.get((v_site_id, v_bin_no))
+        if found is None:
             continue
-        item = {"bin_no": v_bin_no, "item_no": v_item_no, "site_id": v_site_id}
-        owner["items"].append(item)
+        if type(found) is list:
+            for owner in found:
+                item = {"bin_no": v_bin_no, "item_no": v_item_no, "site_id": v_site_id}
+                owner["items"].append(item)
+        else:
+            item = {"bin_no": v_bin_no, "item_no": v_item_no, "site_id": v_site_id}
+            found["items"].append(item)
     return conf_racks
 
 
