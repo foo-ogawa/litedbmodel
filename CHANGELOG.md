@@ -9,6 +9,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 **behavior-contracts を 0.13.34 に更新した。`bc generate` の生成物を使用している場合は、更新後に再生成が必要。**
 
+### Security
+
+- Go の module の golang.org/x/text を 0.41.0（GO-2026-5970・GO-2026-6629 の修正版。不正な入力による無限ループと panic）、
+  golang.org/x/sys を 0.44.0（GO-2026-5024 の修正版。Windows の文字列の長さの桁あふれ）に引き上げた。
+- Rust の `livedb` の feature の futures-util の下限を 0.3.7 に引き上げた（RUSTSEC-2020-0059・RUSTSEC-2020-0062 の修正版。データ競合）。
+
 ### Changed
 
 - behavior-contracts を 0.13.3 から 0.13.34 に更新した（npm・Go・Rust。#440）。

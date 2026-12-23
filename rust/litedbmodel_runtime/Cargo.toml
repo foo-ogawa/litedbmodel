@@ -41,7 +41,8 @@ sqlx = { version = "0.9.1", optional = true, default-features = false, features 
 # Lower bound for the URL parser pulled in by sqlx-core (RUSTSEC-2026-0592, fixed in 2.5.9).
 url = { version = "2.5.9", optional = true }
 tokio = { version = "1.53.3", optional = true, features = ["rt-multi-thread", "sync", "macros"] }
-futures-util = { version = "0.3", optional = true }
+# Lower bound: 0.3.0–0.3.6 are affected by RUSTSEC-2020-0062 (fixed in 0.3.2) and RUSTSEC-2020-0059 (fixed in 0.3.7).
+futures-util = { version = "0.3.7", optional = true }
 
 [features]
 default = []
