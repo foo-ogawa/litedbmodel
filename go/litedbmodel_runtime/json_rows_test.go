@@ -2,9 +2,8 @@ package litedbmodel_runtime
 
 import (
 	"math"
+	"strings"
 	"testing"
-
-	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
 type jsonRecord struct {
@@ -29,50 +28,49 @@ func writeRecord(w *JSONRow, r *jsonRecord) {
 	w.OptBool("ob", r.ob)
 }
 
-func optional[T any](v *T, of func(T) wire.WireValue) wire.WireValue {
-	if v == nil {
-		return wire.WireNull()
-	}
-	return of(*v)
-}
-
-// wireOf is the record as the transport receives it.
-func (r jsonRecord) wireOf() wire.WireValue {
-	return wire.WireRowOf([]wire.WireField{
-		{Key: "text", Val: wire.WireStr(r.text)}, {Key: `o"text`, Val: optional(r.otext, wire.WireStr)},
-		{Key: "n", Val: wire.WireInt(r.n)}, {Key: "on", Val: optional(r.on, wire.WireInt)},
-		{Key: "f", Val: wire.WireFloat(r.f)}, {Key: "of", Val: optional(r.of, wire.WireFloat)},
-		{Key: "b", Val: wire.WireBool(r.b)}, {Key: "ob", Val: optional(r.ob, wire.WireBool)},
-	})
-}
-
-// The text is, byte for byte, the one the transport binds for the same records.
+// Each value is written as JSON.stringify writes it, a whole float as an integer.
 func TestJSONRows(t *testing.T) {
-	records := []jsonRecord{{text: ""}}
-	for _, s := range []string{"plain", `"quoted" \ /`, "\n\r\t\b\f\x00\x1f\x7f", "日本 🎉 \u2028<&>", "bad \xff utf-8", "12345678901234567890.10", "2026-06-01 04:30:00.5", `{"a": [1, "x"]}`} {
-		records = append(records, jsonRecord{text: s, otext: &s})
-	}
-	for _, n := range []int64{0, -1, 1<<53 + 1, math.MaxInt64, math.MinInt64} {
-		records = append(records, jsonRecord{n: n, on: &n})
-	}
-	for _, f := range []float64{0, math.Copysign(0, -1), 1, -2.5, 0.1, 1e21, 1.5e300, 5e-324, 1 << 60, 9007199254740993} {
-		records = append(records, jsonRecord{f: f, of: &f})
-	}
-	for _, b := range []bool{true, false} {
-		records = append(records, jsonRecord{b: b, ob: &b})
-	}
-	for name, list := range map[string][]jsonRecord{"nil": nil, "empty": {}, "one": records[:1], "all": records} {
-		items := make([]wire.WireValue, len(list))
-		for i, r := range list {
-			items[i] = r.wireOf()
+	record := func(text, n, f, b string) string {
+		one := func(name, v, zero string) string {
+			if v == "" {
+				return `"` + name + `":` + zero
+			}
+			return `"` + name + `":` + v
 		}
-		want := driverValue(wire.WireListOf(items))
-		if got := JSONRows(list, writeRecord); any(got) != want {
-			t.Errorf("%s:\n got %s\nwant %s", name, got, want)
+		opt := func(name, v string) string { return one(name, v, "null") }
+		return "{" + strings.Join([]string{one("text", text, `""`), opt(`o\"text`, text), one("n", n, "0"), opt("on", n), one("f", f, "0"), opt("of", f), one("b", b, "false"), opt("ob", b)}, ",") + "}"
+	}
+	records, texts := []jsonRecord{{}}, []string{record("", "", "", "")}
+	add := func(r jsonRecord, text string) { records, texts = append(records, r), append(texts, text) }
+	for s, want := range map[string]string{
+		"plain": `"plain"`, `"quoted" \ /`: `"\"quoted\" \\ /"`, "\n\r\t\b\f\x00\x1f\x7f": `"\n\r\t\b\f\u0000\u001f` + "\x7f\"",
+		"日本 🎉 \u2028<&>": "\"日本 🎉 \u2028<&>\"", "bad \xff utf-8": "\"bad \ufffd utf-8\"", `{"a": [1, "x"]}`: `"{\"a\": [1, \"x\"]}"`,
+	} {
+		add(jsonRecord{text: s, otext: &s}, record(want, "", "", ""))
+	}
+	for n, want := range map[int64]string{0: "0", -1: "-1", 1<<53 + 1: "9007199254740993", math.MaxInt64: "9223372036854775807", math.MinInt64: "-9223372036854775808"} {
+		add(jsonRecord{n: n, on: &n}, record("", want, "", ""))
+	}
+	for f, want := range map[float64]string{0: "0", 1: "1", -2.5: "-2.5", 0.1: "0.1", 1e21: "1e+21", 1.5e300: "1.5e+300", 5e-324: "5e-324", 1 << 60: "1152921504606846976"} {
+		add(jsonRecord{f: f, of: &f}, record("", "", want, ""))
+	}
+	negative := math.Copysign(0, -1)
+	add(jsonRecord{f: negative, of: &negative}, record("", "", "0", ""))
+	for b, want := range map[bool]string{true: "true", false: "false"} {
+		add(jsonRecord{b: b, ob: &b}, record("", "", "", want))
+	}
+	for i, r := range records {
+		if got, want := JSONRows([]jsonRecord{r}, writeRecord), "["+texts[i]+"]"; got != want {
+			t.Errorf("%+v:\n got %s\nwant %s", r, got, want)
 		}
 	}
-	if got := JSONRows([]jsonRecord{}, writeRecord); got != "[]" {
-		t.Errorf("no records: got %s", got)
+	if got, want := JSONRows(records, writeRecord), "["+strings.Join(texts, ",")+"]"; got != want {
+		t.Errorf("all:\n got %s\nwant %s", got, want)
+	}
+	for _, none := range [][]jsonRecord{nil, {}} {
+		if got := JSONRows(none, writeRecord); got != "[]" {
+			t.Errorf("no records: got %s", got)
+		}
 	}
 	if got := JSONRows([]jsonRecord{{}, {}}, func(*JSONRow, *jsonRecord) {}); got != "[{},{}]" {
 		t.Errorf("no fields: got %s", got)

@@ -71,11 +71,11 @@ func TestTimeCellText(t *testing.T) {
 	}
 }
 
-// A float in a JSON payload is the number it is, inside int64's range and outside it.
+// A float in a JSON list is the number it is, inside int64's range and outside it.
 func TestJSONPayloadKeepsAFloatOutsideInt64(t *testing.T) {
 	for in, want := range map[float64]string{7: "7", 1.5: "1.5", 1e20: "1e+20", -1e20: "-1e+20"} {
-		if got := string(appendJSON(nil, wire.WireFloat(in))); got != want {
-			t.Errorf("appendJSON(%v): got %s, want %s", in, got, want)
+		if got := string(appendJSONFloat(nil, in)); got != want {
+			t.Errorf("appendJSONFloat(%v): got %s, want %s", in, got, want)
 		}
 	}
 }

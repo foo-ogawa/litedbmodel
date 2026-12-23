@@ -105,7 +105,7 @@ type Connection interface {
 }
 
 // dbConnection is the primary db as a [Connection]: a *sql.DB, whose statements are kept ([dbStmtCache]), or a SQLDB of
-// the host's, which has only Query and Exec.
+// the host's: a *sql.Tx it began, or one of its own, which may have only Query and Exec.
 type dbConnection struct {
 	db    SQLDB
 	stmts *dbStmtCache // nil for a SQLDB of the host's
@@ -130,14 +130,22 @@ func (c dbConnection) query(ctx context.Context, query, dialect string, args []a
 	if c.stmts != nil {
 		return c.stmts.query(ctx, query, dialect, args)
 	}
-	return rowsOf(c.db.Query(renderPlaceholders(query, dialect), args...))
+	query = renderPlaceholders(query, dialect)
+	if db, ok := c.db.(contextDB); ok {
+		return rowsOf(db.QueryContext(ctx, query, args...))
+	}
+	return rowsOf(c.db.Query(query, args...))
 }
 
 func (c dbConnection) exec(ctx context.Context, query, dialect string, args []any) (RunInfo, error) {
 	if c.stmts != nil {
 		return c.stmts.exec(ctx, query, dialect, args)
 	}
-	return writeSummary(c.db.Exec(renderPlaceholders(query, dialect), args...))
+	query = renderPlaceholders(query, dialect)
+	if db, ok := c.db.(contextDB); ok {
+		return writeSummary(db.ExecContext(ctx, query, args...))
+	}
+	return writeSummary(c.db.Exec(query, args...))
 }
 
 // ── Middleware chain (§4) — the hook point (empty in Phase A) ──────────────────

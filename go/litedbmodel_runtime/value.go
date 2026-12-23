@@ -1,10 +1,3 @@
-// litedbmodel v2 SCP — native numeric test for the runtime exec path (Go).
-//
-// The runtime is NATIVE-ONLY (#8): it carries NO `encoding/json`. The bigint-safe conformance value
-// codec (`DecodeConformanceValue`/`EncodeConformanceJSON` — the only place a `json.Number` type is
-// inspected) is RUNNER-side, in package `github.com/foo-ogawa/litedbmodel/go/v2/conformance`. This file
-// keeps only the whole-number test the exec path needs (relation key identity) — no encoding/json.
-
 package litedbmodel_runtime
 
 import "math"

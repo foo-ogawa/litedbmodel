@@ -43,22 +43,29 @@ const itemsSQL = "SELECT id, name FROM item ORDER BY id"
 var itemCols = []string{"id", "name"}
 
 // names reads the items of a statement as "id name".
+// names reads the rows with the loop of a generated function.
 func names(ctx context.Context, opts *Options, sql string, args ...any) (out []string, err error) {
+	var mismatch error
 	for row, err := range Query(ctx, opts, sql, itemCols, args...) {
 		if err != nil {
 			return out, err
 		}
-		id, err := row.Int(0, "Item", "id")
-		if err != nil {
-			return out, err
+		if mismatch != nil {
+			continue
 		}
-		name, err := row.Text(1, "Item", "name")
-		if err != nil {
-			return out, err
+		var id int64
+		if id, err = row.Int(0, "Item", "id"); err != nil {
+			mismatch = err
+			continue
+		}
+		var name string
+		if name, err = row.Text(1, "Item", "name"); err != nil {
+			mismatch = err
+			continue
 		}
 		out = append(out, fmt.Sprint(id, " ", name))
 	}
-	return out, nil
+	return out, mismatch
 }
 
 func wantNames(t *testing.T, label string, got []string, err error, want ...string) {

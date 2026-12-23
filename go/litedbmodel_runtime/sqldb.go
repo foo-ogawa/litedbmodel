@@ -63,6 +63,12 @@ type SQLDB interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
+// contextDB is a [SQLDB] whose statements take a context, as a *sql.Tx does.
+type contextDB interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
 // TxDB is the transaction-capable database/sql surface (a *sql.DB satisfies all). Conn checks out ONE
 // OWNED pooled connection (Phase D / #94 — the tx restructure: the runtime issues its OWN
 // BEGIN/COMMIT/ROLLBACK/SET tx-control as REAL SQL strings THROUGH the seam on this one owned
@@ -221,6 +227,14 @@ func bindArgs(args []any, dialect string) (arrays bool, err error) {
 			args[i], err = bindFloats(t, dialect)
 		case []any:
 			args[i], err = bindList(t, dialect)
+		case []*int64:
+			args[i], err = bindNullable(t, dialect)
+		case []*string:
+			args[i], err = bindNullable(t, dialect)
+		case []*bool:
+			args[i], err = bindNullable(t, dialect)
+		case []*float64:
+			args[i], err = bindNullable(t, dialect)
 		case *[]int64:
 			args[i], err = bindOptional(t, dialect, bindList[int64])
 		case *[]string:
@@ -256,7 +270,9 @@ func valueOf[T any](p *T) any {
 	return *p
 }
 
-// wholeAsInt binds a whole number as int64 whichever numeric kind carries it ([driverValue]).
+// wholeAsInt binds a whole number as int64 whichever numeric kind carries it. go-sql-driver's binary
+// prepared-statement protocol sends a float64 as DOUBLE, which MySQL rejects for an integer slot such as
+// `LIMIT ?` (Error 1210); both drivers coerce int↔numeric otherwise.
 func wholeAsInt(f float64) any {
 	if n, ok := wholeInt64(f); ok {
 		return n
@@ -276,6 +292,18 @@ func bindFloats(list []float64, dialect string) (any, error) {
 	values := make([]any, len(list))
 	for i, f := range list {
 		values[i] = wholeAsInt(f)
+	}
+	return bindList(values, dialect)
+}
+
+// bindNullable binds the list of a column that may be NULL, one pointer for each row, as the values it points to.
+func bindNullable[E any](list []*E, dialect string) (any, error) {
+	values := make([]any, len(list))
+	for i, p := range list {
+		values[i] = valueOf(p)
+		if f, ok := values[i].(float64); ok {
+			values[i] = wholeAsInt(f)
+		}
 	}
 	return bindList(values, dialect)
 }
@@ -316,7 +344,7 @@ func appendJSONFloat(b []byte, f float64) []byte {
 	return strconv.AppendFloat(b, f, 'g', -1, 64)
 }
 
-// appendJSONArg appends a list's element in the form [appendJSON] gives its wire value.
+// appendJSONArg appends a list's element: a number as a plain JSON number, a whole float as an integer.
 func appendJSONArg(b []byte, v any) ([]byte, error) {
 	switch t := v.(type) {
 	case nil:
@@ -343,14 +371,8 @@ func appendJSONArg(b []byte, v any) ([]byte, error) {
 	return nil, fmt.Errorf("a list param holds a %T, which has no JSON form", v)
 }
 
-// driverValue converts one wire value to the arg the driver binds, once. A scalar binds as its Go value;
-// a record or a list binds as its JSON text, matching TS's `JSON.stringify` (plain numbers, key insertion
-// order preserved).
-//
-// A whole number binds as int64 whichever numeric kind carries it. go-sql-driver's binary
-// prepared-statement protocol sends a float64 as DOUBLE, which MySQL rejects for an integer slot such as
-// `LIMIT ?` (Error 1210); both drivers coerce int↔numeric otherwise. An integer binds exactly: widening it
-// to float64 rounds an id above 2^53 to its neighbour, so `WHERE id = ?` binds a different row (#346).
+// driverValue is the Go value of a scalar wire value. A whole number is an int64 whichever numeric kind carries it, and
+// an integer stays exact: as a float64, an id above 2^53 is its neighbour.
 func driverValue(w wire.WireValue) any {
 	switch w.WireType() {
 	case "string":
@@ -362,45 +384,6 @@ func driverValue(w wire.WireValue) any {
 		return w.AsFloat().Got
 	case "boolean":
 		return w.AsBool().Got
-	case "object", "array":
-		return string(appendJSON(nil, w))
 	}
 	return nil
-}
-
-// appendJSON appends a wire value the way TS's `JSON.stringify` prints it: numbers as plain JSON numbers
-// (no `$bigint`/`{float}` tag — this is the DB-payload boundary, not the conformance corpus), a whole
-// float as an integer, object keys in their order.
-func appendJSON(b []byte, w wire.WireValue) []byte {
-	switch w.WireType() {
-	case "string":
-		return appendJSONString(b, w.AsString().Got)
-	case "number":
-		if n := w.AsInt(); n.Kind == wireProbeGot {
-			return strconv.AppendInt(b, n.Got, 10)
-		}
-		return strconv.AppendFloat(b, w.AsFloat().Got, 'g', -1, 64)
-	case "boolean":
-		return strconv.AppendBool(b, w.AsBool().Got)
-	case "array":
-		b = append(b, '[')
-		for i, e := range w.AsList().Got.Items() {
-			if i > 0 {
-				b = append(b, ',')
-			}
-			b = appendJSON(b, e)
-		}
-		return append(b, ']')
-	case "object":
-		b = append(b, '{')
-		for i, f := range w.AsRow().Got.Entries() {
-			if i > 0 {
-				b = append(b, ',')
-			}
-			b = append(appendJSONString(b, f.Key), ':')
-			b = appendJSON(b, f.Val)
-		}
-		return append(b, '}')
-	}
-	return append(b, "null"...)
 }

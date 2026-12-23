@@ -99,11 +99,13 @@ const SKIP_BUDGET = 0;
  * Removing a name is a decision about coverage, not a formality: say which test and why.
  */
 const LIVE_TESTS = [
+  'TestANilListIsAnEmptyOneLive',
   'TestConcurrentStatementsOfOneTransactionLive',
   'TestConcurrentStatementsStayOffOtherTransactionsLive',
   'TestConcurrentTransactionsAreIsolatedLive',
   'TestConcurrentWriterStickyIsPerRequestLive',
   'TestHostStatementsKeepTheDriversValuesLive',
+  'TestMiddlewareSeesTheValuesOfAListLive',
   'TestMysqlArgumentTypesDoNotStickLive',
   'TestMysqlKeepsABoundedNumberOfStatementsLive',
   'TestMysqlReturningBigintKeyLive',
@@ -127,6 +129,7 @@ const LIVE_TESTS = [
   'TestPhaseDLiveTxControlVisiblePG',
   'TestPhaseDLiveTxControlVisibleRollbackPG',
   'TestSqlFailureOfLive',
+  'TestTheContextReachesTheHostsTransactionLive',
   'TestTimeCellTextRoundTripsLivePg',
   'TestTimestamptzFollowsTheSessionLive',
   'TestTxBoundaryMysql',

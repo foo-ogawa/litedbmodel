@@ -175,7 +175,11 @@ func TestQueryReturningLive(t *testing.T) {
 						t.Fatal(dialect, path, err)
 					}
 				}
-				inTx(t, ctx, write)
+				if path == hostsTransaction { // a write runs in it as it is
+					write(ctx)
+				} else {
+					inTx(t, ctx, write)
+				}
 				id, err := row.Int(0, "T", "id")
 				if err != nil {
 					t.Fatal(err)

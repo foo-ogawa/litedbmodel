@@ -367,7 +367,7 @@ func (c *cell) seed(doc setup.Doc) {
 
 // ── nested materialization (fair vs the native cell) ─────────────────────────────────────────────────
 // The native ORM assembles a nested TYPED object graph: each parent record with its child list nested
-// under the relation key (the runtime group_children builds it; the generated de-box holds it). The SDK
+// under the relation key (the generated code builds it). The SDK
 // mirrors that — decode every selected column into a plain typed struct and ATTACH the grouped children
 // into their parent BY MOVE (assign the grouped slice into parent.<children>, no per-parent element
 // copy). The fully-assembled []parent is sunk into benchSink so it is not optimized away.

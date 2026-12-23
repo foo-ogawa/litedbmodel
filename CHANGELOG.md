@@ -55,7 +55,7 @@ bc generate --from repo.ts --behavior Repo --out repo.gen.ts --lang typescript-n
 bc generate --from repo.ts --behavior Repo --out repo.gen.ts --lang typescript-typed --runtime-import behavior-contracts/runtime      # 新
 ```
 
-TypeScript は、生成したモジュールの結び方も変わる。Go・Python・PHP・Rust の結び方と呼び方は変わらない。
+TypeScript は、生成したモジュールの結び方も変わる。Go・Python・PHP の結び方と呼び方は変わらない。Rust は、関数が `async fn` になる（下の「Rust のランタイムを非同期にした」）。
 
 ```ts
 const repo = bindTypedAsync(leafHandlersAsync({ execAsync: ctx, dialect: 'postgres' }));  // 前
@@ -70,12 +70,14 @@ const repo = bind(new SqlRuntime({ exec: ctx, dialect: 'sqlite' }));            
 | 言語 | 削除した口 | 新しい口 |
 |---|---|---|
 | TypeScript（`litedbmodel/scp`） | `Db`・`LEAF_TRANSPORT_SYMBOLS`・`leafHandlers`・`leafHandlersAsync`・`LeafContext`・`AsyncLeafContext`・`executeSQL`・`executeSQLAsync`・`prepareSql`・`assembleDynamicWhere` | `SqlRuntime`・`AsyncSqlRuntime` |
+| TypeScript（`litedbmodel/scp`） | `relationKeyTypeResolver`・型 `KeyTypeResolver` | なし。どこからも使っていなかった |
 | Go | `ExecuteSQL` | `Query`・`QueryRow`・`QueryOne`・`Exec` |
 | Python | `execute_sql`、`leaves` の `resolve_pg_array_cast`・`infer_pg_array_type`・`PG_ARRAY_CAST_TOKEN` | `rt` の `query`・`execute` |
 | PHP | `Leaves::executeSQL`、`StaticBundle::resolvePgArrayCast` | `Rt::query`・`Rt::exec` |
 | Rust | `execute_sql` | `rt` の `query`・`query_opt`・`query_one`・`run` |
 | TypeScript・Go・Python・PHP | 関連の組み分け: `pluck`・`group`（TypeScript）、`PluckKeys`・`GroupChildren`（Go）、`pluck_keys`・`group_children` と `grouping`（Python）、`Leaves::pluckKeys`・`Leaves::groupChildren` と `Grouping`（PHP） | なし。生成したコードの中で組み分ける |
-| Rust | 関連の組み分け: `pluck_keys`・`group_children`、`grouping` の `group_by_key`・`attach_to_parent`・`dedupe_key_tuples`・`key_identity` | なし。生成したコードの中で組み分ける |
+| Rust | 関連の組み分け: `pluck_keys`・`group_children`、`grouping` のモジュール（`group_by_key`・`attach_to_parent`・`dedupe_key_tuples`・`key_identity`・`resolve_key_indices`・`count_parent_keys`・`KeyCell`・`KeyIdentity`） | なし。生成したコードの中で組み分ける |
+| Rust | `leaves` と `value_codec` のモジュール（`value_codec` の `compact_value`・`array_param_json`）、`sql_render` の `resolve_pg_array_cast` | なし |
 | Rust | `litedbmodel_runtime` の直下の `probe_string_at`・`probe_int_at`・`probe_float_at`・`probe_bool_at`・`probe_row_at`・`probe_list_at`・`Probe` | なし。生成したコードは `rt` の `Row` から値を読む |
 
 手で書いた SQL を流す口（`rawExecute` など）は変わらない。
@@ -172,9 +174,9 @@ Rust:
 生成コードの関数は `async fn` になる（生成し直した後）。同期のコードからは `blocking` の関数で呼ぶ。使い方は `rust/README.md` に書いた。
 
 ```rust
-let users = with_ambient_context(&ctx, || find_users())?;        // 前
-let users = with_ambient_context(&ctx, find_users()).await?;     // 新
-let users = blocking::run(&ctx, find_users())?;                  // 新（同期のコードから）
+let users = with_ambient_context(&ctx, || findUsers())?;         // 前
+let users = with_ambient_context(&ctx, findUsers()).await?;      // 新
+let users = blocking::run(&ctx, findUsers())?;                   // 新（同期のコードから）
 ```
 
 更新だけで、コンパイルできなくなる所がある。次の表に合わせて直す。
@@ -186,14 +188,17 @@ let users = blocking::run(&ctx, find_users())?;                  // 新（同期
 | `with_ambient_transaction`・`with_transaction`・`with_transaction_decided`・`with_transaction_decided_isolated`・`transaction_on`・`transaction_decided_on` | `transaction`・`transaction_decided`（名前付きの DB は `ctx.with_connection_name(…)`） |
 | `transaction(&ctx, dialect, &options, \|tx\| …)` | 本体が future を返す。同期のコードからは `blocking::transaction` |
 | `seam_execute`・`seam_run`・`raw_execute`・`raw_query`・`exec_ddl`・`build_routing_config`・`MysqlDriver::connect` | 同じ引数で `async` |
+| `ExecutionContext` の `new`・`middleware`・`tx_driver`・`with_tx_connection`、`DriverConnection`・`TxConnectionRef`・`TxSlot` | 無し。文脈は `for_driver`・`for_routing` で作り、トランザクションの中の文脈は `transaction` が渡す |
 | `run_guarded` | 無し。書き込みの確認は、生成コードの関数が行う |
+| 失敗を作る関数 `write_outside_transaction`・`write_in_read_only` | `check_write_allowed`。失敗の `kind`（`write_outside_transaction`・`write_in_read_only_context`）は変わらない |
 | `trait SqlHook` の `fn wrap(…, next: &SqlNext)` | `async fn wrap(…, next: Next<'_>)`。中で `next.run(sql, params).await` を呼ぶ |
 | `SqlHookFn`・`Middleware`・`MiddlewareChain`・`MiddlewareDescriptor`・`register_middleware` | `SqlHook` を実装した型を、`create_middleware`・`use_middleware` に渡す |
+| `active_sql_hooks`・`active_sql_empty`・`wrap_ambient`・`SeamNext`・`StateAny` | 無し。登録した middleware は、部品が自分で呼ぶ |
 | `with_middleware_scope(\|\| …)` | `with_middleware_scope(async { … }).await` |
 | `trait Driver` の `prepare`・`begin_tx`・`begin_tx_isolated`・`acquire_tx`・`session_connection` | `dialect` と `acquire` の 2 つ |
 | `PreparedStatement`・`TxConnection`・`SessionConnection` | `trait Connection` の `execute`・`run`・`discard` |
 | `RoutingHandle`・`BuiltPool`、`pg_pool_factory()`・`mysql_pool_factory()` | `Arc<RoutingConfig>`、`pg_pool_factory`・`mysql_pool_factory`（関数そのもの）。自作の `PoolFactory` は future を返す |
-| `RuntimeError`・`re_error_to_sql_failure`・`map_sqlite_error` | `SqlFailure`・`sql_failure_of` |
+| `RuntimeError`・`re_error_to_sql_failure`・`map_sqlite_error`・`extract_code_from_message` | `SqlFailure`・`sql_failure_of` |
 
 - tokio が、SQLite だけを使う場合にも必要になる（機能は `rt` と `sync` だけ）。`livedb` を付けた時の依存から、chrono・rust_decimal・
   deadpool-postgres が無くなり、jiff が増えた。
@@ -328,6 +333,8 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 - Go: `OpenPostgres` が返す `*sql.DB` の `conn.Raw` に渡る値は、`*stdlib.Conn` でなくなった。pgx の接続を直接使う場合は、
   自身で `sql.Open("pgx", dsn)` を開く。
 - Go: MySQL で、引数の無い文も準備済みの文として実行する。接続ごとに、初めての文だけ往復が 1 回増える。
+- Go: PostgreSQL で、middleware と logger に届く一覧の引数の型が、`[]any` から、整数は `[]int64`、文字列は `[]string`、真偽は `[]bool` になる。
+  小数の一覧と、NULL を許す列の一覧は `[]any` のまま。型で分けている処理は、両方を受けるように直す。
 - PHP: 接続の設定（`setConfig`）で開く SQLite の接続で、外部キーが有効になる。違反する書き込みはエラーになる。
 - PHP: MySQL の接続の `prepare()` は、`RETURNING` のある文では `\PDOStatement` でない `MysqlReturningStatement` を返す。
 - PHP: `LiveDb::postgres()` は、普通の `\PDO` を返す。この `\PDO` で `$1` の形の SQL を直接実行している場合は、`?` に直す。
@@ -415,6 +422,7 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 - TypeScript（PostgreSQL）: 表に別名（`@model('users AS u')`）か schema（`@model('public.users')`）を付けたモデルへの関連が、SQL の構文エラーになっていた。
   複合キーの関連と `limit` 付きの関連（別名では、単一キーの関連も）を使えるよう修正した（#455）。
 - TypeScript（MySQL・SQLite）: 複合の主キーを持つモデルが `select` に主キーの列を書いていると、`findById` が「列の名前があいまい」のエラーになっていたのを修正した（#455）。
+- MySQL（生成し直した後、#455）: Go・Python・PHP・Rust の生成した `createMany` で、真偽の列があると、値を整数に直せずに失敗していた。書けるよう修正した。
 
 ### Added
 

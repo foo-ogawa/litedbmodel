@@ -518,7 +518,7 @@ func (r *Row) rejectList(i int, model, field, expected, element string, bad *wir
 	if bad == nil {
 		return r.reject(i, model, field, expected)
 	}
-	return r.fail(mismatchOf(*bad, model, field, element))
+	return mismatchOf(*bad, model, field, element)
 }
 
 // listOf reads the text of a one-dimensional array, `{a,"b c",…}`. When it cannot, bad is the element that is not of
@@ -573,24 +573,9 @@ func (r *Row) isNull(i int) bool {
 	return absent || r.cells[i] == nil
 }
 
-// reject is the failure of a row whose column does not have its declared type.
+// reject is the failure of a row whose column does not have its declared type. The generated loop goes on to the last row
+// before it returns it: a connection that breaks, or a cap that is exceeded, is what the statement failed with.
 func (r *Row) reject(i int, model, field, expected string) error {
-	return r.fail(r.mismatch(i, model, field, expected))
-}
-
-// fail gives a row's failure. The rows still to come are received first: a connection that breaks, or a cap that is
-// exceeded, is what the statement failed with.
-func (r *Row) fail(failure error) error {
-	if r.rows != nil || r.seam != nil {
-		r.drain()
-		if err := r.end(); err != nil {
-			return err
-		}
-	}
-	return failure
-}
-
-func (r *Row) mismatch(i int, model, field, expected string) error {
 	if _, absent := r.cells[i].(absentCell); absent {
 		return &wire.BehaviorError{Code: "MISSING_PROP", Message: "node '" + model + "': " + field + ": required field is absent",
 			Detail: &wire.ErrorDetail{Kind: "missingField", Model: model, Field: field, ExpectedType: expected}}

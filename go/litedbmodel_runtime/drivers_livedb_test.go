@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -43,12 +45,21 @@ func setUpLive(t *testing.T, db *sql.DB, table string, stmts ...string) {
 	t.Cleanup(func() { _, _ = db.Exec(drop) })
 }
 
-// onEveryPath runs f on the primary db, on a routed connection and in a transaction.
+// hostsTransaction is the path of a transaction the host began.
+const hostsTransaction = "host's transaction"
+
+// onEveryPath runs f on the primary db, on a routed connection and in a transaction, also one the host began.
 func onEveryPath(t *testing.T, db *sql.DB, f func(path string, ctx *ExecutionContext)) {
 	t.Helper()
 	routed := ContextForRouting(RoutingConfig{Registry: SingleDefaultRegistry(NewSQLDBPool(db, defaultConnectTimeoutMillis))}, nil)
 	f("primary", ContextForDB(db))
 	f("routed", routed)
+	begun, err := db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f(hostsTransaction, ContextForDB(begun))
+	_ = begun.Rollback()
 	for path, ctx := range map[string]*ExecutionContext{"transaction": ContextForDB(db), "routed transaction": routed} {
 		if _, err := WithTransaction(ctx, func(tx *ExecutionContext) (int, error) { f(path, tx); return 0, nil }); err != nil {
 			t.Errorf("%s: %v", path, err)
@@ -118,6 +129,126 @@ func TestValuesLive(t *testing.T) {
 			})
 			CloseDBStmtCache(db)
 		}
+	}
+}
+
+// The context reaches a statement of a transaction the host began.
+func TestTheContextReachesTheHostsTransactionLive(t *testing.T) {
+	for dialect, db := range liveDBs(t) {
+		tx, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cancelled, cancel := context.WithCancel(context.Background())
+		cancel()
+		ctx := ContextForDBCtx(cancelled, tx)
+		if _, err := Execute(ctx, "SELECT 1", nil, ReadIntent()); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s, a read: got %v", dialect, err)
+		}
+		if _, err := Run(ctx, "SELECT 1", nil, WriteIntent()); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s, a write: got %v", dialect, err)
+		}
+		_ = tx.Rollback()
+	}
+}
+
+// A list that is nil is an empty one: a batch writes no rows, a key set names none.
+func TestANilListIsAnEmptyOneLive(t *testing.T) {
+	const table = "scp_go_nil_lists"
+	dbs := liveDBs(t)
+	memory, err := OpenSqlite(":memory:", SqliteOptions{MaxOpenConns: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer memory.Close()
+	dbs["sqlite"] = memory
+	id, name, at := int64(3), "c", "2026-06-01 04:30:00"
+	type row struct {
+		id       *int64
+		name, at *string
+	}
+	write := func(w *JSONRow, r *row) { w.OptInt("id", r.id); w.OptText("name", r.name); w.OptText("at", r.at) }
+	fromJSON := map[string]string{
+		"mysql":  "JSON_TABLE(?, '$[*]' COLUMNS(id INT PATH '$.id', name VARCHAR(9) PATH '$.name', at VARCHAR(30) PATH '$.at')) AS v",
+		"sqlite": "(SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.name') AS name, json_extract(value, '$.at') AS at FROM json_each(?)) AS v",
+	}
+	keys := map[string]string{"postgres": "= ANY(?)", "mysql": "IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v INT PATH '$')) AS k)", "sqlite": "IN (SELECT value FROM json_each(?))"}
+	for dialect, db := range dbs {
+		setUpLive(t, db, table, "CREATE TABLE "+table+" (id INT, name VARCHAR(9), at TIMESTAMP NULL)")
+		create := func(ctx context.Context, rows []row, ids []*int64, names, ats []*string) (RunInfo, error) {
+			if dialect == "postgres" {
+				return Exec(ctx, nil, "INSERT INTO "+table+" (at, id, name) SELECT v.at, v.id, v.name FROM UNNEST(COALESCE(?, ARRAY[(NULL::"+table+").at]), ?::bigint[], ?::text[]) AS v(at, id, name)", ats, ids, names)
+			}
+			return Exec(ctx, nil, "INSERT INTO "+table+" (at, id, name) SELECT v.at, v.id, v.name FROM "+fromJSON[dialect], JSONRows(rows, write))
+		}
+		update := func(ctx context.Context, rows []row, ids []*int64, ats []*string) (RunInfo, error) {
+			switch dialect {
+			case "postgres":
+				return Exec(ctx, nil, "UPDATE "+table+" AS t SET at = v.at FROM UNNEST(?::bigint[], COALESCE(?, ARRAY[(NULL::"+table+").at])) AS v(id, at) WHERE t.id = v.id", ids, ats)
+			case "mysql":
+				return Exec(ctx, nil, "UPDATE "+table+" AS t JOIN "+fromJSON[dialect]+" ON t.id = v.id SET t.at = v.at", JSONRows(rows, write))
+			}
+			return Exec(ctx, nil, "UPDATE "+table+" AS t SET at = v.at FROM "+fromJSON[dialect]+" WHERE t.id = v.id", JSONRows(rows, write))
+		}
+		inTx(t, BindLeafTransport(ContextForDB(db), dialect), func(ctx context.Context) {
+			for _, s := range []string{"(1, 'a')", "(2, NULL)", "(NULL, 'b')"} {
+				if _, err := Exec(ctx, nil, "INSERT INTO "+table+" (id, name) VALUES "+s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, c := range []struct {
+				list             string
+				rows             []row
+				ids              []*int64
+				names, ats       []*string
+				keys             []int64
+				want, wantDelete int64
+			}{
+				{list: "nil"},
+				{list: "empty", rows: []row{}, ids: []*int64{}, names: []*string{}, ats: []*string{}, keys: []int64{}},
+				{list: "one", rows: []row{{&id, &name, &at}}, ids: []*int64{&id}, names: []*string{&name}, ats: []*string{&at}, keys: []int64{3}, want: 1},
+			} {
+				count := func(what string, info RunInfo, err error) {
+					if err != nil || info.Changes != c.want {
+						t.Errorf("%s, %s, %s list: %d rows %v, want %d", dialect, what, c.list, info.Changes, err, c.want)
+					}
+				}
+				info, err := create(ctx, c.rows, c.ids, c.names, c.ats)
+				count("create", info, err)
+				c.rows = slices.Clone(c.rows)
+				later := "2026-06-02 04:30:00"
+				for i := range c.rows {
+					c.rows[i].at = &later
+				}
+				if len(c.ats) > 0 {
+					c.ats = []*string{&later}
+				}
+				info, err = update(ctx, c.rows, c.ids, c.ats)
+				count("update", info, err)
+				found, err := texts(ctx, nil, "SELECT name AS v FROM "+table+" WHERE id "+keys[dialect], c.keys)
+				count("read", RunInfo{Changes: int64(len(found))}, err)
+				info, err = Exec(ctx, nil, "DELETE FROM "+table+" WHERE id "+keys[dialect], c.keys)
+				count("delete", info, err)
+			}
+			if all, err := texts(ctx, nil, "SELECT COALESCE(name, '-') AS v FROM "+table+" ORDER BY COALESCE(id, 9)"); err != nil || !slices.Equal(all, []string{"a", "-", "b"}) {
+				t.Errorf("%s: left %q %v", dialect, all, err)
+			}
+		})
+	}
+}
+
+// A middleware sees the values of a list, also of a column that may be NULL.
+func TestMiddlewareSeesTheValuesOfAListLive(t *testing.T) {
+	db := liveDBs(t)["postgres"]
+	goCtx, value := middlewareScope(), "a"
+	var seen []any
+	RegisterMiddleware(goCtx, &MiddlewareDescriptor{SQLRead: func(sql string, args []any, next SeamNext[[]wire.WireValue]) ([]wire.WireValue, error) {
+		seen = args
+		return next(sql, args)
+	}})
+	got, err := texts(BindLeafTransport(ContextForDBCtx(goCtx, db), "postgres"), nil, "SELECT COALESCE(v, '-') AS v FROM UNNEST(?::text[]) AS u(v)", []*string{&value, nil})
+	if want := []any{[]any{"a", nil}}; err != nil || !slices.Equal(got, []string{"a", "-"}) || !reflect.DeepEqual(seen, want) {
+		t.Errorf("got %q %v, seen %v, want %v", got, err, seen, want)
 	}
 }
 
