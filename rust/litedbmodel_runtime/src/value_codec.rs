@@ -49,18 +49,20 @@ fn write_compact(v: &Value, out: &mut String) {
     }
 }
 
+/// A list param as ONE JSON array. `mysql_bool` writes a list of booleans as `1`/`0` (the TINYINT(1) form).
 pub fn array_param_json(elems: &[Value], mysql_bool: bool) -> String {
-    if !mysql_bool {
-        return compact_value(&Value::Arr(elems.to_vec()));
+    let mut out = String::from("[");
+    for (i, e) in elems.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        match e {
+            Value::Bool(b) if mysql_bool => out.push(if *b { '1' } else { '0' }),
+            e => write_compact(e, &mut out),
+        }
     }
-    let mapped = elems
-        .iter()
-        .map(|e| match e {
-            Value::Bool(b) => Value::Int(i64::from(*b)),
-            other => other.clone(),
-        })
-        .collect();
-    compact_value(&Value::Arr(mapped))
+    out.push(']');
+    out
 }
 
 pub(crate) fn write_json_string(s: &str, out: &mut String) {

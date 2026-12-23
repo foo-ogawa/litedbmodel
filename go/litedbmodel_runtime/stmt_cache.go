@@ -141,15 +141,20 @@ func CloseDBStmtCache(db *sql.DB) {
 	c.mu.Unlock()
 }
 
-// prepare returns the cached *sql.Stmt for query, preparing + caching it on first use. Concurrent
-// callers that race to prepare the same NEW query both prepare, but only one entry is kept (the loser
-// closes its extra handle) — so the map holds exactly one live stmt per SQL.
-func (c *dbStmtCache) prepare(ctx context.Context, query string) (*sql.Stmt, error) {
+// stmtFor returns the cached *sql.Stmt for query, preparing + caching it on first use, or nil when the
+// statement is one that runs un-prepared ([cacheableStmt]). The cache is asked first: it holds cacheable
+// statements only, so a hit needs no classification. Concurrent callers that race to prepare the same NEW
+// query both prepare, but only one entry is kept (the loser closes its extra handle) — so the map holds
+// exactly one live stmt per SQL.
+func (c *dbStmtCache) stmtFor(ctx context.Context, query string) (*sql.Stmt, error) {
 	c.mu.RLock()
 	st := c.stmts[query]
 	c.mu.RUnlock()
 	if st != nil {
 		return st, nil
+	}
+	if !cacheableStmt(query) {
+		return nil, nil
 	}
 	st, err := c.db.PrepareContext(ctx, query)
 	if err != nil {
@@ -195,16 +200,16 @@ func (d dbCachedSQLDB) Exec(query string, args ...any) (sql.Result, error) {
 }
 
 func (d dbCachedSQLDB) queryCached(query string, args []any) (*sql.Rows, error) {
-	if !cacheableStmt(query) {
+	st, err := d.cache.stmtFor(context.Background(), query)
+	if err != nil {
+		return nil, mapSqliteError(err)
+	}
+	if st == nil {
 		rows, err := d.db.Query(query, args...) // RETURNING etc. — run un-prepared (byte-identical)
 		if err != nil {
 			return nil, mapSqliteError(err)
 		}
 		return rows, nil
-	}
-	st, err := d.cache.prepare(context.Background(), query)
-	if err != nil {
-		return nil, mapSqliteError(err)
 	}
 	rows, err := st.Query(args...)
 	if err != nil {
@@ -214,16 +219,16 @@ func (d dbCachedSQLDB) queryCached(query string, args []any) (*sql.Rows, error) 
 }
 
 func (d dbCachedSQLDB) execCached(query string, args []any) (sql.Result, error) {
-	if !cacheableStmt(query) {
+	st, err := d.cache.stmtFor(context.Background(), query)
+	if err != nil {
+		return nil, mapSqliteError(err)
+	}
+	if st == nil {
 		res, err := d.db.Exec(query, args...) // RETURNING etc. — run un-prepared (byte-identical)
 		if err != nil {
 			return nil, mapSqliteError(err)
 		}
 		return res, nil
-	}
-	st, err := d.cache.prepare(context.Background(), query)
-	if err != nil {
-		return nil, mapSqliteError(err)
 	}
 	res, err := st.Exec(args...)
 	if err != nil {

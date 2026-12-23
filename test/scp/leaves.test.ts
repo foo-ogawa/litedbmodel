@@ -70,6 +70,17 @@ test('relation read is N+1-free (2 queries) with JSON key param on sqlite + belo
   expect(out[2].author).toMatchObject({ name: 'B' });
 });
 
+test('grouping the same parents twice under one key yields two graphs', () => {
+  const parents = [{ id: 1n }, { id: 2n }];
+  const posts = (children: Array<Record<string, unknown>>) =>
+    group({ parents, children, pk: ['id'], fk: ['author_id'], into: 'posts', single: false });
+  const first = posts([{ author_id: 1n, t: 'a' }]);
+  const second = posts([{ author_id: 1n, t: 'b' }, { author_id: 2n, t: 'c' }]);
+  expect(first).toEqual([{ id: 1n, posts: [{ author_id: 1n, t: 'a' }] }, { id: 2n, posts: [] }]);
+  expect(second).toEqual([{ id: 1n, posts: [{ author_id: 1n, t: 'b' }] }, { id: 2n, posts: [{ author_id: 2n, t: 'c' }] }]);
+  expect(parents).toEqual([{ id: 1n }, { id: 2n }]);
+});
+
 test('postgres: key array binds raw, deferred cast resolves to ::int[], placeholders render $N', () => {
   const calls: Call[] = [];
   const ctx: LeafContext = { exec: contextForConnection(recordingConn(calls)), dialect: 'postgres' };

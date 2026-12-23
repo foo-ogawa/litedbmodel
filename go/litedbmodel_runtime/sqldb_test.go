@@ -5,10 +5,12 @@ import (
 	"math"
 	"reflect"
 	"testing"
+
+	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
 // A whole float64 binds as int64 only where int64 holds it; any other binds as the float64 it is.
-func TestToDriverParamKeepsAFloatOutsideInt64(t *testing.T) {
+func TestDriverValueKeepsAFloatOutsideInt64(t *testing.T) {
 	for _, tc := range []struct {
 		in   float64
 		want any
@@ -23,8 +25,8 @@ func TestToDriverParamKeepsAFloatOutsideInt64(t *testing.T) {
 		{-1e20, -1e20},
 		{math.Inf(1), math.Inf(1)},
 	} {
-		if got := toDriverParam(tc.in); !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("toDriverParam(%v): got %T %v, want %T %v", tc.in, got, got, tc.want, tc.want)
+		if got := driverValue(wire.WireFloat(tc.in)); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("driverValue(%v): got %T %v, want %T %v", tc.in, got, got, tc.want, tc.want)
 		}
 	}
 }
@@ -70,8 +72,8 @@ func TestTimeCellText(t *testing.T) {
 // A float in a JSON payload is the number it is, inside int64's range and outside it.
 func TestJSONPayloadKeepsAFloatOutsideInt64(t *testing.T) {
 	for in, want := range map[float64]string{7: "7", 1.5: "1.5", 1e20: "1e+20", -1e20: "-1e+20"} {
-		if got := jsStringify(in); got != want {
-			t.Errorf("jsStringify(%v): got %s, want %s", in, got, want)
+		if got := string(appendJSON(nil, wire.WireFloat(in))); got != want {
+			t.Errorf("appendJSON(%v): got %s, want %s", in, got, want)
 		}
 	}
 }

@@ -931,6 +931,48 @@ mod tests {
         assert_eq!(items(&ks[0]).len(), 2); // each key is a 2-element tuple
     }
 
+    #[test]
+    fn grouping_the_same_parents_twice_under_one_key_yields_two_graphs() {
+        let id = |n| ("id", WireValue::Int(n));
+        let post = |author, t: &str| {
+            wrow(&[
+                ("author_id", WireValue::Int(author)),
+                ("t", WireValue::Str(t.to_string().into())),
+            ])
+        };
+        let parents = wlist(vec![wrow(&[id(1)]), wrow(&[id(2)])]);
+        let posts = |children: Vec<WireValue>| {
+            group_children(payload(vec![
+                ("children", wlist(children)),
+                ("fk", wlist(vec![WireValue::Str("author_id".into())])),
+                ("into", WireValue::Str("posts".into())),
+                ("parents", parents.clone()),
+                ("pk", wlist(vec![WireValue::Str("id".into())])),
+                ("single", WireValue::Bool(false)),
+            ]))
+            .expect("group_children")
+        };
+        let user = |n, posts: Vec<WireValue>| wrow(&[id(n), ("posts", wlist(posts))]);
+        let first = posts(vec![post(1, "a")]);
+        let second = posts(vec![post(1, "b"), post(2, "c")]);
+        let shown = |w: &WireValue| crate::value_codec::compact_value(&wire_to_value(w));
+        assert_eq!(
+            shown(&first),
+            shown(&wlist(vec![user(1, vec![post(1, "a")]), user(2, vec![])]))
+        );
+        assert_eq!(
+            shown(&second),
+            shown(&wlist(vec![
+                user(1, vec![post(1, "b")]),
+                user(2, vec![post(2, "c")])
+            ]))
+        );
+        assert_eq!(
+            shown(&parents),
+            shown(&wlist(vec![wrow(&[id(1)]), wrow(&[id(2)])]))
+        );
+    }
+
     // group_children keyed on a COMPOSITE tuple nests by the FULL key — NOT a cartesian cross. A parent
     // (t=1,u=9) must receive only its (t=1,u=9) child, never the (t=1,u=8) one (which a `''`-collapse or
     // first-column-only key would wrongly attach).

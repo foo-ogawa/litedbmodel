@@ -1,17 +1,13 @@
-// litedbmodel v2 SCP — native numeric formatting for the runtime exec path (Go).
+// litedbmodel v2 SCP — native numeric test for the runtime exec path (Go).
 //
 // The runtime is NATIVE-ONLY (#8): it carries NO `encoding/json`. The bigint-safe conformance value
 // codec (`DecodeConformanceValue`/`EncodeConformanceJSON` — the only place a `json.Number` type is
 // inspected) is RUNNER-side, in package `github.com/foo-ogawa/litedbmodel/go/v2/conformance`. This file
-// keeps only the JSON-library-free numeric formatter the exec path needs (IN-list JSON param + emit
-// payload rendering via `jsStringify`, relation key identity) — no encoding/json.
+// keeps only the whole-number test the exec path needs (relation key identity) — no encoding/json.
 
 package litedbmodel_runtime
 
-import (
-	"math"
-	"strconv"
-)
+import "math"
 
 // wholeInt64 is f as an int64 when it is a whole number inside int64's range. The range is tested
 // DIRECTLY, never by round-tripping through `int64(f)`: that conversion is implementation-defined out of
@@ -27,14 +23,4 @@ func wholeInt64(f float64) (int64, bool) {
 		return int64(f), true
 	}
 	return 0, false
-}
-
-// encodeFloat renders a float64 as JSON matching JS: a whole value prints as an integer (no `.0`),
-// any other value prints its shortest round-trip form. (better-sqlite3 integer columns and
-// plain-number inputs are whole-valued floats here → plain integers, matching the corpus.)
-func encodeFloat(f float64) string {
-	if n, ok := wholeInt64(f); ok {
-		return strconv.FormatInt(n, 10)
-	}
-	return strconv.FormatFloat(f, 'g', -1, 64)
 }
