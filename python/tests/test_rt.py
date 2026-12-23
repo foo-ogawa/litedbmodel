@@ -57,6 +57,8 @@ def test_to_decimal_writes_a_number_as_javascript_does(value, text):
         (rt.to_string, datetime.date(2026, 6, 1), "2026-06-01"),
         (rt.to_string, "あ".encode(), "あ"),
         (rt.to_string, {"a": [True, None]}, '{"a": [true, null]}'),
+        (rt.to_string, [1, 2], "[1, 2]"),
+        (rt.to_string, ["a", None], "['a', None]"),
     ],
 )
 def test_a_cell_of_another_class_is_converted(read, value, result):
@@ -99,7 +101,6 @@ def test_a_cell_of_the_declared_class_comes_back_as_it_is(read, values):
         (rt.to_flag, "1", "bool", "string", "1"),
         (rt.to_string, 5, "string", "int", "5"),
         (rt.to_string, None, "string", "null", "null"),
-        (rt.to_string, [1, None], "string", "arr", "[1, null]"),
         (rt.to_string, b"\xff\x00", "string", "obj", r"b'\xff\x00'"),
         (rt.to_decimal, None, "string", "null", "null"),
     ],
@@ -175,6 +176,8 @@ _F, _W = 0.1 + 0.2, 2**63
         ([{"d": _F, "n": 1}, {"n": 2, "d": 1.5}], '[{"d":"0.30000000000000004","n":1},{"n":2,"d":"1.5"}]'),
         ([{"n": 1}, {"n": 2, "d": _F}], '[{"n":1},{"n":2,"d":"0.30000000000000004"}]'),
         ([{"n": 1}, {"d": _F}], '[{"n":1},{"d":"0.30000000000000004"}]'),
+        ([{"n": 1, "t": "a"}, {"n": 2, "d": _F}], '[{"n":1,"t":"a"},{"n":2,"d":"0.30000000000000004"}]'),
+        ([{"n": 2, "d": _F}, {"n": 1, "t": "a"}], '[{"n":2,"d":"0.30000000000000004"},{"n":1,"t":"a"}]'),
     ],
 )
 def test_the_numbers_mysql_reads_otherwise_out_of_json_go_as_texts(values, text):

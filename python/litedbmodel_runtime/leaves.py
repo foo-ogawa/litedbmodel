@@ -87,7 +87,7 @@ def _records_for_mysql(rows: Sequence[Any]) -> Sequence[Any]:
     """The rows with the columns of numbers that need it as texts, column by column: most need none."""
     written: Any = None
     try:
-        if sum(map(len, rows)) != len(rows) * len(rows[0]):
+        if sum(map(len, rows)) != len(rows) * len(rows[0]) or len(set().union(*rows)) != len(rows[0]):
             raise KeyError
         for name in rows[0]:
             if not isinstance(next((v for row in rows if (v := row[name]) is not None), None), (int, float)):

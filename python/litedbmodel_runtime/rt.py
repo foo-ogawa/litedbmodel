@@ -178,11 +178,11 @@ def to_float(value: Any, model: str, field: str, expected: str) -> Optional[floa
 
 def to_string(value: Any, model: str, field: str, expected: str) -> Optional[str]:
     """A string column's cell that came as another class: the driver's object for a decimal, date/time, UUID,
-    JSON or binary cell, as its text."""
+    JSON or binary cell, as its text. An array of PostgreSQL comes as Python writes the list."""
     if _is_absent(value, model, field, expected):
         return None
     try:
-        text = _scalar(value)
+        text = str(value) if isinstance(value, list) else _scalar(value)
     except UnicodeDecodeError:
         text = None
     if isinstance(text, str):
@@ -299,13 +299,10 @@ def _is_absent(value: Any, model: str, field: str, expected: str) -> bool:
     )
 
 
-_TEXT = ("string", "opt(string)")
-
-
 # @implements FR-204
 def _mismatch(value: Any, model: str, field: str, expected: str) -> BehaviorError:
-    # An array where text is not declared is described as the text of the list.
-    wire, raw = ("string", str(value)) if isinstance(value, list) and expected not in _TEXT else _described(value)
+    # An array is described as the text of the list.
+    wire, raw = ("string", str(value)) if isinstance(value, list) else _described(value)
     return BehaviorError(
         "TYPE_MISMATCH",
         f"node '{model}': {field}: expected {expected}, got {wire}",
