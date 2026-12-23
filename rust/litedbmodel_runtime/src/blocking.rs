@@ -1,6 +1,6 @@
 //! The functions of this crate for code that is not async: each calls the async one, and waits for it.
 //!
-//! ```ignore
+//! ```text
 //! let users = blocking::run(&ctx, find_users())?;              // a generated function
 //! blocking::transaction(&ctx, dialect, &options, |tx| {
 //!     blocking::run(tx, create_user(email, name))?;

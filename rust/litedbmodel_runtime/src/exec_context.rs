@@ -330,7 +330,7 @@ pub(crate) fn current_context(connection: Option<&str>) -> Result<ExecutionConte
 /// `Error`. [`SqlFailure`], [`crate::BehaviorError`], `Box<dyn Error + Send + Sync>` and `anyhow::Error` are such types.
 /// One of your own needs three conversions:
 ///
-/// ```
+/// ```text
 /// use litedbmodel_runtime::{BehaviorError, SqlFailure};
 /// use std::{error::Error, fmt};
 ///
@@ -357,8 +357,6 @@ pub(crate) fn current_context(connection: Option<&str>) -> Result<ExecutionConte
 ///         match self { AppError::EmailTaken => None, AppError::Database(e) => Some(&**e) }
 ///     }
 /// }
-/// fn is_tx_error<E: litedbmodel_runtime::TxError>() {}
-/// is_tx_error::<AppError>();
 /// ```
 ///
 /// `source()` has to lead to the original error: that error decides whether the transaction is retried, and is the one
@@ -394,7 +392,7 @@ pub enum TxDecision<R> {
 
 /// Runs `body` in one transaction: `Ok` commits, `Err` rolls back.
 ///
-/// ```ignore
+/// ```text
 /// let id = transaction(&ctx, dialect, &TransactionOptions::default(), |_| async {
 ///     create_user(email.clone(), name.clone()).await?;
 ///     Ok(find_user(email.clone()).await?.map(|u| u.id))

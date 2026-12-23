@@ -14,7 +14,7 @@ use std::time::Instant;
 
 /// Wraps every statement, BEGIN and COMMIT included.
 ///
-/// ```ignore
+/// ```text
 /// struct Slow;
 /// impl SqlHook for Slow {
 ///     async fn wrap(&self, sql: &str, params: &[Value], next: Next<'_>) -> Result<SeamResult, SqlFailure> {

@@ -86,7 +86,7 @@ impl Error for SqlFailure {
 /// The SQL failure in `error`'s chain: what kind it is, which constraint it violated, and — through its `cause` — the
 /// driver's own error. `None` when there is none.
 ///
-/// ```ignore
+/// ```text
 /// match create(email).await {
 ///     Err(e) if sql_failure_of(&e).is_some_and(|f| f.constraint == Some(ConstraintKind::Unique)) => Err(EmailTaken),
 ///     other => other.map_err(Into::into),

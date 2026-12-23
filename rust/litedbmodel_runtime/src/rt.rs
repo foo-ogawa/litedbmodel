@@ -201,7 +201,7 @@ pub async fn run(sql: &str, opts: &Options, params: &[&dyn Param]) -> Result<Run
 /// Assembles a statement whose WHERE has optional conditions. `frags` are (left out, SQL, values): one that is left
 /// out takes its values with it; `lead` comes before the first of the others, and AND before the rest.
 ///
-/// ```ignore
+/// ```text
 /// let (sql, params) = rt::dynamic_where("SELECT id FROM users", &[], &[(name.is_none(), "name = ?", &[&name])], "WHERE", " ORDER BY id", &[]);
 /// rt::query(&sql, &rt::READ, &["id"], &params, |row| …).await
 /// ```
@@ -227,7 +227,7 @@ pub fn dynamic_where<'a>(
 
 /// The rows of a batch write as one JSON text, `[{"email":"a@x"},…]`, which the statement expands (SQLite, MySQL).
 ///
-/// ```ignore
+/// ```text
 /// let rows_json = rt::json_rows(&rows, |w, r| {
 ///     w.text("email", &r.email);
 ///     w.opt_text("name", r.name.as_deref());

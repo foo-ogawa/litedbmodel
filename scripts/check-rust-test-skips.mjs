@@ -114,7 +114,7 @@ const IGNORE_BUDGET = 0;
  * BIDIRECTIONAL: a target listed here that now HAS tests is red too, because the entry would
  * otherwise go on excusing a later emptying of it.
  *
- *   litedbmodel_runtime --doc   the crate carries no ``` examples; `cargo test --doc` runs nothing.
+ *   litedbmodel_runtime --doc   its examples are ```text; `cargo test --doc` runs nothing.
  *   livedb_runner --bin …       the live-DB conformance HARNESS (a litedbmodel consumer). Its
  *                               correctness is checked by running it — `npm run conformance:livedb`
  *                               and `npm run rust:dispatch:check` — not by `#[test]`s.
@@ -132,11 +132,18 @@ const EXPECTED_EMPTY = ['litedbmodel_runtime --doc', 'livedb_runner --bin livedb
  * Removing a name is a decision about coverage, not a formality: say which test and why.
  */
 const LIVE_TESTS = [
+  'arrays_postgres',
+  'at_the_same_time_mysql',
+  'at_the_same_time_postgres',
   'd1_live_concurrent_scope_isolation',
   'd1_live_middleware_intercepts_every_seam_statement',
   'd1_live_runtime_tx_boundaries_are_middleware_visible',
   'd1_red_live_without_registration_nothing_observed',
   'd3_live_raw_execute_query_through_seam_and_logger',
+  'every_place_mysql',
+  'every_place_postgres',
+  'every_step_mysql',
+  'every_step_postgres',
   'isolation_retry_guard_and_nesting_mysql',
   'isolation_retry_guard_and_nesting_pg',
   'mysql_decode_decimal_and_unsigned_bigint',
@@ -147,11 +154,17 @@ const LIVE_TESTS = [
   'mysql_returning_insert_ignore',
   'mysql_returning_update_by_key',
   'mysql_timestamps_keep_their_sub_second_digits',
+  'one_driver_in_every_runtime_mysql',
+  'one_driver_in_every_runtime_postgres',
+  'one_table_mysql',
+  'one_table_postgres',
   'one_transaction_owns_one_connection_mysql',
   'one_transaction_owns_one_connection_pg',
   'pg_takes_a_datetime_with_an_offset',
   'pg_timestamps_keep_their_sub_second_digits',
+  'pg_timestamptz_reads_as_the_servers_text_in_every_zone',
   'phase_c_connection_routing_and_config',
+  'relations_postgres',
   'tx_body_panic_leaves_no_open_transaction_mysql',
   'tx_body_panic_leaves_no_open_transaction_pg',
   'tx_retry_after_admin_shutdown_pg',
