@@ -31,6 +31,8 @@ from litedbmodel_runtime import (
     execute,
     mysql_pool_factory,
     pg_pool_factory,
+    raw_execute,
+    raw_query,
     rt,
     run,
     sql_failure_of,
@@ -701,3 +703,38 @@ def test_a_unique_violation_that_quotes_an_error_number_is_not_retried(db):
         with pytest.raises(rt.BehaviorError):
             db.bound(lambda: transaction(db.ctx, body, TransactionOptions(retry_duration=1), db.name))
         assert len(runs) == 1, key
+
+
+# ── A statement the application wrote ─────────────────────────────────────────
+
+
+@pytest.mark.parametrize("db", [pytest.param("postgres", marks=needs_db)], indirect=True)
+@pytest.mark.parametrize("routed", [False, True])
+def test_the_values_of_numbered_placeholders_go_by_number(db, routed):
+    db.ddl(f"CREATE TABLE {T} (id INT, name TEXT)", f"INSERT INTO {T} VALUES (1, 'a'), (2, 'b'), (3, 'c')")
+    ctx, close = _routed(db) if routed else (db.ctx, lambda: None)
+    rows = lambda sql, params, on=ctx: [tuple(r.values()) for r in raw_query(on, sql, params)]
+    try:
+        for i in range(2):  # the text is derived once
+            assert raw_execute(ctx, f"UPDATE {T} SET name = $2 WHERE id = $1", [1, f"x{i}"]).row_count == 1
+            assert rows(f"SELECT name FROM {T} WHERE id = 1", []) == [(f"x{i}",)]
+        assert rows("SELECT $3::text AS x, $1::text AS y, $2::text AS z", ["a", "b", "c"]) == [("c", "a", "b")]
+        assert rows(f"SELECT id FROM {T} WHERE (name = $2 OR id = $1) AND (id = $1 OR name = $2)", [2, "b"]) == [(2,)]
+        assert rows("SELECT $1 + 1, $1 AS again", [4]) == [(5, 4)]  # one value, of the one type the server gives it
+        assert rows("SELECT '50%'::text AS u, '$1' AS v, $$ $3 % $$ AS w, $2::text AS x -- $4\n, $1::text AS y", ["a", "b"]) == [("50%", "$1", " $3 % ", "b", "a")]
+        assert rows("SELECT " + ", ".join(f"${n}::text AS c{n}" for n in range(11, 0, -1)), list("abcdefghijk")) == [tuple("kjihgfedcba")]
+        with_transaction(ctx, lambda tx: rows(f"UPDATE {T} SET name = $2 WHERE id = $1 RETURNING name, id", [3, "z"], tx) == [("z", 3)] or 1 / 0)
+        for sql, params, sqlstate in (
+            (f"UPDATE {T} SET name = $3 WHERE id = $1", [1, "b", "c"], "42P18"),
+            (f"UPDATE {T} SET name = $2 WHERE id = $1", [1], "08P01"),
+            (f"UPDATE {T} SET name = $2 WHERE id = $1", [1, "b", "c"], "08P01"),
+            (f"UPDATE {T} SET name = $1 WHERE name = $1", ["b", "c"], "08P01"),
+            (f"UPDATE {T} SET name = $0 WHERE id = $1", [1], "42P02"),
+        ):
+            with pytest.raises(Exception) as e:
+                raw_execute(ctx, sql, params)
+            assert e.value.sqlstate == sqlstate, sql
+            assert sql_failure_of(e.value).kind == "driver_error"
+        assert rows(f"SELECT name FROM {T} ORDER BY id", []) == [("x1",), ("b",), ("z",)]
+    finally:
+        close()

@@ -34,6 +34,8 @@ with the driver's own `\PDOException`, or the `LimitExceededError`, as its previ
 A raw `\PDO` may have any error mode, fetch mode and prepare mode: a failure is thrown in each of them, and its
 attributes are not changed. What depends on how you opened it:
 
+- A transaction you started yourself (`beginTransaction()`, or `BEGIN` with `exec()`) stays yours: statements run in it,
+  and `transaction()` fails without running anything, because its `COMMIT` or `ROLLBACK` would end yours.
 - MySQL: a write with `RETURNING` needs a connection of `LiveDb::mysql()` or `setConfig()`; on another one it fails
   with a syntax error, and writes nothing. A `LIMIT ?` needs `\PDO::ATTR_EMULATE_PREPARES => false` (PDO's default
   is `true`), and fails with a syntax error without it. The `changes` of an `UPDATE` count the rows it matched only

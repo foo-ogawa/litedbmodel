@@ -15,7 +15,12 @@ use LiteDbModel\Runtime\SqlFailure;
 use LiteDbModel\Runtime\TransactionOptions;
 use PHPUnit\Framework\TestCase;
 
+use function LiteDbModel\Runtime\currentContext;
+use function LiteDbModel\Runtime\rawExecute;
+use function LiteDbModel\Runtime\rawQuery;
+use function LiteDbModel\Runtime\run;
 use function LiteDbModel\Runtime\transaction;
+use function LiteDbModel\Runtime\withTransaction;
 
 /** A `\PDO` the application opened with its own options, on SQLite, PostgreSQL and MySQL. */
 final class PlainPdoLiveTest extends TestCase
@@ -208,6 +213,89 @@ final class PlainPdoLiveTest extends TestCase
         }
     }
 
+    /** The strings between dollar signs hold what no other string can: quotes, comments and backslashes as they are. */
+    public function testADollarQuotedString(): void
+    {
+        $db = self::people('postgres', [])[0];
+        $texts = ["it's ? \$1 ??", 'a "b ?', '-- ?', '/* ?', "\\ ?'", "\\' ?", 'x\\n?', "?\n:name ?", '', "''?''"];
+        self::on($db, 'postgres', static function () use ($texts): void {
+            foreach ($texts as $text) {
+                foreach (['$$', '$q$', '$Tag_1$'] as $quote) {
+                    self::assertSame([[$text, 'p']], Rt::query("SELECT {$quote}{$text}{$quote} AS v, ?::text AS w", ['p'], ['v', 'w']), $text);
+                    self::assertSame([['p', $text]], Rt::query("SELECT ?::text AS v, {$quote}{$text}{$quote} AS w", ['p'], ['v', 'w']), $text);
+                }
+            }
+            self::assertSame([['a$$?$$b', 'p']], Rt::query('SELECT $q$a$$?$$b$q$ AS v, ?::text AS w', ['p'], ['v', 'w']));
+        });
+    }
+
+    /**
+     * A statement the application wrote with the numbers in its own order.
+     *
+     * @dataProvider postgresConnections
+     * @param array<int, mixed> $options
+     */
+    public function testNumberedPlaceholders(string $dialect, array $options): void
+    {
+        [$db, $t] = self::people($dialect, $options);
+        $ctx = Context::forPdo($db);
+        for ($i = 1; $i <= 2; $i++) { // the statement is kept and runs again
+            self::assertSame(1, rawExecute($ctx, "UPDATE {$t} SET name = \$2 WHERE id = \$1", [1, "x{$i}"])->rowCount);
+            self::assertSame(["x{$i}", 1], self::rowsOf($db, $t)[0]);
+        }
+        $rows = static fn (string $sql, array $params): array => array_map(static fn (\stdClass $r): array => (array) $r, rawQuery($ctx, $sql, $params));
+        self::assertSame([['v' => 'c', 'w' => 'a', 'x' => 'b']], $rows('SELECT $3::text AS v, $1::text AS w, $2::text AS x', ['a', 'b', 'c']));
+        self::assertSame([['id' => 2]], $rows("SELECT id FROM {$t} WHERE (name = \$2 OR id = \$1) AND (id = \$1 OR name = \$2)", [2, 'b']));
+        self::assertSame([['v' => 'k', 'w' => 'a', 'x' => 'bcdefghij']], $rows('SELECT $11::text AS v, $1::text AS w, $2::text || $3 || $4 || $5 || $6 || $7 || $8 || $9 || $10 AS x', range('a', 'k')));
+        foreach ([
+            ['UPDATE ' . $t . ' SET name = $3 WHERE id = $1', [1, 'b', 'c'], '42P18'], // $2 has no type
+            ['UPDATE ' . $t . ' SET name = $2 WHERE id = $1', [1], '08P01'],
+            ['UPDATE ' . $t . ' SET name = $2 WHERE id = $1', [1, 'b', 'c'], '08P01'],
+            ['UPDATE ' . $t . ' SET name = $1 WHERE name = $1', ['b', 'c'], '08P01'],
+            ['UPDATE ' . $t . ' SET name = $0 WHERE id = $1', [1], '42P02'],
+        ] as [$sql, $params, $state]) {
+            $e = self::errorOf(static fn () => rawExecute($ctx, $sql, $params));
+            self::assertInstanceOf(\PDOException::class, $e, $sql);
+            self::assertSame($state, $e->errorInfo[0], $sql);
+        }
+        self::assertSame([['x2', 1], ['b', 2], ['c', 3]], self::rowsOf($db, $t));
+    }
+
+    /**
+     * transaction() on a `\PDO` with a transaction of the application's: that one stays as it was.
+     *
+     * @dataProvider connections
+     * @param array<int, mixed> $options
+     */
+    public function testATransactionOfTheApplicationIsLeftAlone(string $dialect, array $options): void
+    {
+        [$db, $t] = self::people($dialect, $options);
+        $ctx = Context::forPdo($db);
+        $undo = static fn () => $db->exec('ROLLBACK');
+        $starts = [[static fn () => $db->beginTransaction(), static fn () => $db->rollBack()], [static fn () => $db->exec('BEGIN'), $undo]];
+        if ($dialect === 'sqlite') {
+            $starts[] = [static fn () => $db->exec('SAVEPOINT s'), $undo];
+        }
+        $ran = false;
+        $body = static function () use ($ctx, $t, &$ran): void {
+            $ran = true;
+            run(currentContext($ctx), "DELETE FROM {$t}", []);
+        };
+        foreach ($starts as [$start, $end]) {
+            foreach ([static fn () => transaction($ctx, $body, null, $dialect), static fn () => withTransaction($ctx, $body)] as $open) {
+                $start();
+                $db->exec("UPDATE {$t} SET name = 'mine' WHERE id = 1");
+                self::errorOf($open);
+                self::assertFalse($ran);
+                self::assertSame(['mine', 1], self::rowsOf($db, $t)[0]);
+                $end(); // still the application's to undo
+                self::assertSame([['a', 1], ['b', 2], ['c', 3]], self::rowsOf($db, $t));
+            }
+        }
+        transaction($ctx, $body, null, $dialect);
+        self::assertSame([], self::rowsOf($db, $t));
+    }
+
     /**
      * What `$N` is text and what is a placeholder, and the text a middleware sees.
      *
@@ -227,7 +315,7 @@ final class PlainPdoLiveTest extends TestCase
             self::assertSame([['$1', 'p']], $read("SELECT '\$1' AS v, ?::text AS w", ['p']));
             self::assertSame([['a $1 b', 'p']], $read('SELECT $$a $1 b$$ AS v, ?::text AS w', ['p']));
             self::assertSame([['a $2 b', 'p']], $read('SELECT $q$a $2 b$q$ AS v, ?::text AS w /* $1 */', ['p']));
-            self::assertSame([['a?', 'p']], $read('SELECT $$a?$$ AS v, ?::text AS w', ['p']));
+            self::assertSame([['a? ??', 'p']], $read('SELECT $$a? ??$$ AS v, ?::text AS w', ['p']));
             self::assertSame([['p', 'a?']], $read('SELECT ?::text AS v, $q$a?$q$ AS w', ['p']));
             self::assertSame([['a?', 'p']], $read("SELECT /* it's ? */ 'a?' AS v, ?::text AS w -- ?", ['p']));
             self::assertSame([[true, 'x?']], $read("SELECT ? LIKE ? ESCAPE '\\' AS v, 'x?' AS w", ['a%', 'a\\%']));

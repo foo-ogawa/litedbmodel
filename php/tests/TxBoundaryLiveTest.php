@@ -571,4 +571,9 @@ final class CapturingPdoProxy extends \PDO
     {
         return $this->inner->getAttribute($attribute);
     }
+
+    public function inTransaction(): bool
+    {
+        return $this->inner->inTransaction();
+    }
 }

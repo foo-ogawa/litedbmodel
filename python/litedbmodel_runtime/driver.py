@@ -16,7 +16,7 @@ import json
 import re
 import sqlite3
 from functools import lru_cache
-from typing import Any, Callable, Dict, List, NamedTuple, Optional, Protocol, Sequence, Tuple
+from typing import Any, Callable, Dict, FrozenSet, List, NamedTuple, Optional, Protocol, Sequence, Tuple
 
 from .tx_options import is_connection_error
 
@@ -199,8 +199,18 @@ class _SqliteStatements(_Statements):
         return RunInfo(cur.rowcount or 0, cur.lastrowid or 0)
 
 
-# A statement that opens a transaction, behind the comments it may start with.
-_OPENS_TRANSACTION = re.compile(r"(?:\s|--[^\n]*(?:\n|$)|/\*.*?\*/)*(?:BEGIN|SAVEPOINT)\b", re.IGNORECASE | re.DOTALL)
+# How many statement texts each per-text derivation (placeholder rewrite, RETURNING recovery) remembers: a
+# generated statement's text is fixed, so it is derived once.
+STATEMENT_TEXT_CACHE = 1024
+
+_COMMENTS = r"(?:\s|--[^\n]*(?:\n|$)|/\*(?:[^*]|\*(?!/))*\*/)*"
+_OPENS_IMPLICITLY = re.compile(_COMMENTS + r"(?:INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
+
+
+@lru_cache(maxsize=STATEMENT_TEXT_CACHE)
+def _opens_a_transaction(sql: str) -> bool:
+    """Is this one of the four statements ``sqlite3`` opens a transaction for by itself?"""
+    return _OPENS_IMPLICITLY.match(sql) is not None
 
 
 class SqliteDriver(_SqliteStatements):
@@ -222,34 +232,40 @@ class SqliteDriver(_SqliteStatements):
     def fetch(
         self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
     ) -> Sequence[Tuple[Any, ...]]:
-        if self.conn.in_transaction:
+        if not self._opens_implicitly(sql):
             return _SqliteStatements.fetch(self, sql, params, columns, names)
         try:
             rows = _SqliteStatements.fetch(self, sql, params, columns, names)
             if self.conn.in_transaction:
-                self._commit_implicit(sql)
+                self.conn.commit()
             return rows
         except BaseException:
             self._undo_implicit()
             raise
 
     def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
-        if self.conn.in_transaction:
+        if not self._opens_implicitly(sql):
             return _SqliteStatements.run(self, sql, params)
         try:
             info = _SqliteStatements.run(self, sql, params)
             if self.conn.in_transaction:
-                self._commit_implicit(sql)
+                self.conn.commit()
             return info
         except BaseException:
             self._undo_implicit()
             raise
 
-    def _commit_implicit(self, sql: str) -> None:
-        """Commit the transaction ``sqlite3`` opened by itself for this write, as it does on a connection with
-        its default ``isolation_level``: no one else knows of it. One the statement itself opens is its author's."""
-        if _OPENS_TRANSACTION.match(sql) is None:
-            self.conn.commit()
+    def _opens_implicitly(self, sql: str) -> bool:
+        """Does ``sqlite3`` put this statement in a transaction it opens by itself, which no one else then knows of
+        or ends? Never for another statement, nor on a connection that commits by itself: a transaction that is open
+        after one of those is another thread's."""
+        conn = self.conn
+        return (
+            conn.isolation_level is not None
+            and not conn.in_transaction
+            and _opens_a_transaction(sql)
+            and getattr(conn, "autocommit", -1) == -1  # sqlite3.LEGACY_TRANSACTION_CONTROL: isolation_level decides
+        )
 
     def _undo_implicit(self) -> None:
         """End the transaction a failed write (or its commit) left open; the caller has its error."""
@@ -631,10 +647,6 @@ class _MysqlReselect(NamedTuple):
     duplicate_is_skip: bool = False
 
 
-# How many statement texts each per-text derivation (placeholder rewrite, RETURNING recovery) remembers: a
-# generated statement's text is fixed, so it is derived once.
-STATEMENT_TEXT_CACHE = 1024
-
 # What a SQL text holds that a `?` in it is not a placeholder of: an escape string (`E'…'`, where `\`
 # escapes), a string, a quoted name (`"…"`, `` `…` ``), a line or block comment and a dollar-quoted string
 # (`$tag$ … $tag$`). An opener that is never closed is an ordinary character.
@@ -647,13 +659,45 @@ _TEXT_OR_PLACEHOLDER_RE = re.compile(_TEXT + r"|\?", re.ASCII)
 _TEXT_OR_NUMBERED_RE = re.compile(_TEXT + r"|(?<![\w$])\$(?P<numbered>\d+)", re.ASCII)
 
 
+class _NumberedText(str):
+    """A PostgreSQL statement whose placeholders do not come in the order 1, 2, 3 …, with each spelled by its number
+    (`%(2)s`): it takes its values by number."""
+
+    numbers: FrozenSet[int]
+
+    def values(self, params: Sequence[Any]) -> Dict[str, Any]:
+        """``params`` by number. A number that is missing or a value left over fails as PostgreSQL fails it, which
+        psycopg would not see."""
+        count = max(self.numbers)
+        if 0 in self.numbers:
+            raise _pg_error("42P02", "there is no parameter $0")
+        for n in range(1, count + 1):
+            if n not in self.numbers:
+                raise _pg_error("42P18", f"could not determine data type of parameter ${n}")
+        if len(params) != count:
+            raise _pg_error("08P01", f"bind message supplies {len(params)} parameters, but the statement requires {count}")
+        return {str(n): v for n, v in enumerate(params, 1)}
+
+
+def _pg_error(sqlstate: str, message: str) -> Exception:
+    import psycopg
+
+    return psycopg.errors.lookup(sqlstate)(message)
+
+
 @lru_cache(maxsize=STATEMENT_TEXT_CACHE)
 def _dollar_to_pyformat(sql: str) -> str:
-    """Postgres `$N` → DB-API `%s` (positional). Render already numbers left-to-right 1..N, so replacing
-    them in place preserves order; a `$1` that is text stays. Literal `%` is doubled so psycopg/pymysql
-    don't treat it as a format directive.
+    """Postgres `$N` → DB-API `%s` (positional). Render numbers left-to-right 1..N, so replacing them in place
+    preserves order; a statement the application wrote in another order is a :class:`_NumberedText`. A `$1` that is text
+    stays. Literal `%` is doubled so psycopg/pymysql don't treat it as a format directive.
     """
-    return _TEXT_OR_NUMBERED_RE.sub(lambda m: "%s" if m["numbered"] else m[0], sql.replace("%", "%%"))
+    escaped = sql.replace("%", "%%")
+    numbers = [int(m["numbered"]) for m in _TEXT_OR_NUMBERED_RE.finditer(escaped) if m["numbered"]]
+    if numbers == list(range(1, len(numbers) + 1)):
+        return _TEXT_OR_NUMBERED_RE.sub(lambda m: "%s" if m["numbered"] else m[0], escaped)
+    text = _NumberedText(_TEXT_OR_NUMBERED_RE.sub(lambda m: f"%({int(m['numbered'])})s" if m["numbered"] else m[0], escaped))
+    text.numbers = frozenset(numbers)
+    return text
 
 
 def placeholder_positions(sql: str) -> List[int]:
@@ -1015,7 +1059,8 @@ def _conn_fetch(
         rs = _build_mysql_reselect(sql)
         if rs is not None:
             return _atomically(conn, lambda: _conn_returning(conn, rs, params, xform, names))
-    return _conn_select(conn, xform(sql), params, names)
+    text = xform(sql)
+    return _conn_select(conn, text, params if type(text) is str else text.values(params), names)
 
 
 def _atomically(conn: Any, steps):
@@ -1119,7 +1164,8 @@ def _conn_run(conn: Any, sql: str, params: Sequence[Any], xform) -> RunInfo:
     """Run a non-returning write on ``conn`` and report the affected summary."""
     cur = conn.cursor()
     try:
-        cur.execute(xform(sql), params)
+        text = xform(sql)
+        cur.execute(text, params if type(text) is str else text.values(params))
         changes = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
         last = cur.lastrowid if getattr(cur, "lastrowid", None) is not None else 0
         return RunInfo(changes, last)

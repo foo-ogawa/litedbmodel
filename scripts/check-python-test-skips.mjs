@@ -186,6 +186,7 @@ const LIVE_TESTS = [
   'test_rt_livedb.py::test_rows_come_back_as_tuples',
   'test_rt_livedb.py::test_the_dict_path_and_the_tuple_path_read_the_same_rows',
   'test_rt_livedb.py::test_the_dict_path_reads_the_same_text',
+  'test_rt_livedb.py::test_the_values_of_numbered_placeholders_go_by_number',
   'test_rt_livedb.py::test_two_threads_share_one_transaction',
   'test_rt_livedb.py::test_values',
   'test_tx_boundary_livedb.py::test_tx_boundary_mysql',

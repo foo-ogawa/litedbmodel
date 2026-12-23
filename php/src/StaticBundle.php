@@ -55,29 +55,33 @@ final class StaticBundle
 
     /**
      * The inverse of the PostgreSQL render, in the form PDO binds: each numbered placeholder `$N` of $sql → `?`. A
-     * `$1` inside a text ({@see textEnd()}) or an identifier is not one.
+     * `$1` inside a text ({@see textEnd()}) or an identifier is not one. $numbers receives the N's in the order of the
+     * `?`s, or null when they are 1, 2, 3 … as every rendered statement has them.
      *
-     * PDO looks for `?` with a reading of its own, so a text it would misread is spelled another way. In a
-     * dollar-quoted string it passes `??` on as `?`, and before PHP 8.4 takes a `?` for a placeholder: each is
-     * doubled. Before PHP 8.4 it takes the `\` of `'\'` for an escape of the quote: that string becomes an escape
-     * string.
+     * PDO looks for `?` with a reading of its own, so a text it would misread is written as an escape string
+     * (`E'…'`), which it reads as the server does: a dollar-quoted string, and before PHP 8.4, where PDO takes the `\`
+     * of `'\'` for an escape of the quote, that one.
+     *
+     * @param list<int>|null $numbers
      */
-    public static function positionalPlaceholders(string $sql): string
+    public static function positionalPlaceholders(string $sql, ?array &$numbers = null): string
     {
         $out = '';
         $start = 0;
         $len = strlen($sql);
+        $numbers = [];
         for ($i = 0; ($i += strcspn($sql, '\'"`-/$', $i)) < $len;) {
             $digits = $sql[$i] === '$' && !self::isWordAt($sql, $i - 1) ? strspn($sql, '0123456789', $i + 1) : 0;
             if ($digits > 0) {
                 $end = $i + 1 + $digits;
+                $numbers[] = (int) substr($sql, $i + 1, $digits);
                 $text = '?';
             } else {
                 $end = self::textEnd($sql, $i);
                 $text = null;
                 if ($sql[$i] === '$' && $end > $i + 1) {
-                    $quoted = substr($sql, $i, $end - $i);
-                    $text = \PHP_VERSION_ID < 80400 || str_contains($quoted, '??') ? str_replace('?', '??', $quoted) : null;
+                    $tag = strpos($sql, '$', $i + 1) + 1 - $i;
+                    $text = "E'" . strtr(substr($sql, $i + $tag, $end - $i - 2 * $tag), ['\\' => '\\\\', "'" => "''"]) . "'";
                 } elseif ($sql[$i] === "'" && \PHP_VERSION_ID < 80400) {
                     $text = self::escapeString($sql, $i, $end);
                 }
@@ -88,6 +92,12 @@ final class StaticBundle
             }
             $i = $end;
         }
+        foreach ($numbers as $i => $number) {
+            if ($number !== $i + 1) {
+                return $out . substr($sql, $start);
+            }
+        }
+        $numbers = null;
         return $out . substr($sql, $start);
     }
 

@@ -154,7 +154,8 @@ final class RunInfo
  *  - **The values.** `PDOStatement::execute()` sends `false` as an empty string (and `true` as `1`), which no
  *    boolean or integer column accepts, so `false` is sent as `0`.
  *  - **The placeholders.** A PostgreSQL statement arrives with `$1…$N`, the text a middleware sees; PDO binds `?`
- *    and sends no value for `$1`, so it is prepared with `?` ({@see StaticBundle::positionalPlaceholders()}).
+ *    and sends no value for `$1`, so it is prepared with `?` ({@see StaticBundle::positionalPlaceholders()}), and a
+ *    statement whose numbers are not in order is given its values in the order it names them.
  *  - **The failures.** The `\PDO` may be the application's, with an error mode that does not throw: a failure it
  *    only answers is thrown here, and so is a value missing on SQLite, which reads it as NULL and says nothing.
  *    The attributes of the `\PDO` are read, never set.
@@ -168,6 +169,9 @@ final class PdoConnection implements PositionalConnection
 
     /** @var array<string, int> on SQLite, how many values each of {@see $stmts} takes. */
     private array $wanted = [];
+
+    /** @var array<string, list<int>> on PostgreSQL, the numbers of the placeholders of a statement that has them in another order than 1, 2, 3 …. */
+    private array $numbers = [];
 
     private ?string $driver = null;
 
@@ -275,6 +279,9 @@ final class PdoConnection implements PositionalConnection
         if ($this->wanted !== [] && \count($params) < $this->wanted[$sql]) {
             throw self::failed('HY093', null, 'the statement takes ' . $this->wanted[$sql] . ' values, got ' . \count($params));
         }
+        if ($this->numbers !== [] && isset($this->numbers[$sql])) {
+            $params = self::numbered($params, $this->numbers[$sql]);
+        }
         try {
             if (!$stmt->execute($params)) {
                 throw self::failure($stmt);
@@ -289,17 +296,45 @@ final class PdoConnection implements PositionalConnection
     private function prepare(string $sql): \PDOStatement|MysqlReturningStatement
     {
         if (count($this->stmts) >= self::MAX) {
-            $this->stmts = $this->wanted = [];
+            $this->stmts = $this->wanted = $this->numbers = [];
         }
         $driver = $this->driver();
-        $stmt = $this->pdo->prepare($driver === 'pgsql' ? StaticBundle::positionalPlaceholders($sql) : $sql);
+        $numbers = null;
+        $stmt = $this->pdo->prepare($driver === 'pgsql' ? StaticBundle::positionalPlaceholders($sql, $numbers) : $sql);
         if ($stmt === false) {
             throw self::failure($this->pdo);
         }
         if ($driver === 'sqlite') {
             $this->wanted[$sql] = StaticBundle::sqliteParameterCount($sql);
+        } elseif ($numbers !== null) {
+            $this->numbers[$sql] = $numbers;
         }
         return $this->stmts[$sql] = $stmt;
+    }
+
+    /**
+     * The values of a statement in the order of its `?`s. PDO would not see a number that is missing or a value that
+     * is left over: they fail as PostgreSQL fails them.
+     *
+     * @param list<mixed> $params
+     * @param list<int> $numbers
+     * @return list<mixed>
+     */
+    private static function numbered(array $params, array $numbers): array
+    {
+        $count = \max($numbers);
+        if (\in_array(0, $numbers, true)) {
+            throw self::failed('42P02', null, 'there is no parameter $0');
+        }
+        for ($n = 1; $n <= $count; $n++) {
+            if (!\in_array($n, $numbers, true)) {
+                throw self::failed('42P18', null, "could not determine data type of parameter \${$n}");
+            }
+        }
+        if (\count($params) !== $count) {
+            throw self::failed('08P01', null, 'bind message supplies ' . \count($params) . " parameters, but the statement requires {$count}");
+        }
+        return \array_map(static fn (int $n): mixed => $params[$n - 1], $numbers);
     }
 
     /**
@@ -483,6 +518,8 @@ final class PdoTxConnection
     private int $releaseCount = 0;
     /** The `destroy` flag of the effective release (null until released) — true ⇒ the poisoned path. */
     private ?bool $releasedDestroy = null;
+    /** Whether a tx-control statement ran: until then nothing of this transaction is open. */
+    private bool $begun = false;
 
     public function __construct(private readonly PdoConnection $conn)
     {
@@ -540,6 +577,7 @@ final class PdoTxConnection
     public function control(string $sql): void
     {
         $this->open()->control($sql);
+        $this->begun = true;
     }
 
     /**
@@ -558,9 +596,11 @@ final class PdoTxConnection
         $this->released = true;
         $this->releaseCount++;
         $this->releasedDestroy = $destroy;
-        if ($destroy) {
+        if ($destroy && $this->begun) {
             // The connection may still be inside an open transaction (a raising commit/rollback).
             // Clear it best-effort so the single \PDO is not left poisoned for the rest of the process.
+            // Not when BEGIN itself was refused: SQLite does so inside a transaction the application opened, which
+            // PDO does not report before PHP 8.4 when it was opened with exec().
             try {
                 $this->conn->control('ROLLBACK');
             } catch (\Throwable) {
@@ -1064,14 +1104,21 @@ function withTransactionDecided(ExecutionContext $ctx, callable $body, array $be
  * Run `$transaction` with the connection it opens on checked out of `$ctx`'s pool, once: the pool applies its
  * session config before the transaction and resets it after, whatever number of attempts it makes. A nested
  * transaction runs on the outer's connection, and a ctx without a pool has no session config, so both run as
- * they are.
+ * they are. A transaction the application opened on its own `\PDO` is not one to join: `BEGIN` would commit it on
+ * MySQL, and the end of this one would end it on PostgreSQL.
  *
  * @internal
  * @param callable(): mixed $transaction
  */
 function withTransactionConnection(ExecutionContext $ctx, callable $transaction): mixed
 {
-    $pool = outerTransaction($ctx) === null ? $ctx->transactionPool() : null;
+    if (outerTransaction($ctx) !== null) {
+        return $transaction();
+    }
+    if ($ctx->driver()->pdo()->inTransaction()) {
+        throw new \LogicException('transaction(): the connection already has a transaction open, which transaction() did not start');
+    }
+    $pool = $ctx->transactionPool();
     if ($pool === null) {
         return $transaction();
     }
