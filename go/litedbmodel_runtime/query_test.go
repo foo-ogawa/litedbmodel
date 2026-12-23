@@ -122,7 +122,7 @@ func TestQueryReadsSqliteNumbersAndBooleans(t *testing.T) {
 }
 
 func TestQueryRowAndQueryOne(t *testing.T) {
-	_, ctx := openItems(t)
+	db, ctx := openItems(t)
 	const byID = "SELECT id, name FROM item WHERE id >= ? ORDER BY id"
 	row, err := QueryRow(ctx, nil, byID, itemCols, int64(3))
 	if err != nil || row == nil {
@@ -146,7 +146,7 @@ func TestQueryRowAndQueryOne(t *testing.T) {
 		if fmt.Sprint(err) != orNil(c.atMost) || (row != nil) != (c.from == 3) {
 			t.Errorf("QueryRow from %d: got %v %v", c.from, row, err)
 		}
-		row, err = QueryOne(ctx, &Options{Write: true}, byID, itemCols, c.from)
+		row, err = QueryOne(ctx, nil, byID, itemCols, c.from)
 		if fmt.Sprint(err) != orNil(c.exact1) || (row != nil) != (c.from == 3) {
 			t.Errorf("QueryOne from %d: got %v %v", c.from, row, err)
 		}
@@ -156,10 +156,7 @@ func TestQueryRowAndQueryOne(t *testing.T) {
 		}
 	}
 	// A date stays the text of its column type after the statement has ended.
-	if _, err := Exec(ctx, nil, "CREATE TABLE day (d DATE)"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Exec(ctx, nil, "INSERT INTO day VALUES (?)", "2026-06-01"); err != nil {
+	if _, err := db.Exec("CREATE TABLE day (d DATE); INSERT INTO day VALUES ('2026-06-01')"); err != nil {
 		t.Fatal(err)
 	}
 	if row, err = QueryRow(ctx, nil, "SELECT d FROM day", []string{"d"}); err != nil {
@@ -184,17 +181,19 @@ func orNil(message string) string {
 
 func TestExec(t *testing.T) {
 	_, ctx := openItems(t)
-	info, err := Exec(ctx, nil, "INSERT INTO item (name, qty) VALUES (?, ?)", "d", int64(1))
-	if want := (RunInfo{Changes: 1, LastInsertRowid: 4}); err != nil || info != want {
-		t.Errorf("got %+v %v, want %+v", info, err, want)
-	}
-	row, err := QueryOne(ctx, &Options{Write: true}, "INSERT INTO item (name) VALUES (?) RETURNING id, name", itemCols, "e")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if id, err := row.Int(0, "Item", "id"); id != 5 || err != nil {
-		t.Errorf("RETURNING: got %d %v", id, err)
-	}
+	inTx(t, ctx, func(ctx context.Context) {
+		info, err := Exec(ctx, nil, "INSERT INTO item (name, qty) VALUES (?, ?)", "d", int64(1))
+		if want := (RunInfo{Changes: 1, LastInsertRowid: 4}); err != nil || info != want {
+			t.Errorf("got %+v %v, want %+v", info, err, want)
+		}
+		row, err := QueryOne(ctx, &Options{Write: true}, "INSERT INTO item (name) VALUES (?) RETURNING id, name", itemCols, "e")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id, err := row.Int(0, "Item", "id"); id != 5 || err != nil {
+			t.Errorf("RETURNING: got %d %v", id, err)
+		}
+	})
 }
 
 func TestSqlFailureOfSqlite(t *testing.T) {
@@ -207,7 +206,7 @@ func TestSqlFailureOfSqlite(t *testing.T) {
 		"INSERT INTO part (item_id) VALUES (99)":        "foreign_key_violation foreign_key",
 		"INSERT INTO nowhere VALUES (1)":                "driver_error ",
 	} {
-		_, err := Exec(ctx, nil, stmt)
+		err := WithAmbientTransaction(ctx, func(tx context.Context) error { _, err := Exec(tx, nil, stmt); return err })
 		if f := SqlFailureOf(fmt.Errorf("wrapped: %w", err)); f == nil || fmt.Sprintf("%s %s", f.Kind, f.Constraint) != want {
 			t.Errorf("%s: got %+v, want %s", stmt, f, want)
 		}
@@ -305,13 +304,16 @@ func TestQueryThroughMiddleware(t *testing.T) {
 	if _, err := QueryRow(ctx, nil, itemsSQL, itemCols); fmt.Sprint(err) != "OP_FAILED: expected at most 1 row, got more" {
 		t.Errorf("QueryRow: got %v", err)
 	}
-	if info, err := Exec(ctx, nil, "UPDATE item SET qty = 1"); err != nil || info.Changes != 3 || writes != 1 {
-		t.Errorf("Exec: got %+v %v, seen %d", info, err, writes)
-	}
-	remove()
-	if _, err := Exec(ctx, nil, "UPDATE item SET qty = 2"); err != nil || writes != 1 {
-		t.Errorf("after it is removed: %v, seen %d", err, writes)
-	}
+	inTx(t, ctx, func(ctx context.Context) {
+		writes = 0 // without the BEGIN
+		if info, err := Exec(ctx, nil, "UPDATE item SET qty = 1"); err != nil || info.Changes != 3 || writes != 1 {
+			t.Errorf("Exec: got %+v %v, seen %d", info, err, writes)
+		}
+		remove()
+		if _, err := Exec(ctx, nil, "UPDATE item SET qty = 2"); err != nil || writes != 1 {
+			t.Errorf("after it is removed: %v, seen %d", err, writes)
+		}
+	})
 }
 
 // stopHalfway leaves the loop over a statement's rows in every way there is.

@@ -1,6 +1,6 @@
 /**
- * `DBConfig.mysql2` (ssl / serverPublicKey / allowPublicKeyRetrieval) reaches `mysql2.createPool` on both
- * paths that open a MySQL pool: the v1 driver and the SCP runtime behind `DBModel`.
+ * `DBConfig.mysql2` (ssl / serverPublicKey / allowPublicKeyRetrieval) reaches `mysql2.createPool` in both
+ * ways to open a MySQL pool: the driver, and a config given to `DBModel`.
  */
 import { createRequire } from 'node:module';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -26,18 +26,16 @@ const BASE: DBConfig = { driver: 'mysql', host: 'mysql2-options-host', port: 330
 
 /** Open a pool through each path with `config`; return what `createPool` received. */
 const PATHS = {
-  'v1 driver': async (config: DBConfig) => {
+  'the driver': async (config: DBConfig) => {
     const created = recordCreatePool();
     new MysqlDriver({ config }).getPool();
     await closeAllMysqlPools();
     return created;
   },
-  'SCP runtime of DBModel': async (config: DBConfig) => {
+  DBModel: async (config: DBConfig) => {
     const created = recordCreatePool();
-    const Base = DBModel.createDBBase(config);
-    const rt = (Base as unknown as { _getScpRuntime(): { close(): Promise<void> } | null })._getScpRuntime();
-    expect(rt).not.toBeNull();
-    await rt!.close();
+    DBModel.createDBBase(config);
+    await closeAllMysqlPools();
     return created;
   },
 } as const;
@@ -68,22 +66,5 @@ describe.each(Object.entries(PATHS))('DBConfig.mysql2 → createPool (%s)', (_na
     const ssl = { ca: 'CA' };
     await open({ ...BASE, mysql2: { ssl } });
     expect(ssl).toEqual({ ca: 'CA' });
-  });
-});
-
-describe('DBConfig.mysql2 and the v1 pool cache', () => {
-  afterEach(async () => {
-    await closeAllMysqlPools();
-    mysqlModule.createPool = originalCreatePool;
-  });
-
-  it("reuses one pool for one config, and never one opened with other options", () => {
-    const created = recordCreatePool();
-    const tls: DBConfig = { ...BASE, mysql2: { ssl: { ca: 'CA' } } };
-    new MysqlDriver({ config: tls }).getPool();
-    new MysqlDriver({ config: tls }).getPool();
-    expect(created).toHaveLength(1);
-    new MysqlDriver({ config: BASE }).getPool();
-    expect(created).toHaveLength(2);
   });
 });

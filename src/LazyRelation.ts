@@ -39,6 +39,7 @@ import type { SelectOptions } from './types';
 import { getSqlCastMap } from './decorators';
 import { keyIdentity, dedupeKeyTuples } from './scp/grouping';
 import { inferPgType, isDatetimeArray, pgAnyOf, pgUnnestArray, pgDatetimeArrayOfQuery } from './drivers/pg-array-param';
+import { keyNames, tableOf } from './drivers/types';
 
 // ============================================
 // Type Inference Helpers
@@ -63,7 +64,7 @@ function keyArray(target: typeof DBModel, column: string, values: unknown[], sql
   const pgType = inferPgArrayType(values, sqlCast);
   const query = isDatetimeArray(pgType) ? target._resolveQuery() : null;
   if (query) return { sql: pgDatetimeArrayOfQuery(query.sql, column), params: [values, ...query.params], readsQuery: true };
-  return { sql: pgUnnestArray(pgType, target.getTableName(), column), params: [values], readsQuery: false };
+  return { sql: pgUnnestArray(pgType, tableOf(target.getTableName()).table, column), params: [values], readsQuery: false };
 }
 
 // ============================================
@@ -329,7 +330,7 @@ export class LazyRelationContext {
     values: unknown[],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const tableName = TargetClass.getTableName();
+    const { ref } = tableOf(TargetClass.getTableName());
     // Get sqlCast from target model's column metadata
     const sqlCastMap = getSqlCastMap(TargetClass);
     const sqlCast = sqlCastMap.get(targetKey);
@@ -337,7 +338,7 @@ export class LazyRelationContext {
     
     // Build conditions
     const conditions: ConditionObject = mergeConditions(
-      { __raw__: [pgAnyOf(`${tableName}.${targetKey}`, pgType), [values]] },
+      { __raw__: [pgAnyOf(`${ref}.${targetKey}`, pgType), [values]] },
       config.conditions,
     );
     
@@ -360,7 +361,7 @@ export class LazyRelationContext {
     tuples: unknown[][],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const tableName = TargetClass.getTableName();
+    const { ref } = tableOf(TargetClass.getTableName());
     
     // Get sqlCast map from target model
     const sqlCastMap = getSqlCastMap(TargetClass);
@@ -373,10 +374,10 @@ export class LazyRelationContext {
     const keys = columnArrays.map((arr, i) => keyArray(TargetClass, targetKeys[i], arr, sqlCastMap.get(targetKeys[i])));
     const keyParams = keys.flatMap((key) => key.params);
     
-    const unnestAlias = `_unnest_${tableName}`;
-    const columnAliases = targetKeys.map(k => `_unnest_${tableName}_${k}`).join(', ');
+    const { alias: unnestAlias, columns: keyColumns } = keyNames(ref, targetKeys);
+    const columnAliases = keyColumns.join(', ');
     const joinConditions = targetKeys
-      .map(key => `${tableName}.${key} = ${unnestAlias}._unnest_${tableName}_${key}`)
+      .map((key, i) => `${ref}.${key} = ${unnestAlias}.${keyColumns[i]}`)
       .join(' AND ');
     
     // Keys that hold the QUERY go into a CTE before the model's own: past it, a QUERY named as the table it
@@ -389,6 +390,7 @@ export class LazyRelationContext {
           join: `JOIN ${unnestAlias} ON ${joinConditions}`,
         }
       : { join: `JOIN ${unnest} AS ${unnestAlias}(${columnAliases}) ON ${joinConditions}`, joinParams: keyParams };
+    options.select = TargetClass._selectOf(ref);
     if (config.order) options.order = config.order;
     
     return await TargetClass._selectForRelation(config.conditions || {}, options, {
@@ -475,7 +477,7 @@ export class LazyRelationContext {
     values: unknown[],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const tableName = TargetClass.getTableName();
+    const { ref } = tableOf(TargetClass.getTableName());
     // Get sqlCast from target model's column metadata
     const sqlCastMap = getSqlCastMap(TargetClass);
     const sqlCast = sqlCastMap.get(targetKey);
@@ -486,7 +488,7 @@ export class LazyRelationContext {
     // The per-parent window reads the target through buildSelectSQL (no default filter of its own), so the
     // target model's `@model({ filter })` joins here — as it does for an un`limit`ed relation.
     const lateralConditions: ConditionObject = TargetClass._scopedConditions(
-      mergeConditions({ __raw__: `${tableName}.${targetKey} = _keys.key` }, config.conditions),
+      mergeConditions({ __raw__: `${ref}.${targetKey} = _keys.key` }, config.conditions),
     );
     const { sql: lateralSql } = TargetClass.buildSelectSQL(
       lateralConditions,
@@ -499,7 +501,7 @@ export class LazyRelationContext {
     
     // Build final SQL
     const key = keyArray(TargetClass, targetKey, values, sqlCast);
-    const sql = `SELECT ${tableName}.* FROM unnest(${key.sql}) AS _keys(key) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
+    const sql = `SELECT ${ref}.* FROM unnest(${key.sql}) AS _keys(key) CROSS JOIN LATERAL (${lateralSql}) ${ref}`;
     const params = [...key.params, ...lateralParams];
     
     // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
@@ -515,7 +517,7 @@ export class LazyRelationContext {
     tuples: unknown[][],
     config: RelationConfig
   ): Promise<DBModel[]> {
-    const tableName = TargetClass.getTableName();
+    const { ref } = tableOf(TargetClass.getTableName());
     const limit = config.limit!;
     
     // Get sqlCast map from target model
@@ -534,7 +536,7 @@ export class LazyRelationContext {
     // Build LATERAL inner SQL using buildSelectSQL
     const lateralParams: unknown[] = [];
     const keyConditions = targetKeys
-      .map((key, i) => `${tableName}.${key} = _keys.key${i}`)
+      .map((key, i) => `${ref}.${key} = _keys.key${i}`)
       .join(' AND ');
     
     const lateralConditions: ConditionObject = TargetClass._scopedConditions(mergeConditions({ __raw__: keyConditions }, config.conditions));
@@ -548,7 +550,7 @@ export class LazyRelationContext {
     );
     
     // Build final SQL
-    const sql = `SELECT ${tableName}.* FROM unnest(${unnestParams}) AS _keys(${keyAliases}) CROSS JOIN LATERAL (${lateralSql}) ${tableName}`;
+    const sql = `SELECT ${ref}.* FROM unnest(${unnestParams}) AS _keys(${keyAliases}) CROSS JOIN LATERAL (${lateralSql}) ${ref}`;
     const params = [...keys.flatMap((key) => key.params), ...lateralParams];
     
     // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
@@ -591,19 +593,23 @@ export class LazyRelationContext {
       cteParams
     );
     
-    // Build final query using cte option
-    const finalParams: unknown[] = [];
+    return this.selectRanked(TargetClass, cteSql, cteParams, limit);
+  }
+
+  /** The rows of `rankedSql` numbered `_rn` up to `limit`. The number is not a column of the model. */
+  private async selectRanked(TargetClass: typeof DBModel, rankedSql: string, rankedParams: unknown[], limit: number): Promise<DBModel[]> {
+    const params: unknown[] = [];
     const { sql } = TargetClass.buildSelectSQL(
       { __raw__: `_rn <= ${limit}` },
       {
         tableName: 'ranked',
-        cte: { name: 'ranked', sql: cteSql, params: cteParams },
+        cte: { name: 'ranked', sql: rankedSql, params: rankedParams },
       },
-      finalParams
+      params
     );
     
     // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
-    return await TargetClass._selectForRelation(sql, finalParams);
+    return await TargetClass._selectForRelation(sql, params, { without: '_rn' });
   }
 
   /**
@@ -641,19 +647,7 @@ export class LazyRelationContext {
       cteParams
     );
     
-    // Build final query using cte option
-    const finalParams: unknown[] = [];
-    const { sql } = TargetClass.buildSelectSQL(
-      { __raw__: `_rn <= ${limit}` },
-      {
-        tableName: 'ranked',
-        cte: { name: 'ranked', sql: cteSql, params: cteParams },
-      },
-      finalParams
-    );
-    
-    // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
-    return await TargetClass._selectForRelation(sql, finalParams);
+    return this.selectRanked(TargetClass, cteSql, cteParams, limit);
   }
 
   /**

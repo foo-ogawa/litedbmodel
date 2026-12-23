@@ -178,6 +178,7 @@ class _SqliteStatements(_Statements):
         self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
     ) -> Sequence[Tuple[Any, ...]]:
         cur = self.conn.execute(sql, params)
+        cur.row_factory = None  # the connection's may make rows that are not tuples
         try:
             rows = cur.fetchall()
         except BaseException:
@@ -196,7 +197,16 @@ class _SqliteStatements(_Statements):
 
     def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
         cur = self.conn.execute(sql, params)
-        return RunInfo(cur.rowcount or 0, cur.lastrowid or 0)
+        if cur.description is not None:
+            cur.fetchall()  # a statement with rows ends, and reports a failure to commit, with the last of them
+        changes = cur.rowcount
+        if changes < 0:  # not a statement sqlite3 takes for a write, which one that starts with WITH may still be
+            changes = 0
+            if cur.description is None and _starts_with_a_cte(sql):
+                counted = self.conn.cursor()
+                counted.row_factory = None
+                changes = counted.execute("SELECT changes()").fetchone()[0]
+        return RunInfo(changes, cur.lastrowid or 0)
 
 
 # How many statement texts each per-text derivation (placeholder rewrite, RETURNING recovery) remembers: a
@@ -205,12 +215,18 @@ STATEMENT_TEXT_CACHE = 1024
 
 _COMMENTS = r"(?:\s|--[^\n]*(?:\n|$)|/\*(?:[^*]|\*(?!/))*\*/)*"
 _OPENS_IMPLICITLY = re.compile(_COMMENTS + r"(?:INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
+_STARTS_WITH = re.compile(_COMMENTS + r"WITH\b", re.IGNORECASE)
 
 
 @lru_cache(maxsize=STATEMENT_TEXT_CACHE)
 def _opens_a_transaction(sql: str) -> bool:
     """Is this one of the four statements ``sqlite3`` opens a transaction for by itself?"""
     return _OPENS_IMPLICITLY.match(sql) is not None
+
+
+@lru_cache(maxsize=STATEMENT_TEXT_CACHE)
+def _starts_with_a_cte(sql: str) -> bool:
+    return _STARTS_WITH.match(sql) is not None
 
 
 class SqliteDriver(_SqliteStatements):

@@ -491,7 +491,7 @@ export class WriteOutsideTransactionError extends Error {
   ) {
     super(
       `Write operation "${operation}"${modelName ? ` on ${modelName}` : ''} requires a transaction. ` +
-      `Use DBModel.transaction() to wrap write operations.`
+      `Call it inside transaction().`
     );
     this.name = 'WriteOutsideTransactionError';
   }
@@ -509,7 +509,7 @@ export class WriteInReadOnlyContextError extends Error {
   ) {
     super(
       `Write operation "${operation}"${modelName ? ` on ${modelName}` : ''} is not allowed in withWriter() context. ` +
-      `Use DBModel.transaction() for write operations.`
+      `Call it inside transaction(), outside withWriter().`
     );
     this.name = 'WriteInReadOnlyContextError';
   }

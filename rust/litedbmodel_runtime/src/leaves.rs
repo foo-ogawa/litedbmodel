@@ -19,132 +19,17 @@
 //! is the handful of SQL bind PARAMS (`wire_to_value`), because the driver's param binder takes
 //! [`Value`]; no read datum ever round-trips through `Value`.
 //!
-//! ## Ambient execution context — the leaves are free functions, the CONTEXT is scoped
+//! ## The execution context
 //!
-//! The covered runner (the generated `<method>()` entry) takes NO context argument — it calls the leaf
-//! transport symbols as free functions with ONE generic `WireRow` payload each (the node's ports as
-//! named fields). `execute_sql` resolves the [`ExecutionContext`] from a thread-scoped ambient set by
-//! [`with_ambient_context`] (the consumer brackets each op call). The ambient is the CONTEXT, not a
-//! bare [`Driver`](crate::driver::Driver): the ctx is what carries the connection ROUTING (reader/writer split, named DB,
-//! writer-sticky), so this — the only path a bc typed-native module reaches a connection by — is where
-//! a routed consumer configuration has to arrive. Synthesizing the ctx inside the leaf instead
-//! (`exec_context::for_driver`, whose `routing` is `None`) left every routed setup inert (#214). This
-//! is the rust analogue of the TS `LeafContext.exec` bc injects at `bindBehaviors` time (C4 — never on
-//! the IR).
-
-use std::cell::Cell;
+//! `execute_sql` takes no context: it runs on the one of the task it is awaited in
+//! ([`crate::with_ambient_context`], [`crate::transaction`]).
 
 use behavior_contracts::Value;
 
-use crate::exec_context::{self, ExecutionContext, StatementIntent, TxDecision};
+use crate::exec_context::{self, current_context, StatementIntent};
 use crate::sql_render::finalize_sql;
+use crate::tx_options::check_write_allowed;
 use crate::wire::{BehaviorError, Probe, WireList, WireRow, WireValue};
-
-// ── Ambient execution context (thread-scoped) ────────────────────────────────────────────────────
-
-/// A type-erased pointer to the ambient [`ExecutionContext`]. Set only for the duration of a
-/// [`with_ambient_context`] scope (which brackets the whole covered-op call), then restored — so the
-/// pointer never outlives the borrow it was made from.
-#[derive(Clone, Copy)]
-struct CtxPtr(*const ExecutionContext<'static, 'static>);
-
-thread_local! {
-    static AMBIENT_CTX: Cell<Option<CtxPtr>> = const { Cell::new(None) };
-}
-
-/// Run `f` with `ctx` installed as the thread's ambient [`ExecutionContext`] (the covered runner's
-/// `execute_sql` transport resolves it). The previous ambient is restored on return / unwind, so
-/// scopes nest. The consumer brackets each covered-op call with this (the context argument the
-/// op-agnostic leaves no longer take explicitly) — and because it is the CONTEXT that is installed, a
-/// routed one ([`exec_context::for_routing`]) carries its reader/writer split, named-DB registry and
-/// writer-sticky clock all the way into the leaf's `connection_for` resolution.
-pub fn with_ambient_context<R>(ctx: &ExecutionContext, f: impl FnOnce() -> R) -> R {
-    // SAFETY: the raw pointer is installed ONLY for the span of `f` and cleared before this function
-    // returns (the `Restore` guard runs on normal return AND on unwind), so it can never be
-    // dereferenced after `ctx`'s borrow ends. The lifetimes are erased to `'static` to store it in
-    // the thread-local; every read (`current_context`) reborrows it with a shorter, call-scoped
-    // lifetime bounded by this frame.
-    let erased = std::ptr::from_ref(ctx).cast::<ExecutionContext<'static, 'static>>();
-    let prev = AMBIENT_CTX.with(|c| c.replace(Some(CtxPtr(erased))));
-
-    struct Restore(Option<CtxPtr>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            AMBIENT_CTX.with(|c| c.set(self.0));
-        }
-    }
-    let _restore = Restore(prev);
-    f()
-}
-
-/// The current ambient [`ExecutionContext`], or a fail-closed [`BehaviorError`] if none is installed
-/// (the consumer must bracket the op call with [`with_ambient_context`]). The returned reference is
-/// bounded by the caller's frame (SAFETY note on [`with_ambient_context`]).
-fn current_context() -> Result<&'static ExecutionContext<'static, 'static>, BehaviorError> {
-    AMBIENT_CTX.with(|c| c.get()).map(|p| unsafe { &*p.0 }).ok_or_else(|| {
-        BehaviorError::new(
-            "NO_AMBIENT_CONTEXT",
-            "scp leaf: execute_sql called with no ambient execution context — bracket the op with with_ambient_context",
-        )
-    })
-}
-
-// ── Transaction scope for the covered plane (the CONSUMER's tx-boundary responsibility) ────────────
-//
-// The DB transaction boundary (BEGIN/COMMIT/ROLLBACK + atomicity) is litedbmodel's job, NOT a bc
-// feature and NOT emitted into the generated runner — the covered runner just runs its body statements
-// via `execute_sql` and returns `Result`. THIS wrapper brackets that runner in the runtime's ONE
-// transaction ([`exec_context::with_transaction_decided`]) and swaps the ambient for the tx-scoped ctx
-// that boundary derives — no second tx engine, no parallel exec path. Statement execution stays the
-// ONE seam ([`execute_sql`] → [`exec_context`]); this only decides WHERE the body runs.
-
-/// Run `body` inside a transaction on `ctx`, with the tx-scoped ctx installed as the ambient so a
-/// covered runner's `execute_sql` executes ON the transaction: `Ok` ⇒ COMMIT, `Err` ⇒ ROLLBACK + the
-/// body error re-raised (the atomicity guarantee). This is the covered plane's tx boundary — the
-/// runtime owns it (the generated runner emits NO BEGIN/COMMIT).
-///
-/// The transaction itself is the CENTRAL one ([`exec_context::with_transaction_decided`], the same
-/// mechanism the public [`exec_context::transaction`] boundary drives), so the covered plane gets what
-/// running its own BEGIN/COMMIT never did: the owned connection is acquired from the ctx's WRITER pool
-/// ([`ExecutionContext::tx_driver`] → `acquire_tx`), the tx-control is issued THROUGH the seam (a
-/// registered middleware OBSERVES the BEGIN/COMMIT/ROLLBACK), the connection is released — destroyed
-/// when poisoned — and a successful COMMIT arms the writer-sticky clock, so reads after a covered tx
-/// route to the writer (read-your-writes). Duplicating any of that here is what #215 removed.
-///
-/// The body's failure is a [`BehaviorError`] and the boundary transports [`SqlFailure`], so a body
-/// error rides out as the boundary's non-error [`TxDecision::Rollback`] value: the ROLLBACK is
-/// seam-issued exactly as an `Err` would issue it and nothing commits. The ORIGINAL error is what
-/// surfaces — ALWAYS, and that is why it is also held HERE: the boundary DISCARDS a `Rollback` value
-/// when the seam-issued ROLLBACK itself fails (right for the gate short-circuit that arm was written
-/// for, where that failure is the only error there is), which would otherwise let a broken connection
-/// MASK the failure the covered plane must re-raise. go returns `bodyErr` whatever its ROLLBACK did
-/// (`exec_context.go:676-683`) and the TS rethrows the caught `error` (`exec-context.ts:594-601`); the
-/// covered plane says the same thing in all three. A failure of the tx-control itself (BEGIN / COMMIT /
-/// ROLLBACK) with NO body error arrives as a `SqlFailure` and is mapped to the leaf transport's one
-/// error channel.
-pub fn with_ambient_transaction<R>(
-    ctx: &ExecutionContext,
-    body: impl FnOnce() -> Result<R, BehaviorError>,
-) -> Result<R, BehaviorError> {
-    let mut rolled_back_for: Option<BehaviorError> = None;
-    let outcome = exec_context::with_transaction_decided(ctx, |tx_ctx| {
-        // The tx-scoped ctx is the ambient: `connection_for` resolves its pinned owned connection
-        // (STEP 1) for every statement the body issues through `execute_sql` that belongs to the tx's own
-        // database — one naming a DIFFERENT database is rejected rather than run on the pin.
-        Ok(match with_ambient_context(tx_ctx, body) {
-            Ok(r) => TxDecision::Commit(Ok(r)),
-            Err(e) => {
-                rolled_back_for = Some(e.clone());
-                TxDecision::Rollback(Err(e))
-            }
-        })
-    });
-    match outcome {
-        Ok(body_result) => body_result,
-        // The tx-control failed. If it was the ROLLBACK of a FAILED body, the body's error is the truth.
-        Err(e) => Err(rolled_back_for.unwrap_or_else(|| sql_failure_to_behavior_error(e))),
-    }
-}
 
 // ── WireValue ↔ Value boundary codec (the ONLY place the two value models meet) ───────────────────
 
@@ -172,8 +57,10 @@ pub(crate) fn wire_to_value(w: &WireValue) -> Value {
 /// Adapt a transport-level SQL failure to the shared [`BehaviorError`] the covered runner transports.
 /// A SQL failure carries no de-box Error Value (that is the type-mismatch classifier's job), so
 /// `detail` is `None`.
-fn sql_failure_to_behavior_error(e: crate::errors::SqlFailure) -> BehaviorError {
-    BehaviorError::new("SQL_FAILURE", e.message)
+fn behavior_error(code: &str, e: crate::errors::SqlFailure) -> BehaviorError {
+    let mut error = BehaviorError::from(e);
+    error.code = code.to_string();
+    error
 }
 
 // ── Port unbox — the generic-wire payload → the leaf's declared ports ──────────────────────────────
@@ -563,7 +450,7 @@ fn statement_intent(write: Option<&WriteMode>, db: Option<&str>) -> StatementInt
 /// ([`crate::errors::LimitExceededError::check`]) because past [`group_children`] the graph is already
 /// nested. The whole control surface is ONE optional record, so ports ride in the payload as
 /// `{opts?, params, sql}` — a bounded read carries `sql` and `params` alone.
-pub fn execute_sql(mut payload: WireRow) -> Result<WireValue, BehaviorError> {
+pub async fn execute_sql(mut payload: WireRow) -> Result<WireValue, BehaviorError> {
     let params_port = port_list(&mut payload, "params")?;
     let sql_port = port_string(&mut payload, "sql")?;
     let opts = port_exec_options(&mut payload)?;
@@ -575,7 +462,12 @@ pub fn execute_sql(mut payload: WireRow) -> Result<WireValue, BehaviorError> {
         None => (sql_port, params_port),
         Some(plan) => assemble_dynamic_where(&sql_port, params_port, plan),
     };
-    let ctx = current_context()?;
+    let intent = statement_intent(opts.write.as_ref(), opts.db.as_deref());
+    let ctx =
+        current_context(opts.db.as_deref()).map_err(|e| behavior_error("NO_AMBIENT_CONTEXT", e))?;
+    if opts.write.is_some() {
+        check_write_allowed(ctx.in_transaction(), ctx.read_only())?;
+    }
     // A composite relation key set (a list whose elements are key TUPLES) binds as ONE JSON
     // array-of-tuples string on EVERY dialect (#159) — PostgreSQL expands it server-side with
     // `json_array_elements`, and its native array binder would otherwise hand the server an
@@ -588,15 +480,14 @@ pub fn execute_sql(mut payload: WireRow) -> Result<WireValue, BehaviorError> {
             let v = wire_to_value(p);
             match &v {
                 Value::Arr(items) if matches!(items.first(), Some(Value::Arr(_))) => {
-                    Value::Str(crate::value_codec::array_param_json(items, false))
+                    Value::Str(crate::rt::json(items, crate::rt::Key::json))
                 }
                 _ => v,
             }
         })
         .collect();
-    // The placeholder style is a CONNECTION property, read off the ctx's driver (the spelling
-    // [`Driver::dialect`] documents for this seam).
-    let rendered = finalize_sql(&sql, &value_params, ctx.driver().dialect());
+    // The placeholder style is a property of the database the statement goes to.
+    let rendered = finalize_sql(&sql, &value_params, ctx.dialect(&intent));
     // An EMPTY key set has no element to tell a tuple set, so the rendered statement tells: a composite
     // batch expands its param with `json_array_elements` on PostgreSQL.
     for (i, v) in value_params.iter_mut().enumerate() {
@@ -606,10 +497,8 @@ pub fn execute_sql(mut payload: WireRow) -> Result<WireValue, BehaviorError> {
             *v = Value::Str("[]".into());
         }
     }
-    let intent = statement_intent(opts.write.as_ref(), opts.db.as_deref());
     if opts.write.as_ref().is_some_and(|w| !w.returning) {
-        let info = exec_context::run(ctx, &rendered, &value_params, &intent)
-            .map_err(sql_failure_to_behavior_error)?;
+        let info = exec_context::run(&ctx, &rendered, &value_params, &intent).await?;
         // The affected-write summary row (uniform `items` output shape — TS `writeSummary`).
         Ok(WireValue::List(WireList {
             items: vec![WireValue::Row(WireRow {
@@ -626,8 +515,7 @@ pub fn execute_sql(mut payload: WireRow) -> Result<WireValue, BehaviorError> {
         // The driver materialized the rows DIRECTLY as `WireValue` (one pass) — return them verbatim
         // as the leaf's `List` output. NO second per-cell pass (the retired `value_to_wire` map): the
         // read path never boxes into bc's `Value`.
-        let rows = exec_context::execute(ctx, &rendered, &value_params, &intent)
-            .map_err(sql_failure_to_behavior_error)?;
+        let rows = exec_context::execute(&ctx, &rendered, &value_params, &intent).await?;
         // The RELATION runaway guard, on the RAW child rows — the only point they are visible (past
         // `group_children` the graph is already nested) and the reason the cap rides on this transport.
         // The comparison + the byte-identical message come from the shared
@@ -763,7 +651,47 @@ mod tests {
     // The tests drive concrete drivers (`SqliteDriver`) directly, so they need the trait in scope;
     // the transport itself only ever holds a `dyn Driver` behind the ctx (#215 removed its last
     // `impl Driver`).
-    use crate::driver::Driver;
+    use crate::driver::{Driver, SqliteDriver};
+    use crate::exec_context::ExecutionContext;
+    use std::sync::Arc;
+
+    // These tests call the leaves as ordinary functions: each call waits for the async one.
+    thread_local! {
+        static CONTEXTS: std::cell::RefCell<Vec<ExecutionContext>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    fn with_ambient_context<R>(ctx: &ExecutionContext, f: impl FnOnce() -> R) -> R {
+        CONTEXTS.with(|c| c.borrow_mut().push(ctx.clone()));
+        let out = f();
+        CONTEXTS.with(|c| c.borrow_mut().pop());
+        out
+    }
+    fn with_ambient_transaction<R>(
+        ctx: &ExecutionContext,
+        body: impl Fn() -> Result<R, BehaviorError>,
+    ) -> Result<R, BehaviorError> {
+        crate::blocking::transaction(
+            ctx,
+            crate::TxDialect::Sqlite,
+            &crate::TransactionOptions::default(),
+            |tx| with_ambient_context(tx, &body),
+        )
+    }
+    fn execute_sql(payload: WireRow) -> Result<WireValue, BehaviorError> {
+        let ctx = CONTEXTS
+            .with(|c| c.borrow().last().cloned())
+            .expect("a context");
+        crate::blocking::run(&ctx, super::execute_sql(payload))
+    }
+    fn execute(
+        ctx: &ExecutionContext,
+        sql: &str,
+        intent: &StatementIntent,
+    ) -> Result<Vec<WireValue>, crate::SqlFailure> {
+        crate::blocking::wait(exec_context::execute(ctx, sql, &[], intent))?
+    }
+    fn shared(schema: &[String]) -> Arc<dyn Driver> {
+        Arc::new(SqliteDriver::in_memory(schema).unwrap())
+    }
 
     // The ports of ONE leaf call, named — the shape every payload in these tests is assembled as.
     type Ports<'a> = Vec<(&'a str, WireValue)>;
@@ -830,11 +758,7 @@ mod tests {
     //    (NO rows persist). Proves the tx boundary the covered runner relies on is genuinely atomic. ──
     #[test]
     fn tx_commits_on_ok_and_rolls_back_on_err() {
-        use crate::driver::SqliteDriver;
-        let d = SqliteDriver::in_memory(&[
-            "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)".to_string()
-        ])
-        .unwrap();
+        let d = shared(&["CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)".to_string()]);
         let ins = |id: i64, v: &str| -> Result<(), BehaviorError> {
             execute_sql(payload(vec![
                 opts(
@@ -857,8 +781,13 @@ mod tests {
             ]))
             .map(|_| ())
         };
-        let row_count = |d: &SqliteDriver| -> i64 {
-            let rows = d.prepare("SELECT COUNT(*) AS c FROM t").all(&[]).unwrap();
+        let row_count = |d: &Arc<dyn Driver>| -> i64 {
+            let rows = execute(
+                &exec_context::for_driver(d.clone()),
+                "SELECT COUNT(*) AS c FROM t",
+                &StatementIntent::read(),
+            )
+            .unwrap();
             // The driver materializes rows DIRECTLY as `WireValue::Row`; the COUNT cell is a `Num` (raw
             // decimal text). Match the wire shape (WireValue derives no Debug — assert structurally).
             match &rows[0] {
@@ -872,7 +801,7 @@ mod tests {
         };
 
         // Ok body: two inserts on the tx connection → COMMIT → both rows persist.
-        with_ambient_transaction(&exec_context::for_driver(&d), || {
+        with_ambient_transaction(&exec_context::for_driver(d.clone()), || {
             ins(1, "a")?;
             ins(2, "b")?;
             Ok(())
@@ -886,7 +815,7 @@ mod tests {
 
         // Err body: insert row 3 then fail mid-tx → ROLLBACK → row 3 must NOT persist (still 2 rows).
         let outcome: Result<(), BehaviorError> =
-            with_ambient_transaction(&exec_context::for_driver(&d), || {
+            with_ambient_transaction(&exec_context::for_driver(d.clone()), || {
                 ins(3, "c")?; // this write is issued inside the tx…
                 Err(BehaviorError::new("BOOM", "mid-tx failure")) // …then the body errors → rollback
             });
@@ -964,7 +893,11 @@ mod tests {
         let user = |n, posts: Vec<WireValue>| wrow(&[id(n), ("posts", wlist(posts))]);
         let first = posts(vec![post(1, "a")]);
         let second = posts(vec![post(1, "b"), post(2, "c")]);
-        let shown = |w: &WireValue| crate::value_codec::compact_value(&wire_to_value(w));
+        let shown = |w: &WireValue| {
+            let mut out = String::new();
+            crate::value_codec::write_value(&wire_to_value(w), &mut out);
+            out
+        };
         assert_eq!(
             shown(&first),
             shown(&wlist(vec![user(1, vec![post(1, "a")]), user(2, vec![])]))
@@ -1046,12 +979,10 @@ mod tests {
     // proven against a real in-memory sqlite rather than by inspection.
     #[test]
     fn relation_guard_trips_on_the_raw_child_rows() {
-        use crate::driver::SqliteDriver;
-        let d = SqliteDriver::in_memory(&[
+        let d = shared(&[
             "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)".to_string(),
             "INSERT INTO t (id, v) VALUES (1,'a'), (2,'b'), (3,'c')".to_string(),
-        ])
-        .unwrap();
+        ]);
         let read = |guard: Option<WireValue>| -> Result<WireValue, BehaviorError> {
             // The runaway cap rides as the `guard` FIELD of the control record; an UNCAPPED read
             // carries no record at all (the emitter omits the port entirely).
@@ -1065,7 +996,7 @@ mod tests {
             if let Some(g) = guard {
                 ports.push(opts(WireValue::Null, WireValue::Null, WireValue::Null, g));
             }
-            with_ambient_context(&exec_context::for_driver(&d), || {
+            with_ambient_context(&exec_context::for_driver(d.clone()), || {
                 execute_sql(payload(ports.clone()))
             })
         };
@@ -1111,12 +1042,10 @@ mod tests {
     // of the five-language SKIP-WHERE parity.
     #[test]
     fn dynamic_where_assembles_and_drops_skipped() {
-        use crate::driver::SqliteDriver;
-        let d = SqliteDriver::in_memory(&[
+        let d = shared(&[
             "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)".to_string(),
             "INSERT INTO t (id, v) VALUES (1,'a'), (2,'b'), (3,'c')".to_string(),
-        ])
-        .unwrap();
+        ]);
         let frag = |skipped: bool, sql: &str, p: WireValue| {
             wrow(&[
                 ("skipped", WireValue::Bool(skipped)),
@@ -1140,7 +1069,7 @@ mod tests {
             ("tail", WireValue::Str(" ORDER BY id".into())),
             ("tailParams", wlist(vec![])),
         ]);
-        let out = with_ambient_context(&exec_context::for_driver(&d), || {
+        let out = with_ambient_context(&exec_context::for_driver(d.clone()), || {
             execute_sql(payload(vec![
                 opts(WireValue::Null, WireValue::Null, plan, WireValue::Null),
                 ("params", wlist(vec![])),
@@ -1161,12 +1090,10 @@ mod tests {
     // languages must agree; this is the rust leg.
     #[test]
     fn a_missing_or_mistyped_field_of_a_present_struct_is_loud() {
-        use crate::driver::SqliteDriver;
-        let d = SqliteDriver::in_memory(&[
+        let d = shared(&[
             "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)".to_string(),
             "INSERT INTO t (id, v) VALUES (1,'a'), (2,'b'), (3,'c')".to_string(),
-        ])
-        .unwrap();
+        ]);
         let base = || {
             vec![
                 ("params", wlist(vec![])),
@@ -1177,7 +1104,7 @@ mod tests {
             ]
         };
         let run = |ports: Ports<'_>| -> Result<WireValue, BehaviorError> {
-            with_ambient_context(&exec_context::for_driver(&d), || {
+            with_ambient_context(&exec_context::for_driver(d.clone()), || {
                 execute_sql(payload(ports.clone()))
             })
         };
@@ -1727,12 +1654,10 @@ mod tests {
     // nothing). Proven end-to-end against a real sqlite: only the correct assembly yields row 3.
     #[test]
     fn dynamic_where_continues_a_bounded_where() {
-        use crate::driver::SqliteDriver;
-        let d = SqliteDriver::in_memory(&[
+        let d = shared(&[
             "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)".to_string(),
             "INSERT INTO t (id, v) VALUES (1,'a'), (2,'b'), (3,'c')".to_string(),
-        ])
-        .unwrap();
+        ]);
         // With a plan the `sql` port is the statement's HEAD (up to its WHERE region) and the plan
         // carries what finishes it: `lead: "AND"` (the head ends in a static WHERE), the
         // ` ORDER BY id LIMIT ?` tail and the tail's own bound count.
@@ -1749,7 +1674,7 @@ mod tests {
             ("tail", WireValue::Str(" ORDER BY id LIMIT ?".into())),
             ("tailParams", wlist(vec![WireValue::int(2)])),
         ]);
-        let out = with_ambient_context(&exec_context::for_driver(&d), || {
+        let out = with_ambient_context(&exec_context::for_driver(d.clone()), || {
             execute_sql(payload(vec![
                 opts(WireValue::Null, WireValue::Null, plan, WireValue::Null),
                 ("params", wlist(vec![WireValue::int(1)])),
@@ -1907,7 +1832,7 @@ mod tests {
         use crate::connection_routing::{
             ConnectionRegistry, ReaderWriterPools, RoutingConfig, StickyOptions, WriterStickyClock,
         };
-        use std::sync::{Arc, Mutex};
+        use std::sync::Mutex;
 
         // The DEFAULT connection's driver REFUSES this statement (the stand-in for "that table is not
         // here"), B's serves it — so a silently mis-routed statement is told apart from a LOUD refusal.
@@ -1925,7 +1850,7 @@ mod tests {
                 ..Default::default()
             }),
         };
-        let base = exec_context::for_routing(&routing).unwrap();
+        let base = exec_context::for_routing(Arc::new(routing)).unwrap();
         let read = |db: WireValue| {
             execute_sql(payload(vec![
                 ("params", wlist(vec![])),
@@ -2000,10 +1925,8 @@ mod tests {
     // statement in a non-routed tx" threw in two languages and ran silently in three.
     #[test]
     fn named_db_on_a_non_routed_context_is_loud_inside_a_transaction_too() {
-        use crate::driver::SqliteDriver;
-        let d = SqliteDriver::in_memory(&["CREATE TABLE t (id INTEGER PRIMARY KEY)".to_string()])
-            .unwrap();
-        let ctx = exec_context::for_driver(&d);
+        let d = shared(&["CREATE TABLE t (id INTEGER PRIMARY KEY)".to_string()]);
+        let ctx = exec_context::for_driver(d.clone());
         let stmt = |db: WireValue| {
             execute_sql(payload(vec![
                 ("params", wlist(vec![])),
@@ -2046,8 +1969,8 @@ mod tests {
         use crate::connection_routing::{
             ConnectionRegistry, ReaderWriterPools, RoutingConfig, StickyOptions, WriterStickyClock,
         };
-        use crate::exec_context::{execute, StatementIntent, TxDecision};
-        use std::sync::{Arc, Mutex};
+
+        use std::sync::Mutex;
 
         let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
         let routing = RoutingConfig {
@@ -2062,53 +1985,57 @@ mod tests {
                 ..Default::default()
             }),
         };
-        let base = exec_context::for_routing(&routing).unwrap();
+        let base = exec_context::for_routing(Arc::new(routing)).unwrap();
         let on_b = base.with_connection_name(Some("B"));
-        exec_context::with_transaction_decided(&on_b, |tx_ctx| {
-            let ro = tx_ctx.with_read_only();
-            let wr = tx_ctx.with_writer();
-            let both = ro.with_writer();
-            for (what, ctx) in [
-                ("the tx ctx itself", tx_ctx),
-                ("with_read_only()", &ro),
-                ("with_writer()", &wr),
-                ("with_read_only().with_writer()", &both),
-            ] {
-                // NO FALSE LOUD: the tx's OWN database still runs on the pinned connection, and so does an
-                // UNNAMED statement (the ordinary in-body one).
-                for intent in [
-                    StatementIntent {
-                        write: false,
-                        db: Some("B".to_string()),
-                    },
-                    StatementIntent::read(),
+        crate::blocking::transaction(
+            &on_b,
+            crate::TxDialect::Sqlite,
+            &crate::TransactionOptions::default(),
+            |tx_ctx| {
+                let ro = tx_ctx.with_read_only();
+                let wr = tx_ctx.with_writer();
+                let both = ro.with_writer();
+                for (what, ctx) in [
+                    ("the tx ctx itself", tx_ctx),
+                    ("with_read_only()", &ro),
+                    ("with_writer()", &wr),
+                    ("with_read_only().with_writer()", &both),
                 ] {
+                    // NO FALSE LOUD: the tx's OWN database still runs on the pinned connection, and so does an
+                    // UNNAMED statement (the ordinary in-body one).
+                    for intent in [
+                        StatementIntent {
+                            write: false,
+                            db: Some("B".to_string()),
+                        },
+                        StatementIntent::read(),
+                    ] {
+                        assert!(
+                            execute(ctx, "SELECT 1", &intent).is_ok(),
+                            "{what}: a statement of the tx's own db must NOT be rejected"
+                        );
+                    }
+                    // …and a DIFFERENT database is still LOUD (it would otherwise run on B's pinned conn).
+                    let e = match execute(
+                        ctx,
+                        "SELECT 1",
+                        &StatementIntent {
+                            write: false,
+                            db: Some("default".to_string()),
+                        },
+                    ) {
+                        Err(e) => e,
+                        Ok(_) => panic!("{what}: a different db must stay rejected"),
+                    };
                     assert!(
-                        execute(ctx, "SELECT 1", &[], &intent).is_ok(),
-                        "{what}: a statement of the tx's own db must NOT be rejected"
+                        e.message.contains("transaction opened on 'B'"),
+                        "{what}: {}",
+                        e.message
                     );
                 }
-                // …and a DIFFERENT database is still LOUD (it would otherwise run on B's pinned conn).
-                let e = match execute(
-                    ctx,
-                    "SELECT 1",
-                    &[],
-                    &StatementIntent {
-                        write: false,
-                        db: Some("default".to_string()),
-                    },
-                ) {
-                    Err(e) => e,
-                    Ok(_) => panic!("{what}: a different db must stay rejected"),
-                };
-                assert!(
-                    e.message.contains("transaction opened on 'B'"),
-                    "{what}: {}",
-                    e.message
-                );
-            }
-            Ok(TxDecision::Commit(()))
-        })
+                Ok::<_, crate::SqlFailure>(())
+            },
+        )
         .unwrap();
         // Every statement of the whole transaction — the seam-issued BEGIN/COMMIT included — ran on B, and
         // NOTHING on the default: the derivations did not divert an in-body statement to another
@@ -2149,7 +2076,7 @@ mod tests {
         use crate::connection_routing::{
             ConnectionRegistry, ReaderWriterPools, RoutingConfig, StickyOptions, WriterStickyClock,
         };
-        use std::sync::{Arc, Mutex};
+        use std::sync::Mutex;
 
         let transcript = |name: Option<&str>| -> Vec<String> {
             let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
@@ -2165,7 +2092,7 @@ mod tests {
                     ..Default::default()
                 }),
             };
-            let base = exec_context::for_routing(&routing).unwrap();
+            let base = exec_context::for_routing(Arc::new(routing)).unwrap();
             let ctx = base.with_connection_name(name);
             with_ambient_transaction(&ctx, || {
                 execute_sql(payload(vec![
@@ -2224,7 +2151,7 @@ mod tests {
         use crate::connection_routing::{
             ConnectionRegistry, ReaderWriterPools, RoutingConfig, StickyOptions, WriterStickyClock,
         };
-        use std::sync::{Arc, Mutex};
+        use std::sync::Mutex;
 
         const SQL: &str = "SELECT id, name FROM named_users ORDER BY id";
         let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
@@ -2240,7 +2167,7 @@ mod tests {
                 ..Default::default()
             }),
         };
-        let ctx = exec_context::for_routing(&routing).unwrap();
+        let ctx = exec_context::for_routing(Arc::new(routing)).unwrap();
         let read = |db: WireValue| {
             with_ambient_context(&ctx, || {
                 execute_sql(payload(vec![
@@ -2295,10 +2222,8 @@ mod tests {
     // wrong-database execution named-DB lowering exists to prevent.
     #[test]
     fn named_db_on_a_non_routed_context_is_loud() {
-        use crate::driver::SqliteDriver;
-        let d = SqliteDriver::in_memory(&["CREATE TABLE t (id INTEGER PRIMARY KEY)".to_string()])
-            .unwrap();
-        let ctx = exec_context::for_driver(&d);
+        let d = shared(&["CREATE TABLE t (id INTEGER PRIMARY KEY)".to_string()]);
+        let ctx = exec_context::for_driver(d.clone());
         let read = |db: WireValue| {
             with_ambient_context(&ctx, || {
                 execute_sql(payload(vec![
@@ -2341,7 +2266,7 @@ mod tests {
         use crate::connection_routing::{
             ConnectionRegistry, ReaderWriterPools, RoutingConfig, StickyOptions, WriterStickyClock,
         };
-        use std::sync::{Arc, Mutex};
+        use std::sync::Mutex;
 
         let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
         let routing = RoutingConfig {
@@ -2356,7 +2281,7 @@ mod tests {
                 ..Default::default()
             }),
         };
-        let ctx = exec_context::for_routing(&routing).unwrap();
+        let ctx = exec_context::for_routing(Arc::new(routing)).unwrap();
         let issue = |write: Option<bool>, sql: &str| {
             // A READ carries NO control record at all (the emitter omits the port); a write carries the
             // run mode, whose `returning` picks the SEAM.
@@ -2372,7 +2297,14 @@ mod tests {
                     WireValue::Null,
                 ));
             }
-            with_ambient_context(&ctx, || execute_sql(payload(ports))).unwrap();
+            // A write needs a transaction.
+            let run = || execute_sql(payload(ports.clone()));
+            if write.is_some() {
+                with_ambient_transaction(&ctx, run)
+            } else {
+                with_ambient_context(&ctx, run)
+            }
+            .unwrap();
         };
         issue(None, "SELECT id FROM users");
         issue(
@@ -2386,16 +2318,23 @@ mod tests {
         // is on the WRITER *and* on the ROW seam (`all`), the plain write on the WRITE seam (`run`).
         assert_eq!(
             log.lock().unwrap().as_slice(),
-            ["reader:all", "writer:all", "writer:run"],
+            [
+                "reader:all",
+                "writer:checkout",
+                "writer:run",
+                "writer:all",
+                "writer:run",
+                "writer:checkout",
+                "writer:run",
+                "writer:run",
+                "writer:run"
+            ],
         );
 
         // The shape that pairs with those seams, end-to-end on a real sqlite: a RETURNING write returns
         // its ROWS, a non-returning one the `[{changes,lastInsertRowid}]` summary.
-        use crate::driver::SqliteDriver;
-        let d = SqliteDriver::in_memory(&[
-            "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)".to_string(),
-        ])
-        .unwrap();
+
+        let d = shared(&["CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)".to_string()]);
         let insert = |returning: bool, sql: &str| {
             let ports = vec![
                 opts(
@@ -2407,8 +2346,8 @@ mod tests {
                 ("params", wlist(vec![WireValue::Str("A".into())])),
                 ("sql", WireValue::Str(sql.to_string().into())),
             ];
-            with_ambient_context(&exec_context::for_driver(&d), || {
-                execute_sql(payload(ports))
+            with_ambient_transaction(&exec_context::for_driver(d.clone()), || {
+                execute_sql(payload(ports.clone()))
             })
             .unwrap()
         };
@@ -2448,9 +2387,9 @@ mod tests {
             WriterStickyClock,
         };
         use crate::middleware::{
-            create_middleware, use_middleware, with_middleware_scope, SqlHookFn, SqlNext,
+            create_middleware, use_middleware, with_middleware_scope, Next, SqlHook,
         };
-        use std::sync::{Arc, Mutex};
+        use std::sync::Mutex;
 
         let pools: SeamLog = Arc::new(Mutex::new(Vec::new()));
         let routing = RoutingConfig {
@@ -2469,7 +2408,7 @@ mod tests {
                 ..StickyOptions::default()
             }),
         };
-        let ctx = exec_context::for_routing(&routing).unwrap();
+        let ctx = exec_context::for_routing(Arc::new(routing)).unwrap();
         let read = || {
             with_ambient_context(&ctx, || {
                 execute_sql(payload(vec![
@@ -2485,17 +2424,20 @@ mod tests {
 
         let seen = Arc::new(Mutex::new(Vec::<String>::new()));
         let observed = Arc::clone(&seen);
-        with_middleware_scope(|| {
-            let mw = create_middleware::<(), _, fn() -> ()>(
-                Some(SqlHookFn(
-                    move |sql: &str, params: &[Value], next: &SqlNext| {
-                        observed.lock().unwrap().push(sql.to_string());
-                        next(sql, params)
-                    },
-                )),
-                None,
-            );
-            use_middleware(&mw);
+        struct Observer(Arc<Mutex<Vec<String>>>);
+        impl SqlHook for Observer {
+            async fn wrap(
+                &self,
+                sql: &str,
+                params: &[Value],
+                next: Next<'_>,
+            ) -> Result<crate::SeamResult, crate::SqlFailure> {
+                self.0.lock().unwrap().push(sql.to_string());
+                next.run(sql, params).await
+            }
+        }
+        crate::blocking::wait(with_middleware_scope(async {
+            use_middleware(&create_middleware(Some(Observer(observed)), None::<fn()>));
             with_ambient_transaction(&ctx, || {
                 // A READ inside the tx: its intent says READER, but the tx PIN wins — this is the
                 // "a read in a transaction sticks to the tx connection" half.
@@ -2519,7 +2461,8 @@ mod tests {
                 .map(|_| ())
             })
             .unwrap();
-        });
+        }))
+        .unwrap();
 
         // (1) the BEGIN is drawn from the WRITER pool, and (2) BOTH body statements — the READ included
         // — ran on that same tx connection, never on the reader.
@@ -2562,11 +2505,11 @@ mod tests {
     #[test]
     fn a_failing_rollback_does_not_mask_the_body_error() {
         use crate::connection_routing::test_support::{failing_stub, SeamLog};
-        use std::sync::{Arc, Mutex};
+        use std::sync::Mutex;
 
         let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
         let driver = failing_stub("solo", &log, "ROLLBACK");
-        let ctx = exec_context::for_driver(driver.as_ref());
+        let ctx = exec_context::for_driver(driver);
 
         let outcome: Result<(), BehaviorError> =
             with_ambient_transaction(&ctx, || Err(BehaviorError::new("BOOM", "mid-tx failure")));

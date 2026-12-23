@@ -2,7 +2,7 @@
 #
 # A litedbmodel-CONSUMER + conformance harness: it drives the bc-GENERATED covered modules
 # (src/gen/<dialect>.rs, written by conformance/gen-livedb.ts) against live docker Postgres + MySQL
-# through litedbmodel_runtime's op-agnostic leaves, and byte-compares each vector against the frozen
+# through litedbmodel_runtime, and byte-compares each vector against the frozen
 # corpus. A workspace MEMBER (so `cargo run -p livedb_runner` resolves it) but NOT a default-member —
 # the SQLite conformance bar (`cargo build`/`cargo test` with no -p) stays lean and pulls neither the
 # postgres nor mysql crate; the live drivers arrive only with `--features livedb`.
@@ -17,7 +17,7 @@ name = "livedb_runner"
 path = "src/main.rs"
 
 [dependencies]
-# The op-agnostic leaves + live drivers the generated modules call. `livedb` pulls the postgres/mysql
+# What the generated modules call, and the live drivers. `livedb` pulls the postgres/mysql
 # drivers; without it the crate still compiles (the connection code is feature-gated), matching orm_bench.
 litedbmodel_runtime = { path = "../litedbmodel_runtime", default-features = false }
 # Pin the transitive behavior-contracts to the EXACT version the rust/ workspace lock uses (the runtime
@@ -26,6 +26,9 @@ behavior-contracts = { version = "=0.13.34", default-features = false }
 # Parse the pure-JSON corpus + build the machine-comparable result/summary (a runner-only dep).
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 
+# The generated functions are async.
+tokio = { version = "1.53.3", features = ["rt-multi-thread"], optional = true }
+
 [features]
 default = []
-livedb = ["litedbmodel_runtime/livedb"]
+livedb = ["litedbmodel_runtime/livedb", "dep:tokio"]

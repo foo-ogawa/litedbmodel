@@ -145,6 +145,8 @@ export class SqliteDriver implements DBDriver {
   readonly name = 'sqlite';
 
   private db: BetterSqlite3Database | null = null;
+  /** Where this driver is while its database is open. */
+  openIn?: Set<SqliteDriver>;
   private config: DBConfig;
   private logger: Logger;
   /** Settles once every caller that took or queued for the connection has given it back; `null` ⇒ free. */
@@ -167,6 +169,7 @@ export class SqliteDriver implements DBDriver {
 
         // Enable WAL mode for better concurrent access
         this.db.exec('PRAGMA journal_mode = WAL');
+        this.openIn?.add(this);
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND') {
           throw new Error(
@@ -253,6 +256,7 @@ export class SqliteDriver implements DBDriver {
    */
   async close(): Promise<void> {
     if (this.db) {
+      this.openIn?.delete(this);
       this.db.close();
       this.db = null;
     }

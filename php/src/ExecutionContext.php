@@ -246,7 +246,14 @@ final class PdoConnection implements PositionalConnection
         // sequence, and the raise aborts the transaction. It reports 0 there, as the other languages do.
         $info = new RunInfo($stmt->rowCount(), $this->driver() === 'pgsql' ? 0 : (int) $this->pdo->lastInsertId());
         if ($stmt->columnCount() > 0) {
-            self::close($stmt);
+            try {
+                $stmt->fetchAll(\PDO::FETCH_NUM); // SQLite ends the statement, and reports a failure to commit, with the last row
+                if ($stmt->errorCode() !== '00000') {
+                    throw self::failure($stmt);
+                }
+            } finally {
+                self::close($stmt);
+            }
         }
         return $info;
     }
@@ -364,46 +371,6 @@ final class PdoConnection implements PositionalConnection
     }
 }
 
-/**
- * A {@see Connection} view over a tx's OWNED {@see PdoTxConnection} handle. The seam resolves this
- * (via `connectionFor`) for every statement inside a tx of the tx's own database — an unnamed one, or one naming that
- * database — so all of THOSE run on the SAME owned connection (a statement naming a DIFFERENT database is rejected instead). It funnels `execute`/`run` to the handle's PDO — the SAME single `\PDO` the tx issued
- * its `BEGIN` on — so a statement mis-routed to a DIFFERENT (autocommit) connection would escape the
- * transaction (the mutation the atomicity "teeth" test exploits).
- */
-final class TxConnectionAdapter implements PositionalConnection
-{
-    public function __construct(private readonly PdoTxConnection $tx)
-    {
-    }
-
-    public function execute(string $sql, array $params): array
-    {
-        return $this->tx->all($sql, $params);
-    }
-
-    public function rows(string $sql, array $params, array $columns): array
-    {
-        return $this->tx->open()->rows($sql, $params, $columns);
-    }
-
-    public function namedRows(string $sql, array $params, ?array &$at): array
-    {
-        return $this->tx->open()->namedRows($sql, $params, $at);
-    }
-
-    public function run(string $sql, array $params): RunInfo
-    {
-        return $this->tx->run($sql, $params);
-    }
-
-    public function control(string $sql): void
-    {
-        // The runtime BEGIN/COMMIT/ROLLBACK/isolation-SET on the SAME owned tx connection (Phase D #96).
-        $this->tx->control($sql);
-    }
-}
-
 // ── The SQL driver seam (§5) — prepare + beginTx over a \PDO ───────────────────
 
 /**
@@ -481,26 +448,35 @@ final class PdoDriver
                 return $tx;
             }
             try {
-                $tx->all('SELECT 1', []);
+                $tx->execute('SELECT 1', []);
                 return $tx;
             } catch (\Throwable $e) {
                 $tx->release(true);
                 if ($attempt >= $checkAttempts) {
                     throw $e;
                 }
-                if ($this->connect !== null) {
-                    // Dropping the last reference to the dead \PDO closes it.
-                    $this->use(($this->connect)());
-                }
+                $this->reconnect();
             }
         }
+    }
+
+    /** Replace a connection that is lost; false for a caller's `\PDO`, whose parameters this driver does not have. */
+    public function reconnect(): bool
+    {
+        if ($this->connect === null) {
+            return false;
+        }
+        // Dropping the last reference to the dead \PDO closes it.
+        $this->use(($this->connect)());
+        return true;
     }
 }
 
 /**
  * The OWNED tx handle over a `\PDO` (Phase A / #79) — the PHP analogue of v1 `PoolTransaction` /
  * go's `*sql.Tx` / python's `_SqliteTxConnection`. It holds ONE connection (PHP's single `\PDO`) for
- * the transaction's whole duration: every statement in the tx body of the tx's own database runs on it (`all` / `run`)
+ * the transaction's whole duration: every statement in the tx body of the tx's own database runs on it, as the
+ * {@see Connection} its ctx pins
  * — a statement naming a DIFFERENT database is rejected — the
  * tx ends by running {@see commit()} / {@see rollback()} on the SAME owned connection, and the
  * combinator then {@see release()}s it EXACTLY ONCE.
@@ -511,7 +487,7 @@ final class PdoDriver
  * commit/rollback that itself throws — the leak the #78 self-release model missed). {@see release()}
  * is idempotent (a second call is a no-op).
  */
-final class PdoTxConnection
+final class PdoTxConnection implements PositionalConnection
 {
     private bool $released = false;
     /** How many times {@see release()} actually ran its body (must be EXACTLY 1 over a tx lifetime). */
@@ -541,7 +517,7 @@ final class PdoTxConnection
      * The connection, for as long as the transaction is open: a statement issued through a ctx kept after the
      * transaction ended would run outside any transaction.
      */
-    public function open(): PdoConnection
+    private function open(): PdoConnection
     {
         if ($this->released) {
             throw new TransactionClosedError();
@@ -549,18 +525,21 @@ final class PdoTxConnection
         return $this->conn;
     }
 
-    /**
-     * @param list<mixed> $params
-     * @return list<\stdClass>
-     */
-    public function all(string $sql, array $params): array
+    public function execute(string $sql, array $params): array
     {
         return $this->open()->execute($sql, $params);
     }
 
-    /**
-     * @param list<mixed> $params
-     */
+    public function rows(string $sql, array $params, array $columns): array
+    {
+        return $this->open()->rows($sql, $params, $columns);
+    }
+
+    public function namedRows(string $sql, array $params, ?array &$at): array
+    {
+        return $this->open()->namedRows($sql, $params, $at);
+    }
+
     public function run(string $sql, array $params): RunInfo
     {
         return $this->open()->run($sql, $params);
@@ -710,6 +689,14 @@ final class MiddlewareChain
 class ExecutionContext
 {
     /**
+     * The runtime's transaction is open on this ctx, and the ctx is not read-only: with no read-only scope around it a
+     * write is allowed, and {@see checkWriteAllowed()} has nothing to decide.
+     *
+     * @internal
+     */
+    public readonly bool $writable;
+
+    /**
      * @param Connection|null $pinned the pinned tx connection (present ⇒ tx-scoped ctx; every statement
      *        of the tx's own database (an unnamed one, or one naming that database) resolves it).
      * @param bool $readOnly the READ-ONLY marker (Phase B / #85 write=tx guard — mirror v1 `withWriter` /
@@ -722,6 +709,7 @@ class ExecutionContext
         private readonly ?Connection $pinned = null,
         private readonly bool $readOnly = false,
     ) {
+        $this->writable = $pinned !== null && !$readOnly;
     }
 
     /** The primary driver (the non-tx provider; the tx path never fans out on PHP's single \PDO). */
@@ -736,6 +724,16 @@ class ExecutionContext
      * derivation — shares that connection and so its transaction; a ctx over another `\PDO` does not.
      */
     public function pinOwner(): object
+    {
+        return $this->driver->pdo();
+    }
+
+    /**
+     * The `\PDO` a write naming the database `$db` runs on outside a transaction of the runtime.
+     *
+     * @internal
+     */
+    public function writerPdo(?string $db): \PDO
     {
         return $this->driver->pdo();
     }
@@ -869,13 +867,14 @@ final class StatementIntent
     /** A tx-CONTROL intent (write=true so it resolves the tx-owned connection; `control` tagged). */
     public static function control(): StatementIntent
     {
-        return new StatementIntent(true, null, true);
+        return CONTROL_INTENT;
     }
 }
 
-/** The intent of a read, and of a write, on the default database. */
+/** The intent of a read, of a write, and of tx-control, on the default database. */
 const READ_INTENT = new StatementIntent(false);
 const WRITE_INTENT = new StatementIntent(true);
+const CONTROL_INTENT = new StatementIntent(true, null, true);
 
 // ── The central seam (§2) — the ONLY place SQL meets a connection ─────────────
 
@@ -961,7 +960,11 @@ function run(ExecutionContext $ctx, string $sql, array $params, ?StatementIntent
  */
 function runControl(ExecutionContext $ctx, string $sql): void
 {
-    $conn = $ctx->connectionFor(StatementIntent::control());
+    $conn = $ctx->connectionFor(CONTROL_INTENT);
+    if ($ctx->middleware->isEmpty()) {
+        $conn->control($sql);
+        return;
+    }
     $ctx->middleware->wrap($sql, [], static function (string $s, array $p) use ($conn): RunInfo {
         $conn->control($s);
         // The chain terminal returns a uniform RunInfo (tx-control affects no reportable rows); the
@@ -1107,22 +1110,32 @@ function withTransactionDecided(ExecutionContext $ctx, callable $body, array $be
  * they are. A transaction the application opened on its own `\PDO` is not one to join: `BEGIN` would commit it on
  * MySQL, and the end of this one would end it on PostgreSQL.
  *
+ * With `$reconnect`, a connection that turns out to be lost when the pool applies its session config — nothing of the
+ * transaction was sent yet — is replaced once.
+ *
  * @internal
  * @param callable(): mixed $transaction
  */
-function withTransactionConnection(ExecutionContext $ctx, callable $transaction): mixed
+function withTransactionConnection(ExecutionContext $ctx, callable $transaction, bool $reconnect = false): mixed
 {
     if (outerTransaction($ctx) !== null) {
         return $transaction();
     }
-    if ($ctx->driver()->pdo()->inTransaction()) {
+    if ($ctx->driver()->pdo()->inTransaction() && answers($ctx->driver()->connection())) {
         throw new \LogicException('transaction(): the connection already has a transaction open, which transaction() did not start');
     }
     $pool = $ctx->transactionPool();
     if ($pool === null) {
         return $transaction();
     }
-    $conn = $pool->acquire();
+    try {
+        $conn = $pool->acquire();
+    } catch (\Throwable $e) {
+        if (!$reconnect || !isConnectionError($e) || !$pool->backingDriver()->reconnect()) {
+            throw $e;
+        }
+        $conn = $pool->acquire();
+    }
     try {
         $result = $transaction();
     } catch (\Throwable $e) {
@@ -1131,6 +1144,22 @@ function withTransactionConnection(ExecutionContext $ctx, callable $transaction)
     }
     $pool->release($conn, false);
     return $result;
+}
+
+/**
+ * Does the connection answer? PDO goes on reporting the transaction that was open on a connection that is lost, and on
+ * PostgreSQL one that never was.
+ *
+ * @internal
+ */
+function answers(PdoConnection $conn): bool
+{
+    try {
+        $conn->execute('SELECT 1', []);
+        return true;
+    } catch (\Throwable) {
+        return false;
+    }
 }
 
 /**
@@ -1154,7 +1183,7 @@ function transactionAttempt(ExecutionContext $ctx, callable $body, array $before
     // Acquire the owned tx connection handle — NO SQL issued yet (Phase D #96): the prelude + BEGIN are
     // issued THROUGH the seam below, on the pinned connection, so a middleware observes them.
     $tx = $ctx->driver()->beginTx($checkAttempts);
-    $txCtx = $ctx->withConnection(new TxConnectionAdapter($tx), true);
+    $txCtx = $ctx->withConnection($tx, true);
 
     // `destroy` starts true: the connection is only proven clean once a COMMIT/ROLLBACK completes
     // without throwing. ANY failure below (body error, or a commit/rollback that itself throws)
@@ -1231,39 +1260,32 @@ final class TxAmbient
 {
     /** @var array<int, ExecutionContext> the pinned ctx per owner, keyed by the owner's object id. @internal */
     public static array $pins = [];
+    /** THIS scope and every one inside it are read-only: {@see checkWriteAllowed()} refuses a write. @internal */
+    public static bool $readOnly = false;
 
-    /** Pin `$ctx` under its owner; return ALL the PRIOR pins (for symmetric restore). */
+    /** Pin `$ctx` under its owner, in a read-only scope when it is read-only; return the PRIOR state (for symmetric restore). */
     public static function set(ExecutionContext $ctx): array
     {
-        $prev = self::$pins;
+        $prev = [self::$pins, self::$readOnly];
         self::$pins[spl_object_id($ctx->pinOwner())] = $ctx;
+        self::$readOnly = self::$readOnly || $ctx->readOnly();
         return $prev;
     }
 
     /**
-     * Restore previously-{@see set()} pins (the `finally`-side unwind).
+     * Restore the state {@see set()} returned (the `finally`-side unwind).
      *
-     * @param array<int, ExecutionContext> $prev
+     * @param array{array<int, ExecutionContext>, bool} $prev
      */
     public static function restore(array $prev): void
     {
-        self::$pins = $prev;
+        [self::$pins, self::$readOnly] = $prev;
     }
 
     /** The ctx pinned for `$ctx`'s owner in THIS scope, or `null`. */
     public static function for(ExecutionContext $ctx): ?ExecutionContext
     {
         return self::$pins[spl_object_id($ctx->pinOwner())] ?? null;
-    }
-
-    /**
-     * Every ctx pinned in THIS scope, whatever its owner.
-     *
-     * @return list<ExecutionContext>
-     */
-    public static function pinned(): array
-    {
-        return array_values(self::$pins);
     }
 }
 
@@ -1284,6 +1306,9 @@ function currentContext(ExecutionContext $ctx): ?ExecutionContext
  */
 function outerTransaction(ExecutionContext $ctx): ?ExecutionContext
 {
+    if (TxAmbient::$pins === []) {
+        return null;
+    }
     $pinned = currentContext($ctx);
     return $pinned !== null && $pinned->inTransaction() ? $pinned : null;
 }
@@ -1308,61 +1333,44 @@ function runWithPinnedContext(ExecutionContext $ctx, callable $fn): mixed
 
 // ── The write=tx GUARD seam (Phase B / #85) ────────────────────────────────────
 
-/**
- * Is THIS execution scope inside an active transaction? Reads every pinned ctx: like the TS
- * `txActiveStore`, the guard marker belongs to the scope, not to one context.
- */
-function ambientInTransaction(): bool
-{
-    foreach (TxAmbient::pinned() as $pinned) {
-        if ($pinned->inTransaction()) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/**
- * Is THIS execution scope a READ-ONLY context? Reads every pinned ctx's read-only marker: like the TS
- * `readOnlyStore`, the marker belongs to the scope, not to one context.
- */
+/** Is THIS execution scope read-only ({@see withWriter()}, or a pinned read-only ctx)? */
 function ambientReadOnly(): bool
 {
-    foreach (TxAmbient::pinned() as $pinned) {
-        if ($pinned->readOnly()) {
-            return true;
-        }
-    }
-    return false;
+    return TxAmbient::$readOnly;
 }
 
 /**
- * Enforce the write=tx guard against the AMBIENT ({@see TxAmbient})-propagated tx/read-only markers
- * (mirror v1 `_checkWriteAllowed` / the TS `checkWriteAllowed`). A write in a read-only scope →
- * {@see WriteInReadOnlyContextError}; a write with NO active transaction →
- * {@see WriteOutsideTransactionError}. Read-only is checked FIRST (v1 order). The PHP port reads the
- * guard state from the ambient holder (not an explicit ctx arg) so a bare model-level write — which
- * only has the raw `\PDO` — still sees the caller's {@see transaction()} scope.
+ * May a write run on `$ctx`? The ONE decision of every declared write — a generated module's and
+ * {@see runGuarded()}'s — made before its SQL, its middleware and its connection.
+ *
+ * In a read-only scope it throws {@see WriteInReadOnlyContextError}. With no transaction open on `$ctx` it throws
+ * {@see WriteOutsideTransactionError}: one that is open on another ctx is not this write's. A transaction the
+ * application began on the `\PDO` it handed over counts, since the application decides how it ends.
+ *
+ * @param string|null $db the database the write names
  */
-function checkWriteAllowedAmbient(string $operation, ?string $model = null): void
+function checkWriteAllowed(ExecutionContext $ctx, ?string $operation = null, ?string $model = null, ?string $db = null): void
 {
-    checkWriteAllowed($operation, $model, ambientInTransaction(), ambientReadOnly());
+    if (TxAmbient::$readOnly || $ctx->readOnly()) {
+        throw new WriteInReadOnlyContextError($operation, $model);
+    }
+    if (!$ctx->inTransaction() && outerTransaction($ctx) === null && !$ctx->writerPdo($db)->inTransaction()) {
+        throw new WriteOutsideTransactionError($operation, $model);
+    }
 }
 
 /**
- * GUARDED write seam (mirror the TS `runGuarded` / go `RunGuarded` / py `run_guarded`): enforce the
- * write=tx guard ({@see checkWriteAllowedAmbient()}) for a DATA-mutating statement, then delegate to
- * {@see run()}. A write issued OUTSIDE a {@see transaction()} throws {@see WriteOutsideTransactionError};
- * a write in a read-only scope throws {@see WriteInReadOnlyContextError}. Tx-control statements
- * (BEGIN/COMMIT/ROLLBACK/SET) are NOT guarded — the tx runtime issues them to OPEN the very scope the
- * guard checks.
+ * GUARDED write seam (mirror the TS `runGuarded` / go `RunGuarded` / py `run_guarded`): {@see run()} for a
+ * DATA-mutating statement {@see checkWriteAllowed()} allows, on the transaction open on `$ctx`'s owner. Tx-control
+ * statements (BEGIN/COMMIT/ROLLBACK/SET) are NOT guarded — the tx runtime issues them to OPEN the very transaction
+ * the guard looks for.
  *
  * @param list<mixed> $params
  */
 function runGuarded(ExecutionContext $ctx, string $sql, array $params, string $operation, ?string $model = null): RunInfo
 {
-    checkWriteAllowedAmbient($operation, $model);
-    return run($ctx, $sql, $params, StatementIntent::write());
+    checkWriteAllowed($ctx, $operation, $model);
+    return run(outerTransaction($ctx) ?? $ctx, $sql, $params, StatementIntent::write());
 }
 
 // ── The PUBLIC user-controlled transaction boundary (Phase B-core / #86, PHP) ──
@@ -1375,8 +1383,8 @@ function runGuarded(ExecutionContext $ctx, string $sql, array $params, string $o
  *
  * ```php
  * transaction($ctx, function () {
- *     runGuarded(currentContext($ctx), $aSql, $aArgs, 'WRITE', $aModel);  // ← every op inside JOINS this
- *     runGuarded(currentContext($ctx), $bSql, $bArgs, 'WRITE', $bModel);  //    ONE boundary: one conn,
+ *     runGuarded($ctx, $aSql, $aArgs, 'WRITE', $aModel);  // ← every op inside JOINS this
+ *     runGuarded($ctx, $bSql, $bArgs, 'WRITE', $bModel);  //    ONE boundary: one conn,
  * }, new TransactionOptions(isolation: IsolationLevel::Serializable));  //  one BEGIN…COMMIT, all-or-nothing
  * ```
  *
@@ -1411,12 +1419,12 @@ function transaction(
     ?TransactionOptions $options = null,
     string $dialectName = 'postgres',
 ): mixed {
-    $opts = $options ?? new TransactionOptions();
+    $opts = $options ?? DEFAULT_TRANSACTION_OPTIONS;
 
     // Validate + build the isolation prelude BEFORE acquiring a connection (fail-closed: SQLite + a
     // level is a hard error; an unsupported isolation must not open a tx it can't honor).
     [$before, $after] = isolationPrelude($dialectName, $opts->isolation);
-    return withTransactionConnection($ctx, static fn (): mixed => transactionAttempts($ctx, $fn, $opts, $before, $after));
+    return withTransactionConnection($ctx, static fn (): mixed => transactionAttempts($ctx, $fn, $opts, $before, $after), $opts->retryOnError && $opts->retryLimit > 1);
 }
 
 /**
@@ -1455,7 +1463,7 @@ function transactionAttempts(ExecutionContext $ctx, callable $fn, TransactionOpt
 
         try {
             return transactionAttempt($ctx, $body, $before, $after, $checkAttempts);
-        } catch (WriteOutsideTransactionError | WriteInReadOnlyContextError $e) {
+        } catch (WriteRefusedError $e) {
             // A guard rejection is a programming error, never retryable — re-throw immediately.
             throw $e;
         } catch (\Throwable $error) {

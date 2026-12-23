@@ -58,12 +58,11 @@ import { DBModel, model, column, ColumnsOf, closeAllPools, hasMany, belongsTo } 
 // of the go/rust/python/php native cells, and the path litedbmodel v2 ships. The `litedbmodel (codegen)`
 // row measures THIS; the `litedbmodel (runtime)` row measures the imperative DBModel path that builds its
 // SQL per call. Both are litedbmodel 2.1.0 — two execution modes, not two versions. Inputs come from the
-// ONE shared per-op input SSoT (crosslang/contract.ts), so this cell issues the same logical work as
-// every other cell.
+// ONE shared per-op input SSoT (crosslang/contract.ts), except where the other columns here use a different
+// row (CODEGEN_INPUT below), so every column of a row does the same logical work.
 import { leafHandlersAsync, pgConnectionPool, PooledAsyncContext, transaction, configurePgDeboxTypeParsers } from 'litedbmodel/scp';
-import { ORM_OP_INPUT } from './crosslang/contract.js';
+import { ORM_OP_INPUT, ORM_WRITE_OP_IDS } from './crosslang/contract.js';
 import { resolveInput } from './crosslang/ts-cell/cell.js';
-import { TX_OPS } from './crosslang/ts-cell/expectations.js';
 import { bindTypedAsync } from './crosslang/ts-cell/behaviors_postgres.js';
 // Per-op DB reset (setup.ts is the seed SSoT). Every op is measured on the SAME clean general graph —
 // the crosslang cells reset per op too; without it, a write op's mutations to seed rows leak into later
@@ -608,9 +607,17 @@ async function main() {
   const codegenCtx = new PooledAsyncContext(pgConnectionPool(codegenPool as never));
   const codegenFacade = bindTypedAsync(leafHandlersAsync({ execAsync: codegenCtx, dialect: 'postgres' })) as unknown as Record<string, (input?: Record<string, unknown>) => Promise<unknown>>;
   let codegenWriteCounter = 1_000_000; // distinct email/id namespace from the runtime cell's counters
+  // The rows the other columns read and write: a user with 5 posts, and a new email per upsert.
+  const CODEGEN_INPUT: typeof ORM_OP_INPUT = {
+    ...ORM_OP_INPUT,
+    nestedFindUnique: { email: 'user500@example.com' },
+    upsert: { ...ORM_OP_INPUT.upsert, email: 'upsert{it}@bench.com' },
+    nestedUpsert: { ...ORM_OP_INPUT.nestedUpsert, email: 'nupsert{it}@bench.com' },
+    upsertMany: ORM_OP_INPUT.createMany,
+  };
   const codegenFn = (op: string) => async (): Promise<unknown> => {
-    const input = resolveInput(ORM_OP_INPUT, op, codegenWriteCounter++);
-    const result = TX_OPS.has(op)
+    const input = resolveInput(CODEGEN_INPUT, op, codegenWriteCounter++);
+    const result = ORM_WRITE_OP_IDS.has(op)
       ? await transaction(codegenCtx, () => codegenFacade[op](input) as Promise<unknown>, {}, 'postgres')
       : await codegenFacade[op](input);
     if (op === 'nestedRelations' || op === 'compositeRelations') {
@@ -987,11 +994,11 @@ async function main() {
         },
         { 
           orm: PRISMA, 
-          fn: () => prisma.$transaction(async (tx) => tx.user.create({
-            data: {
+          fn: () => prisma.$transaction(async (tx) => tx.user.createMany({
+            data: [{
               email: `bench${createCounter++}@example.com`,
               name: 'Benchmark User',
-            },
+            }],
           }))
         },
         { 
@@ -1002,8 +1009,7 @@ async function main() {
                 email: `bench${createCounter++}@example.com`,
                 name: 'Benchmark User',
               })
-              .returningAll()
-              .executeTakeFirst()
+              .execute()
           )
         },
         { 
@@ -1014,18 +1020,16 @@ async function main() {
                 email: `bench${createCounter++}@example.com`,
                 name: 'Benchmark User',
               })
-              .returning()
           )
         },
         { 
           orm: TYPEORM, 
-          fn: () => typeormDS.transaction(async (em) => {
-            const user = em.create(TypeORMUser, {
-              email: `bench${createCounter++}@example.com`,
-              name: 'Benchmark User',
-            });
-            return em.save(user);
-          })
+          fn: () => typeormDS.transaction(async (em) =>
+            em.createQueryBuilder().insert().into(TypeORMUser)
+              .values({ email: `bench${createCounter++}@example.com`, name: 'Benchmark User' })
+              .updateEntity(false)
+              .execute()
+          )
         },
       ],
     },
@@ -1061,6 +1065,7 @@ async function main() {
                 create: { title: 'Nested Post', content: 'Content' },
               },
             },
+            select: { id: true },
           }))
         },
         { 
@@ -1071,7 +1076,7 @@ async function main() {
                 email: `nested${createCounter++}@example.com`,
                 name: 'Nested User',
               })
-              .returningAll()
+              .returning('id')
               .executeTakeFirstOrThrow();
             await trx.insertInto('benchmark_posts')
               .values({
@@ -1091,7 +1096,7 @@ async function main() {
                 email: `nested${createCounter++}@example.com`,
                 name: 'Nested User',
               })
-              .returning();
+              .returning({ id: drizzleUsers.id });
             await tx.insert(drizzlePosts)
               .values({
                 title: 'Nested Post',
@@ -1104,18 +1109,16 @@ async function main() {
         { 
           orm: TYPEORM, 
           fn: () => typeormDS.transaction(async (em) => {
-            const user = em.create(TypeORMUser, {
-              email: `nested${createCounter++}@example.com`,
-              name: 'Nested User',
-            });
-            const savedUser = await em.save(user);
-            const post = em.create(TypeORMPost, {
-              title: 'Nested Post',
-              content: 'Content',
-              author_id: savedUser.id,
-            });
-            await em.save(post);
-            return savedUser;
+            const result = await em.createQueryBuilder().insert().into(TypeORMUser)
+              .values({ email: `nested${createCounter++}@example.com`, name: 'Nested User' })
+              .returning('id')
+              .updateEntity(false)
+              .execute();
+            await em.createQueryBuilder().insert().into(TypeORMPost)
+              .values({ title: 'Nested Post', content: 'Content', author_id: result.raw[0].id })
+              .updateEntity(false)
+              .execute();
+            return result;
           })
         },
       ],
@@ -1133,7 +1136,7 @@ async function main() {
         },
         { 
           orm: PRISMA, 
-          fn: () => prisma.$transaction(async (tx) => tx.user.update({
+          fn: () => prisma.$transaction(async (tx) => tx.user.updateMany({
             where: { id: 100 },
             data: { name: 'Updated User' },
           }))
@@ -1190,6 +1193,7 @@ async function main() {
                 },
               },
             },
+            select: { id: true },
           }))
         },
         { 
@@ -1239,16 +1243,20 @@ async function main() {
               [LiteUser.email, `upsert${upsertCounter++}@example.com`],
               [LiteUser.name, 'Upsert User'],
             ],
-            { onConflict: LiteUser.email, onConflictUpdate: [LiteUser.name], returning: true }
+            { onConflict: LiteUser.email, onConflictUpdate: [LiteUser.name] }
           )) 
         },
         { 
           orm: PRISMA, 
-          fn: () => prisma.$transaction(async (tx) => tx.user.upsert({
-            where: { email: `upsert${upsertCounter++}@example.com` },
-            update: { name: 'Upsert User' },
-            create: { email: `upsert${upsertCounter}@example.com`, name: 'Upsert User' },
-          }))
+          fn: () => prisma.$transaction(async (tx) => {
+            const email = `upsert${upsertCounter++}@example.com`;
+            return tx.user.upsert({
+              where: { email },
+              update: { name: 'Upsert User' },
+              create: { email, name: 'Upsert User' },
+              select: { id: true },
+            });
+          })
         },
         { 
           orm: KYSELY, 
@@ -1279,10 +1287,11 @@ async function main() {
         { 
           orm: TYPEORM, 
           fn: () => typeormDS.transaction(async (em) =>
-            em.upsert(TypeORMUser,
-              { email: `upsert${upsertCounter++}@example.com`, name: 'Upsert User' },
-              ['email']
-            )
+            em.createQueryBuilder().insert().into(TypeORMUser)
+              .values({ email: `upsert${upsertCounter++}@example.com`, name: 'Upsert User' })
+              .orUpdate(['name'], ['email'])
+              .updateEntity(false)
+              .execute()
           )
         },
       ],
@@ -1314,14 +1323,16 @@ async function main() {
         { 
           orm: PRISMA, 
           fn: () => prisma.$transaction(async (tx) => {
+            const email = `nupsert${upsertCounter++}@example.com`;
             const user = await tx.user.upsert({
-              where: { email: `nupsert${upsertCounter++}@example.com` },
+              where: { email },
               update: { name: 'Nested Upsert' },
               create: {
-                email: `nupsert${upsertCounter}@example.com`,
+                email,
                 name: 'Nested Upsert',
                 posts: { create: { title: 'Upsert Post' } },
               },
+              select: { id: true },
             });
             return user;
           })
@@ -1335,7 +1346,7 @@ async function main() {
                 name: 'Nested Upsert',
               })
               .onConflict(oc => oc.column('email').doUpdateSet({ name: 'Nested Upsert' }))
-              .returningAll()
+              .returning('id')
               .executeTakeFirstOrThrow();
             await trx.insertInto('benchmark_posts')
               .values({ title: 'Upsert Post', author_id: user.id })
@@ -1355,7 +1366,7 @@ async function main() {
                 target: drizzleUsers.email,
                 set: { name: 'Nested Upsert' },
               })
-              .returning();
+              .returning({ id: drizzleUsers.id });
             await tx.insert(drizzlePosts)
               .values({ title: 'Upsert Post', author_id: user.id });
             return user;
@@ -1364,15 +1375,16 @@ async function main() {
         { 
           orm: TYPEORM, 
           fn: () => typeormDS.transaction(async (em) => {
-            const result = await em.upsert(TypeORMUser,
-              { email: `nupsert${upsertCounter++}@example.com`, name: 'Nested Upsert' },
-              ['email']
-            );
-            const user = await em.findOneBy(TypeORMUser, { email: `nupsert${upsertCounter}@example.com` });
-            if (user) {
-              const post = em.create(TypeORMPost, { title: 'Upsert Post', author_id: user.id });
-              await em.save(post);
-            }
+            const result = await em.createQueryBuilder().insert().into(TypeORMUser)
+              .values({ email: `nupsert${upsertCounter++}@example.com`, name: 'Nested Upsert' })
+              .orUpdate(['name'], ['email'])
+              .returning('id')
+              .updateEntity(false)
+              .execute();
+            await em.createQueryBuilder().insert().into(TypeORMPost)
+              .values({ title: 'Upsert Post', author_id: result.raw[0].id })
+              .updateEntity(false)
+              .execute();
             return result;
           })
         },
@@ -1401,8 +1413,9 @@ async function main() {
           fn: () => prisma.$transaction(async (tx) => {
             const user = await tx.user.create({
               data: { email: `del${createCounter++}@example.com`, name: 'Delete User' },
+              select: { id: true },
             });
-            return tx.user.delete({ where: { id: user.id } });
+            return tx.user.deleteMany({ where: { id: user.id } });
           })
         },
         { 
@@ -1410,7 +1423,7 @@ async function main() {
           fn: () => kysely.transaction().execute(async (trx) => {
             const user = await trx.insertInto('benchmark_users')
               .values({ email: `del${createCounter++}@example.com`, name: 'Delete User' })
-              .returningAll()
+              .returning('id')
               .executeTakeFirstOrThrow();
             return trx.deleteFrom('benchmark_users').where('id', '=', user.id).execute();
           })
@@ -1420,16 +1433,19 @@ async function main() {
           fn: () => drizzleDb.transaction(async (tx) => {
             const [user] = await tx.insert(drizzleUsers)
               .values({ email: `del${createCounter++}@example.com`, name: 'Delete User' })
-              .returning();
+              .returning({ id: drizzleUsers.id });
             return tx.delete(drizzleUsers).where(eq(drizzleUsers.id, user.id));
           })
         },
         { 
           orm: TYPEORM, 
           fn: () => typeormDS.transaction(async (em) => {
-            const user = em.create(TypeORMUser, { email: `del${createCounter++}@example.com`, name: 'Delete User' });
-            const saved = await em.save(user);
-            return em.delete(TypeORMUser, { id: saved.id });
+            const result = await em.createQueryBuilder().insert().into(TypeORMUser)
+              .values({ email: `del${createCounter++}@example.com`, name: 'Delete User' })
+              .returning('id')
+              .updateEntity(false)
+              .execute();
+            return em.delete(TypeORMUser, { id: result.raw[0].id });
           })
         },
       ],
@@ -1486,10 +1502,13 @@ async function main() {
         { 
           orm: TYPEORM, 
           fn: () => typeormDS.transaction(async (em) => {
-            return em.insert(TypeORMUser, Array.from({ length: 10 }, (_, i) => ({
-              email: `bulk${createCounter++}@example.com`,
-              name: `Bulk User ${i}`,
-            })));
+            return em.createQueryBuilder().insert().into(TypeORMUser)
+              .values(Array.from({ length: 10 }, (_, i) => ({
+                email: `bulk${createCounter++}@example.com`,
+                name: `Bulk User ${i}`,
+              })))
+              .updateEntity(false)
+              .execute();
           })
         },
       ],
@@ -1519,13 +1538,15 @@ async function main() {
           fn: () => prisma.$transaction(async (tx) => {
             // Prisma createMany doesn't support onConflict update
             // Must use individual upserts
-            return Promise.all(Array.from({ length: 10 }, (_, i) => 
-              tx.user.upsert({
-                where: { email: `upsertbulk${upsertCounter++}@example.com` },
+            return Promise.all(Array.from({ length: 10 }, (_, i) => {
+              const email = `upsertbulk${upsertCounter++}@example.com`;
+              return tx.user.upsert({
+                where: { email },
                 update: { name: `Upsert Bulk ${i}` },
-                create: { email: `upsertbulk${upsertCounter}@example.com`, name: `Upsert Bulk ${i}` },
-              })
-            ));
+                create: { email, name: `Upsert Bulk ${i}` },
+                select: { id: true },
+              });
+            }));
           })
         },
         { 
@@ -1536,7 +1557,7 @@ async function main() {
                 email: `upsertbulk${upsertCounter++}@example.com`,
                 name: `Upsert Bulk ${i}`,
               })))
-              .onConflict(oc => oc.column('email').doUpdateSet({ name: 'Upsert Bulk' }))
+              .onConflict(oc => oc.column('email').doUpdateSet(eb => ({ name: eb.ref('excluded.name') })))
               .execute();
           })
         },
@@ -1557,13 +1578,14 @@ async function main() {
         { 
           orm: TYPEORM, 
           fn: () => typeormDS.transaction(async (em) => {
-            return em.upsert(TypeORMUser, 
-              Array.from({ length: 10 }, (_, i) => ({
+            return em.createQueryBuilder().insert().into(TypeORMUser)
+              .values(Array.from({ length: 10 }, (_, i) => ({
                 email: `upsertbulk${upsertCounter++}@example.com`,
                 name: `Upsert Bulk ${i}`,
-              })),
-              ['email']
-            );
+              })))
+              .orUpdate(['name'], ['email'])
+              .updateEntity(false)
+              .execute();
           })
         },
       ],
@@ -1594,7 +1616,7 @@ async function main() {
           fn: () => prisma.$transaction(async (tx) => {
             // Prisma requires individual updates - N queries
             return Promise.all(Array.from({ length: 10 }, (_, i) => 
-              tx.user.update({
+              tx.user.updateMany({
                 where: { id: 100 + i },
                 data: { name: `Updated Different ${i}` },
               })

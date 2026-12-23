@@ -119,7 +119,7 @@ test('postgres: a deferred array cast infers the type of its values; an EMPTY li
 
 test('write routes through the run seam and returns the affected summary', () => {
   const calls: Call[] = [];
-  const ctx: LeafContext = { exec: contextForConnection(recordingConn(calls)), dialect: 'sqlite' };
+  const ctx: LeafContext = { exec: contextForConnection({ ...recordingConn(calls), inTransaction: true }), dialect: 'sqlite' };
   const out = executeSQL({ sql: 'INSERT INTO users(id,name) VALUES (?,?)', params: [30, 'C'], write: { returning: false } }, ctx);
   expect(calls[0].kind).toBe('run');
   expect(out[0].changes).toBe(1n); // the summary is bc `int` on BOTH fields (the declared contract)
@@ -436,10 +436,12 @@ test('#207 — the RUN MODE, not the seam branch, picks the pool: a RETURNING wr
     registry: ConnectionRegistry.fromDefault({ reader: recording('reader'), writer: recording('writer') }).build(),
     sticky: new WriterStickyClock({ useWriterAfterTransaction: false }),
   };
-  const handler = leafHandlersAsync({ execAsync: new PooledAsyncContext(routing), dialect: 'postgres' }).executeSQL;
+  const exec = new PooledAsyncContext(routing);
+  const handler = leafHandlersAsync({ execAsync: exec, dialect: 'postgres' }).executeSQL;
   const ctx = { nodeId: 'n0', component: 'executeSQL' };
+  // One transaction per write: its connection is the one the write runs on.
   const call = (write: unknown) =>
-    handler({ sql: 'INSERT INTO users (name) VALUES (?) RETURNING id', params: ['A'], opts: { db: null, write, whereDynamic: null, guard: null } } as unknown as Record<string, Value>, ctx);
+    withTransactionAsync(exec, async () => handler({ sql: 'INSERT INTO users (name) VALUES (?) RETURNING id', params: ['A'], opts: { db: null, write, whereDynamic: null, guard: null } } as unknown as Record<string, Value>, ctx));
 
   // A plain READ (the bounded payload that omits `opts` entirely) → the READER.
   await handler({ sql: 'SELECT id FROM users', params: [] } as unknown as Record<string, Value>, ctx);

@@ -54,7 +54,7 @@ import { Db } from '../../src/scp/leaf-transport.js';
 interface UserRow { id: Int; email: string | null; name: string | null }
 /** `benchmark_posts` full projection (filterPaginateSort). */
 interface PostFullRow { id: Int; title: string | null; content: string | null; published: Int | null; author_id: Int | null; created_at: string | null }
-/** A RETURNING-id projection: the upsert result, and the source row a tx `.map` chains off. */
+/** A RETURNING-id projection: the source row a tx `.map` chains off. */
 interface IdRow { id: Int }
 /** The uniform non-RETURNING write summary the `executeSQL` transport returns (`[{changes, …}]`). */
 interface WriteSummary { changes: Int; lastInsertRowid: Int }
@@ -153,9 +153,9 @@ export class BenchSqlite {
     return summary;
   }
 
-  @behavior static upsert(email: string, name: string): IdRow[] {
-    const returned: IdRow[] = Db.executeSQL("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name RETURNING id", [email, name], { db: null, write: { returning: true }, whereDynamic: null, guard: null }) as IdRow[];
-    return returned;
+  @behavior static upsert(email: string, name: string): WriteSummary[] {
+    const summary: WriteSummary[] = Db.executeSQL("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name", [email, name], { db: null, write: { returning: false }, whereDynamic: null, guard: null }) as WriteSummary[];
+    return summary;
   }
 
   @behavior static createMany(rows: NewUser[]): WriteSummary[] {
@@ -230,7 +230,7 @@ export class BenchPostgres {
   @behavior static nestedFindAll(): UserWithPosts[] {
     const users: WireValue[] = Db.executeSQL("SELECT id, email, name FROM benchmark_users ORDER BY id ASC LIMIT 100", []);
     const userKeys: WireValue[] = Db.pluck(users, ["id"]);
-    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC", [userKeys]);
+    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC", [userKeys]);
     const usersWithPosts: UserWithPosts[] = Db.group(users, posts, ["id"], ["author_id"], "posts", false) as UserWithPosts[];
     return usersWithPosts;
   }
@@ -238,7 +238,7 @@ export class BenchPostgres {
   @behavior static nestedFindFirst(name: string): UserWithPosts[] {
     const users: WireValue[] = Db.executeSQL("SELECT id, email, name FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [name]);
     const userKeys: WireValue[] = Db.pluck(users, ["id"]);
-    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC", [userKeys]);
+    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC", [userKeys]);
     const usersWithPosts: UserWithPosts[] = Db.group(users, posts, ["id"], ["author_id"], "posts", false) as UserWithPosts[];
     return usersWithPosts;
   }
@@ -246,7 +246,7 @@ export class BenchPostgres {
   @behavior static nestedFindUnique(email: string): UserWithPosts[] {
     const users: WireValue[] = Db.executeSQL("SELECT id, email, name FROM benchmark_users WHERE email = ? LIMIT 1", [email]);
     const userKeys: WireValue[] = Db.pluck(users, ["id"]);
-    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC", [userKeys]);
+    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC", [userKeys]);
     const usersWithPosts: UserWithPosts[] = Db.group(users, posts, ["id"], ["author_id"], "posts", false) as UserWithPosts[];
     return usersWithPosts;
   }
@@ -254,9 +254,9 @@ export class BenchPostgres {
   @behavior static nestedRelations(): UserWithPostsAndComments[] {
     const users: WireValue[] = Db.executeSQL("SELECT id, email, name FROM benchmark_users ORDER BY id ASC LIMIT 100", []);
     const userKeys: WireValue[] = Db.pluck(users, ["id"]);
-    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC", [userKeys]);
+    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC", [userKeys]);
     const postKeys: WireValue[] = Db.pluck(posts, ["id"]);
-    const comments: WireValue[] = Db.executeSQL("SELECT id, body, post_id FROM benchmark_comments WHERE benchmark_comments.post_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC", [postKeys]);
+    const comments: WireValue[] = Db.executeSQL("SELECT id, body, post_id FROM benchmark_comments WHERE benchmark_comments.post_id = ANY(?::bigint[]) ORDER BY id ASC", [postKeys]);
     const postsWithComments: WireValue[] = Db.group(posts, comments, ["id"], ["post_id"], "comments", false);
     const usersWithPosts: UserWithPostsAndComments[] = Db.group(users, postsWithComments, ["id"], ["author_id"], "posts", false) as UserWithPostsAndComments[];
     return usersWithPosts;
@@ -283,9 +283,9 @@ export class BenchPostgres {
     return summary;
   }
 
-  @behavior static upsert(email: string, name: string): IdRow[] {
-    const returned: IdRow[] = Db.executeSQL("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name RETURNING id", [email, name], { db: null, write: { returning: true }, whereDynamic: null, guard: null }) as IdRow[];
-    return returned;
+  @behavior static upsert(email: string, name: string): WriteSummary[] {
+    const summary: WriteSummary[] = Db.executeSQL("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name", [email, name], { db: null, write: { returning: false }, whereDynamic: null, guard: null }) as WriteSummary[];
+    return summary;
   }
 
   @behavior static createMany(rows: NewUser[]): WriteSummary[] {
@@ -425,9 +425,9 @@ export class BenchMysql {
     return summary;
   }
 
-  @behavior static upsert(email: string, name: string): IdRow[] {
-    const returned: IdRow[] = Db.executeSQL("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE email = VALUES(email), name = VALUES(name) RETURNING id /*scp:pk=id;ai=id;conflict=email*/", [email, name], { db: null, write: { returning: true }, whereDynamic: null, guard: null }) as IdRow[];
-    return returned;
+  @behavior static upsert(email: string, name: string): WriteSummary[] {
+    const summary: WriteSummary[] = Db.executeSQL("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE email = VALUES(email), name = VALUES(name)", [email, name], { db: null, write: { returning: false }, whereDynamic: null, guard: null }) as WriteSummary[];
+    return summary;
   }
 
   @behavior static createMany(rows: NewUser[]): WriteSummary[] {

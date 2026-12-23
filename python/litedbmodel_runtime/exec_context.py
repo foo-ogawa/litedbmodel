@@ -63,14 +63,11 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, TypeVar, Union
 
-from .driver import Driver, RunInfo, TxConnection, _Statements, is_runtime_driver
-from .errors import TransactionClosedError
+from .driver import Driver, RunInfo, SqliteDriver, TxConnection, _Statements, is_runtime_driver
+from .errors import TransactionClosedError, WriteInReadOnlyContextError, WriteOutsideTransactionError
 from .tx_options import (
     IsolationLevel,
     TransactionOptions,
-    WriteInReadOnlyContextError,
-    WriteOutsideTransactionError,
-    check_write_allowed,
     is_connection_error,
     is_retryable_tx_error,
     isolation_prelude,
@@ -191,87 +188,55 @@ class DriverConnection(Connection):
         return super().fetch(sql, params, columns, names)
 
 
-class _TxConnectionAdapter(Connection):
-    """A :class:`Connection` view over a tx's OWNED :class:`TxConnection` handle. The seam resolves
-    this (via ``connection_for``) for every statement inside a tx of the tx's own database — an unnamed one, or one naming
-    that database — so all of THOSE run on the SAME owned connection (a statement naming a DIFFERENT database is rejected
-    instead). Concurrent transactions each hold a DISTINCT handle over a DISTINCT pooled
-    connection, so their writes never cross-talk — the isolation the removed driver-global ``_writer``
-    slot violated.
-    """
+class _TxBodyConnection(Connection):
+    """The :class:`Connection` the ctx of a transaction pins: a view over the transaction's OWNED
+    :class:`TxConnection`, on which every statement of the tx's own database runs (one naming a DIFFERENT database is
+    rejected before it gets here).
 
-    __slots__ = ("_tx",)
+    It hands statements on until :meth:`settle`, then refuses each with :class:`TransactionClosedError` (#330). The
+    lock is held while a statement runs, so :meth:`settle` waits for one in flight and none slips in after it. The
+    runtime's own BEGIN/COMMIT/ROLLBACK go to the :class:`TxConnection` itself."""
+
+    __slots__ = ("_tx", "_lock", "_closed")
 
     def __init__(self, tx: TxConnection) -> None:
         self._tx = tx
+        self._lock = threading.Lock()
+        self._closed = False
 
     def execute(self, sql: str, params: Sequence[Any]) -> Rows:
-        return self._tx.all(sql, params)
-
-    def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
-        return self._tx.run(sql, params)
-
-    def fetch(
-        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
-    ) -> Sequence[Tuple[Any, ...]]:
-        if isinstance(self._tx, _Statements):
-            return self._tx.fetch(sql, params, columns, names)
-        return super().fetch(sql, params, columns, names)
-
-
-# @implements FR-301, FR-302
-class _SettleGuardConnection(Connection):
-    """The :class:`Connection` the transaction BODY's ctx pins: it forwards to the wrapped connection until
-    :meth:`settle`, then refuses every statement with :class:`TransactionClosedError` (#330). The lock is
-    held while a statement runs, so :meth:`settle` waits for one in flight and none slips in after it
-    returns; :meth:`settle` reports whether any statement was still unfinished (running or waiting for the
-    lock) at that moment. The runtime's own BEGIN/COMMIT/ROLLBACK go through an unwrapped connection."""
-
-    __slots__ = ("_conn", "_lock", "_state", "_closed", "_unfinished")
-
-    def __init__(self, conn: Connection) -> None:
-        self._conn = conn
-        self._lock = threading.Lock()
-        self._state = threading.Lock()  # guards _closed and _unfinished
-        self._closed = False
-        self._unfinished = 0
-
-    def _guarded(self, call: Callable[..., _T], *args: Any) -> _T:
-        with self._state:
+        with self._lock:
             if self._closed:
                 raise TransactionClosedError()
-            self._unfinished += 1
-        try:
-            with self._lock:
-                if self._closed:
-                    raise TransactionClosedError()
-                return call(*args)
-        finally:
-            with self._state:
-                self._unfinished -= 1
-
-    def execute(self, sql: str, params: Sequence[Any]) -> Rows:
-        return self._guarded(self._conn.execute, sql, params)
+            return self._tx.all(sql, params)
 
     def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
-        return self._guarded(self._conn.run, sql, params)
+        with self._lock:
+            if self._closed:
+                raise TransactionClosedError()
+            return self._tx.run(sql, params)
 
     def fetch(
         self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
     ) -> Sequence[Tuple[Any, ...]]:
+        if not isinstance(self._tx, _Statements):
+            return super().fetch(sql, params, columns, names)
         # The rows are all received and the cursor closed before the lock is released, so the caller can run
         # another statement of the same transaction while it reads them.
-        return self._guarded(self._conn.fetch, sql, params, columns, names)
+        with self._lock:
+            if self._closed:
+                raise TransactionClosedError()
+            return self._tx.fetch(sql, params, columns, names)
 
     def settle(self) -> bool:
-        """Close the guard; return True when a statement was unfinished at that moment (idempotent)."""
-        with self._state:
-            self._closed = True
-            unfinished = self._unfinished > 0
+        """Close the connection to the body; return True when a statement was unfinished at that moment (idempotent).
+        The lock is held for as long as one is, and those waiting for it are refused when they get it. An exception
+        that comes from outside (a signal) never leaves the lock taken: the transaction settles once more then."""
+        self._closed = True
+        unfinished = self._lock.locked()
         with self._lock:  # wait for the statement in flight
             pass
         return unfinished
-
 
 # ── Middleware chain (§4) — the hook point (empty in Phase A) ──────────────────
 
@@ -317,7 +282,7 @@ class MiddlewareChain:
     byte-identical passthrough (the conformance/livedb runners register none).
     """
 
-    __slots__ = ("_source",)
+    __slots__ = ("_source", "only_registered")
 
     def __init__(self, stack_or_source: Union[Sequence[Middleware], MiddlewareStackSource, None] = None) -> None:
         if stack_or_source is None:
@@ -327,12 +292,9 @@ class MiddlewareChain:
         else:
             fixed = list(stack_or_source)
             self._source = (lambda: fixed) if fixed else _no_middlewares
-
-    @property
-    def only_registered(self) -> bool:
-        """Does this chain hold nothing but what is registered through :mod:`~litedbmodel_runtime.middleware`
-        (or nothing at all)? Then it is empty for as long as :data:`middleware_registered` is False."""
-        return self._source is _active_sql_middlewares or self._source is _no_middlewares
+        #: Does this chain hold nothing but what is registered through :mod:`~litedbmodel_runtime.middleware` (or
+        #: nothing at all)? Then it is empty for as long as :data:`middleware_registered` is False.
+        self.only_registered = self._source is _no_middlewares or self._source is _active_sql_middlewares
 
     @property
     def is_empty(self) -> bool:
@@ -446,10 +408,8 @@ class ExecutionContext:
         return self._routing if self._routing is not None else self._driver
 
     def in_transaction(self) -> bool:
-        """Is this a tx-scoped ctx (a pinned connection is present)? This is the Python analogue of
-        the TS async-local "inside a transaction" marker — the write=tx guard reads it (via the
-        ambient contextvar), and the public :func:`transaction` boundary reads it for NESTED-tx join
-        detection."""
+        """Is this a tx-scoped ctx (a pinned connection is present)? :func:`check_write_allowed` reads it, and the
+        public :func:`transaction` boundary for NESTED-tx join detection."""
         return self._pinned is not None
 
     def read_only(self) -> bool:
@@ -459,8 +419,7 @@ class ExecutionContext:
 
     def with_read_only(self) -> "ExecutionContext":
         """Derive a READ-ONLY-scoped ctx (mirror v1 ``withWriter`` / the TS ``withReadOnly`` / rust/go
-        ``with_read_only``): reads are allowed, but ANY write funneled through the GUARDED write seam
-        (:func:`run_guarded`) is rejected with
+        ``with_read_only``): reads are allowed, but a write (:func:`check_write_allowed`) is rejected with
         :class:`WriteInReadOnlyContextError`. A tx-scoped ctx INHERITS its pinned connection + driver +
         middleware; a Transaction() opened inside a read-only scope stays read-only (v1 parity)."""
         return ExecutionContext(
@@ -535,12 +494,7 @@ class ExecutionContext:
         ``with_tx_connection``.
         """
         return ExecutionContext(
-            self._driver,
-            self.middleware,
-            conn if tx else None,
-            read_only=self._read_only,
-            routing=self._routing,
-            connection=self._connection,
+            self._driver, self.middleware, conn if tx else None, self._read_only, self._routing, self._connection
         )
 
     def with_connection_name(self, connection: Optional[str]) -> "ExecutionContext":
@@ -574,12 +528,12 @@ class ExecutionContext:
         acquired, at most ``check_attempts`` in all, and the last probe's error is raised when every one
         failed. The probe only shows the connection is usable, not whether the failed statement ran on the
         server. ``0`` ⇒ no probe (a first attempt). Twin of the TS ``acquireCheckedConnection``."""
+        if check_attempts == 0:
+            return self._checkout_tx()
         attempt = 0
         while True:
             attempt += 1
             tx = self._checkout_tx()
-            if check_attempts == 0:
-                return tx
             try:
                 tx.all("SELECT 1", [])
                 return tx
@@ -624,21 +578,32 @@ class Scope:
     statements run on — the transaction open on that ctx's owner, else ``bound`` itself. ``reads`` /
     ``writes`` are that ctx's connections (:meth:`ExecutionContext.scope_connections`), resolved here so a
     statement does not resolve them again; both are ``None`` when each statement has to go through the ctx (no
-    binding, or a ctx that carries its own middleware)."""
+    binding, or a ctx that carries its own middleware).
 
-    __slots__ = ("pins", "bound", "dialect", "ctx", "reads", "writes")
+    ``read_only`` marks a read-only scope; it holds for every scope inside it. ``writable`` says that a write is
+    allowed: the runtime's transaction is open on ``ctx``, and nothing here is read-only. Otherwise
+    :func:`check_write_allowed` decides."""
+
+    __slots__ = ("pins", "bound", "dialect", "ctx", "reads", "writes", "read_only", "writable")
 
     def __init__(
-        self, pins: Mapping[int, ExecutionContext], bound: Optional[ExecutionContext], dialect: Optional[str]
+        self,
+        pins: Mapping[int, ExecutionContext],
+        bound: Optional[ExecutionContext],
+        dialect: Optional[str],
+        read_only: bool = False,
     ) -> None:
         self.pins = pins
         self.bound = bound
         self.dialect = dialect
+        self.read_only = read_only
         if bound is None:
             self.ctx = self.reads = self.writes = None
+            self.writable = False
         else:
             self.ctx = ctx = pins.get(id(bound.pin_owner()), bound) if pins else bound
             self.reads, self.writes = ctx._scope_connections or ctx.scope_connections()
+            self.writable = ctx._pinned is not None and not (read_only or bound._read_only)
 
 
 # A concurrent scope (a distinct thread) sees its OWN value; the base value pins and binds nothing.
@@ -657,7 +622,8 @@ def with_leaf_transport(driver_or_ctx: Union[Driver, ExecutionContext], dialect:
     registry then resolve per statement) and ``dialect``. A transaction already open on that context is what
     the binding runs on. The prior binding is restored on exit, so scopes nest. Bind per request with that
     request's context: the context is the request scope."""
-    token = _scope.set(Scope(_scope.get().pins, as_context(driver_or_ctx), dialect))
+    outer = _scope.get()
+    token = _scope.set(Scope(outer.pins, as_context(driver_or_ctx), dialect, outer.read_only))
     try:
         return fn()
     finally:
@@ -672,10 +638,10 @@ def current_context(ctx: ExecutionContext) -> Optional[ExecutionContext]:
     return _scope.get().pins.get(id(ctx.pin_owner()))
 
 
-def pinned_contexts() -> Tuple[ExecutionContext, ...]:
-    """Every ctx pinned in THIS execution scope, whatever its owner (the scope-wide write=tx guard
-    markers and :func:`~litedbmodel_runtime.connection_routing.with_writer` read them)."""
-    return tuple(_scope.get().pins.values())
+def _pinned_scope(ctx: ExecutionContext) -> Scope:
+    """THIS scope with ``ctx`` pinned as the ambient ctx of its owner."""
+    outer = _scope.get()
+    return Scope({**outer.pins, id(ctx.pin_owner()): ctx}, outer.bound, outer.dialect, outer.read_only or ctx._read_only)
 
 
 def run_with_pinned_context(ctx: ExecutionContext, fn: Callable[[], _T]) -> _T:
@@ -683,21 +649,21 @@ def run_with_pinned_context(ctx: ExecutionContext, fn: Callable[[], _T]) -> _T:
     ``current_context(c)`` for a ``c`` of that owner inside ``fn`` returns ``ctx``. Restores the prior pins on exit.
     This is the Python per-execution-ownership mechanism (the TS ``runWithPinnedAsyncConnection(owner, …)``
     analogue); it is thread-safe by construction — ``contextvars`` are per-thread, so a concurrent
-    thread's pin never leaks here.
+    thread's pin never leaks here. The pins of every other owner are kept, and a leaf transport bound to a ctx of
+    this owner runs on the pinned ctx.
     """
-    return run_with_pinned_contexts((ctx,), fn)
+    token = _scope.set(_pinned_scope(ctx))
+    try:
+        return fn()
+    finally:
+        _scope.reset(token)
 
 
-def run_with_pinned_contexts(ctxs: Sequence[ExecutionContext], fn: Callable[[], _T]) -> _T:
-    """Run ``fn`` with each of ``ctxs`` pinned as the ambient ctx of its owner for THIS scope (the
-    single-ctx form is :func:`run_with_pinned_context`). The pins of every other owner are kept, and a leaf
-    transport bound to a ctx of one of these owners runs on the pinned ctx; the prior scope is restored on
-    exit."""
+def run_read_only(fn: Callable[[], _T]) -> _T:
+    """Run ``fn`` in a read-only scope: every write in it raises :class:`WriteInReadOnlyContextError`, inside a
+    transaction too. The prior scope is restored on exit."""
     outer = _scope.get()
-    pins: Dict[int, ExecutionContext] = dict(outer.pins)
-    for ctx in ctxs:
-        pins[id(ctx.pin_owner())] = ctx
-    token = _scope.set(Scope(pins, outer.bound, outer.dialect))
+    token = _scope.set(Scope(outer.pins, outer.bound, outer.dialect, True))
     try:
         return fn()
     finally:
@@ -804,7 +770,15 @@ def rollback(value: _T) -> TxDecision:
     return TxDecision(rollback=True, value=value)
 
 
-# @implements FR-303
+def _tx_control(ctx: ExecutionContext, tx: TxConnection, sql: str) -> None:
+    """Run a tx-control statement on the owned connection, where a registered middleware observes it (Phase D / #95).
+    It is not a write of the body, so :func:`check_write_allowed` has no say in it."""
+    if middleware_registered or not ctx.middleware.only_registered:
+        ctx.middleware.wrap(sql, [], tx.run)
+    else:
+        tx.run(sql, [])
+
+
 def with_transaction_decided(
     ctx: ExecutionContext,
     body: Callable[["ExecutionContext"], TxDecision],
@@ -851,95 +825,84 @@ def with_transaction_decided(
     rust ``with_transaction_decided`` (#76) / go ``WithTransactionDecided`` (#77).
     """
     tx = ctx.begin_tx(check_attempts)
-    # The body's ctx pins the connection through a settle guard: once the body has settled, a ctx it
-    # leaked (e.g. onto a thread left running) is refused with TransactionClosedError instead of reaching
-    # the connection — in the COMMIT/ROLLBACK window it would run inside the tx and be committed. The
-    # runtime's own tx-control uses `control_ctx` (the unwrapped pin). #330.
-    adapter = _TxConnectionAdapter(tx)
-    guard = _SettleGuardConnection(adapter)
+    # Once the body has settled, a ctx it leaked (e.g. onto a thread left running) is refused with
+    # TransactionClosedError instead of reaching the connection — in the COMMIT/ROLLBACK window it would run inside
+    # the tx and be committed. #330.
+    guard = _TxBodyConnection(tx)
     tx_ctx = ctx.with_connection(guard, True)
-    control_ctx = ctx.with_connection(adapter, True)
-
-    # tx-control is issued THROUGH the seam on the owned connection (so it resolves the owned tx connection
-    # AND a registered middleware observes it — Phase D / #95). Uses the UNGUARDED `run` (not
-    # `run_guarded`) ⇒ BEGIN/COMMIT/ROLLBACK/SET are exempt from the write=tx guard.
-    def _tx_control(stmt: str) -> None:
-        run(control_ctx, stmt, [], WRITE_INTENT)
-
-    def scoped() -> Any:
-        # `destroy` starts True: the connection is only proven clean once a COMMIT/ROLLBACK completes
-        # without raising. ANY failure below (BEGIN/prelude error, body error, or a commit/rollback that
-        # itself throws) leaves it True ⇒ the finally drops the poisoned connection instead of returning
-        # it (the #78 discard-on-poison, now covering a failed BEGIN issued through the seam too).
-        destroy = True
+    token = _scope.set(_pinned_scope(tx_ctx))
+    # `destroy` starts True: the connection is only proven clean once a COMMIT/ROLLBACK completes
+    # without raising. ANY failure below (BEGIN/prelude error, body error, or a commit/rollback that
+    # itself throws) leaves it True ⇒ the finally drops the poisoned connection instead of returning
+    # it (the #78 discard-on-poison, now covering a failed BEGIN issued through the seam too).
+    destroy = True
+    try:
+        # OPEN the tx: isolation SET + BEGIN, in order (MySQL SET pre-BEGIN via `before`, PG post-
+        # BEGIN via `after`). A failure here is a half-opened tx ⇒ destroy the connection.
+        for stmt in before:
+            _tx_control(ctx, tx, stmt)
+        _tx_control(ctx, tx, "BEGIN")
+        for stmt in after:
+            _tx_control(ctx, tx, stmt)
         try:
-            # OPEN the tx: isolation SET + BEGIN, in order (MySQL SET pre-BEGIN via `before`, PG post-
-            # BEGIN via `after`). A failure here is a half-opened tx ⇒ destroy the connection.
-            for stmt in before:
-                _tx_control(stmt)
-            _tx_control("BEGIN")
-            for stmt in after:
-                _tx_control(stmt)
+            decision = body(tx_ctx)
+            # The body returned: from here only the runtime's tx-control runs. settle() waits for a
+            # statement still in flight and reports whether one was unfinished.
+            unfinished = guard.settle()
+        except BaseException as body_exc:
+            # The body raised: settle() waits for a statement still in flight (idempotent).
+            body_unfinished = guard.settle()
+            # A body error rolls back (BEST-EFFORT) then re-raises the ORIGINAL failure. A rollback
+            # that itself raises must NOT mask the body error — swallow it but keep destroy=True so
+            # the finally drops the poisoned connection. A clean rollback ⇒ back to the pool.
             try:
-                decision = body(tx_ctx)
-                # The body returned: from here only the runtime's tx-control runs. settle() waits for a
-                # statement still in flight and reports whether one was unfinished.
-                unfinished = guard.settle()
-            except BaseException as body_exc:
-                # The body raised: settle() waits for a statement still in flight (idempotent).
-                body_unfinished = guard.settle()
-                # A body error rolls back (BEST-EFFORT) then re-raises the ORIGINAL failure. A rollback
-                # that itself raises must NOT mask the body error — swallow it but keep destroy=True so
-                # the finally drops the poisoned connection. A clean rollback ⇒ back to the pool.
-                try:
-                    _tx_control("ROLLBACK")
-                    destroy = False
-                except Exception:
-                    pass  # poisoned; destroy stays True. Original body error surfaces via `raise`.
-                if body_unfinished:
-                    # A statement started inside the body had not finished when it failed: surface
-                    # TransactionClosedError (the body error is its __cause__) so the retry decision does
-                    # not depend on the body's error and the body is never re-run. #330.
-                    raise TransactionClosedError(unfinished=True) from body_exc
-                raise
-            if unfinished:
-                # A statement started inside the body had not finished when it returned: never COMMIT it
-                # (the settle waited for it, so the connection is idle) — roll back and fail. #330.
-                _tx_control("ROLLBACK")
+                _tx_control(ctx, tx, "ROLLBACK")
                 destroy = False
-                raise TransactionClosedError(unfinished=True)
-            if decision.rollback:
-                # A legitimate non-error rollback (e.g. a gate short-circuit): roll back, return value.
-                # A rollbackOnly (dry-run) tx committed NOTHING ⇒ it does NOT arm writer-stickiness.
-                _tx_control("ROLLBACK")
-                destroy = False
-                return decision.value
-            try:
-                _tx_control("COMMIT")
-            except BaseException:
-                # A refused COMMIT can leave the tx open (SQLite: a deferred constraint), and the driver may
-                # keep the connection: end it, BEST-EFFORT, then re-raise the ORIGINAL failure. destroy
-                # stays True.
-                try:
-                    _tx_control("ROLLBACK")
-                except Exception:
-                    pass
-                raise
+            except Exception:
+                pass  # poisoned; destroy stays True. Original body error surfaces via `raise`.
+            if body_unfinished:
+                # A statement started inside the body had not finished when it failed: surface
+                # TransactionClosedError (the body error is its __cause__) so the retry decision does
+                # not depend on the body's error and the body is never re-run. #330.
+                raise TransactionClosedError(unfinished=True) from body_exc
+            raise
+        if unfinished:
+            # A statement started inside the body had not finished when it returned: never COMMIT it
+            # (the settle waited for it, so the connection is idle) — roll back and fail. #330.
+            _tx_control(ctx, tx, "ROLLBACK")
             destroy = False
-            # WRITER-STICKY (Phase C-1, read-your-writes): a committed tx marks the sticky clock so
-            # subsequent reads within `writer_sticky_duration` route to the writer pool (v1
-            # `_lastTransactionTime`). A no-op on the single-driver path (no routing), and skipped
-            # entirely when this tx opted out per-transaction (#134). The GLOBAL setting still wins the
-            # other way: `mark()` is a no-op on a clock the deployment disabled.
-            if use_writer_after_transaction:
-                ctx.mark_sticky()
+            raise TransactionClosedError(unfinished=True)
+        if decision.rollback:
+            # A legitimate non-error rollback (e.g. a gate short-circuit): roll back, return value.
+            # A rollbackOnly (dry-run) tx committed NOTHING ⇒ it does NOT arm writer-stickiness.
+            _tx_control(ctx, tx, "ROLLBACK")
+            destroy = False
             return decision.value
-        finally:
-            # The SINGLE release point — runs on every path (success, BEGIN error, body error, raising
-            # commit/rollback). Idempotent on the TxConnection side, but this is the only caller.
-            tx.release(destroy)
-
-    return run_with_pinned_context(tx_ctx, scoped)
+        try:
+            _tx_control(ctx, tx, "COMMIT")
+        except BaseException:
+            # A refused COMMIT can leave the tx open (SQLite: a deferred constraint), and the driver may
+            # keep the connection: end it, BEST-EFFORT, then re-raise the ORIGINAL failure. destroy
+            # stays True.
+            try:
+                _tx_control(ctx, tx, "ROLLBACK")
+            except Exception:
+                pass
+            raise
+        destroy = False
+        # WRITER-STICKY (Phase C-1, read-your-writes): a committed tx marks the sticky clock so
+        # subsequent reads within `writer_sticky_duration` route to the writer pool (v1
+        # `_lastTransactionTime`). A no-op on the single-driver path (no routing), and skipped
+        # entirely when this tx opted out per-transaction (#134). The GLOBAL setting still wins the
+        # other way: `mark()` is a no-op on a clock the deployment disabled.
+        if use_writer_after_transaction:
+            ctx.mark_sticky()
+        return decision.value
+    finally:
+        _scope.reset(token)
+        # The SINGLE release point — runs on every path (success, BEGIN error, body error, raising
+        # commit/rollback). Idempotent on the TxConnection side, but this is the only caller.
+        tx.release(destroy)
 
 
 def with_transaction(
@@ -955,34 +918,28 @@ def with_transaction(
 # ── The write=tx GUARD seam (Phase B / #84) ────────────────────────────────────
 
 
-def ambient_in_transaction() -> bool:
-    """Is THIS execution scope inside an active transaction? Reads every pinned ctx
-    (:func:`pinned_contexts`): like the TS ``txActiveStore``, the guard marker belongs to the scope, not
-    to one context. A bare write outside :func:`transaction` sees no pin ⇒ False."""
-    return any(pinned.in_transaction() for pinned in pinned_contexts())
-
-
 def ambient_read_only() -> bool:
-    """Is THIS execution scope a READ-ONLY context? Reads every pinned ctx's read-only marker (like the
-    TS ``readOnlyStore``, the marker belongs to the scope, not to one context), OR the
-    Phase C :func:`litedbmodel_runtime.connection_routing.with_writer` bare read-only marker (so a write
-    inside ``with_writer`` is rejected even when routing is not ctx-threaded — v1's writerContext is
-    both writer-routing and read-only)."""
-    if any(pinned.read_only() for pinned in pinned_contexts()):
-        return True
-    from .connection_routing import in_writer_read_only_scope
-
-    return in_writer_read_only_scope()
+    """Is THIS execution scope read-only (:func:`run_read_only`, a pinned read-only ctx, or
+    :func:`litedbmodel_runtime.connection_routing.with_writer`)?"""
+    return _scope.get().read_only
 
 
-def check_write_allowed_ambient(operation: str, model: Optional[str] = None) -> None:
-    """Enforce the write=tx guard against the AMBIENT (contextvar-propagated) tx/read-only markers
-    (mirror v1 ``_checkWriteAllowed`` / the TS ``checkWriteAllowed``). A write in a read-only scope →
-    :class:`WriteInReadOnlyContextError`; a write with NO active transaction →
-    :class:`WriteOutsideTransactionError`. Read-only is checked FIRST (v1 order). The Python port reads
-    the guard state from the ambient contextvar (not an explicit ctx arg) so a bare model-level write —
-    which only has the raw driver — still sees the caller's :func:`transaction` scope."""
-    check_write_allowed(operation, model, ambient_in_transaction(), ambient_read_only())
+def check_write_allowed(ctx: ExecutionContext, operation: Optional[str] = None, model: Optional[str] = None) -> None:
+    """May a write run on ``ctx``? The ONE decision of every declared write — a generated module's and
+    :func:`run_guarded`'s — made before its SQL, its middleware and its connection.
+
+    In a read-only scope it raises :class:`WriteInReadOnlyContextError`. With no transaction open on ``ctx`` it
+    raises :class:`WriteOutsideTransactionError`: one that is open on another ctx is not this write's. A transaction
+    the application opened on the ``sqlite3`` connection it handed over counts, since the application decides how it
+    ends; a server connection of the application cannot be handed over."""
+    if _scope.get().read_only or ctx._read_only:
+        raise WriteInReadOnlyContextError(operation, model)
+    ctx = current_context(ctx) or ctx
+    if ctx._pinned is not None:
+        return
+    if ctx._routing is None and isinstance(ctx._driver, SqliteDriver) and ctx._driver.conn.in_transaction:
+        return
+    raise WriteOutsideTransactionError(operation, model)
 
 
 def run_guarded(
@@ -992,20 +949,19 @@ def run_guarded(
     operation: str,
     model: Optional[str] = None,
 ) -> RunInfo:
-    """GUARDED write seam (mirror the TS ``runGuarded`` / go ``RunGuarded``): enforce the write=tx
-    guard (:func:`check_write_allowed_ambient`) for a DATA-mutating statement, then delegate to
-    :func:`run`. A write issued OUTSIDE a :func:`transaction` throws
-    :class:`WriteOutsideTransactionError`; a write in a read-only scope throws
-    :class:`WriteInReadOnlyContextError`. Tx-control statements (BEGIN/COMMIT/ROLLBACK/SET) are NOT
-    guarded — the tx runtime issues them to OPEN the very scope the guard checks."""
-    check_write_allowed_ambient(operation, model)
-    return run(ctx, sql, params, WRITE_INTENT)
+    """GUARDED write seam (mirror the TS ``runGuarded`` / go ``RunGuarded``): :func:`run` for a DATA-mutating
+    statement :func:`check_write_allowed` allows, on the transaction open on ``ctx``'s owner. Tx-control statements
+    (BEGIN/COMMIT/ROLLBACK/SET) are NOT guarded — the tx runtime issues them to OPEN the very transaction the guard
+    looks for."""
+    check_write_allowed(ctx, operation, model)
+    return run(current_context(ctx) or ctx, sql, params, WRITE_INTENT)
 
 
 # ── The PUBLIC user-controlled transaction boundary (Phase B-core / #86, python) ──
 
+_DEFAULT_OPTIONS = TransactionOptions()
 
-# @implements FR-304
+
 def transaction(
     ctx: ExecutionContext,
     fn: Callable[[], _T],
@@ -1046,7 +1002,7 @@ def transaction(
     IGNORED (the outer owns them). Mirrors v1 ``DBModel.transaction`` :2794-2797. A nested
     ``transaction()`` on a ctx of ANOTHER owner (another database) opens and commits its own.
     """
-    opts = options if options is not None else TransactionOptions()
+    opts = options if options is not None else _DEFAULT_OPTIONS
 
     # NESTED-TX JOIN (mirror v1 :2794): already inside a tx on this ctx's owner ⇒ join the outer.
     # No new connection, no BEGIN/COMMIT — the inner body is part of the outer physical transaction.

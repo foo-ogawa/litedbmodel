@@ -41,8 +41,8 @@ func TestQueryReadsDeclaredTypesLive(t *testing.T) {
 		if want := `true ["a" "b c" "q\"\\" ""] [1 9223372036854775807] [1.5 NaN] [true false] ["500.00"] ["2026-06-01 04:30:00.5+00"] [<nil> <nil> <nil> <nil> <nil> <nil> <nil>]`; got != want {
 			t.Errorf("%s: got  %s\nwant %s", path, got, want)
 		}
-		if _, err := row.TextList(7, "T", "tags"); err == nil {
-			t.Errorf("%s: a NULL element is not a string", path)
+		if _, err := row.TextList(7, "T", "tags"); err == nil || err.Error() != "TYPE_MISMATCH: node 'T': tags: expected string, got NULL" {
+			t.Errorf("%s: a NULL element is not a string: got %v", path, err)
 		}
 	})
 	onEveryPath(t, dbs["mysql"], func(path string, exec *ExecutionContext) {
@@ -168,10 +168,14 @@ func TestQueryReturningLive(t *testing.T) {
 		onEveryPath(t, db, func(path string, exec *ExecutionContext) {
 			ctx := BindLeafTransport(exec, dialect)
 			for range 3 {
-				row, err := QueryOne(ctx, &Options{Write: true}, "INSERT INTO "+table+" (name) VALUES (?) RETURNING id, name"+hint, []string{"id", "name"}, path[:3])
-				if err != nil {
-					t.Fatal(dialect, path, err)
+				var row *Row
+				write := func(ctx context.Context) {
+					var err error
+					if row, err = QueryOne(ctx, &Options{Write: true}, "INSERT INTO "+table+" (name) VALUES (?) RETURNING id, name"+hint, []string{"id", "name"}, path[:3]); err != nil {
+						t.Fatal(dialect, path, err)
+					}
 				}
+				inTx(t, ctx, write)
 				id, err := row.Int(0, "T", "id")
 				if err != nil {
 					t.Fatal(err)

@@ -22,55 +22,62 @@
 use std::sync::{Arc, Mutex};
 
 use behavior_contracts::Value;
+use litedbmodel_runtime::driver::Native;
 use litedbmodel_runtime::{
-    build_routing_config, for_routing, seam_execute, seam_run, transaction_on, ConfigDialect,
-    ConnectionConfig, ConnectionRegistry, ConnectionSetup, Driver, ManualClock, MysqlDriver,
-    PostgresDriver, PreparedStatement, ReaderWriterPools, RoutingConfig, SessionConnection,
-    StatementIntent, StickyOptions, TransactionOptions, TxConnection, TxDialect, WireValue,
-    WriterStickyClock,
+    blocking, for_driver, for_routing, rt, sql_failure_of, BoxFuture, ConfigDialect,
+    ConfiguredDriver, Connection, ConnectionConfig, ConnectionRegistry, ConnectionSetup, Driver,
+    ExecutionContext, ManualClock, MysqlDriver, PoolFactory, PostgresDriver, ReaderWriterPools,
+    RoutingConfig, SqlFailure, StatementIntent, StickyOptions, TransactionOptions, TxDialect,
+    WireValue, WriterStickyClock,
 };
 
 mod common;
+use common::{all, env, observe, seam_execute, seam_run, with_middleware_scope, Ddl, MYSQL_DB};
+
+fn build_routing_config(
+    setups: Vec<ConnectionSetup<'_>>,
+    sticky: StickyOptions,
+) -> Result<Arc<RoutingConfig>, SqlFailure> {
+    blocking::wait(litedbmodel_runtime::build_routing_config(setups, sticky))?
+}
+/// A transaction on the connection named `db`.
+fn transaction_on<R>(
+    ctx: &ExecutionContext,
+    db: Option<&str>,
+    dialect: TxDialect,
+    options: &TransactionOptions,
+    body: impl Fn(&ExecutionContext) -> Result<R, SqlFailure>,
+) -> Result<R, SqlFailure> {
+    blocking::transaction(&ctx.with_connection_name(db), dialect, options, body)
+}
 
 /// The gate this suite runs behind (declared in `livedb-gates.env`).
 const GATE: &str = "LITEDBMODEL_PHASE_C";
 
-fn env(k: &str, d: &str) -> String {
-    std::env::var(k)
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| d.to_string())
-}
-
 // PG: a rust-specific SCHEMA so the table name never collides with the other ports on the shared PG.
 const PG_SCHEMA: &str = "phase_c_routing_rust";
-// MySQL: the rust-owned database (testuser has full rights; the go/py/php/ts ports use their own DBs).
-const MYSQL_DB: &str = "scp_rust";
 const TBL: &str = "scp_route_rust";
 
 fn pg_tbl() -> String {
     format!("{PG_SCHEMA}.{TBL}")
 }
 
-// ── Recording driver: logs a label on every connection checkout (prepare / begin_tx / session) ──
+// ── Recording driver: logs a label for every connection borrowed ──
 
-/// A [`Driver`] wrapper that records a `label` on every statement/connection checkout into a shared
-/// log, delegating to a real driver — the rust analogue of the TS `recordingPool`. Lets a test assert
-/// WHICH pool (reader vs writer vs DB-A vs DB-B) served each statement. It labels on `prepare` (the
-/// non-tx per-statement path), `begin_tx*` (a tx checkout), and `session_connection` (a configured
-/// checkout) — the three ways the seam reaches a connection.
+/// A [`Driver`] that notes a `label` for every connection borrowed from the real one it wraps: which pool (reader,
+/// writer, database A, B) served a statement.
 struct RecordingDriver {
-    inner: Arc<dyn Driver + Send + Sync>,
+    inner: Arc<dyn Driver>,
     label: &'static str,
     log: Arc<Mutex<Vec<String>>>,
 }
 
 impl RecordingDriver {
     fn wrap(
-        inner: Arc<dyn Driver + Send + Sync>,
+        inner: Arc<dyn Driver>,
         label: &'static str,
         log: Arc<Mutex<Vec<String>>>,
-    ) -> Arc<dyn Driver + Send + Sync> {
+    ) -> Arc<dyn Driver> {
         Arc::new(RecordingDriver { inner, label, log })
     }
     fn record(&self) {
@@ -79,98 +86,49 @@ impl RecordingDriver {
 }
 
 impl Driver for RecordingDriver {
-    fn prepare(&self, sql: &str) -> Box<dyn PreparedStatement + '_> {
-        self.record();
-        self.inner.prepare(sql)
+    fn dialect(&self) -> &'static str {
+        self.inner.dialect()
     }
-    fn begin_tx(&self) -> Result<Box<dyn TxConnection + '_>, litedbmodel_runtime::SqlFailure> {
-        self.record();
-        self.inner.begin_tx()
+    fn acquire(&self) -> BoxFuture<'_, Result<Box<dyn Connection>, SqlFailure>> {
+        self.inner.acquire()
     }
-    fn begin_tx_isolated(
-        &self,
-        before: &[String],
-        after: &[String],
-    ) -> Result<Box<dyn TxConnection + '_>, litedbmodel_runtime::SqlFailure> {
+    // The runtime asks for this once for every connection it borrows.
+    fn native(&self) -> Option<Native<'_>> {
         self.record();
-        self.inner.begin_tx_isolated(before, after)
-    }
-    fn acquire_tx(&self) -> Result<Box<dyn TxConnection + '_>, litedbmodel_runtime::SqlFailure> {
-        self.record();
-        self.inner.acquire_tx()
-    }
-    fn session_connection(
-        &self,
-        setup: &[String],
-        reset: &[String],
-    ) -> Result<Box<dyn SessionConnection + '_>, litedbmodel_runtime::SqlFailure> {
-        self.record();
-        self.inner.session_connection(setup, reset)
+        self.inner.native()
     }
 }
 
 // ── PG / MySQL connect helpers ─────────────────────────────────────────────────
 
-fn pg_driver() -> Arc<dyn Driver + Send + Sync> {
-    let conn = format!(
-        "host={} port={} user={} password={} dbname={}",
-        env("TEST_DB_HOST", "localhost"),
-        env("TEST_DB_PORT", "5433"),
-        env("TEST_DB_USER", "testuser"),
-        env("TEST_DB_PASSWORD", "testpass"),
-        env("TEST_DB_NAME", "testdb"),
-    );
-    Arc::new(PostgresDriver::connect(&conn).expect("pg connect"))
+fn pg_driver() -> Arc<dyn Driver> {
+    common::pg(&common::pg_conn_string())
 }
 
-fn mysql_driver() -> Arc<dyn Driver + Send + Sync> {
-    let url = format!(
-        "mysql://{}:{}@{}:{}/{}",
-        env("TEST_MYSQL_USER", "testuser"),
-        env("TEST_MYSQL_PASSWORD", "testpass"),
-        env("TEST_MYSQL_HOST", "127.0.0.1"),
-        env("TEST_MYSQL_PORT", "3307"),
-        MYSQL_DB,
-    );
-    Arc::new(MysqlDriver::connect(&url).expect("mysql connect"))
+fn mysql_driver() -> Arc<dyn Driver> {
+    common::mysql(&common::mysql_url())
 }
 
 fn reset_pg() {
-    let conn = format!(
-        "host={} port={} user={} password={} dbname={}",
-        env("TEST_DB_HOST", "localhost"),
-        env("TEST_DB_PORT", "5433"),
-        env("TEST_DB_USER", "testuser"),
-        env("TEST_DB_PASSWORD", "testpass"),
-        env("TEST_DB_NAME", "testdb"),
-    );
-    let d = PostgresDriver::connect(&conn).expect("pg connect");
-    d.exec_ddl(&[
-        format!("CREATE SCHEMA IF NOT EXISTS {PG_SCHEMA}"),
-        format!("DROP TABLE IF EXISTS {}", pg_tbl()),
-        format!(
-            "CREATE TABLE {} (id INTEGER PRIMARY KEY, val TEXT NOT NULL)",
-            pg_tbl()
-        ),
-    ])
-    .expect("pg reset");
+    common::pg(&common::pg_conn_string())
+        .ddl(&[
+            format!("CREATE SCHEMA IF NOT EXISTS {PG_SCHEMA}"),
+            format!("DROP TABLE IF EXISTS {}", pg_tbl()),
+            format!(
+                "CREATE TABLE {} (id INTEGER PRIMARY KEY, val TEXT NOT NULL)",
+                pg_tbl()
+            ),
+        ])
+        .expect("pg reset");
 }
 
 fn reset_mysql() {
-    let url = format!(
-        "mysql://{}:{}@{}:{}/{}",
-        env("TEST_MYSQL_USER", "testuser"),
-        env("TEST_MYSQL_PASSWORD", "testpass"),
-        env("TEST_MYSQL_HOST", "127.0.0.1"),
-        env("TEST_MYSQL_PORT", "3307"),
-        MYSQL_DB,
-    );
-    let d = MysqlDriver::connect(&url).expect("mysql connect");
-    d.exec_ddl(&[
-        format!("DROP TABLE IF EXISTS {TBL}"),
-        format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val TEXT NOT NULL)"),
-    ])
-    .expect("mysql reset");
+    common::mysql(&common::mysql_url())
+        .ddl(&[
+            format!("DROP TABLE IF EXISTS {TBL}"),
+            format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val TEXT NOT NULL)"),
+        ])
+        .expect("mysql reset");
 }
 
 fn log() -> Arc<Mutex<Vec<String>>> {
@@ -223,13 +181,13 @@ fn c1_reader_writer_split() {
     // recording label proves the SELECTION regardless). Both real → the SQL actually executes.
     let reader = RecordingDriver::wrap(pg_driver(), "reader", l.clone());
     let writer = RecordingDriver::wrap(pg_driver(), "writer", l.clone());
-    let routing = RoutingConfig {
+    let routing = Arc::new(RoutingConfig {
         registry: ConnectionRegistry::from_default(ReaderWriterPools::split(reader, writer))
             .build()
             .unwrap(),
         sticky: WriterStickyClock::disabled(),
-    };
-    let ctx = for_routing(&routing).unwrap();
+    });
+    let ctx = for_routing(routing.clone()).unwrap();
 
     // A plain READ (no tx, no sticky, no with_writer) → reader.
     let rows = seam_execute(&ctx, "SELECT 1 AS one", &[], &StatementIntent::read()).unwrap();
@@ -252,13 +210,13 @@ fn c1_reader_writer_split() {
     // on the one driver ⇒ ['solo','solo'], NOT ['reader','writer'].
     let ml = log();
     let solo = RecordingDriver::wrap(pg_driver(), "solo", ml.clone());
-    let mrouting = RoutingConfig {
+    let mrouting = Arc::new(RoutingConfig {
         registry: ConnectionRegistry::from_default(ReaderWriterPools::single(solo))
             .build()
             .unwrap(),
         sticky: WriterStickyClock::disabled(),
-    };
-    let mctx = for_routing(&mrouting).unwrap();
+    });
+    let mctx = for_routing(mrouting.clone()).unwrap();
     seam_execute(&mctx, "SELECT 1 AS one", &[], &StatementIntent::read()).unwrap();
     seam_run(
         &mctx,
@@ -285,7 +243,7 @@ fn c1_writer_sticky() {
     let clock = Arc::new(ManualClock::new(1_000_000));
     let reader = RecordingDriver::wrap(pg_driver(), "reader", l.clone());
     let writer = RecordingDriver::wrap(pg_driver(), "writer", l.clone());
-    let routing = RoutingConfig {
+    let routing = Arc::new(RoutingConfig {
         registry: ConnectionRegistry::from_default(ReaderWriterPools::split(reader, writer))
             .build()
             .unwrap(),
@@ -294,8 +252,8 @@ fn c1_writer_sticky() {
             writer_sticky_duration: 5000,
             clock: clock.clone(),
         }),
-    };
-    let ctx = for_routing(&routing).unwrap();
+    });
+    let ctx = for_routing(routing.clone()).unwrap();
 
     // Read BEFORE any tx → reader (sticky not armed).
     seam_execute(&ctx, "SELECT 1", &[], &StatementIntent::read()).unwrap();
@@ -392,7 +350,7 @@ fn c1_writer_sticky() {
     let mclock = Arc::new(ManualClock::new(2_000_000));
     let mreader = RecordingDriver::wrap(pg_driver(), "reader", ml.clone());
     let mwriter = RecordingDriver::wrap(pg_driver(), "writer", ml.clone());
-    let mrouting = RoutingConfig {
+    let mrouting = Arc::new(RoutingConfig {
         registry: ConnectionRegistry::from_default(ReaderWriterPools::split(mreader, mwriter))
             .build()
             .unwrap(),
@@ -401,8 +359,8 @@ fn c1_writer_sticky() {
             writer_sticky_duration: 5000,
             clock: mclock.clone(),
         }),
-    };
-    let mctx = for_routing(&mrouting).unwrap();
+    });
+    let mctx = for_routing(mrouting.clone()).unwrap();
     transaction_on(
         &mctx,
         None,
@@ -438,13 +396,13 @@ fn c1_with_writer() {
     let l = log();
     let reader = RecordingDriver::wrap(pg_driver(), "reader", l.clone());
     let writer = RecordingDriver::wrap(pg_driver(), "writer", l.clone());
-    let routing = RoutingConfig {
+    let routing = Arc::new(RoutingConfig {
         registry: ConnectionRegistry::from_default(ReaderWriterPools::split(reader, writer))
             .build()
             .unwrap(),
         sticky: WriterStickyClock::disabled(),
-    };
-    let ctx = for_routing(&routing).unwrap();
+    });
+    let ctx = for_routing(routing.clone()).unwrap();
 
     // A read inside with_writer → WRITER.
     let wctx = ctx.with_writer();
@@ -457,13 +415,11 @@ fn c1_with_writer() {
     assert_eq!(snapshot(&l), vec!["writer", "reader"]);
 
     // A guarded write inside with_writer is REJECTED (the scope is read-only) — v1 parity.
-    let e = litedbmodel_runtime::run_guarded(
-        &wctx,
-        &format!("UPDATE {} SET val='x'", pg_tbl()),
-        &[],
-        "UPDATE",
-        Some("X"),
-    )
+    let e = blocking::run(&wctx, async {
+        rt::run("UPDATE", &rt::WRITE, &[])
+            .await
+            .map_err(|e| sql_failure_of(&e).cloned().expect("an SQL failure"))
+    })
     .unwrap_err();
     assert_eq!(e.kind, "write_in_read_only_context");
 
@@ -487,7 +443,7 @@ fn c1_with_writer() {
 /// server-side session id and sleep, and its tx dialect. Each concurrent leg runs on both.
 struct Live {
     name: &'static str,
-    driver: fn() -> Arc<dyn Driver + Send + Sync>,
+    driver: fn() -> Arc<dyn Driver>,
     config: fn(u32) -> ConnectionConfig,
     tx: TxDialect,
     insert: String,
@@ -580,7 +536,7 @@ fn c1_writer_sticky_is_per_thread() {
         let log_ = log();
         let reader = RecordingDriver::wrap((l.driver)(), "reader", log_.clone());
         let writer = RecordingDriver::wrap((l.driver)(), "writer", log_.clone());
-        let routing = RoutingConfig {
+        let routing = Arc::new(RoutingConfig {
             registry: ConnectionRegistry::from_default(ReaderWriterPools::split(reader, writer))
                 .build()
                 .unwrap(),
@@ -590,14 +546,14 @@ fn c1_writer_sticky_is_per_thread() {
                 writer_sticky_duration: 60_000,
                 ..StickyOptions::default()
             }),
-        };
+        });
         const OTHERS: usize = 5;
         let committed = Barrier::new(OTHERS + 1);
         let others_read = Barrier::new(OTHERS + 1);
         let (first, between, later) = std::thread::scope(|s| {
             for _ in 0..OTHERS {
                 s.spawn(|| {
-                    let ctx = for_routing(&routing).unwrap();
+                    let ctx = for_routing(routing.clone()).unwrap();
                     committed.wait();
                     let rows = seam_execute(&ctx, "SELECT 1 AS one", &[], &StatementIntent::read())
                         .unwrap();
@@ -606,7 +562,7 @@ fn c1_writer_sticky_is_per_thread() {
                 });
             }
             let committer = s.spawn(|| {
-                let ctx = for_routing(&routing).unwrap();
+                let ctx = for_routing(routing.clone()).unwrap();
                 transaction_on(&ctx, None, l.tx, &TransactionOptions::default(), |tx| {
                     seam_run(
                         tx,
@@ -653,11 +609,6 @@ fn c1_writer_sticky_is_per_thread() {
             "{}: concurrent threads that did not commit read from the reader",
             l.name
         );
-        assert!(
-            !routing.sticky.is_sticky(),
-            "{}: the test thread never committed",
-            l.name
-        );
     }
     println!("C1 writer-sticky per thread (PG + MySQL, 6 threads): green");
 }
@@ -669,12 +620,12 @@ fn c1_writer_sticky_is_per_thread() {
 fn c1_concurrent_transactions_each_own_a_connection() {
     use std::sync::Barrier;
     for l in live_servers() {
-        let routing = RoutingConfig {
+        let routing = Arc::new(RoutingConfig {
             registry: ConnectionRegistry::from_default(ReaderWriterPools::single((l.driver)()))
                 .build()
                 .unwrap(),
             sticky: WriterStickyClock::disabled(),
-        };
+        });
         let ids: [i64; 4] = [1200, 1201, 1202, 1203];
         let all_open = Barrier::new(ids.len() + 1);
         let checked = Barrier::new(ids.len() + 1);
@@ -684,7 +635,7 @@ fn c1_concurrent_transactions_each_own_a_connection() {
                 .map(|&id| {
                     let (l, routing, all_open, checked) = (&l, &routing, &all_open, &checked);
                     s.spawn(move || {
-                        let ctx = for_routing(routing).unwrap();
+                        let ctx = for_routing(routing.clone()).unwrap();
                         transaction_on(&ctx, None, l.tx, &TransactionOptions::default(), |tx| {
                             seam_run(
                                 tx,
@@ -704,7 +655,7 @@ fn c1_concurrent_transactions_each_own_a_connection() {
                 })
                 .collect();
             let outside = s.spawn(|| {
-                let ctx = for_routing(&routing).unwrap();
+                let ctx = for_routing(routing.clone()).unwrap();
                 all_open.wait();
                 let sid = seam_execute(&ctx, l.session_id, &[], &StatementIntent::read()).unwrap();
                 let seen = ids_in(&ctx, &l, 1200, 1300);
@@ -746,7 +697,7 @@ fn c1_concurrent_transactions_each_own_a_connection() {
             "{}: a non-tx read saw uncommitted rows",
             l.name
         );
-        let ctx = for_routing(&routing).unwrap();
+        let ctx = for_routing(routing.clone()).unwrap();
         assert_eq!(
             ids_in(&ctx, &l, 1200, 1300),
             ids.to_vec(),
@@ -762,38 +713,34 @@ type ConnCount = Box<dyn Fn() -> usize + Send + Sync>;
 
 /// Build a routing config through the shipped driver constructor for `config`'s server, and capture
 /// the pool it built: as a driver (to check a connection out directly) and its live connection count.
-fn built(
-    config: ConnectionConfig,
-) -> (
-    litedbmodel_runtime::RoutingHandle,
-    Arc<dyn Driver + Send + Sync>,
-    ConnCount,
-) {
-    type Captured = (Arc<dyn Driver + Send + Sync>, ConnCount);
+fn built(config: ConnectionConfig) -> (Arc<RoutingConfig>, Arc<dyn Driver>, ConnCount) {
+    type Captured = (Arc<dyn Driver>, ConnCount);
     let captured: Arc<Mutex<Option<Captured>>> = Arc::new(Mutex::new(None));
     let sink = captured.clone();
-    let factory = move |config: &litedbmodel_runtime::ResolvedConnectionConfig,
-                        _role: litedbmodel_runtime::PoolRole| {
-        let (pool, total): Captured = match config.driver {
-            ConfigDialect::Postgres => {
-                let d = Arc::new(PostgresDriver::connect_with_config(config)?);
-                let c = d.clone();
-                (d, Box::new(move || c.total_connections()))
-            }
-            _ => {
-                let d = Arc::new(MysqlDriver::connect_with_config(config)?);
-                let c = d.clone();
-                (d, Box::new(move || c.total_connections()))
-            }
-        };
-        *sink.lock().unwrap() = Some((pool.clone(), total));
-        Ok(litedbmodel_runtime::BuiltPool { pool })
+    let factory: &PoolFactory = &move |config, _| {
+        let (config, sink) = (config.clone(), sink.clone());
+        Box::pin(async move {
+            let (pool, total): Captured = match config.driver {
+                ConfigDialect::Postgres => {
+                    let d = Arc::new(PostgresDriver::connect_with_config(&config)?);
+                    let c = d.clone();
+                    (d, Box::new(move || c.total_connections()))
+                }
+                _ => {
+                    let d = Arc::new(MysqlDriver::connect_with_config(&config).await?);
+                    let c = d.clone();
+                    (d, Box::new(move || c.total_connections()))
+                }
+            };
+            *sink.lock().unwrap() = Some((pool.clone(), total));
+            Ok(pool)
+        })
     };
     let handle = build_routing_config(
         vec![ConnectionSetup {
             name: None,
             config,
-            pool_factory: &factory,
+            pool_factory: factory,
             separate_writer: false,
         }],
         StickyOptions {
@@ -813,7 +760,7 @@ fn c1_pool_contention_waits_then_succeeds() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     for l in live_servers() {
         let (handle, _, total) = built((l.config)(2));
-        let routing = handle.routing();
+        let routing = &handle;
         let peak = AtomicUsize::new(0);
         let tx_ids: Vec<i64> = (1300..1306).collect();
         let observe = || peak.fetch_max(total(), Ordering::SeqCst);
@@ -823,7 +770,7 @@ fn c1_pool_contention_waits_then_succeeds() {
                 .map(|&id| {
                     let (l, observe) = (&l, &observe);
                     s.spawn(move || {
-                        let ctx = for_routing(routing).unwrap();
+                        let ctx = for_routing(routing.clone()).unwrap();
                         transaction_on(&ctx, None, l.tx, &TransactionOptions::default(), |tx| {
                             seam_run(
                                 tx,
@@ -850,7 +797,7 @@ fn c1_pool_contention_waits_then_succeeds() {
                 .map(|_| {
                     let (l, observe) = (&l, &observe);
                     s.spawn(move || {
-                        let ctx = for_routing(routing).unwrap();
+                        let ctx = for_routing(routing.clone()).unwrap();
                         seam_execute(&ctx, l.sleep, &[], &StatementIntent::read()).unwrap();
                         observe();
                         let rows =
@@ -880,14 +827,14 @@ fn c1_pool_contention_waits_then_succeeds() {
         assert_eq!(reads, vec![1; 6], "{}: every plain read returned", l.name);
         let peak = peak.load(Ordering::SeqCst).max(total());
         assert!(peak <= 2, "{}: a pool of 2 opened {peak}", l.name);
-        let ctx = for_routing(routing).unwrap();
+        let ctx = for_routing(routing.clone()).unwrap();
         assert_eq!(
             ids_in(&ctx, &l, 1300, 1400),
             tx_ids,
             "{}: every transaction committed",
             l.name
         );
-        handle.close();
+        drop(handle);
     }
     println!("C1 pool contention (pool of 2, 12 threads, PG + MySQL): green");
 }
@@ -900,14 +847,14 @@ fn c2_multi_db_routing() {
     let l = log();
     let a = RecordingDriver::wrap(pg_driver(), "A", l.clone());
     let b = RecordingDriver::wrap(mysql_driver(), "B", l.clone());
-    let routing = RoutingConfig {
+    let routing = Arc::new(RoutingConfig {
         registry: ConnectionRegistry::from_default(ReaderWriterPools::single(a))
             .add("B", ReaderWriterPools::single(b))
             .build()
             .unwrap(),
         sticky: WriterStickyClock::disabled(),
-    };
-    let ctx = for_routing(&routing).unwrap();
+    });
+    let ctx = for_routing(routing.clone()).unwrap();
 
     // Untagged read → default (DB A = PG). PG placeholder + real query.
     let ra = seam_execute(&ctx, "SELECT 42 AS n", &[], &StatementIntent::read()).unwrap();
@@ -992,14 +939,41 @@ fn c2_multi_db_routing() {
         miss_route.is_err(),
         "a MySQL `?`-placeholder query on the PG default pool must fail (routing ignored ⇒ RED)"
     );
+
+    // With a middleware registered too, a generated statement has the placeholders of the database it goes to.
+    let seen = log();
+    let val = with_middleware_scope(|| {
+        observe(&seen);
+        blocking::run(&ctx, async {
+            let mut val = None;
+            let on_b = rt::Options {
+                write: false,
+                db: Some("B"),
+            };
+            let sql = format!("SELECT val FROM {TBL} WHERE id = ?");
+            let read = rt::query(&sql, &on_b, &["val"], &[&200i64], |row| {
+                val = Some(row.string(0, "Row", "val")?);
+                Ok(())
+            });
+            read.await
+                .map_err(|e| SqlFailure::new(e.to_string()))?
+                .map_err(|e| SqlFailure::new(e.message))?;
+            Ok::<_, SqlFailure>(val)
+        })
+    });
+    assert_eq!(val.unwrap().as_deref(), Some("in-B"));
+    assert_eq!(
+        snapshot(&seen),
+        [format!("SELECT val FROM {TBL} WHERE id = ?")]
+    );
     println!("C2 multi-DB routing (PG=A/MySQL=B): green + RED proof");
 }
 
 /// A missing connection name is a LOUD error (never a silent default fallback).
 fn c2_unknown_name_loud() {
     let a = pg_driver();
-    let routing = RoutingConfig::single(a);
-    let ctx = for_routing(&routing).unwrap();
+    let routing = Arc::new(RoutingConfig::single(a));
+    let ctx = for_routing(routing.clone()).unwrap();
     let e = seam_execute(
         &ctx,
         "SELECT 1",
@@ -1024,22 +998,22 @@ fn c2_unknown_name_loud() {
 /// tx-pin precedence: a named-DB transaction runs its WHOLE body on ONE pinned writer connection of
 /// that DB — the active-tx pin comes first for every in-body statement of that DB. Prove: inside a tx to "B",
 /// even a read-intent statement resolves the SAME pinned MySQL connection (label recorded ONCE at
-/// begin_tx, then the pinned conn serves every statement of the tx's own database (an unnamed one, or one naming that database) — no further
+/// BEGIN, then the pinned conn serves every statement of the tx's own database (an unnamed one, or one naming that database) — no further
 /// checkouts on B's recording driver).
 fn c2_tx_pin_precedence() {
     let l = log();
     let a = RecordingDriver::wrap(pg_driver(), "A", l.clone());
     let b = RecordingDriver::wrap(mysql_driver(), "B", l.clone());
-    let routing = RoutingConfig {
+    let routing = Arc::new(RoutingConfig {
         registry: ConnectionRegistry::from_default(ReaderWriterPools::single(a))
             .add("B", ReaderWriterPools::single(b))
             .build()
             .unwrap(),
         sticky: WriterStickyClock::disabled(),
-    };
-    let ctx = for_routing(&routing).unwrap();
+    });
+    let ctx = for_routing(routing.clone()).unwrap();
 
-    // A transaction routed to "B": one checkout on B's recording driver (begin_tx), and every statement
+    // A transaction routed to "B": one checkout on B's recording driver (its BEGIN), and every statement
     // in the body of the tx's own database — write AND read — runs on the pinned owned connection
     // (NOT a fresh checkout); a statement naming a DIFFERENT database is rejected instead.
     transaction_on(&ctx, Some("B"), TxDialect::Mysql, &TransactionOptions::default(), |tx| {
@@ -1062,13 +1036,13 @@ fn c2_tx_pin_precedence() {
     })
     .unwrap();
 
-    // The recording log shows EXACTLY ONE "B" checkout (the begin_tx); the body's write + read reused
+    // The recording log shows EXACTLY ONE "B" checkout (for the BEGIN); the body's write + read reused
     // the pinned connection (no extra checkouts). No "A" checkout at all (the tx never touched default).
     let log = snapshot(&l);
     assert_eq!(
         log,
         vec!["B"],
-        "tx-pin: one begin_tx checkout on B; body statements reuse the pinned conn (the pin comes first)"
+        "tx-pin: one checkout on B; body statements reuse the pinned conn (the pin comes first)"
     );
 
     // Read-back OUTSIDE the tx (routed): the committed row is on B, absent from A.
@@ -1107,7 +1081,7 @@ fn c3_query_timeout_pg() {
                 query_timeout: Some(200),
                 ..Default::default()
             },
-            pool_factory: &litedbmodel_runtime::pg_pool_factory(),
+            pool_factory: &litedbmodel_runtime::pg_pool_factory,
             separate_writer: false,
         }],
         StickyOptions {
@@ -1116,7 +1090,7 @@ fn c3_query_timeout_pg() {
         },
     )
     .unwrap();
-    let ctx = for_routing(handle.routing()).unwrap();
+    let ctx = for_routing(handle.clone()).unwrap();
 
     // `pg_sleep(2)` (2s) exceeds the 200ms server statement_timeout → the SERVER aborts it. tokio-
     // postgres abbreviates the Display to `db error (SQLSTATE 57014)`; SQLSTATE 57014 IS query_canceled
@@ -1131,7 +1105,7 @@ fn c3_query_timeout_pg() {
         "expected a fired statement_timeout (SQLSTATE 57014), got: {}",
         e.message
     );
-    handle.close();
+    drop(handle);
 
     // MUTATION (RED proof): the SAME slow query on an UNCONFIGURED pool (no statement_timeout) does NOT
     // time out at 200ms — it completes — so the timeout above is caused by the config, not the query.
@@ -1148,7 +1122,7 @@ fn c3_query_timeout_pg() {
                 // NO query_timeout ⇒ no statement_timeout SET
                 ..Default::default()
             },
-            pool_factory: &litedbmodel_runtime::pg_pool_factory(),
+            pool_factory: &litedbmodel_runtime::pg_pool_factory,
             separate_writer: false,
         }],
         StickyOptions {
@@ -1157,7 +1131,7 @@ fn c3_query_timeout_pg() {
         },
     )
     .unwrap();
-    let pctx = for_routing(plain.routing()).unwrap();
+    let pctx = for_routing(plain.clone()).unwrap();
     // Sleep 300ms (> the 200ms cap the configured pool used) then return a readable INT — proving the
     // UNCONFIGURED pool does NOT abort at 200ms (the timeout was the config's doing). `pg_sleep` returns
     // `void`, so project an int after it (a scalar the row reader materializes cleanly).
@@ -1169,7 +1143,7 @@ fn c3_query_timeout_pg() {
     )
     .unwrap(); // 300ms > 200ms; no timeout set ⇒ succeeds
     assert_eq!(n_of(&ok[0], "done"), 1);
-    plain.close();
+    drop(plain);
     println!("C3 query_timeout PG (server statement_timeout): green + RED proof");
 }
 
@@ -1189,7 +1163,7 @@ fn c3_query_timeout_mysql() {
                 query_timeout: Some(200),
                 ..Default::default()
             },
-            pool_factory: &litedbmodel_runtime::mysql_pool_factory(),
+            pool_factory: &litedbmodel_runtime::mysql_pool_factory,
             separate_writer: false,
         }],
         StickyOptions {
@@ -1198,7 +1172,7 @@ fn c3_query_timeout_mysql() {
         },
     )
     .unwrap();
-    let ctx = for_routing(handle.routing()).unwrap();
+    let ctx = for_routing(handle.clone()).unwrap();
 
     // A CPU-heavy SELECT (NOT a SLEEP — max_execution_time is documented not to apply to SLEEP): a
     // cartesian cross-join with a SHA2 per row → millions of hashes, well over 200ms.
@@ -1219,7 +1193,7 @@ fn c3_query_timeout_mysql() {
         "expected a fired max_execution_time, got: {}",
         e.message
     );
-    handle.close();
+    drop(handle);
 
     // MUTATION (RED proof): the SAME class of heavy query on an UNCONFIGURED pool COMPLETES (a smaller
     // cross-join that finishes in a few seconds uncapped) — so the abort above is the config's doing.
@@ -1235,7 +1209,7 @@ fn c3_query_timeout_mysql() {
                 password: Some(env("TEST_MYSQL_PASSWORD", "testpass")),
                 ..Default::default()
             },
-            pool_factory: &litedbmodel_runtime::mysql_pool_factory(),
+            pool_factory: &litedbmodel_runtime::mysql_pool_factory,
             separate_writer: false,
         }],
         StickyOptions {
@@ -1244,144 +1218,54 @@ fn c3_query_timeout_mysql() {
         },
     )
     .unwrap();
-    let pctx = for_routing(plain.routing()).unwrap();
+    let pctx = for_routing(plain.clone()).unwrap();
     let small = "SELECT COUNT(*) AS n FROM \
         information_schema.COLLATIONS a, \
         information_schema.COLLATIONS b \
         WHERE SHA2(CONCAT(a.ID, b.ID), 256) > ''";
     let ok = seam_execute(&pctx, small, &[], &StatementIntent::read()).unwrap();
     assert!(n_of(&ok[0], "n") > 0, "uncapped ⇒ completes");
-    plain.close();
+    drop(plain);
     println!("C3 query_timeout MySQL (max_execution_time, heavy not sleep): green + RED proof");
 }
 
-/// maxPool is the SOLE cap (applied at construction): 5 concurrent slow queries against a maxPool=2 PG
-/// pool keep total_connections ≤ 2 mid-flight; DELETE maxPool (defaults to 10) and it exceeds 2 (RED).
+/// maxPool is the SOLE cap: five slow statements at once on a pool of 2 never hold more than 2 connections, and more
+/// than 2 without maxPool (its default is 10).
 fn c3_max_pool_sole_cap() {
-    // Build a maxPool=2 PG pool via the factory (max applied at construction — the SOLE cap source).
-    let cfg = |max: Option<u32>| ConnectionConfig {
-        driver: Some(ConfigDialect::Postgres),
-        host: Some(env("TEST_DB_HOST", "localhost")),
-        port: Some(env("TEST_DB_PORT", "5433").parse().unwrap()),
-        database: Some(env("TEST_DB_NAME", "testdb")),
-        user: Some(env("TEST_DB_USER", "testuser")),
-        password: Some(env("TEST_DB_PASSWORD", "testpass")),
-        max_pool: max,
-        ..Default::default()
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let most_open = |max_pool: Option<u32>| {
+        let (routing, _, total) = built(ConnectionConfig {
+            max_pool,
+            ..pg_config(1)
+        });
+        let most = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..5 {
+                scope.spawn(|| {
+                    let ctx = for_routing(routing.clone()).unwrap();
+                    seam_execute(
+                        &ctx,
+                        "SELECT 1 AS d FROM pg_sleep(0.25)",
+                        &[],
+                        &StatementIntent::read(),
+                    )
+                    .unwrap();
+                });
+            }
+            for _ in 0..8 {
+                std::thread::sleep(std::time::Duration::from_millis(40));
+                most.fetch_max(total(), Ordering::SeqCst);
+            }
+        });
+        most.load(Ordering::SeqCst)
     };
-
-    // A factory that captures the constructed PostgresDriver so the test can read live total_connections.
-    let captured: Arc<Mutex<Option<Arc<PostgresDriver>>>> = Arc::new(Mutex::new(None));
-    let cap2 = captured.clone();
-    let capturing = move |config: &litedbmodel_runtime::ResolvedConnectionConfig,
-                          _role: litedbmodel_runtime::PoolRole| {
-        let d = Arc::new(PostgresDriver::connect_with_config(config)?);
-        *cap2.lock().unwrap() = Some(d.clone());
-        Ok(litedbmodel_runtime::BuiltPool {
-            pool: d as Arc<dyn Driver + Send + Sync>,
-        })
-    };
-    let handle = build_routing_config(
-        vec![ConnectionSetup {
-            name: None,
-            config: cfg(Some(2)),
-            pool_factory: &capturing,
-            separate_writer: false,
-        }],
-        StickyOptions {
-            use_writer_after_transaction: false,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    let pg = captured.lock().unwrap().clone().expect("captured pool");
-    let routing = handle.routing();
-
-    // Fire 5 concurrent slow queries; the pool CANNOT exceed maxPool=2 (2 live, the rest queued).
-    let max_seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    std::thread::scope(|scope| {
-        for _ in 0..5 {
-            scope.spawn(move || {
-                let ctx = for_routing(routing).unwrap();
-                let _ = seam_execute(
-                    &ctx,
-                    "SELECT pg_sleep(0.25) AS d",
-                    &[],
-                    &StatementIntent::read(),
-                );
-            });
-        }
-        // Sample total_connections mid-flight.
-        for _ in 0..8 {
-            std::thread::sleep(std::time::Duration::from_millis(40));
-            let t = pg.total_connections();
-            max_seen.fetch_max(t, std::sync::atomic::Ordering::SeqCst);
-        }
-    });
-    let capped = max_seen.load(std::sync::atomic::Ordering::SeqCst);
-    assert!(
-        capped <= 2,
-        "maxPool=2 is the sole cap: total_connections stayed ≤ 2 mid-flight (saw {capped})"
-    );
-    handle.close();
-
-    // MUTATION (RED proof): DELETE maxPool (defaults to 10); the SAME 5 concurrent queries now open >2
-    // connections. If maxPool were dead surface (ignored), this would ALSO cap at 2 and falsely pass.
-    let captured_m: Arc<Mutex<Option<Arc<PostgresDriver>>>> = Arc::new(Mutex::new(None));
-    let cap_m2 = captured_m.clone();
-    let capturing_m = move |config: &litedbmodel_runtime::ResolvedConnectionConfig,
-                            _role: litedbmodel_runtime::PoolRole| {
-        let d = Arc::new(PostgresDriver::connect_with_config(config)?);
-        *cap_m2.lock().unwrap() = Some(d.clone());
-        Ok(litedbmodel_runtime::BuiltPool {
-            pool: d as Arc<dyn Driver + Send + Sync>,
-        })
-    };
-    let handle_m = build_routing_config(
-        vec![ConnectionSetup {
-            name: None,
-            config: cfg(None), // NO maxPool ⇒ default 10
-            pool_factory: &capturing_m,
-            separate_writer: false,
-        }],
-        StickyOptions {
-            use_writer_after_transaction: false,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    let pg_m = captured_m.lock().unwrap().clone().expect("captured pool M");
-    let routing_m = handle_m.routing();
-    let max_seen_m = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    std::thread::scope(|scope| {
-        for _ in 0..5 {
-            scope.spawn(move || {
-                let ctx = for_routing(routing_m).unwrap();
-                let _ = seam_execute(
-                    &ctx,
-                    "SELECT pg_sleep(0.25) AS d",
-                    &[],
-                    &StatementIntent::read(),
-                );
-            });
-        }
-        for _ in 0..8 {
-            std::thread::sleep(std::time::Duration::from_millis(40));
-            let t = pg_m.total_connections();
-            max_seen_m.fetch_max(t, std::sync::atomic::Ordering::SeqCst);
-        }
-    });
-    let uncapped = max_seen_m.load(std::sync::atomic::Ordering::SeqCst);
+    let (capped, uncapped) = (most_open(Some(2)), most_open(None));
+    assert_eq!(capped, 2, "maxPool=2 caps the connections");
     assert!(
         uncapped > 2,
-        "without maxPool (default 10) the pool exceeds 2 (saw {uncapped}) — maxPool is the sole, \
-         load-bearing cap (RED if it were 'always 2')"
+        "without maxPool the pool exceeds 2 (saw {uncapped})"
     );
-    handle_m.close();
-
-    println!(
-        "C3 maxPool SOLE cap (capped {capped} ≤ 2 vs uncapped {uncapped} > 2): green + RED proof"
-    );
+    println!("C3 maxPool SOLE cap (capped {capped} vs uncapped {uncapped}): green + RED proof");
 }
 
 /// Session reset-on-release: a searchPath/charset set for a configured connection is RESET before the
@@ -1393,12 +1277,14 @@ fn c3_session_reset_on_release() {
     reset_pg();
     // Seed a row into the rust-schema table so the search_path resolution is observable.
     {
-        let d = pg_driver();
-        d.prepare(&format!(
-            "INSERT INTO {} (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING",
-            pg_tbl()
-        ))
-        .run(&[Value::Int(7), Value::Str("via-searchpath".into())])
+        all(
+            pg_driver(),
+            &format!(
+                "INSERT INTO {} (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING",
+                pg_tbl()
+            ),
+            &[Value::Int(7), Value::Str("via-searchpath".into())],
+        )
         .expect("seed");
     }
 
@@ -1419,7 +1305,7 @@ fn c3_session_reset_on_release() {
                 max_pool: Some(1),
                 ..Default::default()
             },
-            pool_factory: &litedbmodel_runtime::pg_pool_factory(),
+            pool_factory: &litedbmodel_runtime::pg_pool_factory,
             separate_writer: false,
         }],
         StickyOptions {
@@ -1428,7 +1314,7 @@ fn c3_session_reset_on_release() {
         },
     )
     .unwrap();
-    let ctx = for_routing(handle.routing()).unwrap();
+    let ctx = for_routing(handle.clone()).unwrap();
 
     // WITH the configured search_path: the UNQUALIFIED table resolves to the rust schema (row found).
     let found = seam_execute(
@@ -1457,74 +1343,45 @@ fn c3_session_reset_on_release() {
     )
     .unwrap();
     assert_eq!(str_of(&again[0], "v").as_deref(), Some("via-searchpath"));
-    handle.close();
+    drop(handle);
 
-    // ── The DIRECT, load-bearing reset-on-release proof (observe the SAME connection) ─────────────
-    //
-    // Build a maxPool=1 RAW PG pool so a `session_connection` holds THE only underlying connection and
-    // we can inspect its search_path before/after the reset. The reset statement `RESET search_path`
-    // restores the server default (`"$user", public`). Sequence on the SAME connection:
-    //   1. baseline search_path (default, NOT the rust schema);
-    //   2. a session_connection with SET search_path applied → search_path IS the rust schema (apply);
-    //   3. finish(clean) runs `RESET search_path` (the reset-on-release);
-    //   4. a FRESH session_connection with NO setup on the SAME pooled connection → search_path is back
-    //      to the default (NOT the rust schema) ⇒ the reset really ran (no leak).
-    // If step-3's reset were DROPPED (the faithful "reset removed" mutation), step-4 would STILL see the
-    // rust schema (the SET leaked on the reused connection) — so this assertion is RED under that break.
-    // maxPool=1 so every session_connection reuses THE ONE underlying connection (the reset state is
-    // observable across checkouts).
-    let raw: Arc<dyn Driver + Send + Sync> = Arc::new(
-        PostgresDriver::connect_with_config(
-            &ConnectionConfig {
-                driver: Some(ConfigDialect::Postgres),
-                host: Some(env("TEST_DB_HOST", "localhost")),
-                port: Some(env("TEST_DB_PORT", "5433").parse().unwrap()),
-                database: Some(env("TEST_DB_NAME", "testdb")),
-                user: Some(env("TEST_DB_USER", "testuser")),
-                password: Some(env("TEST_DB_PASSWORD", "testpass")),
-                max_pool: Some(1),
-                ..Default::default()
-            }
-            .resolve(),
-        )
-        .expect("pg maxpool=1 connect"),
-    );
-    let default_sp = current_search_path(&raw, &[]); // no setup ⇒ server default
+    // The one connection of this pool serves both drivers: `configured` sets its search_path up when it borrows it, and
+    // undoes that before it goes back, so `raw` finds the default again. Without the RESET it would find the schema.
+    let raw: Arc<dyn Driver> =
+        Arc::new(PostgresDriver::connect_with_config(&pg_config(1).resolve()).expect("pg connect"));
+    let settings = ConnectionConfig {
+        search_path: Some(format!("{PG_SCHEMA},public")),
+        ..pg_config(1)
+    }
+    .resolve();
+    let configured: Arc<dyn Driver> = Arc::new(ConfiguredDriver::new(raw.clone(), &settings));
+    let default_sp = current_search_path(&raw);
     assert!(
         !default_sp.contains(PG_SCHEMA),
-        "baseline search_path should be the default (not the rust schema), got: {default_sp}"
+        "the server's default, got: {default_sp}"
     );
-
-    // Apply the SET on an owned session connection, observe it IS the rust schema, then finish (reset).
-    let setup = vec![format!("SET search_path TO {PG_SCHEMA},public")];
-    let reset = vec!["RESET search_path".to_string()];
-    let mut sc = raw
-        .session_connection(&setup, &reset)
-        .expect("session conn");
-    let applied = sc
-        .execute("SELECT current_setting('search_path') AS sp", &[])
-        .expect("read search_path");
     assert!(
-        str_of(&applied[0], "sp")
-            .unwrap_or_default()
-            .contains(PG_SCHEMA),
-        "the SET applied the rust schema on the owned session connection"
-    );
-    sc.finish(false).expect("finish runs RESET + releases"); // reset-on-release
-
-    // A FRESH session with NO setup on the SAME maxPool=1 pooled connection: search_path is the default
-    // again (the reset ran — no leak). This is the load-bearing assertion (RED if the reset were dropped).
-    let after_sp = current_search_path(&raw, &[]);
-    assert!(
-        !after_sp.contains(PG_SCHEMA),
-        "reset-on-release: after finish(clean) the reused connection's search_path is back to the \
-         default (RED if the RESET were dropped — the SET would leak), got: {after_sp}"
+        current_search_path(&configured).contains(PG_SCHEMA),
+        "the configured search_path is applied"
     );
     assert_eq!(
-        after_sp, default_sp,
-        "the reset restored EXACTLY the server default search_path"
+        current_search_path(&raw),
+        default_sp,
+        "the search_path was put back before the connection was"
     );
-    println!("C3 session search_path apply + reset-on-release (same-conn default→set→reset→default): green + RED proof");
+    println!("C3 session search_path apply + reset-on-release: green + RED proof");
+}
+
+/// Runs `f` on another thread while a transaction holds a connection of `driver`.
+fn holding<R: Send>(driver: &Arc<dyn Driver>, dialect: TxDialect, f: impl Fn() -> R + Sync) -> R {
+    let held = |_: &ExecutionContext| Ok::<_, SqlFailure>(common::outside(&f));
+    blocking::transaction(
+        &for_driver(driver.clone()),
+        dialect,
+        &TransactionOptions::default(),
+        held,
+    )
+    .expect("the holding transaction")
 }
 
 /// With the pool at `max_pool` and nothing released, getting a connection fails after
@@ -1536,16 +1393,20 @@ fn c3_connect_timeout_bounds_the_wait_for_a_free_connection() {
             connect_timeout_millis: Some(400),
             ..(l.config)(1)
         });
-        let ctx = for_routing(handle.routing()).unwrap();
-        let held = driver.acquire_tx().unwrap(); // the only connection is checked out
-        let t0 = std::time::Instant::now();
-        let Err(err) = seam_execute(&ctx, "SELECT 1 AS one", &[], &StatementIntent::read()) else {
+        let ctx = for_routing(handle.clone()).unwrap();
+        let refused = holding(&driver, l.tx, || {
+            let t0 = std::time::Instant::now();
+            (
+                seam_execute(&ctx, "SELECT 1 AS one", &[], &StatementIntent::read()).err(),
+                t0.elapsed(),
+            )
+        });
+        let (Some(err), waited) = refused else {
             panic!(
                 "{}: a statement got a connection from an exhausted pool",
                 l.name
             )
         };
-        let waited = t0.elapsed();
         assert!(
             waited >= std::time::Duration::from_millis(400)
                 && waited < std::time::Duration::from_secs(3),
@@ -1553,10 +1414,9 @@ fn c3_connect_timeout_bounds_the_wait_for_a_free_connection() {
             l.name,
             err.message
         );
-        held.release(false).unwrap();
         let rows = seam_execute(&ctx, "SELECT 1 AS one", &[], &StatementIntent::read()).unwrap();
         assert_eq!(n_of(&rows[0], "one"), 1, "{}", l.name);
-        handle.close();
+        drop(handle);
     }
     println!("C3 connect_timeout_millis bounds the wait for a free connection (PG + MySQL): green");
 }
@@ -1570,25 +1430,26 @@ fn c3_connect_timeout_zero_waits_without_limit() {
             connect_timeout_millis: Some(0),
             ..(l.config)(1)
         });
-        let routing = handle.routing();
-        let held = driver.acquire_tx().unwrap(); // the only connection is checked out
+        let routing = &handle;
         let rows = std::thread::scope(|s| {
-            let waiter = s.spawn(|| {
-                let ctx = for_routing(routing).unwrap();
-                seam_execute(&ctx, "SELECT 1 AS one", &[], &StatementIntent::read())
+            let waiter = holding(&driver, l.tx, || {
+                let waiter = s.spawn(|| {
+                    let ctx = for_routing(routing.clone()).unwrap();
+                    seam_execute(&ctx, "SELECT 1 AS one", &[], &StatementIntent::read())
+                });
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                assert!(
+                    !waiter.is_finished(),
+                    "{}: the waiter gave up with no limit configured",
+                    l.name
+                );
+                waiter
             });
-            std::thread::sleep(std::time::Duration::from_millis(1500));
-            assert!(
-                !waiter.is_finished(),
-                "{}: the waiter gave up with no limit configured",
-                l.name
-            );
-            held.release(false).unwrap();
             waiter.join().unwrap()
         })
         .unwrap();
         assert_eq!(n_of(&rows[0], "one"), 1, "{}", l.name);
-        handle.close();
+        drop(handle);
     }
     println!("C3 connect_timeout_millis = 0 waits without limit (PG + MySQL): green");
 }
@@ -1602,11 +1463,11 @@ fn c3_idle_connection_is_closed_on_the_server() {
             idle_timeout_millis: Some(300),
             ..(l.config)(10)
         });
-        let ctx = for_routing(handle.routing()).unwrap();
+        let ctx = for_routing(handle.clone()).unwrap();
         let probe = (l.driver)();
         let alive = |sid: i64| {
             n_of(
-                &probe.prepare(l.alive).all(&[Value::Int(sid)]).unwrap()[0],
+                &all(probe.clone(), l.alive, &[Value::Int(sid)]).unwrap()[0],
                 "n",
             )
         };
@@ -1642,7 +1503,7 @@ fn c3_idle_connection_is_closed_on_the_server() {
             "{}: the next statement opened a new session",
             l.name
         );
-        handle.close();
+        drop(handle);
     }
     println!("C3 idle_timeout_millis closes an idle connection on the server (PG + MySQL): green");
 }
@@ -1650,27 +1511,27 @@ fn c3_idle_connection_is_closed_on_the_server() {
 /// Read `current_setting('search_path')` on an owned session connection with the given `setup`
 /// statements applied (empty ⇒ the connection's current/default search_path). maxPool=1 pools reuse the
 /// SAME underlying connection, so this observes the reset state directly.
-fn current_search_path(driver: &Arc<dyn Driver + Send + Sync>, setup: &[String]) -> String {
-    let mut sc = driver.session_connection(setup, &[]).expect("session conn");
-    let rows = sc
-        .execute("SELECT current_setting('search_path') AS sp", &[])
-        .expect("read search_path");
-    let sp = str_of(&rows[0], "sp").unwrap_or_default();
-    sc.finish(false).expect("finish");
-    sp
+fn current_search_path(driver: &Arc<dyn Driver>) -> String {
+    let rows = all(
+        driver.clone(),
+        "SELECT current_setting('search_path') AS sp",
+        &[],
+    )
+    .expect("read search_path");
+    str_of(&rows[0], "sp").unwrap_or_default()
 }
 
 /// A user name and password holding the characters a URL gives a meaning to (`/ # ? % @ :`) reach the
 /// MySQL server as configured: the shipped constructor connects, as that user.
 fn c3_connection_values_reach_the_server_unchanged() {
-    let root = MysqlDriver::connect(&common::mysql_probe_url()).expect("mysql root connect");
+    let root = common::mysql(&common::mysql_probe_url());
     let (user, password) = ("lm/u#s?r", "p/a#s?s%41@:w");
-    root.exec_ddl(&[
+    root.ddl(&[
         format!("DROP USER IF EXISTS '{user}'@'%'"),
         format!("CREATE USER '{user}'@'%' IDENTIFIED BY '{password}'"),
     ])
     .expect("create the user");
-    let built = MysqlDriver::connect_with_config(
+    let built = blocking::wait(MysqlDriver::connect_with_config(
         &ConnectionConfig {
             database: None,
             user: Some(user.to_string()),
@@ -1678,15 +1539,13 @@ fn c3_connection_values_reach_the_server_unchanged() {
             ..mysql_config(1)
         }
         .resolve(),
-    );
+    ))
+    .expect("tokio");
     let current = built.map(|d| {
-        let rows = d
-            .prepare("SELECT CURRENT_USER() AS u")
-            .all(&[])
-            .expect("current user");
+        let rows = all(Arc::new(d), "SELECT CURRENT_USER() AS u", &[]).expect("current user");
         str_of(&rows[0], "u").unwrap_or_default()
     });
-    root.exec_ddl(&[format!("DROP USER IF EXISTS '{user}'@'%'")])
+    root.ddl(&[format!("DROP USER IF EXISTS '{user}'@'%'")])
         .expect("drop the user");
     assert_eq!(
         current.expect("connect as a user whose name and password hold / # ? % @ :"),

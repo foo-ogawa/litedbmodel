@@ -90,6 +90,30 @@ export class TenantPost {
   @column.text() title?: string;
 }
 
+/** A model that declares its primary key, and columns a driver may give in another form than the declared one. */
+@model('keyed')
+export class Keyed {
+  declare static id: ColumnsOf<Keyed>['id'];
+  @column.bigint({ primaryKey: true }) id?: bigint;
+  @column.boolean() flag?: boolean;
+  @column.decimal() price?: string;
+  @column.json() doc?: Record<string, unknown>;
+
+  @hasMany(() => [Keyed.id, KeyedChild.keyed_id])
+  declare children: Promise<KeyedChild[]>;
+}
+
+@model('keyed_child')
+export class KeyedChild {
+  declare static id: ColumnsOf<KeyedChild>['id'];
+  declare static keyed_id: ColumnsOf<KeyedChild>['keyed_id'];
+  @column.bigint({ primaryKey: true }) id?: bigint;
+  @column.bigint() keyed_id?: bigint;
+
+  @belongsTo(() => [KeyedChild.keyed_id, Keyed.id])
+  declare parent: Promise<Keyed | null>;
+}
+
 // ── The TWO-CONNECTION model set (#217 named-DB routing) ────────────────────────────────────────
 //
 // A single-DB declaration cannot tell a honored connection name from a dropped one: both run against
@@ -112,6 +136,18 @@ export class NamedUser {
   declare static id: ColumnsOf<NamedUser>['id'];
   @column.number() id?: number;
   @column.text() name?: string;
+
+  @hasMany(() => [NamedUser.id, NamedNote.user_id])
+  declare notes: Promise<NamedNote[]>;
+}
+
+/** A child in the named database. */
+@model('keyed_named', { connection: NAMED_DB })
+export class NamedNote {
+  declare static id: ColumnsOf<NamedNote>['id'];
+  declare static user_id: ColumnsOf<NamedNote>['user_id'];
+  @column.number() id?: number;
+  @column.number() user_id?: number;
 }
 
 @model('scp217_posts')
@@ -150,7 +186,7 @@ export const NAMED_DB_ENDPOINTS: EndpointSet = {
   },
 };
 
-const REGISTRY: Record<string, unknown> = { User, Post, Comment, TenantUser, TenantPost, NamedUser, NamedPost };
+const REGISTRY: Record<string, unknown> = { User, Post, Comment, TenantUser, TenantPost, Keyed, KeyedChild, NamedUser, NamedPost, NamedNote };
 
 /** Model NAME → class, as `relationDeclOf` resolves a relation's target. */
 export const emitModels = (name: string): ModelClassLike => REGISTRY[name] as ModelClassLike;

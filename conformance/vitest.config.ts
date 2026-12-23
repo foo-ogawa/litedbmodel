@@ -20,5 +20,7 @@ export default defineConfig({
   },
   resolve: {
     conditions: ['node'],
+    // A generated module imports the runtime by its published name: here, from source.
+    alias: { 'litedbmodel/scp': path.resolve(__dirname, '../src/scp/index.ts') },
   },
 });

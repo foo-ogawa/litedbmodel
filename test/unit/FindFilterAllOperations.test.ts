@@ -96,7 +96,7 @@ describe('a dialect builder ANDs the filter after its own predicate, qualified b
     });
     expect(mysqlSqlBuilder.buildFindByPkeys(base)).toEqual({ sql: 'SELECT * FROM n WHERE id IN (?, ?) AND (archived = ?)', params: [1, 2, 0] });
     const composite = { ...base, pkeyColumns: ['a', 'b'], pkeyValues: [[1, 2]] };
-    expect(sqliteSqlBuilder.buildFindByPkeys(composite).sql).toMatch(/JOIN v ON t\.a = v\.a AND t\.b = v\.b WHERE \(t\.archived = \?\)$/);
+    expect(sqliteSqlBuilder.buildFindByPkeys(composite).sql).toMatch(/JOIN v ON t\.a = v\._unnest_v_a AND t\.b = v\._unnest_v_b WHERE \(t\.archived = \?\)$/);
   });
 
   it('updateMany', () => {

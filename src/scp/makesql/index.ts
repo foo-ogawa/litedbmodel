@@ -89,7 +89,6 @@ export {
   executeTransactionAsync,
   renderTxStatement,
   compileWriteNode,
-  pgTypeSpecimen,
   ENTITY_ROOT,
   IN_SENTINEL,
 } from './tx';

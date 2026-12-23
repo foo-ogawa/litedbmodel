@@ -45,14 +45,6 @@ export interface Cell {
   /** Zero both counters (called off the timed seam, before each measured iteration). */
   resetCounters(): void;
   /**
-   * This mode's expected statement count per op, when it differs from the shared
-   * {@link import('./expectations.js').EXPECTED_STATEMENTS}. The runtime path refuses a write outside a
-   * transaction (WriteOutsideTransactionError — its safe-operation policy), so every single-row write
-   * there really is BEGIN + statement + COMMIT. That is a property of the path, and the bench reports
-   * it rather than hiding it behind a relaxed assertion.
-   */
-  readonly expectedStatements?: Readonly<Record<string, number>>;
-  /**
    * Ops this mode cannot express, with why. The runtime imperative API has no upsert, so its cell declares
    * that rather than reaching for hand-written SQL — which would make it an SDK cell wearing a runtime
    * label. The runner prints these and emits no rows for them.

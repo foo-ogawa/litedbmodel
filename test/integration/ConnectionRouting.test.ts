@@ -261,7 +261,7 @@ describe('C1 — reader/writer pool separation', () => {
     // A write inside withWriter is rejected (read-your-writes scope is read-only) — v1 parity.
     await expect(
       withWriter(async () => {
-        checkWriteAllowed('INSERT', 'X'); // the write guard fires under withReadOnly
+        checkWriteAllowed(ctx, 'INSERT', 'X'); // the write guard fires under withReadOnly
       }),
     ).rejects.toThrow(/not allowed in withWriter\(\) context|read-only/i);
 

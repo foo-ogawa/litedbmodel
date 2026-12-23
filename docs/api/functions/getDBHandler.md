@@ -6,7 +6,7 @@
 function getDBHandler(): DBHandler;
 ```
 
-Defined in: [DBHandler.ts:289](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L289)
+Defined in: [DBHandler.ts:308](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L308)
 
 Get global handler
 

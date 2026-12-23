@@ -132,6 +132,36 @@ func TestMismatchFailure(t *testing.T) {
 	}
 }
 
+// An array column fails with the element that is not of its type, or else as a whole.
+func TestArrayMismatchFailure(t *testing.T) {
+	const ints, texts, bools, floats = "int", "string", "bool", "float"
+	list := map[string]string{ints: "ints", texts: "texts", bools: "bools", floats: "floats"}
+	for _, c := range []struct {
+		cell                  any
+		element               string
+		expected, actual, raw string // expected "" is the array's own type
+	}{
+		{"{a,NULL}", texts, "string", "NULL", "null"}, {"{1,NULL,x}", ints, "int", "NULL", "null"}, {"{NULL}", bools, "bool", "NULL", "null"},
+		{"{1,x}", ints, "int", "S", "x"}, {`{"1","a,\"b"}`, ints, "int", "S", `a,"b`}, {"{1.5}", ints, "int", "S", "1.5"}, {"{t,true}", bools, "bool", "S", "true"},
+		{`{"NULL"}`, floats, "float", "S", "NULL"},
+		{"{{1},{2}}", ints, "", "S", "{{1},{2}}"}, {"{{NULL}}", texts, "", "S", "{{NULL}}"}, {`{"a`, texts, "", "S", `{"a`}, {`{"a}`, texts, "", "S", `{"a}`},
+		{"a", texts, "", "S", "a"}, {int64(1), ints, "", "N", "1"},
+	} {
+		for suffix, own := range map[string]string{"": "arr(" + c.element + ")", "?": "opt(arr(" + c.element + "))"} {
+			expected := c.expected
+			if expected == "" {
+				expected = own
+			}
+			_, err := readers[list[c.element]+suffix](&Row{cells: []any{c.cell}})
+			want := &wire.BehaviorError{Code: "TYPE_MISMATCH", Message: "node 'M': f: expected " + expected + ", got " + c.actual,
+				Detail: &wire.ErrorDetail{Kind: "typeMismatch", Model: "M", Field: "f", ExpectedType: expected, ActualWireType: c.actual, RawValue: c.raw}}
+			if !reflect.DeepEqual(err, error(want)) {
+				t.Errorf("%v as %s%s: got %v, want %v", c.cell, c.element, suffix, err, want)
+			}
+		}
+	}
+}
+
 // The texts are what JavaScript's String(v) prints.
 func TestJSNumberText(t *testing.T) {
 	for want, f := range map[string]float64{
@@ -156,13 +186,16 @@ func TestTimeTextBeforeChrist(t *testing.T) {
 }
 
 func TestBindArgs(t *testing.T) {
-	whole, half, nothing := 2.0, 1.5, (*float64)(nil)
+	whole, half, nothing, text, id, on := 2.0, 1.5, (*float64)(nil), "a", int64(1), true
 	for _, c := range []struct{ in, postgres, other any }{
 		{"a", "a", "a"}, {int64(1), int64(1), int64(1)}, {nil, nil, nil}, {true, true, true},
 		{2.0, int64(2), int64(2)}, {1.5, 1.5, 1.5}, {&whole, int64(2), int64(2)}, {&half, 1.5, 1.5}, {nothing, nil, nil},
+		{&text, "a", "a"}, {&id, int64(1), int64(1)}, {&on, true, true}, {(*string)(nil), nil, nil},
 		{[]int64{1, 2}, []int64{1, 2}, "[1,2]"}, {[]int64(nil), []int64{}, "[]"},
 		{[]string{"a", `"`}, []string{"a", `"`}, `["a","\""]`}, {[]bool{true}, []bool{true}, "[true]"},
 		{[]float64{2, 1.5}, []any{int64(2), 1.5}, "[2,1.5]"},
+		{&[]int64{1}, []int64{1}, "[1]"}, {&[]string{"a"}, []string{"a"}, `["a"]`}, {&[]bool{true}, []bool{true}, "[true]"},
+		{&[]float64{2, 1.5}, []any{int64(2), 1.5}, "[2,1.5]"}, {(*[]int64)(nil), nil, nil}, {(*[]float64)(nil), nil, nil},
 		{[]any{int64(1), "x", nil}, []any{int64(1), "x", nil}, `[1,"x",null]`},
 		{[][]any{{int64(1), "x"}, {2.5, true}}, `[[1,"x"],[2.5,true]]`, `[[1,"x"],[2.5,true]]`},
 		{[][]int64{{1, 9007199254740993}, {2, 77}}, `[[1,9007199254740993],[2,77]]`, `[[1,9007199254740993],[2,77]]`},

@@ -1,7 +1,7 @@
 """Frozen-corpus conformance test (WS7b #31; leaf/emitter cutover #144) — the §10 language axis.
 
 The Python leg runs the module bc GENERATED for it from the SAME declaration the TS leg runs, bound
-to a LIVE PostgreSQL / MySQL through the op-agnostic leaf transport. A leaf-executed module needs a
+to a LIVE PostgreSQL / MySQL. A generated module needs a
 live in-process handle, so there is nothing to replay from a serialized bundle and no in-proc
 substitute for this bar: the runner IS the test, and this file drives it.
 
@@ -10,7 +10,7 @@ Two levels, so a plain `pytest` (no docker) still guards everything that does no
   - the corpus CONTRACT — it is the supported version, it carries both live dialects, and every
     vector names an endpoint the generated modules actually expose. A drifted corpus, or a module
     regenerated from a different declaration, fails here with no database in the loop.
-  - the live BAR — the full runner against real PG + MySQL, asserting the statements the leaf handed
+  - the live BAR — the full runner against real PG + MySQL, asserting the statements the runtime handed
     the driver, the FULL nested result (relation children and their field values) and the post-write
     DB state. Gated behind LITEDBMODEL_LIVEDB=1 (+ `npm run docker:livedb:up`), like the other live
     tests here:
@@ -64,16 +64,13 @@ def test_corpus_carries_a_seeded_schema():
 
 @pytest.mark.parametrize("dialect", LIVE_DIALECTS)
 def test_every_vector_names_an_endpoint_the_generated_module_exposes(dialect):
-    """The generated module and the corpus come from ONE declaration, so every vector's `entry` must
-    be a component of the module bc emitted, and the runner must resolve it to that component's
-    generated entry function. This catches a stale generated module (or a stale corpus) with no
-    database in the loop."""
+    """The generated module and the corpus come from ONE declaration, so the runner must resolve every
+    vector's `entry` to a function of the module bc emitted. This catches a stale generated module (or a
+    stale corpus) with no database in the loop."""
     loaded = _load_runner()
     module = loaded._load_generated(dialect)
-    names = set(module.COMPONENT_NAMES_NATIVE)
     for v in corpus["vectors"]:
         if v["dialect"] == dialect:
-            assert v["entry"] in names, f"{v['name']}: '{v['entry']}' is not in the generated module"
             assert inspect.isfunction(loaded._entry(module, v["entry"])), (
                 f"{v['name']}: the runner resolves no generated entry function for '{v['entry']}'"
             )

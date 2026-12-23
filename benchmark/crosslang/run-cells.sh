@@ -158,9 +158,7 @@ node -e "
 # different SQL for `compositeRelations` moved the same 11,100 rows by coincidence. Statements are checked
 # here as well as rows, and the run stops on the spot.
 #
-# `typescript.runtime` is not in this comparison and prints `runtime`: the imperative path wraps every
-# single-row write in its own transaction (its own `Cell.expectedStatements`) and cannot express `upsert`
-# at all, so it is a different amount of work by design — the report divides native by SDK, not by it.
+# `typescript.runtime` is not in this comparison and prints `runtime`: the report divides native by SDK, not by it.
 PROOF="$(mktemp)"
 trap 'rm -rf "$LOCK"; rm -f "$PROOF"' EXIT INT TERM
 verify_fail=0

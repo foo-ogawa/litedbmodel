@@ -32,14 +32,16 @@ export type Expect =
   | { readonly perLang: Readonly<Record<Lang, Value>> };
 
 export type Step =
-  /** 生成コードの入口を呼ぶ。 */
-  | { readonly do: 'call'; readonly entry: string; readonly input: Input; readonly expect: Expect }
+  /** 生成コードの入口を呼ぶ。書き込みは、1 つずつトランザクションに入れて呼ぶ（`cases.ts`）。`outside` は、入れずに呼ぶ。 */
+  | { readonly do: 'call'; readonly entry: string; readonly input: Input; readonly expect: Expect; readonly outside?: true }
   /** 手で書いた文。`expect` を省くと、成功だけを確かめる。 */
   | { readonly do: 'sql'; readonly sql: string; readonly expect?: Expect }
   /** DB の状態を、文字列にして読む。 */
   | { readonly do: 'query'; readonly sql: string; readonly expect: Expect }
-  /** トランザクション。`end` が `rollback` なら、最後に例外を投げて取り消す。`connection` は、名前付きの DB で開く時。 */
-  | { readonly do: 'tx'; readonly steps: readonly Step[]; readonly end: 'commit' | 'rollback'; readonly connection?: string; readonly expect?: Expect }
+  /** トランザクション。`end` が `rollback` なら、最後に例外を投げて取り消す。`connection` は、名前付きの DB で開く時。`refused` は、本体を流さずに断られる時。 */
+  | { readonly do: 'tx'; readonly steps: readonly Step[]; readonly end: 'commit' | 'rollback'; readonly connection?: string; readonly refused?: true; readonly expect?: Expect }
+  /** 利用者が、自分の接続で始めて終えるトランザクション。中の手順は、その接続で流す。 */
+  | { readonly do: 'ownTx'; readonly steps: readonly Step[]; readonly end: 'commit' | 'rollback' }
   /** middleware を登録して手順を流す。通った文の最初の語を、順に `sees` と照らす。`refuse` の語で始まる文は、middleware が断る。 */
   | { readonly do: 'watch'; readonly steps: readonly Step[]; readonly sees: readonly string[]; readonly refuse?: string }
   /** 直前に終わったトランザクションの本体に渡された ctx で、入口を呼ぶ。 */
@@ -48,6 +50,9 @@ export type Step =
   | { readonly do: 'share'; readonly entry: string; readonly input: Input; readonly field: string; readonly column: string; readonly expect: Expect }
   /** 同時に呼ぶ。`expect` は 1 つずつ。 */
   | { readonly do: 'together'; readonly calls: readonly { readonly entry: string; readonly input: Input; readonly expect: Expect }[] };
+
+/** トランザクションの外の書き込みを断らない言語。 */
+export const NO_WRITE_CHECK: Except = { rust: 'トランザクションの外の書き込みも実行する' };
 
 /** その driver に無い機能と、その理由。言語か、言語と DB の組で書く。 */
 export type Except = Readonly<Partial<Record<Lang | `${Lang}/${Dialect}`, string>>>;
@@ -83,6 +88,8 @@ export const call = (entry: string, input: Input, expect: Expect): Step => ({ do
 export const sql = (text: string): Step => ({ do: 'sql', sql: text });
 export const query = (text: string, rows: Value): Step => ({ do: 'query', sql: text, expect: value(rows) });
 export const tx = (steps: readonly Step[], end: 'commit' | 'rollback' = 'commit', expect?: Expect, connection?: string): Step => ({ do: 'tx', steps, end, ...(expect === undefined ? {} : { expect }), ...(connection === undefined ? {} : { connection }) });
+
+export const ownTx = (steps: readonly Step[], end: 'commit' | 'rollback'): Step => ({ do: 'ownTx', steps, end });
 
 /** まとめて書く入口の引数。PostgreSQL は列ごとの配列、MySQL・SQLite は行の配列。 */
 export function batch(dialect: Dialect, rows: readonly { readonly [column: string]: Value }[]): Input {

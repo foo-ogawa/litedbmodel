@@ -399,9 +399,21 @@ func (c *ExecutionContext) InTransaction() bool { return c.pinned != nil }
 // `withWriter` read-only marker. Derived via [ExecutionContext.WithReadOnly].
 func (c *ExecutionContext) ReadOnly() bool { return c.readOnly }
 
+// checkWrite is the write=tx guard ([CheckWriteAllowed]) of every declared write: those of a generated module and
+// [RunGuarded]. It is asked before a middleware sees the write and before a connection is taken for it. A transaction
+// is the one this ctx runs in, or the *sql.Tx the application began and gave to [ContextForDB]. One it began in SQL
+// (`BEGIN` on a *sql.DB) is not seen: database/sql does not tell, and may run the next statement on another connection.
+func (c *ExecutionContext) checkWrite(operation string, model string) error {
+	inTransaction := c.pinned != nil
+	if !inTransaction {
+		_, inTransaction = c.db.(*sql.Tx)
+	}
+	return CheckWriteAllowed(operation, model, inTransaction, c.readOnly)
+}
+
 // WithReadOnly derives a READ-ONLY-scoped ctx (mirror v1 `withWriter` / the TS `withReadOnly` / rust
-// `with_read_only`): reads are allowed, but ANY write funneled through the GUARDED write seam
-// ([RunGuarded]) is rejected with [WriteInReadOnly]. Used for a
+// `with_read_only`): reads are allowed, but ANY declared write (a generated module's, or [RunGuarded]) is
+// rejected with [WriteInReadOnly]. Used for a
 // writer-pinned read scope that must never accidentally mutate. Shares the primary db + middleware +
 // Go context + pinned tx connection.
 func (c *ExecutionContext) WithReadOnly() *ExecutionContext {
@@ -412,8 +424,8 @@ func (c *ExecutionContext) WithReadOnly() *ExecutionContext {
 
 // WithWriter derives a WRITER-scoped ctx (Phase C / #89 — the go analogue of the TS `withWriter`):
 // every READ this ctx issues routes to the WRITER pool (read-your-writes without replication lag),
-// and — because it ALSO sets the read-only marker — ANY write funneled through the GUARDED write seam
-// ([RunGuarded]) is rejected with [WriteInReadOnly] (v1 parity —
+// and — because it ALSO sets the read-only marker — ANY declared write (a generated module's, or
+// [RunGuarded]) is rejected with [WriteInReadOnly] (v1 parity —
 // withWriter reads never mutate). Inside a transaction the tx-owned connection already wins in
 // ConnectionFor, so WithWriter there is a no-op on routing (matches v1 :2941). Shares the primary db +
 // middleware + Go context + pinned tx connection + routing.
@@ -672,10 +684,9 @@ func run(goCtx context.Context, ctx *ExecutionContext, sql string, args []any, i
 // OUTSIDE a transaction is rejected with [WriteOutsideTransaction]; a write in a
 // [ExecutionContext.WithReadOnly] scope is rejected with [WriteInReadOnly] (read-only checked FIRST,
 // v1 order). Tx-control statements (BEGIN/COMMIT/ROLLBACK/SET) are NOT guarded — the tx runtime
-// issues them to OPEN the very scope the guard checks. The guard reads the CALLER's ctx markers
-// (InTransaction / ReadOnly) — the explicit-ctx analogue of the TS async-local markers.
+// issues them to OPEN the very scope the guard checks.
 func RunGuarded(ctx *ExecutionContext, sql string, args []any, operation string, model string) (RunInfo, error) {
-	if err := CheckWriteAllowed(operation, model, ctx.InTransaction(), ctx.ReadOnly()); err != nil {
+	if err := ctx.checkWrite(operation, model); err != nil {
 		return RunInfo{}, err
 	}
 	return Run(ctx, sql, args, WriteIntent())

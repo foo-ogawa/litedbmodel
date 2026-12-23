@@ -108,7 +108,7 @@ func (r *Row) end() error {
 		}
 	}
 	if r.limit != nil {
-		return checkHardLimit(r.limit.Limit, r.count, LimitContextRelation, r.limit.Model, r.limit.Relation)
+		return checkHardLimit(int(r.limit.Limit), r.count, LimitContextRelation, r.limit.Model, r.limit.Relation)
 	}
 	return nil
 }
@@ -493,30 +493,41 @@ func parseText(s string) (string, bool)   { return s, true }
 func parseBool(s string) (bool, bool)     { return s == "t", s == "t" || s == "f" }
 
 func requiredList[E any](r *Row, i int, model, field, element string, parse func(string) (E, bool)) ([]E, error) {
-	if v, ok := listOf(r, i, parse); ok {
-		return v, nil
+	list, bad, ok := listOf(r, i, parse)
+	if ok {
+		return list, nil
 	}
-	return nil, r.reject(i, model, field, "arr("+element+")")
+	return nil, r.rejectList(i, model, field, "arr("+element+")", element, bad)
 }
 
 func optList[E any](r *Row, i int, model, field, element string, parse func(string) (E, bool)) (*[]E, error) {
-	if v, ok := listOf(r, i, parse); ok {
-		return &v, nil
+	list, bad, ok := listOf(r, i, parse)
+	if ok {
+		return &list, nil
 	}
 	if r.isNull(i) {
 		return nil, nil
 	}
-	return nil, r.reject(i, model, field, "opt(arr("+element+"))")
+	return nil, r.rejectList(i, model, field, "opt(arr("+element+"))", element, bad)
 }
 
-// listOf reads the text of a one-dimensional array, `{a,"b c",…}`. A NULL element is not one of the declared type.
-func listOf[E any](r *Row, i int, parse func(string) (E, bool)) ([]E, bool) {
+// rejectList is the failure of an array column: of the element that is not one, or else of the column.
+func (r *Row) rejectList(i int, model, field, expected, element string, bad *wire.WireValue) error {
+	if bad == nil {
+		return r.reject(i, model, field, expected)
+	}
+	return r.fail(mismatchOf(*bad, model, field, element))
+}
+
+// listOf reads the text of a one-dimensional array, `{a,"b c",…}`. When it cannot, bad is the element that is not of
+// the declared type — a NULL one is not — or nil when the column holds no such text.
+func listOf[E any](r *Row, i int, parse func(string) (E, bool)) (list []E, bad *wire.WireValue, ok bool) {
 	text, ok := r.text(i)
 	if !ok || len(text) < 2 || text[0] != '{' || text[len(text)-1] != '}' {
-		return nil, false
+		return nil, nil, false
 	}
 	text = text[1 : len(text)-1]
-	list := []E{}
+	list = []E{}
 	for more := text != ""; more; {
 		var element string
 		if text != "" && text[0] == '"' {
@@ -531,23 +542,28 @@ func listOf[E any](r *Row, i int, parse func(string) (E, bool)) ([]E, bool) {
 				}
 			}
 			if at >= len(text) {
-				return nil, false // the element is not closed
+				return nil, nil, false // the element is not closed
 			}
 			element, text = b.String(), text[at+1:]
 			_, text, more = strings.Cut(text, ",")
 		} else {
 			element, text, more = strings.Cut(text, ",")
-			if element == "NULL" || strings.HasPrefix(element, "{") {
-				return nil, false
+			if strings.HasPrefix(element, "{") {
+				return nil, nil, false // an array of arrays
+			}
+			if element == "NULL" {
+				null := wire.WireNull()
+				return nil, &null, false
 			}
 		}
 		v, ok := parse(element)
 		if !ok {
-			return nil, false
+			other := wire.WireStr(element)
+			return nil, &other, false
 		}
 		list = append(list, v)
 	}
-	return list, true
+	return list, nil, true
 }
 
 func (r *Row) isNull(i int) bool {
@@ -555,10 +571,14 @@ func (r *Row) isNull(i int) bool {
 	return absent || r.cells[i] == nil
 }
 
-// reject is the failure of a row whose column does not have its declared type. The rows still to come are
-// received first: a connection that breaks, or a cap that is exceeded, is what the statement failed with.
+// reject is the failure of a row whose column does not have its declared type.
 func (r *Row) reject(i int, model, field, expected string) error {
-	failure := r.mismatch(i, model, field, expected)
+	return r.fail(r.mismatch(i, model, field, expected))
+}
+
+// fail gives a row's failure. The rows still to come are received first: a connection that breaks, or a cap that is
+// exceeded, is what the statement failed with.
+func (r *Row) fail(failure error) error {
 	if r.rows != nil || r.seam != nil {
 		r.drain()
 		if err := r.end(); err != nil {
@@ -573,7 +593,10 @@ func (r *Row) mismatch(i int, model, field, expected string) error {
 		return &wire.BehaviorError{Code: "MISSING_PROP", Message: "node '" + model + "': " + field + ": required field is absent",
 			Detail: &wire.ErrorDetail{Kind: "missingField", Model: model, Field: field, ExpectedType: expected}}
 	}
-	cell := r.wire(i)
+	return mismatchOf(r.wire(i), model, field, expected)
+}
+
+func mismatchOf(cell wire.WireValue, model, field, expected string) error {
 	// A probe for a type the cell does not have reports the type it has.
 	actual, raw := cell.AsRow().ActualWireType, cell.AsRow().Raw
 	if cell.WireType() == "object" {

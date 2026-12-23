@@ -38,6 +38,7 @@ import type { Handlers, AsyncHandlers, Value, ExecOutcome } from 'behavior-contr
 import {
   type ExecutionContext,
   type AsyncExecutionContext,
+  checkWriteAllowed,
   executeSafe as seamExecuteSafe,
   run as seamRun,
   executeAsync as seamExecuteAsync,
@@ -47,7 +48,7 @@ import {
 import { assertRelationHardLimit, type RelationGuard } from './limit-config';
 import type { DynamicWhereFrag, DynamicWherePlan, ExecOptions, WriteMode } from './leaf-transport';
 import type { Dialect } from './makesql/handler';
-import { prepareSql, writeSummary } from './runtime';
+import { continueWhere, prepareSql, writeSummary } from './runtime';
 import { dedupeKeyTuples, groupByKey, attachToParent } from './grouping';
 
 /**
@@ -129,13 +130,7 @@ interface ExecuteSqlPorts {
  * leaves the emitted statement exactly as it was compiled (head + tail, no clause).
  */
 export function assembleDynamicWhere(p: { sql: string; params: unknown[]; whereDynamic: DynamicWherePlan }): { sql: string; params: unknown[] } {
-  const plan = dynamicWherePlan(p.whereDynamic);
-  const frags = plan.frags.filter((f) => !f.skipped);
-  const clause = frags.length === 0 ? '' : ` ${plan.lead} ${frags.map((f) => f.sql).join(' AND ')}`;
-  return {
-    sql: p.sql + clause + plan.tail,
-    params: [...p.params, ...frags.flatMap((f) => f.params), ...plan.tailParams],
-  };
+  return continueWhere(p.sql, p.params, dynamicWherePlan(p.whereDynamic));
 }
 
 /**
@@ -167,6 +162,7 @@ function effectiveStatement(p: ExecuteSqlPorts): { sql: string; params: unknown[
  * (#193 deleted the `bigint` one, which no language read).
  */
 export function executeSQL(p: ExecuteSqlPorts, ctx: LeafContext): Array<Record<string, unknown>> {
+  if (p.write !== null) checkWriteAllowed(ctx.exec, 'write');
   const prepared = prepareSql(effectiveStatement(p), ctx.dialect);
   if (p.write !== null && !p.write.returning) return [writeSummary(seamRun(ctx.exec, prepared.sql, prepared.bound, prepared.intent))];
   const rows = seamExecuteSafe(ctx.exec, prepared.sql, prepared.bound, prepared.intent) as Array<Record<string, unknown>>;
@@ -174,8 +170,12 @@ export function executeSQL(p: ExecuteSqlPorts, ctx: LeafContext): Array<Record<s
   return rows;
 }
 
-/** The ASYNC (live PG / MySQL) `executeSQL` body — the twin of {@link executeSQL}. `decoding` is how a read gives its rows. */
-export async function executeSQLAsync(p: ExecuteSqlPorts, ctx: AsyncLeafContext, decoding?: RowDecoding): Promise<Array<Record<string, unknown>>> {
+/**
+ * The ASYNC (live PG / MySQL) `executeSQL` body — the twin of {@link executeSQL}. `decoding` is how a read gives its rows;
+ * `decided`: the caller has decided that the write may run.
+ */
+export async function executeSQLAsync(p: ExecuteSqlPorts, ctx: AsyncLeafContext, decoding?: RowDecoding, decided = false): Promise<Array<Record<string, unknown>>> {
+  if (p.write !== null && !decided) checkWriteAllowed(ctx.execAsync, 'write');
   const prepared = prepareSql(effectiveStatement(p), ctx.dialect);
   if (p.write !== null && !p.write.returning) return [writeSummary(await seamRunAsync(ctx.execAsync, prepared.sql, prepared.bound, prepared.intent))];
   const rows = (await seamExecuteAsync(ctx.execAsync, prepared.sql, prepared.bound, prepared.intent, decoding)) as Array<Record<string, unknown>>;
@@ -297,7 +297,7 @@ function requiredField(record: Record<string, unknown>, name: string, at: string
  * still looks like a successful read.
  */
 const PLAN_AT = `the 'whereDynamic' plan`;
-function dynamicWherePlan(port: DynamicWherePlan): { frags: DynamicWhereFrag[]; lead: string; tail: string; tailParams: unknown[] } {
+function dynamicWherePlan(port: DynamicWherePlan): DynamicWherePlan {
   const plan = port as unknown as Record<string, unknown>;
   const at = `a 'whereDynamic' fragment`;
   const frags = (requiredField(plan, 'frags', PLAN_AT, 'list') as unknown[]).map((frag) => {
@@ -312,7 +312,7 @@ function dynamicWherePlan(port: DynamicWherePlan): { frags: DynamicWhereFrag[]; 
     frags,
     lead: requiredField(plan, 'lead', PLAN_AT, 'string') as string,
     tail: requiredField(plan, 'tail', PLAN_AT, 'string') as string,
-    tailParams: requiredField(plan, 'tailParams', PLAN_AT, 'list') as unknown[],
+    tailParams: requiredField(plan, 'tailParams', PLAN_AT, 'list') as DynamicWherePlan['tailParams'],
   };
 }
 

@@ -179,14 +179,14 @@ def _read_rows(driver):
 
 
 def _op(driver, dialect, id_, worker, seq):
-    # One guarded INSERT through the PRODUCTION guarded write seam (:func:`run_guarded`) on the ambient
-    # pinned tx ctx — the same seam a user-facing write inside ``transaction()`` rides. Live drivers
+    # One guarded INSERT through the PRODUCTION guarded write seam (:func:`run_guarded`), which runs
+    # it on the ambient pinned tx ctx. Live drivers
     # expect dialect placeholders (PG $N, MySQL ?), which each rewrites to %s at the seam. Outside a
-    # boundary the ambient pin is absent (current_context(...) is None) so the guard fires. A fresh ctx
+    # boundary the ambient pin is absent, so the guard fires. A fresh ctx
     # over the driver has the transaction's owner (the driver), so it resolves the pinned tx ctx.
     ph = "($1, $2, $3)" if dialect == "postgres" else "(?, ?, ?)"
     sql = f"INSERT INTO {ISO_TBL} (id, worker, seq) VALUES {ph}"
-    return run_guarded(current_context(context_for_driver(driver)), sql, [id_, worker, seq], "WRITE", ISO_TBL)
+    return run_guarded(context_for_driver(driver), sql, [id_, worker, seq], "WRITE", ISO_TBL)
 
 
 # ── (1) MULTI-OP ATOMICITY ──────────────────────────────────────────────────────

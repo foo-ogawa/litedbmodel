@@ -336,3 +336,31 @@ export function takeScope(scope: ScopeFragment | undefined, params: unknown[], q
   params.push(...fragment.params);
   return fragment.sql;
 }
+
+/**
+ * A SELECT list for a statement that joins `table` with rows of its own (the keys it looks for): `*` is the columns of
+ * `table` only.
+ * @internal
+ */
+export function selectOf(table: string, select: string): string {
+  return select.replace(/(^|,)(\s*)\*(?=\s*(?:,|$))/g, (_match, before: string, space: string) => `${before}${space}${table}.*`);
+}
+
+const NAME = '(?:"(?:[^"]|"")*"|`[^`]*`|[^\\s"`.]+)';
+const TABLE = new RegExp(`^\\s*((?:${NAME}\\.)*(${NAME}))(?:\\s+(?:AS\\s+)?(${NAME}))?\\s*$`, 'i');
+
+/**
+ * What a model names as its table (`t`, `schema.t`, `t AS x`): the `table`, and the name `ref` a statement that reads it
+ * calls it by.
+ * @internal
+ */
+export function tableOf(name: string): { table: string; ref: string } {
+  const [, table = name, last = name, alias = last] = TABLE.exec(name) ?? [];
+  return { table, ref: alias };
+}
+
+/** The names a statement gives the keys it joins with the table `ref`: no column of the table has them. @internal */
+export function keyNames(ref: string, columns: readonly string[]): { alias: string; columns: string[] } {
+  const alias = `_unnest_${ref.replace(/["`\s]/g, '_')}`;
+  return { alias, columns: columns.map((column) => `${alias}_${column.replace(/["`\s]/g, '_')}`) };
+}

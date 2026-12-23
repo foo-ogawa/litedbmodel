@@ -12,7 +12,8 @@
 // TEST_* environment, like every other cell.
 
 import { ORM_OPS } from '../contract.js';
-import { EXPECTED_STATEMENTS, TX_OPS } from './expectations.js';
+import { ORM_WRITE_OP_IDS } from '../contract.js';
+import { EXPECTED_STATEMENTS } from './expectations.js';
 import { DIALECTS, MODES, type Cell, type Dialect, type Mode } from './cell.js';
 import { openCodegen } from './mode-codegen.js';
 import { openSdk } from './mode-sdk.js';
@@ -41,7 +42,6 @@ async function step(cell: Cell, op: string, it: number): Promise<void> {
 
 async function safety(mode: Mode, dialect: Dialect): Promise<number> {
   const cell = await open(mode, dialect);
-  const expected = cell.expectedStatements ?? EXPECTED_STATEMENTS;
   let failed = 0;
   try {
     for (const op of OPS) {
@@ -53,8 +53,8 @@ async function safety(mode: Mode, dialect: Dialect): Promise<number> {
       cell.resetCounters();
       await step(cell, op, 0);
       const got = cell.statements();
-      const want = expected[op];
-      const kind = TX_OPS.has(op) ? 'statements (BEGIN + body + COMMIT)' : 'statements';
+      const want = EXPECTED_STATEMENTS[op];
+      const kind = ORM_WRITE_OP_IDS.has(op) ? 'statements (BEGIN + body + COMMIT)' : 'statements';
       const rows = cell.rows();
       // The machine-readable half, in the ONE format every cell prints, so `run-cells.sh` can hold the
       // ten cells to the same statements and rows per op instead of ten human tables being eyeballed.

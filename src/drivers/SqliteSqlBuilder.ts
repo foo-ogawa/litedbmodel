@@ -12,7 +12,7 @@ import type {
   FindByPkeysOptions,
   SqlBuildResult,
 } from './types';
-import { takeScope } from './types';
+import { keyNames, selectOf, takeScope } from './types';
 import { castToJson } from './SqliteHelper';
 import { DBToken } from '../DBValues';
 
@@ -255,10 +255,11 @@ export const sqliteSqlBuilder: SqlBuilder = {
       params.push(...pkValueTuple);
       rowPlaceholders.push(`(${rowVals})`);
     }
-    const onConditions = pkeyColumns.map(col => `t.${col} = v.${col}`).join(' AND ');
-    const selectCol = selectColumn === '*' ? 't.*' : selectColumn;
+    const keys = keyNames('v', pkeyColumns);
+    const onConditions = pkeyColumns.map((col, i) => `t.${col} = v.${keys.columns[i]}`).join(' AND ');
+    const selectCol = selectOf('t', selectColumn);
     const filter = takeScope(scope, params, 't');
-    const sql = `WITH v(${pkeyColumns.join(', ')}) AS (VALUES ${rowPlaceholders.join(', ')}) ` +
+    const sql = `WITH v(${keys.columns.join(', ')}) AS (VALUES ${rowPlaceholders.join(', ')}) ` +
           `SELECT ${selectCol} FROM ${tableName} AS t ` +
           `JOIN v ON ${onConditions}${filter === '' ? '' : ` WHERE ${filter}`}`;
     return { sql, params };

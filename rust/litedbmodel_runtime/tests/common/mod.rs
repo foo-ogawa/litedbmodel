@@ -13,9 +13,67 @@
 use std::sync::{Arc, Mutex};
 
 use litedbmodel_runtime::{
-    seam_execute, ExecutionContext, SeamResult, SqlFailure, SqlHookFn, SqlNext, StatementIntent,
-    Value, WireValue,
+    blocking, create_middleware, for_driver, use_middleware, Driver, ExecutionContext, MysqlDriver,
+    Next, PostgresDriver, RunInfo, SeamResult, SqlFailure, SqlHook, StatementIntent, Value,
+    WireValue,
 };
+
+// ── The functions of the runtime, for tests that are not async ───────────────
+
+pub fn seam_execute(
+    ctx: &ExecutionContext,
+    sql: &str,
+    params: &[Value],
+    intent: &StatementIntent,
+) -> Result<Vec<WireValue>, SqlFailure> {
+    blocking::wait(litedbmodel_runtime::seam_execute(ctx, sql, params, intent))?
+}
+pub fn seam_run(
+    ctx: &ExecutionContext,
+    sql: &str,
+    params: &[Value],
+    intent: &StatementIntent,
+) -> Result<RunInfo, SqlFailure> {
+    blocking::wait(litedbmodel_runtime::seam_run(ctx, sql, params, intent))?
+}
+/// The rows of one statement on `driver` from a thread of its own: outside the transaction and the middleware of the test.
+pub fn all(
+    driver: Arc<dyn Driver>,
+    sql: &str,
+    params: &[Value],
+) -> Result<Vec<WireValue>, SqlFailure> {
+    outside(|| seam_execute(&for_driver(driver), sql, params, &StatementIntent::read()))
+}
+/// Runs `f` as another thread of the application does: what the test has open is not open there.
+pub fn outside<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    std::thread::scope(|s| s.spawn(f).join().unwrap())
+}
+pub fn with_middleware_scope<R>(f: impl FnOnce() -> R) -> R {
+    blocking::wait(litedbmodel_runtime::with_middleware_scope(async { f() })).expect("scope")
+}
+pub fn pg(conn: &str) -> Arc<PostgresDriver> {
+    Arc::new(PostgresDriver::connect(conn).expect("pg connect"))
+}
+pub fn mysql(url: &str) -> Arc<MysqlDriver> {
+    Arc::new(
+        blocking::wait(MysqlDriver::connect(url))
+            .expect("tokio")
+            .expect("mysql connect"),
+    )
+}
+pub trait Ddl {
+    fn ddl(&self, statements: &[String]) -> Result<(), SqlFailure>;
+}
+impl Ddl for PostgresDriver {
+    fn ddl(&self, statements: &[String]) -> Result<(), SqlFailure> {
+        blocking::wait(self.exec_ddl(statements))?
+    }
+}
+impl Ddl for MysqlDriver {
+    fn ddl(&self, statements: &[String]) -> Result<(), SqlFailure> {
+        blocking::wait(self.exec_ddl(statements))?
+    }
+}
 
 /// Assert the live-DB gate named `var` is open, panicking with the way to open it if it is not.
 ///
@@ -88,7 +146,9 @@ pub fn mysql_probe_url() -> String {
 /// cannot talk its caller out of. One per dialect, for [`open_tx_count`].
 pub const PG_OPEN_TX: &str =
     "SELECT count(*) AS c FROM pg_stat_activity WHERE state='idle in transaction'";
-pub const MYSQL_OPEN_TX: &str = "SELECT COUNT(*) AS c FROM information_schema.innodb_trx";
+/// Only the connections of this port: the server is shared with the others.
+pub const MYSQL_OPEN_TX: &str = "SELECT COUNT(*) AS c FROM information_schema.innodb_trx t \
+     JOIN information_schema.processlist p ON p.ID = t.trx_mysql_thread_id WHERE p.DB = 'scp_rust'";
 
 /// The first cell of the first row, as an i64 — a `COUNT(*)` probe's whole result.
 pub fn first_i64(rows: &[WireValue]) -> i64 {
@@ -124,15 +184,23 @@ pub fn open_tx_count(probe: &ExecutionContext, sql: &str) -> i64 {
     last
 }
 
-/// A SQL middleware hook that records every statement the SEAM issues, in order — the runtime's own
-/// observation point, and the only one that sees the tx runtime's BEGIN/COMMIT (they are seam-issued
-/// on the pinned connection). Statements a test sends through `Driver::prepare` directly bypass the
-/// seam and are deliberately NOT recorded.
-pub fn observer(
-    log: Arc<Mutex<Vec<String>>>,
-) -> SqlHookFn<impl Fn(&str, &[Value], &SqlNext) -> Result<SeamResult, SqlFailure> + Send + Sync> {
-    SqlHookFn(move |sql: &str, params: &[Value], next: &SqlNext| {
-        log.lock().unwrap().push(sql.to_string());
-        next(sql, params)
-    })
+/// Records every statement of the running scope, in order: the only place that sees the BEGIN and COMMIT the runtime
+/// issues itself.
+pub fn observe(log: &Arc<Mutex<Vec<String>>>) {
+    struct Observer(Arc<Mutex<Vec<String>>>);
+    impl SqlHook for Observer {
+        async fn wrap(
+            &self,
+            sql: &str,
+            params: &[Value],
+            next: Next<'_>,
+        ) -> Result<SeamResult, SqlFailure> {
+            self.0.lock().unwrap().push(sql.to_string());
+            next.run(sql, params).await
+        }
+    }
+    use_middleware(&create_middleware(
+        Some(Observer(log.clone())),
+        None::<fn()>,
+    ));
 }

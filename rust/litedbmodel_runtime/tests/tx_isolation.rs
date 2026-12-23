@@ -66,14 +66,14 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use litedbmodel_runtime::{
-    create_middleware, for_driver, run_guarded, seam_execute, seam_run, transaction,
-    use_middleware, with_middleware_scope, Driver, ExecutionContext, IsolationLevel, MysqlDriver,
-    PostgresDriver, StatementIntent, TransactionOptions, TxDialect,
+    blocking::{run, transaction},
+    for_driver, rt, sql_failure_of, Driver, ExecutionContext, IsolationLevel, SqlFailure,
+    StatementIntent, TransactionOptions, TxDialect,
 };
 
 mod common;
 
-use common::{first_i64, mysql_url, observer, pg_conn_string};
+use common::{all, first_i64, observe, seam_execute, seam_run, with_middleware_scope, Ddl};
 
 /// The gate this suite runs behind (declared in `livedb-gates.env`).
 const GATE: &str = "LITEDBMODEL_TX_ISOLATION";
@@ -90,14 +90,14 @@ fn pg_tbl() -> String {
 /// each gets a driver of its own so what they contend over is the SERVER's row locks and nothing
 /// else — a shared driver would put its pool (and, for PG, its current-thread tokio runtime) between
 /// the two and make the cycle an artefact of this test's plumbing.
-type Connect = fn() -> Box<dyn Driver>;
+type Connect = fn() -> Arc<dyn Driver>;
 
-fn pg_driver() -> Box<dyn Driver> {
-    Box::new(PostgresDriver::connect(&pg_conn_string()).expect("pg connect"))
+fn pg_driver() -> Arc<dyn Driver> {
+    common::pg(&common::pg_conn_string())
 }
 
-fn mysql_driver() -> Box<dyn Driver> {
-    Box::new(MysqlDriver::connect(&mysql_url()).expect("mysql connect"))
+fn mysql_driver() -> Arc<dyn Driver> {
+    common::mysql(&common::mysql_url())
 }
 
 // ── reading and writing AROUND the boundary ────────────────────────────────────
@@ -105,21 +105,21 @@ fn mysql_driver() -> Box<dyn Driver> {
 /// One scalar, asked OUTSIDE any transaction: `Driver::prepare` bypasses the seam, so this takes a
 /// connection of its own and is invisible to the observer — which is what makes it usable both as
 /// the concurrent COMMIT the isolation claim needs and as the verdict on what the table holds.
-fn scalar_outside(driver: &dyn Driver, sql: &str) -> i64 {
-    first_i64(
-        &driver
-            .prepare(sql)
-            .all(&[])
-            .expect("read outside any boundary"),
-    )
+fn scalar_outside(driver: &Arc<dyn Driver>, sql: &str) -> i64 {
+    first_i64(&all(driver.clone(), sql, &[]).expect("read outside any boundary"))
 }
 
 /// A statement issued outside any transaction (setup, and the concurrent committed change).
-fn run_outside(driver: &dyn Driver, sql: &str) {
-    driver
-        .prepare(sql)
-        .run(&[])
-        .expect("statement outside any boundary");
+fn run_outside(driver: &Arc<dyn Driver>, sql: &str) {
+    common::outside(|| {
+        seam_run(
+            &for_driver(driver.clone()),
+            sql,
+            &[],
+            &StatementIntent::write(),
+        )
+    })
+    .expect("statement outside any boundary");
 }
 
 /// One scalar read THROUGH the seam — on the boundary's own pinned connection when `ctx` is a
@@ -145,8 +145,7 @@ fn recording<R>(body: impl FnOnce(&dyn Fn() -> Vec<String>) -> R) -> (R, Vec<Str
     let recorded = log.clone();
     let snapshot = log.clone();
     let out = with_middleware_scope(|| {
-        let mw = create_middleware::<(), _, fn() -> ()>(Some(observer(recorded)), None);
-        use_middleware(&mw);
+        observe(&recorded);
         body(&|| snapshot.lock().unwrap().clone())
     });
     let seen = log.lock().unwrap().clone();
@@ -154,7 +153,7 @@ fn recording<R>(body: impl FnOnce(&dyn Fn() -> Vec<String>) -> R) -> (R, Vec<Str
 }
 
 /// Empty the table (every section starts from a table it seeded itself).
-fn clear(driver: &dyn Driver, tbl: &str) {
+fn clear(driver: &Arc<dyn Driver>, tbl: &str) {
     run_outside(driver, &format!("DELETE FROM {tbl}"));
 }
 
@@ -163,7 +162,7 @@ fn clear(driver: &dyn Driver, tbl: &str) {
 /// The SAME two reads, around the SAME concurrent COMMIT, at two levels: REPEATABLE READ must hold
 /// the snapshot it opened with, READ COMMITTED must not. A level that never reached the server
 /// cannot answer differently at the two, whatever `begin_statements` renders.
-fn the_level_reaches_the_server(driver: &dyn Driver, dialect: TxDialect, tbl: &str) {
+fn the_level_reaches_the_server(driver: &Arc<dyn Driver>, dialect: TxDialect, tbl: &str) {
     let read = format!("SELECT val FROM {tbl} WHERE id = 1");
 
     let observe = |level: IsolationLevel, updated_to: i64| -> (i64, i64) {
@@ -172,7 +171,7 @@ fn the_level_reaches_the_server(driver: &dyn Driver, dialect: TxDialect, tbl: &s
             driver,
             &format!("INSERT INTO {tbl} (id, val) VALUES (1, 100)"),
         );
-        let ctx = for_driver(driver);
+        let ctx = for_driver(driver.clone());
         // Captured, then asserted AFTER the boundary, so a failure is reported by this test rather
         // than by a panic unwinding through an open transaction.
         let seen = Cell::new((0i64, 0i64));
@@ -192,7 +191,7 @@ fn the_level_reaches_the_server(driver: &dyn Driver, dialect: TxDialect, tbl: &s
                 );
                 let second = scalar_in(tx, &read);
                 seen.set((first, second));
-                Ok(())
+                Ok::<_, SqlFailure>(())
             },
         )
         .expect("the boundary commits");
@@ -260,7 +259,7 @@ impl Rendezvous {
 /// shows as another BEGIN.
 fn a_real_lock_cycle_is_retried(
     connect: Connect,
-    driver: &dyn Driver,
+    driver: &Arc<dyn Driver>,
     dialect: TxDialect,
     tbl: &str,
 ) {
@@ -280,7 +279,7 @@ fn a_real_lock_cycle_is_retried(
     let worker = |first: i64, second: i64| {
         // ITS OWN driver: what the two workers contend over is the server's row locks.
         let own = connect();
-        let ctx = for_driver(&*own);
+        let ctx = for_driver(own);
         let (result, seen) = recording(|_| {
             let passed = Cell::new(false);
             transaction(&ctx, dialect, &options, |tx| {
@@ -299,7 +298,7 @@ fn a_real_lock_cycle_is_retried(
                     &[],
                     &StatementIntent::write(),
                 )?;
-                Ok(())
+                Ok::<_, SqlFailure>(())
             })
         });
         (result, seen)
@@ -336,7 +335,7 @@ fn a_real_lock_cycle_is_retried(
         driver,
         &format!("INSERT INTO {tbl} (id, val) VALUES (9, 0)"),
     );
-    let ctx = for_driver(driver);
+    let ctx = for_driver(driver.clone());
     let (conflict, log) = recording(|_| {
         transaction(&ctx, dialect, &options, |tx| {
             seam_run(
@@ -361,17 +360,27 @@ fn a_real_lock_cycle_is_retried(
 
 // ── (3) GUARD — a write is only allowed inside the boundary ────────────────────
 
+/// A write as generated code makes it.
+fn guarded(ctx: &ExecutionContext, sql: &str) -> Result<(), SqlFailure> {
+    run(ctx, async {
+        match rt::run(sql, &rt::WRITE, &[]).await {
+            Ok(_) => Ok(()),
+            Err(e) => Err(sql_failure_of(&e).expect("an SQL failure").clone()),
+        }
+    })
+}
+
 /// The write=tx guard on the live seam: refused outside a boundary, refused first in a read-only
 /// scope inside one, allowed inside. The refusals are checked at the TABLE too — a guard that
 /// reported the error after the statement reached the server would still leak the row.
-fn a_write_needs_the_boundary(driver: &dyn Driver, dialect: TxDialect, tbl: &str) {
+fn a_write_needs_the_boundary(driver: &Arc<dyn Driver>, dialect: TxDialect, tbl: &str) {
     clear(driver, tbl);
-    let ctx = for_driver(driver);
+    let ctx = for_driver(driver.clone());
     let insert = |id: i64| format!("INSERT INTO {tbl} (id, val) VALUES ({id}, 1)");
     let count = |id: i64| format!("SELECT COUNT(*) AS c FROM {tbl} WHERE id = {id}");
 
-    let outside = run_guarded(&ctx, &insert(1), &[], "create", Some(TBL))
-        .expect_err("a write outside a boundary must be refused");
+    let outside =
+        guarded(&ctx, &insert(1)).expect_err("a write outside a boundary must be refused");
     assert_eq!(
         outside.kind, "write_outside_transaction",
         "a bare write is refused as write_outside_transaction (#247)"
@@ -383,8 +392,8 @@ fn a_write_needs_the_boundary(driver: &dyn Driver, dialect: TxDialect, tbl: &str
     );
 
     let read_only = transaction(&ctx, dialect, &TransactionOptions::default(), |tx| {
-        Ok(
-            run_guarded(&tx.with_read_only(), &insert(2), &[], "create", Some(TBL))
+        Ok::<_, SqlFailure>(
+            guarded(&tx.with_read_only(), &insert(2))
                 .expect_err("a write in a read-only scope must be refused"),
         )
     })
@@ -400,7 +409,7 @@ fn a_write_needs_the_boundary(driver: &dyn Driver, dialect: TxDialect, tbl: &str
     );
 
     transaction(&ctx, dialect, &TransactionOptions::default(), |tx| {
-        run_guarded(tx, &insert(3), &[], "create", Some(TBL)).map(|_| ())
+        guarded(tx, &insert(3))
     })
     .expect("a write INSIDE the boundary is allowed");
     assert_eq!(
@@ -414,9 +423,9 @@ fn a_write_needs_the_boundary(driver: &dyn Driver, dialect: TxDialect, tbl: &str
 
 /// A `transaction()` opened INSIDE one joins it: the pair is ONE physical transaction, and an inner
 /// failure is the whole transaction's failure — the OUTER's already-executed write goes back too.
-fn a_nested_boundary_joins_the_outer(driver: &dyn Driver, dialect: TxDialect, tbl: &str) {
+fn a_nested_boundary_joins_the_outer(driver: &Arc<dyn Driver>, dialect: TxDialect, tbl: &str) {
     clear(driver, tbl);
-    let ctx = for_driver(driver);
+    let ctx = for_driver(driver.clone());
     let insert = |id: i64| format!("INSERT INTO {tbl} (id, val) VALUES ({id}, 1)");
     let count = |id: i64| format!("SELECT COUNT(*) AS c FROM {tbl} WHERE id = {id}");
     let write = |tx: &ExecutionContext, id: i64| {
@@ -481,9 +490,9 @@ fn a_nested_boundary_joins_the_outer(driver: &dyn Driver, dialect: TxDialect, tb
 fn isolation_retry_guard_and_nesting_pg() {
     common::require_live_db(GATE);
 
-    let setup = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
+    let setup = common::pg(&common::pg_conn_string());
     setup
-        .exec_ddl(&[
+        .ddl(&[
             format!("CREATE SCHEMA IF NOT EXISTS {PG_SCHEMA}"),
             format!("DROP TABLE IF EXISTS {}", pg_tbl()),
             format!(
@@ -493,7 +502,7 @@ fn isolation_retry_guard_and_nesting_pg() {
         ])
         .expect("pg reset");
 
-    let driver = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
+    let driver: Arc<dyn Driver> = common::pg(&common::pg_conn_string());
     let tbl = pg_tbl();
     the_level_reaches_the_server(&driver, TxDialect::Postgres, &tbl);
     a_real_lock_cycle_is_retried(pg_driver, &driver, TxDialect::Postgres, &tbl);
@@ -505,15 +514,15 @@ fn isolation_retry_guard_and_nesting_pg() {
 fn isolation_retry_guard_and_nesting_mysql() {
     common::require_live_db(GATE);
 
-    let setup = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
+    let setup = common::mysql(&common::mysql_url());
     setup
-        .exec_ddl(&[
+        .ddl(&[
             format!("DROP TABLE IF EXISTS {TBL}"),
             format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val INT NOT NULL)"),
         ])
         .expect("mysql reset");
 
-    let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
+    let driver: Arc<dyn Driver> = common::mysql(&common::mysql_url());
     the_level_reaches_the_server(&driver, TxDialect::Mysql, TBL);
     a_real_lock_cycle_is_retried(mysql_driver, &driver, TxDialect::Mysql, TBL);
     a_write_needs_the_boundary(&driver, TxDialect::Mysql, TBL);

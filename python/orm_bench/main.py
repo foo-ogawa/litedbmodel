@@ -80,17 +80,17 @@ OPS: List[str] = [
     "nestedCreate", "nestedUpsert", "nestedUpdate", "delete",
 ]
 
-# The RETURNING-chained transactions — run THROUGH the runtime tx boundary (with_transaction). The
-# generated runner emits no BEGIN/COMMIT; the boundary is the consumer's (BEGIN + 2 body + COMMIT).
-TX_OPS = frozenset({"nestedCreate", "nestedUpsert", "nestedUpdate", "delete"})
+# The ops that write — run THROUGH the runtime tx boundary (with_transaction). The generated runner emits no
+# BEGIN/COMMIT; the boundary is the consumer's.
+WRITE_OPS = frozenset(OPS[OPS.index("create"):])
 
 # ── safety expectations ──────────────────────────────────────────────────────────
 # Batched relation: 1 parent + 1 batched child per level, INDEPENDENT of the row count (never 1 + N).
 RELATION_QUERY_COUNTS: Dict[str, int] = {
     "nestedFindAll": 2, "nestedFindFirst": 2, "nestedFindUnique": 2, "nestedRelations": 3, "compositeRelations": 3,
 }
-# Batch write: ONE json_each/JSON_TABLE statement for N records (no per-row fan-out).
-BATCH_QUERY_COUNTS: Dict[str, int] = {"createMany": 1, "upsertMany": 1, "updateMany": 1}
+# Batch write: BEGIN + ONE json_each/JSON_TABLE statement for N records (no per-row fan-out) + COMMIT = 3.
+BATCH_QUERY_COUNTS: Dict[str, int] = {"createMany": 3, "upsertMany": 3, "updateMany": 3}
 # RETURNING-chained tx: BEGIN + 2 body (the RETURNING write + the dependent write) + COMMIT = 4.
 TX_STMT_COUNTS: Dict[str, int] = {"nestedCreate": 4, "nestedUpsert": 4, "nestedUpdate": 4, "delete": 4}
 
@@ -167,12 +167,11 @@ def bound_ops(driver: Any, dialect: str) -> BoundOps:
 
 def run_op(fns: BoundOps, driver: Any, dialect: str, op: str, it: int) -> Any:
     """Run ONE covered op through its generated entry, with the leaf transport bound to the target's
-    execution context. A RETURNING-chained tx op runs THROUGH the runtime tx boundary (with_transaction over
-    that ctx) so BEGIN/COMMIT bracket the leaf's body statements on the tx-owned connection; every other op
-    calls the entry directly."""
+    execution context. A writing op runs THROUGH the runtime tx boundary (with_transaction over that ctx) so
+    BEGIN/COMMIT bracket its statements on the tx-owned connection; a read calls the entry directly."""
     inp = op_input(dialect, op, it)
     entry = fns.entries[op]
-    if op in TX_OPS:
+    if op in WRITE_OPS:
         return with_leaf_transport(fns.ctx, dialect, lambda: with_transaction(fns.ctx, lambda _tx_ctx: entry(**inp)))
     return with_leaf_transport(fns.ctx, dialect, lambda: entry(**inp))
 

@@ -105,7 +105,7 @@ final class RtLiveTest extends TestCase
     public function testAWriteAnswersItsSummaryOrItsRows(string $dialect): void
     {
         [$db, $t] = self::people($dialect);
-        self::on($db, $dialect, static function () use ($t, $dialect): void {
+        self::on($db, $dialect, static fn () => self::tx($db, $dialect, static function () use ($t, $dialect): void {
             $summary = Rt::exec("UPDATE {$t} SET name = ? WHERE id >= ?", ['z', 2]);
             self::assertSame(2, $summary->changes);
             self::assertSame(['changes', 'lastInsertRowid'], array_keys(get_object_vars($summary)));
@@ -118,7 +118,7 @@ final class RtLiveTest extends TestCase
             self::assertSame(['new', 7], Rt::queryOne($insert, [7, 'new'], self::COLUMNS, write: true));
             self::assertSame([['new', 8]], Rt::queryNamed($insert, [8, 'new'], $at, write: true));
             self::assertSame(['name' => 0, 'id' => 1], $at);
-        });
+        }));
     }
 
     /** @dataProvider dialects */
@@ -179,7 +179,7 @@ final class RtLiveTest extends TestCase
     {
         $db = self::connect($dialect);
         $t = self::table($db, 'false', 'id INTEGER PRIMARY KEY, flag BOOLEAN, n INTEGER');
-        self::on($db, $dialect, static function () use ($t, $dialect): void {
+        self::on($db, $dialect, static fn () => self::tx($db, $dialect, static function () use ($t, $dialect): void {
             Rt::exec("INSERT INTO {$t} (id, flag) VALUES (?, ?), (?, ?)", [1, false, 2, true]);
             if ($dialect !== 'postgres') {
                 Rt::exec("UPDATE {$t} SET n = ? WHERE id = ?", [false, 1]);
@@ -188,7 +188,7 @@ final class RtLiveTest extends TestCase
             self::assertSame([[1]], Rt::query("SELECT id FROM {$t} WHERE flag = ?", [false], ['id']));
             self::assertSame([[2]], Rt::query("SELECT id FROM {$t} WHERE flag = ?", [true], ['id']));
             self::assertSame([[1]], Rt::query("SELECT id FROM {$t} WHERE NOT flag", [], ['id']));
-        });
+        }));
     }
 
     /** @dataProvider dialects */
@@ -196,10 +196,10 @@ final class RtLiveTest extends TestCase
     {
         [$db, $t] = self::people($dialect);
         $insert = "INSERT INTO {$t} (id, name) VALUES (?, ?)";
-        self::on($db, $dialect, static function () use ($insert, $t): void {
-            $e = self::errorOf(static fn () => Rt::exec($insert, [1, 'again']));
-            self::assertInstanceOf(\PDOException::class, $e);
-            self::assertSame(1, Rt::exec($insert, [4, 'd'])->changes);
+        self::on($db, $dialect, static function () use ($db, $dialect, $insert, $t): void {
+            $e = self::errorOf(static fn () => self::tx($db, $dialect, static fn () => Rt::exec($insert, [1, 'again'])));
+            self::assertInstanceOf(\PDOException::class, $e->getPrevious());
+            self::assertSame(1, self::tx($db, $dialect, static fn (): int => Rt::exec($insert, [4, 'd'])->changes));
             self::assertSame([[4]], Rt::query("SELECT COUNT(*) FROM {$t}", [], ['c']));
         });
     }
@@ -216,7 +216,7 @@ final class RtLiveTest extends TestCase
             return is_array($result) ? $answer($result) : $result;
         };
         $ctx = new ExecutionContext(new PdoDriver($db), new MiddlewareChain([$middleware]));
-        Leaves::withTransport($ctx, $dialect, static function () use ($t, $dialect, &$seen, &$answer): void {
+        Leaves::withTransport($ctx, $dialect, static function () use ($ctx, $t, $dialect, &$seen, &$answer): void {
             $sql = "SELECT name, id FROM {$t} WHERE id = ?";
             $answer = static fn (array $rows): array => array_map(static fn (\stdClass $r): \stdClass => (object) ['id' => $r->id * 10, 'extra' => 1, 'name' => $r->name], $rows);
             self::assertSame([['b', 20]], Rt::query($sql, [2], self::COLUMNS));
@@ -226,8 +226,8 @@ final class RtLiveTest extends TestCase
 
             $answer = static fn (array $rows): array => array_map(static fn (\stdClass $r): \stdClass => (object) ['name' => null], $rows);
             self::assertSame([[null, AbsentColumn::Value]], Rt::query($sql, [2], self::COLUMNS));
-            self::assertSame(1, Rt::exec("UPDATE {$t} SET name = ? WHERE id = ?", ['q', 2])->changes);
-            self::assertCount(4, $seen);
+            self::assertSame(1, transaction($ctx, static fn (): int => Rt::exec("UPDATE {$t} SET name = ? WHERE id = ?", ['q', 2])->changes, null, $dialect));
+            self::assertCount(6, $seen); // … with its BEGIN and COMMIT
         });
     }
 
@@ -301,8 +301,9 @@ final class RtLiveTest extends TestCase
                     self::assertSame(1, Rt::exec("UPDATE {$t} SET name = ? WHERE id = ?", ['upd', $id], db: $connection)->changes);
                     self::assertSame([['upd', $id]], Rt::query("DELETE FROM {$t} WHERE id = ? RETURNING name, id{$hint}", [$id], self::COLUMNS, write: true, db: $connection));
                 };
-                $step();
                 routedTransaction($ctx, $step, null, $dialect, $connection);
+                self::assertSame([], Rt::query("SELECT name, id FROM {$t} WHERE id > ?", [0], self::COLUMNS, db: $connection));
+                self::assertSame([[0]], Rt::queryNamed("SELECT COUNT(*) AS n FROM {$t}", [], $at, db: $connection));
             }
         });
         $setup->closeAllPools();
@@ -320,10 +321,11 @@ final class RtLiveTest extends TestCase
         $pdo = $setup->routing->registry->pairFor(null)->writer->backingDriver()->pdo();
         $pdo->exec('CREATE TABLE parent (id INTEGER PRIMARY KEY)');
         $pdo->exec('CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent(id))');
-        Leaves::withTransport(routingContext($setup->routing), 'sqlite', static function (): void {
+        $ctx = routingContext($setup->routing);
+        Leaves::withTransport($ctx, 'sqlite', static function () use ($ctx): void {
             $insert = 'INSERT INTO child (id, parent_id) VALUES (?, ?)';
-            self::assertStringContainsString('FOREIGN KEY constraint failed', self::errorOf(static fn () => Rt::exec($insert, [1, 99]))->getMessage());
-            self::assertSame(1, Rt::exec($insert, [1, null])->changes);
+            self::assertStringContainsString('FOREIGN KEY constraint failed', self::errorOf(static fn () => routedTransaction($ctx, static fn () => Rt::exec($insert, [1, 99]), null, 'sqlite'))->getMessage());
+            self::assertSame(1, routedTransaction($ctx, static fn (): int => Rt::exec($insert, [1, null])->changes, null, 'sqlite'));
         });
     }
 
@@ -357,7 +359,7 @@ final class RtLiveTest extends TestCase
             $t = self::table($db, "same_{$kind}", "{$key}, email VARCHAR(40) NOT NULL UNIQUE, name VARCHAR(40)");
             $db->exec("INSERT INTO {$t} (id, email, name) VALUES (5, 'a@x', 'same')");
             $hint = '/*scp:pk=id;ai=' . ($kind === 'ai' ? 'id' : '') . ';conflict=email*/';
-            self::on($db, 'mysql', static function () use ($t, $hint): void {
+            self::on($db, 'mysql', static fn () => self::tx($db, 'mysql', static function () use ($t, $hint): void {
                 $upsert = "INSERT INTO {$t} (id, email, name) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name) RETURNING name, id {$hint}";
                 self::assertSame(['same', 5], Rt::queryOne($upsert, [5, 'a@x', 'same'], self::COLUMNS, write: true));
                 self::assertSame(['same', 6], Rt::queryOne($upsert, [6, 'b@x', 'same'], self::COLUMNS, write: true));
@@ -367,7 +369,7 @@ final class RtLiveTest extends TestCase
                 $rows = [['id' => 5, 'email' => 'a@x', 'name' => 'same'], ['id' => 6, 'email' => 'b@x', 'name' => 'same'], ['id' => 7, 'email' => 'c@x', 'name' => 'same']];
                 self::assertSame([['same', 5], ['same', 6], ['same', 7]], Rt::query($many, [json_encode($rows)], self::COLUMNS, write: true));
                 self::assertSame([['same', 5]], Rt::query("DELETE FROM {$t} WHERE id = ? RETURNING name, id {$hint}", [5], self::COLUMNS, write: true));
-            });
+            }));
         }
     }
 

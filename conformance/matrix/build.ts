@@ -45,6 +45,7 @@ function strip(steps: readonly Step[], calls: Call[], complete: Complete): unkno
   return steps.map((s) => {
     if (s.do === 'sql' || s.do === 'query') return { do: s.do, sql: s.sql };
     if (s.do === 'tx') return { do: 'tx', end: s.end, connection: s.connection ?? null, steps: strip(s.steps, calls, complete) };
+    if (s.do === 'ownTx') return { do: 'ownTx', end: s.end, steps: strip(s.steps, calls, complete) };
     if (s.do === 'watch') return { do: 'watch', refuse: s.refuse ?? null, steps: strip(s.steps, calls, complete) };
     if (s.do === 'together') return { do: 'together', calls: s.calls.map((c) => one(c.entry, c.input)) };
     const called = { do: s.do, ...(one(s.entry, s.input) as object) };

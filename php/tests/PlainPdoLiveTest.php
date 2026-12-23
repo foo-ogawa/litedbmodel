@@ -16,6 +16,7 @@ use LiteDbModel\Runtime\TransactionOptions;
 use PHPUnit\Framework\TestCase;
 
 use function LiteDbModel\Runtime\currentContext;
+use function LiteDbModel\Runtime\execute;
 use function LiteDbModel\Runtime\rawExecute;
 use function LiteDbModel\Runtime\rawQuery;
 use function LiteDbModel\Runtime\run;
@@ -101,10 +102,11 @@ final class PlainPdoLiveTest extends TestCase
                 self::assertSame([[['a', 'b', 'c'][$i - 1], $i]], Rt::query($find, [$i], self::COLUMNS));
             }
             self::assertSame([['b', 2]], Rt::queryNamed($find, [2], $at));
-            self::assertSame(1, Rt::exec("INSERT INTO {$t} (id, name, ok) VALUES (?, ?, ?)", [4, 'd', false])->changes);
-            self::assertSame(1, Rt::exec("INSERT INTO {$t} (id, name, ok) VALUES (?, ?, ?)", [5, null, true])->changes);
-            self::assertSame(1, Rt::exec("UPDATE {$t} SET name = ? WHERE id = ?", ['x', 1])->changes);
-            self::assertSame(1, Rt::exec("DELETE FROM {$t} WHERE id = ?", [3])->changes);
+            $exec = static fn (string $sql, array $params): int => self::tx($db, $dialect, static fn (): int => Rt::exec($sql, $params)->changes);
+            self::assertSame(1, $exec("INSERT INTO {$t} (id, name, ok) VALUES (?, ?, ?)", [4, 'd', false]));
+            self::assertSame(1, $exec("INSERT INTO {$t} (id, name, ok) VALUES (?, ?, ?)", [5, null, true]));
+            self::assertSame(1, $exec("UPDATE {$t} SET name = ? WHERE id = ?", ['x', 1]));
+            self::assertSame(1, $exec("DELETE FROM {$t} WHERE id = ?", [3]));
             self::assertSame([['x', 1], ['b', 2], ['d', 4], [null, 5]], self::rowsOf($db, $t));
             self::assertSame([[1], [0]], array_map(
                 static fn (array $row): array => [(int) $row[0]],
@@ -125,7 +127,8 @@ final class PlainPdoLiveTest extends TestCase
     {
         [$db, $t] = self::people($dialect, $options);
         self::on($db, $dialect, static function () use ($db, $dialect, $t): void {
-            $insert = static fn (int $id): array => Rt::queryOne("INSERT INTO {$t} (id, name) VALUES (?, ?) RETURNING name, id", [$id, 'new'], self::COLUMNS, write: true);
+            $write = static fn (string $sql, array $params): array => self::tx($db, $dialect, static fn (): array => Rt::queryOne("{$sql} RETURNING name, id", $params, self::COLUMNS, write: true));
+            $insert = static fn (int $id): array => $write("INSERT INTO {$t} (id, name) VALUES (?, ?)", [$id, 'new']);
             if ($dialect === 'mysql') { // MySQL has no RETURNING; the connection LiveDb::mysql() opens emulates it
                 self::assertSame('driver_error', SqlFailure::of(self::errorOf(static fn () => $insert(7)))?->kind);
                 self::assertCount(3, self::rowsOf($db, $t));
@@ -133,7 +136,7 @@ final class PlainPdoLiveTest extends TestCase
             }
             self::assertSame(['new', 7], $insert(7));
             self::assertSame(['new', 8], $insert(8));
-            self::assertSame([['z', 7]], Rt::query("UPDATE {$t} SET name = ? WHERE id = ? RETURNING name, id", ['z', 7], self::COLUMNS, write: true));
+            self::assertSame(['z', 7], $write("UPDATE {$t} SET name = ? WHERE id = ?", ['z', 7]));
             self::assertSame([['a', 1], ['b', 2], ['c', 3], ['z', 7], ['new', 8]], self::rowsOf($db, $t));
         });
     }
@@ -170,7 +173,7 @@ final class PlainPdoLiveTest extends TestCase
         $ctx = Context::forPdo($db);
         Leaves::withTransport($ctx, $dialect, static function () use ($ctx, $db, $dialect, $t): void {
             $insert = static fn () => Rt::exec("INSERT INTO {$t} (id, name) VALUES (?, ?)", [1, 'again']);
-            self::assertSame('unique', SqlFailure::of(self::errorOf($insert))?->constraint);
+            self::assertSame('unique', SqlFailure::of(self::errorOf(static fn () => self::tx($db, $dialect, $insert)))?->constraint);
             self::assertSame('driver_error', SqlFailure::of(self::errorOf(static fn () => Rt::query('SELECT nothing FROM nowhere_at_all WHERE id = ?', [1], ['nothing'])))?->kind);
             self::errorOf(static fn () => transaction($ctx, static function () use ($insert, $t): void {
                 Rt::exec("UPDATE {$t} SET name = ? WHERE id = ?", ['undone', 2]);
@@ -180,7 +183,7 @@ final class PlainPdoLiveTest extends TestCase
             // PDO also warns of the mismatch where its error mode is silent.
             // A statement given fewer or more values than it has placeholders is not run.
             foreach ([[], ['z'], ['z', 1, 1]] as $values) {
-                self::errorOf(static fn () => @Rt::exec("UPDATE {$t} SET name = ? WHERE id = ?", $values));
+                self::errorOf(static fn () => self::tx($db, $dialect, static fn () => @Rt::exec("UPDATE {$t} SET name = ? WHERE id = ?", $values)));
                 self::errorOf(static fn () => @Rt::query("SELECT name, id FROM {$t} WHERE name = ? AND id = ?", $values, self::COLUMNS));
             }
             self::assertSame([['a', 1], ['b', 2], ['c', 3]], self::rowsOf($db, $t));
@@ -197,9 +200,9 @@ final class PlainPdoLiveTest extends TestCase
             $t = self::table($db, 'silent', 'id INTEGER PRIMARY KEY, name VARCHAR(40) NOT NULL');
             $db->exec("INSERT INTO {$t} (id, name) VALUES (1, 'a'), (2, 'b')");
             $db->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_SILENT);
-            self::on($db, $dialect, static function () use ($t, $dialect): void {
+            self::on($db, $dialect, static function () use ($db, $t, $dialect): void {
                 $hint = $dialect === 'mysql' ? ' /*scp:pk=id;ai=*/' : '';
-                $write = static fn (string $sql, array $params): array => Rt::query("{$sql} RETURNING name, id{$hint}", $params, self::COLUMNS, write: true);
+                $write = static fn (string $sql, array $params): array => self::tx($db, $dialect, static fn (): array => Rt::query("{$sql} RETURNING name, id{$hint}", $params, self::COLUMNS, write: true));
                 self::assertSame([['c', 3]], $write("INSERT INTO {$t} (id, name) VALUES (?, ?)", [3, 'c']));
                 self::assertSame('unique', SqlFailure::of(self::errorOf(static fn () => $write("INSERT INTO {$t} (id, name) VALUES (?, ?)", [1, 'z'])))?->constraint);
                 self::assertSame('not_null', SqlFailure::of(self::errorOf(static fn () => $write("UPDATE {$t} SET name = ? WHERE id = ?", [null, 1])))?->constraint);
@@ -259,6 +262,27 @@ final class PlainPdoLiveTest extends TestCase
             self::assertSame($state, $e->errorInfo[0], $sql);
         }
         self::assertSame([['x2', 1], ['b', 2], ['c', 3]], self::rowsOf($db, $t));
+    }
+
+    /**
+     * A transaction of the application that has failed answers no statement: transaction() fails as PostgreSQL does.
+     *
+     * @dataProvider postgresConnections
+     * @param array<int, mixed> $options
+     */
+    public function testAFailedTransactionOfTheApplicationIsLeftAlone(string $dialect, array $options): void
+    {
+        [$db, $t] = self::people($dialect, $options);
+        $ctx = Context::forPdo($db);
+        $db->beginTransaction();
+        $db->exec("UPDATE {$t} SET name = 'mine' WHERE id = 1");
+        self::errorOf(static fn () => execute($ctx, 'SELECT 1 / 0 AS v', []));
+        $e = self::errorOf(static fn () => transaction($ctx, static fn () => self::fail('the body ran'), null, $dialect));
+        self::assertSame('25P02', SqlFailure::of($e)?->wrapped->errorInfo[0]);
+        self::assertTrue($db->inTransaction());
+        self::assertSame('25P02', SqlFailure::of(self::errorOf(static fn () => execute($ctx, 'SELECT 1 AS v', [])))?->wrapped->errorInfo[0]);
+        $db->rollBack();
+        self::assertSame(['a', 1], self::rowsOf($db, $t)[0]);
     }
 
     /**

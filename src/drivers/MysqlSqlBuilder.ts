@@ -13,7 +13,7 @@ import type {
   FindByPkeysOptions,
   SqlBuildResult,
 } from './types';
-import { takeScope } from './types';
+import { keyNames, selectOf, takeScope } from './types';
 import { castToJson } from './MysqlHelper';
 import { DBToken } from '../DBValues';
 
@@ -99,7 +99,7 @@ export const mysqlTypeCast: DriverTypeCast = {
  * MySQL SQL Builder implementation
  */
 /**
- * `JOIN (VALUES ROW(?, …), …) AS v(cols) ON t.c = v.c AND …` — matches rows of the table aliased `t`
+ * `JOIN (VALUES ROW(?, …), …) AS v(keys) ON t.c = v.key AND …` — matches rows of the table aliased `t`
  * against whole key tuples (never per column). Pushes the tuple values onto `params` in order.
  */
 function keyTupleJoin(columns: string[], tuples: unknown[][], params: unknown[]): string {
@@ -107,8 +107,9 @@ function keyTupleJoin(columns: string[], tuples: unknown[][], params: unknown[])
     params.push(...tuple);
     return `ROW(${tuple.map(() => '?').join(', ')})`;
   });
-  const on = columns.map(col => `t.${col} = v.${col}`).join(' AND ');
-  return `JOIN (VALUES ${rows.join(', ')}) AS v(${columns.join(', ')}) ON ${on}`;
+  const keys = keyNames('v', columns);
+  const on = columns.map((col, i) => `t.${col} = v.${keys.columns[i]}`).join(' AND ');
+  return `JOIN (VALUES ${rows.join(', ')}) AS v(${keys.columns.join(', ')}) ON ${on}`;
 }
 
 export const mysqlSqlBuilder: SqlBuilder = {
@@ -280,7 +281,7 @@ export const mysqlSqlBuilder: SqlBuilder = {
 
     // Composite PK: JOIN (VALUES ROW(...)) AS v ON ...
     const join = keyTupleJoin(pkeyColumns, pkeyValues, params);
-    const selectCol = selectColumn === '*' ? 't.*' : selectColumn;
+    const selectCol = selectOf('t', selectColumn);
     const filter = takeScope(scope, params, 't');
     const sql = `SELECT ${selectCol} FROM ${tableName} AS t ${join}${filter === '' ? '' : ` WHERE ${filter}`}`;
     return { sql, params };

@@ -15,8 +15,7 @@ import {
   isRetryableTxError,
   checkWriteAllowed,
   withReadOnly,
-  runInTransactionScope,
-  isInTransaction,
+  sqlFailureOf,
   WriteOutsideTransactionError,
   WriteInReadOnlyContextError,
   withTransactionAsync,
@@ -24,6 +23,7 @@ import {
   runAsync,
   PooledAsyncContext,
   type AsyncConnection,
+  type AsyncExecutionContext,
   type AsyncConnectionPool,
 } from '../../src/scp';
 import { isConnectionError } from '../../src/connection-errors';
@@ -109,36 +109,50 @@ describe('#81 isRetryableTxError classification', () => {
   });
 });
 
-// ── write=tx guard (mirror v1 checkWriteAllowed) ──────────────────────────────
+// ── a write needs a transaction open on the context it runs on ────────────────
 
 describe('#81 write=tx guard (checkWriteAllowed)', () => {
-  it('a write OUTSIDE a transaction throws WriteOutsideTransactionError', () => {
-    expect(() => checkWriteAllowed('INSERT', 'User')).toThrow(WriteOutsideTransactionError);
+  const ctx = new PooledAsyncContext(fakePool().pool);
+  const other = new PooledAsyncContext(fakePool().pool);
+  const inTx = <R>(fn: (tx: AsyncExecutionContext) => R) => withTransactionAsync(ctx, async (tx) => fn(tx));
+  const failureOf = (operation: string, modelName: string): unknown => {
     try {
-      checkWriteAllowed('INSERT', 'User');
+      return checkWriteAllowed(ctx, operation, modelName);
     } catch (e) {
-      expect((e as WriteOutsideTransactionError).operation).toBe('INSERT');
-      expect((e as WriteOutsideTransactionError).modelName).toBe('User');
+      return e;
+    }
+  };
+
+  it('outside a transaction it throws WriteOutsideTransactionError, which says what to do', () => {
+    const failure = failureOf('INSERT', 'User') as WriteOutsideTransactionError;
+    expect(failure).toBeInstanceOf(WriteOutsideTransactionError);
+    expect(failure).toMatchObject({ operation: 'INSERT', modelName: 'User' });
+    expect(failure.message).toBe('Write operation "INSERT" on User requires a transaction. Call it inside transaction().');
+    expect(sqlFailureOf(failure)).toEqual({ kind: 'write_outside_transaction', code: '', cause: failure });
+  });
+
+  it('inside one it is allowed, on the context and on the one the body receives', () =>
+    inTx((tx) => {
+      expect(() => checkWriteAllowed(ctx, 'UPDATE')).not.toThrow();
+      expect(() => checkWriteAllowed(tx, 'UPDATE')).not.toThrow();
+    }));
+
+  it("another context's transaction does not count", () => inTx(() => expect(() => checkWriteAllowed(other, 'UPDATE')).toThrow(WriteOutsideTransactionError)));
+
+  it('in a read-only scope it throws WriteInReadOnlyContextError, inside a transaction too', async () => {
+    for (const scoped of [inTx, (fn: () => unknown) => fn()]) {
+      await scoped(() => withReadOnly(() => {
+        const failure = failureOf('DELETE', 'Post');
+        expect(failure).toBeInstanceOf(WriteInReadOnlyContextError);
+        expect(sqlFailureOf(failure)).toEqual({ kind: 'write_in_read_only_context', code: '', cause: failure });
+      }));
     }
   });
 
-  it('a write INSIDE a transaction scope is allowed', () => {
-    runInTransactionScope(() => {
-      expect(isInTransaction()).toBe(true);
-      expect(() => checkWriteAllowed('UPDATE')).not.toThrow();
-    });
-  });
-
-  it('a write in a read-only (withReadOnly) scope throws WriteInReadOnlyContextError — even inside a tx', () => {
-    runInTransactionScope(() => {
-      withReadOnly(() => {
-        expect(() => checkWriteAllowed('DELETE', 'Post')).toThrow(WriteInReadOnlyContextError);
-      });
-    });
-    // read-only is checked BEFORE the tx check (the more specific rejection wins)
-    withReadOnly(() => {
-      expect(() => checkWriteAllowed('DELETE')).toThrow(WriteInReadOnlyContextError);
-    });
+  it('a context of your own says itself whether a transaction is open', () => {
+    const own = (inTransaction?: () => boolean) => ({ ...(inTransaction && { inTransaction }) }) as unknown as AsyncExecutionContext;
+    expect(() => checkWriteAllowed(own(() => true), 'INSERT')).not.toThrow();
+    for (const none of [own(() => false), own()]) expect(() => checkWriteAllowed(none, 'INSERT')).toThrow(WriteOutsideTransactionError);
   });
 });
 

@@ -61,8 +61,9 @@ import {
   resolveTxOptions,
   isRetryableTxError,
   sleep,
-  runInTransactionScope,
-  checkWriteAllowed,
+  isReadOnly,
+  WriteOutsideTransactionError,
+  WriteInReadOnlyContextError,
 } from './tx-options';
 import {
   type RoutingConfig,
@@ -109,6 +110,8 @@ export interface RunInfo {
  * better-sqlite3 statement-level knob the #59 BIGINT de-box needs) — it is NOT a general driver door.
  */
 export interface SyncConnection {
+  /** A transaction is open on the connection, whoever began it. Absent when the driver does not say. */
+  readonly inTransaction?: boolean;
   /** Run a SELECT / RETURNING statement; resolve the raw rows. */
   execute(sql: string, params: readonly unknown[]): Rows;
   /**
@@ -215,6 +218,11 @@ export interface ExecutionContext {
   readonly middleware: MiddlewareChain;
   /** Derive a tx-scoped ctx pinning `conn` (every statement of the tx's own database (an unnamed one, or one naming that database) resolves it while `tx` is true). */
   withConnection(conn: SyncConnection, tx: boolean): ExecutionContext;
+  /**
+   * Whether a transaction is open on it: where a write may run. A context of your own that does not say is taken to
+   * have none.
+   */
+  inTransaction?(): boolean;
 }
 
 /** The ASYNC execution context (live PG / MySQL) — the same contract, async connections. */
@@ -222,6 +230,11 @@ export interface AsyncExecutionContext {
   connectionFor(intent: StatementIntent): AsyncConnection;
   readonly middleware: MiddlewareChain;
   withConnection(conn: AsyncConnection, tx: boolean): AsyncExecutionContext;
+  /**
+   * Whether a transaction is open on it: where a write may run. A context of your own that does not say is taken to
+   * have none.
+   */
+  inTransaction?(): boolean;
 }
 
 // ── The central seam (§2) — the ONLY place SQL meets a connection ─────────────
@@ -274,6 +287,19 @@ function sendAsync<T>(ctx: AsyncExecutionContext, call: ConnectionCall<T>, sql: 
 }
 
 /**
+ * Refuse a write that no transaction holds: outside one it would be sent alone, and with a replica configured, to
+ * whichever server the statement leads to. Every write declared as one passes here before any SQL, middleware or
+ * connection. The transaction is the one open on `ctx`: another database's does not hold the write.
+ *
+ * @param operation what the write is called in the error
+ * @param modelName the model or statement it is of, for the error
+ */
+export function checkWriteAllowed(ctx: ExecutionContext | AsyncExecutionContext, operation: string, modelName?: string): void {
+  if (isReadOnly()) throw new WriteInReadOnlyContextError(operation, modelName);
+  if (ctx.inTransaction?.() !== true) throw new WriteOutsideTransactionError(operation, modelName);
+}
+
+/**
  * GUARDED write seam (sync): enforce the write=tx guard ({@link checkWriteAllowed}) for a
  * DATA-mutating statement, then delegate to {@link run}. A write issued OUTSIDE a transaction throws
  * {@link WriteOutsideTransactionError}; a write in a {@link withReadOnly} scope throws
@@ -282,7 +308,7 @@ function sendAsync<T>(ctx: AsyncExecutionContext, call: ConnectionCall<T>, sql: 
  * bare model-level write (create/update/delete/upsert/batch) goes through.
  */
 export function runGuarded(ctx: ExecutionContext, sql: string, params: readonly unknown[], operation: string, modelName?: string): RunInfo {
-  checkWriteAllowed(operation, modelName);
+  checkWriteAllowed(ctx, operation, modelName);
   return run(ctx, sql, params, { write: true });
 }
 
@@ -291,7 +317,7 @@ export function runGuarded(ctx: ExecutionContext, sql: string, params: readonly 
  * inside the returned promise (an async caller gets a REJECTED promise, never a synchronous throw).
  */
 export async function runGuardedAsync(ctx: AsyncExecutionContext, sql: string, params: readonly unknown[], operation: string, modelName?: string): Promise<RunInfo> {
-  checkWriteAllowed(operation, modelName);
+  checkWriteAllowed(ctx, operation, modelName);
   return runAsync(ctx, sql, params, { write: true });
 }
 
@@ -299,6 +325,8 @@ export async function runGuardedAsync(ctx: AsyncExecutionContext, sql: string, p
 
 /** The minimal synchronous SQLite driver surface (better-sqlite3 `Database`) the runtime accepts. */
 export interface SqliteDriver {
+  /** A transaction is open on the connection, whoever began it (better-sqlite3 says so). */
+  readonly inTransaction?: boolean;
   prepare(sql: string): {
     all(...params: unknown[]): unknown[];
     run(...params: unknown[]): { changes: number; lastInsertRowid: number | bigint };
@@ -311,6 +339,9 @@ export function connectionForDriver(driver: SqliteDriver): SyncConnection {
   // better-sqlite3 refuses a boolean; SQLite stores one as 1 / 0
   const bind = (params: readonly unknown[]): unknown[] => params.map((p) => (typeof p === 'boolean' ? Number(p) : p));
   return {
+    get inTransaction() {
+      return driver.inTransaction === true;
+    },
     execute(sql, params) {
       return driver.prepare(sql).all(...bind(params)) as Rows;
     },
@@ -367,6 +398,10 @@ class BasicContext implements ExecutionContext {
     // same-named one.
     assertRoutableNamedDb(intent.db, 'a single-connection (non-routed) execution context');
     return this.base;
+  }
+
+  inTransaction(): boolean {
+    return this.pinned !== null || this.base.inTransaction === true;
   }
 
   withConnection(conn: SyncConnection, tx: boolean): ExecutionContext {
@@ -480,6 +515,10 @@ export class PooledAsyncContext implements AsyncExecutionContext {
   /** The transaction `scope` runs inside on this context: the one the context itself was handed to, else the ambient one. */
   pinIn(scope: ExecutionScope | undefined): PinnedTx | undefined {
     return this.pin ?? scope?.pins?.get(this);
+  }
+
+  inTransaction(): boolean {
+    return this.pinIn(currentScope()) !== undefined;
   }
 
   /** Run `call` on the connection `scope` and `intent` lead to. */
@@ -672,10 +711,7 @@ export async function withTransactionAsync<R>(
       attemptResult = await runWithPinnedAsyncConnection(ctx, pin, async (): Promise<{ ok: true; value: R } | { ok: false; error: unknown }> => {
         try {
           for (const begin of begins) await control(begin);
-          // Mark the body as "inside a transaction" so a nested write's guard (`checkWriteAllowed`)
-          // and nested-tx detection see an active tx. The connection pin (above) and this marker share
-          // the SAME async scope.
-          const r = await guard.settle(() => runInTransactionScope(() => fn(txCtx)));
+          const r = await guard.settle(() => fn(txCtx));
           // rollbackOnly (dry-run): ROLLBACK but still return the body result — no committed change.
           if (!resolved.rollbackOnly) committing = true;
           await control(resolved.rollbackOnly ? 'ROLLBACK' : 'COMMIT');
@@ -746,8 +782,7 @@ export async function withTransactionAsync<R>(
  * ## The ambient-tx JOIN — how operations participate (the core #86 fix)
  *
  * `fn` takes NO connection argument. Instead the pinned connection lives in the ALS
- * ({@link currentPinnedAsyncConnection}) + the "inside a transaction" marker
- * ({@link import('./tx-options').runInTransactionScope}). Every operation `fn` issues — a live-DB
+ * ({@link currentPinnedAsyncConnection}). Every operation `fn` issues — a live-DB
  * write via {@link import('./makesql/tx').executeTransactionAsync}, a read via the async read seam —
  * detects that ambient pinned connection and runs its statements on THAT connection **without opening
  * its own BEGIN/COMMIT** (`withTransactionAsync`'s nested-join, :495). So N operations inside one

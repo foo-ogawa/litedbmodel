@@ -13,7 +13,8 @@
 //! ownership. It mirrors v1 `litedbmodel.rs` `transaction_with_options` (`handler.rs:216`) + the v1
 //! `TransactionOptions` (`types.rs:299`) + the write=tx guard (`model.rs:1045`) but on the SCP seam.
 
-use crate::errors::SqlFailure;
+use crate::errors::{chain, driver_code, DriverCode, SqlFailure};
+use std::error::Error;
 
 // ── Isolation level (the portable enum + per-dialect SQL) ─────────────────────
 
@@ -57,7 +58,9 @@ impl Dialect {
             "postgres" => Ok(Dialect::Postgres),
             "mysql" => Ok(Dialect::Mysql),
             "sqlite" => Ok(Dialect::Sqlite),
-            other => Err(tx_failure(&format!("scp tx: unknown dialect '{other}'"))),
+            other => Err(SqlFailure::new(format!(
+                "scp tx: unknown dialect '{other}'"
+            ))),
         }
     }
 }
@@ -95,7 +98,7 @@ pub fn begin_statements(
             format!("SET TRANSACTION ISOLATION LEVEL {phrase}"),
             "BEGIN".to_string(),
         ]),
-        Dialect::Sqlite => Err(tx_failure(&format!(
+        Dialect::Sqlite => Err(SqlFailure::new(format!(
             "scp tx: SQLite does not support a per-transaction isolation level ('{phrase}'). \
              SQLite isolation is a connection/PRAGMA property (e.g. journal_mode=WAL for snapshot \
              reads), not a BEGIN clause — set it on the connection, and omit \
@@ -126,7 +129,7 @@ pub fn isolation_prelude(
     match dialect {
         Dialect::Postgres => Ok((Vec::new(), vec![set])),
         Dialect::Mysql => Ok((vec![set], Vec::new())),
-        Dialect::Sqlite => Err(tx_failure(&format!(
+        Dialect::Sqlite => Err(SqlFailure::new(format!(
             "scp tx: SQLite does not support a per-transaction isolation level ('{}'). \
              SQLite isolation is a connection/PRAGMA property (e.g. journal_mode=WAL for snapshot \
              reads), not a BEGIN clause — set it on the connection, and omit \
@@ -190,126 +193,92 @@ impl Default for TransactionOptions {
 
 // ── Retryable-error classification (per dialect) ──────────────────────────────
 
-/// Is `error` a RETRYABLE transaction failure — a deadlock, a serialization failure, or a broken
-/// connection — for which re-running the whole transaction can succeed? Classification is by the
-/// driver's stable error CODE first (PG `SQLSTATE`, MySQL `errno`), with the v1 message substrings
-/// as a fallback (mirrors TS `isRetryableTxError`). A data conflict (unique/FK/check) is NOT
-/// retryable — re-running would fail identically.
-///
-/// Codes (per dialect), carried in the [`SqlFailure::message`] (the live drivers embed the driver
-/// error text, which includes the SQLSTATE / errno):
-///   - **postgres** SQLSTATE: `40001` serialization_failure, `40P01` deadlock_detected.
-///   - **mysql** errno: `1213` ER_LOCK_DEADLOCK, `1205` ER_LOCK_WAIT_TIMEOUT.
-///   - **connection errors** (either dialect): a dropped/reset/refused connection is retryable
-///     (reconnect on the next attempt) — [`is_connection_error`].
-pub fn is_retryable_tx_error(error: &SqlFailure) -> bool {
-    if is_connection_error(error) {
-        return true;
-    }
-    let m = &error.message;
-    // PG SQLSTATE / MySQL errno appear in the driver error text the live drivers embed.
-    if m.contains("40001") || m.contains("40P01") {
-        return true; // serialization_failure / deadlock_detected
-    }
-    if m.contains("1213") || m.contains("1205") {
-        return true; // ER_LOCK_DEADLOCK / ER_LOCK_WAIT_TIMEOUT
-    }
-    // Fallback: the v1 message substrings (driver-version-independent phrasing).
-    m.contains("The transaction might succeed if retried")
-        || m.contains("try restarting transaction")
-        || m.contains("could not serialize access due to concurrent update")
-        || m.contains("could not serialize access")
-        || m.contains("Deadlock found")
-        || m.contains("deadlock detected")
-        || m.contains("Lock wait timeout exceeded")
-}
-
-/// Is `error` a broken/stale connection (retryable via reconnect)? A message/-code heuristic
-/// matching `src/connection-errors.ts` (`isConnectionError`) — a dropped/reset/refused connection
-/// on the next attempt reconnects on a fresh pooled connection.
-pub fn is_connection_error(error: &SqlFailure) -> bool {
-    let m = &error.message;
-    m.contains("Connection terminated")
-        || m.contains("Client has encountered a connection error")
-        || m.contains("ECONNRESET")
-        || m.contains("ECONNREFUSED")
-        || m.contains("Connection lost")
-        || m.contains("This socket has been ended by the other party")
-        || m.contains("EPIPE")
-        || m.contains("PROTOCOL_CONNECTION_LOST")
-        // sqlx / tokio-postgres connection-closed phrasings.
-        || m.contains("connection closed")
-        || m.contains("connection was closed")
-        || m.contains("pool has been closed")
-        // sqlx's I/O failure (`sqlx::Error::Io`): what the MySQL driver reports when the server's end
-        // of the connection is gone (EOF, reset, broken pipe).
-        || m.contains("error communicating with database")
-        // PG SQLSTATE 57P01 admin_shutdown: the server ended this connection (pg_terminate_backend, a
-        // shutdown, a failover) and answers the statement in flight with it before closing. The PG
-        // driver embeds the SQLSTATE in the failure (`livedb.rs` `pg_err`).
-        || m.contains("SQLSTATE 57P01")
-}
-
-// ── write=tx guards (mirror v1 `create`/`update`/… guard, model.rs:1045) ───────
-
-/// The write=tx guard error: a write issued OUTSIDE a `transaction()` boundary. Mirrors v1
-/// `Error::WriteOutsideTransaction` (`error.rs:25`) + the TS `WriteOutsideTransactionError`. A
-/// [`SqlFailure`] with `kind = "write_outside_transaction"` so the runtime surfaces it uniformly.
-pub fn write_outside_transaction(operation: &str, model: Option<&str>) -> SqlFailure {
-    let model = model.unwrap_or("");
-    SqlFailure {
-        kind: "write_outside_transaction".into(),
-        policy: "fail".into(),
-        sqlite_code: None,
-        message: format!("Write operation \"{operation}\" on {model} requires a transaction"),
+/// Whether re-running the whole transaction can succeed: a deadlock, a serialization failure, a lock wait that timed
+/// out, or a broken connection. An error the database answered is told apart by its code alone
+/// (`docs/architecture.md` §10.6); an error without one, by its text.
+pub fn is_retryable_tx_error(error: &(dyn Error + 'static)) -> bool {
+    match driver_code(error) {
+        Some(DriverCode::Postgres(state)) => {
+            matches!(state.as_str(), "40001" | "40P01" | ADMIN_SHUTDOWN)
+        }
+        Some(DriverCode::Mysql(number)) => matches!(number, 1213 | 1205),
+        Some(DriverCode::Sqlite(_)) => false,
+        None => {
+            is_connection_error(error)
+                || says(
+                    error,
+                    &[
+                        "could not serialize access",
+                        "deadlock detected",
+                        "Deadlock found",
+                        "Lock wait timeout exceeded",
+                        "try restarting transaction",
+                    ],
+                )
+        }
     }
 }
 
-/// The write=tx guard error: a write issued in a READ-ONLY scope. Mirrors v1
-/// `Error::WriteInReadOnlyContext` (`error.rs:28`) + the TS `WriteInReadOnlyContextError`.
-pub fn write_in_read_only(operation: &str, model: Option<&str>) -> SqlFailure {
-    let model = model.unwrap_or("");
-    SqlFailure {
-        kind: "write_in_read_only_context".into(),
-        policy: "fail".into(),
-        sqlite_code: None,
-        message: format!(
-            "Write operation \"{operation}\" on {model} is not allowed in read-only context"
-        ),
+/// Whether the connection broke. The next attempt runs on another one.
+pub fn is_connection_error(error: &(dyn Error + 'static)) -> bool {
+    match driver_code(error) {
+        Some(code) => code == DriverCode::Postgres(ADMIN_SHUTDOWN.into()), // any other code came over a connection that works
+        None => {
+            chain(error).any(|e| e.is::<std::io::Error>())
+                || says(
+                    error,
+                    &[
+                        "connection closed",                 // tokio-postgres
+                        "error communicating with database", // sqlx
+                        "connection was closed",
+                        "pool has been closed",
+                        "Connection terminated",
+                        "Connection lost",
+                        "PROTOCOL_CONNECTION_LOST",
+                        "ECONNRESET",
+                        "ECONNREFUSED",
+                        "EPIPE",
+                    ],
+                )
+        }
     }
 }
+/// The server ended this connection (`pg_terminate_backend`, a shutdown, a failover) and answered the statement in
+/// flight with it.
+const ADMIN_SHUTDOWN: &str = "57P01";
 
-/// Enforce the write=tx guard (mirror v1 `create`/`update`/`delete` guard, `model.rs:1045-1056`, +
-/// the TS `checkWriteAllowed`): a write in a read-only scope → [`write_in_read_only`]; a write with
-/// NO active transaction → [`write_outside_transaction`]. Called at every write ENTRY BEFORE any
-/// SQL. The order matches v1: read-only is checked FIRST (the more specific rejection).
-///
-/// `in_transaction` / `read_only` come from the CALLER's [`crate::exec_context::ExecutionContext`]
-/// (the explicit-ctx analogue of the TS async-local markers): a write inside `transaction()` runs
-/// with a tx-scoped ctx (`in_transaction = true`), a bare write with a base ctx (`false`).
-pub fn check_write_allowed(
-    operation: &str,
-    model: Option<&str>,
-    in_transaction: bool,
-    read_only: bool,
-) -> Result<(), SqlFailure> {
+/// Whether an error of the chain says one of `phrases`. The outermost need not repeat what it wraps.
+fn says(error: &(dyn Error + 'static), phrases: &[&str]) -> bool {
+    chain(error).any(|e| {
+        let text = e.to_string();
+        phrases.iter().any(|p| text.contains(p))
+    })
+}
+
+// ── A write needs a transaction ───────────────────────────────────────────────
+
+/// Fails a write in a read-only scope (`write_in_read_only_context`), and one without an open transaction
+/// (`write_outside_transaction`). Checked before anything reaches the database.
+pub fn check_write_allowed(in_transaction: bool, read_only: bool) -> Result<(), SqlFailure> {
+    let refuse = |kind: &str, message: &str| {
+        Err(SqlFailure {
+            kind: kind.into(),
+            ..SqlFailure::new(message)
+        })
+    };
     if read_only {
-        return Err(write_in_read_only(operation, model));
+        return refuse(
+            "write_in_read_only_context",
+            "A write is not allowed in a read-only scope",
+        );
     }
     if !in_transaction {
-        return Err(write_outside_transaction(operation, model));
+        return refuse(
+            "write_outside_transaction",
+            "A write requires a transaction: call it inside transaction()",
+        );
     }
     Ok(())
-}
-
-/// A plain tx-layer [`SqlFailure`] (unknown dialect / unsupported isolation).
-fn tx_failure(message: &str) -> SqlFailure {
-    SqlFailure {
-        kind: "driver_error".into(),
-        policy: "fail".into(),
-        sqlite_code: None,
-        message: message.to_string(),
-    }
 }
 
 // ── Unit tests (no DB) — the contract shapes ───────────────────────────────────
@@ -361,49 +330,41 @@ mod tests {
         );
     }
 
-    fn err(msg: &str) -> SqlFailure {
-        SqlFailure {
-            kind: "driver_error".into(),
-            policy: "fail".into(),
-            sqlite_code: None,
-            message: msg.into(),
-        }
+    #[test]
+    fn a_failure_without_a_code_is_told_apart_by_its_text() {
+        let retryable = |text: &str| is_retryable_tx_error(&SqlFailure::new(text));
+        assert!(retryable(
+            "could not serialize access due to concurrent update"
+        ));
+        assert!(retryable("deadlock detected"));
+        assert!(retryable(
+            "Lock wait timeout exceeded; try restarting transaction"
+        ));
+        assert!(retryable("Connection terminated unexpectedly"));
+        assert!(!retryable("duplicate key value violates unique constraint"));
+        assert!(!retryable("a value that reads 40001, 1213 and 57P01"));
     }
 
     #[test]
-    fn retryable_classification() {
-        // PG serialization / deadlock (SQLSTATE in the message).
-        assert!(is_retryable_tx_error(&err(
-            "postgres tx execute: db error: ERROR: could not serialize access due to concurrent update (SQLSTATE 40001)"
-        )));
-        assert!(is_retryable_tx_error(&err("deadlock detected (40P01)")));
-        // MySQL deadlock / lock-wait (errno in the message).
-        assert!(is_retryable_tx_error(&err(
-            "mysql exec: 1213 Deadlock found"
-        )));
-        assert!(is_retryable_tx_error(&err(
-            "Lock wait timeout exceeded (1205)"
-        )));
-        // Connection error → retryable.
-        assert!(is_retryable_tx_error(&err(
-            "Connection terminated unexpectedly"
-        )));
-        // A data conflict is NOT retryable.
-        assert!(!is_retryable_tx_error(&err(
-            "duplicate key value violates unique constraint (SQLSTATE 23505)"
-        )));
-        assert!(!is_retryable_tx_error(&err("some unrelated driver error")));
+    fn a_failure_with_a_code_is_told_apart_by_the_code_alone() {
+        // SQLite's codes never retry a transaction, whatever the text says.
+        let busy = rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(5),
+            Some("deadlock detected".into()),
+        );
+        let e = SqlFailure::from_driver("", busy);
+        assert_eq!((e.kind.as_str(), e.policy.as_str()), ("retryable", "retry"));
+        assert!(!is_retryable_tx_error(&e));
     }
 
     #[test]
-    fn guard_order_read_only_first() {
-        // Read-only is rejected FIRST (more specific), even with no active tx.
-        let e = check_write_allowed("INSERT", Some("users"), false, true).unwrap_err();
-        assert_eq!(e.kind, "write_in_read_only_context");
-        // No active tx (not read-only) → outside-transaction.
-        let e = check_write_allowed("INSERT", Some("users"), false, false).unwrap_err();
-        assert_eq!(e.kind, "write_outside_transaction");
-        // Inside a tx (not read-only) → allowed.
-        assert!(check_write_allowed("INSERT", Some("users"), true, false).is_ok());
+    fn a_read_only_scope_is_refused_first() {
+        let kind = |in_transaction, read_only| {
+            check_write_allowed(in_transaction, read_only).map_err(|e| e.kind)
+        };
+        assert_eq!(kind(false, true), Err("write_in_read_only_context".into()));
+        assert_eq!(kind(true, true), Err("write_in_read_only_context".into()));
+        assert_eq!(kind(false, false), Err("write_outside_transaction".into()));
+        assert_eq!(kind(true, false), Ok(()));
     }
 }

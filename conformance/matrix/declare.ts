@@ -6,7 +6,7 @@ import type { Column } from '../../src/Column';
 import { belongsTo, column, hasMany, model } from '../../src/decorators';
 import type { DeriveColumnsOptions, DialectName, EmitSpec, Endpoint, EndpointSet, ModelClassLike } from '../../src/scp/index';
 import { emitSpecFor } from '../harness';
-import { createSites, dropSites } from './routes';
+import { createSites, dropSites, handWritten } from './routes';
 import { KEY_TYPES, typesOf, type TypeRow } from './values';
 
 /** 部品。名前は一意、数量は NOT NULL と CHECK。 */
@@ -234,6 +234,12 @@ export function specFor(dialect: DialectName, leafImport: string): EmitSpec {
   }
   const columnOptions: DeriveColumnsOptions = { columnTypes };
   return { behavior: `Matrix${dialect[0].toUpperCase()}${dialect.slice(1)}`, dialect, leafImport, endpoints, models: (n) => models[n] as ModelClassLike, columnOptions };
+}
+
+/** 書き込みの入口と、そのトランザクションを開く名前付きの DB。 */
+export function writesOf(dialect: DialectName): ReadonlyMap<string, string | undefined> {
+  const generated = Object.entries(specFor(dialect, '').endpoints).filter(([, e]) => e.kind !== 'read').map(([name, e]): [string, string | undefined] => [name, e.model === MxNamed ? 'main' : undefined]);
+  return new Map([...generated, ...handWritten(dialect).filter((h) => h.write).map((h): [string, string | undefined] => [h.name, h.db ?? undefined])]);
 }
 
 /** 表を消す文と、作る文。どの表も `confm_` で始まる。 */

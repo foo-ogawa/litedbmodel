@@ -8,16 +8,16 @@ declare(strict_types=1);
  * What runs here is the module bc GENERATED for this language from the SAME declaration the TS leg
  * runs (`conformance/harness.ts` → `emitBehaviorModule` → `bc generate --lang php-native`, one module
  * per live dialect, written by `conformance/gen-livedb.ts`). The module is native: it calls the runtime's
- * op-agnostic leaf transports ({@see Leaves}) directly. Nothing is replayed from a serialized bundle.
+ * `Rt` functions directly. Nothing is replayed from a serialized bundle.
  *
- * The only hand-wiring is what makes the generated entry callable — bind the leaf transport to a live PDO
+ * The only hand-wiring is what makes the generated entry callable — bind a live PDO
  * around the call, and call the entry (a static method of the anonymous class `require` returns) with the
  * vector's input bound to its parameters by name ({@see callEntry()}):
  *
  *     Leaves::withTransport($pdo, $dialect, fn () => callEntry($mod, $vector['entry'], (array) $vector['input']));
  *
  * Every vector is compared against what the TS leg observed on the SAME server for the SAME dialect
- * (`conformance/vectors-livedb/livedb.json`): the ORDERED statements the leaf handed the driver, the
+ * (`conformance/vectors-livedb/livedb.json`): the ORDERED statements the runtime handed the driver, the
  * FULL nested result (relation children and their field values included — a row count is not a
  * check, #150), and the resulting DB state for a write.
  *
@@ -120,7 +120,7 @@ function normalizedStatements(array $statements): array
     return array_map(static fn (array $s): array => ['sql' => $s['sql'], 'params' => array_map(normalizeJsonParam(...), $s['params'])], $statements);
 }
 
-// ── the statement TAP: what the leaf transport actually handed the driver ─────
+// ── the statement TAP: what the runtime actually handed the driver ─────
 //
 // A SQL-level middleware on the runtime's OWN seam — the sanctioned interception point, and the SAME
 // layer the TS harness taps (`tapSync`/`tapAsyncPool` wrap the connection). What it records is the
@@ -134,7 +134,9 @@ $GLOBALS['STATEMENT_LOG'] = [];
 
 LiteDbModel\Runtime\registerMiddleware(LiteDbModel\Runtime\createMiddleware([
     'execute' => function (callable $next, string $sql, array $params): mixed {
-        $GLOBALS['STATEMENT_LOG'][] = ['sql' => $sql, 'params' => array_values($params)];
+        if (!in_array($sql, ['BEGIN', 'COMMIT'], true)) { // the boundary's, no part of a vector
+            $GLOBALS['STATEMENT_LOG'][] = ['sql' => $sql, 'params' => array_values($params)];
+        }
         return $next($sql, $params);
     },
 ]));
@@ -145,8 +147,8 @@ LiteDbModel\Runtime\registerMiddleware(LiteDbModel\Runtime\createMiddleware([
  * The SQL text is byte-compared verbatim. Only one param form is driver-specific: PDO binds SCALARS
  * only, so a PostgreSQL array param rides as the `{…}` array-literal TEXT, where node-postgres (the
  * reference) binds a real array. This is not a looser comparison — the expected array is pushed
- * through the runtime's OWN encoder ({@see StaticBundle::pgArrayLiteral}, the same SSoT the leaf
- * binds with), so the assertion is "the leaf bound EXACTLY pgArrayLiteral(expected)". A different
+ * through the runtime's OWN encoder ({@see StaticBundle::pgArrayLiteral}, the same SSoT the runtime
+ * binds with), so the assertion is "the runtime bound EXACTLY pgArrayLiteral(expected)". A different
  * array still fails.
  *
  * @param list<object> $statements
@@ -212,7 +214,12 @@ function runVector(object $mod, string $dialect, \PDO $pdo, array $vector): arra
     $GLOBALS['STATEMENT_LOG'] = [];
     $name = (string) $vector['entry'];
     $input = (array) $vector['input'];
-    $result = Leaves::withTransport($pdo, $dialect, static fn (): mixed => callEntry($mod, $name, $input));
+    $ctx = LiteDbModel\Runtime\Context::forPdo($pdo);
+    $call = static fn (): mixed => callEntry($mod, $name, $input);
+    $writes = ($vector['expectedDbState'] ?? []) !== [];
+    $result = Leaves::withTransport($ctx, $dialect, $writes
+        ? static fn (): mixed => LiteDbModel\Runtime\transaction($ctx, $call, null, $dialect)
+        : $call);
     $problems = [];
     $statements = normalizedStatements($GLOBALS['STATEMENT_LOG']);
     $expectedStatements = normalizedStatements(expectedStatementsFor((string) $vector['dialect'], $vector['expectedStatements']));

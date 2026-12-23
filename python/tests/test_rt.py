@@ -164,3 +164,41 @@ def test_a_port_failure_names_the_type_and_not_the_value():
     driver = SqliteDriver(sqlite3.connect(":memory:"))
     with pytest.raises(ValueError, match="'params' must be list, got str$"):
         with_leaf_transport(driver, "sqlite", lambda: execute_sql({"sql": "SELECT 1", "params": "s3cret"}))
+
+
+def test_an_array_cell():
+    lists = {"string": rt.to_string_list, "int": rt.to_int_list, "float": rt.to_float_list, "bool": rt.to_bool_list}
+
+    def failure(element, value, expected=None):
+        with pytest.raises(rt.BehaviorError) as e:
+            lists[element](value, "M", "v", expected or f"arr({element})")
+        return e.value.code, e.value.detail["expectedType"], e.value.detail.get("actualWireType"), e.value.detail.get("rawValue")
+
+    for element, read in lists.items():
+        assert read([], "M", "v", f"arr({element})") == []
+        assert failure(element, None) == ("TYPE_MISMATCH", f"arr({element})", "null", "null")
+        assert failure(element, "{a}", f"opt(arr({element}))") == ("TYPE_MISMATCH", f"opt(arr({element}))", "string", "{a}")
+        assert failure(element, [None]) == ("TYPE_MISMATCH", element, "null", "null")
+        assert failure(element, [[]]) == ("TYPE_MISMATCH", f"arr({element})", "arr", "[[]]")
+        assert failure(element, ABSENT) == ("MISSING_PROP", f"arr({element})", None, None)
+        assert read(ABSENT, "M", "v", f"opt(arr({element}))") is None
+    # An element of another class that is the same value.
+    assert lists["string"]([Decimal("1.50"), "a"], "M", "v", "arr(string)") == ["1.50", "a"]
+    assert lists["int"]([Decimal("2"), 3.0, 4], "M", "v", "arr(int)") == [2, 3, 4]
+    assert [type(v) for v in lists["float"]([1, 2.5], "M", "v", "arr(float)")] == [float, float]
+    assert failure("int", [1, 2.5]) == ("TYPE_MISMATCH", "int", "float", "2.5")
+    assert failure("int", [True]) == ("TYPE_MISMATCH", "int", "bool", "true")
+    assert failure("bool", [1]) == ("TYPE_MISMATCH", "bool", "int", "1")
+
+
+def test_a_driver_of_the_callers_own_is_read_by_column_name():
+    class Statement:
+        def all(self, params):
+            return [{"name": "Ada", "id": params[0]}]
+
+    class Driver:
+        def prepare(self, sql):
+            return Statement()
+
+    rows = with_leaf_transport(Driver(), "sqlite", lambda: rt.query("SELECT id, name FROM t WHERE id = ?", (1,), ("id", "name")))
+    assert rows == [(1, "Ada")]

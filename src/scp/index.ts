@@ -93,7 +93,8 @@ export { SqlRuntime, AsyncSqlRuntime, limitConcurrency, prepareSql } from './run
 export type { SqlStatement, StatementOptions, WriteSummary } from './runtime';
 export {
   stringField, optString, intField, optInt, int64Field, optInt64, floatField, optFloat, boolField, optBool,
-  intBoolField, optIntBool, numericTextField, optNumericText, listField, optList, atMostOneRow, exactlyOneRow,
+  intBoolField, optIntBool, numericTextField, optNumericText, atMostOneRow, exactlyOneRow,
+  stringListField, optStringList, intListField, optIntList, floatListField, optFloatList, boolListField, optBoolList,
 } from './fields';
 export type { Step } from './fields';
 
@@ -169,6 +170,7 @@ export {
   run,
   executeAsync,
   runAsync,
+  checkWriteAllowed,
   runGuarded,
   runGuardedAsync,
   contextForDriver,
@@ -269,7 +271,7 @@ export type {
 
 // The tx-completeness contract (Phase B-1 / #81): TransactionOptions shape + defaults, the
 // isolation-level enum + per-dialect BEGIN mapping, the retryable-error classifier, the write=tx
-// guards (`checkWriteAllowed` + `withReadOnly` / `runInTransactionScope` scope markers). The API
+// guard (`checkWriteAllowed`, with the `withReadOnly` scope marker). The API
 // REFERENCE the 4 native ports (rust #82 / go #83 / py #84 / php #85) mirror.
 export {
   isolationPhrase,
@@ -277,11 +279,8 @@ export {
   resolveTxOptions,
   isRetryableTxError,
   sleep,
-  runInTransactionScope,
   withReadOnly,
-  isInTransaction,
   isReadOnly,
-  checkWriteAllowed,
   WriteOutsideTransactionError,
   WriteInReadOnlyContextError,
 } from './tx-options';

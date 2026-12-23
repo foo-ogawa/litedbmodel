@@ -1,5 +1,5 @@
 //! MySQL has no RETURNING: the sqlx driver's emulation (`src/livedb.rs` `build_mysql_reselect` +
-//! `my_all_on_conn`) must return EXACTLY the rows the write wrote — the set PG / SQLite native RETURNING
+//! `MyConn::returning`) must return EXACTLY the rows the write wrote — the set PG / SQLite native RETURNING
 //! returns — and fail closed where it cannot know that set. Each statement below is the TS compiler's own
 //! mysql output (compileWriteNode / the batch bundles), run through the shipped `MysqlDriver`.
 //!
@@ -9,9 +9,12 @@
 mod common;
 
 use litedbmodel_runtime::{
-    for_driver, seam_execute, transaction, Driver, IsolationLevel, MysqlDriver, SqlFailure,
-    StatementIntent, TransactionOptions, TxDialect, Value, WireValue,
+    blocking::transaction, for_driver, IsolationLevel, MysqlDriver, SqlFailure, StatementIntent,
+    TransactionOptions, TxDialect, Value, WireValue,
 };
+
+use common::{all, seam_execute, seam_run, Ddl};
+use std::sync::Arc;
 
 const GATE: &str = "LITEDBMODEL_TX_ISOLATION";
 
@@ -20,18 +23,18 @@ fn tbl(tag: &str) -> String {
     format!("scp_myret_rs_{tag}_{}", std::process::id())
 }
 
-fn driver() -> MysqlDriver {
+fn driver() -> Arc<MysqlDriver> {
     common::require_live_db(GATE);
-    MysqlDriver::connect(&common::mysql_url()).expect("mysql connect")
+    common::mysql(&common::mysql_url())
 }
 
-fn table(d: &MysqlDriver, t: &str, ddl: &str, seed: &[String]) {
+fn table(d: &Arc<MysqlDriver>, t: &str, ddl: &str, seed: &[String]) {
     let mut stmts = vec![
         format!("DROP TABLE IF EXISTS {t}"),
         format!("CREATE TABLE {t} {ddl}"),
     ];
     stmts.extend(seed.iter().cloned());
-    d.exec_ddl(&stmts).expect("mysql table");
+    d.ddl(&stmts).expect("mysql table");
 }
 
 /// One row as `column=value` cells (NULL ⇒ `<nil>`), in RETURNING column order.
@@ -55,8 +58,8 @@ fn cells(v: &WireValue) -> Vec<String> {
         .collect()
 }
 
-fn rows(d: &MysqlDriver, sql: &str, params: &[Value]) -> Result<Vec<Vec<String>>, SqlFailure> {
-    Ok(d.prepare(sql).all(params)?.iter().map(cells).collect())
+fn rows(d: &Arc<MysqlDriver>, sql: &str, params: &[Value]) -> Result<Vec<Vec<String>>, SqlFailure> {
+    Ok(all(d.clone(), sql, params)?.iter().map(cells).collect())
 }
 
 fn s(v: &str) -> Value {
@@ -108,8 +111,7 @@ fn mysql_returning_composite_key() {
     );
     let got = rows(&d, &format!("UPDATE {t} AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id BIGINT PATH '$.id', tenant_id BIGINT PATH '$.tenant_id', name JSON PATH '$.name')) AS v ON u.id = v.id AND u.tenant_id = v.tenant_id SET u.name = JSON_UNQUOTE(v.name) RETURNING tenant_id, id, name"), &[s(r#"[{"id":7,"tenant_id":1,"name":"hijack"}]"#)]).expect("updateMany");
     assert_eq!(got, Vec::<Vec<String>>::new(), "updateMany");
-    d.exec_ddl(&[format!("DROP TABLE IF EXISTS {t}")])
-        .expect("drop");
+    d.ddl(&[format!("DROP TABLE IF EXISTS {t}")]).expect("drop");
 }
 
 /// #359 — an insert-or-ignore returns only the row it inserted, never the conflicting row.
@@ -199,12 +201,11 @@ fn mysql_returning_insert_ignore() {
         vec![vec!["code=X3".to_string(), "owner=mine".to_string()]],
         "batch ignore insert"
     );
-    d.exec_ddl(&[format!("DROP TABLE IF EXISTS {t}")])
-        .expect("drop");
+    d.ddl(&[format!("DROP TABLE IF EXISTS {t}")]).expect("drop");
 }
 
 /// Poll the server until a thread runs a statement starting with `prefix`, then let it block.
-fn until_running(d: &MysqlDriver, prefix: &str) {
+fn until_running(d: &Arc<MysqlDriver>, prefix: &str) {
     for _ in 0..200 {
         let n = rows(
             d,
@@ -237,21 +238,31 @@ fn mysql_returning_bulk_auto_inc() {
     // on, inserts its own row (taking the next id) while the bulk insert is blocked mid-way, and commits.
     table(&d, &t, "(id INT AUTO_INCREMENT PRIMARY KEY, uk VARCHAR(32) NOT NULL, tenant_id INT NOT NULL, UNIQUE KEY uq (uk))", &[format!("INSERT INTO {t} (uk, tenant_id) VALUES ('seed', 0)")]);
     let other = driver();
-    let mut tx = other.begin_tx().expect("other BEGIN");
-    tx.execute(
-        &format!("SELECT id FROM {t} WHERE uk = 'k3' FOR UPDATE"),
-        &[],
-    )
-    .expect("gap lock");
     let (sql, json) = (create_many.clone(), payload.to_string());
-    let mine_thread = std::thread::spawn(move || rows(&driver(), &sql, &[s(&json)]));
-    until_running(&d, &format!("INSERT INTO {t} "));
-    tx.run(
-        &format!("INSERT INTO {t} (uk, tenant_id) VALUES ('zz', 2)"),
-        &[],
+    let mine_thread = transaction(
+        &for_driver(other),
+        TxDialect::Mysql,
+        &TransactionOptions::default(),
+        |tx| {
+            seam_execute(
+                tx,
+                &format!("SELECT id FROM {t} WHERE uk = 'k3' FOR UPDATE"),
+                &[],
+                &StatementIntent::read(),
+            )?;
+            let (sql, json) = (sql.clone(), json.clone());
+            let mine_thread = std::thread::spawn(move || rows(&driver(), &sql, &[s(&json)]));
+            until_running(&d, &format!("INSERT INTO {t} "));
+            seam_run(
+                tx,
+                &format!("INSERT INTO {t} (uk, tenant_id) VALUES ('zz', 2)"),
+                &[],
+                &StatementIntent::write(),
+            )?;
+            Ok::<_, SqlFailure>(mine_thread)
+        },
     )
-    .expect("foreign insert");
-    tx.commit().expect("other COMMIT");
+    .expect("other transaction");
     let got = mine_thread
         .join()
         .expect("createMany thread")
@@ -280,8 +291,7 @@ fn mysql_returning_bulk_auto_inc() {
         mine,
         "plain createMany"
     );
-    d.exec_ddl(&[format!("DROP TABLE IF EXISTS {t}")])
-        .expect("drop");
+    d.ddl(&[format!("DROP TABLE IF EXISTS {t}")]).expect("drop");
 }
 
 /// #361 — an UPDATE…RETURNING returns the rows it updated, keyed before the write.
@@ -312,8 +322,7 @@ fn mysql_returning_update_by_key() {
         ],
         "state transition"
     );
-    d.exec_ddl(&[format!("DROP TABLE IF EXISTS {t}")])
-        .expect("drop");
+    d.ddl(&[format!("DROP TABLE IF EXISTS {t}")]).expect("drop");
 }
 
 /// #362 — a DELETE…RETURNING returns only the rows it deleted.
@@ -332,27 +341,31 @@ fn mysql_returning_delete_locked() {
     );
     // Another session deletes the row after OUR snapshot (taken by our first consistent read): a plain
     // pre-image still sees it.
-    let mut tx = d.begin_tx().expect("BEGIN");
-    tx.execute(&format!("SELECT COUNT(*) FROM {t}"), &[])
-        .expect("snapshot");
-    d.exec_ddl(&[format!("DELETE FROM {t} WHERE id = 8")])
-        .expect("other delete");
-    let got: Vec<Vec<String>> = tx
-        .execute(&delete, &[Value::Int(8)])
-        .expect("delete returning")
-        .iter()
-        .map(cells)
-        .collect();
+    let got = transaction(
+        &for_driver(d.clone()),
+        TxDialect::Mysql,
+        &TransactionOptions::default(),
+        |tx| {
+            seam_execute(
+                tx,
+                &format!("SELECT COUNT(*) FROM {t}"),
+                &[],
+                &StatementIntent::read(),
+            )?;
+            d.ddl(&[format!("DELETE FROM {t} WHERE id = 8")])?;
+            let got = seam_execute(tx, &delete, &[Value::Int(8)], &StatementIntent::write())?;
+            Ok::<_, SqlFailure>(got.iter().map(cells).collect::<Vec<_>>())
+        },
+    )
+    .expect("delete returning");
     assert_eq!(got, Vec::<Vec<String>>::new(), "deleted after our snapshot");
-    tx.commit().expect("COMMIT");
     // A row it did delete is returned.
     assert_eq!(
         rows(&d, &delete, &[Value::Int(5)]).expect("own delete"),
         vec![vec!["id=5".to_string(), "state=open".to_string()]],
         "own delete"
     );
-    d.exec_ddl(&[format!("DROP TABLE IF EXISTS {t}")])
-        .expect("drop");
+    d.ddl(&[format!("DROP TABLE IF EXISTS {t}")]).expect("drop");
 }
 
 /// #379 — a batch RETURNING compares its keys the way the write did: through the write's own JSON_TABLE
@@ -446,13 +459,13 @@ fn mysql_returning_bigint_key() {
 /// Run the insert-or-ignore `ignore` (code, owner) for key K1 in a READ COMMITTED transaction while
 /// another session inserts K1 — parked by a trigger until that other row is committed — and check that
 /// the other session's row is never returned as ours.
-fn insert_ignore_race(d: &MysqlDriver, t: &str, ddl: &str, ignore: &str) {
+fn insert_ignore_race(d: &Arc<MysqlDriver>, t: &str, ddl: &str, ignore: &str) {
     use std::sync::mpsc;
     use std::sync::Mutex;
 
     let gate = format!("{t}_gate");
     table(d, t, ddl, &[]);
-    d.exec_ddl(&[
+    d.ddl(&[
         format!("DROP TABLE IF EXISTS {gate}"),
         format!("CREATE TABLE {gate} (id INT PRIMARY KEY)"),
         format!("INSERT INTO {gate} (id) VALUES (1)"),
@@ -484,8 +497,8 @@ fn insert_ignore_race(d: &MysqlDriver, t: &str, ddl: &str, ignore: &str) {
     let release_rx = Mutex::new(release_rx);
     let holder_gate = gate.clone();
     let holder = std::thread::spawn(move || {
-        let hd = MysqlDriver::connect(&common::mysql_url()).expect("holder connect");
-        let ctx = for_driver(&hd);
+        let hd = common::mysql(&common::mysql_url());
+        let ctx = for_driver(hd.clone());
         transaction(
             &ctx,
             TxDialect::Mysql,
@@ -499,7 +512,7 @@ fn insert_ignore_race(d: &MysqlDriver, t: &str, ddl: &str, ignore: &str) {
                 )?;
                 let _ = locked_tx.send(());
                 let _ = release_rx.lock().unwrap().recv();
-                Ok(())
+                Ok::<_, SqlFailure>(())
             },
         )
         .expect("holder commits");
@@ -509,8 +522,8 @@ fn insert_ignore_race(d: &MysqlDriver, t: &str, ddl: &str, ignore: &str) {
     // Ours: the insert-or-ignore, in a READ COMMITTED transaction.
     let ours_sql = ignore.to_string();
     let ours = std::thread::spawn(move || {
-        let od = MysqlDriver::connect(&common::mysql_url()).expect("ours connect");
-        let ctx = for_driver(&od);
+        let od = common::mysql(&common::mysql_url());
+        let ctx = for_driver(od.clone());
         let options = TransactionOptions {
             isolation: Some(IsolationLevel::ReadCommitted),
             ..TransactionOptions::default()
@@ -528,10 +541,7 @@ fn insert_ignore_race(d: &MysqlDriver, t: &str, ddl: &str, ignore: &str) {
 
     // Ours is parked in its trigger, before its row: the other session inserts K1 and commits.
     let parked = (0..200).any(|_| {
-        let n = d
-            .prepare("SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE INFO LIKE 'SELECT id INTO @scp_park %'")
-            .all(&[])
-            .expect("processlist");
+        let n = all(d.clone(), "SELECT COUNT(*) AS n FROM information_schema.PROCESSLIST WHERE INFO LIKE 'SELECT id INTO @scp_park %'", &[]).expect("processlist");
         let found = cells(&n[0]) != vec!["n=0".to_string()];
         if !found {
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -540,15 +550,14 @@ fn insert_ignore_race(d: &MysqlDriver, t: &str, ddl: &str, ignore: &str) {
     });
     assert!(parked, "our insert never reached its trigger");
     std::thread::sleep(std::time::Duration::from_millis(300));
-    d.prepare(&format!(
+    d.ddl(&[format!(
         "INSERT INTO {t} (code, owner) VALUES ('K1', 'victim')"
-    ))
-    .run(&[])
+    )])
     .expect("the other session's insert");
     release_tx.send(()).expect("release the gate");
     holder.join().expect("holder");
     let got = ours.join().expect("ours").expect("our insert-or-ignore");
-    d.exec_ddl(&[format!("DROP TABLE IF EXISTS {gate}")])
+    d.ddl(&[format!("DROP TABLE IF EXISTS {gate}")])
         .expect("drop gate");
     assert_eq!(got, Vec::<Vec<String>>::new(), "READ COMMITTED race");
 }

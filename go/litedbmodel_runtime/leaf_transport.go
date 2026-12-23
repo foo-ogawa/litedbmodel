@@ -187,7 +187,7 @@ func portRelationGuard(opts wire.WireRow) (*RelationCap, error) {
 	if n.Kind != wireProbeGot {
 		return nil, portErr("guard.limit", "int", n.Kind, n.ActualWireType)
 	}
-	limit := int(n.Got)
+	limit := n.Got
 	rel := row.ProbeString("relation")
 	if rel.Kind != wireProbeGot {
 		return nil, portErr("guard.relation", "string", rel.Kind, rel.ActualWireType)
@@ -358,6 +358,11 @@ func ExecuteSQL(ctx context.Context, payload wire.WireRow) (wire.WireValue, erro
 	if err != nil {
 		return wire.WireNull(), err
 	}
+	if opts.Write {
+		if err := bound.exec.checkWrite("", ""); err != nil {
+			return wire.WireNull(), err
+		}
+	}
 	sql, args, err := finish(&opts, sql, leafParams(params, bound.dialect), bound.dialect)
 	if err != nil {
 		return wire.WireNull(), err
@@ -394,7 +399,7 @@ func ExecuteSQL(ctx context.Context, payload wire.WireRow) (wire.WireValue, erro
 	// The comparison + error assembly are the shared [checkHardLimit] SSoT, so this path cannot drift
 	// from the TS reference.
 	if opts.Limit != nil {
-		if err := checkHardLimit(opts.Limit.Limit, len(rows), LimitContextRelation, opts.Limit.Model, opts.Limit.Relation); err != nil {
+		if err := checkHardLimit(int(opts.Limit.Limit), len(rows), LimitContextRelation, opts.Limit.Model, opts.Limit.Relation); err != nil {
 			return wire.WireNull(), err
 		}
 	}
@@ -414,10 +419,16 @@ func ExecuteSQL(ctx context.Context, payload wire.WireRow) (wire.WireValue, erro
 // writer-sticky on COMMIT). WHICH connection the transaction opens on is therefore the same question the
 // bound ctx already answers for every statement — taking a `db` here instead let a routed covered plane
 // BEGIN outside its own routing (#215). Go twin of the rust `with_ambient_transaction` leaf.
+//
+// Called with a context that is already in a transaction, it joins that one, as [Transaction] does: `body` gets the same
+// context, and what it writes is committed or rolled back with the outer transaction.
 func WithAmbientTransaction(ctx context.Context, body func(txCtx context.Context) error) error {
 	bound, err := leafBindingOf(ctx)
 	if err != nil {
 		return err
+	}
+	if bound.exec.InTransaction() {
+		return body(ctx)
 	}
 	_, err = WithTransaction(bound.exec, func(txExec *ExecutionContext) (struct{}, error) {
 		return struct{}{}, body(bindLeaf(ctx, leafBinding{exec: txExec, dialect: bound.dialect}))

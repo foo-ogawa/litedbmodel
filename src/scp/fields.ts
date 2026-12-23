@@ -98,16 +98,26 @@ const JS_TYPE = { string: 'string', int: 'bigint', float: 'number', bool: 'boole
 type ElementOf = { string: string; int: bigint; float: number; bool: boolean };
 
 /** An array column (PostgreSQL). */
-export function listField<T extends Scalar>(step: Step, element: T, value: unknown, name: string, rows?: Rows, row?: object): ElementOf[T][] {
+function listField<T extends Scalar>(step: Step, element: T, value: unknown, name: string, rows?: Rows, row?: object): ElementOf[T][] {
   if (value === undefined) conformMissingProp(step.node, placeOf(step, rows, row), name, { arr: element });
   if (!Array.isArray(value)) conformShapeFail(step.node, `${placeOf(step, rows, row)}.${name}`, { arr: element }, value as Value);
   return (value as unknown[]).map((e, i) =>
     (typeof e === JS_TYPE[element] ? e : conformScalar(step.node, e as Value, element, `${placeOf(step, rows, row)}.${name}`, i)) as ElementOf[T]);
 }
 
-export function optList<T extends Scalar>(step: Step, element: T, value: unknown, name: string, rows?: Rows, row?: object): ElementOf[T][] | null {
+function optList<T extends Scalar>(step: Step, element: T, value: unknown, name: string, rows?: Rows, row?: object): ElementOf[T][] | null {
   return value === null || value === undefined ? null : listField(step, element, value, name, rows, row);
 }
+
+// One name per element type, so that a declaration can name the function of a column.
+export const stringListField = (step: Step, value: unknown, name: string, rows?: Rows, row?: object): string[] => listField(step, 'string', value, name, rows, row);
+export const optStringList = (step: Step, value: unknown, name: string, rows?: Rows, row?: object): string[] | null => optList(step, 'string', value, name, rows, row);
+export const intListField = (step: Step, value: unknown, name: string, rows?: Rows, row?: object): bigint[] => listField(step, 'int', value, name, rows, row);
+export const optIntList = (step: Step, value: unknown, name: string, rows?: Rows, row?: object): bigint[] | null => optList(step, 'int', value, name, rows, row);
+export const floatListField = (step: Step, value: unknown, name: string, rows?: Rows, row?: object): number[] => listField(step, 'float', value, name, rows, row);
+export const optFloatList = (step: Step, value: unknown, name: string, rows?: Rows, row?: object): number[] | null => optList(step, 'float', value, name, rows, row);
+export const boolListField = (step: Step, value: unknown, name: string, rows?: Rows, row?: object): boolean[] => listField(step, 'bool', value, name, rows, row);
+export const optBoolList = (step: Step, value: unknown, name: string, rows?: Rows, row?: object): boolean[] | null => optList(step, 'bool', value, name, rows, row);
 
 /** The row of a statement that gives none or one. */
 export function atMostOneRow<R>(step: Step, rows: readonly R[]): R | null {

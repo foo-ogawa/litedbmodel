@@ -43,6 +43,7 @@ from .errors import LimitExceededError
 from .exec_context import (
     Scope,
     StatementIntent,
+    check_write_allowed,
     current_scope,
     with_leaf_transport,
 )
@@ -269,6 +270,9 @@ def execute_sql(ports: Mapping[str, Any]) -> List[Any]:
     # OWN ``returning`` (ONE field, three values — "returns rows but is not a write" is not a
     # state the ABI can hold, #206).
     write = None if opts is None else _required(opts, "write", _RECORD, "record|null")
+    returning = write is None or _required(write, "returning", "the 'write' mode", "bool")
+    if write is not None and not scope.writable:
+        check_write_allowed(scope.bound)
     # The seam INTENT the RUN MODE reduces to: a write mode PRESENT ⇒ a WRITE (the writer / tx
     # connection), absent ⇒ a READ. Derived BEFORE the branch, because the branch selects the
     # SEAM (``returning`` ⇒ the row seam) while the intent selects the CONNECTION
@@ -281,7 +285,7 @@ def execute_sql(ports: Mapping[str, Any]) -> List[Any]:
     # split within it. ``None`` ⇒ the default connection, i.e. the intent every single-DB
     # statement has always carried.
     intent = StatementIntent(write is not None, db)
-    if write is not None and not _required(write, "returning", "the 'write' mode", "bool"):
+    if not returning:
         info = seam_run(active, sql, params, intent)
         # The affected-write summary row (uniform ``items`` output shape — TS ``writeSummary``).
         return [{"changes": info.changes, "lastInsertRowid": info.last_insert_rowid}]

@@ -26,15 +26,13 @@
 use std::panic::AssertUnwindSafe;
 
 use litedbmodel_runtime::{
-    for_driver, seam_execute, seam_run, with_transaction, ExecutionContext, MysqlDriver,
-    PostgresDriver, SqlFailure, StatementIntent,
+    blocking::transaction, for_driver, ExecutionContext, SqlFailure, StatementIntent,
+    TransactionOptions, TxDialect,
 };
 
 mod common;
 
-use common::{
-    first_i64, mysql_probe_url, mysql_url, open_tx_count, pg_conn_string, MYSQL_OPEN_TX, PG_OPEN_TX,
-};
+use common::{first_i64, open_tx_count, seam_execute, seam_run, Ddl, MYSQL_OPEN_TX, PG_OPEN_TX};
 
 /// The gate this suite runs behind (declared in `livedb-gates.env`).
 const GATE: &str = "LITEDBMODEL_TX_UNWIND";
@@ -51,10 +49,15 @@ fn pg_tbl() -> String {
 /// transaction exists as far as the server is concerned). Returns once the panic has been caught.
 fn panic_inside_transaction(ctx: &ExecutionContext, insert: &str) {
     let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
-        let _: Result<(), SqlFailure> = with_transaction(ctx, |tx_ctx| {
-            seam_run(tx_ctx, insert, &[], &StatementIntent::write())?;
-            panic!("#239: the tx body panics mid-transaction");
-        });
+        let _: Result<(), SqlFailure> = transaction(
+            ctx,
+            TxDialect::Postgres,
+            &TransactionOptions::default(),
+            |tx_ctx| {
+                seam_run(tx_ctx, insert, &[], &StatementIntent::write())?;
+                panic!("#239: the tx body panics mid-transaction");
+            },
+        );
     }));
     assert!(
         outcome.is_err(),
@@ -66,9 +69,9 @@ fn panic_inside_transaction(ctx: &ExecutionContext, insert: &str) {
 fn tx_body_panic_leaves_no_open_transaction_pg() {
     common::require_live_db(GATE);
 
-    let setup = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
+    let setup = common::pg(&common::pg_conn_string());
     setup
-        .exec_ddl(&[
+        .ddl(&[
             format!("CREATE SCHEMA IF NOT EXISTS {PG_SCHEMA}"),
             format!("DROP TABLE IF EXISTS {}", pg_tbl()),
             format!(
@@ -80,10 +83,10 @@ fn tx_body_panic_leaves_no_open_transaction_pg() {
 
     // The tx runs on ITS pool; the probe asks over a SEPARATE one, so a connection the defect returns
     // to the pool dirty stays idle there instead of being checked out (and made `active`) by the probe.
-    let driver = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
-    let ctx = for_driver(&driver);
-    let probe_driver = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
-    let probe = for_driver(&probe_driver);
+    let driver = common::pg(&common::pg_conn_string());
+    let ctx = for_driver(driver.clone());
+    let probe_driver = common::pg(&common::pg_conn_string());
+    let probe = for_driver(probe_driver.clone());
 
     assert_eq!(
         first_i64(&seam_execute(&probe, PG_OPEN_TX, &[], &StatementIntent::read()).expect("probe")),
@@ -107,18 +110,18 @@ fn tx_body_panic_leaves_no_open_transaction_pg() {
 fn tx_body_panic_leaves_no_open_transaction_mysql() {
     common::require_live_db(GATE);
 
-    let setup = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
+    let setup = common::mysql(&common::mysql_url());
     setup
-        .exec_ddl(&[
+        .ddl(&[
             format!("DROP TABLE IF EXISTS {TBL}"),
             format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val TEXT NOT NULL)"),
         ])
         .expect("mysql reset");
 
-    let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-    let ctx = for_driver(&driver);
-    let probe_driver = MysqlDriver::connect(&mysql_probe_url()).expect("mysql connect");
-    let probe = for_driver(&probe_driver);
+    let driver = common::mysql(&common::mysql_url());
+    let ctx = for_driver(driver.clone());
+    let probe_driver = common::mysql(&common::mysql_probe_url());
+    let probe = for_driver(probe_driver.clone());
 
     assert_eq!(
         first_i64(

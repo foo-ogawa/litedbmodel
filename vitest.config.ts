@@ -23,6 +23,8 @@ export default defineConfig({
   resolve: {
     conditions: ['node'],
     alias: {
+      // A generated module imports the runtime by its published name: here, from source.
+      'litedbmodel/scp': path.resolve(__dirname, 'src/scp/index.ts'),
       // Resolve dynamic requires in DBHandler.ts
       './drivers/postgres': path.resolve(__dirname, 'src/drivers/postgres'),
       './drivers/sqlite': path.resolve(__dirname, 'src/drivers/sqlite'),

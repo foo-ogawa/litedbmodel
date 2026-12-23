@@ -196,6 +196,15 @@ func bindArgs(args []any, dialect string) (arrays bool, err error) {
 		case float64:
 			args[i] = wholeAsInt(t)
 			continue
+		case *string:
+			args[i] = valueOf(t)
+			continue
+		case *int64:
+			args[i] = valueOf(t)
+			continue
+		case *bool:
+			args[i] = valueOf(t)
+			continue
 		case *float64:
 			args[i] = nil
 			if t != nil {
@@ -211,13 +220,17 @@ func bindArgs(args []any, dialect string) (arrays bool, err error) {
 		case []bool:
 			args[i], err = bindList(t, dialect)
 		case []float64:
-			list := make([]any, len(t))
-			for j, f := range t {
-				list[j] = wholeAsInt(f)
-			}
-			args[i], err = bindList(list, dialect)
+			args[i], err = bindFloats(t, dialect)
 		case []any:
 			args[i], err = bindList(t, dialect)
+		case *[]int64:
+			args[i], err = bindOptional(t, dialect, bindList[int64])
+		case *[]string:
+			args[i], err = bindOptional(t, dialect, bindList[string])
+		case *[]bool:
+			args[i], err = bindOptional(t, dialect, bindList[bool])
+		case *[]float64:
+			args[i], err = bindOptional(t, dialect, bindFloats)
 		case [][]int64:
 			args[i], err = jsonList(t)
 		case [][]string:
@@ -237,12 +250,36 @@ func bindArgs(args []any, dialect string) (arrays bool, err error) {
 	return arrays, nil
 }
 
+// valueOf is what a pointer holds, as nil or a plain value: a middleware reads the args too.
+func valueOf[T any](p *T) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
 // wholeAsInt binds a whole number as int64 whichever numeric kind carries it ([driverValue]).
 func wholeAsInt(f float64) any {
 	if n, ok := wholeInt64(f); ok {
 		return n
 	}
 	return f
+}
+
+// bindOptional binds the list an optional condition takes: its parameter is a pointer, nil when it has no value.
+func bindOptional[E any](list *[]E, dialect string, bind func([]E, string) (any, error)) (any, error) {
+	if list == nil {
+		return nil, nil
+	}
+	return bind(*list, dialect)
+}
+
+func bindFloats(list []float64, dialect string) (any, error) {
+	values := make([]any, len(list))
+	for i, f := range list {
+		values[i] = wholeAsInt(f)
+	}
+	return bindList(values, dialect)
 }
 
 func bindList[E any](list []E, dialect string) (any, error) {
@@ -273,6 +310,14 @@ func appendJSONList[E any](b []byte, list []E) (_ []byte, err error) {
 	return append(b, ']'), nil
 }
 
+// appendJSONFloat appends a whole float as an integer.
+func appendJSONFloat(b []byte, f float64) []byte {
+	if n, ok := wholeInt64(f); ok {
+		return strconv.AppendInt(b, n, 10)
+	}
+	return strconv.AppendFloat(b, f, 'g', -1, 64)
+}
+
 // appendJSONArg appends a list's element in the form [appendJSON] gives its wire value.
 func appendJSONArg(b []byte, v any) ([]byte, error) {
 	switch t := v.(type) {
@@ -283,10 +328,7 @@ func appendJSONArg(b []byte, v any) ([]byte, error) {
 	case int64:
 		return strconv.AppendInt(b, t, 10), nil
 	case float64:
-		if n, ok := wholeInt64(t); ok {
-			return strconv.AppendInt(b, n, 10), nil
-		}
-		return strconv.AppendFloat(b, t, 'g', -1, 64), nil
+		return appendJSONFloat(b, t), nil
 	case bool:
 		return strconv.AppendBool(b, t), nil
 	case []int64:

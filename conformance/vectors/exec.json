@@ -1,7 +1,7 @@
 {
   "suite": "exec",
   "corpusVersion": 5,
-  "note": "The declared endpoints executed end-to-end on SQLite + live PostgreSQL + live MySQL. Each vector pins the statements the transport handed the driver AND what came back: reads are asserted dialect-invariant (§10); writes are asserted on their changes count + resulting DB state; relation vectors carry a field-level content contract (#150).",
+  "note": "The declared endpoints executed end-to-end on SQLite + live PostgreSQL + live MySQL. Each vector pins the statements the runtime handed the driver AND what came back: reads are asserted dialect-invariant (§10); writes are asserted on their changes count + resulting DB state; relation vectors carry a field-level content contract (#150).",
   "vectors": [
     {
       "name": "posts: author page [sqlite]",
@@ -2741,6 +2741,7 @@
                 "$bigint": "10"
               },
               "status": "live",
+              "title": "a1",
               "tags": [
                 {
                   "id": {
@@ -2760,8 +2761,7 @@
                     "$bigint": "10"
                   }
                 }
-              ],
-              "title": "a1"
+              ]
             },
             {
               "author_id": {
@@ -2772,8 +2772,8 @@
                 "$bigint": "11"
               },
               "status": "draft",
-              "tags": [],
-              "title": "a2"
+              "title": "a2",
+              "tags": []
             }
           ]
         },
@@ -2792,6 +2792,7 @@
                 "$bigint": "12"
               },
               "status": "live",
+              "title": "b1",
               "tags": [
                 {
                   "id": {
@@ -2802,8 +2803,7 @@
                     "$bigint": "12"
                   }
                 }
-              ],
-              "title": "b1"
+              ]
             }
           ]
         },
@@ -2893,6 +2893,7 @@
                 "$bigint": "10"
               },
               "status": "live",
+              "title": "a1",
               "tags": [
                 {
                   "id": {
@@ -2912,8 +2913,7 @@
                     "$bigint": "10"
                   }
                 }
-              ],
-              "title": "a1"
+              ]
             },
             {
               "author_id": {
@@ -2924,8 +2924,8 @@
                 "$bigint": "11"
               },
               "status": "draft",
-              "tags": [],
-              "title": "a2"
+              "title": "a2",
+              "tags": []
             }
           ]
         },
@@ -2944,6 +2944,7 @@
                 "$bigint": "12"
               },
               "status": "live",
+              "title": "b1",
               "tags": [
                 {
                   "id": {
@@ -2954,8 +2955,7 @@
                     "$bigint": "12"
                   }
                 }
-              ],
-              "title": "b1"
+              ]
             }
           ]
         },
@@ -3025,6 +3025,7 @@
                 "$bigint": "10"
               },
               "status": "live",
+              "title": "a1",
               "tags": [
                 {
                   "id": {
@@ -3044,8 +3045,7 @@
                     "$bigint": "10"
                   }
                 }
-              ],
-              "title": "a1"
+              ]
             },
             {
               "author_id": {
@@ -3056,8 +3056,8 @@
                 "$bigint": "11"
               },
               "status": "draft",
-              "tags": [],
-              "title": "a2"
+              "title": "a2",
+              "tags": []
             }
           ]
         },
@@ -3076,6 +3076,7 @@
                 "$bigint": "12"
               },
               "status": "live",
+              "title": "b1",
               "tags": [
                 {
                   "id": {
@@ -3086,8 +3087,7 @@
                     "$bigint": "12"
                   }
                 }
-              ],
-              "title": "b1"
+              ]
             }
           ]
         },
@@ -3147,10 +3147,22 @@
       ],
       "expectedResult": [
         {
+          "rack_no": {
+            "$bigint": "1"
+          },
+          "site_id": {
+            "$bigint": "1"
+          },
           "bins": [
             {
               "bin_no": {
                 "$bigint": "10"
+              },
+              "rack_no": {
+                "$bigint": "1"
+              },
+              "site_id": {
+                "$bigint": "1"
               },
               "items": [
                 {
@@ -3175,42 +3187,30 @@
                     "$bigint": "1"
                   }
                 }
-              ],
-              "rack_no": {
-                "$bigint": "1"
-              },
-              "site_id": {
-                "$bigint": "1"
-              }
+              ]
             },
             {
               "bin_no": {
                 "$bigint": "11"
               },
-              "items": [],
               "rack_no": {
                 "$bigint": "1"
               },
               "site_id": {
                 "$bigint": "1"
-              }
+              },
+              "items": []
             }
-          ],
-          "rack_no": {
-            "$bigint": "1"
-          },
-          "site_id": {
-            "$bigint": "1"
-          }
+          ]
         },
         {
-          "bins": [],
           "rack_no": {
             "$bigint": "2"
           },
           "site_id": {
             "$bigint": "1"
-          }
+          },
+          "bins": []
         }
       ],
       "relationFields": {
@@ -3259,10 +3259,22 @@
       ],
       "expectedResult": [
         {
+          "rack_no": {
+            "$bigint": "1"
+          },
+          "site_id": {
+            "$bigint": "1"
+          },
           "bins": [
             {
               "bin_no": {
                 "$bigint": "10"
+              },
+              "rack_no": {
+                "$bigint": "1"
+              },
+              "site_id": {
+                "$bigint": "1"
               },
               "items": [
                 {
@@ -3287,42 +3299,30 @@
                     "$bigint": "1"
                   }
                 }
-              ],
-              "rack_no": {
-                "$bigint": "1"
-              },
-              "site_id": {
-                "$bigint": "1"
-              }
+              ]
             },
             {
               "bin_no": {
                 "$bigint": "11"
               },
-              "items": [],
               "rack_no": {
                 "$bigint": "1"
               },
               "site_id": {
                 "$bigint": "1"
-              }
+              },
+              "items": []
             }
-          ],
-          "rack_no": {
-            "$bigint": "1"
-          },
-          "site_id": {
-            "$bigint": "1"
-          }
+          ]
         },
         {
-          "bins": [],
           "rack_no": {
             "$bigint": "2"
           },
           "site_id": {
             "$bigint": "1"
-          }
+          },
+          "bins": []
         }
       ],
       "relationFields": {
@@ -3371,10 +3371,22 @@
       ],
       "expectedResult": [
         {
+          "rack_no": {
+            "$bigint": "1"
+          },
+          "site_id": {
+            "$bigint": "1"
+          },
           "bins": [
             {
               "bin_no": {
                 "$bigint": "10"
+              },
+              "rack_no": {
+                "$bigint": "1"
+              },
+              "site_id": {
+                "$bigint": "1"
               },
               "items": [
                 {
@@ -3399,42 +3411,30 @@
                     "$bigint": "1"
                   }
                 }
-              ],
-              "rack_no": {
-                "$bigint": "1"
-              },
-              "site_id": {
-                "$bigint": "1"
-              }
+              ]
             },
             {
               "bin_no": {
                 "$bigint": "11"
               },
-              "items": [],
               "rack_no": {
                 "$bigint": "1"
               },
               "site_id": {
                 "$bigint": "1"
-              }
+              },
+              "items": []
             }
-          ],
-          "rack_no": {
-            "$bigint": "1"
-          },
-          "site_id": {
-            "$bigint": "1"
-          }
+          ]
         },
         {
-          "bins": [],
           "rack_no": {
             "$bigint": "2"
           },
           "site_id": {
             "$bigint": "1"
-          }
+          },
+          "bins": []
         }
       ],
       "relationFields": {
@@ -3473,23 +3473,17 @@
           "params": [
             "[[2,1]]"
           ]
-        },
-        {
-          "sql": "SELECT site_id, item_no, bin_no FROM conf_items WHERE (conf_items.site_id, conf_items.bin_no) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY item_no ASC",
-          "params": [
-            "[]"
-          ]
         }
       ],
       "expectedResult": [
         {
-          "bins": [],
           "rack_no": {
             "$bigint": "1"
           },
           "site_id": {
             "$bigint": "2"
-          }
+          },
+          "bins": []
         }
       ],
       "expectedCap": null
@@ -3515,23 +3509,17 @@
           "params": [
             "[[2,1]]"
           ]
-        },
-        {
-          "sql": "SELECT site_id, item_no, bin_no FROM conf_items JOIN (SELECT (_t->>0)::bigint AS key0, (_t->>1)::bigint AS key1 FROM json_array_elements($1::json) AS _t) AS _keys ON conf_items.site_id = _keys.key0 AND conf_items.bin_no = _keys.key1 ORDER BY item_no ASC",
-          "params": [
-            "[]"
-          ]
         }
       ],
       "expectedResult": [
         {
-          "bins": [],
           "rack_no": {
             "$bigint": "1"
           },
           "site_id": {
             "$bigint": "2"
-          }
+          },
+          "bins": []
         }
       ],
       "expectedCap": null
@@ -3557,23 +3545,17 @@
           "params": [
             "[[2,1]]"
           ]
-        },
-        {
-          "sql": "SELECT site_id, item_no, bin_no FROM conf_items WHERE (conf_items.site_id, conf_items.bin_no) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 DECIMAL(65,30) PATH '$[1]')) jt) ORDER BY item_no ASC",
-          "params": [
-            "[]"
-          ]
         }
       ],
       "expectedResult": [
         {
-          "bins": [],
           "rack_no": {
             "$bigint": "1"
           },
           "site_id": {
             "$bigint": "2"
-          }
+          },
+          "bins": []
         }
       ],
       "expectedCap": null
@@ -3592,18 +3574,6 @@
           "sql": "SELECT site_id, rack_no FROM conf_racks WHERE site_id = ? ORDER BY rack_no ASC",
           "params": [
             3
-          ]
-        },
-        {
-          "sql": "SELECT site_id, bin_no, rack_no FROM conf_bins WHERE (conf_bins.site_id, conf_bins.rack_no) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY bin_no ASC",
-          "params": [
-            "[]"
-          ]
-        },
-        {
-          "sql": "SELECT site_id, item_no, bin_no FROM conf_items WHERE (conf_items.site_id, conf_items.bin_no) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY item_no ASC",
-          "params": [
-            "[]"
           ]
         }
       ],
@@ -3625,18 +3595,6 @@
           "params": [
             3
           ]
-        },
-        {
-          "sql": "SELECT site_id, bin_no, rack_no FROM conf_bins JOIN (SELECT (_t->>0)::bigint AS key0, (_t->>1)::bigint AS key1 FROM json_array_elements($1::json) AS _t) AS _keys ON conf_bins.site_id = _keys.key0 AND conf_bins.rack_no = _keys.key1 ORDER BY bin_no ASC",
-          "params": [
-            "[]"
-          ]
-        },
-        {
-          "sql": "SELECT site_id, item_no, bin_no FROM conf_items JOIN (SELECT (_t->>0)::bigint AS key0, (_t->>1)::bigint AS key1 FROM json_array_elements($1::json) AS _t) AS _keys ON conf_items.site_id = _keys.key0 AND conf_items.bin_no = _keys.key1 ORDER BY item_no ASC",
-          "params": [
-            "[]"
-          ]
         }
       ],
       "expectedResult": [],
@@ -3656,18 +3614,6 @@
           "sql": "SELECT site_id, rack_no FROM conf_racks WHERE site_id = ? ORDER BY rack_no ASC",
           "params": [
             3
-          ]
-        },
-        {
-          "sql": "SELECT site_id, bin_no, rack_no FROM conf_bins WHERE (conf_bins.site_id, conf_bins.rack_no) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 DECIMAL(65,30) PATH '$[1]')) jt) ORDER BY bin_no ASC",
-          "params": [
-            "[]"
-          ]
-        },
-        {
-          "sql": "SELECT site_id, item_no, bin_no FROM conf_items WHERE (conf_items.site_id, conf_items.bin_no) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 DECIMAL(65,30) PATH '$[1]')) jt) ORDER BY item_no ASC",
-          "params": [
-            "[]"
           ]
         }
       ],
@@ -3695,15 +3641,6 @@
       ],
       "expectedResult": [
         {
-          "author": {
-            "id": {
-              "$bigint": "1"
-            },
-            "name": "Ada",
-            "post_count": {
-              "$bigint": "2"
-            }
-          },
           "author_id": {
             "$bigint": "1"
           },
@@ -3712,9 +3649,7 @@
             "$bigint": "10"
           },
           "status": "live",
-          "title": "a1"
-        },
-        {
+          "title": "a1",
           "author": {
             "id": {
               "$bigint": "1"
@@ -3723,7 +3658,9 @@
             "post_count": {
               "$bigint": "2"
             }
-          },
+          }
+        },
+        {
           "author_id": {
             "$bigint": "1"
           },
@@ -3732,18 +3669,18 @@
             "$bigint": "11"
           },
           "status": "draft",
-          "title": "a2"
-        },
-        {
+          "title": "a2",
           "author": {
             "id": {
-              "$bigint": "2"
-            },
-            "name": "Bob",
-            "post_count": {
               "$bigint": "1"
+            },
+            "name": "Ada",
+            "post_count": {
+              "$bigint": "2"
             }
-          },
+          }
+        },
+        {
           "author_id": {
             "$bigint": "2"
           },
@@ -3752,7 +3689,16 @@
             "$bigint": "12"
           },
           "status": "live",
-          "title": "b1"
+          "title": "b1",
+          "author": {
+            "id": {
+              "$bigint": "2"
+            },
+            "name": "Bob",
+            "post_count": {
+              "$bigint": "1"
+            }
+          }
         }
       ],
       "relationFields": {
@@ -3792,15 +3738,6 @@
       ],
       "expectedResult": [
         {
-          "author": {
-            "id": {
-              "$bigint": "1"
-            },
-            "name": "Ada",
-            "post_count": {
-              "$bigint": "2"
-            }
-          },
           "author_id": {
             "$bigint": "1"
           },
@@ -3809,9 +3746,7 @@
             "$bigint": "10"
           },
           "status": "live",
-          "title": "a1"
-        },
-        {
+          "title": "a1",
           "author": {
             "id": {
               "$bigint": "1"
@@ -3820,7 +3755,9 @@
             "post_count": {
               "$bigint": "2"
             }
-          },
+          }
+        },
+        {
           "author_id": {
             "$bigint": "1"
           },
@@ -3829,18 +3766,18 @@
             "$bigint": "11"
           },
           "status": "draft",
-          "title": "a2"
-        },
-        {
+          "title": "a2",
           "author": {
             "id": {
-              "$bigint": "2"
-            },
-            "name": "Bob",
-            "post_count": {
               "$bigint": "1"
+            },
+            "name": "Ada",
+            "post_count": {
+              "$bigint": "2"
             }
-          },
+          }
+        },
+        {
           "author_id": {
             "$bigint": "2"
           },
@@ -3849,7 +3786,16 @@
             "$bigint": "12"
           },
           "status": "live",
-          "title": "b1"
+          "title": "b1",
+          "author": {
+            "id": {
+              "$bigint": "2"
+            },
+            "name": "Bob",
+            "post_count": {
+              "$bigint": "1"
+            }
+          }
         }
       ],
       "relationFields": {
@@ -3882,15 +3828,6 @@
       ],
       "expectedResult": [
         {
-          "author": {
-            "id": {
-              "$bigint": "1"
-            },
-            "name": "Ada",
-            "post_count": {
-              "$bigint": "2"
-            }
-          },
           "author_id": {
             "$bigint": "1"
           },
@@ -3899,9 +3836,7 @@
             "$bigint": "10"
           },
           "status": "live",
-          "title": "a1"
-        },
-        {
+          "title": "a1",
           "author": {
             "id": {
               "$bigint": "1"
@@ -3910,7 +3845,9 @@
             "post_count": {
               "$bigint": "2"
             }
-          },
+          }
+        },
+        {
           "author_id": {
             "$bigint": "1"
           },
@@ -3919,18 +3856,18 @@
             "$bigint": "11"
           },
           "status": "draft",
-          "title": "a2"
-        },
-        {
+          "title": "a2",
           "author": {
             "id": {
-              "$bigint": "2"
-            },
-            "name": "Bob",
-            "post_count": {
               "$bigint": "1"
+            },
+            "name": "Ada",
+            "post_count": {
+              "$bigint": "2"
             }
-          },
+          }
+        },
+        {
           "author_id": {
             "$bigint": "2"
           },
@@ -3939,7 +3876,16 @@
             "$bigint": "12"
           },
           "status": "live",
-          "title": "b1"
+          "title": "b1",
+          "author": {
+            "id": {
+              "$bigint": "2"
+            },
+            "name": "Bob",
+            "post_count": {
+              "$bigint": "1"
+            }
+          }
         }
       ],
       "relationFields": {
@@ -4237,20 +4183,7 @@
           "id": {
             "$bigint": "1"
           },
-          "latestNote": [
-            {
-              "archived": {
-                "$bigint": "0"
-              },
-              "author_id": {
-                "$bigint": "1"
-              },
-              "body": "n1",
-              "id": {
-                "$bigint": "1"
-              }
-            }
-          ],
+          "name": "Ada",
           "livePosts": [
             {
               "author_id": {
@@ -4264,8 +4197,21 @@
               "title": "a1"
             }
           ],
-          "name": "Ada",
           "notes": [
+            {
+              "archived": {
+                "$bigint": "0"
+              },
+              "author_id": {
+                "$bigint": "1"
+              },
+              "body": "n1",
+              "id": {
+                "$bigint": "1"
+              }
+            }
+          ],
+          "latestNote": [
             {
               "archived": {
                 "$bigint": "0"
@@ -4284,20 +4230,7 @@
           "id": {
             "$bigint": "2"
           },
-          "latestNote": [
-            {
-              "archived": {
-                "$bigint": "0"
-              },
-              "author_id": {
-                "$bigint": "2"
-              },
-              "body": "n3",
-              "id": {
-                "$bigint": "3"
-              }
-            }
-          ],
+          "name": "Bob",
           "livePosts": [
             {
               "author_id": {
@@ -4311,8 +4244,21 @@
               "title": "b1"
             }
           ],
-          "name": "Bob",
           "notes": [
+            {
+              "archived": {
+                "$bigint": "0"
+              },
+              "author_id": {
+                "$bigint": "2"
+              },
+              "body": "n3",
+              "id": {
+                "$bigint": "3"
+              }
+            }
+          ],
+          "latestNote": [
             {
               "archived": {
                 "$bigint": "0"
@@ -4331,10 +4277,10 @@
           "id": {
             "$bigint": "3"
           },
-          "latestNote": [],
-          "livePosts": [],
           "name": "Cy",
-          "notes": []
+          "livePosts": [],
+          "notes": [],
+          "latestNote": []
         }
       ],
       "relationFields": {
@@ -4433,20 +4379,7 @@
           "id": {
             "$bigint": "1"
           },
-          "latestNote": [
-            {
-              "archived": {
-                "$bigint": "0"
-              },
-              "author_id": {
-                "$bigint": "1"
-              },
-              "body": "n1",
-              "id": {
-                "$bigint": "1"
-              }
-            }
-          ],
+          "name": "Ada",
           "livePosts": [
             {
               "author_id": {
@@ -4460,8 +4393,21 @@
               "title": "a1"
             }
           ],
-          "name": "Ada",
           "notes": [
+            {
+              "archived": {
+                "$bigint": "0"
+              },
+              "author_id": {
+                "$bigint": "1"
+              },
+              "body": "n1",
+              "id": {
+                "$bigint": "1"
+              }
+            }
+          ],
+          "latestNote": [
             {
               "archived": {
                 "$bigint": "0"
@@ -4480,20 +4426,7 @@
           "id": {
             "$bigint": "2"
           },
-          "latestNote": [
-            {
-              "archived": {
-                "$bigint": "0"
-              },
-              "author_id": {
-                "$bigint": "2"
-              },
-              "body": "n3",
-              "id": {
-                "$bigint": "3"
-              }
-            }
-          ],
+          "name": "Bob",
           "livePosts": [
             {
               "author_id": {
@@ -4507,8 +4440,21 @@
               "title": "b1"
             }
           ],
-          "name": "Bob",
           "notes": [
+            {
+              "archived": {
+                "$bigint": "0"
+              },
+              "author_id": {
+                "$bigint": "2"
+              },
+              "body": "n3",
+              "id": {
+                "$bigint": "3"
+              }
+            }
+          ],
+          "latestNote": [
             {
               "archived": {
                 "$bigint": "0"
@@ -4527,10 +4473,10 @@
           "id": {
             "$bigint": "3"
           },
-          "latestNote": [],
-          "livePosts": [],
           "name": "Cy",
-          "notes": []
+          "livePosts": [],
+          "notes": [],
+          "latestNote": []
         }
       ],
       "relationFields": {
@@ -4599,20 +4545,7 @@
           "id": {
             "$bigint": "1"
           },
-          "latestNote": [
-            {
-              "archived": {
-                "$bigint": "0"
-              },
-              "author_id": {
-                "$bigint": "1"
-              },
-              "body": "n1",
-              "id": {
-                "$bigint": "1"
-              }
-            }
-          ],
+          "name": "Ada",
           "livePosts": [
             {
               "author_id": {
@@ -4626,8 +4559,21 @@
               "title": "a1"
             }
           ],
-          "name": "Ada",
           "notes": [
+            {
+              "archived": {
+                "$bigint": "0"
+              },
+              "author_id": {
+                "$bigint": "1"
+              },
+              "body": "n1",
+              "id": {
+                "$bigint": "1"
+              }
+            }
+          ],
+          "latestNote": [
             {
               "archived": {
                 "$bigint": "0"
@@ -4646,20 +4592,7 @@
           "id": {
             "$bigint": "2"
           },
-          "latestNote": [
-            {
-              "archived": {
-                "$bigint": "0"
-              },
-              "author_id": {
-                "$bigint": "2"
-              },
-              "body": "n3",
-              "id": {
-                "$bigint": "3"
-              }
-            }
-          ],
+          "name": "Bob",
           "livePosts": [
             {
               "author_id": {
@@ -4673,8 +4606,21 @@
               "title": "b1"
             }
           ],
-          "name": "Bob",
           "notes": [
+            {
+              "archived": {
+                "$bigint": "0"
+              },
+              "author_id": {
+                "$bigint": "2"
+              },
+              "body": "n3",
+              "id": {
+                "$bigint": "3"
+              }
+            }
+          ],
+          "latestNote": [
             {
               "archived": {
                 "$bigint": "0"
@@ -4693,10 +4639,10 @@
           "id": {
             "$bigint": "3"
           },
-          "latestNote": [],
-          "livePosts": [],
           "name": "Cy",
-          "notes": []
+          "livePosts": [],
+          "notes": [],
+          "latestNote": []
         }
       ],
       "relationFields": {
@@ -4747,16 +4693,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "4"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "4"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -4835,16 +4779,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -4923,16 +4865,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -5005,16 +4945,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "3"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "3"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -5076,16 +5014,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -5147,16 +5083,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -5216,16 +5150,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "3"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "3"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -5274,16 +5206,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -5332,16 +5262,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -5401,16 +5329,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "2"
-          },
-          "lastInsertRowid": {
-            "$bigint": "5"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "2"
+        },
+        "lastInsertRowid": {
+          "$bigint": "5"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, post_id, label FROM conf_tags ORDER BY id",
@@ -5504,16 +5430,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "2"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "2"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, post_id, label FROM conf_tags ORDER BY id",
@@ -5596,16 +5520,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "2"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "2"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, post_id, label FROM conf_tags ORDER BY id",
@@ -5680,16 +5602,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "2"
-          },
-          "lastInsertRowid": {
-            "$bigint": "3"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "2"
+        },
+        "lastInsertRowid": {
+          "$bigint": "3"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, post_id, label FROM conf_tags ORDER BY id",
@@ -5731,16 +5651,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "2"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "2"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, post_id, label FROM conf_tags ORDER BY id",
@@ -5779,16 +5697,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "2"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "2"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, post_id, label FROM conf_tags ORDER BY id",
@@ -6521,16 +6437,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "0"
-          },
-          "lastInsertRowid": {
-            "$bigint": "3"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "0"
+        },
+        "lastInsertRowid": {
+          "$bigint": "3"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -6610,16 +6524,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "0"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "0"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -6699,16 +6611,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "0"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "0"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -6788,16 +6698,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "3"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "3"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -6877,16 +6785,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -6966,16 +6872,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -7053,16 +6957,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "0"
-          },
-          "lastInsertRowid": {
-            "$bigint": "3"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "0"
+        },
+        "lastInsertRowid": {
+          "$bigint": "3"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -7140,16 +7042,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "0"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "0"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -7227,16 +7127,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "0"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "0"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -7317,16 +7215,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "3"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "3"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -7398,16 +7294,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -7476,16 +7370,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -7561,16 +7453,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "3"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "3"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -7662,16 +7552,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -7758,16 +7646,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "1"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "1"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, body, archived FROM conf_notes ORDER BY id",
@@ -7850,14 +7736,12 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "14"
-          },
-          "title": "c2"
-        }
-      ],
+      "expectedResult": {
+        "id": {
+          "$bigint": "14"
+        },
+        "title": "c2"
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -7936,14 +7820,12 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "14"
-          },
-          "title": "c2"
-        }
-      ],
+      "expectedResult": {
+        "id": {
+          "$bigint": "14"
+        },
+        "title": "c2"
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -8022,14 +7904,12 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "14"
-          },
-          "title": "c2"
-        }
-      ],
+      "expectedResult": {
+        "id": {
+          "$bigint": "14"
+        },
+        "title": "c2"
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -8102,14 +7982,12 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "10"
-          },
-          "title": "a1-returned"
-        }
-      ],
+      "expectedResult": {
+        "id": {
+          "$bigint": "10"
+        },
+        "title": "a1-returned"
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -8171,14 +8049,12 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "10"
-          },
-          "title": "a1-returned"
-        }
-      ],
+      "expectedResult": {
+        "id": {
+          "$bigint": "10"
+        },
+        "title": "a1-returned"
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -8240,14 +8116,12 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "10"
-          },
-          "title": "a1-returned"
-        }
-      ],
+      "expectedResult": {
+        "id": {
+          "$bigint": "10"
+        },
+        "title": "a1-returned"
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -8307,14 +8181,12 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "11"
-          },
-          "title": "a2"
-        }
-      ],
+      "expectedResult": {
+        "id": {
+          "$bigint": "11"
+        },
+        "title": "a2"
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -8363,14 +8235,12 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "11"
-          },
-          "title": "a2"
-        }
-      ],
+      "expectedResult": {
+        "id": {
+          "$bigint": "11"
+        },
+        "title": "a2"
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -8419,14 +8289,12 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "11"
-          },
-          "title": "a2"
-        }
-      ],
+      "expectedResult": {
+        "id": {
+          "$bigint": "11"
+        },
+        "title": "a2"
+      },
       "expectedDbState": [
         {
           "query": "SELECT id, author_id, title, status, created_at FROM conf_posts ORDER BY id",
@@ -8477,12 +8345,10 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "doc_id": "22222222-2222-2222-2222-222222222222",
-          "title": "Doc"
-        }
-      ],
+      "expectedResult": {
+        "doc_id": "22222222-2222-2222-2222-222222222222",
+        "title": "Doc"
+      },
       "expectedDbState": [
         {
           "query": "SELECT doc_id, title FROM conf_docs ORDER BY doc_id",
@@ -8519,12 +8385,10 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "doc_id": "22222222-2222-2222-2222-222222222222",
-          "title": "Doc"
-        }
-      ],
+      "expectedResult": {
+        "doc_id": "22222222-2222-2222-2222-222222222222",
+        "title": "Doc"
+      },
       "expectedDbState": [
         {
           "query": "SELECT doc_id, title FROM conf_docs ORDER BY doc_id",
@@ -8561,12 +8425,10 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "doc_id": "22222222-2222-2222-2222-222222222222",
-          "title": "Doc"
-        }
-      ],
+      "expectedResult": {
+        "doc_id": "22222222-2222-2222-2222-222222222222",
+        "title": "Doc"
+      },
       "expectedDbState": [
         {
           "query": "SELECT doc_id, title FROM conf_docs ORDER BY doc_id",
@@ -8605,17 +8467,15 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "line_no": {
-            "$bigint": "2"
-          },
-          "order_id": {
-            "$bigint": "10"
-          },
-          "sku": "SKU-2"
-        }
-      ],
+      "expectedResult": {
+        "line_no": {
+          "$bigint": "2"
+        },
+        "order_id": {
+          "$bigint": "10"
+        },
+        "sku": "SKU-2"
+      },
       "expectedDbState": [
         {
           "query": "SELECT order_id, line_no, sku FROM conf_lines ORDER BY order_id, line_no",
@@ -8664,17 +8524,15 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "line_no": {
-            "$bigint": "2"
-          },
-          "order_id": {
-            "$bigint": "10"
-          },
-          "sku": "SKU-2"
-        }
-      ],
+      "expectedResult": {
+        "line_no": {
+          "$bigint": "2"
+        },
+        "order_id": {
+          "$bigint": "10"
+        },
+        "sku": "SKU-2"
+      },
       "expectedDbState": [
         {
           "query": "SELECT order_id, line_no, sku FROM conf_lines ORDER BY order_id, line_no",
@@ -8723,17 +8581,15 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "line_no": {
-            "$bigint": "2"
-          },
-          "order_id": {
-            "$bigint": "10"
-          },
-          "sku": "SKU-2"
-        }
-      ],
+      "expectedResult": {
+        "line_no": {
+          "$bigint": "2"
+        },
+        "order_id": {
+          "$bigint": "10"
+        },
+        "sku": "SKU-2"
+      },
       "expectedDbState": [
         {
           "query": "SELECT order_id, line_no, sku FROM conf_lines ORDER BY order_id, line_no",
@@ -9148,7 +9004,7 @@
       "case": "typedRows: date + bool columns are PROJECTED and decode identically",
       "expectedStatements": [
         {
-          "sql": "SELECT id, ts, flag, label FROM conf_typed ORDER BY id ASC",
+          "sql": "SELECT id, +ts AS ts, flag, label FROM conf_typed ORDER BY id ASC",
           "params": []
         }
       ],
@@ -9306,16 +9162,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "2"
-          },
-          "lastInsertRowid": {
-            "$bigint": "5"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "2"
+        },
+        "lastInsertRowid": {
+          "$bigint": "5"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id FROM conf_stamps WHERE at = '2026-06-01 04:30:00' ORDER BY id",
@@ -9366,16 +9220,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "2"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "2"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id FROM conf_stamps WHERE at = '2026-06-01 04:30:00' ORDER BY id",
@@ -9421,16 +9273,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "2"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "2"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id FROM conf_stamps WHERE at = '2026-06-01 04:30:00' ORDER BY id",
@@ -9477,16 +9327,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "2"
-          },
-          "lastInsertRowid": {
-            "$bigint": "3"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "2"
+        },
+        "lastInsertRowid": {
+          "$bigint": "3"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id FROM conf_stamps WHERE at = '2026-06-01 04:30:00' ORDER BY id",
@@ -9532,16 +9380,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "2"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "2"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id FROM conf_stamps WHERE at = '2026-06-01 04:30:00' ORDER BY id",
@@ -9582,16 +9428,14 @@
           ]
         }
       ],
-      "expectedResult": [
-        {
-          "changes": {
-            "$bigint": "2"
-          },
-          "lastInsertRowid": {
-            "$bigint": "0"
-          }
+      "expectedResult": {
+        "changes": {
+          "$bigint": "2"
+        },
+        "lastInsertRowid": {
+          "$bigint": "0"
         }
-      ],
+      },
       "expectedDbState": [
         {
           "query": "SELECT id FROM conf_stamps WHERE at = '2026-06-01 04:30:00' ORDER BY id",

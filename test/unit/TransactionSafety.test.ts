@@ -16,6 +16,7 @@ import { MysqlDriver } from '../../src/drivers/mysql';
 import type { Logger, DBConnection } from '../../src/drivers/types';
 import { DBModel, getTransactionConnection } from '../../src/DBModel';
 import { DBHandler } from '../../src/DBHandler';
+import { WriterStickyClock } from '../../src/scp/connection-routing';
 import { TransactionClosedError } from '../../src/types';
 import { isConnectionError } from '../../src/connection-errors';
 import { isRetryableTxError } from '../../src/scp/tx-options';
@@ -83,9 +84,15 @@ describe('PostgresDriver pool statement_timeout', () => {
       logger: silentLogger,
     });
     const options = (driver as unknown as { pool: { options: Record<string, unknown> } }).pool.options;
-    expect(options.query_timeout).toBe(7000);
     expect(options.statement_timeout).toBe(7000);
-    await driver.close();
+    const query = vi.fn().mockResolvedValue({ rows: [], rowCount: 0 });
+    (driver as unknown as { pool: unknown }).pool = fakePgPool(query);
+    await driver.execute('SELECT 1');
+    await driver.executeWrite('SELECT 1; SELECT 2');
+    const connection = await driver.getConnection();
+    await connection.query('SELECT 1');
+    connection.release();
+    expect(query.mock.calls.map(([sent]) => (sent as { query_timeout: number }).query_timeout)).toEqual([7000, 7000, 7000]);
   });
 });
 
@@ -132,7 +139,7 @@ describe('DBModel.transaction (v1 branch)', () => {
     const getConnection = vi.fn(async () => connection);
     class TxModel extends DBModel {
       protected static getHandler() {
-        return { getConnection } as never;
+        return { getConnection, withConnection: () => ({}), writerSticky: new WriterStickyClock() } as never;
       }
     }
     // No DBConfig on this model ⇒ no SCP runtime ⇒ the v1 loop must be the one that runs.

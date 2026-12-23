@@ -3,10 +3,10 @@
 
 What runs here is the module bc GENERATED for this language from the SAME declaration the TS leg
 runs (``conformance/harness.ts`` → ``emitBehaviorModule`` → ``bc generate --lang python-native``, one
-module per live dialect, written by ``conformance/gen-livedb.ts``). The module is native: it calls the
-runtime's op-agnostic leaf transports directly. Nothing is replayed from a serialized bundle.
+module per live dialect, written by ``conformance/gen-livedb.ts``). The module is native: it calls
+``litedbmodel_runtime.rt`` directly. Nothing is replayed from a serialized bundle.
 
-The only hand-wiring is what makes the generated entry callable — bind the leaf transport to a live
+The only hand-wiring is what makes the generated entry callable — bind a live
 connection around the call, and call the entry (the authored method, snake_case) with the vector's
 input bound to its parameters by name (:func:`_call`)::
 
@@ -14,7 +14,7 @@ input bound to its parameters by name (:func:`_call`)::
 
 Every vector is then compared against what the TS leg observed on the SAME server for the SAME
 dialect (``conformance/vectors-livedb/livedb.json``, projected from the frozen exec suite): the
-ORDERED statements the leaf handed the driver, the FULL nested result (relation children and their
+ORDERED statements the runtime handed the driver, the FULL nested result (relation children and their
 field values included — a row count is not a check, #150), and the resulting DB state for a write.
 
 REAL DBs, no mock, NO silent skip: if PG or MySQL is unreachable this ERRORS OUT LOUDLY (exit 3).
@@ -48,7 +48,13 @@ _REPO = _PY_ROOT.parent
 if str(_PY_ROOT) not in sys.path:
     sys.path.insert(0, str(_PY_ROOT))
 
-from litedbmodel_runtime import MysqlDriver, PostgresDriver, with_leaf_transport  # noqa: E402
+from litedbmodel_runtime import (  # noqa: E402
+    MysqlDriver,
+    PostgresDriver,
+    context_for_driver,
+    transaction,
+    with_leaf_transport,
+)
 from litedbmodel_runtime.driver import RunInfo  # noqa: E402
 
 # The corpus schema version this leg supports (harness.CORPUS_VERSION — fail-closed on a mismatch).
@@ -136,7 +142,7 @@ def _statements(log: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [{"sql": s["sql"], "params": [_normalize_json_param(p) for p in s["params"]]} for s in log]
 
 
-# ── the statement TAP: what the leaf transport actually handed the driver ─────────────────────
+# ── the statement TAP: what the runtime actually handed the driver ─────────────────────
 
 
 class _TapPrepared:
@@ -172,8 +178,26 @@ class _TapDriver:
         return _TapPrepared(self._inner.prepare(sql), self.log, sql)
 
     def begin_tx(self) -> Any:
-        return self._inner.begin_tx()
+        return _TapTx(self._inner.begin_tx(), self.log)
 
+
+class _TapTx:
+    """The connection of a transaction, tapped like the driver — except for its BEGIN and COMMIT, which are the
+    boundary's and no part of a vector."""
+
+    def __init__(self, inner: Any, log: List[Dict[str, Any]]) -> None:
+        self._inner = inner
+        self._log = log
+        self.release = inner.release
+
+    def all(self, sql: str, params: Sequence[Any]) -> List[Dict[str, Any]]:
+        self._log.append({"sql": sql, "params": list(params)})
+        return self._inner.all(sql, params)
+
+    def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
+        if sql not in ("BEGIN", "COMMIT"):
+            self._log.append({"sql": sql, "params": list(params)})
+        return self._inner.run(sql, params)
 
 # ── the generated modules ──────────────────────────────────────────────────────────────────────
 
@@ -214,7 +238,10 @@ def _call(entry: Callable[..., Any], inp: Dict[str, Any]) -> Any:
 def _run_vector(module: Any, dialect: str, driver: Any, tap: _TapDriver, v: Dict[str, Any]) -> Tuple[bool, str]:
     del tap.log[:]
     entry = _entry(module, v["entry"])
-    result = with_leaf_transport(tap, dialect, lambda: _call(entry, v["input"]))
+    ctx = context_for_driver(tap)
+    call = lambda: _call(entry, v["input"])  # noqa: E731
+    writes = bool(v.get("expectedDbState"))
+    result = with_leaf_transport(ctx, dialect, (lambda: transaction(ctx, call, None, dialect)) if writes else call)
     problems: List[str] = []
     got_statements, want_statements = _statements(tap.log), _statements(v["expectedStatements"])
     if not _eq(got_statements, want_statements):

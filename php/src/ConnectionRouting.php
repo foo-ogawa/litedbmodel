@@ -647,19 +647,10 @@ function inWriterScope(): bool
 /**
  * Run `$fn` with reads pinned to the WRITER pool (mirror v1 `DBModel.withWriter` / the TS
  * `withWriter`): every read `$fn` issues resolves the writer pool (read-your-writes without
- * replication lag), and — because this ALSO enters a read-only scope (via the ambient read-only ctx) —
- * ANY write funneled through the guarded write seam inside `$fn` throws
- * {@see WriteInReadOnlyContextError}. Nested `withWriter` is idempotent (already in a writer scope ⇒
- * just run `$fn`). Inside a transaction the tx-owned connection already wins in `connectionFor`, so a
- * `withWriter` there is a no-op on routing (matches v1).
- *
- * The write-reject half rides the AMBIENT read-only ctx ({@see TxAmbient}): {@see withWriter()} pins a
- * read-only-scoped ctx for `$fn`'s duration so {@see checkWriteAllowedAmbient()} rejects a write. If
- * a ctx is passed explicitly, the read-only marker is derived from the ctx pinned for its owner (the
- * open transaction, so the scope keeps its connection) or from the ctx itself; without one it is
- * derived from every ctx already pinned in this scope. With neither, the writer scope still diverts
- * reads (the routing half), but there is no ambient ctx to mark read-only against. Pass `$ctx` to
- * guarantee the write-reject half fires.
+ * replication lag), and — because v1's writer context is BOTH — the scope is read-only: a write in it throws
+ * {@see WriteInReadOnlyContextError}. Nested `withWriter` is idempotent (already in a writer scope ⇒ just run
+ * `$fn`). Inside a transaction the tx-owned connection already wins in `connectionFor`, so a `withWriter` there is
+ * a no-op on routing (matches v1). The scope covers every context, so `$ctx` makes no difference.
  *
  * @param callable():mixed $fn
  */
@@ -669,21 +660,12 @@ function withWriter(callable $fn, ?ExecutionContext $ctx = null): mixed
         return $fn();
     }
     WriterScope::enter();
-    // Pin a read-only-scoped ambient ctx so the write-reject half fires (v1's single writerContext is
-    // BOTH writer-routing AND read-only). Prefer an explicit ctx (its owner's pinned tx, if one is open);
-    // else derive from every ctx pinned in this scope.
-    $bases = $ctx !== null ? [currentContext($ctx) ?? $ctx] : TxAmbient::pinned();
-    $prev = null;
-    foreach ($bases as $base) {
-        $before = TxAmbient::set($base->withReadOnly());
-        $prev ??= $before;
-    }
+    $readOnly = TxAmbient::$readOnly;
+    TxAmbient::$readOnly = true;
     try {
         return $fn();
     } finally {
-        if ($prev !== null) {
-            TxAmbient::restore($prev);
-        }
+        TxAmbient::$readOnly = $readOnly;
         WriterScope::leave();
     }
 }
@@ -842,6 +824,12 @@ final class RoutingExecutionContext extends ExecutionContext
         return $this->routing;
     }
 
+    /** The writer of the named connection. @internal */
+    public function writerPdo(?string $db): \PDO
+    {
+        return $this->routing->registry->pairFor($db)->writer->backingDriver()->pdo();
+    }
+
     /** The routing config (so the tx runtime can reach the registry/sticky clock). */
     public function routing(): RoutingConfig
     {
@@ -919,7 +907,7 @@ final class RoutingExecutionContext extends ExecutionContext
      * pin: it keeps the pinned connection, so dropping the name left a tx-scoped ctx that still resolved
      * B's connection while claiming to be on the default. A statement naming the tx's OWN database then
      * failed the agreement check ({@see assertTxDbAgrees()}) and one naming the DEFAULT ran on B — both
-     * halves of #217 reopened, reachable from {@see withWriter()} (which derives exactly this ctx).
+     * halves of #217 reopened.
      */
     public function withReadOnly(): ExecutionContext
     {
@@ -976,7 +964,7 @@ final class RoutedConnection implements PositionalConnection
     public function control(string $sql): void
     {
         // Phase D #96: a runtime tx-control statement. In a routed deployment tx-control is issued on
-        // the PINNED tx connection (a {@see TxConnectionAdapter}, which wins in `connectionFor`), so
+        // the PINNED tx connection (a {@see PdoTxConnection}, which wins in `connectionFor`), so
         // this non-tx routed path is not the tx-control terminal in practice; it is implemented
         // faithfully (acquire → control → release) to satisfy the {@see Connection} contract.
         $this->checkedOut(static function (Connection $conn) use ($sql): void {
@@ -1324,7 +1312,7 @@ function routedTransaction(
         return transaction($ctx, $fn, $options, $dialectName);
     }
 
-    $opts = $options ?? new TransactionOptions();
+    $opts = $options ?? DEFAULT_TRANSACTION_OPTIONS;
     // C2: the tx BEGINs on the target connection's WRITER pool's backing driver (named-DB pin). The whole
     // named-DB tx runs on ONE writer \PDO: every UNNAMED in-body statement resolves the pinned connection
     // (STEP 1), one naming THIS connection does too, and one naming a DIFFERENT database is REJECTED — a

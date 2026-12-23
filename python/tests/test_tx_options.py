@@ -10,14 +10,17 @@ from __future__ import annotations
 
 import pytest
 
-from litedbmodel_runtime.errors import SqlFailure, map_sqlite_error
+from litedbmodel_runtime.errors import (
+    SqlFailure,
+    WriteInReadOnlyContextError,
+    WriteOutsideTransactionError,
+    map_sqlite_error,
+    sql_failure_of,
+)
 from litedbmodel_runtime.tx_options import (
     IsolationLevel,
     TransactionOptions,
-    WriteInReadOnlyContextError,
-    WriteOutsideTransactionError,
     begin_statements,
-    check_write_allowed,
     is_retryable_tx_error,
     isolation_prelude,
     retryable_by_typed_code,
@@ -134,20 +137,25 @@ def test_the_message_does_not_classify():
             assert not is_retryable_tx_error(map_sqlite_error(dup)), value
 
 
-# ── write=tx guard order ───────────────────────────────────────────────────────
+# ── A write that is not run ────────────────────────────────────────────────────
 
 
-def test_guard_order_read_only_first():
-    # Read-only is rejected FIRST (more specific), even with no active tx.
-    with pytest.raises(WriteInReadOnlyContextError):
-        check_write_allowed("INSERT", "users", in_transaction=False, read_only=True)
-    # No active tx (not read-only) → outside-transaction.
-    with pytest.raises(WriteOutsideTransactionError):
-        check_write_allowed("INSERT", "users", in_transaction=False, read_only=False)
-    # Inside a tx (not read-only) → allowed (no raise).
-    check_write_allowed("INSERT", "users", in_transaction=True, read_only=False)
-
-
-def test_guard_errors_carry_kind():
-    assert WriteOutsideTransactionError("INSERT", "users").kind == "write_outside_transaction"
-    assert WriteInReadOnlyContextError("INSERT", "users").kind == "write_in_read_only_context"
+@pytest.mark.parametrize(
+    "error, kind, message",
+    [
+        (
+            WriteOutsideTransactionError,
+            "write_outside_transaction",
+            "requires a transaction: call it inside transaction(), or start a transaction on your connection first",
+        ),
+        (WriteInReadOnlyContextError, "write_in_read_only_context", "is not allowed in a read-only context"),
+    ],
+)
+def test_a_refused_write_is_a_sql_failure_of_its_own_kind(error, kind, message):
+    assert str(error()) == f"A write {message}"
+    assert str(error("INSERT", "users")) == f'Write operation "INSERT" on users {message}'
+    refused = error("INSERT", "users")
+    assert (refused.operation, refused.model, refused.kind) == ("INSERT", "users", kind)
+    failure = sql_failure_of(refused)
+    assert (failure.kind, failure.constraint, failure.cause, str(failure)) == (kind, None, refused, str(refused))
+    assert not is_retryable_tx_error(refused) and not is_retryable_tx_error(failure)

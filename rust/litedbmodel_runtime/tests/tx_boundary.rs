@@ -43,15 +43,14 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
 use litedbmodel_runtime::{
-    create_middleware, for_driver, seam_run, transaction, use_middleware, with_middleware_scope,
-    Driver, ExecutionContext, MysqlDriver, PostgresDriver, StatementIntent, TransactionOptions,
-    TxDialect,
+    blocking::transaction, for_driver, Driver, ExecutionContext, SqlFailure, StatementIntent,
+    TransactionOptions, TxDialect,
 };
 
 mod common;
 
 use common::{
-    first_i64, mysql_probe_url, mysql_url, observer, open_tx_count, pg_conn_string, MYSQL_OPEN_TX,
+    all, first_i64, observe, open_tx_count, seam_run, with_middleware_scope, Ddl, MYSQL_OPEN_TX,
     PG_OPEN_TX,
 };
 
@@ -70,12 +69,14 @@ fn pg_tbl() -> String {
 /// so this needs a connection of its own from the pool and is invisible to the middleware observer.
 /// That is the whole point — it is the statement the open boundary must not be able to lend its
 /// connection to.
-fn rows_outside(driver: &dyn Driver, tbl: &str) -> i64 {
+fn rows_outside(driver: &Arc<dyn Driver>, tbl: &str) -> i64 {
     first_i64(
-        &driver
-            .prepare(&format!("SELECT COUNT(*) AS c FROM {tbl}"))
-            .all(&[])
-            .expect("read outside the transaction"),
+        &all(
+            driver.clone(),
+            &format!("SELECT COUNT(*) AS c FROM {tbl}"),
+            &[],
+        )
+        .expect("read outside the transaction"),
     )
 }
 
@@ -83,14 +84,14 @@ fn rows_outside(driver: &dyn Driver, tbl: &str) -> i64 {
 /// size (`PostgresDriver::total_connections` / `MysqlDriver::total_connections`), the count of
 /// connections it has had to open.
 fn one_transaction_owns_one_connection(
-    driver: &dyn Driver,
+    driver: &Arc<dyn Driver>,
     total: &dyn Fn() -> usize,
     dialect: TxDialect,
     tbl: &str,
     probe: &ExecutionContext,
     open_tx_sql: &str,
 ) {
-    let ctx = for_driver(driver);
+    let ctx = for_driver(driver.clone());
 
     // Warm the pool to EXACTLY ONE connection, so what the boundary does to it is unambiguous: from
     // here, a second connection can only be one the boundary's own refused to serve.
@@ -116,8 +117,7 @@ fn one_transaction_owns_one_connection(
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     let recorded = seen.clone();
     with_middleware_scope(|| {
-        let mw = create_middleware::<(), _, fn() -> ()>(Some(observer(recorded)), None);
-        use_middleware(&mw);
+        observe(&recorded);
         transaction(&ctx, dialect, &TransactionOptions::default(), |tx| {
             seam_run(
                 tx,
@@ -136,7 +136,7 @@ fn one_transaction_owns_one_connection(
             // SECOND connection, which is not in the transaction and therefore sees neither row.
             let outside = rows_outside(driver, tbl);
             *mid.borrow_mut() = (total(), outside);
-            Ok(())
+            Ok::<_, SqlFailure>(())
         })
         .expect("the boundary commits");
     });
@@ -186,9 +186,9 @@ fn one_transaction_owns_one_connection(
 fn one_transaction_owns_one_connection_pg() {
     common::require_live_db(GATE);
 
-    let setup = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
+    let setup = common::pg(&common::pg_conn_string());
     setup
-        .exec_ddl(&[
+        .ddl(&[
             format!("CREATE SCHEMA IF NOT EXISTS {PG_SCHEMA}"),
             format!("DROP TABLE IF EXISTS {}", pg_tbl()),
             format!(
@@ -200,12 +200,12 @@ fn one_transaction_owns_one_connection_pg() {
 
     // The boundary runs on ITS pool; the probe asks over a SEPARATE one, so a connection the boundary
     // is holding stays held instead of being checked out by the probe.
-    let driver = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
-    let probe_driver = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
-    let probe = for_driver(&probe_driver);
+    let driver = common::pg(&common::pg_conn_string());
+    let probe_driver = common::pg(&common::pg_conn_string());
+    let probe = for_driver(probe_driver.clone());
 
     one_transaction_owns_one_connection(
-        &driver,
+        &(driver.clone() as Arc<dyn Driver>),
         &|| driver.total_connections(),
         TxDialect::Postgres,
         &pg_tbl(),
@@ -218,20 +218,20 @@ fn one_transaction_owns_one_connection_pg() {
 fn one_transaction_owns_one_connection_mysql() {
     common::require_live_db(GATE);
 
-    let setup = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
+    let setup = common::mysql(&common::mysql_url());
     setup
-        .exec_ddl(&[
+        .ddl(&[
             format!("DROP TABLE IF EXISTS {TBL}"),
             format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val INT NOT NULL)"),
         ])
         .expect("mysql reset");
 
-    let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-    let probe_driver = MysqlDriver::connect(&mysql_probe_url()).expect("mysql connect");
-    let probe = for_driver(&probe_driver);
+    let driver = common::mysql(&common::mysql_url());
+    let probe_driver = common::mysql(&common::mysql_probe_url());
+    let probe = for_driver(probe_driver.clone());
 
     one_transaction_owns_one_connection(
-        &driver,
+        &(driver.clone() as Arc<dyn Driver>),
         &|| driver.total_connections(),
         TxDialect::Mysql,
         TBL,

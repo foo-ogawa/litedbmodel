@@ -43,6 +43,8 @@ interface Db {
   tx(body: () => unknown, connection?: string): unknown;
   /** 終わったトランザクションの本体に渡された ctx で呼ぶ。 */
   late?: (call: () => unknown) => unknown;
+  /** 利用者が、自分の接続で流す文。 */
+  own?: (text: string) => void;
   close(): unknown;
 }
 
@@ -132,7 +134,11 @@ function syncSteps(db: Db, list: readonly Step[], inTx: boolean): unknown[] {
       const { sees, stop } = watching(s.refuse);
       try { got.push({ steps: syncSteps(db, s.steps!, false), sees }); } finally { stop(); }
     }
-    else if (s.do === 'tx') {
+    else if (s.do === 'ownTx') {
+      db.own!('BEGIN');
+      const inner = syncSteps(db, s.steps!, false);
+      got.push({ steps: inner, ...(tryIt(() => { db.own!(s.end!); return null; }) as object) });
+    } else if (s.do === 'tx') {
       let inner: unknown[] = [];
       try {
         db.tx(() => {
@@ -205,6 +211,7 @@ async function openSqlite(): Promise<Db> {
       run(ctx, 'COMMIT', []);
       return undefined;
     },
+    own: (t) => { raw.exec(t); },
     close: () => raw.close(),
   };
   return db;

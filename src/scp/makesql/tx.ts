@@ -29,7 +29,7 @@ import { encodeJsonParam, inListPredicate } from './json-array';
 import { postgresSqlBuilder } from '../../drivers/PostgresSqlBuilder';
 import { castsWrittenValue } from '../../drivers/pg-array-param';
 import { takeScope, type ScopeFragment } from '../../drivers/types';
-import { declaredColumnTypes, sqlTypeToBcScalar, sqlTypeToMaterializeClass, type ColumnTypeResolver } from '../coltype';
+import { declaredColumnTypes, pgElementType, type ColumnTypeResolver } from '../coltype';
 import { renderPlaceholders, type Dialect as MakeSQLDialect } from './handler';
 import { formatterFor } from './compile';
 import { mapSqliteError } from '../errors';
@@ -39,10 +39,11 @@ import { mysqlPkHint } from './mysql-returning';
 import {
   type AsyncExecutionContext,
   type PooledAsyncContext,
+  checkWriteAllowed,
   withTransactionAsync,
 } from '../exec-context';
 import { executeSQLAsync, type AsyncLeafContext } from '../leaves';
-import { type TransactionOptions, checkWriteAllowed } from '../tx-options';
+import { type TransactionOptions } from '../tx-options';
 import { isConnectionError } from '../../connection-errors';
 import { DBConditions, type ConditionObject } from '../../DBConditions';
 import { splitAtPlaceholders } from '../../DBValues';
@@ -434,29 +435,8 @@ function onConflictTail(dialect: MakeSQLDialect, ports: Record<string, unknown>,
 }
 
 /**
- * A per-column raw VALUE SPECIMEN whose {@link import('../../drivers/PostgresSqlBuilder').inferPgType}
- * matches the column's SCHEMA SQL type, so the PG batch UNNEST cast (`?::<pgType>[]`) the original
- * `buildInsert`/`buildUpdateMany` emits is derived from the schema SoT — NOT from the runtime values
- * the symbolic codegen path never sees. int32→number / int64→bigint / bool→boolean / date→Date /
- * float→non-integer number / string(+decimal/uuid/json)→string, reproducing each `inferPgType` branch.
- * Ambiguous only for a REAL column whose live value is integer-valued (v1 would infer `int`, not
- * `numeric`); the bench columns (text/int/bigint) are unambiguous. Unknown SQL types are a hard error
- * (fail-closed) via the §4.1 classifiers.
- */
-export function pgTypeSpecimen(sqlType: string): unknown {
-  const klass = sqlTypeToMaterializeClass(sqlType);
-  if (klass === 'int') return 0n;
-  if (klass === 'bool') return false;
-  if (klass === 'date') return new Date(0);
-  // passthrough: float / decimal(→string) / text / uuid / json — split by the bc scalar.
-  const scalar = sqlTypeToBcScalar(sqlType);
-  if (scalar === 'float') return 0.5; // a non-integer number ⇒ inferPgType 'numeric'
-  return ''; // string family (text / varchar / uuid / decimal / json) ⇒ inferPgType 'text'
-}
-
-/**
  * Compile a PG BATCH Insert/Update to its byte-identical v1 UNNEST form for the NATIVE codegen path,
- * by driving the ORIGINAL `postgresSqlBuilder` (never a re-roll) with schema-typed specimen records
+ * by driving the ORIGINAL `postgresSqlBuilder` (never a re-roll) with the columns' declared types
  * (so the emitted `?::<pgType>[]` casts come from the schema SoT). Each `?` binds a per-column
  * {@link BatchArrayMarker} — the PG (v1) twin of the sqlite/mysql (v2) `{__batchRows}` JSON marker:
  * `refs[i]` is the WHOLE array for column `columns[i]`. codegen types the SAME array-input head off
@@ -468,11 +448,16 @@ function pgBatchArrayParams(cols: string[], refFor: (c: string) => TxExpr, diale
   return cols.map((c) => ({ __batchArray: { column: c, ref: refFor(c), dialect } }) as unknown as TxExpr);
 }
 
+/** A stand-in for one record of a batch: the text depends on the columns and their types alone. */
+function batchRecord(columns: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(columns.map((c) => [c, '']));
+}
+
 function pgBatchInsert(table: string, sorted: string[], values: Record<string, TxExpr>, ports: Record<string, unknown>, resolve: ColumnTypeResolver, dialect: MakeSQLDialect): TxOp {
-  const specimen = Object.fromEntries(sorted.map((c) => [c, pgTypeSpecimen(resolve(table, c))]));
-  const records = [specimen, specimen]; // 2 rows ⇒ UNNEST branch (records.length > 1)
+  const types = new Map(sorted.map((c) => [c, pgElementType(resolve(table, c))]));
+  const records = [batchRecord(sorted), batchRecord(sorted)]; // 2 rows ⇒ UNNEST branch (records.length > 1)
   const { sql } = postgresSqlBuilder.buildInsert({
-    tableName: table, columns: sorted, records, rawRecords: records,
+    tableName: table, columns: sorted, records, rawRecords: records, sqlCastMap: types,
     ...onConflictJsonOpts(ports, sorted),
     ...(stringPort(ports, 'returning') !== undefined ? { returning: stringPort(ports, 'returning') } : {}),
   });
@@ -481,8 +466,8 @@ function pgBatchInsert(table: string, sorted: string[], values: Record<string, T
 
 function pgBatchUpdate(table: string, keyCols: string[], updateCols: string[], key: Record<string, TxExpr>, set: Record<string, TxExpr>, ports: Record<string, unknown>, resolve: ColumnTypeResolver, dialect: MakeSQLDialect): TxOp {
   const allCols = [...keyCols, ...updateCols];
-  const specimen = Object.fromEntries(allCols.map((c) => [c, pgTypeSpecimen(resolve(table, c))]));
-  const records = [specimen, specimen];
+  const types = new Map(allCols.map((c) => [c, pgElementType(resolve(table, c))]));
+  const records = [batchRecord(allCols), batchRecord(allCols)];
   // The pg batch UPDATE aliases the table `AS t` and the value source `AS v(keyCols…)`, so a BARE
   // RETURNING column that is also a key column (in `v`) is ambiguous. v1's `DBModel.updateMany`
   // qualifies RETURNING with the `t` alias via `buildReturning(table, cols, 't')` — reuse the SAME
@@ -493,7 +478,7 @@ function pgBatchUpdate(table: string, keyCols: string[], updateCols: string[], k
     : postgresSqlBuilder.buildReturning(table, returningPort.split(',').map((c) => c.trim()).filter((c) => c.length > 0), 't');
   const scope = recordedScope(ports);
   const { sql } = postgresSqlBuilder.buildUpdateMany({
-    tableName: table, keyColumns: keyCols, updateColumns: updateCols, records, rawRecords: records,
+    tableName: table, keyColumns: keyCols, updateColumns: updateCols, records, rawRecords: records, sqlCastMap: types,
     ...(returning !== undefined ? { returning } : {}),
     ...(scope.scope !== undefined ? { scope: scope.scope } : {}),
   });
@@ -787,7 +772,7 @@ async function execStatementAsync(
 
   // A SELECT/RETURNING reads rows; a bare write returns the `[{changes,…}]` summary.
   const hasReturn = /\bselect\b/i.test(sql.slice(0, 8)) || /\breturning\b/i.test(sql);
-  const out = await executeSQLAsync({ sql, params, write: { returning: hasReturn } }, { execAsync: ctx, dialect } satisfies AsyncLeafContext);
+  const out = await executeSQLAsync({ sql, params, write: { returning: hasReturn } }, { execAsync: ctx, dialect } satisfies AsyncLeafContext, undefined, true); // the plan was checked at its entry
   return hasReturn ? { rows: out, changes: out.length } : { rows: [], changes: Number(out[0]?.changes ?? 0) };
 }
 
@@ -827,8 +812,7 @@ export interface WriteExecOptions extends TransactionOptions {
  * checkWriteAllowed} BEFORE any SQL: `WriteOutsideTransactionError` (no active tx) /
  * `WriteInReadOnlyContextError` (read-only scope). The check runs at ENTRY — before
  * `withTransactionAsync` would open the write's own envelope — so it sees the CALLER's scope, exactly
- * mirroring v1 `DBModel._checkWriteAllowed` (:886, called at the public write entry, not the plan
- * executor). Inside a `transaction(fn)` the ambient marker is set ⇒ the guard passes and the write
+ * mirroring `DBModel._checkWriteAllowed`. Inside a `transaction(fn)` on `ctx` the check passes and the write
  * joins. The structured {@link TransactionResult} is identical to the sync {@link executeTransaction}.
  */
 export function executeTransactionAsync(
@@ -838,19 +822,12 @@ export function executeTransactionAsync(
   dialect: MakeSQLDialect = 'sqlite',
   options: WriteExecOptions = {},
 ): Promise<TransactionResult> {
-  // write=tx guard (#86), enforced at ENTRY so it sees the CALLER's scope — a write inside a user
-  // `transaction(fn)` has the ambient "inside a tx" marker set (⇒ passes + JOINS the outer); a bare
-  // write outside any boundary has no marker (⇒ WriteOutsideTransactionError). Reject as a REJECTED
-  // promise (never a synchronous throw) since this entry is async. Tx-control statements the runtime
-  // itself issues (BEGIN/COMMIT) never pass through here — only data-write plans do.
+  // Enforced at ENTRY, before the plan would open a transaction of its own: a write inside `transaction(fn)` JOINS it, and one
+  // outside is refused. Reject as a REJECTED promise (never a synchronous throw) since this entry is async. Tx-control
+  // statements the runtime itself issues (BEGIN/COMMIT) never pass through here — only data-write plans do.
   if (options.guard !== false) {
-    // Run the guard, then the plan, as a REJECTED promise on failure (never a synchronous throw).
-    // `checkWriteAllowed` mirrors v1 ordering (:886): read-only is rejected FIRST
-    // (`WriteInReadOnlyContextError`), then a missing active tx (`WriteOutsideTransactionError`).
-    // Inside a user `transaction(fn)` the ambient marker is set ⇒ neither fires and the write JOINS
-    // the outer; outside any boundary the no-active-tx branch throws.
     return Promise.resolve().then(() => {
-      checkWriteAllowed('WRITE', plan.statements[0]?.id);
+      checkWriteAllowed(ctx, 'WRITE', plan.statements[0]?.id);
       return runTransactionPlanAsync(ctx, plan, input, dialect, options);
     });
   }

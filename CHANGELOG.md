@@ -7,7 +7,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [2.4.0] - 2026-12-24
 
-**生成コードの戻り値の形（全部の言語）と、値の形・失敗の種類（TypeScript・Go・Python・PHP）を変えた。更新の前に「Changed」を確認する。
+**生成コードの戻り値の形（全部の言語）と、値の形・失敗の種類を変えた。Rust のランタイムは非同期になった。更新の前に「Changed」を確認する。
 「生成し直した後」と書いた項目は、behavior-contracts 0.14.0 で `bc generate` を実行し直した後に変わる。ほかは更新だけで変わる。**
 
 ### Changed
@@ -94,7 +94,25 @@ PHP:
 
 - SQLite の真偽・整数の列に `''` が残っている場合は、次の SQL で直す: `UPDATE t SET b = 0 WHERE b = ''`
 
-生成し直した後に、全部の言語（Rust を除く）で変わる値:
+Rust:
+
+| DB・列の型 | 前 | 新 |
+|---|---|---|
+| PostgreSQL TIMESTAMPTZ | `2026-06-01 04:30:00.5`（UTC） | `2026-06-01 04:30:00.5+00`、東京のセッションでは `2026-06-01 13:30:00.5+09` |
+| PostgreSQL REAL・MySQL FLOAT の 1.1 | `1.100000023841858` | `1.1` |
+| MySQL DATETIME(6) で小数の秒が 0、`.5` | 小数の秒なし、`.5` | `.000000`、`.500000` |
+| PostgreSQL NUMERIC・MONEY・JSON・JSONB・TIME・INTERVAL・ENUM・配列、`infinity`・紀元前の日時 | 失敗 | DB の文字列、要素の型の一覧 |
+| MySQL JSON・TIME | 失敗 | DB の文字列 |
+| 自身で書いた SQL で読む MySQL BIGINT UNSIGNED の 2^63 以上 | 失敗 | `18446744073709551615`（文字列） |
+| MySQL DECIMAL への書き込み（同じ SQL に、小数、長い 10 進の文字列の順に渡した時） | `12345678901234567000.0000000000` | `12345678901234567890.1234567890` |
+| offset の無い文字列を TIMESTAMPTZ に渡す | UTC の日時として渡す | セッションの時間帯の日時として渡す |
+
+- TIMESTAMPTZ を UTC の日時として解析していた所は、offset を読む形に直す。
+- offset の無い文字列を TIMESTAMPTZ に渡している場合は、セッションの時間帯が UTC かを確認する。UTC でなければ、`+00` を付けて渡す。
+- MySQL の接続の時間帯と `sql_mode` は、server の既定のままになる（前は、時間帯を UTC に、`||` を文字列の連結にしていた）。TIMESTAMP の列の値と
+  `NOW()` は、server の時間帯の日時になる。自身で書いた SQL の `||` は、`CONCAT` に直す。
+
+生成し直した後に、全部の言語で変わる値:
 
 | DB・列の型 | 前 | 新 |
 |---|---|---|
@@ -105,7 +123,46 @@ PHP:
 部品が開いた MySQL の接続では、`UPDATE` の件数（`changes`）は、Go・Python・PHP でも、値が変わったかによらず、条件に一致した行の数になる
 （値が変わらない行だけの時、`0` → `1`）。TypeScript・Rust と同じ数え方で、`0` は「一致する行が無い」と読める。
 
-#### 失敗の種類（TypeScript・Go・Python・PHP、#455）
+#### Rust のランタイムを非同期にした（#455）
+
+生成コードの関数は `async fn` になる（生成し直した後）。同期のコードからは `blocking` の関数で呼ぶ。使い方は `rust/README.md` に書いた。
+
+```rust
+let users = with_ambient_context(&ctx, || find_users())?;        // 前
+let users = with_ambient_context(&ctx, find_users()).await?;     // 新
+let users = blocking::run(&ctx, find_users())?;                  // 新（同期のコードから）
+```
+
+更新だけで、コンパイルできなくなる所がある。次の表に合わせて直す。
+
+| 前 | 新 |
+|---|---|
+| `for_driver(&driver)`・`for_routing(&routing)` | `for_driver(Arc::new(driver))`・`for_routing(routing)`（`Arc<RoutingConfig>`） |
+| `ExecutionContext<'a, 't>` | `ExecutionContext`（値。複製して thread・task に渡せる） |
+| `with_ambient_transaction`・`with_transaction`・`with_transaction_decided`・`with_transaction_decided_isolated`・`transaction_on`・`transaction_decided_on` | `transaction`・`transaction_decided`（名前付きの DB は `ctx.with_connection_name(…)`） |
+| `transaction(&ctx, dialect, &options, \|tx\| …)` | 本体が future を返す。同期のコードからは `blocking::transaction` |
+| `seam_execute`・`seam_run`・`raw_execute`・`raw_query`・`execute_sql`・`exec_ddl`・`build_routing_config`・`MysqlDriver::connect` | 同じ引数で `async` |
+| `run_guarded` | 無し。書き込みの確認は、生成コードの関数が行う |
+| `trait SqlHook` の `fn wrap(…, next: &SqlNext)` | `async fn wrap(…, next: Next<'_>)`。中で `next.run(sql, params).await` を呼ぶ |
+| `SqlHookFn`・`Middleware`・`MiddlewareChain`・`MiddlewareDescriptor`・`register_middleware` | `SqlHook` を実装した型を、`create_middleware`・`use_middleware` に渡す |
+| `with_middleware_scope(\|\| …)` | `with_middleware_scope(async { … }).await` |
+| `trait Driver` の `prepare`・`begin_tx`・`begin_tx_isolated`・`acquire_tx`・`session_connection` | `dialect` と `acquire` の 2 つ |
+| `PreparedStatement`・`TxConnection`・`SessionConnection` | `trait Connection` の `execute`・`run`・`discard` |
+| `RoutingHandle`・`BuiltPool`、`pg_pool_factory()`・`mysql_pool_factory()` | `Arc<RoutingConfig>`、`pg_pool_factory`・`mysql_pool_factory`（関数そのもの）。自作の `PoolFactory` は future を返す |
+| `RuntimeError`・`re_error_to_sql_failure`・`map_sqlite_error` | `SqlFailure`・`sql_failure_of` |
+
+- tokio が、SQLite だけを使う場合にも必要になる（機能は `rt` と `sync` だけ）。`livedb` を付けた時の依存から、chrono・rust_decimal・
+  deadpool-postgres が無くなり、jiff が増えた。
+- 接続の上限（`max_pool`、既定 16）は、tokio の runtime ごとになる。actix-web のように worker の数だけ runtime を作る場合は、
+  「DB に許す本数 ÷ runtime の数」を `max_pool` にする。runtime が 1 つのアプリ（axum など）では変わらない。
+- COMMIT の後の読み取りを書き込み用の DB に送る範囲が、thread ごとから、`for_routing` が返す文脈ごとになる。`for_routing` は、
+  アプリで 1 回でなく、要求ごとに呼ぶ。
+- future を途中で捨てる（timeout、要求の切断）と、その接続を閉じ、開いているトランザクションを取り消す。単独の書き込みと COMMIT の途中で
+  捨てた時は、書けたかどうかが決まらない。
+- トランザクションの本体の失敗に、`BehaviorError`・`anyhow::Error`・自身の型を使える（`TxError`）。生成コードの失敗でも、
+  やり直しが効く。`source()` で元の失敗に届かない型では、やり直さない。
+
+#### 失敗の種類（全部の言語、#455）
 
 | DB の失敗 | 前の `kind` | 新しい `kind` と `constraint` |
 |---|---|---|
@@ -116,13 +173,108 @@ PHP:
 | デッドロック・直列化の失敗・MySQL のロック待ちの時間切れ | `driver_error` | `retryable` |
 
 - `driver_error` で分けていた所に、新しい種類を足す。文面で判定していた所は `constraint` に替える（README の「Database Failures」）。
+- 失敗の文の先頭に付いていた `non-SQLite driver error:` を外した。PostgreSQL・MySQL の失敗では、driver の文がそのまま届く（Rust は、SQLite の番号の分からない失敗だけに付いていた）。
+  Python は、先頭の `[23505]` などの番号も付かない。`[SQLITE_…]` は変わらない。文で判定している場合は、`kind`・`constraint` に替える。
 - トランザクションの再試行も DB の番号で判定する。Go・Python・PHP で、やり直しても成功しない失敗までやり直す場合があった。
 - TypeScript: mysql2 の例外の `sql` に、値の入った SQL でなく、placeholder のままの SQL が入る。`DBModel` が列の値を変換できない時の
   エラーの文は、値でなく列の名前を示す。
 
+#### 書き込みは、トランザクションの中だけで動く（#455）
+
+TypeScript:
+
+- 生成したコードの書き込みは、その文が動く文脈でトランザクションが開いている時だけ動く。開いていない時は、何も送らずに `WriteOutsideTransactionError` になる。
+  今までは、トランザクションの外でも書き込めた。TypeScript では、次のように囲む。
+
+  ```typescript
+  await transaction(ctx, () => repo.createUser({ name: 'John' }), {}, 'postgres'); // PostgreSQL・MySQL
+  db.transaction(() => repo.createUser({ name: 'John' }))();                      // better-sqlite3
+  ```
+
+  - `DBModel` と生成したコードは、別の接続を使う。`DBModel.transaction` の中で生成したコードの書き込みを呼ぶと、エラーになる（逆も同じ）。1 つのトランザクションにまとめる書き込みは、どちらかにそろえる。
+  - 自分で書いた SQL（`execute`・`rawExecuteAsync` など）は、今までどおり判定しない。
+  - 自分で `ExecutionContext`・`AsyncExecutionContext` を実装している場合は、`inTransaction()` を足す。無い時は、トランザクションが無いものとして扱う。
+- `litedbmodel/scp` の `runInTransactionScope` と `isInTransaction` を削除した。`checkWriteAllowed` は、1 つ目の引数に文脈を取る。
+- `sqlFailureOf` は、送らなかった書き込みも `write_outside_transaction`・`write_in_read_only_context` として返す（`code` は空）。
+
+Python・PHP: 生成したコードの書き込み（作成・更新・削除）は、トランザクションの外ではエラーになる。SQL は DB に送らない。
+トランザクションは、書き込みと同じ接続（`ExecutionContext`）で開いた物だけを数える。外で書いている所は、`transaction()` で囲む。
+
+```python
+# Python
+with_leaf_transport(ctx, "postgres", lambda: repo.create_user(email="a@b.c"))  # 前
+with_leaf_transport(ctx, "postgres", lambda: transaction(ctx, lambda: repo.create_user(email="a@b.c"), None, "postgres"))  # 新
+```
+
+```php
+// PHP（接続の設定〔setConfig〕を使う場合は routedTransaction()）
+Leaves::withTransport($ctx, 'postgres', fn () => $repo::createUser('a@b.c'));  // 前
+Leaves::withTransport($ctx, 'postgres', fn () => transaction($ctx, fn () => $repo::createUser('a@b.c'), null, 'postgres'));  // 新
+```
+
+- エラーは、`BehaviorError` の元の例外（Python は `__cause__`、PHP は `getPrevious()`）の `WriteOutsideTransactionError`。
+  `with_writer()`・`withWriter()` の中の書き込みは、`WriteInReadOnlyContextError` になる（トランザクションの中でも）。
+  `sql_failure_of`・`SqlFailure::of` の `kind` は、`write_outside_transaction`・`write_in_read_only_context`。
+- 自分で始めたトランザクションの中の書き込みは動く。確定と取り消しも自分でする。
+  - Python の `sqlite3`: 先に `conn.execute("BEGIN")` を実行する。`with conn:` だけでは始まっていないので、エラーになる。
+    Python 3.12 以上の `autocommit=False` の接続では、そのまま動く。
+  - PHP: `$pdo->beginTransaction()` を使う。PHP 8.3 以前の SQLite では、`$pdo->exec('BEGIN')` で始めた物は数えられず、エラーになる。
+- 自分で書いた SQL（`raw_execute`・`raw_query`、`rawExecute`・`rawQuery`）は、今までどおり、トランザクションの外でも動く。
+- `run_guarded`・`runGuarded` も同じ判定になった。別の接続のトランザクションの中の書き込みは、エラーになる。
+- 次の関数を削除・変更した。
+  - Python: `ambient_in_transaction`・`check_write_allowed_ambient` を削除した。`check_write_allowed` は、`ExecutionContext` を受け取る。
+    `WriteOutsideTransactionError`・`WriteInReadOnlyContextError` を `litedbmodel_runtime.tx_options` から import している場合は、`litedbmodel_runtime` からの import に替える。
+  - PHP: `ambientInTransaction()`・`checkWriteAllowedAmbient()` を削除した。`checkWriteAllowed()` は、`ExecutionContext` を受け取る。
+
+Go: 同じく、生成したモジュールの書き込みは、トランザクションの外ではエラーになる。`Transaction` が関数に渡す `tx` で文脈を作り、その中で実行する。
+
+```go
+_, err := userrepo.CreateUser(rt.BindLeafTransport(exec, "postgres"), &id, &name) // 前
+_, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(tx *rt.ExecutionContext) (any, error) { // 新
+	return userrepo.CreateUser(rt.BindLeafTransport(tx, "postgres"), &id, &name)
+})
+```
+
+- `SqlFailureOf` の `Kind` は、`write_outside_transaction`。`WithWriter()`・`WithReadOnly()` の中の書き込みは、`write_in_read_only_context`。
+- 関数の中でも、`exec` で作った文脈の書き込みはエラーになる。
+- 自分で始めたトランザクションは、`*sql.Tx` を `ContextForDB` に渡すと数えられる。`db.Exec("BEGIN")` で始めた物は数えられない。
+- 自分で書いた SQL（`Run`・`Execute`・`RawExecute`）は、今までどおり、トランザクションの外でも動く。
+
+#### `DBModel` の接続（TypeScript、#455）
+
+- TypeScript の `DBModel`（PostgreSQL・MySQL）: 1 つの接続の設定で使う接続を、1 組の pool にまとめた。今までは、普段の文と、`getDBHandler()`・`getPool()`・middleware を登録している時の文で、
+  別の pool を使っていた。
+  - 普段の文にも効くようになった物: `getDBHandler().getPool()` に付けた受け口（`connect`・`error`）、差し替えた設定（パスワードなど）、`getPool().end()`。
+  - 接続の数: 1 つの設定で、reader と writer のそれぞれで `max` まで。両方の使い方をしていた場合は、合計が減る。
+  - `setConfig` の後に `initDBHandler` を呼ぶと、`DBModel` の普段の文も新しい設定に替わる。
+  - `closeAllPools()` の後は、`DBModel` も `getDBHandler()` も、次に使う時に接続し直す。今までは、`setConfig` をやり直すまで `create` などと `getDBHandler()` がエラーになっていた。
+  - `createPostgresDriver`・`createMysqlDriver` は、呼ぶたびに別の pool を持つ。今までは、同じ設定なら共有していた。
+- TypeScript: 接続の設定の値の扱いを、`DBModel` の普段の文と `getDBHandler()` でそろえた。
+  - `writerConfig` に書いていない値は、主の設定の値になる（`user`・`password` を含む）。`getDBHandler()` と、middleware を登録している時の文では、今までは既定値だった。
+  - `max: 0` は 10、`timeout: 0` は 30 秒になる。普段の文では、今までは 0 をそのまま使っていた（MySQL では上限なし）。
+  - MySQL の `keepAlive` は、指定しなければ mysql2 の既定（有効）になる。普段の文では、今までは無効だった。
+  - MySQL で、空いている接続を待つ時間に、`getDBHandler()` でも上限（`timeout`、既定 30 秒）が付く。
+- TypeScript: `litedbmodel/scp` の `withReadOnly()`・`withWriter()` の中で、`DBModel` のトランザクションの `create` が通るようになった。`update`・`delete` は、今までも通っていた。生成したコードの書き込みは、今までどおりエラーになる。
+
+**利用者が対応する事**
+
+- 次に当たる場合は、更新の前に、接続の設定に `preparedStatements: false` を指定する（「Fixed」の準備済みの文の項目）。
+  1. PgBouncer を transaction の形で使い、`max_prepared_statements` を設定していない。
+  2. Amazon RDS Proxy を使っていて、接続が 1 つの client に固定されるのを避けたい。
+  3. アプリケーションを動かしたまま、表の定義を変える。
+- `DBModel.transaction` の中で `getDBHandler()` を使っている場合は、`DBModel.execute` かモデルに替える。同じ pool から 2 本目の接続を取るため、同時のトランザクションが `max` に届くと、`timeout`（既定 30 秒）の後にエラーになる。
+- `getPool()` に受け口を付けている場合は、その処理が普段の文の接続でも動いてよいかを確認する（例: `connect` で `SET search_path` を実行している）。
+- `getPool()` で設定を差し替えている場合、`writerConfig` があれば writer の pool も差し替える。`closeAllPools()` と `setConfig` のやり直しの後は、受け口も設定も付け直す。
+
+1.x から更新する場合:
+
+- `writerConfig` に書いていない値は、既定値でなく主の設定の値になる。`user`・`password` も含む。既定値で動かしたい時は、明示して書く。
+- 接続の合計の上限は「`max` × 設定を持つクラスの数」。`writerConfig` がある時は、reader と writer のそれぞれに掛かる。1.x では、host・port・database が同じクラスは 1 組を共有していた。
+- `DBModel` と生成したコードの両方でトランザクションを開くと、別々に確定する。片方の取り消しは、もう片方に及ばない。
+
 #### そのほか（#455）
 
-- TypeScript・PHP: 終わったトランザクションの ctx で文を実行すると、トランザクションの外で実行されずに、エラーになる。
+- TypeScript・PHP・Rust: 終わったトランザクションの ctx で文を実行すると、トランザクションの外で実行されずに、エラーになる。
   トランザクションの中の処理は、終わる前に全て待つ。
 - TypeScript: 自作の MySQL の接続（`mysqlConnectionPool` に渡す物）の `query` には、生成コードの読み取りで、SQL の文字列でなく
   `{ sql, typeCast }` が届く。文字列だけを受ける物は、両方を受けるように直す。
@@ -134,7 +286,7 @@ PHP:
 - PHP: 接続の設定（`setConfig`）で開く SQLite の接続で、外部キーが有効になる。違反する書き込みはエラーになる。
 - PHP: MySQL の接続の `prepare()` は、`RETURNING` のある文では `\PDOStatement` でない `MysqlReturningStatement` を返す。
 - PHP: `LiveDb::postgres()` は、普通の `\PDO` を返す。この `\PDO` で `$1` の形の SQL を直接実行している場合は、`?` に直す。
-- PHP: 内部の `PreparedStatements`・`PgLivePdo`・`RetryClassifierFlags`・`disableRetryStringFallback()` を削除した。
+- PHP: 内部の `PreparedStatements`・`PgLivePdo`・`TxConnectionAdapter`・`RetryClassifierFlags`・`disableRetryStringFallback()` を削除した。
 - 上限付きの関連（`limit`）は、宣言した列と、関連のキーの列だけを返す（前は表の全部の列）。ほかの列を使う場合は `select` に加える。
   `compileRelationOp` などを列の型を渡さずに使い、列に入らない値（INT の列に 3000000000 や 1.5）を渡すと、
   PostgreSQL では、空の結果でなくエラーになる（#451）。
@@ -171,32 +323,53 @@ PHP:
   当たる条件は、2.3.12 までの版で、普通の `\PDO` と PostgreSQL を組み合わせて使う場合。読み取りは 0 件になり、追加・更新は値が
   NULL になり、エラーにならなかった。該当する場合は、書き込んだ値を確認する。`LiveDb::postgres()` と接続の設定（`setConfig`）で開いた接続、MySQL・SQLite は影響しない。
 - Python: 既定の設定で開いた `sqlite3` の接続を `SqliteDriver` に渡すと、トランザクションの外の書き込みが確定されなかった。
-  文ごとに確定するよう修正した。生成コードの再生成は不要（#455）。
+  生成したコードの書き込みは、`transaction()` の中で実行すると確定される（外ではエラーになる。「Changed」を参照）。
+  自分で書いた SQL（`raw_execute`）は、外では文ごとに確定するよう修正した。生成コードの再生成は不要（#455）。
   当たる条件は、2.3.12 までの版で、`isolation_level=None`（または `autocommit=True`）を指定せずに開いた接続を渡し、自分で `commit()` を呼んでいない場合。
   書き込みは成功として返るが、ほかの接続から見えず、接続を閉じると失われていた。該当する場合は、保存されているはずの行があるかを確認する。
   - 書き込みが失敗した時に、トランザクションを開いたまま残していたのも修正した。
-  - `with conn:` の最後の例外や、自分で呼ぶ `conn.rollback()` で、書き込みをまとめて取り消す使い方はできなくなる。まとめて取り消す場合は、`transaction()` を使う。
-    1 件ずつ多くの行を書く処理も、確定の回数が増えて遅くなるので、`transaction()` でまとめる。
+  - トランザクションの外の `raw_execute` を、`with conn:` の最後の例外や、自分で呼ぶ `conn.rollback()` でまとめて取り消す使い方はできなくなる。
+    まとめて取り消す場合は、`transaction()` を使う。1 件ずつ多くの行を書く処理も、確定の回数が増えて遅くなるので、`transaction()` でまとめる。
   - 自分で `BEGIN` を実行したトランザクションの中と、`autocommit=False` の接続では、今までどおり、自分で確定する。
+- Python: SQLite で、`WITH` で始まる追加・更新・削除の件数（`changes`）が `-1` になっていた。書き込んだ行の数を返すよう修正した。
+  表の作成など、行を書かない文の `changes` は `0` になる（#455）。
 - PHP: エラーを例外にしない設定（`\PDO::ATTR_ERRMODE`）の接続で、書き込みとトランザクションの失敗を知らせていなかった。例外を投げるよう修正した（#455）。
 - PHP: SQLite で、SQL の引数より少ない値を渡すと、足りない値を NULL として実行していた。エラーにするよう修正した（#455）。
 - PHP・Python: PostgreSQL で、自身で書いた SQL を `rawExecute`・`rawQuery`（Python は `raw_execute`・`raw_query`）で実行し、`$2`・`$1` のように番号が順でないと、
   値が入れ替わっていた。番号のとおりに渡すよう修正した。同じ番号を 2 回以上使えるようにした。番号が 1 から順の SQL と、生成コードは影響しない（#455）。
 - PHP: 自身で始めたトランザクションの中で `transaction()` を呼ぶと、始めていたトランザクションが終わっていた（MySQL では始める時に確定されていた）。
   何も実行せずにエラーを返すよう修正した（#455）。
+- PHP: PostgreSQL で、接続の設定（`setConfig`）で開いた接続が切れた後、`transaction()` が接続し直さず、process を起動し直すまで失敗し続ける場合があった。
+  MySQL と同じく、接続し直すよう修正した（#455）。
+- PHP: 接続の設定に `queryTimeout`・`searchPath`・`charset` のどれかを付けた接続が切れた後も、`transaction()` が接続し直さなかった（PostgreSQL・MySQL）。
+  接続し直すよう修正した（#455）。
 - PHP: PostgreSQL で、`$$…$$` の中や、`'\'` の後の文字列にある `?` を、引数の場所と取り違える場合があった（PHP 8.3 以前）。取り違えないよう修正した（#455）。
 - PHP: SQLite の読み取りが途中で失敗した時に、それまでに読んだ行だけを返していた。エラーを返すよう修正した（#456）。
 - PHP: MySQL の接続で `keepAlive` を使うと、接続できなかった。使えるよう修正した（#455）。
+- Rust: 独立した 2 つ以上の関連を持つ読み取りが、`NO_AMBIENT_CONTEXT` で失敗していた。成功するよう修正した（#455）。
+- Rust: 名前付きの DB の方言が既定の DB と違う時、middleware を登録すると、既定の DB の placeholder で SQL を送っていた。
+  文を送る DB に合わせるよう修正した（#455）。
 - Go: トランザクションの中で、文を並行に実行するとエラーになる場合があった。1 つずつ順に実行するよう修正した（#455）。
 - TypeScript: middleware を登録している時も、接続の設定の `queryTimeout` を使うようにした。
   MySQL で、接続の切断として扱う失敗に漏れがあったのを修正した（以上 #455）。
 
+- TypeScript（PostgreSQL）: `DBModel` の普段の文は、2.2.0 から、準備済みの文を既定で使わなくなっていた。1.x と同じに、既定で使うよう戻した。同じ SQL の 2 回目から使う。
+  生成したコードの既定は変わらない（指定した時だけ使う）。
+- TypeScript（MySQL）: `writerConfig` に書いた `queryTimeout` が使われず、主の設定の値になっていた。書いた値を使うよう修正した。
+- TypeScript: `createDBBase` の基底クラスなど、別の設定の `withWriter()` の中で、`create` が PostgreSQL・MySQL では `WriteInReadOnlyContextError` になっていた。`withWriter()` が断るのは、同じ設定の書き込みだけにした。
+- TypeScript: 1 つの pool を閉じる時に失敗すると、`closeAllPools()` がほかの pool を開いたままにしていた。残りも閉じてから、失敗を返すよう修正した。`getPool().end()` で先に閉じた pool は飛ばす。
+- TypeScript: `DBModel` の関連の結果に、SQL が内部で使う列が混ざっていたのを修正した。無くなる欄は、PostgreSQL の複合キーの
+  関連の `_unnest_<表>_<キー>` と、MySQL・SQLite の `limit` 付きの関連の `_rn`。この名前の欄を自身で読んでいなければ、コードの変更は不要（#455）。
+- TypeScript（PostgreSQL）: 表に別名（`@model('users AS u')`）か schema（`@model('public.users')`）を付けたモデルへの関連が、SQL の構文エラーになっていた。
+  複合キーの関連と `limit` 付きの関連（別名では、単一キーの関連も）を使えるよう修正した（#455）。
+- TypeScript（MySQL・SQLite）: 複合の主キーを持つモデルが `select` に主キーの列を書いていると、`findById` が「列の名前があいまい」のエラーになっていたのを修正した（#455）。
+
 ### Added
 
-- TypeScript・Go・Python・PHP: DB の失敗の種類と制約、driver の元の失敗を取り出す関数を追加した（#455）。
-  `sqlFailureOf`（TypeScript）・`SqlFailureOf`（Go）・`sql_failure_of`（Python）・`SqlFailure::of`（PHP）。Go の生成コードの失敗から取り出すには、生成し直す。
+- 全部の言語: DB の失敗の種類と制約、driver の元の失敗を取り出す関数を追加した（#455）。
+  `sqlFailureOf`（TypeScript）・`SqlFailureOf`（Go）・`sql_failure_of`（Python・Rust）・`SqlFailure::of`（PHP）。Go・Rust の生成コードの失敗から取り出すには、生成し直す。
 - TypeScript: 接続の設定に `preparedStatements` を追加した。PostgreSQL で、同じ SQL を 2 回目から準備済みの文として実行するかどうかを選べる（#452）。
-  指定しなければ、今までと同じ動作になる（`DBModel` は使う、生成したコードは使わない）。
+  指定しなければ、`DBModel` は使い、生成したコードは使わない（2.2.0〜2.3.12 の `DBModel` は、普段の文では使っていなかった。「Fixed」を見る）。
   - 生成したコードで使う: 接続の設定か、`pgConnectionPool(pool, { preparedStatements: true })` で指定する。データベースが毎回 SQL を解析しなくなる。
   - `DBModel` で使わない: `preparedStatements: false` を指定する。準備済みの文を許さない接続の場合や、アプリケーションを動かしたまま表の定義を変える場合に必要になる。
     使ったままだと、表の定義を変える前に準備した文が、接続が閉じるまで `cached plan must not change result type` で失敗することがある（README の「PostgreSQL prepared statements」）。
@@ -204,6 +377,12 @@ PHP:
 ### Performance
 
 - Go: SQLite の driver（modernc.org/sqlite）を 1.50.0 に上げた。同じ SQL を実行するたびに準備し直していたのを、準備済みの文を再利用するようにした（#411）。
+
+- TypeScript（MySQL）: `queryTimeout` を指定した `DBModel` の文で、接続を借りるたびの `SET` と、返すたびの戻しを無くした。接続ごとに 1 回だけ設定する。同じ機械の DB で、主キーで 1 件を読む時間が半分以下になった。
+- TypeScript（PostgreSQL）: `DBModel` の普段の文は、準備済みの文を使う形に戻したので、主キーで 1 件を読む時間が 15〜20% 短くなった（同じ機械の DB）。
+- TypeScript（PostgreSQL）: `DBModel` の複合キーの関連で、結合に使う列を読まないようにした。親子孫を読む時間が、100 件・1,000 件・10,000 件の
+  どれでも 15〜19% 短くなった（同じ機械の DB で計測）。単一キーの関連の SQL は変わらない（#455）。
+- Python・PHP: `transaction()` が、SQL のほかにする処理を減らした（SQLite で、1 回あたり Python は約 2 マイクロ秒、PHP は約 1 マイクロ秒。#455）。
 
 ### Documentation
 

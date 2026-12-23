@@ -157,6 +157,7 @@ type db struct {
 	dialect string
 	exec    *rt.ExecutionContext
 	late    context.Context
+	own     *sql.DB
 }
 
 var errRollback = errors.New("rollback")
@@ -215,6 +216,18 @@ func (d *db) steps(ctx context.Context, exec *rt.ExecutionContext, list []step, 
 			got = append(got, object{"steps": inner, "sees": sees})
 		case "tx":
 			got = append(got, d.tx(exec, s))
+		case "ownTx":
+			own, err := d.own.Begin()
+			must(err)
+			inside := rt.ContextForDB(own)
+			inner, _ := d.steps(rt.BindLeafTransport(inside, d.dialect), inside, s.Steps, false)
+			end := own.Commit
+			if s.End == "rollback" {
+				end = own.Rollback
+			}
+			out := attempt(func() (any, error) { return nil, end() }).(object)
+			out["steps"] = inner
+			got = append(got, out)
 		default:
 			v, err := table[s.Call](ctx)
 			got = append(got, attempt(func() (any, error) { return v, err }))
@@ -334,7 +347,7 @@ func plain(dialect string, ddl []string) (*db, func()) {
 		raw.SetMaxOpenConns(1)
 		fill(raw, ddl)
 	}
-	return &db{dialect: dialect, exec: rt.ContextForDB(raw)}, func() { _ = raw.Close() }
+	return &db{dialect: dialect, exec: rt.ContextForDB(raw), own: raw}, func() { _ = raw.Close() }
 }
 func fill(raw *sql.DB, ddl []string) {
 	for _, s := range ddl {

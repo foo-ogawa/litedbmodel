@@ -4,7 +4,7 @@ Proves the litedbmodel python runtime runs the full covered surface (reads, sing
 writes, RETURNING-chained transactions) through the bc-GENERATED native module
 (``orm_bench.behaviors_sqlite``, verbatim ``bc generate --lang python-native``), whose entries call the
 op-agnostic leaf transports directly inside the binding the caller opens (``with_leaf_transport``).
-Pins: every op executes; batched relations are N+1-free; batch writes are ONE statement; the
+Pins: every op executes; batched relations are N+1-free; every write runs through the runtime tx boundary; batch writes are ONE statement in it; the
 RETURNING-chained transactions run through the runtime tx boundary (BEGIN + 2 body + COMMIT = 4
 statements) and are ATOMIC (a mid-tx error commits nothing). Schema/seed/harness/safety-counter are
 imported from the bench cell (``orm_bench.main``) — the SAME fixture the CSV cell measures (no
@@ -106,9 +106,8 @@ def test_single_writes_persist(harness):
     # update: SET name WHERE id=1 → summary; the row is updated.
     run_op(fns, driver, "sqlite", "update", 0)
     assert driver.prepare("SELECT name FROM benchmark_users WHERE id=1").all([])[0]["name"] == "Updated 1"
-    # upsert: INSERT ... ON CONFLICT DO UPDATE RETURNING id (existing email) → the RETURNING row.
-    returning = run_op(fns, driver, "sqlite", "upsert", 0)
-    assert returning[0]["id"] == 1  # user1 conflict-updated, RETURNING its id
+    # upsert: INSERT ... ON CONFLICT DO UPDATE (existing email) → user 1 is updated.
+    run_op(fns, driver, "sqlite", "upsert", 0)
     assert driver.prepare("SELECT name FROM benchmark_users WHERE id=1").all([])[0]["name"] == "Upserted One"
 
 
@@ -175,7 +174,7 @@ def test_safety_statement_counts(harness):
     driver, fns = harness
     expected = {**RELATION_QUERY_COUNTS, **BATCH_QUERY_COUNTS, **TX_STMT_COUNTS}
     counts = {op: probe(driver, fns, "sqlite", op)["stmts"] for op in expected}
-    assert counts == expected  # relations 2/2/2/3/3, batch 1/1/1, tx 4/4/4/4
+    assert counts == expected  # relations 2/2/2/3/3, batch 3/3/3, tx 4/4/4/4
 
 
 def test_probe_reports_the_rows_a_relation_op_moves(harness):

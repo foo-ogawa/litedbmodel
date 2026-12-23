@@ -433,29 +433,40 @@ class MysqlConnection implements AsyncConnection {
 }
 
 /**
+ * Take a connection of a mysql2 pool. mysql2 waits for a free one without limit: `limitMillis` bounds the wait, and a
+ * connection that arrives after it is released. `hint` is added to the message of the failure.
+ */
+export function takeMysqlConnection<C extends { release(): void }>(
+  pool: { getConnection(): Promise<C> },
+  limitMillis?: number,
+  hint?: string,
+): Promise<C> {
+  const pending = pool.getConnection();
+  if (limitMillis === undefined) return pending;
+  return new Promise<C>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pending.then((late) => late.release(), () => undefined);
+      reject(new Error(`timeout exceeded when trying to get a connection (${limitMillis} ms)${hint === undefined ? '' : `. ${hint}`}`));
+    }, limitMillis);
+    pending.then(
+      (c) => { clearTimeout(timer); resolve(c); },
+      (e: unknown) => { clearTimeout(timer); reject(e); },
+    );
+  });
+}
+
+/**
  * Adapt a mysql2/promise `Pool` to the {@link AsyncConnectionPool} contract — `acquire` checks out
  * an owned connection, `release` returns it (or `destroy`s a poisoned one). Feed this to
  * `withTransactionAsync` for per-execution connection ownership.
  *
- * mysql2 waits for a free connection without limit; `acquireTimeoutMillis` (the C3
- * `connectTimeoutMillis`) bounds that wait, and a connection that arrives after it is released.
+ * `acquireTimeoutMillis` (the C3 `connectTimeoutMillis`) bounds the wait for a free connection
+ * ({@link takeMysqlConnection}).
  */
 export function mysqlConnectionPool(pool: MysqlOwnedPoolLike, acquireTimeoutMillis?: number): AsyncConnectionPool {
   return {
     async acquire() {
-      const pending = pool.getConnection();
-      return new MysqlConnection(acquireTimeoutMillis === undefined
-        ? await pending
-        : await new Promise<MysqlPoolConnLike>((resolve, reject) => {
-            const timer = setTimeout(() => {
-              pending.then((late) => late.release(), () => undefined);
-              reject(new Error(`timeout exceeded when trying to get a connection (${acquireTimeoutMillis} ms)`));
-            }, acquireTimeoutMillis);
-            pending.then(
-              (c) => { clearTimeout(timer); resolve(c); },
-              (e: unknown) => { clearTimeout(timer); reject(e); },
-            );
-          }));
+      return new MysqlConnection(await takeMysqlConnection(pool, acquireTimeoutMillis));
     },
     async release(conn, destroy) {
       if (conn instanceof MysqlConnection) conn.release(destroy === true);

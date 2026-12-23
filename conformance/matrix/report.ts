@@ -71,7 +71,8 @@ function compare(steps: readonly Step[], got: readonly Got[], lang: Lang, path =
     const at = (what: string, problem: string | undefined): string[] => (problem === undefined ? [] : [`手順 ${path}${i + 1} ${what}: ${problem}`]);
     if (s.do === 'together') return s.calls.flatMap((c, j) => at(c.entry, check(c.expect, (got[i] as readonly Outcome[])[j], lang)));
     const g = got[i] as Outcome;
-    if (s.do === 'tx') return [...compare(s.steps, g.steps ?? [], lang, `${path}${i + 1}.`), ...at('トランザクション', check(s.expect ?? { value: null }, g, lang))];
+    if (s.do === 'tx') return [...compare(s.refused === true ? [] : s.steps, g.steps ?? [], lang, `${path}${i + 1}.`), ...at('トランザクション', check(s.expect ?? { value: null }, g, lang))];
+    if (s.do === 'ownTx') return [...compare(s.steps, g.steps ?? [], lang, `${path}${i + 1}.`), ...at('利用者のトランザクション', check({ value: null }, g, lang))];
     if (s.do === 'watch') {
       const seen = JSON.stringify((g as { sees?: string[] }).sees ?? []);
       return [...compare(s.steps, g.steps ?? [], lang, `${path}${i + 1}.`), ...at('middleware', seen === JSON.stringify(s.sees) ? undefined : `期待 ${s.sees.join(' ')}、実際 ${seen}`)];
@@ -153,8 +154,9 @@ for (const lang of LANGS) {
       ];
       if (notes.length > 0) complete = false;
       const reasons = outside.map((x) => `${x.name}（${(x.on ?? DIALECTS).includes(d) ? exceptOf(x.except, lang, d) : x.why}）`);
+      const remarks = inside.flatMap((x) => (x.note?.[lang] === undefined ? [] : [`${x.name}は、${x.note[lang]}`]));
       const mark = inside.length === 0 ? '対象外' : `${notes.length === 0 ? '○' : '×'} ${cell.pass}`;
-      return `${mark}${notes.length === 0 ? '' : `。${notes.join('。')}`}${reasons.length === 0 ? '' : `。対象外: ${reasons.join('、')}`}`;
+      return `${mark}${notes.length === 0 ? '' : `。${notes.join('。')}`}${reasons.length === 0 ? '' : `。対象外: ${reasons.join('、')}`}${remarks.length === 0 ? '' : `。注: ${remarks.join('、')}`}`;
     });
     const db = v === undefined ? '' : v.db.replace(/^PostgreSQL (\S+).*/, '$1');
     table.push(`| ${lang} ${v === undefined ? '（未実行）' : `${v.driver}（${v.runtime}）`} | ${d} ${db} | ${row.join(' | ')} |`);

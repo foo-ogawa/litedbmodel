@@ -30,16 +30,33 @@ rows = with_leaf_transport(driver_or_ctx, "postgres", lambda: repo.find_by_email
 routed context resolves its connection per statement). The binding is a `ContextVar`, so it follows the call
 into the worker threads of a parallel stage. Open it once per request rather than once per call.
 
+A write runs only inside a transaction. Outside one it raises `WriteOutsideTransactionError` (the `__cause__` of the
+module's `BehaviorError`), and nothing is sent to the database:
+
+```python
+from litedbmodel_runtime import context_for_driver, transaction, with_leaf_transport
+
+ctx = context_for_driver(driver)
+with_leaf_transport(ctx, "postgres", lambda: transaction(ctx, lambda: repo.create_user(email="a@b.c"), None, "postgres"))
+```
+
+The transaction must be open on the same driver or context. SQL you run yourself with `raw_execute()` or `raw_query()` is
+not checked.
+
 `SqliteDriver(conn)` takes a `sqlite3` connection as you opened it, and does not change its settings:
 
-- Each write outside a transaction is committed by itself, and undone when it fails. `with conn:` and
-  `conn.rollback()` therefore do not undo the writes of a generated module. To undo several together, use
-  `transaction()`, which is also faster for many writes of one row each: a commit writes to the disk.
-- In a transaction you started with `conn.execute("BEGIN")`, nothing is committed or rolled back for you.
-- With `autocommit=False` (Python 3.12) `sqlite3` keeps a transaction open all the time: commit yourself with
-  `conn.commit()`. `transaction()` fails on such a connection.
+- A write of a generated module also runs in a transaction you started with `conn.execute("BEGIN")`. Nothing is committed
+  or rolled back for you.
+- `with conn:` alone starts no transaction, so the first write in it fails. Run `conn.execute("BEGIN")` first, or use
+  `transaction()`.
+- With `autocommit=False` (Python 3.12) `sqlite3` keeps a transaction open all the time: writes run in it, and you commit
+  with `conn.commit()`. `transaction()` fails on such a connection.
+- A write you run yourself with `raw_execute()` outside a transaction is committed by itself, and undone when it fails.
+  `with conn:` and `conn.rollback()` do not undo it.
 - Do not write from several threads at once on one connection. Open one per thread, or let one write at a time:
   `sqlite3` keeps one transaction for the connection, so one thread's write ends up in another's.
+- The connection's `row_factory` does not affect a generated module. A `text_factory` does: with one that returns neither
+  `str` nor `bytes`, a text column fails with `TYPE_MISMATCH`.
 
 A statement failure surfaces as the module's `BehaviorError` (`OP_FAILED`). Its `__cause__` is the driver's own
 error (`sqlite3.IntegrityError`, `psycopg.errors.UniqueViolation`, `pymysql.err.IntegrityError`, …), or

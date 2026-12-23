@@ -19,8 +19,10 @@ The live-PG/MySQL isolation + real-contention-retry proof lives in test_tx_bound
 
 from __future__ import annotations
 
+import signal
 import sqlite3
 import threading
+import time
 
 import pytest
 
@@ -95,10 +97,10 @@ def _make_driver(sink):
 
 
 def _do_op(ctx, id_, worker, seq):
-    """One guarded INSERT through the PRODUCTION guarded write seam (:func:`run_guarded`) on the ambient
-    pinned tx ctx — the same path a user-facing write inside ``transaction()`` rides. Outside a boundary
-    the ambient pin is absent, so the guard fires (:class:`WriteOutsideTransactionError`)."""
-    return run_guarded(current_context(ctx), _INSERT_SQL, [id_, worker, seq], "WRITE", ISO_TBL)
+    """One guarded INSERT through the PRODUCTION guarded write seam (:func:`run_guarded`), which runs it on the
+    ambient pinned tx ctx. Outside a boundary the ambient pin is absent, so the guard fires
+    (:class:`WriteOutsideTransactionError`)."""
+    return run_guarded(ctx, _INSERT_SQL, [id_, worker, seq], "WRITE", ISO_TBL)
 
 
 def _read_rows(driver):
@@ -704,6 +706,42 @@ def test_every_statement_awaited_inside_the_body_still_commits(make_ctx):
     assert "COMMIT" in statements and "ROLLBACK" not in statements
     assert sorted(sent_ids()) == [1, 777]
 
+
+def test_a_signal_while_settling_leaves_nothing_to_wait_for():
+    """A signal handler may raise (Ctrl-C, a timeout) in the middle of settle(). The rollback settles once more, which
+    must not wait for a lock nobody holds any longer."""
+    from litedbmodel_runtime.exec_context import _TxBodyConnection
+
+    class _Timeout(BaseException):
+        pass
+
+    armed = False
+
+    def raise_once(_signum, _frame):
+        nonlocal armed
+        if armed:
+            armed = False
+            raise _Timeout()
+
+    before = signal.signal(signal.SIGALRM, raise_once)
+    signal.setitimer(signal.ITIMER_REAL, 5e-5, 5e-5)
+    interrupted, taken = 0, 0
+    try:
+        until = time.monotonic() + 1
+        while time.monotonic() < until:
+            connection = _TxBodyConnection(None)
+            try:
+                armed = True
+                connection.settle()
+                armed = False
+            except _Timeout:
+                interrupted += 1
+                taken += connection._lock.locked()
+    finally:
+        armed = False
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+    assert (interrupted > 100, taken) == (True, 0)
 
 # ── #373: an application exception from the body keeps its type ───────────────
 

@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace LiteDbModel\Runtime\Tests;
 
+use LiteDbModel\Runtime\Context;
 use LiteDbModel\Runtime\Leaves;
 use LiteDbModel\Runtime\LiveDb;
+
+use function LiteDbModel\Runtime\transaction;
 
 /** The three databases a test runs on, each through the connection the runtime ships for it. */
 trait LiveDatabases
@@ -106,5 +109,11 @@ trait LiveDatabases
     private static function on(\PDO $db, string $dialect, callable $fn): mixed
     {
         return Leaves::withTransport($db, $dialect, $fn);
+    }
+
+    /** `$fn` in a transaction of its own. @template T @param callable(): T $fn @return T */
+    private static function tx(\PDO $db, string $dialect, callable $fn): mixed
+    {
+        return transaction(Context::forPdo($db), $fn, null, $dialect);
     }
 }

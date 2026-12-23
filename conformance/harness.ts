@@ -8,8 +8,8 @@
  * decorated models + DECLARED endpoints (no SQL — the fixtures below)
  *   → emitBehaviorModule                       the library's lowering (src/scp/emit)
  *   → tsc --strict over the emitted source     bc's authoring requirement
- *   → bc generate --lang typescript-native     the real CLI; no litedbmodel code in the path
- *   → bindTyped(leafHandlers(ctx))             the ONLY hand-wiring: calling the generated method
+ *   → bc generate --lang typescript-typed      the real CLI; no litedbmodel code in the path
+ *   → bind(new SqlRuntime(ctx))                 the ONLY hand-wiring: calling the generated method
  *   → SQLite / live PostgreSQL / live MySQL
  * ```
  *
@@ -19,7 +19,7 @@
  * ## What a vector is
  *
  *   - `exec`         — the endpoint executed end-to-end against a real database for its dialect.
- *                      ONE execution pins BOTH axes: the ORDERED `{sql, params}` the transport
+ *                      ONE execution pins BOTH axes: the ORDERED `{sql, params}` the runtime
  *                      handed the driver (the render golden — in the driver-bound form, with the
  *                      SKIP fragments already assembled, `?`→`$N` already rendered and the array
  *                      params already encoded), and the FULL materialized result (nested relation
@@ -65,8 +65,8 @@ import {
   emitBehaviorModule,
   executeAsync,
   executeSafe,
-  leafHandlers,
-  leafHandlersAsync,
+  SqlRuntime,
+  AsyncSqlRuntime,
   LimitExceededError,
   mysqlConnectionPool,
   mysqlDeboxPoolOptions,
@@ -74,6 +74,7 @@ import {
   PooledAsyncContext,
   resetLimitConfig,
   runAsync,
+  withTransactionAsync,
   setLimitConfig,
   type AsyncConnection,
   type AsyncConnectionPool,
@@ -244,7 +245,7 @@ class ConfNote {
  *            `mysqlDeboxPoolOptions.dateStrings` — which is exactly what this vector guards.
  *   - `flag` a boolean-valued column, decoded as an Int (#137's canonical: `bool→Int`). Its SQL type
  *            is SMALLINT rather than BOOLEAN because the schema below is ONE portable DDL and a
- *            BOOLEAN column does NOT decode dialect-invariantly through the leaf: PostgreSQL hands
+ *            BOOLEAN column does NOT decode dialect-invariantly: PostgreSQL hands
  *            over a JS boolean while MySQL (TINYINT(1)) and SQLite hand over 1/0, and only the pg
  *            side matches a bc `bool` outType (`node 'n0': result[0].flag: expected bool, got float`
  *            on the other two). The leaf read path takes the driver's value as-is — `materializeCell`
@@ -411,7 +412,7 @@ const ENDPOINTS: EndpointSet = {
   /**
    * SKIP **×** a BOUND page — the combination that puts base params on BOTH sides of the dynamic
    * clause (#200). The bounded `author_id` binds before it and the page counts bind after it, so the
-   * leaf must splice the surviving fragments' params into the MIDDLE of the base params
+   * runtime must splice the surviving fragments' params into the MIDDLE of the base params
    * (`assembleDynamicWhere`), not at either end. `minId` is an INT cursor on purpose: it is
    * type-compatible with the three base params, so a mis-placed slot produces a different ROW SET
    * rather than a bind error — the only shape that catches this on every dialect (PostgreSQL renders
@@ -466,7 +467,7 @@ const ENDPOINTS: EndpointSet = {
   },
   /**
    * #202 — a QUOTED ` WHERE ` in the ORDER BY, on a read whose head carries NO WHERE: the clause still
-   * has to OPEN one. The tail is text the transport appends, never text it interprets.
+   * has to OPEN one. The tail is text the runtime appends, never text it interprets.
    */
   quotedWhereOrderFeed: {
     kind: 'read',
@@ -746,22 +747,19 @@ export function emitSpecFor(dialect: DialectName): EmitSpec {
   return {
     behavior: BEHAVIOR,
     dialect,
-    // The emitted module imports the library's ONE leaf catalog; the specifier must resolve from
-    // the emitted file's own location (bc type-checks the source it reads).
-    leafImport: join(ROOT, 'src/scp/leaf-transport.js'),
     endpoints: ENDPOINTS,
     models: conformanceModels,
     columnOptions: COLUMN_OPTIONS,
   };
 }
 
-/** The typed facade a generated `typescript-native` module binds (methods keyed by endpoint name). */
+/** The typed facade a generated `typescript-typed` module binds (methods keyed by endpoint name). */
 type SyncFacade = Record<string, (input?: Record<string, unknown>) => unknown>;
 type AsyncFacade = Record<string, (input?: Record<string, unknown>) => Promise<unknown>>;
 
 interface GeneratedModule {
-  bindTyped(handlers: ReturnType<typeof leafHandlers>): SyncFacade;
-  bindTypedAsync(handlers: ReturnType<typeof leafHandlersAsync>): AsyncFacade;
+  bind(runtime: SqlRuntime): SyncFacade;
+  bindAsync(runtime: AsyncSqlRuntime): AsyncFacade;
 }
 
 /** One built artifact: the emitted source, the per-endpoint call contracts, the generated module. */
@@ -837,7 +835,7 @@ async function build(dialect: DialectName, config?: LimitConfigSpec): Promise<Bu
     // 3. GENERATE with bc's own CLI — no litedbmodel code in the generation path.
     execFileSync(
       join(ROOT, 'node_modules/.bin/bc'),
-      ['generate', '--lang', 'typescript-native', '--from', authored, '--behavior', BEHAVIOR, '--out', generated],
+      ['generate', '--lang', 'typescript-typed', '--runtime-import', 'behavior-contracts/runtime', '--from', authored, '--behavior', BEHAVIOR, '--out', generated],
       { cwd: ROOT, stdio: 'pipe' },
     );
   }
@@ -852,7 +850,7 @@ function bakedCap(b: Built, entry: string): number | undefined {
   return c.findHardLimit;
 }
 
-// ── the driver TAP: what the leaf transport actually handed the database ──────────────────────
+// ── the driver TAP: what the runtime actually handed the database ──────────────────────
 
 /** One statement observed at the driver contact point, canonically encoded. */
 export interface EncodedStatement {
@@ -872,6 +870,9 @@ type StatementLog = { sql: string; params: unknown[] }[];
  */
 function tapSync(conn: SyncConnection, log: StatementLog): SyncConnection {
   return {
+    get inTransaction() {
+      return conn.inTransaction;
+    },
     execute(sql, params) {
       log.push({ sql, params: [...params] });
       return conn.execute(sql, params);
@@ -957,9 +958,9 @@ function seedDb(schema: readonly string[]): InstanceType<typeof Database> {
 
 /**
  * ONE call through the pipeline: what the module returned (or THREW) plus every statement the
- * transport handed the driver during it. The throw is DATA, not control flow, because a guard vector's
+ * runtime handed the driver during it. The throw is DATA, not control flow, because a guard vector's
  * evidence is precisely "these statements ran, then it threw this" — a relation cap trips INSIDE the
- * generated call (the `executeSQL` leaf), so an exception that unwound past the tap would take the
+ * generated call, so an exception that unwound past the tap would take the
  * statement log with it. Both vector kinds read this one shape.
  */
 interface CallOutcome {
@@ -971,8 +972,8 @@ interface CallOutcome {
 
 /** A freshly seeded database for ONE dialect, with the generated module bound to it. */
 interface Seam {
-  /** Call an emitted endpoint. Never throws — see {@link CallOutcome}. */
-  call(entry: string, input: Record<string, unknown>): Promise<CallOutcome>;
+  /** Call an emitted endpoint, inside a transaction when it `writes`. Never throws — see {@link CallOutcome}. */
+  call(entry: string, input: Record<string, unknown>, writes: boolean): Promise<CallOutcome>;
   /** Run an assertion query straight through the same execution seam. */
   query(sql: string): Promise<Record<string, unknown>[]>;
   close(): Promise<void>;
@@ -982,23 +983,30 @@ interface Seam {
 function seamOver(
   log: StatementLog,
   invoke: (entry: string, input: Record<string, unknown>) => unknown,
+  inTransaction: (body: () => Promise<void>) => Promise<void>,
   query: (sql: string) => Promise<Record<string, unknown>[]>,
   close: () => Promise<void>,
 ): Seam {
   return {
-    async call(entry, input) {
-      // The tap logs the seed/DDL and the assertion queries too, so a call's statements are the
-      // slice it appended — never a guess about which log entries belong to it.
-      const from = log.length;
-      let result: unknown;
-      let thrown: unknown;
-      try {
-        result = await invoke(entry, input);
-      } catch (e) {
-        thrown = e;
-      }
-      const statements = log.slice(from).map((s) => ({ sql: s.sql, params: s.params.map(encodeValue) }));
-      return { result, statements, ...(thrown !== undefined ? { thrown } : {}) };
+    async call(entry, input, writes) {
+      let outcome: CallOutcome | undefined;
+      const call = async (): Promise<void> => {
+        // The tap logs the seed/DDL and the assertion queries too, so a call's statements are the
+        // slice it appended — never a guess about which log entries belong to it.
+        const from = log.length;
+        let result: unknown;
+        let thrown: unknown;
+        try {
+          result = await invoke(entry, input);
+        } catch (e) {
+          thrown = e;
+        }
+        const statements = log.slice(from).map((s) => ({ sql: s.sql, params: s.params.map(encodeValue) }));
+        outcome = { result, statements, ...(thrown !== undefined ? { thrown } : {}) };
+      };
+      // The BEGIN and the COMMIT around the call are the caller's, and none of its statements.
+      await (writes ? inTransaction(call) : call());
+      return outcome!;
     },
     query,
     close,
@@ -1011,10 +1019,15 @@ async function seamFor(dialect: DialectName, config?: LimitConfigSpec): Promise<
   if (dialect === 'sqlite') {
     const db = seedDb(SCHEMA);
     const ctx = contextForConnection(tapSync(connectionForDriver(db as never), log));
-    const facade = b.module.bindTyped(leafHandlers({ exec: ctx, dialect }));
+    const facade = b.module.bind(new SqlRuntime({ exec: ctx, dialect }));
     return seamOver(
       log,
       (entry, input) => facade[entry](input),
+      async (body) => {
+        db.exec('BEGIN');
+        await body();
+        db.exec('COMMIT');
+      },
       // `executeSafe`, not `execute`: the runtime's read path reads INTEGER columns in bc's `int` model
       // on every dialect, so a state-assertion query must too or §10 sees a dialect difference that the
       // behaviour does not have.
@@ -1035,8 +1048,14 @@ async function seamFor(dialect: DialectName, config?: LimitConfigSpec): Promise<
       : mysqlConnectionPool((myPool ??= mysql.createPool({ ...MYSQL_CONFIG, ...mysqlDeboxPoolOptions, connectionLimit: 4 })) as never);
   const ctx = new PooledAsyncContext(tapAsyncPool(pool, log));
   for (const stmt of SCHEMA) await runAsync(ctx, stmt, []);
-  const facade = b.module.bindTypedAsync(leafHandlersAsync({ execAsync: ctx, dialect }));
-  return seamOver(log, (entry, input) => facade[entry](input), (sql) => executeAsync(ctx, sql, []), () => Promise.resolve());
+  const facade = b.module.bindAsync(new AsyncSqlRuntime({ execAsync: ctx, dialect }));
+  return seamOver(
+    log,
+    (entry, input) => facade[entry](input),
+    (body) => withTransactionAsync(ctx, body, {}, dialect),
+    (sql) => executeAsync(ctx, sql, []),
+    () => Promise.resolve(),
+  );
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -1105,7 +1124,7 @@ export function checkRelationContent(rows: unknown, spec: RelationFields): strin
 
 /**
  * An exec vector: the endpoint executed end-to-end against a real database. It carries BOTH axes,
- * because they are one execution: the statements the transport handed the driver (the render
+ * because they are one execution: the statements the runtime handed the driver (the render
  * golden) and what came back (the result / DB state).
  */
 export interface ExecVector {
@@ -1136,7 +1155,7 @@ export interface ExecVector {
  *   - `find`     — the emitter bakes `LIMIT cap + 1` and the READ BOUNDARY enforces it post-fetch with
  *                  {@link import('../src/scp/limit-config').assertFindHardLimit}, because a bounded
  *                  fetch's overrun is visible in the rows the caller already holds.
- *   - `relation` — the cap rides ON the generated relation child fetch (`executeSQL`'s `guard` port)
+ *   - `relation` — the cap rides ON the generated relation child fetch
  *                  and the TRANSPORT raises, because the raw child rows exist nowhere else: at the
  *                  boundary the graph is already grouped. So the throw comes from INSIDE the generated
  *                  call, and `expectedStatements` ends at the child fetch that overran — a downstream
@@ -1244,7 +1263,7 @@ const EXEC_CASES: readonly ExecCase[] = [
   { id: 'pagedFeed: same statement, second window (the page still moves under a surviving fragment)', entry: 'pagedFeed', input: { authorId: 1, minId: 2, limit: 1, offset: 1 } },
   { id: 'pagedFeed: bound page + both optional predicates', entry: 'pagedFeed', input: { authorId: 1, minId: 2, status: 'draft', limit: 1, offset: 0 } },
   // #198 / #202 — the statement's HEAD / TAIL split is DECLARED by the builder that emitted it, so the
-  // transport concatenates instead of scanning the finished text for the WHERE boundary. These four
+  // runtime concatenates instead of scanning the finished text for the WHERE boundary. These four
   // endpoints are the shapes a scan got wrong, and none of them could be DECLARED before: `order` never
   // carried a quoted `?` or ` WHERE ` in this corpus, a read with only optional predicates never existed,
   // and SKIP × a QUERY view was a hard emitter REJECT (its CTE's own tail took the splice position).
@@ -1462,7 +1481,7 @@ async function execVector(c: ExecCase, dialect: DialectName): Promise<ExecVector
   const input = inputOf(c.input, dialect);
   const seam = await seamFor(dialect, c.config);
   try {
-    const { result, statements, thrown } = await seam.call(c.entry, input);
+    const { result, statements, thrown } = await seam.call(c.entry, input, c.writes === true);
     // An exec case must RUN. A guard that fired here is the defect the case exists to disprove, so it
     // surfaces as a capture failure rather than a silently absent vector.
     if (thrown !== undefined) throw thrown;
@@ -1520,7 +1539,7 @@ function assertDialectInvariant(c: ExecCase, vectors: readonly ExecVector[]): vo
 /**
  * Drive ONE guard case to its throw. This is the single capture path for BOTH runaway contexts,
  * because the only thing that differs is where the throw comes from and the harness must not assume:
- * a RELATION cap trips inside the generated call (the `executeSQL` transport, on the raw child rows)
+ * a RELATION cap trips inside the generated call (on the raw child rows)
  * and arrives as {@link CallOutcome.thrown}; a FIND cap is enforced after it, at the read boundary
  * ({@link assertFindHardLimit}) off the cap the emitter baked into the endpoint. Whichever fires, the
  * statements the call issued are captured either way.
@@ -1531,7 +1550,7 @@ async function runGuard(
   cap: number | undefined,
   seam: Seam,
 ): Promise<{ thrown: unknown; statements: EncodedStatement[] }> {
-  const called = await seam.call(entry, input);
+  const called = await seam.call(entry, input, false);
   if (called.thrown !== undefined) return { thrown: called.thrown, statements: called.statements };
   try {
     assertFindHardLimit(called.result as unknown[], cap, entry);
@@ -1610,7 +1629,7 @@ export async function generateCorpus(): Promise<Suite[]> {
   }
 
   // ── guard: the baked runaway caps — the find one at the read boundary, the relation one inside
-  //    the generated call (the `executeSQL` transport, on the raw child rows) ─────────────────────
+  //    the generated call (on the raw child rows) ─────────────────────
   const guard: ExpectErrorVector[] = [];
   for (const c of GUARD_CASES) {
     for (const dialect of ALL_DIALECTS) guard.push(await guardVector(c, dialect));
@@ -1625,7 +1644,7 @@ export async function generateCorpus(): Promise<Suite[]> {
   }
 
   return [
-    { suite: 'exec', corpusVersion: CORPUS_VERSION, note: 'The declared endpoints executed end-to-end on SQLite + live PostgreSQL + live MySQL. Each vector pins the statements the transport handed the driver AND what came back: reads are asserted dialect-invariant (§10); writes are asserted on their changes count + resulting DB state; relation vectors carry a field-level content contract (#150).', vectors: exec },
+    { suite: 'exec', corpusVersion: CORPUS_VERSION, note: 'The declared endpoints executed end-to-end on SQLite + live PostgreSQL + live MySQL. Each vector pins the statements the runtime handed the driver AND what came back: reads are asserted dialect-invariant (§10); writes are asserted on their changes count + resulting DB state; relation vectors carry a field-level content contract (#150).', vectors: exec },
     { suite: 'guard', corpusVersion: CORPUS_VERSION, note: 'The find hard-limit: the emitter bakes LIMIT cap + 1 (visible in the vector statements) and the read boundary throws LimitExceededError post-fetch (assertFindHardLimit). The null-disable and explicit-LIMIT SKIP paths are exec vectors that must NOT throw.', vectors: guard },
     { suite: 'dialect', corpusVersion: CORPUS_VERSION, note: 'Dialect primitive orderByNulls: PG/SQLite native NULLS, MySQL IS NULL emulation.', vectors: dialect },
   ];
@@ -1660,7 +1679,7 @@ export async function runVector(v: Vector): Promise<VectorResult> {
       let thrown: unknown;
       let dbState: { query: string; rows: EncodedValue }[] = [];
       try {
-        const called = await seam.call(v.entry, decodeValue(v.input) as Record<string, unknown>);
+        const called = await seam.call(v.entry, decodeValue(v.input) as Record<string, unknown>, v.expectedDbState !== undefined);
         result = called.result;
         statements = called.statements;
         thrown = called.thrown;

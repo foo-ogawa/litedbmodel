@@ -1,5 +1,5 @@
-#![allow(non_snake_case, unused_imports, clippy::all)]
-// The bc-GENERATED covered modules, ONE PER TARGET DB (#156 — `bc generate`, drift-gated by
+#![allow(non_snake_case, non_camel_case_types, dead_code, clippy::all)]
+// The bc-GENERATED modules, ONE PER TARGET DB (#156 — `bc generate`, drift-gated by
 // gen-native.sh). The SQL is baked per dialect, so a postgres run must drive the postgres module;
 // there is no fallback. The cell selects one at COMPILE time through the cargo features below, so the
 // call in `main.rs` resolves statically — no lookup at run time.

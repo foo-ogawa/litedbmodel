@@ -1,7 +1,7 @@
 /**
  * The LIVE-DB cross-language conformance leg (#36 WS7g; leaf/emitter cutover #144).
  *
- * A leaf-executed module CANNOT be replayed from a serialized bundle — the leaf needs a live,
+ * A generated module CANNOT be replayed from a serialized bundle — it needs a live,
  * in-process database handle — so the recorder-era "compile a bundle, ship it in the corpus, replay
  * it in every language" model is exactly what the leaf cutover retires. What each language runs now
  * is its OWN GENERATED MODULE, lowered from the SAME declaration the TS leg runs:
@@ -11,7 +11,7 @@
  *   → emitBehaviorModule                                        the library's lowering
  *   → tsc --strict                                              bc's authoring requirement
  *   → bc generate --lang python-native | php-native | go-typed-native | rust-typed-native   the real CLI, per live dialect
- *   → <lang> runtime binds the leaf transport to a LIVE pg / mysql connection
+ *   → <lang> runtime binds a LIVE pg / mysql connection
  * ```
  *
  * So this module owns exactly two things, and NEITHER of them re-declares a fixture or re-executes
@@ -70,12 +70,9 @@ const BEHAVIOR = 'Conformance';
 // ══════════════════════════════════════════════════════════════════════════════
 
 /**
- * FOUR language legs — python, php, go, rust, all native. The native emitters cover the SKIP
- * endpoint's `whereDynamic` port now (the dynamic-WHERE fragment list the leaf assembles at execution
- * time, CLAUDE.md §2): the emitter lowers the optional predicates to a `{frags}` plan the leaf
- * transport assembles, so all four modules generate from the SAME declaration. The go / rust flag
- * sets mirror `benchmark/crosslang/gen-native.sh` (the same bc CLI, the same leaf-transport symbol
- * map). No `--shared-types-out`: the BC-owned wire types are ALREADY committed in the runtimes
+ * FOUR language legs — python, php, go, rust, all native, generated from the SAME declaration. The
+ * go / rust flag sets mirror `benchmark/crosslang/gen-native.sh` (the same bc CLI). No
+ * `--shared-types-out`: the BC-owned wire types are ALREADY committed in the runtimes
  * (`go/litedbmodel_runtime/wire`, the rust `litedbmodel_runtime` crate root), so both generated
  * modules IMPORT them via `--shared-types-import` rather than re-emitting a second copy.
  *
@@ -86,19 +83,18 @@ const BEHAVIOR = 'Conformance';
 
 /**
  * One non-TS language leg: where its generated module lands and the emitter flags it takes. The flag
- * sets mirror `benchmark/crosslang/gen-native.sh` (the same bc CLI, the same leaf-transport symbol
- * map) because there is ONE leaf catalog and ONE set of transport symbols per language.
+ * sets mirror `benchmark/crosslang/gen-native.sh` (the same bc CLI).
  */
 interface LangTarget {
   readonly lang: string;
   /** The generated module path for one dialect. */
   out(dialect: DialectName): string;
-  /** Emitter-specific flags (runtime / shared-types / leaf-transport symbol map). */
+  /** Emitter-specific flags (runtime / shared-types). */
   readonly flags: readonly string[];
 }
 
 /**
- * The go runtime module path (the `--runtime-import` / `--leaf-transport-import` base), read from
+ * The go runtime module path (the `--runtime-import` base), read from
  * `go/go.mod` rather than spelled again here.
  *
  * It has to agree in three places — the manifest that defines it and the two generators that bake it
@@ -116,22 +112,16 @@ const GO_RT = `${GO_MODULE}/litedbmodel_runtime`;
 
 const LANG_TARGETS: readonly LangTarget[] = [
   {
-    // python-native — the transports are the module functions of the python runtime's leaf transport.
+    // python-native — the module imports `litedbmodel_runtime.rt`, which its leaves name.
     lang: 'python-native',
     out: (d) => join(ROOT, 'python', 'conformance', `behaviors_${d}.py`),
-    flags: [
-      '--leaf-transport', 'executeSQL=execute_sql', 'pluck=pluck_keys', 'group=group_children',
-      '--leaf-transport-import', 'litedbmodel_runtime.leaves',
-    ],
+    flags: [],
   },
   {
-    // php-native — the transports are the static methods of the php runtime's Leaves class.
+    // php-native — the module calls `LiteDbModel\\Runtime\\Rt`, which its leaves name.
     lang: 'php-native',
     out: (d) => join(ROOT, 'php', 'conformance', `behaviors_${d}.php`),
-    flags: [
-      '--leaf-transport', 'executeSQL=executeSQL', 'pluck=pluckKeys', 'group=groupChildren',
-      '--leaf-transport-import', 'LiteDbModel\\Runtime\\Leaves',
-    ],
+    flags: [],
   },
   {
     // go-typed-native — one covered module per dialect, each its OWN package directory (bc names the
@@ -142,20 +132,16 @@ const LANG_TARGETS: readonly LangTarget[] = [
     flags: [
       '--runtime-import', GO_RT,
       '--shared-types-import', `${GO_RT}/wire`,
-      '--leaf-transport', 'executeSQL=ExecuteSQL', 'pluck=PluckKeys', 'group=GroupChildren',
-      '--leaf-transport-import', GO_RT,
     ],
   },
   {
-    // rust-typed-native — one covered module per dialect under the `livedb_runner` crate's `gen/`. The
-    // leaf transports resolve in-scope from `use litedbmodel_runtime::*` (the runtime import), so no
-    // `--leaf-transport-import` (matching gen-native.sh's rust leg). Wire types import from the crate.
+    // rust-typed-native — one covered module per dialect under the `livedb_runner` crate's `gen/`. Wire
+    // types import from the crate.
     lang: 'rust-typed-native',
     out: (d) => join(ROOT, 'rust', 'livedb_runner', 'src', 'gen', `${d}.rs`),
     flags: [
       '--runtime-import', 'litedbmodel_runtime',
       '--shared-types-import', 'litedbmodel_runtime',
-      '--leaf-transport', 'executeSQL=execute_sql', 'pluck=pluck_keys', 'group=group_children',
     ],
   },
 ];
@@ -218,7 +204,7 @@ export interface LivedbVector {
   /** The generated module's method name. */
   readonly entry: string;
   readonly input: EncodedValue;
-  /** Every statement the leaf transport handed the driver, in order, in the driver-bound form. */
+  /** Every statement the runtime handed the driver, in order, in the driver-bound form. */
   readonly expectedStatements: readonly EncodedStatement[];
   /** The FULL materialized result — nested relation children and their field VALUES included. */
   readonly expectedResult: EncodedValue;

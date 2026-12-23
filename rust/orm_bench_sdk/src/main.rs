@@ -8,7 +8,7 @@
 //!
 //! Relations are N+1-avoided by hand: one parent read + one batched child read per level (batched via an
 //! `IN (…)` over the collected parent keys), grouped in memory. Batch writes are a single multi-row
-//! statement. The `safety` mode proves those query counts (2 / 2 / 3 / 3 / 1 / 1) via a per-statement
+//! statement. The `safety` mode proves those query counts (2 / 2 / 3 / 3 / 3 / 3, a write with its BEGIN and COMMIT) via a per-statement
 //! counter incremented in the one exec seam (`Db`).
 //!
 //! Usage: `orm_bench_sdk <dialect> [reps=300] [warmup=30]` or `orm_bench_sdk safety <dialect>`.
@@ -168,29 +168,12 @@ trait Db {
     /// (`benchmark/crosslang/derive-ops.ts`). It belongs to the SAME logical statement — the runtime's seam
     /// counts a MySQL RETURNING write as one (its recovery runs below the seam) while counting the row it
     /// recovers — so the rows are tallied and the statement count is not bumped a second time.
-    ///
-    /// Outside a transaction (`in_tx` false) the runtime runs the recovery's steps in a BEGIN … COMMIT of
-    /// their own (`litedbmodel_runtime` `my_all_on_conn`), below its seam: so does the baseline,
-    /// uncounted.
-    fn write_returning_id(
-        &mut self,
-        sql: &str,
-        params: &[P],
-        recovery: Option<&Recovery>,
-        in_tx: bool,
-    ) -> i64 {
+    fn write_returning_id(&mut self, sql: &str, params: &[P], recovery: Option<&Recovery>) -> i64 {
         let Some(rec) = recovery else {
             let rows = self.query(sql, params);
             return cell_i64(&rows[0][0]);
         };
-        if !in_tx {
-            self.run("BEGIN", &[]);
-        }
-        let id = self.recovered_id(rec, params);
-        if !in_tx {
-            self.run("COMMIT", &[]);
-        }
-        id
+        self.recovered_id(rec, params)
     }
 
     /// The steps of a MySQL RETURNING recovery ([`Db::write_returning_id`]), on the connection's current
@@ -393,7 +376,7 @@ fn pg_params(params: &[P]) -> Vec<Box<dyn postgres::types::ToSql + Sync>> {
         .map(|p| match p {
             P::I(n) => Box::new(PgInt(*n)) as Box<dyn postgres::types::ToSql + Sync>,
             P::S(s) => Box::new(s.clone()),
-            P::Ints(v) => Box::new(v.iter().map(|n| *n as i32).collect::<Vec<i32>>()),
+            P::Ints(v) => Box::new(v.iter().copied().map(PgInt).collect::<Vec<_>>()),
             P::Strs(v) => Box::new(v.clone()),
             P::Json(s) => {
                 Box::new(serde_json::from_str::<serde_json::Value>(s).expect("key set is JSON"))
@@ -423,7 +406,7 @@ fn pg_decode(row: &postgres::Row) -> Vec<Cell> {
                 .get::<_, Option<bool>>(i)
                 .map(Cell::B)
                 .unwrap_or(Cell::Null),
-            // The SAME canonical text the native cell produces (livedb.rs:640) — parse + format +
+            // The SAME canonical text the native cell produces (litedbmodel_runtime temporal.rs) — parse + format +
             // String, not a discarded SystemTime. A dropped value makes this baseline cheaper than the
             // path it is the baseline for, on every row that projects `created_at`.
             "timestamp" => row
@@ -696,12 +679,37 @@ fn batch_params(
 
 // ── the 19 ORM ops (contract.ts order). Each runs ONE logical op for iteration `it`; mutating ops vary
 //    their UNIQUE column by `it`. Fixed inputs mirror ops.ts (the SCP SSoT). ──────────────────────────
+/// The ops that write, which run in a transaction, as the native cell runs them.
+const WRITE_OPS: &[&str] = &[
+    "create",
+    "update",
+    "upsert",
+    "createMany",
+    "upsertMany",
+    "updateMany",
+    "nestedCreate",
+    "nestedUpsert",
+    "nestedUpdate",
+    "delete",
+];
+
 /// Run ONE op, issuing the statements the GENERATED module issues for this dialect (`sql` =
 /// `setup.ops[op]`, captured at the runtime seam). The baseline hand-writes no SQL: the report divides
 /// native by sdk, which only isolates the runtime's cost if both send the DB the same statements. What
 /// stays hand-written is what a raw-driver user writes: param binding, decode, grouping children into
 /// parents, and the transaction bracket.
 fn run_op(op: &str, it: u64, db: &mut dyn Db, setup: &Setup) {
+    let writes = WRITE_OPS.contains(&op);
+    if writes {
+        db.exec("BEGIN", &[]);
+    }
+    run_body(op, it, db, setup);
+    if writes {
+        db.exec("COMMIT", &[]);
+    }
+}
+
+fn run_body(op: &str, it: u64, db: &mut dyn Db, setup: &Setup) {
     let dialect = db.dialect();
     let sql = &setup.ops[op];
     let inp = setup.op_input(op, it);
@@ -767,13 +775,7 @@ fn run_op(op: &str, it: u64, db: &mut dyn Db, setup: &Setup) {
             db.exec(&sql[0], &[P::S(text("name")), P::I(int("id"))]);
         }
         "upsert" => {
-            // The captured statement declares ` RETURNING id`, so the baseline reads the id back too.
-            let _ = db.write_returning_id(
-                &sql[0],
-                &[P::S(text("email")), P::S(text("name"))],
-                rec(0).as_ref(),
-                false,
-            );
+            db.exec(&sql[0], &[P::S(text("email")), P::S(text("name"))]);
         }
         "createMany" | "upsertMany" | "updateMany" => {
             // The SAME 10 records the native module writes, bound the way the statement asks for them.
@@ -782,50 +784,38 @@ fn run_op(op: &str, it: u64, db: &mut dyn Db, setup: &Setup) {
             db.exec(&sql[0], &batch_params(dialect, &sql[0], recs, &cols));
         }
         "nestedCreate" => {
-            db.exec("BEGIN", &[]);
             let uid = db.write_returning_id(
                 &sql[0],
                 &[P::S(text("email")), P::S(text("name"))],
                 rec(0).as_ref(),
-                true,
             );
             db.exec(&sql[1], &[P::I(uid), P::S(text("title"))]);
-            db.exec("COMMIT", &[]);
         }
         "nestedUpsert" => {
-            db.exec("BEGIN", &[]);
             let uid = db.write_returning_id(
                 &sql[0],
                 &[P::S(text("email")), P::S(text("name"))],
                 rec(0).as_ref(),
-                true,
             );
             db.exec(&sql[1], &[P::I(uid), P::S(text("title"))]);
-            db.exec("COMMIT", &[]);
         }
         "nestedUpdate" => {
-            db.exec("BEGIN", &[]);
             // The generated runner chains the dependent UPDATE off the id the first UPDATE returned;
             // taking the id from the input instead would skip a statement's worth of work.
             let uid = db.write_returning_id(
                 &sql[0],
                 &[P::S(text("name")), P::I(int("id"))],
                 rec(0).as_ref(),
-                true,
             );
             db.exec(&sql[1], &[P::S(text("title")), P::I(uid)]);
-            db.exec("COMMIT", &[]);
         }
         "delete" => {
-            db.exec("BEGIN", &[]);
             let uid = db.write_returning_id(
                 &sql[0],
                 &[P::S(text("email")), P::S(text("name"))],
                 rec(0).as_ref(),
-                true,
             );
             db.exec(&sql[1], &[P::I(uid)]);
-            db.exec("COMMIT", &[]);
         }
         other => panic!("unknown op {other:?}"),
     }
@@ -1186,16 +1176,16 @@ fn run_safety(dialect: &str) {
     let mut db = open_db(dialect);
     apply_schema(db.as_mut(), &setup);
     // A relation op is 1 parent + 1 batched child PER LEVEL (N+1-free, independent of the row count); a
-    // batch write is ONE statement for 10 records.
+    // batch write is BEGIN + ONE statement for 10 records + COMMIT.
     let expected: &[(&str, usize)] = &[
         ("nestedFindAll", 2),
         ("nestedFindFirst", 2),
         ("nestedFindUnique", 2),
         ("nestedRelations", 3),
         ("compositeRelations", 3),
-        ("createMany", 1),
-        ("upsertMany", 1),
-        ("updateMany", 1),
+        ("createMany", 3),
+        ("upsertMany", 3),
+        ("updateMany", 3),
     ];
     println!("op                    statements  rows");
     for op in OPS {

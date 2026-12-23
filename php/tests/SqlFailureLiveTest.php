@@ -37,8 +37,10 @@ final class SqlFailureLiveTest extends TestCase
         $ctx = Context::forPdo($db);
         $insert = "INSERT INTO {$t} (id, email, n, parent_id) VALUES (?, ?, ?, ?)";
         Leaves::withTransport($ctx, $dialect, static function () use ($ctx, $dialect, $db, $insert, $parent, $t): void {
-            Rt::exec("INSERT INTO {$parent} (id) VALUES (?)", [1]);
-            Rt::exec($insert, [1, 'a@x', 1, 1]);
+            self::tx($db, $dialect, static function () use ($insert, $parent): void {
+                Rt::exec("INSERT INTO {$parent} (id) VALUES (?)", [1]);
+                Rt::exec($insert, [1, 'a@x', 1, 1]);
+            });
             $cases = [
                 [SqlFailure::KIND_CONSTRAINT, SqlFailure::UNIQUE, $insert, [2, 'a@x', 1, 1]],
                 [SqlFailure::KIND_CONSTRAINT, SqlFailure::UNIQUE, $insert, [1, 'b@x', 1, 1]],
@@ -50,7 +52,7 @@ final class SqlFailureLiveTest extends TestCase
             ];
             foreach ($cases as [$kind, $constraint, $sql, $params]) {
                 // Through a generated module, a statement on the \PDO, and a transaction.
-                $generated = self::errorOf(static fn () => self::step('n0', static fn () => Rt::exec($sql, $params)));
+                $generated = self::errorOf(static fn () => self::tx($db, $dialect, static fn () => self::step('n0', static fn () => Rt::exec($sql, $params))));
                 self::assertInstanceOf(\BehaviorContractsNative\BehaviorError::class, $generated);
                 $direct = self::errorOf(static fn () => $db->prepare($sql)->execute($params));
                 $inTransaction = self::errorOf(static fn () => transaction($ctx, static fn () => $db->prepare($sql)->execute($params), new TransactionOptions(), $dialect));
@@ -62,7 +64,7 @@ final class SqlFailureLiveTest extends TestCase
                     self::assertInstanceOf(\PDOException::class, $failure->wrapped);
                     self::assertSame($failure->wrapped, $failure->getPrevious());
                     self::assertSame($dialect === 'sqlite', $failure->sqliteCode !== null);
-                    self::assertStringStartsWith($dialect === 'sqlite' ? '[SQLITE_' : 'non-SQLite driver error: ', $failure->getMessage());
+                    self::assertSame(($dialect === 'sqlite' ? "[{$failure->sqliteCode}] " : '') . $failure->wrapped->getMessage(), $failure->getMessage());
                 }
                 self::assertSame($generated->getPrevious(), SqlFailure::of($generated)->wrapped);
             }
@@ -109,10 +111,10 @@ final class SqlFailureLiveTest extends TestCase
         $db = self::connect($dialect);
         $t = self::table($db, 'retry', 'code VARCHAR(80) PRIMARY KEY');
         $ctx = Context::forPdo($db);
-        foreach (['40001', 'x1213', 'Deadlock found', 'gone away', 'server closed the connection', 'Lost connection to'] as $value) {
+        foreach (['40001', 'x1213', 'Deadlock found', 'gone away', 'server closed the connection', 'no connection to the server', 'Lost connection to'] as $value) {
             $attempts = 0;
-            Leaves::withTransport($ctx, $dialect, static function () use ($ctx, $dialect, $t, $value, &$attempts): void {
-                Rt::exec("INSERT INTO {$t} (code) VALUES (?)", [$value]);
+            Leaves::withTransport($ctx, $dialect, static function () use ($db, $ctx, $dialect, $t, $value, &$attempts): void {
+                self::tx($db, $dialect, static fn () => Rt::exec("INSERT INTO {$t} (code) VALUES (?)", [$value]));
                 $insert = static function () use ($t, $value, &$attempts): void {
                     $attempts++;
                     Rt::exec("INSERT INTO {$t} (code) VALUES (?)", [$value]);
@@ -137,6 +139,8 @@ final class SqlFailureLiveTest extends TestCase
         $e = self::errorOf(static fn () => self::on($db, $dialect, static fn () => Rt::query('SELECT 1', [], ['a'])));
         self::assertTrue(isConnectionError($e), $e->getMessage());
         self::assertSame(SqlFailure::KIND_DRIVER, SqlFailure::of($e)->kind);
+        $e = self::errorOf(static fn () => $db->exec('SELECT 1')); // now the driver knows
+        self::assertTrue(isConnectionError($e), $e->getMessage());
     }
 
     /** @return array<string, array{0: string, 1: string, 2: string}> */

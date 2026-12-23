@@ -122,7 +122,7 @@ fn infer_pg_array_type(values: &[Value]) -> &'static str {
 }
 
 #[doc(hidden)]
-pub fn resolve_pg_array_cast(sql: &str, values: &[Value]) -> String {
+fn resolve_pg_array_cast(sql: &str, values: &[Value]) -> String {
     let Some(at) = sql.find(PG_ARRAY_CAST_TOKEN) else {
         return sql.to_string();
     };
@@ -146,19 +146,23 @@ pub fn resolve_pg_array_cast(sql: &str, values: &[Value]) -> String {
 /// all, so every relation child read on PostgreSQL reached the server with a literal
 /// `= ANY($1::@@PG_ARRAY_CAST@@)`.
 pub fn finalize_sql(sql: &str, params: &[Value], dialect_name: &str) -> String {
-    if dialect_name != "postgres" {
-        return render_placeholders(sql, dialect_name);
-    }
+    render_placeholders(
+        &resolve_pg_array_casts(sql, params, dialect_name),
+        dialect_name,
+    )
+}
+
+/// Gives each PostgreSQL array whose type the statement leaves open the type its values tell, left to right.
+pub(crate) fn resolve_pg_array_casts(sql: &str, params: &[Value], dialect_name: &str) -> String {
     let mut out = sql.to_string();
-    for p in params {
-        if !out.contains(PG_ARRAY_CAST_TOKEN) {
-            break;
-        }
-        if let Value::Arr(items) = p {
-            out = resolve_pg_array_cast(&out, items);
+    if dialect_name == "postgres" {
+        for p in params {
+            if let Value::Arr(items) = p {
+                out = resolve_pg_array_cast(&out, items);
+            }
         }
     }
-    render_placeholders(&out, dialect_name)
+    out
 }
 
 #[cfg(test)]

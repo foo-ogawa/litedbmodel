@@ -8,11 +8,13 @@
 import type { DBConfig, DBDriver, DBDriverOptions, DBConnection, QueryResult, Logger } from './types';
 import { defaultLogger } from './types';
 import { isConnectionError, guardLeasedClient, guardIdlePoolErrors, acquireCheckedConnection } from '../connection-errors';
-import { configurePgDeboxTypeParsers } from '../scp/makesql/pool-executor';
+import { configurePgDeboxTypeParsers, pgConnectionPool } from '../scp/makesql/pool-executor';
 import { renderPlaceholders } from '../scp/makesql/handler';
 import { PgStatements, type PgStatement } from './pg-statements';
+import { PooledDriver, closeDrivers } from './pooled';
 import { isResendableStatement } from '../scp/middleware';
 import { resolveTxOptions } from '../scp/tx-options';
+import type { AsyncConnectionPool } from '../scp/exec-context';
 
 // pg types (loaded dynamically)
 type Pool = import('pg').Pool;
@@ -23,7 +25,8 @@ type PoolClient = import('pg').PoolClient;
 // Connection Pool Management
 // ============================================
 
-const pools: Map<string, Pool> = new Map();
+/** The PostgreSQL drivers whose pools are open. */
+const open: Set<PooledDriver<Pool>> = new Set();
 let pgModule: typeof import('pg') | null = null;
 
 /**
@@ -48,8 +51,18 @@ function getPgModule(): typeof import('pg') {
   return pgModule!;
 }
 
+/** How long a statement may take. */
+function queryTimeoutMillis(config: DBConfig): number {
+  return (config.queryTimeout || 30) * 1000;
+}
+
+/** May the statements of `config` be prepared? */
+function prepares(config: DBConfig): boolean {
+  return config.preparedStatements ?? true;
+}
+
 /**
- * The options a pool is constructed from — the ONE derivation both the pool and its cache key read.
+ * The options a pool is constructed from.
  */
 function poolOptions(config: DBConfig): PoolConfig {
   return {
@@ -61,60 +74,19 @@ function poolOptions(config: DBConfig): PoolConfig {
     max: config.max || 10,
     connectionTimeoutMillis: (config.timeout || 30) * 1000,
     idleTimeoutMillis: config.idleTimeoutMillis ?? 10000,
-    query_timeout: (config.queryTimeout || 30) * 1000,
-    // Server-side limit too: query_timeout alone leaves the statement (and its locks) running
-    statement_timeout: (config.queryTimeout || 30) * 1000,
+    // The server ends the statement, and with it its locks
+    statement_timeout: queryTimeoutMillis(config),
     keepAlive: config.keepAlive,
     keepAliveInitialDelayMillis: config.keepAliveInitialDelayMillis,
   };
 }
 
 /**
- * Get pool cache key from config: every option the pool is built from (the credentials included), so two
- * configs share a pool only when they would build the same one.
- */
-function getPoolKey(config: DBConfig): string {
-  return JSON.stringify(poolOptions(config));
-}
-
-/**
- * Get or create a connection pool
- */
-function getPool(config: DBConfig): Pool {
-  const key = getPoolKey(config);
-
-  let pool = pools.get(key);
-  if (!pool) {
-    const { Pool } = getPgModule();
-    pool = new Pool(poolOptions(config));
-    guardIdlePoolErrors(pool, defaultLogger);
-    pools.set(key, pool);
-  }
-
-  return pool;
-}
-
-/**
- * Close a specific pool
- */
-async function closePool(config: DBConfig): Promise<void> {
-  const key = getPoolKey(config);
-  const pool = pools.get(key);
-  if (pool) {
-    await pool.end();
-    pools.delete(key);
-  }
-}
-
-/**
  * Close all connection pools
  */
 export async function closeAllPools(): Promise<void> {
-  for (const pool of pools.values()) {
-    await pool.end();
-  }
-  pools.clear();
-  statements.clear();
+  await closeDrivers(open);
+  if (open.size === 0) statements.clear();
 }
 
 // ============================================
@@ -124,9 +96,12 @@ export async function closeAllPools(): Promise<void> {
 /** The `?`-form SQL of this driver, and the names of the texts that repeat. Cleared when the pools close. */
 const statements = new PgStatements('ldb_', (sql) => renderPlaceholders(sql, 'postgres'));
 
-/** The request `pg` runs: named when the text repeats and the connection may prepare statements. */
-function pgRequest(q: PgStatement, params: unknown[] | undefined, prepare: boolean): { name?: string; text: string; values?: unknown[] } {
-  return { name: prepare ? q.name : undefined, text: q.convertedSql, values: params };
+/**
+ * The request `pg` runs: named when the text repeats and the connection may prepare statements. `query_timeout` stops
+ * waiting for a server that no longer answers.
+ */
+function pgRequest(q: PgStatement, params: unknown[] | undefined, config: DBConfig): { name?: string; text: string; values?: unknown[]; query_timeout: number } {
+  return { name: prepares(config) && !q.isMulti ? q.name : undefined, text: q.convertedSql, values: params, query_timeout: queryTimeoutMillis(config) };
 }
 
 // ============================================
@@ -137,16 +112,14 @@ class PostgresConnection implements DBConnection {
   private readonly settle: ReturnType<typeof guardLeasedClient>;
 
   /** See {@link PostgresDriver.getConnection}: a pooled connection's SQL must reach the logger too. */
-  constructor(private client: PoolClient, private logger: Logger, private prepare: boolean) {
+  constructor(private client: PoolClient, private logger: Logger, private config: DBConfig) {
     this.settle = guardLeasedClient(client, logger);
   }
 
   async query(sql: string, params?: unknown[]): Promise<QueryResult> {
     const q = statements.resolve(sql);
     this.logger.debug(`SQL: ${q.convertedSql}`, params ?? []);
-    const result = q.isMulti
-      ? await this.client.query(q.convertedSql, params)
-      : await this.client.query(pgRequest(q, params, this.prepare));
+    const result = await this.client.query(pgRequest(q, params, this.config));
     return {
       rows: result.rows as Record<string, unknown>[],
       rowCount: result.rowCount ?? 0,
@@ -166,27 +139,29 @@ class PostgresConnection implements DBConnection {
  * PostgreSQL database driver
  * @internal
  */
-export class PostgresDriver implements DBDriver {
+export class PostgresDriver extends PooledDriver<Pool> implements DBDriver {
   readonly name = 'postgres';
 
-  private pool: Pool;
-  private writerPool: Pool | null;
-  private config: DBConfig;
-  private writerConfig: DBConfig | null;
   private logger: Logger;
 
   constructor(options: DBDriverOptions) {
-    this.config = options.config;
-    this.writerConfig = options.writerConfig || null;
-    this.pool = getPool(options.config);
-    this.writerPool = options.writerConfig ? getPool(options.writerConfig) : null;
+    super(options, open);
     this.logger = options.logger || defaultLogger;
   }
 
-  /** Whether statements on `pool` may be prepared. The writer follows the main config unless its own says. */
-  private prepares(pool: Pool): boolean {
-    const own = pool === this.writerPool ? this.writerConfig?.preparedStatements : undefined;
-    return own ?? this.config.preparedStatements ?? true;
+  protected createPool(config: DBConfig): Pool {
+    const { Pool } = getPgModule();
+    const pool = new Pool(poolOptions(config));
+    guardIdlePoolErrors(pool, defaultLogger);
+    return pool;
+  }
+
+  protected isEnded(pool: Pool): boolean {
+    return pool.ending;
+  }
+
+  protected connectionsOf(pool: () => Pool, config: DBConfig): AsyncConnectionPool {
+    return pgConnectionPool({ connect: () => pool().connect() }, { preparedStatements: prepares(config) });
   }
 
   /**
@@ -196,15 +171,13 @@ export class PostgresDriver implements DBDriver {
    * thrown.
    */
   async execute(sql: string, params: unknown[] = [], onWriter = false): Promise<QueryResult> {
-    const pool = onWriter ? (this.writerPool || this.pool) : this.pool;
+    const pool = onWriter ? this.writer() : this.getPool();
     const q = statements.resolve(sql);
     this.logger.debug(`SQL: ${q.convertedSql}`, params);
 
     const startTime = Date.now();
     try {
-      const result = q.isMulti
-        ? await pool.query(q.convertedSql, params)
-        : await pool.query(pgRequest(q, params, this.prepares(pool)));
+      const result = await pool.query(pgRequest(q, params, this.configOf(pool)));
       const duration = Date.now() - startTime;
       this.logger.debug(`Query completed in ${duration}ms, rows: ${result.rowCount}`);
       return {
@@ -236,15 +209,13 @@ export class PostgresDriver implements DBDriver {
    * Execute a write query (uses writer pool if available)
    */
   async executeWrite(sql: string, params: unknown[] = []): Promise<QueryResult> {
-    const conn = this.writerPool || this.pool;
+    const pool = this.writer();
     const q = statements.resolve(sql);
     this.logger.debug(`SQL: ${q.convertedSql}`, params);
 
     const startTime = Date.now();
     try {
-      const result = q.isMulti
-        ? await conn.query(q.convertedSql, params)
-        : await conn.query(pgRequest(q, params, this.prepares(conn)));
+      const result = await pool.query(pgRequest(q, params, this.configOf(pool)));
       const duration = Date.now() - startTime;
       this.logger.debug(`Write completed in ${duration}ms, rows: ${result.rowCount}`);
       return {
@@ -262,7 +233,7 @@ export class PostgresDriver implements DBDriver {
    */
   async getConnection(checkAttempts?: number): Promise<DBConnection> {
     // Transactions always use writer pool for consistency
-    return this.connect(this.writerPool || this.pool, checkAttempts);
+    return this.connect(this.writer(), checkAttempts);
   }
 
   /**
@@ -271,19 +242,9 @@ export class PostgresDriver implements DBDriver {
    * probed and a dead one destroyed and replaced, at most that many ({@link acquireCheckedConnection}).
    */
   private async connect(pool: Pool, checkAttempts?: number): Promise<PostgresConnection> {
-    const take = async (): Promise<PostgresConnection> => new PostgresConnection(await pool.connect(), this.logger, this.prepares(pool));
+    const take = async (): Promise<PostgresConnection> => new PostgresConnection(await pool.connect(), this.logger, this.configOf(pool));
     if (checkAttempts === undefined) return take();
     return acquireCheckedConnection(take, (conn, probe) => conn.query(probe), (conn) => conn.release(true), checkAttempts);
-  }
-
-  /**
-   * Close all connections
-   */
-  async close(): Promise<void> {
-    await closePool(this.config);
-    if (this.writerConfig) {
-      await closePool(this.writerConfig);
-    }
   }
 
   /**
@@ -291,20 +252,6 @@ export class PostgresDriver implements DBDriver {
    */
   setLogger(logger: Logger): void {
     this.logger = logger;
-  }
-
-  /**
-   * Get the underlying pool (for backward compatibility)
-   */
-  getPool(): Pool {
-    return this.pool;
-  }
-
-  /**
-   * Get the underlying writer pool
-   */
-  getWriterPool(): Pool | null {
-    return this.writerPool;
   }
 }
 

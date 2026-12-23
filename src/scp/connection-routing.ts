@@ -580,11 +580,11 @@ export function buildRoutingConfig(
     builder.add(s.name ?? DEFAULT_CONNECTION, pair);
   }
   const routing: RoutingConfig = { registry: builder.build(), sticky: new WriterStickyClock(stickyOpts) };
-  return { routing, close: () => closeRouting(closers) };
+  return { routing, close: () => closeEach(closers) };
 }
 
-/** Close every DISTINCT pool closer (deduped by identity), then throw the first failure (if any). */
-async function closeRouting(closers: readonly PoolCloser[]): Promise<void> {
+/** Close every DISTINCT closer (deduped by identity), then throw the first failure (if any). @internal */
+export async function closeEach(closers: readonly PoolCloser[]): Promise<void> {
   const seen = new Set<PoolCloser>();
   const failures: unknown[] = [];
   for (const c of closers) {

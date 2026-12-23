@@ -278,10 +278,10 @@ func TestConcurrentTransactionsAreIsolatedLive(t *testing.T) {
 }
 
 // One goroutine holds a transaction with an uncommitted row and then rolls it back. Meanwhile other
-// goroutines, with no transaction, read that author and write rows of their own. Running on the
-// transaction's connection would show them the uncommitted row and take their writes down with the
+// goroutines read that author with no transaction, and write rows of their own in one of their own. Running on
+// the first transaction's connection would show them the uncommitted row and take their writes down with the
 // rollback; on their own connections they see nothing and their rows survive.
-func TestConcurrentNonTransactionalStatementsStayOffOtherTransactionsLive(t *testing.T) {
+func TestConcurrentStatementsStayOffOtherTransactionsLive(t *testing.T) {
 	concurrencyGated(t)
 	for _, d := range liveDialects() {
 		t.Run(d.name, func(t *testing.T) {
@@ -326,7 +326,9 @@ func TestConcurrentNonTransactionalStatementsStayOffOtherTransactionsLive(t *tes
 							return
 						}
 					}
-					if err := d.createPost(ctx, int64(7000+k), int64(txAuthor+k)); err != nil {
+					if err := rt.WithAmbientTransaction(ctx, func(txCtx context.Context) error {
+						return d.createPost(txCtx, int64(7000+k), int64(txAuthor+k))
+					}); err != nil {
 						done.fail()
 						t.Errorf("goroutine %d write: %v", k, err)
 						return

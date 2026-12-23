@@ -8,6 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { DBModel } from '../../src/DBModel';
 import { PooledAsyncContext, executeAsync, type AsyncConnection, type AsyncConnectionPool } from '../../src/scp';
 import { transaction as scpTransaction } from '../../src/scp/exec-context';
+import { WriterStickyClock } from '../../src/scp/connection-routing';
 import { TransactionClosedError } from '../../src/types';
 
 function connError(): Error {
@@ -45,7 +46,7 @@ function makeV1(): Harness {
   };
   class V1Model extends DBModel {
     protected static getHandler() {
-      return { getConnection: async () => { taken++; return connection; } } as never;
+      return { getConnection: async () => { taken++; return connection; }, withConnection: () => ({}), writerSticky: new WriterStickyClock() } as never;
     }
   }
   return { Model: V1Model, log, taken: () => taken, released, failOn: (sql, errors) => failures.set(sql, errors) };
@@ -79,8 +80,8 @@ function makeScp(): Harness {
     protected static _getScpRuntime() {
       return { ctx, dialect: 'postgres', close: async () => {} } as never;
     }
-    protected static getHandler(): never {
-      throw new Error('the v1 handler must not be used on the SCP route');
+    protected static getHandler() {
+      return { withConnection: () => ({}), getConnection: () => { throw new Error('the handler must not run the SCP route'); } } as never;
     }
   }
   return { Model: ScpModel, log, taken: () => taken, released, failOn: (sql, errors) => failures.set(sql, errors) };

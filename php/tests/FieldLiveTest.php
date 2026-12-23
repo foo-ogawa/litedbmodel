@@ -162,19 +162,47 @@ final class FieldLiveTest extends TestCase
         foreach ($arrays as $element => $cases) {
             foreach ($cases as $sql => $want) {
                 [$v] = self::values($db, 'postgres', "SELECT {$sql} AS v");
-                self::assertSame($want, Field::pgArray($v, $element, 'M', 'v'), $sql);
-                self::assertSame($want, Field::optPgArray($v, $element, 'M', 'v'), $sql);
+                self::assertSame($want, Field::{"{$element}List"}($v, 'M', 'v'), $sql);
+                self::assertSame($want, Field::{'opt' . ucfirst($element) . 'List'}($v, 'M', 'v'), $sql);
             }
         }
-        self::assertNull(Field::optPgArray(null, 'int', 'M', 'v'));
-        self::assertSame([str_repeat('x', 200000), 'y'], Field::pgArray('{"' . str_repeat('x', 200000) . '",y}', 'string', 'M', 'v'));
+        self::assertSame([null, null, null, null], [Field::optStringList(null, 'M', 'v'), Field::optIntList(null, 'M', 'v'), Field::optFloatList(null, 'M', 'v'), Field::optBoolList(null, 'M', 'v')]);
+        self::assertSame([str_repeat('x', 200000), 'y'], Field::stringList('{"' . str_repeat('x', 200000) . '",y}', 'M', 'v'));
 
         [$null] = self::values($db, 'postgres', "SELECT ARRAY['a', NULL]::text[] AS v");
-        self::assertFailure(static fn () => Field::pgArray($null, 'string', 'M', 'v'), 'TYPE_MISMATCH', 'v', 'string', 'null', 'null');
+        self::assertFailure(static fn () => Field::stringList($null, 'M', 'v'), 'TYPE_MISMATCH', 'v', 'string', 'null', 'null');
         [$nested] = self::values($db, 'postgres', "SELECT '{{1,2},{3,4}}'::int4[] AS v");
-        self::assertFailure(static fn () => Field::pgArray($nested, 'int', 'M', 'v'), 'TYPE_MISMATCH', 'v', 'arr(int)', 'string', '{{1,2},{3,4}}');
-        self::assertFailure(static fn () => Field::optPgArray(5, 'int', 'M', 'v'), 'TYPE_MISMATCH', 'v', 'opt(arr(int))', 'int', '5');
-        self::assertFailure(static fn () => Field::pgArray('{a}', 'int', 'M', 'v'), 'TYPE_MISMATCH', 'v', 'int', 'string', 'a');
+        self::assertFailure(static fn () => Field::intList($nested, 'M', 'v'), 'TYPE_MISMATCH', 'v', 'arr(int)', 'string', '{{1,2},{3,4}}');
+        self::assertFailure(static fn () => Field::optIntList(5, 'M', 'v'), 'TYPE_MISMATCH', 'v', 'opt(arr(int))', 'int', '5');
+        self::assertFailure(static fn () => Field::intList('{a}', 'M', 'v'), 'TYPE_MISMATCH', 'v', 'int', 'string', 'a');
+    }
+
+    /** The array columns of a table: values, no elements, no array, and an element that is NULL. */
+    public function testPostgresArrayColumns(): void
+    {
+        $db = self::connect('postgres');
+        $uuid = '3f1c2f0e-0000-4000-8000-000000000001';
+        $columns = [
+            'TEXT' => ['string', "{a,\"b,c\",\"\",\"NULL\",\"q\\\"\\\\q\",あ}", ['a', 'b,c', '', 'NULL', 'q"\\q', 'あ']],
+            'INT' => ['int', '{1,-2147483648}', [1, -2147483648]],
+            'BIGINT' => ['int', '{9223372036854775807,-9223372036854775808}', [PHP_INT_MAX, PHP_INT_MIN]],
+            'NUMERIC' => ['string', '{500.00,1.5,NaN}', ['500.00', '1.5', 'NaN']],
+            'DOUBLE PRECISION' => ['float', '{1.1,2,-Infinity}', [1.1, 2.0, -INF]],
+            'BOOLEAN' => ['bool', '{t,f}', [true, false]],
+            'TIMESTAMP' => ['string', '{"2026-06-01 04:30:00.5",infinity}', ['2026-06-01 04:30:00.5', 'infinity']],
+            'UUID' => ['string', "{{$uuid}}", [$uuid]],
+        ];
+        foreach ($columns as $type => [$element, $literal, $want]) {
+            $t = self::table($db, 'arrays', "id INT, v {$type}[]");
+            $db->prepare("INSERT INTO {$t} VALUES (1, ?), (2, '{}'), (3, NULL), (4, ARRAY[NULL]::{$type}[])")->execute([$literal]);
+            [$full, $empty, $none, $null] = array_column(self::on($db, 'postgres', static fn (): array => Rt::query("SELECT v FROM {$t} ORDER BY id", [], ['v'])), 0);
+            [$list, $opt] = ["{$element}List", 'opt' . ucfirst($element) . 'List'];
+            self::assertSame([$want, []], [Field::$list($full, 'M', 'v'), Field::$list($empty, 'M', 'v')], $type);
+            self::assertSame([$want, [], null], [Field::$opt($full, 'M', 'v'), Field::$opt($empty, 'M', 'v'), Field::$opt($none, 'M', 'v')], $type);
+            self::assertFailure(static fn () => Field::$list($none, 'M', 'v'), 'TYPE_MISMATCH', 'v', "arr({$element})", 'null', 'null');
+            self::assertFailure(static fn () => Field::$opt($null, 'M', 'v'), 'TYPE_MISMATCH', 'v', $element, 'null', 'null');
+        }
+        self::assertSame('MISSING_PROP', self::errorOf(static fn () => Field::stringList(AbsentColumn::Value, 'M', 'v'))->failureCode);
     }
 
     public function testOtherFieldsFailWithTheirNames(): void

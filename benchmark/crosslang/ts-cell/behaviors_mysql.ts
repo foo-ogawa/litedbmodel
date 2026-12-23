@@ -1172,13 +1172,13 @@ function run_upsert(h$executeSQL: Handler | undefined, input: Scope): Value {
   // ── op 'n0' (executeSQL) ──
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n0: Record<string, Value> = {
-    "opts": ({ "db": null, "guard": null, "whereDynamic": null, "write": ({ "returning": true }) }),
+    "opts": ({ "db": null, "guard": null, "whereDynamic": null, "write": ({ "returning": false }) }),
     "params": [cgp_slBind(input, "email"), cgp_slBind(input, "name")],
-    "sql": "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE email = VALUES(email), name = VALUES(name) RETURNING id /*scp:pk=id;ai=id;conflict=email*/",
+    "sql": "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE email = VALUES(email), name = VALUES(name)",
   };
   const o_n0 = h$executeSQL(ports_n0, { nodeId: "n0", component: "executeSQL" });
   if ("error" in o_n0) throw new PlanFailure("OP_FAILED", `operation 'n0' failed under 'fail' policy: ${o_n0.error}`);
-  const r_n0: Value = cf$23("n0", o_n0.ok, "result");
+  const r_n0: Value = cf$21("n0", o_n0.ok, "result");
   return r_n0;
 }
 
@@ -1186,13 +1186,13 @@ async function run_upsert_async(h$executeSQL: AsyncHandler | undefined, input: S
   // ── op 'n0' (executeSQL) ──
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n0: Record<string, Value> = {
-    "opts": ({ "db": null, "guard": null, "whereDynamic": null, "write": ({ "returning": true }) }),
+    "opts": ({ "db": null, "guard": null, "whereDynamic": null, "write": ({ "returning": false }) }),
     "params": [cgp_slBind(input, "email"), cgp_slBind(input, "name")],
-    "sql": "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE email = VALUES(email), name = VALUES(name) RETURNING id /*scp:pk=id;ai=id;conflict=email*/",
+    "sql": "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE email = VALUES(email), name = VALUES(name)",
   };
   const o_n0 = await h$executeSQL(ports_n0, { nodeId: "n0", component: "executeSQL" });
   if ("error" in o_n0) throw new PlanFailure("OP_FAILED", `operation 'n0' failed under 'fail' policy: ${o_n0.error}`);
-  const r_n0: Value = cf$23("n0", o_n0.ok, "result");
+  const r_n0: Value = cf$21("n0", o_n0.ok, "result");
   return r_n0;
 }
 
@@ -2440,10 +2440,6 @@ export interface WriteMode {
   "returning": boolean;
 }
 
-export interface IdRow {
-  "id": bigint;
-}
-
 export interface NewUser {
   "email": string;
   "name": string;
@@ -2452,6 +2448,10 @@ export interface NewUser {
 export interface UserPatch {
   "id": bigint;
   "name": string;
+}
+
+export interface IdRow {
+  "id": bigint;
 }
 
 // marshalUserRow — materialize a boxed Value into UserRow by reading each declared field (de-interpreted
@@ -2670,11 +2670,11 @@ export function marshalOutput_update(__raw: Value): WriteSummary[] {
   return (__raw as Value[]).map((__e): WriteSummary => marshalWriteSummary(__e));
 }
 
-// marshalOutput_upsert — materialize component 'upsert' output into its declared outputType (IdRow[]).
+// marshalOutput_upsert — materialize component 'upsert' output into its declared outputType (WriteSummary[]).
 // The straight-line body already produced the canonical Value; this retypes it (tsc-checked shape
 // walk). Runtime-equivalent under erasure (same value, retyped) — the equivalence pin holds.
-export function marshalOutput_upsert(__raw: Value): IdRow[] {
-  return (__raw as Value[]).map((__e): IdRow => marshalIdRow(__e));
+export function marshalOutput_upsert(__raw: Value): WriteSummary[] {
+  return (__raw as Value[]).map((__e): WriteSummary => marshalWriteSummary(__e));
 }
 
 // marshalOutput_createMany — materialize component 'createMany' output into its declared outputType (WriteSummary[]).
@@ -2739,7 +2739,7 @@ export interface BindTyped {
   "compositeRelations": (input?: Scope) => TenantUserWithPosts[];
   "create": (input?: Scope) => WriteSummary[];
   "update": (input?: Scope) => WriteSummary[];
-  "upsert": (input?: Scope) => IdRow[];
+  "upsert": (input?: Scope) => WriteSummary[];
   "createMany": (input?: Scope) => WriteSummary[];
   "upsertMany": (input?: Scope) => WriteSummary[];
   "updateMany": (input?: Scope) => WriteSummary[];
@@ -2762,7 +2762,7 @@ export interface BindTypedAsync {
   "compositeRelations": (input?: Scope) => Promise<TenantUserWithPosts[]>;
   "create": (input?: Scope) => Promise<WriteSummary[]>;
   "update": (input?: Scope) => Promise<WriteSummary[]>;
-  "upsert": (input?: Scope) => Promise<IdRow[]>;
+  "upsert": (input?: Scope) => Promise<WriteSummary[]>;
   "createMany": (input?: Scope) => Promise<WriteSummary[]>;
   "upsertMany": (input?: Scope) => Promise<WriteSummary[]>;
   "updateMany": (input?: Scope) => Promise<WriteSummary[]>;
@@ -2792,7 +2792,7 @@ export function bindTyped(handlers: Handlers): BindTyped {
     "compositeRelations": (input?: Scope): TenantUserWithPosts[] => marshalOutput_compositeRelations(__runners["compositeRelations"](input)),
     "create": (input?: Scope): WriteSummary[] => marshalOutput_create(__runners["create"](input)),
     "update": (input?: Scope): WriteSummary[] => marshalOutput_update(__runners["update"](input)),
-    "upsert": (input?: Scope): IdRow[] => marshalOutput_upsert(__runners["upsert"](input)),
+    "upsert": (input?: Scope): WriteSummary[] => marshalOutput_upsert(__runners["upsert"](input)),
     "createMany": (input?: Scope): WriteSummary[] => marshalOutput_createMany(__runners["createMany"](input)),
     "upsertMany": (input?: Scope): WriteSummary[] => marshalOutput_upsertMany(__runners["upsertMany"](input)),
     "updateMany": (input?: Scope): WriteSummary[] => marshalOutput_updateMany(__runners["updateMany"](input)),
@@ -2821,7 +2821,7 @@ export function bindTypedAsync(handlers: AsyncHandlers): BindTypedAsync {
     "compositeRelations": async (input?: Scope): Promise<TenantUserWithPosts[]> => marshalOutput_compositeRelations(await __runners["compositeRelations"](input)),
     "create": async (input?: Scope): Promise<WriteSummary[]> => marshalOutput_create(await __runners["create"](input)),
     "update": async (input?: Scope): Promise<WriteSummary[]> => marshalOutput_update(await __runners["update"](input)),
-    "upsert": async (input?: Scope): Promise<IdRow[]> => marshalOutput_upsert(await __runners["upsert"](input)),
+    "upsert": async (input?: Scope): Promise<WriteSummary[]> => marshalOutput_upsert(await __runners["upsert"](input)),
     "createMany": async (input?: Scope): Promise<WriteSummary[]> => marshalOutput_createMany(await __runners["createMany"](input)),
     "upsertMany": async (input?: Scope): Promise<WriteSummary[]> => marshalOutput_upsertMany(await __runners["upsertMany"](input)),
     "updateMany": async (input?: Scope): Promise<WriteSummary[]> => marshalOutput_updateMany(await __runners["updateMany"](input)),

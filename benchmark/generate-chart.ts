@@ -12,7 +12,7 @@ import * as fs from 'fs/promises';
 import { realpathSync } from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { ORM_SERIES, BASELINE_SERIES, type OrmSeries } from './orm-series.js';
+import { OPERATION_NOTES, ORM_SERIES, BASELINE_SERIES, type OrmSeries } from './orm-series.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -163,6 +163,10 @@ export function generateSVG(rows: BenchmarkRow[]): string {
 
     // Operation label
     svg += `    <text x="-10" y="${groupY + groupHeight / 2}" text-anchor="end" dominant-baseline="middle" class="op-label">${escapeXml(op)}</text>\n`;
+    const note = OPERATION_NOTES[op];
+    if (note !== undefined) {
+      svg += `    <text x="-10" y="${groupY + groupHeight / 2 + 13}" text-anchor="end" dominant-baseline="middle" class="axis-label">${escapeXml(note)}</text>\n`;
+    }
 
     // Bars for each ORM
     for (let ormIdx = 0; ormIdx < ORM_SERIES.length; ormIdx++) {

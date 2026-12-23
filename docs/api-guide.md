@@ -146,6 +146,8 @@ See: [DBModel.find](api/classes/DBModel.md#find), [DBModel.findOne](api/classes/
 
 ### Create Records
 
+Every write needs an open transaction: the examples of this guide run inside `DBModel.transaction()`.
+
 ```typescript
 // Create single record
 const pkey = await User.create([
@@ -307,13 +309,13 @@ await User.transaction(async () => {
   // Auto-commit on success, auto-rollback on error
 });
 
-// Nested transactions (savepoints)
+// A nested transaction joins the outer one
 await User.transaction(async () => {
   await User.create([[User.name, 'User 1']]);
   
   await User.transaction(async () => {
     await User.create([[User.name, 'User 2']]);
-    // Inner transaction creates a savepoint
+    // An error here undoes both
   });
 });
 ```

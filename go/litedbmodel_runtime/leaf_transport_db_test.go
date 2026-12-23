@@ -87,6 +87,26 @@ func insT(ctx context.Context, id int64, v string) (wire.WireValue, error) {
 	return ExecuteSQL(ctx, sqlPayload([]wire.WireValue{wire.WireInt(id), wire.WireStr(v)}, "INSERT INTO t (id, v) VALUES (?, ?)", true))
 }
 
+// inTx runs body in one transaction, and commits it.
+func inTx(t *testing.T, ctx context.Context, body func(tx context.Context)) {
+	t.Helper()
+	if err := WithAmbientTransaction(ctx, func(tx context.Context) error { body(tx); return nil }); err != nil {
+		t.Fatalf("transaction: %v", err)
+	}
+}
+
+// seedT writes rows 1, 2 and 3.
+func seedT(t *testing.T, ctx context.Context) {
+	t.Helper()
+	inTx(t, ctx, func(tx context.Context) {
+		for i, v := range []string{"a", "b", "c"} {
+			if _, err := insT(tx, int64(i+1), v); err != nil {
+				t.Fatalf("seed: %v", err)
+			}
+		}
+	})
+}
+
 // countT reads COUNT(*) via ExecuteSQL (the covered read path) and returns the single numeric cell.
 func countT(t *testing.T, ctx context.Context) string {
 	t.Helper()
@@ -112,10 +132,13 @@ func TestExecuteSQL_WriteSummaryShape(t *testing.T) {
 	db, ctx := openBoundT(t)
 	defer db.Close()
 
-	out, err := insT(ctx, 7, "a")
-	if err != nil {
-		t.Fatalf("insert: %v", err)
-	}
+	var out wire.WireValue
+	inTx(t, ctx, func(tx context.Context) {
+		var err error
+		if out, err = insT(tx, 7, "a"); err != nil {
+			t.Fatalf("insert: %v", err)
+		}
+	})
 	lp := out.AsList()
 	if lp.Kind != wireProbeGot || lp.Got.Len() != 1 {
 		t.Fatalf("write summary: want a 1-row list, got kind=%d len=%d", lp.Kind, lp.Got.Len())
@@ -170,20 +193,24 @@ func TestWithAmbientTransaction_CommitsOnOkRollsBackOnErr(t *testing.T) {
 }
 
 // The transaction binds only the context it hands its body: the caller's context still carries the
-// non-tx ExecutionContext, so a plain ExecuteSQL write with it AFTER the tx runs on the bound (non-tx)
-// connection and persists.
+// non-tx ExecutionContext, so a write with it is outside the transaction, during it and after it, and is refused.
 func TestWithAmbientTransaction_LeavesTheCallerContextUnchanged(t *testing.T) {
 	db, ctx := openBoundT(t)
 	defer db.Close()
 
-	if err := WithAmbientTransaction(ctx, func(txCtx context.Context) error { _, e := insT(txCtx, 1, "a"); return e }); err != nil {
-		t.Fatalf("tx: %v", err)
+	inTx(t, ctx, func(tx context.Context) {
+		if _, err := insT(tx, 1, "a"); err != nil {
+			t.Fatalf("tx: %v", err)
+		}
+		if _, err := insT(ctx, 2, "b"); !isKind(err, "write_outside_transaction") {
+			t.Fatalf("the caller's context during the transaction: %v", err)
+		}
+	})
+	if _, err := insT(ctx, 3, "c"); !isKind(err, "write_outside_transaction") {
+		t.Fatalf("the caller's context after the transaction: %v", err)
 	}
-	if _, err := insT(ctx, 2, "b"); err != nil { // the caller's context — outside any tx
-		t.Fatalf("post-tx write: %v", err)
-	}
-	if got := countT(t, ctx); got != "2" {
-		t.Fatalf("row count = %s, want 2 (tx write + post-tx write)", got)
+	if got := countT(t, ctx); got != "1" {
+		t.Fatalf("row count = %s, want 1 (the transaction's)", got)
 	}
 }
 
@@ -209,11 +236,7 @@ func guardPayload(sql string, limit int64, model, relation string) wire.WireRow 
 func TestExecuteSQL_RelationGuardOnRawChildRows(t *testing.T) {
 	db, ctx := openBoundT(t)
 	defer db.Close()
-	for i, v := range []string{"a", "b", "c"} {
-		if _, err := insT(ctx, int64(i+1), v); err != nil {
-			t.Fatalf("seed: %v", err)
-		}
-	}
+	seedT(t, ctx)
 
 	// 3 rows > cap 2 ⇒ the transport raises before the rows are handed on.
 	_, err := ExecuteSQL(ctx, guardPayload("SELECT id, v FROM t ORDER BY id", 2, "t", "things"))
@@ -259,11 +282,7 @@ func TestExecuteSQL_RelationGuardOnRawChildRows(t *testing.T) {
 func TestExecuteSQL_DynamicWhereContinuesBoundedWhere(t *testing.T) {
 	db, ctx := openBoundT(t)
 	defer db.Close()
-	for i, v := range []string{"a", "b", "c"} {
-		if _, err := insT(ctx, int64(i+1), v); err != nil {
-			t.Fatalf("seed: %v", err)
-		}
-	}
+	seedT(t, ctx)
 
 	frag := wire.WireRowOf([]wire.WireField{
 		{Key: "skipped", Val: wire.WireBool(false)},
@@ -326,9 +345,11 @@ func TestExecuteSQL_Int64ParamAbove2Pow53IsExact(t *testing.T) {
 	out, err = ExecuteSQL(ctx, sqlPayload([]wire.WireValue{ids}, "SELECT v FROM t WHERE id IN (SELECT value FROM json_each(?))", false))
 	only("list id", out, err)
 	// a write by id touches the requested row, not its neighbour
-	if _, err := ExecuteSQL(ctx, sqlPayload([]wire.WireValue{wire.WireStr("updated"), wire.WireInt(target)}, "UPDATE t SET v = ? WHERE id = ?", true)); err != nil {
-		t.Fatalf("update: %v", err)
-	}
+	inTx(t, ctx, func(tx context.Context) {
+		if _, err := ExecuteSQL(tx, sqlPayload([]wire.WireValue{wire.WireStr("updated"), wire.WireInt(target)}, "UPDATE t SET v = ? WHERE id = ?", true)); err != nil {
+			t.Fatalf("update: %v", err)
+		}
+	})
 	var nv, tv string
 	if err := db.QueryRow("SELECT (SELECT v FROM t WHERE id = ?), (SELECT v FROM t WHERE id = ?)", neighbour, target).Scan(&nv, &tv); err != nil {
 		t.Fatalf("readback: %v", err)
@@ -356,11 +377,7 @@ func TestExecuteSQL_Int64ParamAbove2Pow53IsExact(t *testing.T) {
 func TestExecuteSQL_MissingOrMistypedFieldOfAPresentStructIsLoud(t *testing.T) {
 	db, ctx := openBoundT(t)
 	defer db.Close()
-	for i, v := range []string{"a", "b", "c"} {
-		if _, err := insT(ctx, int64(i+1), v); err != nil {
-			t.Fatalf("seed: %v", err)
-		}
-	}
+	seedT(t, ctx)
 
 	sqlPort := port("sql", wire.WireStr("SELECT id, v FROM t ORDER BY id"))
 	paramsPort := port("params", wire.WireListOf(nil))

@@ -47,3 +47,8 @@ export const SUBJECT_SERIES: readonly OrmSeries[] = [RUNTIME_SERIES, CODEGEN_SER
  * operation, so this series reads 1.00x in every operation and the others read as multiples of it.
  */
 export const BASELINE_SERIES: OrmSeries = RUNTIME_SERIES;
+
+/** What the table and the chart write next to an operation whose columns send a different number of statements. */
+export const OPERATION_NOTES: Readonly<Record<string, string>> = {
+  'Update Many (10 different values)': 'litedbmodel: 1 SQL, others: 10 SQL',
+};

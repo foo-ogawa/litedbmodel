@@ -166,8 +166,12 @@ DBModel.setConfig({
 ### PostgreSQL prepared statements
 
 A PostgreSQL statement that repeats can run as a prepared statement, which PostgreSQL parses once per
-connection. The model API does this by default. Generated code does it when you turn it on, with
-`preparedStatements: true` in the config or on a pool of your own:
+connection.
+
+| | By default | To change it |
+|---|---|---|
+| `DBModel` | prepares a statement from its second time | `preparedStatements: false` in the config |
+| Generated code | does not prepare | `preparedStatements: true` in the config, or on a pool of your own |
 
 ```typescript
 const execAsync = new PooledAsyncContext(pgConnectionPool(pool, { preparedStatements: true }));
@@ -177,6 +181,8 @@ Set `preparedStatements: false` when:
 
 - a pooler does not allow prepared statements, such as PgBouncer in transaction mode without
   `max_prepared_statements`.
+- you connect through Amazon RDS Proxy. A prepared statement pins the client to one database connection, so the
+  proxy shares fewer of them.
 - the application keeps running while you change a table. A statement prepared before `ALTER TABLE` fails with
   `cached plan must not change result type` until its connection closes.
 - a statement takes lists of very different sizes. PostgreSQL may keep one plan for all of them.
@@ -238,20 +244,22 @@ DBModel.setConfig({
   // driver: 'sqlite',   // for SQLite (use database: './data.db')
 });
 
-// 3. CRUD operations
-await User.create([
-  [User.name, 'John'],
-  [User.email, 'john@example.com'],
-]);
-await User.update([[User.id, 1]], [[User.name, 'Jane']]);
-await User.delete([[User.is_active, false]]);
+// 3. CRUD operations: every write is inside a transaction
+await DBModel.transaction(async () => {
+  await User.create([
+    [User.name, 'John'],
+    [User.email, 'john@example.com'],
+  ]);
+  await User.update([[User.id, 1]], [[User.name, 'Jane']]);
+  await User.delete([[User.is_active, false]]);
+});
 
 // Read operations
 const users = await User.find([[User.is_active, true]]);
 const john = await User.findOne([[User.email, 'john@example.com']]);
 
 // With returning: true → get PkeyResult for re-fetching
-const created = await User.create([...], { returning: true });
+const created = await DBModel.transaction(() => User.create([...], { returning: true }));
 const [newUser] = await User.findById(created);
 ```
 
@@ -363,12 +371,11 @@ that is a schema decision no client-side conversion can substitute for.
 ### Values in generated code
 
 `find()` returns the values of the table above. The code generated from declared endpoints returns the values
-below, in TypeScript, Go, Python and PHP. (For Rust, see
-[docs/architecture.md](./docs/architecture.md), §10 and §13.)
+below, in every language.
 
 | Declared type | Returned as | PostgreSQL | MySQL | SQLite |
 |---|---|---|---|---|
-| `INTEGER`, `BIGINT`, `SERIAL` … | an integer (`bigint` in TypeScript, `int64` in Go) | `9223372036854775807` | the same; a `BIGINT UNSIGNED` above that fails | the same |
+| `INTEGER`, `BIGINT`, `SERIAL` … | an integer (`bigint` in TypeScript, `int64` in Go, `i64` in Rust) | `9223372036854775807` | the same; a `BIGINT UNSIGNED` above that fails | the same |
 | `REAL`, `FLOAT`, `DOUBLE` | a float | `1.1` | `1.1`; see `FLOAT` below | `1.1` |
 | `NUMERIC`, `DECIMAL` | a string | `"500.00"` | `"500.00"` | the stored number: `500.00` reads `"500"`, `12.50` reads `"12.5"` |
 | `MONEY` | a string | `"$1,234.50"` | – | – |
@@ -387,12 +394,12 @@ A SQL `NULL` is `null` (`nil`, `None`). A value of another type than the declare
 `TYPE_MISMATCH`. What differs in spite of the table:
 
 - **MySQL `FLOAT` with more than 6 digits.** MySQL writes a `FLOAT` as text with 6 digits, so TypeScript,
-  Python and PHP read `16777216` as `16777200`. Go reads `16777216`. Declare the column `DOUBLE` or `DECIMAL`
+  Python and PHP read `16777216` as `16777200`. Go and Rust read `16777216`. Declare the column `DOUBLE` or `DECIMAL`
   when you need the digits.
 - **A whole float in a MySQL expression you write yourself.** TypeScript, Go and PHP send `2.0` as `2`, so
-  `? / 3` is a decimal division (`0.6667`); Python sends a float (`0.6666666666666666`). Write the constant as a
+  `? / 3` is a decimal division (`0.6667`); Python and Rust send a float (`0.6666666666666666`). Write the constant as a
   float, `? / 3E0`, to get the same result everywhere. A value written to a column is the same in every language.
-- **Booleans in a list bound on MySQL.** The list is bound as JSON. TypeScript writes its booleans as `1` / `0`,
+- **Booleans in a list bound on MySQL.** The list is bound as JSON. TypeScript and Rust write its booleans as `1` / `0`,
   the others as `true` / `false`. Generated code declares the type of the elements, so its result is the same;
   it matters only in SQL of your own that reads the elements without a type.
 - **`SUM` and `AVG`.** A database widens the result: `SUM` of a PostgreSQL `BIGINT`, a MySQL `SUM` of integers,
@@ -413,8 +420,8 @@ open a connection for you apply the settings the table needs. For your own conne
 | TypeScript | a `mysql2/promise` pool | Create it with the options `mysqlDeboxPoolOptions` (from `litedbmodel/scp`). Without them a date is a `Date` and fails with `TYPE_MISMATCH`. |
 | Go | a `*sql.DB` of `sql.Open("mysql", …)` | A write with `RETURNING` fails; `OpenMysql` opens a connection that supports it. The rows affected by an `UPDATE` do not include the ones that already had the values, unless the DSN has `clientFoundRows=true`. |
 | Go | a `*sql.DB` of `sql.Open("pgx", …)` | A `TIMESTAMPTZ` is returned in UTC, not in the session's time zone. `OpenPostgres` returns the server's text. |
-| Python | a `sqlite3` connection | Each write outside a transaction is committed by itself. See [python/README.md](./python/README.md). |
-| PHP | a `\PDO` | See [php/README.md](./php/README.md) for the attributes that matter, mostly on MySQL. |
+| Python | a `sqlite3` connection | A write runs in the transaction you started with `conn.execute("BEGIN")`, or inside `transaction()`; `with conn:` alone starts none. See [python/README.md](./python/README.md). |
+| PHP | a `\PDO` | A write runs in the transaction you started with `beginTransaction()`, or inside `transaction()`. On SQLite, PHP 8.3 and older do not see one started with `exec('BEGIN')`. See [php/README.md](./php/README.md), also for the attributes that matter, mostly on MySQL. |
 
 ### Column Options
 
@@ -502,6 +509,8 @@ interface PkeyResult {
 **With `returning: true`:** Returns `PkeyResult` with affected primary keys.
 
 > **Note:** `PkeyResult.key` always contains primary key column(s), regardless of `keyColumns` used in `updateMany`.
+
+Every write needs an open transaction: the examples below run inside `DBModel.transaction()`.
 
 ### create / createMany
 
@@ -830,7 +839,7 @@ await User.find([
 
 ## Declarative SKIP Pattern
 
-Conditional fields without if-statements:
+Conditional fields without if-statements (the writes run inside `DBModel.transaction()`):
 
 ```typescript
 import { SKIP } from 'litedbmodel';
@@ -1525,6 +1534,22 @@ DBModel.setConfig(
 );
 ```
 
+### Connections
+
+A config has one pool, and a second one for the writer when it has a `writerConfig`. Models, transactions and
+`getDBHandler()` all use them.
+
+- **How many**: each pool opens up to `max` connections (default 10). A class with its own config has its own pools, so the
+  most a process opens is `max` × the classes with a config, for the reader and again for the writer.
+- **`writerConfig`**: what it leaves out is that of the main config, `user` and `password` included.
+- **The pool itself**: `getDBHandler().getPool()` is the reader's pool. The writer's is `getWriterPool()` of the driver:
+  `(getDBHandler().getDriver() as PostgresDriver).getWriterPool()`, `null` without a `writerConfig`. Listeners you add and
+  options you change, such as a new password, count for every statement of the config. Change both pools when there are two.
+- **`setConfig()` and `closeAllPools()`** lead to new pools. Add your listeners and options again.
+- **A second connection**: inside `DBModel.transaction()`, `getDBHandler()` takes another connection of the same pool. When
+  transactions hold all `max` of them, it fails after `timeout` seconds (default 30) and the transaction is undone. Use the
+  models or `DBModel.execute()`, which run on the connection of the transaction.
+
 ### Connection Routing Rules
 
 | Context | Connection | Write Allowed |
@@ -1538,6 +1563,17 @@ DBModel.setConfig(
 **Request scope:** a request is the scope opened by `Middleware.run(fn)` at the request entry (e.g. Fastify: `fastify.addHook('onRequest', (req, reply, done) => Middleware.run(done))`). After a request commits, every read of that request — at any `await` depth — goes to the writer for `writerStickyDuration`; concurrent requests keep reading from the reader. Outside a request scope, a read after a commit goes to the reader.
 
 **Important:** Write operations (`create()`, `update()`, `delete()`) require a transaction. Attempting to write outside a transaction throws an error.
+
+The same holds for generated code. A write it declares runs only inside a transaction open on the context it runs on:
+start one with `transaction()`, or on better-sqlite3 with the driver's own `db.transaction()`. A transaction of another
+database or another context does not count. The error is `WriteOutsideTransactionError`, and nothing is sent. SQL you run
+yourself (`execute()`, `query()`) is not checked.
+
+Inside one transaction, use either `DBModel` or generated code, not both. They run on connections of their own, also when both
+are given the same database, so one transaction cannot hold the writes of both. A generated write inside
+`DBModel.transaction()` fails with `WriteOutsideTransactionError`, and so does `User.create()` inside the `transaction()` of
+generated code. A mixed read does not fail, but it does not see the rows the transaction has not committed yet, and it may go to
+a replica. With a transaction open on both, each commits on its own: undoing one does not undo the other.
 
 ### Transaction Options
 
@@ -1620,7 +1656,8 @@ export const Article = ArticleModel.asModel();
 
 ### Independent Transactions
 
-Each database has its own transaction context:
+Each database has its own transaction context. So does a model class on which you call `setConfig()`: write it inside its own
+`transaction()`, not `DBModel.transaction()`.
 
 ```typescript
 // BaseDB transaction
@@ -1643,7 +1680,7 @@ const article = await CmsDB.withWriter(async () => {
 
 | Resource | Scope | Description |
 |----------|-------|-------------|
-| Connection Handler | Per DBBase | Each base class has its own connection pool |
+| Connection Handler | Per DBBase | Each base class has its own connection pools ([Connections](#connections)) |
 | Transaction Context | Per DBBase | `AsyncLocalStorage` isolated per base class |
 | Writer Context | Per DBBase | `withWriter()` isolated per base class |
 | Sticky Timer | Per DBBase, per request | Only the request (`Middleware.run` scope) that committed reads from the writer; concurrent requests keep reading from the reader |
@@ -1694,6 +1731,8 @@ the database's own code (SQLSTATE, error number, SQLite code).
 | `constraint_violation` | none | another constraint, such as an exclusion constraint |
 | `retryable` | none | a deadlock, a serialization failure, a MySQL lock wait timeout, or a busy SQLite database |
 | `driver_error` | none | any other error of the database |
+| `write_outside_transaction` | none | a write that was not sent, because no transaction is open where it runs |
+| `write_in_read_only_context` | none | a write that was not sent, because it is inside `withWriter()` |
 
 | Language | Function | Result when the database did not report a failure | The driver's own error |
 |---|---|---|---|
@@ -1701,6 +1740,7 @@ the database's own code (SQLSTATE, error number, SQLite code).
 | Go | `SqlFailureOf(err)` | `nil` | `errors.As(err, &pgErr)` |
 | Python | `sql_failure_of(e)` | `None` | `cause` |
 | PHP | `SqlFailure::of($e)` | `null` | `wrapped` |
+| Rust | `sql_failure_of(&e)` | `None` | `source()` |
 
 ```typescript
 import { sqlFailureOf } from 'litedbmodel';
@@ -1736,7 +1776,9 @@ except repo.BehaviorError as e:
 }
 ```
 
-In Rust, a failure of generated code carries only the driver's message.
+```rust
+Err(e) if sql_failure_of(&e).is_some_and(|f| f.constraint == Some(ConstraintKind::Unique)) => conflict(),
+```
 
 > **The message of a database failure can hold values of your data.** PostgreSQL writes the key into it
 > (`Key (email)=(a@b.c) already exists.`), and MySQL the duplicate entry. Do not return it to a client, and

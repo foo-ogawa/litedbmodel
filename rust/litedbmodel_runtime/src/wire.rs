@@ -56,6 +56,7 @@ pub struct BehaviorError {
     pub code: String,
     pub message: String,
     pub detail: Option<Box<ErrorDetail>>,
+    pub cause: Option<std::sync::Arc<dyn std::error::Error + Send + Sync>>,
 }
 
 impl BehaviorError {
@@ -64,6 +65,7 @@ impl BehaviorError {
             code: code.into(),
             message: message.into(),
             detail: None,
+            cause: None,
         }
     }
     /// The same failure carrying the leaf's structured Error Value.
@@ -76,6 +78,7 @@ impl BehaviorError {
             code: code.into(),
             message: message.into(),
             detail: Some(Box::new(detail)),
+            cause: None,
         }
     }
     /// The stable failure code (byte-equal to run_behavior) WITHOUT a bc-runtime type.
@@ -93,7 +96,13 @@ impl std::fmt::Display for BehaviorError {
         write!(f, "{}: {}", self.code, self.message)
     }
 }
-impl std::error::Error for BehaviorError {}
+impl std::error::Error for BehaviorError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.cause
+            .as_deref()
+            .map(|cause| cause as &(dyn std::error::Error + 'static))
+    }
+}
 
 // Probe<T> — the outcome of classifying one wire attribute against a declared type. Got carries
 // the matched value MOVED OUT of the wire (a number arrives already native, so there is nothing to parse

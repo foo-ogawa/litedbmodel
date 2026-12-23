@@ -15,13 +15,14 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use litedbmodel_runtime::{
-    for_driver, seam_execute, seam_run, transaction, ConfigDialect, ConnectionConfig, Driver,
-    MysqlDriver, PostgresDriver, StatementIntent, TransactionOptions, TxDialect, Value,
+    blocking::{transaction, wait},
+    for_driver, ConfigDialect, ConnectionConfig, Driver, MysqlDriver, PostgresDriver, SqlFailure,
+    StatementIntent, TransactionOptions, TxDialect, Value,
 };
 
 mod common;
 
-use common::{env, first_i64, MYSQL_DB};
+use common::{env, first_i64, outside, seam_execute, seam_run, Ddl, MYSQL_DB};
 
 const GATE: &str = "LITEDBMODEL_TX_BOUNDARY";
 
@@ -142,24 +143,40 @@ fn config(
 }
 
 /// Check out POOL_SIZE connections at once, read each one's server-side id, and return them all.
-fn pool_ids(driver: &dyn Driver, id_sql: &str) -> Vec<i64> {
-    let mut txs: Vec<_> = (0..POOL_SIZE)
-        .map(|_| driver.acquire_tx().expect("checkout"))
-        .collect();
-    let ids = txs
-        .iter_mut()
-        .map(|tx| first_i64(&tx.execute(id_sql, &[]).expect("connection id")))
-        .collect();
-    for tx in txs {
-        tx.release(false).expect("release");
+fn pool_ids(driver: &Arc<dyn Driver>, id_sql: &str) -> Vec<i64> {
+    fn hold(
+        driver: &Arc<dyn Driver>,
+        dialect: TxDialect,
+        id_sql: &str,
+        left: usize,
+    ) -> Result<Vec<i64>, SqlFailure> {
+        if left == 0 {
+            return Ok(Vec::new());
+        }
+        transaction(
+            &for_driver(driver.clone()),
+            dialect,
+            &TransactionOptions::default(),
+            |tx| {
+                let id = first_i64(&seam_execute(tx, id_sql, &[], &StatementIntent::read())?);
+                let mut ids = outside(|| hold(driver, dialect, id_sql, left - 1))?;
+                ids.push(id);
+                Ok(ids)
+            },
+        )
     }
-    ids
+    let dialect = if driver.dialect() == "mysql" {
+        TxDialect::Mysql
+    } else {
+        TxDialect::Postgres
+    };
+    hold(driver, dialect, id_sql, POOL_SIZE as usize).expect("connections")
 }
 
 #[allow(clippy::too_many_arguments)]
 fn tx_retry_after_killed_pool(
-    driver: &dyn Driver,
-    admin: &dyn Driver,
+    driver: &Arc<dyn Driver>,
+    admin: &Arc<dyn Driver>,
     proxy: &StaleProxy,
     dialect: TxDialect,
     tbl: &str,
@@ -167,7 +184,7 @@ fn tx_retry_after_killed_pool(
     kill_sql: &dyn Fn(i64) -> String,
     insert_sql: &str,
 ) {
-    let admin_ctx = for_driver(admin);
+    let admin_ctx = for_driver(admin.clone());
     let ids = pool_ids(driver, id_sql);
     proxy.stale();
     for id in ids {
@@ -177,7 +194,7 @@ fn tx_retry_after_killed_pool(
         retry_duration_ms: 1,
         ..TransactionOptions::default()
     };
-    transaction(&for_driver(driver), dialect, &options, |tx| {
+    transaction(&for_driver(driver.clone()), dialect, &options, |tx| {
         seam_run(
             tx,
             insert_sql,
@@ -216,21 +233,23 @@ fn tx_retry_after_killed_pool_pg() {
         )
         .resolve()
     };
-    let admin =
-        PostgresDriver::connect_with_config(&cfg(&host, port.parse().unwrap())).expect("pg admin");
+    let admin = Arc::new(
+        PostgresDriver::connect_with_config(&cfg(&host, port.parse().unwrap())).expect("pg admin"),
+    );
     let tbl = "conn_retry_rust";
     admin
-        .exec_ddl(&[
+        .ddl(&[
             format!("DROP TABLE IF EXISTS {tbl}"),
             format!("CREATE TABLE {tbl} (id serial PRIMARY KEY, label text NOT NULL)"),
         ])
         .expect("pg reset");
     let proxy = StaleProxy::start(format!("{host}:{port}"));
-    let driver =
-        PostgresDriver::connect_with_config(&cfg("127.0.0.1", proxy.port)).expect("pg connect");
+    let driver = Arc::new(
+        PostgresDriver::connect_with_config(&cfg("127.0.0.1", proxy.port)).expect("pg connect"),
+    );
     tx_retry_after_killed_pool(
-        &driver,
-        &admin,
+        &(driver.clone() as Arc<dyn Driver>),
+        &(admin.clone() as Arc<dyn Driver>),
         &proxy,
         TxDialect::Postgres,
         tbl,
@@ -239,7 +258,7 @@ fn tx_retry_after_killed_pool_pg() {
         &format!("INSERT INTO {tbl} (label) VALUES ($1)"),
     );
     admin
-        .exec_ddl(&[format!("DROP TABLE IF EXISTS {tbl}")])
+        .ddl(&[format!("DROP TABLE IF EXISTS {tbl}")])
         .expect("pg drop");
 }
 
@@ -261,21 +280,33 @@ fn tx_retry_after_killed_pool_mysql() {
         )
         .resolve()
     };
-    let admin =
-        MysqlDriver::connect_with_config(&cfg(&host, port.parse().unwrap())).expect("mysql admin");
+    let admin = Arc::new(
+        wait(MysqlDriver::connect_with_config(&cfg(
+            &host,
+            port.parse().unwrap(),
+        )))
+        .expect("tokio")
+        .expect("mysql admin"),
+    );
     let tbl = "conn_retry_rust";
     admin
-        .exec_ddl(&[
+        .ddl(&[
             format!("DROP TABLE IF EXISTS {tbl}"),
             format!("CREATE TABLE {tbl} (id int AUTO_INCREMENT PRIMARY KEY, label varchar(32) NOT NULL)"),
         ])
         .expect("mysql reset");
     let proxy = StaleProxy::start(format!("{host}:{port}"));
-    let driver =
-        MysqlDriver::connect_with_config(&cfg("127.0.0.1", proxy.port)).expect("mysql connect");
+    let driver = Arc::new(
+        wait(MysqlDriver::connect_with_config(&cfg(
+            "127.0.0.1",
+            proxy.port,
+        )))
+        .expect("tokio")
+        .expect("mysql connect"),
+    );
     tx_retry_after_killed_pool(
-        &driver,
-        &admin,
+        &(driver.clone() as Arc<dyn Driver>),
+        &(admin.clone() as Arc<dyn Driver>),
         &proxy,
         TxDialect::Mysql,
         tbl,
@@ -284,7 +315,7 @@ fn tx_retry_after_killed_pool_mysql() {
         &format!("INSERT INTO {tbl} (label) VALUES (?)"),
     );
     admin
-        .exec_ddl(&[format!("DROP TABLE IF EXISTS {tbl}")])
+        .ddl(&[format!("DROP TABLE IF EXISTS {tbl}")])
         .expect("mysql drop");
 }
 
@@ -304,55 +335,62 @@ fn tx_retry_after_admin_shutdown_pg() {
         env("TEST_DB_PASSWORD", "testpass"),
     )
     .resolve();
-    let admin = PostgresDriver::connect_with_config(&cfg).expect("pg admin");
+    let admin = Arc::new(PostgresDriver::connect_with_config(&cfg).expect("pg admin"));
     let tbl = "conn_retry_rust_admin_shutdown";
     admin
-        .exec_ddl(&[
+        .ddl(&[
             format!("DROP TABLE IF EXISTS {tbl}"),
             format!("CREATE TABLE {tbl} (id serial PRIMARY KEY, label text NOT NULL)"),
         ])
         .expect("pg reset");
-    let driver = PostgresDriver::connect_with_config(&cfg).expect("pg connect");
+    let driver = Arc::new(PostgresDriver::connect_with_config(&cfg).expect("pg connect"));
     let attempts = AtomicU32::new(0);
     let options = TransactionOptions {
         retry_duration_ms: 1,
         ..TransactionOptions::default()
     };
-    transaction(&for_driver(&driver), TxDialect::Postgres, &options, |tx| {
-        if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
-            let pid = first_i64(&seam_execute(
-                tx,
-                "SELECT pg_backend_pid()::bigint AS id",
-                &[],
-                &StatementIntent::read(),
-            )?);
-            // Terminate this connection while a statement is in flight on it.
-            let kill_cfg = cfg.clone();
-            thread::spawn(move || {
-                thread::sleep(std::time::Duration::from_millis(200));
-                let killer = PostgresDriver::connect_with_config(&kill_cfg).expect("pg killer");
-                seam_execute(
-                    &for_driver(&killer),
-                    &format!("SELECT pg_terminate_backend({pid})"),
+    transaction(
+        &for_driver(driver.clone()),
+        TxDialect::Postgres,
+        &options,
+        |tx| {
+            if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+                let pid = first_i64(&seam_execute(
+                    tx,
+                    "SELECT pg_backend_pid()::bigint AS id",
                     &[],
-                    &StatementIntent::write(),
-                )
-                .expect("kill");
-            });
-            seam_execute(tx, "SELECT pg_sleep(5)", &[], &StatementIntent::read())?;
-        }
-        seam_run(
-            tx,
-            &format!("INSERT INTO {tbl} (label) VALUES ($1)"),
-            &[Value::Str("after-admin-shutdown".into())],
-            &StatementIntent::write(),
-        )
-    })
+                    &StatementIntent::read(),
+                )?);
+                // Terminate this connection while a statement is in flight on it.
+                let kill_cfg = cfg.clone();
+                thread::spawn(move || {
+                    thread::sleep(std::time::Duration::from_millis(200));
+                    let killer = Arc::new(
+                        PostgresDriver::connect_with_config(&kill_cfg).expect("pg killer"),
+                    );
+                    seam_execute(
+                        &for_driver(killer.clone()),
+                        &format!("SELECT pg_terminate_backend({pid})"),
+                        &[],
+                        &StatementIntent::write(),
+                    )
+                    .expect("kill");
+                });
+                seam_execute(tx, "SELECT pg_sleep(5)", &[], &StatementIntent::read())?;
+            }
+            seam_run(
+                tx,
+                &format!("INSERT INTO {tbl} (label) VALUES ($1)"),
+                &[Value::Str("after-admin-shutdown".into())],
+                &StatementIntent::write(),
+            )
+        },
+    )
     .expect("transaction() after the server terminated its connection");
     assert_eq!(attempts.load(Ordering::SeqCst), 2, "attempts");
     let n = first_i64(
         &seam_execute(
-            &for_driver(&admin),
+            &for_driver(admin.clone()),
             &format!("SELECT COUNT(*) AS c FROM {tbl}"),
             &[],
             &StatementIntent::read(),
@@ -361,6 +399,6 @@ fn tx_retry_after_admin_shutdown_pg() {
     );
     assert_eq!(n, 1, "committed rows");
     admin
-        .exec_ddl(&[format!("DROP TABLE IF EXISTS {tbl}")])
+        .ddl(&[format!("DROP TABLE IF EXISTS {tbl}")])
         .expect("pg drop");
 }

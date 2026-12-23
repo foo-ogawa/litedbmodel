@@ -8,7 +8,7 @@ namespace LiteDbModel\Runtime;
  * litedbmodel v2 SCP — the **tx-completeness contract** (Phase B / #85, PHP port of
  * `src/scp/tx-options.ts`): the {@see IsolationLevel} enum + per-dialect isolation-level SQL, the
  * {@see TransactionOptions} shape + defaults, the retryable-error classifier
- * ({@see isRetryableTxError()}), and the write=tx guard errors
+ * ({@see isRetryableTxError()}), and the errors of a write that is not run
  * ({@see WriteOutsideTransactionError} / {@see WriteInReadOnlyContextError}).
  *
  * This is the PHP mirror of the Phase B **API REFERENCE** (`tx-options.ts`, #81), matching the rust
@@ -181,6 +181,9 @@ final class TransactionOptions
     }
 }
 
+/** The options of a transaction opened with none. @internal */
+const DEFAULT_TRANSACTION_OPTIONS = new TransactionOptions();
+
 // ── Retryable-error classification (per dialect) ──────────────────────────────
 
 /**
@@ -279,6 +282,7 @@ function isConnectionError(\Throwable $error): bool
         // PDO_pgsql / PDO_mysql connection-closed phrasings.
         || str_contains($m, 'server closed the connection')
         || str_contains($m, 'connection closed')
+        || str_contains($m, 'no connection to the server')
         || str_contains($m, 'Lost connection to')
         || str_contains($m, 'MySQL server has gone away')
         || str_contains($m, 'gone away');
@@ -307,58 +311,39 @@ final class TransactionClosedError extends \RuntimeException
     }
 }
 
-// ── write=tx guards (mirror v1 `checkWriteAllowed`, DBModel.ts:886) ────────────
+// ── A write that is not run ───────────────────────────────────────────────────
 
 /**
- * The write=tx guard error: a write issued OUTSIDE a {@see transaction()} boundary. Mirrors v1
- * `WriteOutsideTransactionError` (the TS / rust / go / py analogue). Carries a stable `kind` so the
- * runtime surfaces it uniformly.
+ * A write that is not run: no SQL is sent, no connection is taken, and no middleware sees it.
+ *
+ * @internal
  */
-final class WriteOutsideTransactionError extends \RuntimeException
+abstract class WriteRefusedError extends \RuntimeException
+{
+    public const KIND = '';
+    protected const REASON = '';
+    public readonly string $kind;
+
+    public function __construct(public readonly ?string $operation = null, public readonly ?string $model = null)
+    {
+        $this->kind = static::KIND;
+        parent::__construct(
+            ($operation === null ? 'A write' : "Write operation \"{$operation}\"")
+            . ($model === null ? ' ' : " on {$model} ") . static::REASON
+        );
+    }
+}
+
+/** A write with no transaction open on the connection it would run on. */
+final class WriteOutsideTransactionError extends WriteRefusedError
 {
     public const KIND = 'write_outside_transaction';
-    public readonly string $kind;
-
-    public function __construct(public readonly string $operation, public readonly ?string $model = null)
-    {
-        $this->kind = self::KIND;
-        parent::__construct(sprintf('Write operation "%s" on %s requires a transaction', $operation, $model ?? ''));
-    }
+    protected const REASON = 'requires a transaction: call it inside transaction(), or start a transaction on your connection first';
 }
 
-/**
- * The write=tx guard error: a write issued in a READ-ONLY scope. Mirrors v1
- * `WriteInReadOnlyContextError` (the TS / rust / go / py analogue).
- */
-final class WriteInReadOnlyContextError extends \RuntimeException
+/** A write in a read-only scope, such as {@see withWriter()}. */
+final class WriteInReadOnlyContextError extends WriteRefusedError
 {
     public const KIND = 'write_in_read_only_context';
-    public readonly string $kind;
-
-    public function __construct(public readonly string $operation, public readonly ?string $model = null)
-    {
-        $this->kind = self::KIND;
-        parent::__construct(sprintf('Write operation "%s" on %s is not allowed in read-only context', $operation, $model ?? ''));
-    }
-}
-
-/**
- * Enforce the write=tx guard (mirror v1 `DBModel._checkWriteAllowed`, DBModel.ts:886-896, + the TS
- * `checkWriteAllowed` / rust / go / py): a write in a read-only scope → {@see WriteInReadOnlyContextError};
- * a write with NO active transaction → {@see WriteOutsideTransactionError}. Called at every write
- * ENTRY (create/update/delete/upsert/batch) BEFORE any SQL. The order matches v1: read-only is
- * checked FIRST (the more specific rejection).
- *
- * `$inTransaction` / `$readOnly` come from the AMBIENT ({@see TxAmbient})-propagated
- * {@see ExecutionContext}: a write inside {@see transaction()} runs with a tx-scoped ctx
- * (`inTransaction=true`), a bare write with no ambient tx ctx (`false`).
- */
-function checkWriteAllowed(string $operation, ?string $model, bool $inTransaction, bool $readOnly): void
-{
-    if ($readOnly) {
-        throw new WriteInReadOnlyContextError($operation, $model);
-    }
-    if (!$inTransaction) {
-        throw new WriteOutsideTransactionError($operation, $model);
-    }
+    protected const REASON = 'is not allowed in a read-only context';
 }

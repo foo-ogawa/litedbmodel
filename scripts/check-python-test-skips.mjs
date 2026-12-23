@@ -179,6 +179,7 @@ const LIVE_TESTS = [
   'test_rt_livedb.py::test_a_unique_violation_that_quotes_an_error_number_is_not_retried',
   'test_rt_livedb.py::test_a_write_returning_rows',
   'test_rt_livedb.py::test_a_write_returns_its_summary',
+  'test_rt_livedb.py::test_an_array_column',
   'test_rt_livedb.py::test_an_in_memory_sqlite_connection_enforces_foreign_keys',
   'test_rt_livedb.py::test_an_update_counts_the_rows_it_matched',
   'test_rt_livedb.py::test_an_upsert_that_changes_nothing_returns_its_row',
@@ -191,6 +192,14 @@ const LIVE_TESTS = [
   'test_rt_livedb.py::test_values',
   'test_tx_boundary_livedb.py::test_tx_boundary_mysql',
   'test_tx_boundary_livedb.py::test_tx_boundary_postgres',
+  'test_write_transaction_livedb.py::test_a_transaction_reads_its_own_rows_and_no_one_else_does',
+  'test_write_transaction_livedb.py::test_a_write_in_a_read_only_scope_is_refused',
+  'test_write_transaction_livedb.py::test_a_write_outside_a_transaction_is_refused',
+  'test_write_transaction_livedb.py::test_a_write_that_outlives_its_transaction_is_refused_as_that',
+  'test_write_transaction_livedb.py::test_no_failure_leaves_a_transaction_open',
+  'test_write_transaction_livedb.py::test_the_statements_of_a_transaction_run_on_the_master',
+  'test_write_transaction_livedb.py::test_the_transaction_of_another_database_is_not_a_writes_own',
+  'test_write_transaction_livedb.py::test_the_transaction_of_one_flow_is_not_anothers',
 ];
 
 /**
@@ -448,6 +457,8 @@ const OFFLINE_CHECKS = [
   'test_conformance_corpus.py::test_corpus_covers_both_live_dialects_with_the_same_cases',
   'test_conformance_corpus.py::test_corpus_is_the_supported_version',
   'test_conformance_corpus.py::test_every_vector_names_an_endpoint_the_generated_module_exposes',
+  // SQLite alone, in a file whose other tests need the servers.
+  'test_rt_livedb.py::test_an_in_memory_sqlite_connection_enforces_foreign_keys',
 ];
 const nodeId = (l) => `tests/${l}`;
 if (problems.length === 0) {

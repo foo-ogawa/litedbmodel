@@ -22,13 +22,13 @@ from __future__ import annotations
 
 import json
 from decimal import Decimal
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import exec_context
 from .dialect import to_dollar_placeholders
 from .driver import _scalar
 from .errors import LimitExceededError, RowCountError
-from .exec_context import ABSENT, READ_INTENT, WRITE_INTENT, StatementIntent, current_scope
+from .exec_context import ABSENT, READ_INTENT, WRITE_INTENT, StatementIntent, check_write_allowed, current_scope
 from .leaves import bind_statement, bound_scope, dynamic_where, json_array
 
 __all__ = [
@@ -43,11 +43,15 @@ __all__ = [
     "query",
     "query_named",
     "to_bool",
+    "to_bool_list",
     "to_decimal",
     "to_flag",
     "to_float",
+    "to_float_list",
     "to_int",
+    "to_int_list",
     "to_string",
+    "to_string_list",
 ]
 
 
@@ -59,14 +63,20 @@ def query(
 ) -> Sequence[Tuple[Any, ...]]:
     """Run a row-returning statement whose SELECT / RETURNING list names ``columns`` in this order, and return
     its rows as tuples in that order. ``write`` ⇒ the statement writes (``… RETURNING``), so it runs on the
-    writer. ``db`` ⇒ the named connection it runs on."""
+    writer, and only inside a transaction (:func:`~litedbmodel_runtime.exec_context.check_write_allowed`). ``db`` ⇒
+    the named connection it runs on."""
     scope = current_scope()
-    conn = scope.writes if write else scope.reads
+    if write:
+        if not scope.writable:
+            check_write_allowed(bound_scope().bound)
+        conn = scope.writes
+    else:
+        conn = scope.reads
     if conn is None or db is not None or exec_context.middleware_registered:
         return _fetch(sql, params, columns, None, write, db)
     if scope.dialect == "postgres":
         sql = to_dollar_placeholders(sql)
-    return conn.fetch(sql, params)
+    return conn.fetch(sql, params, columns)
 
 
 def query_named(
@@ -75,6 +85,8 @@ def query_named(
     """:func:`query` for a statement whose column order is not known when the module is generated (``SELECT *``,
     an authored text): the rows, and the position of each of ``columns`` in them, taken from this very result.
     A column the result does not have reads as :data:`~litedbmodel_runtime.exec_context.ABSENT`."""
+    if write and not current_scope().writable:
+        check_write_allowed(bound_scope().bound)
     names: List[str] = []
     rows = _fetch(sql, params, columns, names, write, db)
     at = {name: i for i, name in enumerate(names)}
@@ -85,8 +97,10 @@ def query_named(
 
 
 def execute(sql: str, params: Sequence[Any], db: Optional[str] = None) -> Dict[str, int]:
-    """Run a write that returns no rows, and return its summary."""
+    """Run a write that returns no rows, inside a transaction, and return its summary."""
     scope = current_scope()
+    if not scope.writable:
+        check_write_allowed(bound_scope().bound)
     conn = scope.writes
     if scope.dialect == "postgres":
         sql = to_dollar_placeholders(sql)
@@ -223,6 +237,50 @@ def to_decimal(value: Any, model: str, field: str, expected: str) -> Optional[st
     if _is_absent(value, model, field, expected):
         return None
     raise _mismatch(value, model, field, expected)
+
+
+def to_string_list(value: Any, model: str, field: str, expected: str) -> Optional[List[str]]:
+    """An array column's cell (PostgreSQL) whose elements are text: text, decimals, times, UUIDs, JSON. The
+    generated module calls the ``to_*_list`` functions for every cell but NULL; the list is a new one. An element
+    that is NULL is not one of the declared type."""
+    if not isinstance(value, list):
+        return _not_a_list(value, model, field, expected)
+    return [e if type(e) is str else _element(to_string, e, "string", value, model, field, expected) for e in value]
+
+
+def to_int_list(value: Any, model: str, field: str, expected: str) -> Optional[List[int]]:
+    """:func:`to_string_list` of integers."""
+    if not isinstance(value, list):
+        return _not_a_list(value, model, field, expected)
+    return [e if type(e) is int else _element(to_int, e, "int", value, model, field, expected) for e in value]
+
+
+def to_float_list(value: Any, model: str, field: str, expected: str) -> Optional[List[float]]:
+    """:func:`to_string_list` of floats."""
+    if not isinstance(value, list):
+        return _not_a_list(value, model, field, expected)
+    return [e if type(e) is float else _element(to_float, e, "float", value, model, field, expected) for e in value]
+
+
+def to_bool_list(value: Any, model: str, field: str, expected: str) -> Optional[List[bool]]:
+    """:func:`to_string_list` of booleans."""
+    if not isinstance(value, list):
+        return _not_a_list(value, model, field, expected)
+    return [e if type(e) is bool else _element(to_bool, e, "bool", value, model, field, expected) for e in value]
+
+
+def _element(
+    convert: Callable[[Any, str, str, str], Any], e: Any, element: str, value: Any, model: str, field: str, expected: str
+) -> Any:
+    """An array's element that is not of the declared class yet. An array of arrays is not a list of elements."""
+    if isinstance(e, list):
+        raise _mismatch(value, model, field, expected)
+    return convert(e, model, field, element)
+
+
+def _not_a_list(value: Any, model: str, field: str, expected: str) -> None:
+    if not _is_absent(value, model, field, expected):
+        raise _mismatch(value, model, field, expected)
 
 
 def _number_text(value: float, text: str) -> str:
