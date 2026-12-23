@@ -273,12 +273,22 @@ export class DBHandler {
 let globalHandler: DBHandler | null = null;
 let globalConfig: DBConfig | null = null;
 
+/** Every handler a database config was given: `DBModel`'s and those of the classes with their own config. */
+const configured = new Set<DBHandler>();
+
+/** Create the handler of a database config. `closeAllPools()` closes it. @internal */
+export function createConfiguredHandler(config: DBConfig, options?: DBHandlerOptions): DBHandler {
+  const handler = new DBHandler(config, options);
+  configured.add(handler);
+  return handler;
+}
+
 /**
  * Initialize global handler with config
  */
 export function initDBHandler(config: DBConfig, options?: DBHandlerOptions): DBHandler {
   globalConfig = config;
-  globalHandler = new DBHandler(config, options);
+  globalHandler = createConfiguredHandler(config, options);
   return globalHandler;
 }
 
@@ -315,10 +325,9 @@ export function createHandlerWithConnection(connection: DBConnection): DBHandler
  * Close all connection pools
  */
 export async function closeAllPools(): Promise<void> {
-  if (globalHandler) {
-    await globalHandler.close();
-    globalHandler = null;
-  }
+  globalHandler = null;
+  // A class with its own config keeps its handler, which may open its database again: it stays in the set.
+  for (const handler of configured) await handler.close();
   // Also close any remaining pools from all drivers
   await closeAllPostgresPools();
   await closeAllMysqlPools();

@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 import { DBBoolValue, DBNullValue, DBNotNullValue, DBImmediateValue, DBToken, DBSubquery, DBExists, type SubqueryCondition, type SqlCastFormatter } from './DBValues';
 import { getSqlCastFormatter } from './drivers';
 import { normalizeConditions, withDefaultFilter, defaultFilterFragment, type ConditionObject } from './DBConditions';
-import { initDBHandler, getDBHandler, createHandlerWithConnection, getTypeCastForDriver, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
+import { initDBHandler, getDBHandler, createConfiguredHandler, getTypeCastForDriver, type DBHandler, type DBConfig, type DBConnection } from './DBHandler';
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, TransactionOptions, LimitConfig, DBConfigOptions, PkeyResult, InternalInsertOptions, InternalUpdateOptions, InternalDeleteOptions, ReturningKey } from './types';
 import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContextError } from './types';
 import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, orderToString, createOrCond } from './Column';
@@ -236,6 +236,16 @@ export abstract class DBModel {
   /** Database config */
   protected static _dbConfig: DBConfig | null = null;
 
+  /**
+   * The handler of a class `setConfig()` was called on, which its models share. `DBModel`'s own is the one
+   * `initDBHandler()` keeps, so this is `null` there.
+   */
+  private static _handler: DBHandler | null = null;
+
+  /** Where the transactions and the `withWriter()` scopes of this config are: a class with its own config has its own. */
+  private static _transactionContext: AsyncLocalStorage<TransactionContext> = transactionContext;
+  private static _writerContext: AsyncLocalStorage<WriterContext> = writerContext;
+
   /** Limit config for safety guards */
   protected static _limitConfig: LimitConfig = {};
 
@@ -426,12 +436,21 @@ export abstract class DBModel {
     config: DBConfig,
     options?: DBConfigOptions
   ): void {
-    initDBHandler(config, { 
+    const handlerOptions = {
       writerConfig: options?.writerConfig, 
       logger: options?.logger,
       useWriterAfterTransaction: options?.useWriterAfterTransaction,
       writerStickyDuration: options?.writerStickyDuration,
-    });
+    };
+    if (this === DBModel) {
+      initDBHandler(config, handlerOptions);
+    } else {
+      this._handler = createConfiguredHandler(config, handlerOptions);
+      if (this._configOwner() !== this) {
+        this._transactionContext = new AsyncLocalStorage();
+        this._writerContext = new AsyncLocalStorage();
+      }
+    }
     this._dbConfig = config;
     this._limitConfig = {
       findHardLimit: options?.findHardLimit,
@@ -547,18 +566,14 @@ export abstract class DBModel {
 
   /**
    * Get a DBHandler instance for this model: the transaction's handler inside a transaction, else the
-   * default handler (whose reads `execute()` sends to the writer inside `withWriter()` or while
+   * handler of its config (whose reads `execute()` sends to the writer inside `withWriter()` or while
    * writer-sticky).
    */
   protected static getHandler(): DBHandler {
+    const handler = this._handler ?? getDBHandler();
     const txContext = this._getTransactionContext().getStore();
-    if (txContext) {
-      if (!txContext.handler) {
-        txContext.handler = createHandlerWithConnection(txContext.connection);
-      }
-      return txContext.handler;
-    }
-    return getDBHandler();
+    if (!txContext) return handler;
+    return txContext.handler ??= handler.withConnection(txContext.connection);
   }
 
   /**
@@ -574,7 +589,7 @@ export abstract class DBModel {
    * Override in subclass to use independent transaction context.
    */
   protected static _getTransactionContext(): AsyncLocalStorage<TransactionContext> {
-    return transactionContext;
+    return this._transactionContext;
   }
 
   /**
@@ -582,7 +597,7 @@ export abstract class DBModel {
    * Override in subclass to use independent writer context.
    */
   protected static _getWriterContext(): AsyncLocalStorage<WriterContext> {
-    return writerContext;
+    return this._writerContext;
   }
 
   /**
@@ -1113,7 +1128,7 @@ export abstract class DBModel {
    * @internal
    */
   protected static _checkWriteAllowed(operation: string): void {
-    // Check if in withWriter context (read-only)
+    // Inside withWriter() of this config
     if (this._getWriterContext().getStore()) {
       throw new WriteInReadOnlyContextError(operation, this.name);
     }
@@ -3379,62 +3394,8 @@ export abstract class DBModel {
     config: DBConfig,
     options?: DBConfigOptions
   ): typeof DBModel {
-    // Create dedicated AsyncLocalStorage instances for this base class
-    const baseTransactionContext = new AsyncLocalStorage<TransactionContext>();
-    const baseWriterContext = new AsyncLocalStorage<WriterContext>();
-
-    // Create dedicated handler for this base class
-    const handler = new DBHandler(config, {
-      writerConfig: options?.writerConfig,
-      logger: options?.logger,
-      useWriterAfterTransaction: options?.useWriterAfterTransaction,
-      writerStickyDuration: options?.writerStickyDuration,
-    });
-
-    // Create the base class with minimal overrides
-    // Most methods in DBModel use _getTransactionContext() and _getWriterContext()
-    // so we only need to override those plus getHandler (which uses its own handler instance)
-    class GeneratedDBBase extends DBModel {
-      // Override config for this base class
-      protected static _dbConfig: DBConfig | null = config;
-      protected static _limitConfig: LimitConfig = {
-        findHardLimit: options?.findHardLimit,
-        hasManyHardLimit: options?.hasManyHardLimit,
-      };
-      protected static _configOptions: DBConfigOptions = {
-        ...DBModel._defaultOptions,
-        ...options,
-      };
-      // The writer-sticky clock of this base class's own options
-      protected static _writerSticky: WriterStickyClock = new WriterStickyClock({
-        useWriterAfterTransaction: this._configOptions.useWriterAfterTransaction,
-        writerStickyDuration: this._configOptions.writerStickyDuration,
-      });
-      // Phase F-2 (#105): this base class gets its OWN SCP runtime slot (built lazily from ITS config),
-      // isolated from DBModel's default-config runtime and from other base classes — otherwise a
-      // sqlite/mysql base would inherit DBModel's shared pg runtime and route its SQL to the wrong DB.
-      protected static _scpRuntime: RuntimeContext | null | false = null;
-
-      // Override to use this base class's transaction context
-      protected static _getTransactionContext(): AsyncLocalStorage<TransactionContext> {
-        return baseTransactionContext;
-      }
-
-      // Override to use this base class's writer context
-      protected static _getWriterContext(): AsyncLocalStorage<WriterContext> {
-        return baseWriterContext;
-      }
-
-      // Override getHandler to use this base class's handler
-      protected static getHandler(): DBHandler {
-        const txContext = baseTransactionContext.getStore();
-        if (txContext) {
-          return handler.withConnection(txContext.connection);
-        }
-        return handler;
-      }
-    }
-
+    class GeneratedDBBase extends DBModel {}
+    GeneratedDBBase.setConfig(config, options);
     return GeneratedDBBase;
   }
 
