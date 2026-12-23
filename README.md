@@ -1108,8 +1108,9 @@ await DBModel.transaction(
   connection error during COMMIT is not retried, because the outcome is unknown; it is thrown. (On an
   acquired `connection`, see below.)
 - Outside a transaction, only a statement that is certainly read-only is retried, and only that one
-  statement is re-sent. A `SELECT` that calls a function (including `COUNT(*)`), and a `SELECT` with
-  `FOR UPDATE`, `FOR SHARE` or `INTO`, is never re-sent. Writes are never re-sent.
+  statement is re-sent. A `SELECT` that calls a function (including `COUNT(*)`), a `SELECT` with
+  `FOR UPDATE`, `FOR SHARE` or `INTO`, a text with a comment, and a text of two statements are never re-sent. Writes
+  are never re-sent.
 - To have a function call that writes retried, run it inside `transaction()`.
 - A retry after a connection error runs only on a connection that passes a check. After a failover or
   a database restart the pool can still hold dead connections, so each connection taken for the retry
@@ -1595,8 +1596,7 @@ yourself (`execute()`, `query()`) is not checked.
 
 A middleware of generated code (`createMiddleware` of `litedbmodel/scp`) sees every statement, `BEGIN`, `COMMIT` and `ROLLBACK`
 included, and need not call `next`. A transaction whose `COMMIT` is not passed on is not committed: it is rolled back, although
-`transaction()` returns the value of its function. It sees no statement of `DBModel`, whose own middleware (`DBModel.use()`) is not
-shown these three.
+`transaction()` returns the value of its function. The middleware of `DBModel` (`DBModel.use()`) is not shown these three.
 
 Inside one transaction, use either `DBModel` or generated code, not both. They run on connections of their own, also when both
 are given the same database, so one transaction cannot hold the writes of both. A generated write inside
