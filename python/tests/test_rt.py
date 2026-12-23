@@ -88,6 +88,9 @@ def test_a_cell_of_the_declared_class_comes_back_as_it_is(read, values):
         (rt.to_int, True, "int", "bool", "true"),
         (rt.to_int, 2**63, "opt(int)", "int", "9223372036854775808"),
         (rt.to_int, Decimal("1.5"), "int", "string", "1.5"),
+        (rt.to_int, 1e19, "int", "float", "1e+19"),
+        (rt.to_int, Decimal(2**63), "int", "int", "9223372036854775808"),
+        (rt.to_int, ["a", None], "opt(int)", "string", "['a', None]"),
         (rt.to_float, "1", "float", "string", "1"),
         (rt.to_float, True, "float", "bool", "true"),
         (rt.to_bool, 1, "bool", "int", "1"),
@@ -180,17 +183,17 @@ def test_an_array_cell():
         assert read([], "M", "v", f"arr({element})") == []
         assert failure(element, None) == ("TYPE_MISMATCH", f"arr({element})", "null", "null")
         assert failure(element, "{a}", f"opt(arr({element}))") == ("TYPE_MISMATCH", f"opt(arr({element}))", "string", "{a}")
-        assert failure(element, [None]) == ("TYPE_MISMATCH", element, "null", "null")
-        assert failure(element, [[]]) == ("TYPE_MISMATCH", f"arr({element})", "arr", "[[]]")
+        assert failure(element, [None]) == ("TYPE_MISMATCH", f"arr({element})", "string", "[None]")
+        assert failure(element, [[]]) == ("TYPE_MISMATCH", f"arr({element})", "string", "[[]]")
         assert failure(element, ABSENT) == ("MISSING_PROP", f"arr({element})", None, None)
         assert read(ABSENT, "M", "v", f"opt(arr({element}))") is None
     # An element of another class that is the same value.
     assert lists["string"]([Decimal("1.50"), "a"], "M", "v", "arr(string)") == ["1.50", "a"]
     assert lists["int"]([Decimal("2"), 3.0, 4], "M", "v", "arr(int)") == [2, 3, 4]
     assert [type(v) for v in lists["float"]([1, 2.5], "M", "v", "arr(float)")] == [float, float]
-    assert failure("int", [1, 2.5]) == ("TYPE_MISMATCH", "int", "float", "2.5")
-    assert failure("int", [True]) == ("TYPE_MISMATCH", "int", "bool", "true")
-    assert failure("bool", [1]) == ("TYPE_MISMATCH", "bool", "int", "1")
+    assert failure("int", [1, 2.5]) == ("TYPE_MISMATCH", "arr(int)", "string", "[1, 2.5]")
+    assert failure("int", ["a", "b"], "opt(arr(int))") == ("TYPE_MISMATCH", "opt(arr(int))", "string", "['a', 'b']")
+    assert failure("bool", [1]) == ("TYPE_MISMATCH", "arr(bool)", "string", "[1]")
 
 
 def test_a_driver_of_the_callers_own_is_read_by_column_name():

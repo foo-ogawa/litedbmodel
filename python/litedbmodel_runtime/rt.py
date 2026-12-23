@@ -155,7 +155,10 @@ def to_int(value: Any, model: str, field: str, expected: str) -> Optional[int]:
             integral = isinstance(value, Decimal) and value.is_finite() and value == value.to_integral_value()
         if not integral:
             raise _mismatch(value, model, field, expected)
-        value = int(value)
+        integer = int(value)
+        if _INT64_MIN <= integer <= _INT64_MAX:
+            return integer
+        raise _mismatch(value if isinstance(value, float) else integer, model, field, expected)
     if _INT64_MIN <= value <= _INT64_MAX:
         return value
     raise _mismatch(value, model, field, expected)
@@ -225,37 +228,41 @@ def to_string_list(value: Any, model: str, field: str, expected: str) -> Optiona
     that is NULL is not one of the declared type."""
     if not isinstance(value, list):
         return _not_a_list(value, model, field, expected)
-    return [e if type(e) is str else _element(to_string, e, "string", value, model, field, expected) for e in value]
+    return [e if type(e) is str else _element(to_string, e, value, model, field, expected) for e in value]
 
 
 def to_int_list(value: Any, model: str, field: str, expected: str) -> Optional[List[int]]:
     """:func:`to_string_list` of integers."""
     if not isinstance(value, list):
         return _not_a_list(value, model, field, expected)
-    return [e if type(e) is int else _element(to_int, e, "int", value, model, field, expected) for e in value]
+    return [e if type(e) is int else _element(to_int, e, value, model, field, expected) for e in value]
 
 
 def to_float_list(value: Any, model: str, field: str, expected: str) -> Optional[List[float]]:
     """:func:`to_string_list` of floats."""
     if not isinstance(value, list):
         return _not_a_list(value, model, field, expected)
-    return [e if type(e) is float else _element(to_float, e, "float", value, model, field, expected) for e in value]
+    return [e if type(e) is float else _element(to_float, e, value, model, field, expected) for e in value]
 
 
 def to_bool_list(value: Any, model: str, field: str, expected: str) -> Optional[List[bool]]:
     """:func:`to_string_list` of booleans."""
     if not isinstance(value, list):
         return _not_a_list(value, model, field, expected)
-    return [e if type(e) is bool else _element(to_bool, e, "bool", value, model, field, expected) for e in value]
+    return [e if type(e) is bool else _element(to_bool, e, value, model, field, expected) for e in value]
 
 
 def _element(
-    convert: Callable[[Any, str, str, str], Any], e: Any, element: str, value: Any, model: str, field: str, expected: str
+    convert: Callable[[Any, str, str, str], Any], e: Any, value: Any, model: str, field: str, expected: str
 ) -> Any:
-    """An array's element that is not of the declared class yet. An array of arrays is not a list of elements."""
-    if isinstance(e, list):
-        raise _mismatch(value, model, field, expected)
-    return convert(e, model, field, element)
+    """An array's element that is not of the declared class yet. The column fails when an element does; an array of
+    arrays is not a list of elements."""
+    if not isinstance(e, list):
+        try:
+            return convert(e, model, field, expected)
+        except BehaviorError:
+            pass
+    raise _mismatch(value, model, field, expected)
 
 
 def _not_a_list(value: Any, model: str, field: str, expected: str) -> None:
@@ -291,9 +298,13 @@ def _is_absent(value: Any, model: str, field: str, expected: str) -> bool:
     )
 
 
+_TEXT = ("string", "opt(string)")
+
+
 # @implements FR-204
 def _mismatch(value: Any, model: str, field: str, expected: str) -> BehaviorError:
-    wire, raw = _described(value)
+    # An array where text is not declared is described as the text of the list.
+    wire, raw = ("string", str(value)) if isinstance(value, list) and expected not in _TEXT else _described(value)
     return BehaviorError(
         "TYPE_MISMATCH",
         f"node '{model}': {field}: expected {expected}, got {wire}",

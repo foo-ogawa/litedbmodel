@@ -28,9 +28,9 @@ mod common;
 mod one_table;
 
 use litedbmodel_runtime::{
-    for_driver, for_routing, with_ambient_context, ConnectionRegistry, ExecutionContext,
-    LimitExceededError, MysqlDriver, PostgresDriver, ReaderWriterPools, RoutingConfig, SqlFailure,
-    TxDialect, WriterStickyClock,
+    for_driver, for_routing, rt, transaction, with_ambient_context, ConnectionRegistry,
+    ExecutionContext, LimitExceededError, MysqlDriver, PostgresDriver, ReaderWriterPools,
+    RoutingConfig, SqlFailure, TransactionOptions, TxDialect, WriterStickyClock,
 };
 use one_table::{ddl, lists, one_table, send, sources};
 use std::sync::Arc;
@@ -276,4 +276,31 @@ async fn lists_mysql() {
     common::require_live_db(GATE);
     let driver = MysqlDriver::connect(&common::mysql_url()).await.unwrap();
     lists(&for_driver(Arc::new(driver)), TxDialect::Mysql).await;
+}
+
+/// The message of a failure has the text the server received, whose placeholders are `$1`.
+#[tokio::test]
+async fn a_failure_shows_the_sql_postgres_received() {
+    let (ctx, _) = postgres("generated_rust_sent").await;
+    let (select, delete) = (
+        "SELECT id FROM missing WHERE id = ?",
+        "DELETE FROM missing WHERE id = ?",
+    );
+    let read = rt::query(select, &rt::READ, &["id"], &[&1i64], |_| Ok(()));
+    let read = with_ambient_context(&ctx, read).await.unwrap_err();
+    let options = TransactionOptions::default();
+    let write = transaction(&ctx, TxDialect::Postgres, &options, |_| async {
+        rt::run(delete, &rt::WRITE, &[&1i64]).await?;
+        anyhow::Ok(())
+    });
+    let write = write.await.unwrap_err();
+    let failed = "ERROR: relation \"missing\" does not exist (SQLSTATE 42P01)";
+    assert_eq!(
+        [read.to_string(), write.to_string()],
+        [
+            format!("postgres query [SELECT id FROM missing WHERE id = $1]: {failed}"),
+            format!("postgres execute [DELETE FROM missing WHERE id = $1]: {failed}"),
+        ]
+    );
+    ddl(&ctx, &["DROP SCHEMA generated_rust_sent CASCADE"]).await;
 }

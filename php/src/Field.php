@@ -107,49 +107,49 @@ final class Field
      */
     public static function stringList(mixed $v, string $model, string $field): array
     {
-        return self::elements($v, 'string', $model, $field) ?? throw self::failure($v, $model, $field, 'arr(string)');
+        return self::elements($v, 'string') ?? throw self::failure($v, $model, $field, 'arr(string)');
     }
 
     /** @return list<string>|null */
     public static function optStringList(mixed $v, string $model, string $field): ?array
     {
-        return $v === null ? null : self::elements($v, 'string', $model, $field) ?? self::orAbsent($v, $model, $field, 'opt(arr(string))');
+        return $v === null ? null : self::elements($v, 'string') ?? self::orAbsent($v, $model, $field, 'opt(arr(string))');
     }
 
     /** @return list<int> */
     public static function intList(mixed $v, string $model, string $field): array
     {
-        return self::elements($v, 'int', $model, $field) ?? throw self::failure($v, $model, $field, 'arr(int)');
+        return self::elements($v, 'int') ?? throw self::failure($v, $model, $field, 'arr(int)');
     }
 
     /** @return list<int>|null */
     public static function optIntList(mixed $v, string $model, string $field): ?array
     {
-        return $v === null ? null : self::elements($v, 'int', $model, $field) ?? self::orAbsent($v, $model, $field, 'opt(arr(int))');
+        return $v === null ? null : self::elements($v, 'int') ?? self::orAbsent($v, $model, $field, 'opt(arr(int))');
     }
 
     /** @return list<float> */
     public static function floatList(mixed $v, string $model, string $field): array
     {
-        return self::elements($v, 'float', $model, $field) ?? throw self::failure($v, $model, $field, 'arr(float)');
+        return self::elements($v, 'float') ?? throw self::failure($v, $model, $field, 'arr(float)');
     }
 
     /** @return list<float>|null */
     public static function optFloatList(mixed $v, string $model, string $field): ?array
     {
-        return $v === null ? null : self::elements($v, 'float', $model, $field) ?? self::orAbsent($v, $model, $field, 'opt(arr(float))');
+        return $v === null ? null : self::elements($v, 'float') ?? self::orAbsent($v, $model, $field, 'opt(arr(float))');
     }
 
     /** @return list<bool> */
     public static function boolList(mixed $v, string $model, string $field): array
     {
-        return self::elements($v, 'bool', $model, $field) ?? throw self::failure($v, $model, $field, 'arr(bool)');
+        return self::elements($v, 'bool') ?? throw self::failure($v, $model, $field, 'arr(bool)');
     }
 
     /** @return list<bool>|null */
     public static function optBoolList(mixed $v, string $model, string $field): ?array
     {
-        return $v === null ? null : self::elements($v, 'bool', $model, $field) ?? self::orAbsent($v, $model, $field, 'opt(arr(bool))');
+        return $v === null ? null : self::elements($v, 'bool') ?? self::orAbsent($v, $model, $field, 'opt(arr(bool))');
     }
 
     /** A float that is an integer in the 64-bit range is that integer. */
@@ -206,11 +206,11 @@ final class Field
     }
 
     /**
-     * The elements of a `{…}` text, or null when it is not the text of a one-dimensional array.
+     * The elements of a `{…}` text, or null when it is not the text of a one-dimensional array of the declared type.
      *
      * @return list<mixed>|null
      */
-    private static function elements(mixed $v, string $element, string $model, string $field): ?array
+    private static function elements(mixed $v, string $element): ?array
     {
         if (!\is_string($v)) {
             return null;
@@ -230,7 +230,7 @@ final class Field
         foreach ($found as $one) {
             // A quoted element is text whatever it spells; an unquoted NULL is a null.
             $item = isset($one[1]) ? \preg_replace('/\\\\(.)/s', '$1', $one[1]) : ($one[0] === 'NULL' ? null : $one[0]);
-            $out[] = match ($element) {
+            $value = match ($element) {
                 'string' => $item,
                 'int' => (string) (int) $item === $item ? (int) $item : null,
                 'float' => self::pgNumber($item),
@@ -239,7 +239,11 @@ final class Field
                     'f' => false,
                     default => null,
                 },
-            } ?? throw self::failure($item, $model, $field, $element);
+            };
+            if ($value === null) {
+                return null;
+            }
+            $out[] = $value;
         }
         return $out;
     }

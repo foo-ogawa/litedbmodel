@@ -132,29 +132,25 @@ func TestMismatchFailure(t *testing.T) {
 	}
 }
 
-// An array column fails with the element that is not of its type, or else as a whole.
+// An array column fails as a whole, also when one element is not of its type.
 func TestArrayMismatchFailure(t *testing.T) {
 	const ints, texts, bools, floats = "int", "string", "bool", "float"
 	list := map[string]string{ints: "ints", texts: "texts", bools: "bools", floats: "floats"}
 	for _, c := range []struct {
-		cell                  any
-		element               string
-		expected, actual, raw string // expected "" is the array's own type
+		cell    any
+		element string
 	}{
-		{"{a,NULL}", texts, "string", "NULL", "null"}, {"{1,NULL,x}", ints, "int", "NULL", "null"}, {"{NULL}", bools, "bool", "NULL", "null"},
-		{"{1,x}", ints, "int", "S", "x"}, {`{"1","a,\"b"}`, ints, "int", "S", `a,"b`}, {"{1.5}", ints, "int", "S", "1.5"}, {"{t,true}", bools, "bool", "S", "true"},
-		{`{"NULL"}`, floats, "float", "S", "NULL"},
-		{"{{1},{2}}", ints, "", "S", "{{1},{2}}"}, {"{{NULL}}", texts, "", "S", "{{NULL}}"}, {`{"a`, texts, "", "S", `{"a`}, {`{"a}`, texts, "", "S", `{"a}`},
-		{"a", texts, "", "S", "a"}, {int64(1), ints, "", "N", "1"},
+		{"{a,NULL}", texts}, {"{1,NULL,x}", ints}, {"{NULL}", bools}, {"{1,x}", ints}, {`{"1","a,\"b"}`, ints}, {"{1.5}", ints}, {"{t,true}", bools}, {`{"NULL"}`, floats},
+		{"{{1},{2}}", ints}, {"{{NULL}}", texts}, {`{"a`, texts}, {`{"a}`, texts}, {"a", texts}, {int64(1), ints},
 	} {
-		for suffix, own := range map[string]string{"": "arr(" + c.element + ")", "?": "opt(arr(" + c.element + "))"} {
-			expected := c.expected
-			if expected == "" {
-				expected = own
-			}
+		actual, raw := "S", fmt.Sprint(c.cell)
+		if _, number := c.cell.(int64); number {
+			actual = "N"
+		}
+		for suffix, expected := range map[string]string{"": "arr(" + c.element + ")", "?": "opt(arr(" + c.element + "))"} {
 			_, err := readers[list[c.element]+suffix](&Row{cells: []any{c.cell}})
-			want := &wire.BehaviorError{Code: "TYPE_MISMATCH", Message: "node 'M': f: expected " + expected + ", got " + c.actual,
-				Detail: &wire.ErrorDetail{Kind: "typeMismatch", Model: "M", Field: "f", ExpectedType: expected, ActualWireType: c.actual, RawValue: c.raw}}
+			want := &wire.BehaviorError{Code: "TYPE_MISMATCH", Message: "node 'M': f: expected " + expected + ", got " + actual,
+				Detail: &wire.ErrorDetail{Kind: "typeMismatch", Model: "M", Field: "f", ExpectedType: expected, ActualWireType: actual, RawValue: raw}}
 			if !reflect.DeepEqual(err, error(want)) {
 				t.Errorf("%v as %s%s: got %v, want %v", c.cell, c.element, suffix, err, want)
 			}

@@ -170,11 +170,12 @@ final class FieldLiveTest extends TestCase
         self::assertSame([str_repeat('x', 200000), 'y'], Field::stringList('{"' . str_repeat('x', 200000) . '",y}', 'M', 'v'));
 
         [$null] = self::values($db, 'postgres', "SELECT ARRAY['a', NULL]::text[] AS v");
-        self::assertFailure(static fn () => Field::stringList($null, 'M', 'v'), 'TYPE_MISMATCH', 'v', 'string', 'null', 'null');
+        self::assertFailure(static fn () => Field::stringList($null, 'M', 'v'), 'TYPE_MISMATCH', 'v', 'arr(string)', 'string', '{a,NULL}');
         [$nested] = self::values($db, 'postgres', "SELECT '{{1,2},{3,4}}'::int4[] AS v");
         self::assertFailure(static fn () => Field::intList($nested, 'M', 'v'), 'TYPE_MISMATCH', 'v', 'arr(int)', 'string', '{{1,2},{3,4}}');
         self::assertFailure(static fn () => Field::optIntList(5, 'M', 'v'), 'TYPE_MISMATCH', 'v', 'opt(arr(int))', 'int', '5');
-        self::assertFailure(static fn () => Field::intList('{a}', 'M', 'v'), 'TYPE_MISMATCH', 'v', 'int', 'string', 'a');
+        self::assertFailure(static fn () => Field::intList('{1,a}', 'M', 'v'), 'TYPE_MISMATCH', 'v', 'arr(int)', 'string', '{1,a}');
+        self::assertFailure(static fn () => Field::optBoolList('{1,2}', 'M', 'v'), 'TYPE_MISMATCH', 'v', 'opt(arr(bool))', 'string', '{1,2}');
     }
 
     /** The array columns of a table: values, no elements, no array, and an element that is NULL. */
@@ -200,7 +201,7 @@ final class FieldLiveTest extends TestCase
             self::assertSame([$want, []], [Field::$list($full, 'M', 'v'), Field::$list($empty, 'M', 'v')], $type);
             self::assertSame([$want, [], null], [Field::$opt($full, 'M', 'v'), Field::$opt($empty, 'M', 'v'), Field::$opt($none, 'M', 'v')], $type);
             self::assertFailure(static fn () => Field::$list($none, 'M', 'v'), 'TYPE_MISMATCH', 'v', "arr({$element})", 'null', 'null');
-            self::assertFailure(static fn () => Field::$opt($null, 'M', 'v'), 'TYPE_MISMATCH', 'v', $element, 'null', 'null');
+            self::assertFailure(static fn () => Field::$opt($null, 'M', 'v'), 'TYPE_MISMATCH', 'v', "opt(arr({$element}))", 'string', '{NULL}');
         }
         self::assertSame('MISSING_PROP', self::errorOf(static fn () => Field::stringList(AbsentColumn::Value, 'M', 'v'))->failureCode);
     }

@@ -374,7 +374,7 @@ impl PgConn {
             Ok(LiveRows::Postgres(rows))
         };
         receive.await.map_err(|e: tokio_postgres::Error| {
-            SqlFailure::from_driver(&format!("postgres query [{sql}]"), e)
+            SqlFailure::from_driver(&format!("postgres query [{}]", sent(sql, generated)), e)
         })
     }
 
@@ -393,13 +393,22 @@ impl PgConn {
                 .execute_raw(&statement, params.iter().map(|p| PgBound(*p)))
                 .await
         };
-        let changes = execute
-            .await
-            .map_err(|e| SqlFailure::from_driver(&format!("postgres execute [{sql}]"), e))?;
+        let changes = execute.await.map_err(|e| {
+            SqlFailure::from_driver(&format!("postgres execute [{}]", sent(sql, generated)), e)
+        })?;
         Ok(RunInfo {
             changes: changes as i64,
             last_insert_rowid: 0,
         })
+    }
+}
+
+/// The text PostgreSQL received, for the message of a failure.
+fn sent(sql: &str, generated: bool) -> Cow<'_, str> {
+    if generated {
+        render_placeholders(sql, "postgres").into()
+    } else {
+        sql.into()
     }
 }
 

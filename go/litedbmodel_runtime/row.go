@@ -479,38 +479,30 @@ func parseText(s string) (string, bool)   { return s, true }
 func parseBool(s string) (bool, bool)     { return s == "t", s == "t" || s == "f" }
 
 func requiredList[E any](r *Row, i int, model, field, element string, parse func(string) (E, bool)) ([]E, error) {
-	list, bad, ok := listOf(r, i, parse)
+	list, ok := listOf(r, i, parse)
 	if ok {
 		return list, nil
 	}
-	return nil, r.rejectList(i, model, field, "arr("+element+")", element, bad)
+	return nil, r.reject(i, model, field, "arr("+element+")")
 }
 
 func optList[E any](r *Row, i int, model, field, element string, parse func(string) (E, bool)) (*[]E, error) {
-	list, bad, ok := listOf(r, i, parse)
+	list, ok := listOf(r, i, parse)
 	if ok {
 		return &list, nil
 	}
 	if r.isNull(i) {
 		return nil, nil
 	}
-	return nil, r.rejectList(i, model, field, "opt(arr("+element+"))", element, bad)
+	return nil, r.reject(i, model, field, "opt(arr("+element+"))")
 }
 
-// rejectList is the failure of an array column: of the element that is not one, or else of the column.
-func (r *Row) rejectList(i int, model, field, expected, element string, bad *wire.WireValue) error {
-	if bad == nil {
-		return r.reject(i, model, field, expected)
-	}
-	return mismatchOf(*bad, model, field, element)
-}
-
-// listOf reads the text of a one-dimensional array, `{a,"b c",…}`. When it cannot, bad is the element that is not of
-// the declared type — a NULL one is not — or nil when the column holds no such text.
-func listOf[E any](r *Row, i int, parse func(string) (E, bool)) (list []E, bad *wire.WireValue, ok bool) {
+// listOf reads the text of a one-dimensional array, `{a,"b c",…}`. ok is false when the column holds no such text, or when
+// an element is not of the declared type — a NULL one is not.
+func listOf[E any](r *Row, i int, parse func(string) (E, bool)) (list []E, ok bool) {
 	text, ok := r.text(i)
 	if !ok || len(text) < 2 || text[0] != '{' || text[len(text)-1] != '}' {
-		return nil, nil, false
+		return nil, false
 	}
 	text = text[1 : len(text)-1]
 	list = []E{}
@@ -528,28 +520,26 @@ func listOf[E any](r *Row, i int, parse func(string) (E, bool)) (list []E, bad *
 				}
 			}
 			if at >= len(text) {
-				return nil, nil, false // the element is not closed
+				return nil, false // the element is not closed
 			}
 			element, text = b.String(), text[at+1:]
 			_, text, more = strings.Cut(text, ",")
 		} else {
 			element, text, more = strings.Cut(text, ",")
 			if strings.HasPrefix(element, "{") {
-				return nil, nil, false // an array of arrays
+				return nil, false // an array of arrays
 			}
 			if element == "NULL" {
-				null := wire.WireNull()
-				return nil, &null, false
+				return nil, false
 			}
 		}
 		v, ok := parse(element)
 		if !ok {
-			other := wire.WireStr(element)
-			return nil, &other, false
+			return nil, false
 		}
 		list = append(list, v)
 	}
-	return list, nil, true
+	return list, true
 }
 
 func (r *Row) isNull(i int) bool {
