@@ -76,7 +76,7 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 The generic Expression-IR evaluation AND the plan/map/wire/output orchestration live in the
 bc-GENERATED native module (compiled from the declared endpoints), which calls this package by
 straight-line native code. The runtime delegates to the shared common core
-`github.com/foo-ogawa/behavior-contracts/go`, **consumed via the published VCS tag `go/v0.2.0`**
+`github.com/foo-ogawa/behavior-contracts/go`, **consumed via the published VCS tag `go.mod` pins**
 (mirroring graphddb). No local `replace` onto a sibling checkout — the `check-no-local-deps` gate
 forbids `../`-escaping deps.
 
