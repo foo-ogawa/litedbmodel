@@ -124,9 +124,9 @@ export async function closeAllPools(): Promise<void> {
 /** The `?`-form SQL of this driver, and the names of the texts that repeat. Cleared when the pools close. */
 const statements = new PgStatements('ldb_', (sql) => renderPlaceholders(sql, 'postgres'));
 
-/** The request `pg` runs: named when the text repeats and the connection's config allows prepared statements. */
-function pgRequest(q: PgStatement, params: unknown[] | undefined, config: DBConfig): { name?: string; text: string; values?: unknown[] } {
-  return { name: config.preparedStatements === false ? undefined : q.name, text: q.convertedSql, values: params };
+/** The request `pg` runs: named when the text repeats and the connection may prepare statements. */
+function pgRequest(q: PgStatement, params: unknown[] | undefined, prepare: boolean): { name?: string; text: string; values?: unknown[] } {
+  return { name: prepare ? q.name : undefined, text: q.convertedSql, values: params };
 }
 
 // ============================================
@@ -137,7 +137,7 @@ class PostgresConnection implements DBConnection {
   private readonly settle: ReturnType<typeof guardLeasedClient>;
 
   /** See {@link PostgresDriver.getConnection}: a pooled connection's SQL must reach the logger too. */
-  constructor(private client: PoolClient, private logger: Logger, private config: DBConfig) {
+  constructor(private client: PoolClient, private logger: Logger, private prepare: boolean) {
     this.settle = guardLeasedClient(client, logger);
   }
 
@@ -146,7 +146,7 @@ class PostgresConnection implements DBConnection {
     this.logger.debug(`SQL: ${q.convertedSql}`, params ?? []);
     const result = q.isMulti
       ? await this.client.query(q.convertedSql, params)
-      : await this.client.query(pgRequest(q, params, this.config));
+      : await this.client.query(pgRequest(q, params, this.prepare));
     return {
       rows: result.rows as Record<string, unknown>[],
       rowCount: result.rowCount ?? 0,
@@ -183,9 +183,10 @@ export class PostgresDriver implements DBDriver {
     this.logger = options.logger || defaultLogger;
   }
 
-  /** The config `pool` was made from. */
-  private configOf(pool: Pool): DBConfig {
-    return (pool === this.writerPool && this.writerConfig) || this.config;
+  /** Whether statements on `pool` may be prepared. The writer follows the main config unless its own says. */
+  private prepares(pool: Pool): boolean {
+    const own = pool === this.writerPool ? this.writerConfig?.preparedStatements : undefined;
+    return own ?? this.config.preparedStatements ?? true;
   }
 
   /**
@@ -203,7 +204,7 @@ export class PostgresDriver implements DBDriver {
     try {
       const result = q.isMulti
         ? await pool.query(q.convertedSql, params)
-        : await pool.query(pgRequest(q, params, this.configOf(pool)));
+        : await pool.query(pgRequest(q, params, this.prepares(pool)));
       const duration = Date.now() - startTime;
       this.logger.debug(`Query completed in ${duration}ms, rows: ${result.rowCount}`);
       return {
@@ -243,7 +244,7 @@ export class PostgresDriver implements DBDriver {
     try {
       const result = q.isMulti
         ? await conn.query(q.convertedSql, params)
-        : await conn.query(pgRequest(q, params, this.configOf(conn)));
+        : await conn.query(pgRequest(q, params, this.prepares(conn)));
       const duration = Date.now() - startTime;
       this.logger.debug(`Write completed in ${duration}ms, rows: ${result.rowCount}`);
       return {
@@ -270,7 +271,7 @@ export class PostgresDriver implements DBDriver {
    * probed and a dead one destroyed and replaced, at most that many ({@link acquireCheckedConnection}).
    */
   private async connect(pool: Pool, checkAttempts?: number): Promise<PostgresConnection> {
-    const take = async (): Promise<PostgresConnection> => new PostgresConnection(await pool.connect(), this.logger, this.configOf(pool));
+    const take = async (): Promise<PostgresConnection> => new PostgresConnection(await pool.connect(), this.logger, this.prepares(pool));
     if (checkAttempts === undefined) return take();
     return acquireCheckedConnection(take, (conn, probe) => conn.query(probe), (conn) => conn.release(true), checkAttempts);
   }

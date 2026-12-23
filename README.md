@@ -153,18 +153,21 @@ DBModel.setConfig({
 - `serverPublicKey` and `allowPublicKeyRetrieval` take effect with `mysql2` 3.26.0 or later. `mysql2` 3.25.x
   ignores both with a warning and requests the key from the server, so `serverPublicKey` does not pin it.
 
-### PostgreSQL behind a connection pooler
+### PostgreSQL prepared statements
 
-A PostgreSQL statement that repeats runs as a prepared statement. A pooler that does not allow prepared
-statements, such as PgBouncer in transaction mode without `max_prepared_statements`, needs
-`preparedStatements: false`:
+On a connection made from a config, a PostgreSQL statement that repeats runs as a prepared statement, which
+PostgreSQL parses once per connection. For generated code on a pool of your own, turn it on:
 
 ```typescript
-DBModel.setConfig({ host: 'pgbouncer.example.com', database: 'mydb', preparedStatements: false });
-
-// Generated code on a pool of your own
-const execAsync = new PooledAsyncContext(pgConnectionPool(pool, { preparedStatements: false }));
+const execAsync = new PooledAsyncContext(pgConnectionPool(pool, { preparedStatements: true }));
 ```
+
+Turn it off with `preparedStatements: false` in the config when:
+
+- a pooler does not allow prepared statements, such as PgBouncer in transaction mode without
+  `max_prepared_statements`.
+- the application keeps running while you change a table. A statement prepared before `ALTER TABLE` fails with
+  `cached plan must not change result type` until its connection closes.
 
 ### TypeScript configuration
 

@@ -208,13 +208,16 @@ function pgConnection(client: PgPoolClientLike, prepare: boolean): AsyncConnecti
  * Adapt a pg `Pool` to the {@link AsyncConnectionPool} contract — `acquire` checks out an owned
  * `PoolClient`, `release` returns it (destroyed on a poisoned tx). Feed this to
  * `withTransactionAsync` for per-execution connection ownership.
+ *
+ * `preparedStatements: true` runs a text that repeats as a prepared statement: from its second time, `query`
+ * receives `{ name, text }` in place of the text. It is off by default, since the pool is the caller's.
  */
 export function pgConnectionPool(pool: PgOwnedPoolLike, options: { readonly preparedStatements?: boolean } = {}): AsyncConnectionPool {
   const handles = new WeakMap<AsyncConnection, { client: PgPoolClientLike; settle: ReturnType<typeof guardLeasedClient> }>();
   return {
     async acquire() {
       const client = await pool.connect();
-      const conn = pgConnection(client, options.preparedStatements !== false);
+      const conn = pgConnection(client, options.preparedStatements === true);
       // pg-pool detaches its idle 'error' listener while the client is leased: receive it here.
       handles.set(conn, { client, settle: guardLeasedClient(client, defaultLogger) });
       return conn;
