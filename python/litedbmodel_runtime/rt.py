@@ -28,7 +28,7 @@ from . import exec_context
 from .dialect import to_dollar_placeholders
 from .driver import _scalar
 from .errors import LimitExceededError, RowCountError
-from .exec_context import ABSENT, READ_INTENT, WRITE_INTENT, StatementIntent, current_scope
+from .exec_context import ABSENT, READ_INTENT, WRITE_INTENT, StatementIntent, check_write_allowed, current_scope
 from .leaves import bind_statement, bound_scope, dynamic_where, json_array
 
 __all__ = [
@@ -63,9 +63,15 @@ def query(
 ) -> Sequence[Tuple[Any, ...]]:
     """Run a row-returning statement whose SELECT / RETURNING list names ``columns`` in this order, and return
     its rows as tuples in that order. ``write`` ⇒ the statement writes (``… RETURNING``), so it runs on the
-    writer. ``db`` ⇒ the named connection it runs on."""
+    writer, and only inside a transaction (:func:`~litedbmodel_runtime.exec_context.check_write_allowed`). ``db`` ⇒
+    the named connection it runs on."""
     scope = current_scope()
-    conn = scope.writes if write else scope.reads
+    if write:
+        if not scope.writable:
+            check_write_allowed(bound_scope().bound)
+        conn = scope.writes
+    else:
+        conn = scope.reads
     if conn is None or db is not None or exec_context.middleware_registered:
         return _fetch(sql, params, columns, None, write, db)
     if scope.dialect == "postgres":
@@ -79,6 +85,8 @@ def query_named(
     """:func:`query` for a statement whose column order is not known when the module is generated (``SELECT *``,
     an authored text): the rows, and the position of each of ``columns`` in them, taken from this very result.
     A column the result does not have reads as :data:`~litedbmodel_runtime.exec_context.ABSENT`."""
+    if write and not current_scope().writable:
+        check_write_allowed(bound_scope().bound)
     names: List[str] = []
     rows = _fetch(sql, params, columns, names, write, db)
     at = {name: i for i, name in enumerate(names)}
@@ -89,8 +97,10 @@ def query_named(
 
 
 def execute(sql: str, params: Sequence[Any], db: Optional[str] = None) -> Dict[str, int]:
-    """Run a write that returns no rows, and return its summary."""
+    """Run a write that returns no rows, inside a transaction, and return its summary."""
     scope = current_scope()
+    if not scope.writable:
+        check_write_allowed(bound_scope().bound)
     conn = scope.writes
     if scope.dialect == "postgres":
         sql = to_dollar_placeholders(sql)

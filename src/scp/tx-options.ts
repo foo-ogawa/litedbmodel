@@ -204,12 +204,7 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// ── write=tx guards (mirror v1 `checkWriteAllowed`, DBModel.ts:886) ────────────
-
-/** Run `fn` with the "inside a transaction" marker set (called by the tx runtime around the body). */
-export function runInTransactionScope<R>(fn: () => R): R {
-  return runInScope({ inTransaction: true }, fn);
-}
+// ── the read-only scope ────────────────────────────────────────────────────────
 
 /**
  * Run `fn` in a READ-ONLY context (mirror v1 `DBModel.withWriter`): reads are allowed, but ANY write
@@ -220,27 +215,7 @@ export function withReadOnly<R>(fn: () => R): R {
   return runInScope({ readOnly: true }, fn);
 }
 
-/** True if the current async scope is inside an active transaction (guard/nested detection). */
-export function isInTransaction(): boolean {
-  return currentScope()?.inTransaction === true;
-}
-
 /** True if the current async scope is a read-only context ({@link withReadOnly}). */
 export function isReadOnly(): boolean {
   return currentScope()?.readOnly === true;
-}
-
-/**
- * Enforce the write=tx guard (mirror v1 `DBModel._checkWriteAllowed`, DBModel.ts:886-896): a write
- * inside a {@link withReadOnly} scope throws {@link WriteInReadOnlyContextError}; a write with NO
- * active transaction throws {@link WriteOutsideTransactionError}. Called at every write ENTRY
- * (create/update/delete/upsert/batch) BEFORE any SQL is issued. The order matches v1: read-only is
- * checked first (a read-only scope is the more specific rejection).
- *
- * @param operation the write op name (INSERT/UPDATE/DELETE/UPSERT/BATCH) — carried in the error.
- * @param modelName optional model/table name — carried in the error for diagnosis.
- */
-export function checkWriteAllowed(operation: string, modelName?: string): void {
-  if (isReadOnly()) throw new WriteInReadOnlyContextError(operation, modelName);
-  if (!isInTransaction()) throw new WriteOutsideTransactionError(operation, modelName);
 }

@@ -26,6 +26,9 @@ let myCtx: PooledAsyncContext;
 let onPg: AsyncSqlRuntime;
 let onMysql: AsyncSqlRuntime;
 
+/** Generated code writes inside a transaction: one of its own for each write here. */
+const inTx = <R>(rt: AsyncSqlRuntime, write: () => Promise<R>): Promise<R> => transaction(rt === onPg ? pgCtx : myCtx, write, {}, rt.dialect);
+
 beforeAll(async () => {
   configurePgDeboxTypeParsers(pg.types);
   const { host, port, database, user, password } = pgConfig;
@@ -76,7 +79,7 @@ describe('values', () => {
     for (const text of JSON_TEXTS) expect(await onMysql.query(q, [text])).toEqual([{ j: text }]);
     await myPool.query(`CREATE TABLE IF NOT EXISTS ${T}_m (id INT PRIMARY KEY, j JSON)`);
     const insert = onMysql.statement(`INSERT INTO ${T}_m (id, j) VALUES (?, ?) RETURNING id, j /*scp:pk=id;ai=*/`, { write: true });
-    expect(await onMysql.query(insert, [1, '"s"'])).toEqual([{ id: 1n, j: '"s"' }]);
+    expect(await inTx(onMysql, () => onMysql.query(insert, [1, '"s"']))).toEqual([{ id: 1n, j: '"s"' }]);
   });
 
   it('postgres arrays: every element in the form of its declared type', async () => {
@@ -112,7 +115,7 @@ describe('values', () => {
     expect(boolField(step, p.v, 'v')).toBe(true);
     await myPool.query(`DROP TABLE IF EXISTS ${T}_m`);
     await myPool.query(`CREATE TABLE ${T}_m (id INT, b BOOLEAN)`);
-    await onMysql.run(onMysql.statement(`INSERT INTO ${T}_m VALUES (1, ?), (2, ?), (3, NULL), (4, 2)`, { write: true }), [true, false]);
+    await inTx(onMysql, () => onMysql.run(onMysql.statement(`INSERT INTO ${T}_m VALUES (1, ?), (2, ?), (3, NULL), (4, 2)`, { write: true }), [true, false]));
     const rows = await onMysql.query(onMysql.statement(`SELECT b FROM ${T}_m ORDER BY id`), []);
     expect(rows.map((r) => optIntBool(step, r.b, 'b', rows, r))).toEqual([true, false, null, true]);
   });
@@ -141,7 +144,7 @@ describe('sqlite', () => {
     const { db, rt } = open();
     db.exec('CREATE TABLE money (id INTEGER PRIMARY KEY, amount NUMERIC(30, 10))');
     const insert = rt.statement('INSERT INTO money (id, amount) VALUES (?, ?)', { write: true });
-    NUMERIC.forEach(([written], i) => expect(rt.run(insert, [i, written])).toEqual({ changes: 1n, lastInsertRowid: BigInt(i) }));
+    db.transaction(() => NUMERIC.forEach(([written], i) => expect(rt.run(insert, [i, written])).toEqual({ changes: 1n, lastInsertRowid: BigInt(i) })))();
     const rows = rt.query(rt.statement('SELECT amount FROM money ORDER BY id'), []);
     expect(rows.map((r) => numericTextField(step, r.amount, 'amount', rows, r))).toEqual(NUMERIC.map(([, read]) => read));
 
@@ -164,7 +167,7 @@ describe('sqlite', () => {
   it('a boolean parameter is stored and compared as 1 / 0', () => {
     const { db, rt } = open();
     db.exec('CREATE TABLE b (id INTEGER, v BOOLEAN)');
-    rt.run(rt.statement('INSERT INTO b VALUES (1, ?), (2, ?)', { write: true }), [true, false]);
+    db.transaction(() => rt.run(rt.statement('INSERT INTO b VALUES (1, ?), (2, ?)', { write: true }), [true, false]))();
     const rows = rt.query(rt.statement('SELECT id, v FROM b WHERE v = ?'), [false]);
     expect(rows.map((r) => [r.id, intBoolField(step, r.v, 'v')])).toEqual([[2n, false]]);
     db.close();
@@ -241,9 +244,9 @@ describe('failures', () => {
   it('postgres and mysql: the driver\'s own error, told apart by sqlFailureOf', async () => {
     for (const [rt, code] of [[onPg, 4], [onMysql, 5]] as const) {
       const q = rt.statement(insert, { write: true });
-      await rt.run(q, [1, 'secret@example.com', 1, null]);
+      await inTx(rt, () => rt.run(q, [1, 'secret@example.com', 1, null]));
       for (const c of CASES) {
-        const e: unknown = await rt.run(q, c[1]).then(() => undefined, (x: unknown) => x);
+        const e: unknown = await inTx(rt, () => rt.run(q, c[1])).then(() => undefined, (x: unknown) => x);
         expect(e, c[0]).toBeInstanceOf(Error);
         const f = sqlFailureOf(e);
         expect(f, c[0]).toEqual({ kind: c[2], constraint: c[3], code: c[code], cause: e });
@@ -264,10 +267,11 @@ describe('failures', () => {
     db.exec(`CREATE TABLE ${T}_p (id INT PRIMARY KEY); CREATE TABLE ${T}_c (id INT PRIMARY KEY, email TEXT NOT NULL UNIQUE, n INT CHECK (n > 0), p INT REFERENCES ${T}_p (id))`);
     const rt = new SqlRuntime({ exec: contextForDriver(db), dialect: 'sqlite' });
     const q = rt.statement(insert, { write: true });
-    rt.run(q, [1, 'secret@example.com', 1, null]);
+    const write = (params: unknown[]) => db.transaction(() => rt.run(q, params))();
+    write([1, 'secret@example.com', 1, null]);
     for (const [what, params, kind, constraint] of CASES) {
       let e: unknown;
-      try { rt.run(q, params); } catch (x) { e = x; }
+      try { write(params); } catch (x) { e = x; }
       expect(sqlFailureOf(e), what).toMatchObject({ kind, constraint, cause: e });
     }
     db.close();
@@ -278,7 +282,7 @@ describe('failures', () => {
   });
 
   it('mysql: the SQL on a failure has placeholders, not the values', async () => {
-    const e = (await onMysql.run(onMysql.statement(insert, { write: true }), [9, 'secret@example.com', 1, null]).catch((x: unknown) => x)) as { sql: string };
+    const e = (await inTx(onMysql, () => onMysql.run(onMysql.statement(insert, { write: true }), [9, 'secret@example.com', 1, null])).catch((x: unknown) => x)) as { sql: string };
     expect(e.sql).toBe(insert);
 
     const logged: unknown[][] = [];

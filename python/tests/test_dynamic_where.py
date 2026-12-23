@@ -20,6 +20,7 @@ from litedbmodel_runtime import (
     ConnectionRegistry,
     LimitExceededError,
     RoutingConfig,
+    WriteOutsideTransactionError,
     WriterStickyClock,
     reader_writer_pair,
     single_pool_pair,
@@ -32,6 +33,7 @@ from litedbmodel_runtime.exec_context import (
     StatementIntent,
     as_context,
     commit,
+    transaction,
     with_transaction_decided,
 )
 from litedbmodel_runtime.exec_context import execute as seam_execute
@@ -231,7 +233,7 @@ class _RecordingPool(ConnectionPool):
 
 
 def test_the_run_mode_not_the_seam_branch_picks_the_pool():
-    conn = sqlite3.connect(":memory:")
+    conn = sqlite3.connect(":memory:", isolation_level=None)
     conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
     log: list = []
     routing = RoutingConfig(
@@ -242,37 +244,30 @@ def test_the_run_mode_not_the_seam_branch_picks_the_pool():
     )
     ctx = ExecutionContext(None, MiddlewareChain(), routing=routing)
 
+    def write(sql, params, returning):
+        opts = {"db": None, "write": {"returning": returning}, "whereDynamic": None, "guard": None}
+        return execute_sql({"sql": sql, "params": params, "opts": opts})
+
     def body():
         # A plain READ — the bounded payload that omits the control record entirely → the READER.
         execute_sql({"sql": "SELECT id FROM users", "params": []})
         assert log == ["reader"]
 
-        # A RETURNING write → the WRITER, even though it runs on the ROW seam. This is the #207 case: with
-        # the intent taken from the branch it landed on the reader above.
-        returning = execute_sql(
-            {
-                "sql": "INSERT INTO users (name) VALUES (?) RETURNING id",
-                "params": ["A"],
-                "opts": {"db": None, "write": {"returning": True}, "whereDynamic": None, "guard": None},
-            }
-        )
-        assert log == ["reader", "writer"]
-        # …and the two decisions are INDEPENDENT, not accidentally aligned: it really did take the ROW seam.
-        assert returning == [{"id": 1}]
+        # A write outside a transaction, on either seam, takes no connection at all.
+        for returning in (True, False):
+            with pytest.raises(WriteOutsideTransactionError):
+                write("INSERT INTO users (name) VALUES (?) RETURNING id", ["A"], returning)
+        assert log == ["reader"]
 
-        # A NON-returning write → the WRITER too (the half that was already right stays right).
-        summary = execute_sql(
-            {
-                "sql": "INSERT INTO users (name) VALUES (?)",
-                "params": ["B"],
-                "opts": {"db": None, "write": {"returning": False}, "whereDynamic": None, "guard": None},
-            }
-        )
-        assert log == ["reader", "writer", "writer"]
-        assert summary == [{"changes": 1, "lastInsertRowid": 2}]
+        # Both seams of a write run on the ONE connection of the transaction, which is a WRITER's.
+        def writes():
+            assert write("INSERT INTO users (name) VALUES (?) RETURNING id", ["A"], True) == [{"id": 1}]
+            assert write("INSERT INTO users (name) VALUES (?)", ["B"], False) == [{"changes": 1, "lastInsertRowid": 2}]
+
+        transaction(ctx, writes, None, "sqlite")
+        assert log == ["reader", "writer"]
 
     with_leaf_transport(ctx, "sqlite", body)
-
 
 # #213 — ``pluck`` / ``group`` read their ports through the SAME fail-closed reader as the SQL transport.
 # Their ports are FLAT, which is not a reason to trust them: the generator spells every one with the type

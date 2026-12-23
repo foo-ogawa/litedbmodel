@@ -74,6 +74,7 @@ import {
   PooledAsyncContext,
   resetLimitConfig,
   runAsync,
+  withTransactionAsync,
   setLimitConfig,
   type AsyncConnection,
   type AsyncConnectionPool,
@@ -872,6 +873,9 @@ type StatementLog = { sql: string; params: unknown[] }[];
  */
 function tapSync(conn: SyncConnection, log: StatementLog): SyncConnection {
   return {
+    get inTransaction() {
+      return conn.inTransaction;
+    },
     execute(sql, params) {
       log.push({ sql, params: [...params] });
       return conn.execute(sql, params);
@@ -971,8 +975,8 @@ interface CallOutcome {
 
 /** A freshly seeded database for ONE dialect, with the generated module bound to it. */
 interface Seam {
-  /** Call an emitted endpoint. Never throws — see {@link CallOutcome}. */
-  call(entry: string, input: Record<string, unknown>): Promise<CallOutcome>;
+  /** Call an emitted endpoint, inside a transaction when it `writes`. Never throws — see {@link CallOutcome}. */
+  call(entry: string, input: Record<string, unknown>, writes: boolean): Promise<CallOutcome>;
   /** Run an assertion query straight through the same execution seam. */
   query(sql: string): Promise<Record<string, unknown>[]>;
   close(): Promise<void>;
@@ -982,23 +986,30 @@ interface Seam {
 function seamOver(
   log: StatementLog,
   invoke: (entry: string, input: Record<string, unknown>) => unknown,
+  inTransaction: (body: () => Promise<void>) => Promise<void>,
   query: (sql: string) => Promise<Record<string, unknown>[]>,
   close: () => Promise<void>,
 ): Seam {
   return {
-    async call(entry, input) {
-      // The tap logs the seed/DDL and the assertion queries too, so a call's statements are the
-      // slice it appended — never a guess about which log entries belong to it.
-      const from = log.length;
-      let result: unknown;
-      let thrown: unknown;
-      try {
-        result = await invoke(entry, input);
-      } catch (e) {
-        thrown = e;
-      }
-      const statements = log.slice(from).map((s) => ({ sql: s.sql, params: s.params.map(encodeValue) }));
-      return { result, statements, ...(thrown !== undefined ? { thrown } : {}) };
+    async call(entry, input, writes) {
+      let outcome: CallOutcome | undefined;
+      const call = async (): Promise<void> => {
+        // The tap logs the seed/DDL and the assertion queries too, so a call's statements are the
+        // slice it appended — never a guess about which log entries belong to it.
+        const from = log.length;
+        let result: unknown;
+        let thrown: unknown;
+        try {
+          result = await invoke(entry, input);
+        } catch (e) {
+          thrown = e;
+        }
+        const statements = log.slice(from).map((s) => ({ sql: s.sql, params: s.params.map(encodeValue) }));
+        outcome = { result, statements, ...(thrown !== undefined ? { thrown } : {}) };
+      };
+      // The BEGIN and the COMMIT around the call are the caller's, and none of its statements.
+      await (writes ? inTransaction(call) : call());
+      return outcome!;
     },
     query,
     close,
@@ -1015,6 +1026,11 @@ async function seamFor(dialect: DialectName, config?: LimitConfigSpec): Promise<
     return seamOver(
       log,
       (entry, input) => facade[entry](input),
+      async (body) => {
+        db.exec('BEGIN');
+        await body();
+        db.exec('COMMIT');
+      },
       // `executeSafe`, not `execute`: the runtime's read path reads INTEGER columns in bc's `int` model
       // on every dialect, so a state-assertion query must too or §10 sees a dialect difference that the
       // behaviour does not have.
@@ -1036,7 +1052,13 @@ async function seamFor(dialect: DialectName, config?: LimitConfigSpec): Promise<
   const ctx = new PooledAsyncContext(tapAsyncPool(pool, log));
   for (const stmt of SCHEMA) await runAsync(ctx, stmt, []);
   const facade = b.module.bindTypedAsync(leafHandlersAsync({ execAsync: ctx, dialect }));
-  return seamOver(log, (entry, input) => facade[entry](input), (sql) => executeAsync(ctx, sql, []), () => Promise.resolve());
+  return seamOver(
+    log,
+    (entry, input) => facade[entry](input),
+    (body) => withTransactionAsync(ctx, body, {}, dialect),
+    (sql) => executeAsync(ctx, sql, []),
+    () => Promise.resolve(),
+  );
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -1462,7 +1484,7 @@ async function execVector(c: ExecCase, dialect: DialectName): Promise<ExecVector
   const input = inputOf(c.input, dialect);
   const seam = await seamFor(dialect, c.config);
   try {
-    const { result, statements, thrown } = await seam.call(c.entry, input);
+    const { result, statements, thrown } = await seam.call(c.entry, input, c.writes === true);
     // An exec case must RUN. A guard that fired here is the defect the case exists to disprove, so it
     // surfaces as a capture failure rather than a silently absent vector.
     if (thrown !== undefined) throw thrown;
@@ -1531,7 +1553,7 @@ async function runGuard(
   cap: number | undefined,
   seam: Seam,
 ): Promise<{ thrown: unknown; statements: EncodedStatement[] }> {
-  const called = await seam.call(entry, input);
+  const called = await seam.call(entry, input, false);
   if (called.thrown !== undefined) return { thrown: called.thrown, statements: called.statements };
   try {
     assertFindHardLimit(called.result as unknown[], cap, entry);
@@ -1660,7 +1682,7 @@ export async function runVector(v: Vector): Promise<VectorResult> {
       let thrown: unknown;
       let dbState: { query: string; rows: EncodedValue }[] = [];
       try {
-        const called = await seam.call(v.entry, decodeValue(v.input) as Record<string, unknown>);
+        const called = await seam.call(v.entry, decodeValue(v.input) as Record<string, unknown>, v.expectedDbState !== undefined);
         result = called.result;
         statements = called.statements;
         thrown = called.thrown;

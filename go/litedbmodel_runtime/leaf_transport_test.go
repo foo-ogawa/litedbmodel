@@ -377,19 +377,22 @@ func TestExecuteSQL_RunModePicksThePool(t *testing.T) {
 		t.Fatalf("read: %v", err)
 	}
 	// A RETURNING write → the WRITER, even though it runs on the ROW seam.
-	returning, err := ExecuteSQL(ctx, leafPayload(
+	write := func(payload wire.WireRow) (out wire.WireValue) {
+		inTx(t, ctx, func(tx context.Context) {
+			var err error
+			if out, err = ExecuteSQL(tx, payload); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+		})
+		return out
+	}
+	returning := write(leafPayload(
 		optsPort(wire.WireNull(), writeModeRow(true), wire.WireNull(), wire.WireNull()),
 		port("params", wire.WireListOf(nil)),
 		port("sql", wire.WireStr("INSERT INTO users (name) VALUES (?) RETURNING id")),
 	))
-	if err != nil {
-		t.Fatalf("returning write: %v", err)
-	}
 	// A NON-returning write → the WRITER too (the half that was already right stays right).
-	summary, err := ExecuteSQL(ctx, sqlPayload(nil, "INSERT INTO users (name) VALUES (?)", true))
-	if err != nil {
-		t.Fatalf("write: %v", err)
-	}
+	summary := write(sqlPayload(nil, "INSERT INTO users (name) VALUES (?)", true))
 
 	if !reflect.DeepEqual(log, []string{"reader", "writer", "writer"}) {
 		t.Fatalf("leaf routing = %v, want [reader writer writer]", log)

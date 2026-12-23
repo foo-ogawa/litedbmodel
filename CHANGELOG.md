@@ -122,6 +122,67 @@ PHP:
 - TypeScript: mysql2 の例外の `sql` に、値の入った SQL でなく、placeholder のままの SQL が入る。`DBModel` が列の値を変換できない時の
   エラーの文は、値でなく列の名前を示す。
 
+#### 書き込みは、トランザクションの中だけで動く（#455）
+
+TypeScript:
+
+- 生成したコードの書き込みは、その文が動く文脈でトランザクションが開いている時だけ動く。開いていない時は、何も送らずに `WriteOutsideTransactionError` になる。
+  今までは、トランザクションの外でも書き込めた。TypeScript では、次のように囲む。
+
+  ```typescript
+  await transaction(ctx, () => repo.createUser({ name: 'John' }), {}, 'postgres'); // PostgreSQL・MySQL
+  db.transaction(() => repo.createUser({ name: 'John' }))();                      // better-sqlite3
+  ```
+
+  - `DBModel` と生成したコードは、別の接続を使う。`DBModel.transaction` の中で生成したコードの書き込みを呼ぶと、エラーになる（逆も同じ）。1 つのトランザクションにまとめる書き込みは、どちらかにそろえる。
+  - 自分で書いた SQL（`execute`・`rawExecuteAsync` など）は、今までどおり判定しない。
+  - 自分で `ExecutionContext`・`AsyncExecutionContext` を実装している場合は、`inTransaction()` を足す。無い時は、トランザクションが無いものとして扱う。
+- `litedbmodel/scp` の `runInTransactionScope` と `isInTransaction` を削除した。`checkWriteAllowed` は、1 つ目の引数に文脈を取る。
+- `sqlFailureOf` は、送らなかった書き込みも `write_outside_transaction`・`write_in_read_only_context` として返す（`code` は空）。
+
+Python・PHP: 生成したコードの書き込み（作成・更新・削除）は、トランザクションの外ではエラーになる。SQL は DB に送らない。
+トランザクションは、書き込みと同じ接続（`ExecutionContext`）で開いた物だけを数える。外で書いている所は、`transaction()` で囲む。
+
+```python
+# Python
+with_leaf_transport(ctx, "postgres", lambda: repo.create_user(email="a@b.c"))  # 前
+with_leaf_transport(ctx, "postgres", lambda: transaction(ctx, lambda: repo.create_user(email="a@b.c"), None, "postgres"))  # 新
+```
+
+```php
+// PHP（接続の設定〔setConfig〕を使う場合は routedTransaction()）
+Leaves::withTransport($ctx, 'postgres', fn () => $repo::createUser('a@b.c'));  // 前
+Leaves::withTransport($ctx, 'postgres', fn () => transaction($ctx, fn () => $repo::createUser('a@b.c'), null, 'postgres'));  // 新
+```
+
+- エラーは、`BehaviorError` の元の例外（Python は `__cause__`、PHP は `getPrevious()`）の `WriteOutsideTransactionError`。
+  `with_writer()`・`withWriter()` の中の書き込みは、`WriteInReadOnlyContextError` になる（トランザクションの中でも）。
+  `sql_failure_of`・`SqlFailure::of` の `kind` は、`write_outside_transaction`・`write_in_read_only_context`。
+- 自分で始めたトランザクションの中の書き込みは動く。確定と取り消しも自分でする。
+  - Python の `sqlite3`: 先に `conn.execute("BEGIN")` を実行する。`with conn:` だけでは始まっていないので、エラーになる。
+    Python 3.12 以上の `autocommit=False` の接続では、そのまま動く。
+  - PHP: `$pdo->beginTransaction()` を使う。PHP 8.3 以前の SQLite では、`$pdo->exec('BEGIN')` で始めた物は数えられず、エラーになる。
+- 自分で書いた SQL（`raw_execute`・`raw_query`、`rawExecute`・`rawQuery`）は、今までどおり、トランザクションの外でも動く。
+- `run_guarded`・`runGuarded` も同じ判定になった。別の接続のトランザクションの中の書き込みは、エラーになる。
+- 次の関数を削除・変更した。
+  - Python: `ambient_in_transaction`・`check_write_allowed_ambient` を削除した。`check_write_allowed` は、`ExecutionContext` を受け取る。
+    `WriteOutsideTransactionError`・`WriteInReadOnlyContextError` を `litedbmodel_runtime.tx_options` から import している場合は、`litedbmodel_runtime` からの import に替える。
+  - PHP: `ambientInTransaction()`・`checkWriteAllowedAmbient()` を削除した。`checkWriteAllowed()` は、`ExecutionContext` を受け取る。
+
+Go: 同じく、生成したモジュールの書き込みは、トランザクションの外ではエラーになる。`Transaction` が関数に渡す `tx` で文脈を作り、その中で実行する。
+
+```go
+_, err := userrepo.CreateUser(rt.BindLeafTransport(exec, "postgres"), &id, &name) // 前
+_, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(tx *rt.ExecutionContext) (any, error) { // 新
+	return userrepo.CreateUser(rt.BindLeafTransport(tx, "postgres"), &id, &name)
+})
+```
+
+- `SqlFailureOf` の `Kind` は、`write_outside_transaction`。`WithWriter()`・`WithReadOnly()` の中の書き込みは、`write_in_read_only_context`。
+- 関数の中でも、`exec` で作った文脈の書き込みはエラーになる。
+- 自分で始めたトランザクションは、`*sql.Tx` を `ContextForDB` に渡すと数えられる。`db.Exec("BEGIN")` で始めた物は数えられない。
+- 自分で書いた SQL（`Run`・`Execute`・`RawExecute`）は、今までどおり、トランザクションの外でも動く。
+
 #### そのほか（#455）
 
 - TypeScript・PHP: 終わったトランザクションの ctx で文を実行すると、トランザクションの外で実行されずに、エラーになる。
@@ -173,12 +234,13 @@ PHP:
   当たる条件は、2.3.12 までの版で、普通の `\PDO` と PostgreSQL を組み合わせて使う場合。読み取りは 0 件になり、追加・更新は値が
   NULL になり、エラーにならなかった。該当する場合は、書き込んだ値を確認する。`LiveDb::postgres()` と接続の設定（`setConfig`）で開いた接続、MySQL・SQLite は影響しない。
 - Python: 既定の設定で開いた `sqlite3` の接続を `SqliteDriver` に渡すと、トランザクションの外の書き込みが確定されなかった。
-  文ごとに確定するよう修正した。生成コードの再生成は不要（#455）。
+  生成したコードの書き込みは、`transaction()` の中で実行すると確定される（外ではエラーになる。「Changed」を参照）。
+  自分で書いた SQL（`raw_execute`）は、外では文ごとに確定するよう修正した。生成コードの再生成は不要（#455）。
   当たる条件は、2.3.12 までの版で、`isolation_level=None`（または `autocommit=True`）を指定せずに開いた接続を渡し、自分で `commit()` を呼んでいない場合。
   書き込みは成功として返るが、ほかの接続から見えず、接続を閉じると失われていた。該当する場合は、保存されているはずの行があるかを確認する。
   - 書き込みが失敗した時に、トランザクションを開いたまま残していたのも修正した。
-  - `with conn:` の最後の例外や、自分で呼ぶ `conn.rollback()` で、書き込みをまとめて取り消す使い方はできなくなる。まとめて取り消す場合は、`transaction()` を使う。
-    1 件ずつ多くの行を書く処理も、確定の回数が増えて遅くなるので、`transaction()` でまとめる。
+  - トランザクションの外の `raw_execute` を、`with conn:` の最後の例外や、自分で呼ぶ `conn.rollback()` でまとめて取り消す使い方はできなくなる。
+    まとめて取り消す場合は、`transaction()` を使う。1 件ずつ多くの行を書く処理も、確定の回数が増えて遅くなるので、`transaction()` でまとめる。
   - 自分で `BEGIN` を実行したトランザクションの中と、`autocommit=False` の接続では、今までどおり、自分で確定する。
 - Python: SQLite で、`WITH` で始まる追加・更新・削除の件数（`changes`）が `-1` になっていた。書き込んだ行の数を返すよう修正した。
   表の作成など、行を書かない文の `changes` は `0` になる（#455）。

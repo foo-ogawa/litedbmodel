@@ -9,6 +9,7 @@ import {
   type ExecutionContext,
   type RunInfo,
   type StatementIntent,
+  checkWriteAllowed,
   executeAsync,
   executeSafe,
   run,
@@ -131,6 +132,7 @@ export class SqlRuntime {
 
   /** The rows of a read, or of a write that returns them. Every integer arrives as a bigint. */
   query(statement: SqlStatement, params: readonly unknown[]): RowRecord[] {
+    if (statement.intent.write) checkWriteAllowed(this.exec, 'write');
     const { sql, bound } = bindValues(this.dialect, statement.sql, params);
     const rows = executeSafe(this.exec, sql, bound, statement.intent) as RowRecord[];
     if (statement.guard !== undefined) assertRelationHardLimit(rows, statement.guard);
@@ -144,6 +146,7 @@ export class SqlRuntime {
 
   /** Run a write that returns no rows. */
   run(statement: SqlStatement, params: readonly unknown[]): WriteSummary {
+    if (statement.intent.write) checkWriteAllowed(this.exec, 'write');
     const { sql, bound } = bindValues(this.dialect, statement.sql, params);
     return writeSummary(run(this.exec, sql, bound, statement.intent));
   }
@@ -166,6 +169,7 @@ export class AsyncSqlRuntime {
 
   /** The rows of a read, or of a write that returns them. A JSON, an interval and an array's elements keep the server's text. */
   async query(statement: SqlStatement, params: readonly unknown[]): Promise<RowRecord[]> {
+    if (statement.intent.write) checkWriteAllowed(this.exec, 'write');
     const { sql, bound } = bindValues(this.dialect, statement.sql, params);
     const rows = (await executeAsync(this.exec, sql, bound, statement.intent, 'server-text')) as RowRecord[];
     if (statement.guard !== undefined) assertRelationHardLimit(rows, statement.guard);
@@ -179,6 +183,7 @@ export class AsyncSqlRuntime {
 
   /** Run a write that returns no rows. */
   async run(statement: SqlStatement, params: readonly unknown[]): Promise<WriteSummary> {
+    if (statement.intent.write) checkWriteAllowed(this.exec, 'write');
     const { sql, bound } = bindValues(this.dialect, statement.sql, params);
     return writeSummary(await runAsync(this.exec, sql, bound, statement.intent));
   }

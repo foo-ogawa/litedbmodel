@@ -38,6 +38,7 @@ import type { Handlers, AsyncHandlers, Value, ExecOutcome } from 'behavior-contr
 import {
   type ExecutionContext,
   type AsyncExecutionContext,
+  checkWriteAllowed,
   executeSafe as seamExecuteSafe,
   run as seamRun,
   executeAsync as seamExecuteAsync,
@@ -161,6 +162,7 @@ function effectiveStatement(p: ExecuteSqlPorts): { sql: string; params: unknown[
  * (#193 deleted the `bigint` one, which no language read).
  */
 export function executeSQL(p: ExecuteSqlPorts, ctx: LeafContext): Array<Record<string, unknown>> {
+  if (p.write !== null) checkWriteAllowed(ctx.exec, 'write');
   const prepared = prepareSql(effectiveStatement(p), ctx.dialect);
   if (p.write !== null && !p.write.returning) return [writeSummary(seamRun(ctx.exec, prepared.sql, prepared.bound, prepared.intent))];
   const rows = seamExecuteSafe(ctx.exec, prepared.sql, prepared.bound, prepared.intent) as Array<Record<string, unknown>>;
@@ -170,6 +172,7 @@ export function executeSQL(p: ExecuteSqlPorts, ctx: LeafContext): Array<Record<s
 
 /** The ASYNC (live PG / MySQL) `executeSQL` body — the twin of {@link executeSQL}. `decoding` is how a read gives its rows. */
 export async function executeSQLAsync(p: ExecuteSqlPorts, ctx: AsyncLeafContext, decoding?: RowDecoding): Promise<Array<Record<string, unknown>>> {
+  if (p.write !== null) checkWriteAllowed(ctx.execAsync, 'write');
   const prepared = prepareSql(effectiveStatement(p), ctx.dialect);
   if (p.write !== null && !p.write.returning) return [writeSummary(await seamRunAsync(ctx.execAsync, prepared.sql, prepared.bound, prepared.intent))];
   const rows = (await seamExecuteAsync(ctx.execAsync, prepared.sql, prepared.bound, prepared.intent, decoding)) as Array<Record<string, unknown>>;

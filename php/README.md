@@ -31,11 +31,28 @@ $rows = Leaves::withTransport($pdoOrCtx, 'postgres', static fn () => $repo::find
 statement). A statement failure surfaces as `\BehaviorContractsNative\BehaviorError` (`OP_FAILED`)
 with the driver's own `\PDOException`, or the `LimitExceededError`, as its previous exception.
 
+A write runs only inside a transaction. Outside one it fails with `WriteOutsideTransactionError` (the previous exception of
+the `BehaviorError`), and nothing is sent to the database:
+
+```php
+$ctx = Context::forPdo($pdo);
+Leaves::withTransport($ctx, 'postgres', static fn () => transaction($ctx, static fn () => $repo::createUser('a@b.c'), null, 'postgres'));
+```
+
+The transaction must be open on the same `\PDO` or context; with a routed context use `routedTransaction()`. SQL you run
+yourself with `rawExecute()` or `rawQuery()` is not checked.
+
+When the connection is lost, `transaction()` connects again and runs its body again from the start. If the body catches the
+lost connection and goes on, its next statement fails and the body runs a second time. The server has undone the writes of
+the first run, so they are not doubled.
+
 A raw `\PDO` may have any error mode, fetch mode and prepare mode: a failure is thrown in each of them, and its
 attributes are not changed. What depends on how you opened it:
 
 - A transaction you started yourself (`beginTransaction()`, or `BEGIN` with `exec()`) stays yours: statements run in it,
-  and `transaction()` fails without running anything, because its `COMMIT` or `ROLLBACK` would end yours.
+  also writes, and `transaction()` fails without running anything, because its `COMMIT` or `ROLLBACK` would end yours.
+  On SQLite, PHP 8.3 and older do not see a transaction started with `exec('BEGIN')`, and a write in it fails: use
+  `beginTransaction()`.
 - MySQL: a write with `RETURNING` needs a connection of `LiveDb::mysql()` or `setConfig()`; on another one it fails
   with a syntax error, and writes nothing. A `LIMIT ?` needs `\PDO::ATTR_EMULATE_PREPARES => false` (PDO's default
   is `true`), and fails with a syntax error without it. The `changes` of an `UPDATE` count the rows it matched only
@@ -51,7 +68,7 @@ generated module, a statement, or `transaction()`. It answers `null` for an erro
 
 ```php
 try {
-    Leaves::withTransport($pdoOrCtx, 'postgres', static fn () => $repo::createUser('a@b.c'));
+    Leaves::withTransport($ctx, 'postgres', static fn () => transaction($ctx, static fn () => $repo::createUser('a@b.c'), null, 'postgres'));
 } catch (\BehaviorContractsNative\BehaviorError $e) {
     if (SqlFailure::of($e)?->constraint === SqlFailure::UNIQUE) {
         return conflict();
@@ -61,7 +78,8 @@ try {
 ```
 
 `kind` is `constraint_violation`, `foreign_key_violation`, `retryable` or `driver_error`; `constraint` is
-`unique`, `foreign_key`, `not_null` or `check`; `wrapped` is the `\PDOException`.
+`unique`, `foreign_key`, `not_null` or `check`; `wrapped` is the `\PDOException`. A write that was not sent has the kind
+`write_outside_transaction` or `write_in_read_only_context` (inside `withWriter()`).
 
 > **Check the type of external values before passing them.** Argument types are not checked at run time. A
 > value of another type than the column can match rows you did not intend. Validate values taken from a request

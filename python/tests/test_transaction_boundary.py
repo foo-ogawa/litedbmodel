@@ -95,10 +95,10 @@ def _make_driver(sink):
 
 
 def _do_op(ctx, id_, worker, seq):
-    """One guarded INSERT through the PRODUCTION guarded write seam (:func:`run_guarded`) on the ambient
-    pinned tx ctx — the same path a user-facing write inside ``transaction()`` rides. Outside a boundary
-    the ambient pin is absent, so the guard fires (:class:`WriteOutsideTransactionError`)."""
-    return run_guarded(current_context(ctx), _INSERT_SQL, [id_, worker, seq], "WRITE", ISO_TBL)
+    """One guarded INSERT through the PRODUCTION guarded write seam (:func:`run_guarded`), which runs it on the
+    ambient pinned tx ctx. Outside a boundary the ambient pin is absent, so the guard fires
+    (:class:`WriteOutsideTransactionError`)."""
+    return run_guarded(ctx, _INSERT_SQL, [id_, worker, seq], "WRITE", ISO_TBL)
 
 
 def _read_rows(driver):

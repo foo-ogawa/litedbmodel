@@ -45,6 +45,7 @@ import {
   leafHandlersAsync,
   pgPoolFactory,
   PooledAsyncContext,
+  transaction,
   type PoolCloser,
 } from '../../src/scp';
 import { EMIT_COLUMN_OPTIONS, NAMED_DB, NAMED_DB_ENDPOINTS, emitModels } from '../scp/emit-models';
@@ -86,7 +87,7 @@ let emittedSource: string;
  * controls below drop or corrupt the ONE thing under test (the lowered connection name) while every
  * other link in the chain — bc, the leaf transport, the routing config, the server — stays production.
  */
-async function build(transform: (source: string) => string = (s) => s): Promise<{ facade: NamedDb; close: PoolCloser }> {
+async function build(transform: (source: string) => string = (s) => s): Promise<{ facade: NamedDb; execAsync: PooledAsyncContext; close: PoolCloser }> {
   const source = transform(
     emitBehaviorModule({
       behavior: 'NamedDb',
@@ -123,7 +124,7 @@ async function build(transform: (source: string) => string = (s) => s): Promise<
   ]);
   const execAsync = new PooledAsyncContext(built.routing);
   const generated = (await import(out)) as { bindTypedAsync: (h: ReturnType<typeof leafHandlersAsync>) => NamedDb };
-  return { facade: generated.bindTypedAsync(leafHandlersAsync({ execAsync, dialect: 'postgres' })), close: built.close };
+  return { facade: generated.bindTypedAsync(leafHandlersAsync({ execAsync, dialect: 'postgres' })), execAsync, close: built.close };
 }
 
 describe('#217 named-DB routing — declaration → codegen → TWO live databases', () => {
@@ -184,12 +185,12 @@ describe('#217 named-DB routing — declaration → codegen → TWO live databas
   }, 120_000);
 
   it('an ENDPOINT on the other connection runs its READ and its WRITE there', async () => {
-    const { facade, close } = await build();
+    const { facade, execAsync, close } = await build();
     try {
       expect(await facade.usersOnB()).toEqual([{ id: 1n, name: 'Ada' }, { id: 2n, name: 'Bob' }]);
       // The WRITE lands in B too — proven by reading it back through B and by B's own table being the
       // only place the row exists.
-      const summary = await facade.renameUserOnB({ name: 'Ada2', id: 1 });
+      const summary = await transaction(execAsync, () => facade.renameUserOnB({ name: 'Ada2', id: 1 }), {}, 'postgres', undefined, NAMED_DB);
       expect(summary[0].changes).toBe(1n);
       const back = await ddl.query(`SELECT name FROM ${B_SCHEMA}.scp217_users WHERE id = 1`);
       expect(back.rows[0].name).toBe('Ada2');

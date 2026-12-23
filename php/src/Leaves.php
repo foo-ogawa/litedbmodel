@@ -226,13 +226,16 @@ final class Leaves
     {
         $priorCtx = Rt::$ctx;
         $priorDialect = Rt::$dialect;
+        $priorReadOnly = Rt::$readOnly;
         Rt::$ctx = Context::of($driverOrCtx);
         Rt::$dialect = $dialect;
+        Rt::$readOnly = Rt::$ctx->readOnly();
         try {
             return $fn();
         } finally {
             Rt::$ctx = $priorCtx;
             Rt::$dialect = $priorDialect;
+            Rt::$readOnly = $priorReadOnly;
         }
     }
 
@@ -273,6 +276,10 @@ final class Leaves
         // its OWN `returning` (ONE field, three values — "returns rows but is not a write" is
         // not a state the ABI can hold, #206).
         $write = $opts === null ? null : self::required($opts, 'write', self::RECORD, 'record|null');
+        $returning = $write === null || self::required($write, 'returning', "the 'write' mode", 'bool');
+        if ($write !== null && (!$active->writable || TxAmbient::$readOnly || Rt::$readOnly)) {
+            checkWriteAllowed(Rt::$ctx, db: $db);
+        }
         // The seam INTENT the RUN MODE reduces to: a write mode PRESENT ⇒ a WRITE (the writer /
         // tx connection), absent ⇒ a READ. Derived BEFORE the branch, because the branch selects
         // the SEAM (`returning` ⇒ the row seam) while the intent selects the CONNECTION
@@ -285,7 +292,7 @@ final class Leaves
         // write/sticky split within it. `null` ⇒ the default connection, i.e. the intent every
         // single-DB statement has always carried.
         $intent = new StatementIntent($write !== null, $db);
-        if ($write !== null && !self::required($write, 'returning', "the 'write' mode", 'bool')) {
+        if (!$returning) {
             // The affected-write summary row (uniform list output shape — TS `writeSummary`).
             return [Rt::summary(run($active, $sql, $params, $intent))];
         }

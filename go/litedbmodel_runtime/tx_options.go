@@ -293,7 +293,7 @@ func WriteOutsideTransaction(operation string, model string) *SqlFailure {
 	return &SqlFailure{
 		Kind:   "write_outside_transaction",
 		Policy: "fail",
-		Msg:    fmt.Sprintf("Write operation %q on %s requires a transaction", operation, model),
+		Msg:    writeName(operation, model) + " requires a transaction: call it inside Transaction()",
 	}
 }
 
@@ -303,8 +303,16 @@ func WriteInReadOnly(operation string, model string) *SqlFailure {
 	return &SqlFailure{
 		Kind:   "write_in_read_only_context",
 		Policy: "fail",
-		Msg:    fmt.Sprintf("Write operation %q on %s is not allowed in read-only context", operation, model),
+		Msg:    writeName(operation, model) + " is not allowed in a read-only context: call it outside WithWriter() and WithReadOnly()",
 	}
+}
+
+// writeName names the write a guard error is about. A generated module's own error names its operation.
+func writeName(operation string, model string) string {
+	if operation == "" {
+		return "A write"
+	}
+	return fmt.Sprintf("Write operation %q on %s", operation, model)
 }
 
 // TransactionClosed is raised for a statement issued on a transaction's ctx after the transaction

@@ -15,8 +15,6 @@ export interface ExecutionScope {
   readonly pins?: ReadonlyMap<AsyncExecutionContext, PinnedTx>;
   /** Inside `withWriter`: reads go to the writer. */
   readonly writer?: true;
-  /** Inside a transaction body: writes are allowed. */
-  readonly inTransaction?: true;
   /** Inside a read-only scope: writes are rejected. */
   readonly readOnly?: true;
   /** The middleware registry of `withMiddlewareScope`. */

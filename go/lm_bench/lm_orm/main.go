@@ -15,7 +15,7 @@
 //     matching native's runtime prepared-statement cache — not re-parsed per call.
 //   - N+1-FREE relations: parent read → pluck keys → ONE batched child read (WHERE fk IN (…)) → group
 //     in memory, the SAME query counts the native cell proves (nestedFindAll=2, nestedRelations=3,
-//     compositeRelations=3, batch write=1, RETURNING-chained tx = BEGIN + 2 body + COMMIT = 4).
+//     compositeRelations=3, a write = BEGIN + body + COMMIT, with 1 body statement for a batch).
 //   - SAME seed as the native twin: behaviors.STATEMENTS + behaviors.SEED, seeded ONCE (the native cell
 //     seeds once too), and the SAME per-op inputs (findUnique=user500, update id=1, …).
 //
@@ -125,17 +125,6 @@ func (c *cell) stmt(sqlText string) *sql.Stmt {
 // put BEGIN and COMMIT on the wire, so the statement count is unchanged at 4.
 func (c *cell) begin() {
 	c.count++
-	c.beginTx()
-}
-
-func (c *cell) commit() {
-	c.count++
-	c.commitTx()
-}
-
-// beginTx / commitTx are begin / commit without the count: the bracket the runtime puts around a MySQL
-// RETURNING recovery outside a transaction, below its seam ([cell.writeReturningID]).
-func (c *cell) beginTx() {
 	tx, err := c.db.Begin()
 	if err != nil {
 		panic(fmt.Sprintf("begin: %v", err))
@@ -143,7 +132,8 @@ func (c *cell) beginTx() {
 	c.tx = tx
 }
 
-func (c *cell) commitTx() {
+func (c *cell) commit() {
+	c.count++
 	if err := c.tx.Commit(); err != nil {
 		panic(fmt.Sprintf("commit: %v", err))
 	}
@@ -256,17 +246,10 @@ func bindRecovery(binds []setup.Bind, params []any, wrote writeResult) []any {
 // a hand-copied guess at it. The recovery is part of the SAME logical statement: the runtime's own seam
 // counts a MySQL RETURNING write as ONE (it issues the recovery below the seam) while counting the row
 // it recovers, so this tallies the rows without bumping the statement count a second time.
-//
-// Outside a transaction the runtime runs the recovery's steps in a BEGIN … COMMIT of their own
-// (litedbmodel_runtime livedb.go), below its seam: so does the baseline, uncounted.
 func (c *cell) writeReturningID(sqlText string, rec *setup.Recovery, args ...any) int64 {
 	if rec == nil {
 		rows := c.query(sqlText, args...)
 		return asInt(rows[0][0])
-	}
-	if c.tx == nil {
-		c.beginTx()
-		defer c.commitTx()
 	}
 	if rec.LockSQL != "" {
 		// An UPDATE (#361): lock and key its rows BEFORE the write, then recover the written rows by
@@ -694,8 +677,18 @@ func (c *cell) batchParams(sqlText string, columns []string, records []setup.Val
 // (`sqlList` = doc.Ops[name], captured at the runtime seam). The baseline hand-writes no SQL: the report
 // divides native by sdk, which only isolates the runtime's cost if both send the DB the same statements.
 // What stays hand-written is what a raw-driver user writes: param binding, decode, grouping children into
-// parents, and the transaction bracket.
+// parents, and the transaction bracket of an op that writes.
 func (c *cell) op(doc setup.Doc, name string, it int) {
+	if writeOps[name] {
+		c.begin()
+		c.body(doc, name, it)
+		c.commit()
+		return
+	}
+	c.body(doc, name, it)
+}
+
+func (c *cell) body(doc setup.Doc, name string, it int) {
 	sqlList := doc.Ops[name]
 	in := doc.Input(name, it)
 	rec := func(i int) *setup.Recovery { return doc.Recovery(name, i) }
@@ -728,27 +721,19 @@ func (c *cell) op(doc setup.Doc, name string, it int) {
 		// The SAME 10 records the native module writes, bound the way the statement asks for them.
 		c.exec(sqlList[0], c.batchParams(sqlList[0], doc.Columns(name), in.Records("rows"))...)
 	case "nestedCreate":
-		c.begin()
 		uid := c.writeReturningID(sqlList[0], rec(0), in.Str("email"), in.Str("name"))
 		c.exec(sqlList[1], uid, in.Str("title"))
-		c.commit()
 	case "nestedUpsert":
-		c.begin()
 		uid := c.writeReturningID(sqlList[0], rec(0), in.Str("email"), in.Str("name"))
 		c.exec(sqlList[1], uid, in.Str("title"))
-		c.commit()
 	case "nestedUpdate":
-		c.begin()
 		// The generated runner chains the dependent UPDATE off the id the first UPDATE returned; taking
 		// the id from the input instead would skip a statement's worth of work.
 		uid := c.writeReturningID(sqlList[0], rec(0), in.Str("name"), in.Int("id"))
 		c.exec(sqlList[1], in.Str("title"), uid)
-		c.commit()
 	case "delete":
-		c.begin()
 		uid := c.writeReturningID(sqlList[0], rec(0), in.Str("email"), in.Str("name"))
 		c.exec(sqlList[1], uid)
-		c.commit()
 	default:
 		panic("unknown op " + name)
 	}
@@ -767,12 +752,16 @@ var ops = []string{
 var expectedStatements = map[string]int{
 	"findAll": 1, "filterPaginateSort": 1, "findFirst": 1, "findUnique": 1,
 	"nestedFindAll": 2, "nestedFindFirst": 2, "nestedFindUnique": 2, "nestedRelations": 3, "compositeRelations": 3,
-	"create": 1, "update": 1, "upsert": 1,
-	"createMany": 1, "upsertMany": 1, "updateMany": 1,
+	"create": 3, "update": 3, "upsert": 3,
+	"createMany": 3, "upsertMany": 3, "updateMany": 3,
 	"nestedCreate": 4, "nestedUpsert": 4, "nestedUpdate": 4, "delete": 4,
 }
 
-var txOps = map[string]bool{"nestedCreate": true, "nestedUpsert": true, "nestedUpdate": true, "delete": true}
+// writeOps names the ops that write, which run in a transaction.
+var writeOps = map[string]bool{
+	"create": true, "update": true, "upsert": true, "createMany": true, "upsertMany": true, "updateMany": true,
+	"nestedCreate": true, "nestedUpsert": true, "nestedUpdate": true, "delete": true,
+}
 
 func main() {
 	dialect := "sqlite"
@@ -809,7 +798,7 @@ func main() {
 			fail++
 		}
 		kind := ""
-		if txOps[name] {
+		if writeOps[name] {
 			kind = " (BEGIN + body + COMMIT)"
 		}
 		rowsByOp[name] = c.rows
@@ -851,5 +840,5 @@ func main() {
 		fmt.Fprintf(os.Stderr, "\nFAILED: %d op(s) mismatched.\n", fail)
 		os.Exit(1)
 	}
-	fmt.Fprintln(os.Stderr, "\nOK: 19 ops ran; relation counts N+1-free; batch writes = 1 statement; tx = BEGIN + body + COMMIT.")
+	fmt.Fprintln(os.Stderr, "\nOK: 19 ops ran; relation counts N+1-free; batch writes = 1 statement; a write = BEGIN + body + COMMIT.")
 }

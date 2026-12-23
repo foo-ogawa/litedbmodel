@@ -1,14 +1,13 @@
 """litedbmodel v2 SCP — the **tx-completeness contract** (Phase B / #84, python port of
 ``src/scp/tx-options.ts``): the :class:`TransactionOptions` shape + defaults, the
-:class:`IsolationLevel` enum + per-dialect isolation-level SQL, the retryable-error classifier, and
-the write=tx guard errors (:class:`WriteOutsideTransactionError` / :class:`WriteInReadOnlyContextError`).
+:class:`IsolationLevel` enum + per-dialect isolation-level SQL, and the retryable-error classifier.
 
 This is the Python mirror of the Phase B **API REFERENCE** (``tx-options.ts``, #81), matching the
 rust ``tx_options.rs`` (#82) + go ``tx_options.go`` (#83): the option field names + defaults,
-guard-error semantics, isolation-level→SQL mapping per dialect, retryable-error classification, and
+isolation-level→SQL mapping per dialect, retryable-error classification, and
 retry-loop policy all match that contract exactly. It is dialect-neutral and driver-agnostic on
 purpose: :func:`litedbmodel_runtime.exec_context.transaction` consumes it; nothing here touches a
-connection. It layers the options/guards/retry/isolation on top of the Phase A
+connection. It layers the options/retry/isolation on top of the Phase A
 :class:`litedbmodel_runtime.exec_context.ExecutionContext` + owned-connection ownership
 (``with_transaction_decided``); it does NOT re-implement connection ownership. It mirrors v1
 ``DBModel.ts`` (``transaction`` :2787, ``checkWriteAllowed`` :886, ``isRetryableError`` :2865) but on
@@ -248,49 +247,3 @@ def is_retryable_tx_error(error: BaseException) -> bool:
       - **connection errors** (either dialect): via :func:`is_connection_error`.
     """
     return is_connection_error(error) or retryable_by_typed_code(error)
-
-
-# ── write=tx guards (mirror v1 `checkWriteAllowed`, DBModel.ts:886) ────────────
-
-
-class WriteOutsideTransactionError(Exception):
-    """The write=tx guard error: a write issued OUTSIDE a :func:`transaction` boundary. Mirrors v1
-    ``WriteOutsideTransactionError`` (the TS / rust / go analogue). Carries a stable ``kind`` so the
-    runtime surfaces it uniformly."""
-
-    kind = "write_outside_transaction"
-
-    def __init__(self, operation: str, model: Optional[str] = None) -> None:
-        self.operation = operation
-        self.model = model
-        super().__init__(f'Write operation "{operation}" on {model or ""} requires a transaction')
-
-
-class WriteInReadOnlyContextError(Exception):
-    """The write=tx guard error: a write issued in a READ-ONLY scope. Mirrors v1
-    ``WriteInReadOnlyContextError`` (the TS / rust / go analogue)."""
-
-    kind = "write_in_read_only_context"
-
-    def __init__(self, operation: str, model: Optional[str] = None) -> None:
-        self.operation = operation
-        self.model = model
-        super().__init__(f'Write operation "{operation}" on {model or ""} is not allowed in read-only context')
-
-
-def check_write_allowed(operation: str, model: Optional[str], in_transaction: bool, read_only: bool) -> None:
-    """Enforce the write=tx guard (mirror v1 ``DBModel._checkWriteAllowed``, DBModel.ts:886-896, + the
-    TS ``checkWriteAllowed`` / rust / go): a write in a read-only scope → :class:`WriteInReadOnlyContextError`;
-    a write with NO active transaction → :class:`WriteOutsideTransactionError`. Called at every write
-    ENTRY (create/update/delete/upsert/batch) BEFORE any SQL. The order matches v1: read-only is
-    checked FIRST (the more specific rejection).
-
-    ``in_transaction`` / ``read_only`` come from the AMBIENT contextvar-propagated
-    :class:`ExecutionContext` (the Python analogue of the TS async-local markers): a write inside
-    :func:`transaction` runs with a tx-scoped ctx (``in_transaction=True``), a bare write with no
-    ambient tx ctx (``False``).
-    """
-    if read_only:
-        raise WriteInReadOnlyContextError(operation, model)
-    if not in_transaction:
-        raise WriteOutsideTransactionError(operation, model)

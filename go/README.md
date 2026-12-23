@@ -41,6 +41,32 @@ live PG/MySQL cross-language pass.
   has `clientFoundRows=true`.
 - `pgx`: a `TIMESTAMPTZ` is returned in UTC, not in the session's time zone.
 
+## Transactions
+
+A write of a generated module runs only in a transaction. Outside one it fails before any SQL is sent: `SqlFailureOf(err)`
+has the `Kind` `write_outside_transaction`. Call it inside `Transaction`, with a context bound to the `tx` that
+`Transaction` hands to its function:
+
+```go
+exec := rt.ContextForDB(db)
+_, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(tx *rt.ExecutionContext) (any, error) {
+	ctx := rt.BindLeafTransport(tx, "postgres") // tx, not exec
+	if _, err := userrepo.CreateUser(ctx, &id, &name); err != nil {
+		return nil, err // rolls back
+	}
+	return postrepo.CreatePost(ctx, &postID, &id, &title)
+})
+```
+
+- A write called with a context bound to `exec` fails inside the function too: that context is not in the transaction.
+- A read needs no transaction. Inside one, read with the context of `tx` to see what the transaction wrote.
+- With a reader and a writer, every statement of a transaction runs on the writer.
+- In `WithReadOnly()` and `WithWriter()` a write fails with the `Kind` `write_in_read_only_context`.
+- A transaction you began yourself counts when you pass its `*sql.Tx` to `ContextForDB`: you commit it or roll it back, and
+  `Transaction` fails in it. One you began with `db.Exec("BEGIN")` does not count: `database/sql` may run the next
+  statement on another connection.
+- SQL you run yourself with `Run`, `Execute` or `RawExecute` is not checked.
+
 ## bc runtime-core is CONSUMED, not reimplemented
 
 The generic Expression-IR evaluation AND the plan/map/wire/output orchestration live in the

@@ -30,7 +30,8 @@ beforeAll(async () => {
   const { host, port, database, user, password } = pgConfig;
   pgPool = new pg.Pool({ host, port, database, user, password, max: 2 });
   myPool = mysql.createPool({ host: mysqlConfig.host, port: mysqlConfig.port, database: mysqlConfig.database, user: mysqlConfig.user, password: mysqlConfig.password, allowPublicKeyRetrieval: true, connectionLimit: 2, ...mysqlDeboxPoolOptions });
-  const sqlite = new SqlRuntime({ exec: contextForDriver(new Database(':memory:')), dialect: 'sqlite' });
+  const memory = new Database(':memory:');
+  const sqlite = new SqlRuntime({ exec: contextForDriver(memory), dialect: 'sqlite' });
   const onPg = new AsyncSqlRuntime({ execAsync: new PooledAsyncContext(pgConnectionPool(pgPool)), dialect: 'postgres' });
   const onMysql = new AsyncSqlRuntime({ execAsync: new PooledAsyncContext(mysqlConnectionPool(myPool)), dialect: 'mysql' });
   query.sqlite = async (sql, params) => sqlite.query(sqlite.statement(sql), params);
@@ -38,7 +39,7 @@ beforeAll(async () => {
   query.mysql = (sql, params) => onMysql.query(onMysql.statement(sql), params);
   const ddl = `CREATE TABLE ${T} (secret VARCHAR(20), id INTEGER PRIMARY KEY, tenant INTEGER, post INTEGER, body VARCHAR(20), at TIMESTAMP NULL)`;
   const rows = `INSERT INTO ${T} (id, tenant, post, body, secret) VALUES (1, 1, 10, 'a', 'x'), (2, 1, 10, 'b', 'x'), (3, 1, 10, 'c', 'x'), (4, 2, 10, 'd', 'x'), (5, 1, 11, 'e', 'x')`;
-  for (const run of [(sql: string) => Promise.resolve(sqlite.run(sqlite.statement(sql, { write: true }), [])), (sql: string) => pgPool.query(sql), (sql: string) => myPool.query(sql)]) {
+  for (const run of [(sql: string) => Promise.resolve(memory.exec(sql)), (sql: string) => pgPool.query(sql), (sql: string) => myPool.query(sql)]) {
     await run(ddl);
     await run(rows);
   }

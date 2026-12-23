@@ -197,6 +197,8 @@ class _SqliteStatements(_Statements):
 
     def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
         cur = self.conn.execute(sql, params)
+        if cur.description is not None:
+            cur.fetchall()  # a statement with rows ends, and reports a failure to commit, with the last of them
         changes = cur.rowcount
         if changes < 0:  # not a statement sqlite3 takes for a write, which one that starts with WITH may still be
             changes = 0

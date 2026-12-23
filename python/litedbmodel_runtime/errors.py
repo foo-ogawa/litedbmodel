@@ -166,6 +166,40 @@ class TransactionClosedError(Exception):
         self.name = "TransactionClosedError"
 
 
+class _WriteRefusedError(Exception):
+    """A write that is not run: no SQL is sent, no connection is taken, and no middleware sees it."""
+
+    kind: str
+
+    def __init__(self, reason: str, operation: Optional[str], model: Optional[str]) -> None:
+        self.operation = operation
+        self.model = model
+        what = "A write" if operation is None else f'Write operation "{operation}"'
+        super().__init__(f"{what}{'' if model is None else f' on {model}'} {reason}")
+
+
+class WriteOutsideTransactionError(_WriteRefusedError):
+    """A write with no transaction open on the connection it would run on."""
+
+    kind = "write_outside_transaction"
+
+    def __init__(self, operation: Optional[str] = None, model: Optional[str] = None) -> None:
+        super().__init__(
+            "requires a transaction: call it inside transaction(), or start a transaction on your connection first",
+            operation,
+            model,
+        )
+
+
+class WriteInReadOnlyContextError(_WriteRefusedError):
+    """A write in a read-only scope, such as ``with_writer()``."""
+
+    kind = "write_in_read_only_context"
+
+    def __init__(self, operation: Optional[str] = None, model: Optional[str] = None) -> None:
+        super().__init__("is not allowed in a read-only context", operation, model)
+
+
 def check_find_hard_limit(limit: int, count: int, model: Optional[str] = None) -> None:
     """The FIND-context runaway guard (Python port of the rust ``check_find_hard_limit`` / go
     ``CheckFindHardLimit``). The compile injects ``LIMIT hardLimit + 1``, so a fetched ``count`` of
@@ -318,11 +352,14 @@ def sql_failure_of(e: BaseException) -> Optional[SqlFailure]:
                 return conflict()
             raise
 
-    ``None`` when no SQL statement failed. An error that was merely raised while a SQL failure was being
-    handled is not one."""
+    A write that was refused (:class:`WriteOutsideTransactionError`, :class:`WriteInReadOnlyContextError`) is one
+    too, with its own ``kind``. ``None`` when no SQL statement failed. An error that was merely raised while a SQL
+    failure was being handled is not one."""
     for error in iter_error_chain(e, implicit=False):
         if isinstance(error, SqlFailure):
             return error
+        if isinstance(error, _WriteRefusedError):
+            return SqlFailure(error.kind, "fail", None, str(error), wrapped=error)
         if _is_driver_error(error):
             return map_sqlite_error(error)
     return None

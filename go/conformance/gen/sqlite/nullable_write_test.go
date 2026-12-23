@@ -38,6 +38,14 @@ func openNullableDB(t *testing.T) (*sql.DB, context.Context) {
 	return db, rt.BindLeafTransport(rt.ContextForDB(db), "sqlite")
 }
 
+// written runs one write in a transaction of its own.
+func written(t *testing.T, ctx context.Context, write func(tx context.Context) error) {
+	t.Helper()
+	if err := rt.WithAmbientTransaction(ctx, write); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func countWhere(t *testing.T, db *sql.DB, query string) int {
 	t.Helper()
 	var n int
@@ -49,9 +57,7 @@ func countWhere(t *testing.T, db *sql.DB, query string) int {
 
 func TestUpdateWritesNullForNilArgument(t *testing.T) {
 	db, ctx := openNullableDB(t)
-	if _, err := RenameNote(ctx, nil, 1); err != nil {
-		t.Fatal(err)
-	}
+	written(t, ctx, func(ctx context.Context) error { _, err := RenameNote(ctx, nil, 1); return err })
 	if got := countWhere(t, db, "SELECT count(*) FROM conf_notes WHERE id = 1 AND body IS NULL"); got != 1 {
 		t.Fatalf("NULL not written: IS NULL count = %d, want 1", got)
 	}
@@ -66,9 +72,7 @@ func TestUpdateWritesNullForNilArgument(t *testing.T) {
 		t.Fatalf("read back = %+v", rows)
 	}
 	v := "z"
-	if _, err := RenameNote(ctx, &v, 1); err != nil {
-		t.Fatal(err)
-	}
+	written(t, ctx, func(ctx context.Context) error { _, err := RenameNote(ctx, &v, 1); return err })
 	if got := countWhere(t, db, "SELECT count(*) FROM conf_notes WHERE id = 1 AND body = 'z'"); got != 1 {
 		t.Fatalf("a non-nil value was not written: %d", got)
 	}
@@ -77,9 +81,10 @@ func TestUpdateWritesNullForNilArgument(t *testing.T) {
 func TestUpdateManyWritesNullForNilField(t *testing.T) {
 	db, ctx := openNullableDB(t)
 	id1, id2, b := int64(1), int64(2), "kept"
-	if _, err := RenameNotes(ctx, []RenameNotesRecord{{Id: &id1, Body: nil}, {Id: &id2, Body: &b}}); err != nil {
-		t.Fatal(err)
-	}
+	written(t, ctx, func(ctx context.Context) error {
+		_, err := RenameNotes(ctx, []RenameNotesRecord{{Id: &id1, Body: nil}, {Id: &id2, Body: &b}})
+		return err
+	})
 	if got := countWhere(t, db, "SELECT count(*) FROM conf_notes WHERE id = 1 AND body IS NULL"); got != 1 {
 		t.Fatalf("updateMany did not write NULL: %d", got)
 	}
@@ -91,9 +96,10 @@ func TestUpdateManyWritesNullForNilField(t *testing.T) {
 func TestCreateManyWritesNullForNilField(t *testing.T) {
 	db, ctx := openNullableDB(t)
 	id, post := int64(3), int64(7)
-	if _, err := CreateTags(ctx, []CreateTagsRecord{{Id: &id, Post_id: &post, Label: nil}}); err != nil {
-		t.Fatal(err)
-	}
+	written(t, ctx, func(ctx context.Context) error {
+		_, err := CreateTags(ctx, []CreateTagsRecord{{Id: &id, Post_id: &post, Label: nil}})
+		return err
+	})
 	if got := countWhere(t, db, "SELECT count(*) FROM conf_tags WHERE id = 3 AND label IS NULL"); got != 1 {
 		t.Fatalf("createMany did not write NULL: %d", got)
 	}
@@ -104,9 +110,7 @@ func TestCreateWritesNullForNilArgument(t *testing.T) {
 	if _, err := db.Exec("CREATE TABLE conf_docs (doc_id TEXT, title TEXT)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CreateDoc(ctx, nil, nil); err != nil {
-		t.Fatal(err)
-	}
+	written(t, ctx, func(ctx context.Context) error { _, err := CreateDoc(ctx, nil, nil); return err })
 	if got := countWhere(t, db, "SELECT count(*) FROM conf_docs WHERE doc_id IS NULL AND title IS NULL"); got != 1 {
 		t.Fatalf("create did not write NULL: %d", got)
 	}

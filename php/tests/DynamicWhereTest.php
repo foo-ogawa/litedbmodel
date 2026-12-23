@@ -16,6 +16,7 @@ use LiteDbModel\Runtime\ReaderWriterPools;
 use LiteDbModel\Runtime\RoutingConfig;
 use LiteDbModel\Runtime\RoutingExecutionContext;
 use LiteDbModel\Runtime\StatementIntent;
+use LiteDbModel\Runtime\WriteOutsideTransactionError;
 use LiteDbModel\Runtime\WriterStickyClock;
 use PHPUnit\Framework\TestCase;
 
@@ -248,38 +249,41 @@ final class DynamicWhereTest extends TestCase
             ))->build(),
             new WriterStickyClock(useWriterAfterTransaction: false),
         );
-        $executeSQL = self::boundLeaves(
-            new RoutingExecutionContext($driver, new MiddlewareChain(), $routing),
-            'sqlite',
-        )['executeSQL'];
+        $ctx = new RoutingExecutionContext($driver, new MiddlewareChain(), $routing);
+        $executeSQL = self::boundLeaves($ctx, 'sqlite')['executeSQL'];
+        $write = static fn (string $sql, array $params, bool $returning): array => $executeSQL([
+            'sql' => $sql,
+            'params' => $params,
+            'opts' => (object) ['db' => null, 'write' => (object) ['returning' => $returning], 'whereDynamic' => null, 'guard' => null],
+        ]);
 
         // A plain READ — the bounded payload that omits the control record entirely → the READER.
         $executeSQL(['sql' => 'SELECT id FROM users', 'params' => []]);
         self::assertSame(['reader'], $log->getArrayCopy());
 
-        // A RETURNING write → the WRITER, even though it runs on the ROW seam. This is the #207 case:
-        // with the intent taken from the branch it landed on the reader above.
-        $returning = $executeSQL([
-            'sql' => 'INSERT INTO users (name) VALUES (?) RETURNING id',
-            'params' => ['A'],
-            'opts' => (object) ['db' => null, 'write' => (object) ['returning' => true], 'whereDynamic' => null, 'guard' => null],
-        ]);
-        self::assertSame(['reader', 'writer'], $log->getArrayCopy());
-        // …and the two decisions are INDEPENDENT, not accidentally aligned: it took the ROW seam.
+        // A write outside a transaction, on either seam, takes no connection at all.
+        foreach ([true, false] as $returning) {
+            try {
+                $write('INSERT INTO users (name) VALUES (?) RETURNING id', ['A'], $returning);
+                $refused = false;
+            } catch (WriteOutsideTransactionError) {
+                $refused = true;
+            }
+            self::assertTrue($refused);
+        }
+        self::assertNotContains('writer', $log->getArrayCopy());
+        $log->exchangeArray([]);
+
+        // Both seams of a write run on the ONE connection of the transaction, which is a WRITER's.
+        [$returning, $summary] = routedTransaction($ctx, static fn (): array => [
+            $write('INSERT INTO users (name) VALUES (?) RETURNING id', ['A'], true),
+            $write('INSERT INTO users (name) VALUES (?)', ['B'], false),
+        ], null, 'sqlite');
+        self::assertSame(['writer:tx', 'writer'], array_values(array_unique($log->getArrayCopy())));
         self::assertSame([['id' => 1]], array_map(static fn ($r): array => (array) $r, $returning));
-
-        // A NON-returning write → the WRITER too (the half that was already right stays right).
-        $summary = $executeSQL([
-            'sql' => 'INSERT INTO users (name) VALUES (?)',
-            'params' => ['B'],
-            'opts' => (object) ['db' => null, 'write' => (object) ['returning' => false], 'whereDynamic' => null, 'guard' => null],
-        ]);
-        self::assertSame(['reader', 'writer', 'writer'], $log->getArrayCopy());
         // The affected-rows summary, not rows, so the seam it took is unambiguous.
-        $row = (array) $summary[0];
-        self::assertSame(['changes' => 1, 'lastInsertRowid' => 2], $row);
+        self::assertSame(['changes' => 1, 'lastInsertRowid' => 2], (array) $summary[0]);
     }
-
 
     /**
      * #215 — a covered-plane transaction is the runtime's ONE transaction: it takes its owned
@@ -777,7 +781,7 @@ final class DynamicWhereTest extends TestCase
             // …and the mechanism that makes both true.
             self::assertSame('B', $ro->connectionName(), 'the derivation must keep the NAME too');
 
-            // The production entry: withWriter() derives exactly that read-only ctx as the ambient.
+            // The production entry: withWriter() leaves the transaction its ctx, name and all.
             withWriter(function () use ($tx, $read, $failure): void {
                 $amb = currentContext($tx);
                 self::assertInstanceOf(RoutingExecutionContext::class, $amb);

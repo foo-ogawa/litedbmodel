@@ -238,20 +238,22 @@ DBModel.setConfig({
   // driver: 'sqlite',   // for SQLite (use database: './data.db')
 });
 
-// 3. CRUD operations
-await User.create([
-  [User.name, 'John'],
-  [User.email, 'john@example.com'],
-]);
-await User.update([[User.id, 1]], [[User.name, 'Jane']]);
-await User.delete([[User.is_active, false]]);
+// 3. CRUD operations: every write is inside a transaction
+await DBModel.transaction(async () => {
+  await User.create([
+    [User.name, 'John'],
+    [User.email, 'john@example.com'],
+  ]);
+  await User.update([[User.id, 1]], [[User.name, 'Jane']]);
+  await User.delete([[User.is_active, false]]);
+});
 
 // Read operations
 const users = await User.find([[User.is_active, true]]);
 const john = await User.findOne([[User.email, 'john@example.com']]);
 
 // With returning: true → get PkeyResult for re-fetching
-const created = await User.create([...], { returning: true });
+const created = await DBModel.transaction(() => User.create([...], { returning: true }));
 const [newUser] = await User.findById(created);
 ```
 
@@ -413,8 +415,8 @@ open a connection for you apply the settings the table needs. For your own conne
 | TypeScript | a `mysql2/promise` pool | Create it with the options `mysqlDeboxPoolOptions` (from `litedbmodel/scp`). Without them a date is a `Date` and fails with `TYPE_MISMATCH`. |
 | Go | a `*sql.DB` of `sql.Open("mysql", …)` | A write with `RETURNING` fails; `OpenMysql` opens a connection that supports it. The rows affected by an `UPDATE` do not include the ones that already had the values, unless the DSN has `clientFoundRows=true`. |
 | Go | a `*sql.DB` of `sql.Open("pgx", …)` | A `TIMESTAMPTZ` is returned in UTC, not in the session's time zone. `OpenPostgres` returns the server's text. |
-| Python | a `sqlite3` connection | Each write outside a transaction is committed by itself. See [python/README.md](./python/README.md). |
-| PHP | a `\PDO` | See [php/README.md](./php/README.md) for the attributes that matter, mostly on MySQL. |
+| Python | a `sqlite3` connection | A write runs in the transaction you started with `conn.execute("BEGIN")`, or inside `transaction()`; `with conn:` alone starts none. See [python/README.md](./python/README.md). |
+| PHP | a `\PDO` | A write runs in the transaction you started with `beginTransaction()`, or inside `transaction()`. On SQLite, PHP 8.3 and older do not see one started with `exec('BEGIN')`. See [php/README.md](./php/README.md), also for the attributes that matter, mostly on MySQL. |
 
 ### Column Options
 
@@ -502,6 +504,8 @@ interface PkeyResult {
 **With `returning: true`:** Returns `PkeyResult` with affected primary keys.
 
 > **Note:** `PkeyResult.key` always contains primary key column(s), regardless of `keyColumns` used in `updateMany`.
+
+Every write needs an open transaction: the examples below run inside `DBModel.transaction()`.
 
 ### create / createMany
 
@@ -830,7 +834,7 @@ await User.find([
 
 ## Declarative SKIP Pattern
 
-Conditional fields without if-statements:
+Conditional fields without if-statements (the writes run inside `DBModel.transaction()`):
 
 ```typescript
 import { SKIP } from 'litedbmodel';
@@ -1539,6 +1543,17 @@ DBModel.setConfig(
 
 **Important:** Write operations (`create()`, `update()`, `delete()`) require a transaction. Attempting to write outside a transaction throws an error.
 
+The same holds for generated code. A write it declares runs only inside a transaction open on the context it runs on:
+start one with `transaction()`, or on better-sqlite3 with the driver's own `db.transaction()`. A transaction of another
+database or another context does not count. The error is `WriteOutsideTransactionError`, and nothing is sent. SQL you run
+yourself (`execute()`, `query()`) is not checked.
+
+Inside one transaction, use either `DBModel` or generated code, not both. They run on connections of their own, also when both
+are given the same database, so one transaction cannot hold the writes of both. A generated write inside
+`DBModel.transaction()` fails with `WriteOutsideTransactionError`, and so does `User.create()` inside the `transaction()` of
+generated code. A mixed read does not fail, but it does not see the rows the transaction has not committed yet, and it may go to
+a replica. With a transaction open on both, each commits on its own: undoing one does not undo the other.
+
 ### Transaction Options
 
 ```typescript
@@ -1620,7 +1635,8 @@ export const Article = ArticleModel.asModel();
 
 ### Independent Transactions
 
-Each database has its own transaction context:
+Each database has its own transaction context. So does a model class on which you call `setConfig()`: write it inside its own
+`transaction()`, not `DBModel.transaction()`.
 
 ```typescript
 // BaseDB transaction
@@ -1694,6 +1710,8 @@ the database's own code (SQLSTATE, error number, SQLite code).
 | `constraint_violation` | none | another constraint, such as an exclusion constraint |
 | `retryable` | none | a deadlock, a serialization failure, a MySQL lock wait timeout, or a busy SQLite database |
 | `driver_error` | none | any other error of the database |
+| `write_outside_transaction` | none | a write that was not sent, because no transaction is open where it runs |
+| `write_in_read_only_context` | none | a write that was not sent, because it is inside `withWriter()` |
 
 | Language | Function | Result when the database did not report a failure | The driver's own error |
 |---|---|---|---|

@@ -19,7 +19,9 @@ export type SqlFailureKind =
   | 'constraint_violation' // UNIQUE / PRIMARY KEY / CHECK / NOT NULL — a durable data conflict
   | 'foreign_key_violation' // FK constraint — a referential-integrity conflict
   | 'retryable' // BUSY / LOCKED — a transient contention error (Policy Kind: retry)
-  | 'driver_error'; // anything else — loud, non-retryable
+  | 'driver_error' // anything else — loud, non-retryable
+  | 'write_outside_transaction' // refused before it was sent: no transaction is open where the write runs
+  | 'write_in_read_only_context'; // refused before it was sent: inside `withWriter` / `withReadOnly`
 
 /**
  * A mapped SCP failure: the SCP `kind`, the honored bc `PolicyKind`, the original SQLite
@@ -101,9 +103,9 @@ export interface SqlFailureInfo {
   readonly kind: SqlFailureKind;
   /** Absent when no constraint was broken, or one of another sort. */
   readonly constraint?: SqlConstraint;
-  /** PostgreSQL's SQLSTATE, MySQL's error number, or SQLite's `SQLITE_*` name. */
+  /** PostgreSQL's SQLSTATE, MySQL's error number, or SQLite's `SQLITE_*` name. Empty for a write that was not sent. */
   readonly code: string;
-  /** The driver's own error. */
+  /** The driver's own error, or the one that refused the write. */
   readonly cause: Error;
 }
 
@@ -132,6 +134,12 @@ const FAILURE_CLASSES: ReadonlyMap<string, FailureClass> = new Map([
   ['SQLITE_BUSY', RETRYABLE], ['SQLITE_LOCKED', RETRYABLE],
 ]);
 
+/** The errors of a write that was refused, by name as `SqlFailure` is. */
+const REFUSED_WRITES: ReadonlyMap<string, SqlFailureKind> = new Map([
+  ['WriteOutsideTransactionError', 'write_outside_transaction'],
+  ['WriteInReadOnlyContextError', 'write_in_read_only_context'],
+]);
+
 /** The database's code on a driver's error, or `undefined` when the error is not a database's answer. */
 function databaseCode(e: Error): string | undefined {
   const { code, errno, severity, sqlState } = e as { code?: unknown; errno?: unknown; severity?: unknown; sqlState?: unknown };
@@ -144,12 +152,15 @@ function databaseCode(e: Error): string | undefined {
 /**
  * Tell what a failure of generated code, of a transaction or of `DBModel` was: which constraint it broke, or
  * whether a retry can succeed. The error itself is the driver's own and stays as it was thrown. `undefined`
- * when the database did not answer with it (a lost connection, an error of the application).
+ * when it is neither the database's answer nor a write refused for want of a transaction (a lost connection, an error
+ * of the application).
  */
 export function sqlFailureOf(e: unknown): SqlFailureInfo | undefined {
   // By name: the package's two entry points carry a copy of the class each
   const cause = e instanceof Error && e.name === 'SqlFailure' ? e.cause : e;
   if (!(cause instanceof Error)) return undefined;
+  const refused = REFUSED_WRITES.get(cause.name);
+  if (refused !== undefined) return { kind: refused, code: '', cause };
   const code = databaseCode(cause);
   if (code === undefined) return undefined;
   const [kind, constraint] = FAILURE_CLASSES.get(code) ?? (code.startsWith('SQLITE_CONSTRAINT') ? OTHER_CONSTRAINT : ['driver_error']);

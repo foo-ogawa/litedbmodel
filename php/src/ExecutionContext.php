@@ -246,7 +246,14 @@ final class PdoConnection implements PositionalConnection
         // sequence, and the raise aborts the transaction. It reports 0 there, as the other languages do.
         $info = new RunInfo($stmt->rowCount(), $this->driver() === 'pgsql' ? 0 : (int) $this->pdo->lastInsertId());
         if ($stmt->columnCount() > 0) {
-            self::close($stmt);
+            try {
+                $stmt->fetchAll(\PDO::FETCH_NUM); // SQLite ends the statement, and reports a failure to commit, with the last row
+                if ($stmt->errorCode() !== '00000') {
+                    throw self::failure($stmt);
+                }
+            } finally {
+                self::close($stmt);
+            }
         }
         return $info;
     }
@@ -718,6 +725,14 @@ final class MiddlewareChain
 class ExecutionContext
 {
     /**
+     * The runtime's transaction is open on this ctx, and the ctx is not read-only: with no read-only scope around it a
+     * write is allowed, and {@see checkWriteAllowed()} has nothing to decide.
+     *
+     * @internal
+     */
+    public readonly bool $writable;
+
+    /**
      * @param Connection|null $pinned the pinned tx connection (present ⇒ tx-scoped ctx; every statement
      *        of the tx's own database (an unnamed one, or one naming that database) resolves it).
      * @param bool $readOnly the READ-ONLY marker (Phase B / #85 write=tx guard — mirror v1 `withWriter` /
@@ -730,6 +745,7 @@ class ExecutionContext
         private readonly ?Connection $pinned = null,
         private readonly bool $readOnly = false,
     ) {
+        $this->writable = $pinned !== null && !$readOnly;
     }
 
     /** The primary driver (the non-tx provider; the tx path never fans out on PHP's single \PDO). */
@@ -744,6 +760,16 @@ class ExecutionContext
      * derivation — shares that connection and so its transaction; a ctx over another `\PDO` does not.
      */
     public function pinOwner(): object
+    {
+        return $this->driver->pdo();
+    }
+
+    /**
+     * The `\PDO` a write naming the database `$db` runs on outside a transaction of the runtime.
+     *
+     * @internal
+     */
+    public function writerPdo(?string $db): \PDO
     {
         return $this->driver->pdo();
     }
@@ -1265,39 +1291,32 @@ final class TxAmbient
 {
     /** @var array<int, ExecutionContext> the pinned ctx per owner, keyed by the owner's object id. @internal */
     public static array $pins = [];
+    /** THIS scope and every one inside it are read-only: {@see checkWriteAllowed()} refuses a write. @internal */
+    public static bool $readOnly = false;
 
-    /** Pin `$ctx` under its owner; return ALL the PRIOR pins (for symmetric restore). */
+    /** Pin `$ctx` under its owner, in a read-only scope when it is read-only; return the PRIOR state (for symmetric restore). */
     public static function set(ExecutionContext $ctx): array
     {
-        $prev = self::$pins;
+        $prev = [self::$pins, self::$readOnly];
         self::$pins[spl_object_id($ctx->pinOwner())] = $ctx;
+        self::$readOnly = self::$readOnly || $ctx->readOnly();
         return $prev;
     }
 
     /**
-     * Restore previously-{@see set()} pins (the `finally`-side unwind).
+     * Restore the state {@see set()} returned (the `finally`-side unwind).
      *
-     * @param array<int, ExecutionContext> $prev
+     * @param array{array<int, ExecutionContext>, bool} $prev
      */
     public static function restore(array $prev): void
     {
-        self::$pins = $prev;
+        [self::$pins, self::$readOnly] = $prev;
     }
 
     /** The ctx pinned for `$ctx`'s owner in THIS scope, or `null`. */
     public static function for(ExecutionContext $ctx): ?ExecutionContext
     {
         return self::$pins[spl_object_id($ctx->pinOwner())] ?? null;
-    }
-
-    /**
-     * Every ctx pinned in THIS scope, whatever its owner.
-     *
-     * @return list<ExecutionContext>
-     */
-    public static function pinned(): array
-    {
-        return array_values(self::$pins);
     }
 }
 
@@ -1342,61 +1361,44 @@ function runWithPinnedContext(ExecutionContext $ctx, callable $fn): mixed
 
 // ── The write=tx GUARD seam (Phase B / #85) ────────────────────────────────────
 
-/**
- * Is THIS execution scope inside an active transaction? Reads every pinned ctx: like the TS
- * `txActiveStore`, the guard marker belongs to the scope, not to one context.
- */
-function ambientInTransaction(): bool
-{
-    foreach (TxAmbient::pinned() as $pinned) {
-        if ($pinned->inTransaction()) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/**
- * Is THIS execution scope a READ-ONLY context? Reads every pinned ctx's read-only marker: like the TS
- * `readOnlyStore`, the marker belongs to the scope, not to one context.
- */
+/** Is THIS execution scope read-only ({@see withWriter()}, or a pinned read-only ctx)? */
 function ambientReadOnly(): bool
 {
-    foreach (TxAmbient::pinned() as $pinned) {
-        if ($pinned->readOnly()) {
-            return true;
-        }
-    }
-    return false;
+    return TxAmbient::$readOnly;
 }
 
 /**
- * Enforce the write=tx guard against the AMBIENT ({@see TxAmbient})-propagated tx/read-only markers
- * (mirror v1 `_checkWriteAllowed` / the TS `checkWriteAllowed`). A write in a read-only scope →
- * {@see WriteInReadOnlyContextError}; a write with NO active transaction →
- * {@see WriteOutsideTransactionError}. Read-only is checked FIRST (v1 order). The PHP port reads the
- * guard state from the ambient holder (not an explicit ctx arg) so a bare model-level write — which
- * only has the raw `\PDO` — still sees the caller's {@see transaction()} scope.
+ * May a write run on `$ctx`? The ONE decision of every declared write — a generated module's and
+ * {@see runGuarded()}'s — made before its SQL, its middleware and its connection.
+ *
+ * In a read-only scope it throws {@see WriteInReadOnlyContextError}. With no transaction open on `$ctx` it throws
+ * {@see WriteOutsideTransactionError}: one that is open on another ctx is not this write's. A transaction the
+ * application began on the `\PDO` it handed over counts, since the application decides how it ends.
+ *
+ * @param string|null $db the database the write names
  */
-function checkWriteAllowedAmbient(string $operation, ?string $model = null): void
+function checkWriteAllowed(ExecutionContext $ctx, ?string $operation = null, ?string $model = null, ?string $db = null): void
 {
-    checkWriteAllowed($operation, $model, ambientInTransaction(), ambientReadOnly());
+    if (TxAmbient::$readOnly || $ctx->readOnly()) {
+        throw new WriteInReadOnlyContextError($operation, $model);
+    }
+    if (!$ctx->inTransaction() && outerTransaction($ctx) === null && !$ctx->writerPdo($db)->inTransaction()) {
+        throw new WriteOutsideTransactionError($operation, $model);
+    }
 }
 
 /**
- * GUARDED write seam (mirror the TS `runGuarded` / go `RunGuarded` / py `run_guarded`): enforce the
- * write=tx guard ({@see checkWriteAllowedAmbient()}) for a DATA-mutating statement, then delegate to
- * {@see run()}. A write issued OUTSIDE a {@see transaction()} throws {@see WriteOutsideTransactionError};
- * a write in a read-only scope throws {@see WriteInReadOnlyContextError}. Tx-control statements
- * (BEGIN/COMMIT/ROLLBACK/SET) are NOT guarded — the tx runtime issues them to OPEN the very scope the
- * guard checks.
+ * GUARDED write seam (mirror the TS `runGuarded` / go `RunGuarded` / py `run_guarded`): {@see run()} for a
+ * DATA-mutating statement {@see checkWriteAllowed()} allows, on the transaction open on `$ctx`'s owner. Tx-control
+ * statements (BEGIN/COMMIT/ROLLBACK/SET) are NOT guarded — the tx runtime issues them to OPEN the very transaction
+ * the guard looks for.
  *
  * @param list<mixed> $params
  */
 function runGuarded(ExecutionContext $ctx, string $sql, array $params, string $operation, ?string $model = null): RunInfo
 {
-    checkWriteAllowedAmbient($operation, $model);
-    return run($ctx, $sql, $params, StatementIntent::write());
+    checkWriteAllowed($ctx, $operation, $model);
+    return run(outerTransaction($ctx) ?? $ctx, $sql, $params, StatementIntent::write());
 }
 
 // ── The PUBLIC user-controlled transaction boundary (Phase B-core / #86, PHP) ──
@@ -1409,8 +1411,8 @@ function runGuarded(ExecutionContext $ctx, string $sql, array $params, string $o
  *
  * ```php
  * transaction($ctx, function () {
- *     runGuarded(currentContext($ctx), $aSql, $aArgs, 'WRITE', $aModel);  // ← every op inside JOINS this
- *     runGuarded(currentContext($ctx), $bSql, $bArgs, 'WRITE', $bModel);  //    ONE boundary: one conn,
+ *     runGuarded($ctx, $aSql, $aArgs, 'WRITE', $aModel);  // ← every op inside JOINS this
+ *     runGuarded($ctx, $bSql, $bArgs, 'WRITE', $bModel);  //    ONE boundary: one conn,
  * }, new TransactionOptions(isolation: IsolationLevel::Serializable));  //  one BEGIN…COMMIT, all-or-nothing
  * ```
  *
@@ -1489,7 +1491,7 @@ function transactionAttempts(ExecutionContext $ctx, callable $fn, TransactionOpt
 
         try {
             return transactionAttempt($ctx, $body, $before, $after, $checkAttempts);
-        } catch (WriteOutsideTransactionError | WriteInReadOnlyContextError $e) {
+        } catch (WriteRefusedError $e) {
             // A guard rejection is a programming error, never retryable — re-throw immediately.
             throw $e;
         } catch (\Throwable $error) {

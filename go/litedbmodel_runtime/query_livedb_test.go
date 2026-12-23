@@ -168,10 +168,14 @@ func TestQueryReturningLive(t *testing.T) {
 		onEveryPath(t, db, func(path string, exec *ExecutionContext) {
 			ctx := BindLeafTransport(exec, dialect)
 			for range 3 {
-				row, err := QueryOne(ctx, &Options{Write: true}, "INSERT INTO "+table+" (name) VALUES (?) RETURNING id, name"+hint, []string{"id", "name"}, path[:3])
-				if err != nil {
-					t.Fatal(dialect, path, err)
+				var row *Row
+				write := func(ctx context.Context) {
+					var err error
+					if row, err = QueryOne(ctx, &Options{Write: true}, "INSERT INTO "+table+" (name) VALUES (?) RETURNING id, name"+hint, []string{"id", "name"}, path[:3]); err != nil {
+						t.Fatal(dialect, path, err)
+					}
 				}
+				inTx(t, ctx, write)
 				id, err := row.Int(0, "T", "id")
 				if err != nil {
 					t.Fatal(err)

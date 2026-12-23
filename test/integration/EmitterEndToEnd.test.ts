@@ -18,7 +18,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Pool } from 'pg';
-import { PooledAsyncContext } from '../../src/scp/exec-context';
+import { PooledAsyncContext, transaction } from '../../src/scp/exec-context';
 import { pgConnectionPool } from '../../src/scp/makesql/pool-executor';
 import { leafHandlersAsync } from '../../src/scp/leaves';
 import { assertFindHardLimit, emitBehaviorModule, LimitExceededError, type EndpointSet } from '../../src/scp';
@@ -74,6 +74,8 @@ const PG_ENDPOINTS: EndpointSet = Object.fromEntries(
 let pool: Pool;
 let workDir: string;
 let blog: Blog;
+/** A generated write runs inside a transaction: one of its own here. */
+let inTx: <R>(write: () => Promise<R>) => Promise<R>;
 let emittedSource: string;
 
 describe('#152 end-to-end — decorated model → emitter → bc generate → live PostgreSQL', () => {
@@ -136,6 +138,7 @@ describe('#152 end-to-end — decorated model → emitter → bc generate → li
     // 4. The ONE piece of hand-wiring: bind the library's leaf transports to the generated module.
     const generated = (await import(out)) as { bindTypedAsync: (h: ReturnType<typeof leafHandlersAsync>) => Blog };
     const execAsync = new PooledAsyncContext(pgConnectionPool(pool as never));
+    inTx = (write) => transaction(execAsync, write);
     blog = generated.bindTypedAsync(leafHandlersAsync({ execAsync, dialect: 'postgres' }));
   }, 120_000);
 
@@ -226,20 +229,20 @@ describe('#152 end-to-end — decorated model → emitter → bc generate → li
   });
 
   it('writes: INSERT…RETURNING, UPDATE, DELETE and a batch INSERT all execute', async () => {
-    const created = await blog.createUser({ name: 'Dee' });
+    const created = await inTx(() => blog.createUser({ name: 'Dee' }));
     expect(created).toEqual([{ id: expect.any(BigInt), name: 'Dee' }]);
-    expect((await blog.renameUser({ id: 3, name: 'Cyrus' }))[0].changes).toBe(1n);
+    expect((await inTx(() => blog.renameUser({ id: 3, name: 'Cyrus' })))[0].changes).toBe(1n);
     expect((await pool.query('SELECT name FROM e2e_users WHERE id = 3')).rows).toEqual([{ name: 'Cyrus' }]);
 
-    expect((await blog.createComments({ rows_post_id: [11, 11], rows_body: ['c4', 'c5'] }))[0].changes).toBe(2n);
+    expect((await inTx(() => blog.createComments({ rows_post_id: [11, 11], rows_body: ['c4', 'c5'] })))[0].changes).toBe(2n);
     const added = (await pool.query('SELECT body FROM e2e_comments WHERE post_id = 11 ORDER BY body')).rows;
     expect(added).toEqual([{ body: 'c4' }, { body: 'c5' }]);
 
     const ids = (await pool.query('SELECT id FROM e2e_comments WHERE post_id = 11')).rows.map((r: { id: number }) => r.id);
-    expect((await blog.removeComments({ ids }))[0].changes).toBe(2n);
+    expect((await inTx(() => blog.removeComments({ ids })))[0].changes).toBe(2n);
     expect((await pool.query('SELECT count(*)::int AS n FROM e2e_comments WHERE post_id = 11')).rows[0].n).toBe(0);
 
-    expect((await blog.removeUser({ id: created[0].id as number }))[0].changes).toBe(1n);
+    expect((await inTx(() => blog.removeUser({ id: created[0].id as number })))[0].changes).toBe(1n);
   });
 
   it('#133 — a composite tuple-IN binds ONE ARRAY PER KEY COLUMN and matches by the WHOLE tuple', async () => {

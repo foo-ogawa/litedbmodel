@@ -127,6 +127,7 @@ const PROVIDERS = [
   'LiteDbModel\\Runtime\\Tests\\SqlFailureLiveTest::dialects',
   'LiteDbModel\\Runtime\\Tests\\SqlFailureLiveTest::servers',
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::dialects',
+  'LiteDbModel\\Runtime\\Tests\\WriteTransactionLiveTest::dialects',
 ];
 
 /**

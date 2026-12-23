@@ -121,11 +121,8 @@ final class OrmBenchNativeTest extends TestCase
         // update: SET name WHERE id=1 → summary; the row is updated.
         $this->op('update');
         $this->assertSame('Updated 1', $this->nameOfUser(1));
-        // upsert: INSERT ... ON CONFLICT DO UPDATE RETURNING id (existing email) → the RETURNING row.
-        $returning = $this->op('upsert');
-        // The generated module de-boxes the RETURNING id to its declared `int` (IdRow.id), so it
-        // arrives as int(1). user1 conflict-updated, RETURNING its id.
-        $this->assertSame(1, $returning[0]->id);
+        // upsert: INSERT ... ON CONFLICT DO UPDATE (existing email) → user 1 is updated.
+        $this->op('upsert');
         $this->assertSame('Upserted One', $this->nameOfUser(1));
     }
 
@@ -197,7 +194,7 @@ final class OrmBenchNativeTest extends TestCase
         foreach (array_keys($expected) as $op) {
             $counts[$op] = OrmBench::probe($this->driver, $this->fns, 'sqlite', $op)['stmts'];
         }
-        $this->assertSame($expected, $counts); // relations 2/2/2/3/3, batch 1/1/1, tx 4/4/4/4
+        $this->assertSame($expected, $counts); // relations 2/2/2/3/3, batch 3/3/3, tx 4/4/4/4
     }
 
     public function testProbeReportsTheRowsARelationOpMoves(): void

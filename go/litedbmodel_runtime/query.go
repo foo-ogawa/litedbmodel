@@ -17,7 +17,7 @@ import (
 type Options struct {
 	// DB is the named connection the statement runs on; "" is the default one.
 	DB string
-	// Write is true for a write that yields rows (… RETURNING): it belongs on the writer.
+	// Write is true for a write that yields rows (… RETURNING): it needs a transaction.
 	Write bool
 	// ByName finds each declared column by its name in the result, once per statement: for SQL whose columns are not
 	// known to be the declared ones in their order.
@@ -125,10 +125,13 @@ func only(ctx context.Context, opts *Options, sql string, cols []string, args []
 	return row, nil
 }
 
-// Exec runs a write that yields no rows.
+// Exec runs a write that yields no rows. It needs a transaction.
 func Exec(ctx context.Context, opts *Options, sql string, args ...any) (RunInfo, error) {
 	bound, err := leafBindingOf(ctx)
 	if err != nil {
+		return RunInfo{}, err
+	}
+	if err := bound.exec.checkWrite("", ""); err != nil {
 		return RunInfo{}, err
 	}
 	sql, args, err = finish(opts, sql, args, bound.dialect)
@@ -147,6 +150,11 @@ func open(ctx context.Context, opts *Options, sql string, cols []string, args []
 	bound, err := leafBindingOf(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if opts != nil && opts.Write {
+		if err := bound.exec.checkWrite("", ""); err != nil {
+			return nil, err
+		}
 	}
 	sql, args, err = finish(opts, sql, args, bound.dialect)
 	if err != nil {

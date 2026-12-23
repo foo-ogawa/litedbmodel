@@ -46,7 +46,6 @@ from litedbmodel_runtime import (
     WriteInReadOnlyContextError,
     WriterStickyClock,
     build_routing_config,
-    check_write_allowed_ambient,
     configured_pool,
     execute,
     mysql_pool_factory,
@@ -310,10 +309,13 @@ def test_c1_with_writer_scope():
 
         # A write inside with_writer is REJECTED (read-your-writes scope is read-only) — v1 parity.
         def reject_body():
-            check_write_allowed_ambient("INSERT", "X")
+            run_guarded(ctx, f"INSERT INTO {TBL} (id, val) VALUES ($1, $2)", [9, "x"], "INSERT", "X")
 
         with pytest.raises(WriteInReadOnlyContextError):
             with_writer(reject_body)
+        with pytest.raises(WriteInReadOnlyContextError):
+            transaction(ctx, lambda: with_writer(reject_body), None, "postgres")
+        assert log == ["writer", "reader", "writer"]  # the refused writes took no connection of their own
 
         # MUTATION (RED): the SAME read OUTSIDE the with_writer scope → the READER.
         log.clear()

@@ -56,7 +56,9 @@ final class SqlFailure extends \RuntimeException
 
     /**
      * The database failure behind an error a call threw — a generated module's `BehaviorError`, the
-     * `\PDOException` of a statement, or the SqlFailure of a {@see transaction()} — or null when it is not one.
+     * `\PDOException` of a statement, or the SqlFailure of a {@see transaction()} — or null when it is not one. A
+     * write that was refused ({@see WriteOutsideTransactionError}, {@see WriteInReadOnlyContextError}) is one, with
+     * its own `$kind`.
      */
     public static function of(\Throwable $e): ?self
     {
@@ -66,6 +68,9 @@ final class SqlFailure extends \RuntimeException
             }
             if ($cause instanceof \PDOException) {
                 return self::fromPdo($cause);
+            }
+            if ($cause instanceof WriteRefusedError) {
+                return new self($cause->kind, 'fail', null, $cause->getMessage(), $cause);
             }
         }
         return null;

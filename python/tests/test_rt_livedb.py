@@ -92,6 +92,10 @@ class _Db:
     def bound(self, fn, ctx=None):
         return with_leaf_transport(ctx or self.ctx, self.name, fn)
 
+    def written(self, fn, ctx=None):
+        """:meth:`bound`, in a transaction of its own."""
+        return self.bound(lambda: transaction(ctx or self.ctx, fn, None, self.name), ctx)
+
 
 @pytest.fixture
 def db(request):
@@ -114,7 +118,7 @@ _SELECT = f"SELECT id, email, name FROM {T}"
 
 def _users(d, n=3):
     d.ddl(_USERS)
-    d.bound(lambda: [rt.execute(_INSERT, (i, f"u{i}@x", None if i == 2 else f"n{i}")) for i in range(1, n + 1)])
+    d.written(lambda: [rt.execute(_INSERT, (i, f"u{i}@x", None if i == 2 else f"n{i}")) for i in range(1, n + 1)])
 
 
 # ── What a generated module looks like ───────────────────────────────────────
@@ -158,10 +162,10 @@ def test_rows_come_back_as_tuples(db):
 @every_db
 def test_a_write_returns_its_summary(db):
     _users(db)
-    assert db.bound(lambda: rt.execute(f"UPDATE {T} SET name = ? WHERE id > ?", ("x", 1)))["changes"] == 2
+    assert db.written(lambda: rt.execute(f"UPDATE {T} SET name = ? WHERE id > ?", ("x", 1)))["changes"] == 2
     if db.name != "postgres":  # PostgreSQL reports no insert id
-        assert db.bound(lambda: rt.execute(f"INSERT INTO {T} (id, email) VALUES (?, ?)", (7, "u7@x")))["changes"] == 1
-    assert db.bound(lambda: rt.execute(f"DELETE FROM {T} WHERE id = ?", (99,)))["changes"] == 0
+        assert db.written(lambda: rt.execute(f"INSERT INTO {T} (id, email) VALUES (?, ?)", (7, "u7@x")))["changes"] == 1
+    assert db.written(lambda: rt.execute(f"DELETE FROM {T} WHERE id = ?", (99,)))["changes"] == 0
 
 
 @every_db
@@ -169,11 +173,11 @@ def test_a_write_returning_rows(db):
     _users(db)
     hint = " /*scp:pk=id;ai=*/" if db.name == "mysql" else ""
     returning = " RETURNING id, email, name" + hint
-    row = db.bound(lambda: rt.exactly_one(rt.query(_INSERT + returning, (8, "u8@x", None), _COLS, write=True)))
+    row = db.written(lambda: rt.exactly_one(rt.query(_INSERT + returning, (8, "u8@x", None), _COLS, write=True)))
     assert row == (8, "u8@x", None)
-    rows = db.bound(lambda: rt.query(f"UPDATE {T} SET name = ? WHERE id < ?{returning}", ("y", 3), _COLS, write=True))
+    rows = db.written(lambda: rt.query(f"UPDATE {T} SET name = ? WHERE id < ?{returning}", ("y", 3), _COLS, write=True))
     assert sorted(rows) == [(1, "u1@x", "y"), (2, "u2@x", "y")]
-    rows = db.bound(lambda: rt.query(f"DELETE FROM {T} WHERE id = ?{returning}", (1,), _COLS, write=True))
+    rows = db.written(lambda: rt.query(f"DELETE FROM {T} WHERE id = ?{returning}", (1,), _COLS, write=True))
     assert list(rows) == [(1, "u1@x", "y")]
 
 
@@ -193,7 +197,7 @@ def test_an_upsert_that_changes_nothing_returns_its_row(db, key):
     else:
         sql += f" ON CONFLICT ({conflict}) DO UPDATE SET email = excluded.email, name = excluded.name RETURNING email, name"
     for _ in range(2):
-        assert db.bound(lambda: rt.exactly_one(rt.query(sql, args, ("email", "name"), write=True))) == ("a@x", "a")
+        assert db.written(lambda: rt.exactly_one(rt.query(sql, args, ("email", "name"), write=True))) == ("a@x", "a")
 
 
 @every_db
@@ -377,16 +381,14 @@ def test_a_routed_scope_picks_the_pool_per_statement(db):
 
         def scope():
             read()
-            insert(2)
-            rt.execute(f"UPDATE {T} SET name = ?", ("z",))
             with_writer(read)
             read(db="other")
             rt.query_named(_SELECT, (), _COLS)
-            transaction(ctx, lambda: (read(), insert(3)), None, db.name)
+            transaction(ctx, lambda: (read(), insert(2), rt.execute(f"UPDATE {T} SET name = ?", ("z",))), None, db.name)
             return read()  # within the sticky window of the commit
 
-        assert len(db.bound(scope, ctx)) == 3
-        assert used == ["reader", "writer", "writer", "writer", "other", "reader", "writer", "writer"]
+        assert [r[2] for r in db.bound(scope, ctx)] == ["z", "z"]
+        assert used == ["reader", "writer", "other", "reader", "writer", "writer"]
         with pytest.raises(ValueError, match="no connection registered under name 'nope'"):
             db.bound(lambda: read(db="nope"), ctx)
         with pytest.raises(ValueError, match="names connection 'other'"):
@@ -433,7 +435,8 @@ def test_a_middleware_sees_and_replaces_dict_rows(db):
         assert list(rt.query(select, (1,), _COLS)) == [(1, "u1@x", "mw")]
         rows, (name, added, id_) = rt.query_named(select, (1,), ("name", "added", "id"))
         assert [(r[name], r[added], r[id_]) for r in rows] == [("mw", 1, 1)]
-        assert rt.execute(f"UPDATE {T} SET name = ? WHERE id = ?", ("q", 1))["changes"] == 1
+        update = lambda: rt.execute(f"UPDATE {T} SET name = ? WHERE id = ?", ("q", 1))["changes"]
+        assert transaction(db.ctx, update, None, db.name) == 1
         transaction(db.ctx, lambda: rt.query(select, (2,), _COLS), None, db.name)
         unregister()
         assert list(rt.query(select, (1,), _COLS)) == [(1, "u1@x", "q")]
@@ -441,7 +444,8 @@ def test_a_middleware_sees_and_replaces_dict_rows(db):
     db.bound(scope)
     text = select.replace("?", "$1") if db.name == "postgres" else select
     assert seen[0] == (text, [{"id": 1, "email": "u1@x", "name": "n1"}])
-    assert [s for s, _ in seen[3:]] == ["BEGIN", text, "COMMIT"]
+    assert [s for s, _ in seen[2:]] == ["BEGIN", seen[3][0], "COMMIT", "BEGIN", text, "COMMIT"]
+    assert seen[3][0].startswith("UPDATE") and seen[3][1] == 1
 
 
 @every_db
@@ -465,8 +469,8 @@ def test_a_context_with_its_own_middleware(db):
     seen = []
     own = ExecutionContext(db.driver, MiddlewareChain([lambda sql, params, next_: (seen.append(sql), next_(sql, params))[1]]))
     assert len(db.bound(lambda: rt.query(_SELECT, (), _COLS), own)) == 1
-    db.bound(lambda: rt.execute(f"DELETE FROM {T}", ()), own)
-    assert len(seen) == 2
+    db.written(lambda: rt.execute(f"DELETE FROM {T}", ()), own)
+    assert seen[1:] == ["BEGIN", f"DELETE FROM {T}", "COMMIT"]
 
 
 @every_db
@@ -495,7 +499,8 @@ def test_a_callers_own_driver_is_driven_through_prepare(db):
     read = lambda: list(rt.query(_SELECT, (), _COLS))
     assert db.bound(read, own) == [(1, "u1@x", "n1")]
     assert db.bound(lambda: transaction(own, read, None, db.name), own) == [(1, "u1@x", "n1")]
-    assert db.bound(lambda: rt.execute(f"UPDATE {T} SET name = NULL", ()), own)["changes"] == 1
+    assert db.written(lambda: rt.execute(f"UPDATE {T} SET name = NULL", ()), own)["changes"] == 1
+    assert raw_execute(own, f"UPDATE {T} SET name = NULL").row_count == 1
     assert len(prepared) == 2
 
 
@@ -628,9 +633,9 @@ def test_a_timestamptz_carries_the_sessions_offset(db):
 def test_a_float_parameter_has_the_type_of_its_column(db):
     db.ddl(f"CREATE TABLE {T} (f4 real, f8 double precision, n numeric, i integer)")
     insert = f"INSERT INTO {T} (f4, f8, n, i) VALUES (?, ?, ?, ?)"
-    db.bound(lambda: rt.execute(insert, (1.1, 1.1, 1.1, 2.0)))
-    db.bound(lambda: rt.execute(insert, (float("inf"), float("-inf"), float("nan"), -3.0)))
-    db.bound(lambda: rt.execute(insert, (1e-7, 1e300, 1e20, None)))
+    db.written(lambda: rt.execute(insert, (1.1, 1.1, 1.1, 2.0)))
+    db.written(lambda: rt.execute(insert, (float("inf"), float("-inf"), float("nan"), -3.0)))
+    db.written(lambda: rt.execute(insert, (1e-7, 1e300, 1e20, None)))
     count = lambda where, *args: db.bound(lambda: rt.query(f"SELECT count(*) AS n FROM {T} WHERE {where}", args, ("n",)))[0][0]
     assert [count(f"{c} = ?", 1.1) for c in ("f4", "f8", "n")] == [1, 1, 1]
     assert count("f4 = ANY(?)", [1.1, 5.0]) == 1 and count("i = ?", 2.0) == 1 and count("i = ?", -3.0) == 1
@@ -642,14 +647,14 @@ def test_a_float_parameter_has_the_type_of_its_column(db):
 def test_an_update_counts_the_rows_it_matched(db):
     _users(db)
     update = lambda: rt.execute(f"UPDATE {T} SET name = ? WHERE id < ?", ("same", 3))["changes"]
-    assert db.bound(lambda: (update(), update())) == (2, 2)
+    assert db.written(lambda: (update(), update())) == (2, 2)
     assert run(db.ctx, f"UPDATE {T} SET name = 'same' WHERE id < 3", [], StatementIntent(write=True)).changes == 2
 
 
 def test_an_in_memory_sqlite_connection_enforces_foreign_keys():
     driver = SqliteDriver.in_memory(["CREATE TABLE p (id INTEGER PRIMARY KEY)", "CREATE TABLE c (p INTEGER REFERENCES p(id))"])
     with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
-        with_leaf_transport(driver, "sqlite", lambda: rt.execute("INSERT INTO c VALUES (?)", (1,)))
+        run(context_for_driver(driver), "INSERT INTO c VALUES (?)", [1])
     driver.close()
 
 
@@ -679,7 +684,7 @@ def test_a_constraint_violation_is_told_apart(db):
     ):
         call = lambda: rt.query(sql, args, ("x",), write=True)
         with pytest.raises(rt.BehaviorError) as caught:
-            db.bound(lambda: _step("n0", call))
+            db.written(lambda: _step("n0", call))
         cause = caught.value.__cause__
         assert type(cause).__module__.split(".")[0] == drivers[db.name]  # the driver's own error, as it was raised
         failure = sql_failure_of(caught.value)
@@ -694,7 +699,7 @@ def test_a_unique_violation_that_quotes_an_error_number_is_not_retried(db):
     db.ddl(f"CREATE TABLE {T} (k VARCHAR(64) PRIMARY KEY)")
     for key in ("1213", "1205", "40001", "40P01", "Lost connection to"):
         insert = lambda: rt.execute(f"INSERT INTO {T} (k) VALUES (?)", (key,))
-        db.bound(insert)
+        db.written(insert)
         runs = []
 
         def body():

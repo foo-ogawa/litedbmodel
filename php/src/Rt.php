@@ -12,7 +12,8 @@ namespace LiteDbModel\Runtime;
  *
  *  - `$columns` names the statement's columns in order. A middleware answers `\stdClass` rows, whose
  *    properties may be in another order, so they are put back in this one.
- *  - `$write` marks a write that answers rows (`… RETURNING`), which belongs on the writer connection.
+ *  - `$write` marks a write that answers rows (`… RETURNING`), which belongs on the writer connection. A write runs
+ *    only inside a transaction ({@see checkWriteAllowed()}).
  *  - `$db` is the named database of the model, or null for the default one.
  */
 final class Rt
@@ -21,6 +22,8 @@ final class Rt
     public static ?ExecutionContext $ctx = null;
     /** @internal */
     public static string $dialect = '';
+    /** $ctx is read-only, whatever transaction is open on its owner. @internal */
+    public static bool $readOnly = false;
 
     /**
      * Every row of a statement.
@@ -33,6 +36,9 @@ final class Rt
     {
         // context() and the placeholder render are looked at in place: a read of one row costs little else.
         $ctx = TxAmbient::$pins === [] && self::$ctx !== null ? self::$ctx : self::context();
+        if ($write && (!$ctx->writable || TxAmbient::$readOnly || self::$readOnly)) {
+            checkWriteAllowed(self::$ctx, db: $db);
+        }
         if (self::$dialect === 'postgres') {
             $sql = StaticBundle::renderPlaceholders($sql, 'postgres');
         }
@@ -54,6 +60,9 @@ final class Rt
     public static function queryNamed(string $sql, array $params, ?array &$at, bool $write = false, ?string $db = null): array
     {
         $ctx = self::context();
+        if ($write && (!$ctx->writable || TxAmbient::$readOnly || self::$readOnly)) {
+            checkWriteAllowed(self::$ctx, db: $db);
+        }
         $sql = StaticBundle::renderPlaceholders($sql, self::$dialect);
         $intent = $db === null ? ($write ? WRITE_INTENT : READ_INTENT) : new StatementIntent($write, $db);
         $conn = $ctx->connectionFor($intent);
@@ -109,14 +118,17 @@ final class Rt
     }
 
     /**
-     * A write that answers no rows: its `{changes, lastInsertRowid}`.
+     * A write that answers no rows, inside a transaction: its `{changes, lastInsertRowid}`.
      *
      * @param list<mixed> $params
      */
     public static function exec(string $sql, array $params, ?string $db = null): \stdClass
     {
-        $sql = StaticBundle::renderPlaceholders($sql, self::$dialect);
         $ctx = self::context();
+        if (!$ctx->writable || TxAmbient::$readOnly || self::$readOnly) {
+            checkWriteAllowed(self::$ctx, db: $db);
+        }
+        $sql = StaticBundle::renderPlaceholders($sql, self::$dialect);
         return self::summary(run($ctx, $sql, $params, $db === null ? WRITE_INTENT : new StatementIntent(true, $db)));
     }
 

@@ -612,51 +612,27 @@ _writer_scope_var: "contextvars.ContextVar[bool]" = contextvars.ContextVar(
     "litedbmodel_scp_writer_scope", default=False
 )
 
-# A bare read-only marker for the `with_writer` write-reject half when routing is not ctx-threaded
-# (there is no ambient ExecutionContext to derive a read-only view from). The guarded write seam
-# consults this in addition to the ambient-ctx read-only marker.
-_readonly_marker_var: "contextvars.ContextVar[bool]" = contextvars.ContextVar(
-    "litedbmodel_scp_writer_readonly", default=False
-)
-
 
 def in_writer_scope() -> bool:
     """True if the current execution scope is inside a :func:`with_writer` scope."""
     return _writer_scope_var.get()
 
 
-def in_writer_read_only_scope() -> bool:
-    """True if the current scope is inside a :func:`with_writer` read-only (write-reject) marker. The
-    guarded write seam ORs this with the ambient-ctx read-only marker so a write inside
-    :func:`with_writer` is rejected even when routing is not ctx-threaded."""
-    return _readonly_marker_var.get()
-
-
 def with_writer(fn: Callable[[], Any]) -> Any:
     """Run ``fn`` with reads pinned to the WRITER pool (mirror v1 ``DBModel.withWriter``): every read
-    ``fn`` issues resolves the writer pool (read-your-writes without replication lag), and — because
-    this ALSO enters a READ-ONLY scope — ANY write inside ``fn`` funneled through the GUARDED write seam
-    raises :class:`WriteInReadOnlyContextError`. Nested :func:`with_writer` is idempotent (already in a
+    ``fn`` issues resolves the writer pool (read-your-writes without replication lag), and — because v1's writerContext
+    is BOTH — the scope is read-only: a write in it raises :class:`WriteInReadOnlyContextError`
+    (:func:`~litedbmodel_runtime.exec_context.run_read_only`). Nested :func:`with_writer` is idempotent (already in a
     writer scope ⇒ just run ``fn``). Inside a transaction the tx-owned connection already wins in
-    ``connection_for``, so a :func:`with_writer` there is a no-op on routing (matches v1).
-
-    The read-only (write-reject) half is entered by a bare read-only marker the guarded write seam
-    consults, AND — for every :class:`ExecutionContext` pinned in the current scope (one per owner) — by
-    pinning its read-only view under the same owner, so ``ambient_read_only()`` (which reads the pinned
-    ctxs) also sees the write-reject half and each owner keeps its own open transaction. v1's single
-    writerContext is BOTH the writer-routing and the read-only marker; both halves span the whole ``fn``
-    because the contextvars are per-scope.
-    """
+    ``connection_for``, so a :func:`with_writer` there is a no-op on routing (matches v1)."""
     if in_writer_scope():
         return fn()
-    token = _writer_scope_var.set(True)
-    ro_token = _readonly_marker_var.set(True)
-    try:
-        from .exec_context import pinned_contexts, run_with_pinned_contexts
+    from .exec_context import run_read_only
 
-        return run_with_pinned_contexts([p.with_read_only() for p in pinned_contexts() if not p.read_only()], fn)
+    token = _writer_scope_var.set(True)
+    try:
+        return run_read_only(fn)
     finally:
-        _readonly_marker_var.reset(ro_token)
         _writer_scope_var.reset(token)
 
 

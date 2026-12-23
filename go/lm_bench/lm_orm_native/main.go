@@ -7,8 +7,8 @@
 // funnels through litedbmodel_runtime.ExecuteSQL; PluckKeys/GroupChildren shape relations over the
 // shared grouping CORE. The consumer holds NO SQL, NO hand-written exec seam, NO node handlers.
 //
-// The RETURNING-chained TRANSACTIONS run THROUGH the runtime tx boundary (WithAmbientTransaction:
-// BEGIN → the .map runner's 2 body statements via the leaf → COMMIT on ok / ROLLBACK on error) — the
+// The ops that WRITE run THROUGH the runtime tx boundary (WithAmbientTransaction:
+// BEGIN → the body statements via the leaf → COMMIT on ok / ROLLBACK on error) — the
 // consumer's tx-boundary responsibility (NOT a bc feature, NOT emitted into the generated runner).
 //
 // Modes:
@@ -141,11 +141,17 @@ func userPatches(in setup.Values) []UserPatch {
 // op runs ONE covered op for iteration it. Rows are NOT reported here: the row count is taken at the
 // runtime seam (every row of every statement), which is the only place a relation's true 11,100-row
 // traversal is visible. Fixed inputs mirror the SCP ops SSoT; mutating ops vary their
-// UNIQUE column by it so a timed loop does not collide. A RETURNING-chained tx op runs THROUGH the
-// runtime tx boundary (WithAmbientTransaction on the BOUND ctx, the body calling the runner with the
-// tx-bound ctx it is handed) so BEGIN/COMMIT bracket the leaf's 2 body statements on the tx-owned
-// connection; the generated runner emits no BEGIN/COMMIT.
+// UNIQUE column by it so a timed loop does not collide. An op that writes runs THROUGH the runtime tx
+// boundary (WithAmbientTransaction on the BOUND ctx, the body calling the runner with the tx-bound ctx it is
+// handed); the generated runner emits no BEGIN/COMMIT.
 func op(ctx context.Context, doc setup.Doc, name string, it int) error {
+	if writeOps[name] {
+		return rt.WithAmbientTransaction(ctx, func(txCtx context.Context) error { return call(txCtx, doc, name, it) })
+	}
+	return call(ctx, doc, name, it)
+}
+
+func call(ctx context.Context, doc setup.Doc, name string, it int) error {
 	in := doc.Input(name, it)
 	switch name {
 	case "findAll":
@@ -198,31 +204,19 @@ func op(ctx context.Context, doc setup.Doc, name string, it int) error {
 		return err
 	case "nestedCreate":
 		// Fresh user per iteration (email is UNIQUE) → INSERT user RETURNING id → INSERT post (author_id).
-		err := rt.WithAmbientTransaction(ctx, func(txCtx context.Context) error {
-			_, e := nestedCreate(txCtx, in.Str("email"), in.Str("name"), in.Str("title"))
-			return e
-		})
+		_, err := nestedCreate(ctx, in.Str("email"), in.Str("name"), in.Str("title"))
 		return err
 	case "nestedUpsert":
 		// Existing email (ON CONFLICT DO UPDATE) → INSERT post keyed on the upserted user's id.
-		err := rt.WithAmbientTransaction(ctx, func(txCtx context.Context) error {
-			_, e := nestedUpsert(txCtx, in.Str("email"), in.Str("name"), in.Str("title"))
-			return e
-		})
+		_, err := nestedUpsert(ctx, in.Str("email"), in.Str("name"), in.Str("title"))
 		return err
 	case "nestedUpdate":
 		// UPDATE the seeded user RETURNING id → UPDATE that user's posts.
-		err := rt.WithAmbientTransaction(ctx, func(txCtx context.Context) error {
-			_, e := nestedUpdate(txCtx, in.Int("id"), in.Str("name"), in.Str("title"))
-			return e
-		})
+		_, err := nestedUpdate(ctx, in.Int("id"), in.Str("name"), in.Str("title"))
 		return err
 	case "delete":
 		// Create-then-delete: INSERT a fresh user RETURNING id → DELETE the exact created row by id.
-		err := rt.WithAmbientTransaction(ctx, func(txCtx context.Context) error {
-			_, e := delete(txCtx, in.Str("email"), in.Str("name"))
-			return e
-		})
+		_, err := delete(ctx, in.Str("email"), in.Str("name"))
 		return err
 	default:
 		return fmt.Errorf("unknown op %q", name)
@@ -240,18 +234,20 @@ var ops = []string{
 // expectedStatements is the per-op statement count observed at the runtime seam (every read / write /
 // tx-control BEGIN/COMMIT funnels through Execute/Run → middleware; Pluck/Group are in-memory and do
 // NOT count). Relations prove 1 parent + 1 batched child per level (N+1-free) regardless of parent
-// fan-out; batch writes are ONE statement; a RETURNING-chained tx is BEGIN + 2 body + COMMIT = 4.
+// fan-out; a write adds the BEGIN and COMMIT of its transaction, and a batch write is ONE statement.
 var expectedStatements = map[string]int{
 	"findAll": 1, "filterPaginateSort": 1, "findFirst": 1, "findUnique": 1,
 	"nestedFindAll": 2, "nestedFindFirst": 2, "nestedFindUnique": 2, "nestedRelations": 3, "compositeRelations": 3,
-	"create": 1, "update": 1, "upsert": 1,
-	"createMany": 1, "upsertMany": 1, "updateMany": 1,
+	"create": 3, "update": 3, "upsert": 3,
+	"createMany": 3, "upsertMany": 3, "updateMany": 3,
 	"nestedCreate": 4, "nestedUpsert": 4, "nestedUpdate": 4, "delete": 4,
 }
 
-// txOps names the RETURNING-chained transactions (their count is BEGIN + 2 body + COMMIT statements,
-// not plain queries) — used only to label the safety print.
-var txOps = map[string]bool{"nestedCreate": true, "nestedUpsert": true, "nestedUpdate": true, "delete": true}
+// writeOps names the ops that write, which run in a transaction.
+var writeOps = map[string]bool{
+	"create": true, "update": true, "upsert": true, "createMany": true, "upsertMany": true, "updateMany": true,
+	"nestedCreate": true, "nestedUpsert": true, "nestedUpdate": true, "delete": true,
+}
 
 func main() {
 	mode := ""
@@ -332,8 +328,8 @@ func main() {
 			fail++
 		}
 		kind := ""
-		if txOps[name] {
-			kind = " (BEGIN + 2 body + COMMIT)"
+		if writeOps[name] {
+			kind = " (BEGIN + body + COMMIT)"
 		}
 		// The machine-readable half, in the ONE format every cell prints, so `run-cells.sh` can hold the
 		// ten cells to the same statements and rows per op instead of ten human tables being eyeballed.
@@ -430,5 +426,5 @@ func main() {
 		fmt.Fprintf(os.Stderr, "\nFAILED: %d op(s) errored or mismatched.\n", fail)
 		os.Exit(1)
 	}
-	fmt.Println("\nOK: all 19 covered ops ran green; relation counts are N+1-free; tx counts are atomic (BEGIN+2 body+COMMIT).")
+	fmt.Println("\nOK: all 19 covered ops ran green; relation counts are N+1-free; a write is BEGIN + body + COMMIT.")
 }

@@ -500,9 +500,12 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
   読み取り。行（`` `Row` (`go/litedbmodel_runtime/row.go`) ``）は次の行で上書きされるので、欄はその場で読む。
 - **Python** — `` `query` (`python/litedbmodel_runtime/rt.py`) `` ほか。接続は、`with_leaf_transport` が開いた範囲
   （`ContextVar`）から、文ごとに 1 回読む。driver の例外はそのまま投げ、生成コードが段の名前を付ける。
+  書き込みは、SQL を用意する前に `` `check_write_allowed` (`python/litedbmodel_runtime/exec_context.py`) `` が判定する。
+  トランザクションの中かどうかは範囲を作る時に決めてあり（`writable`）、中の書き込みは、その印を 1 回読むだけになる。
 - **PHP** — `` `Rt` (`php/src/Rt.php`) `` の静的メソッド。接続は `Leaves::withTransport` が束ねた文脈から読む。
   一覧の引数は、生成コードが `Rt::jsonArray`・`Rt::pgArray` で 1 つの文字列にして渡す。driver の例外はそのまま投げ、
   生成コードが段の名前を付ける。
+  書き込みは、SQL を用意する前に `` `checkWriteAllowed` (`php/src/ExecutionContext.php`) `` が判定する。
 - **Rust** — 今の形は、`Db` の 3 本のリーフの実装 `` `execute_sql` (`rust/litedbmodel_runtime/src/leaves.rs`) ``・
   `pluck_keys`・`group_children` で、引数と行を `WireRow`・`WireValue` で受け渡す。接続は `with_ambient_context` が
   束ねた文脈から読む。

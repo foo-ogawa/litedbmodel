@@ -48,7 +48,13 @@ _REPO = _PY_ROOT.parent
 if str(_PY_ROOT) not in sys.path:
     sys.path.insert(0, str(_PY_ROOT))
 
-from litedbmodel_runtime import MysqlDriver, PostgresDriver, with_leaf_transport  # noqa: E402
+from litedbmodel_runtime import (  # noqa: E402
+    MysqlDriver,
+    PostgresDriver,
+    context_for_driver,
+    transaction,
+    with_leaf_transport,
+)
 from litedbmodel_runtime.driver import RunInfo  # noqa: E402
 
 # The corpus schema version this leg supports (harness.CORPUS_VERSION — fail-closed on a mismatch).
@@ -172,8 +178,26 @@ class _TapDriver:
         return _TapPrepared(self._inner.prepare(sql), self.log, sql)
 
     def begin_tx(self) -> Any:
-        return self._inner.begin_tx()
+        return _TapTx(self._inner.begin_tx(), self.log)
 
+
+class _TapTx:
+    """The connection of a transaction, tapped like the driver — except for its BEGIN and COMMIT, which are the
+    boundary's and no part of a vector."""
+
+    def __init__(self, inner: Any, log: List[Dict[str, Any]]) -> None:
+        self._inner = inner
+        self._log = log
+        self.release = inner.release
+
+    def all(self, sql: str, params: Sequence[Any]) -> List[Dict[str, Any]]:
+        self._log.append({"sql": sql, "params": list(params)})
+        return self._inner.all(sql, params)
+
+    def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
+        if sql not in ("BEGIN", "COMMIT"):
+            self._log.append({"sql": sql, "params": list(params)})
+        return self._inner.run(sql, params)
 
 # ── the generated modules ──────────────────────────────────────────────────────────────────────
 
@@ -214,7 +238,10 @@ def _call(entry: Callable[..., Any], inp: Dict[str, Any]) -> Any:
 def _run_vector(module: Any, dialect: str, driver: Any, tap: _TapDriver, v: Dict[str, Any]) -> Tuple[bool, str]:
     del tap.log[:]
     entry = _entry(module, v["entry"])
-    result = with_leaf_transport(tap, dialect, lambda: _call(entry, v["input"]))
+    ctx = context_for_driver(tap)
+    call = lambda: _call(entry, v["input"])  # noqa: E731
+    writes = bool(v.get("expectedDbState"))
+    result = with_leaf_transport(ctx, dialect, (lambda: transaction(ctx, call, None, dialect)) if writes else call)
     problems: List[str] = []
     got_statements, want_statements = _statements(tap.log), _statements(v["expectedStatements"])
     if not _eq(got_statements, want_statements):

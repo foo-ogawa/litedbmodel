@@ -192,6 +192,14 @@ const LIVE_TESTS = [
   'test_rt_livedb.py::test_values',
   'test_tx_boundary_livedb.py::test_tx_boundary_mysql',
   'test_tx_boundary_livedb.py::test_tx_boundary_postgres',
+  'test_write_transaction_livedb.py::test_a_transaction_reads_its_own_rows_and_no_one_else_does',
+  'test_write_transaction_livedb.py::test_a_write_in_a_read_only_scope_is_refused',
+  'test_write_transaction_livedb.py::test_a_write_outside_a_transaction_is_refused',
+  'test_write_transaction_livedb.py::test_a_write_that_outlives_its_transaction_is_refused_as_that',
+  'test_write_transaction_livedb.py::test_no_failure_leaves_a_transaction_open',
+  'test_write_transaction_livedb.py::test_the_statements_of_a_transaction_run_on_the_master',
+  'test_write_transaction_livedb.py::test_the_transaction_of_another_database_is_not_a_writes_own',
+  'test_write_transaction_livedb.py::test_the_transaction_of_one_flow_is_not_anothers',
 ];
 
 /**

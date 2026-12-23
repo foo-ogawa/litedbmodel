@@ -68,20 +68,23 @@ final class OrmBench
     ];
 
     /**
-     * The RETURNING-chained transactions — run THROUGH the runtime tx boundary. The generated runner
-     * emits no BEGIN/COMMIT; the boundary is the consumer's (BEGIN + 2 body + COMMIT).
+     * The ops that write — run THROUGH the runtime tx boundary. The generated runner emits no BEGIN/COMMIT; the
+     * boundary is the consumer's.
      *
      * @var list<string>
      */
-    public const TX_OPS = ['nestedCreate', 'nestedUpsert', 'nestedUpdate', 'delete'];
+    public const WRITE_OPS = [
+        'create', 'update', 'upsert', 'createMany', 'upsertMany', 'updateMany',
+        'nestedCreate', 'nestedUpsert', 'nestedUpdate', 'delete',
+    ];
 
     // ── safety expectations ──────────────────────────────────────────────────────────
     /** Batched relation: 1 parent + 1 batched child per level, INDEPENDENT of the row count. @var array<string,int> */
     public const RELATION_QUERY_COUNTS = [
         'nestedFindAll' => 2, 'nestedFindFirst' => 2, 'nestedFindUnique' => 2, 'nestedRelations' => 3, 'compositeRelations' => 3,
     ];
-    /** Batch write: ONE json_each statement for N records (no per-row fan-out). @var array<string,int> */
-    public const BATCH_QUERY_COUNTS = ['createMany' => 1, 'upsertMany' => 1, 'updateMany' => 1];
+    /** Batch write: BEGIN + ONE json_each statement for N records (no per-row fan-out) + COMMIT = 3. @var array<string,int> */
+    public const BATCH_QUERY_COUNTS = ['createMany' => 3, 'upsertMany' => 3, 'updateMany' => 3];
     /** RETURNING-chained tx: BEGIN + 2 body (the RETURNING write + the dependent write) + COMMIT = 4. @var array<string,int> */
     public const TX_STMT_COUNTS = ['nestedCreate' => 4, 'nestedUpsert' => 4, 'nestedUpdate' => 4, 'delete' => 4];
 
@@ -177,16 +180,16 @@ final class OrmBench
     }
 
     /**
-     * Run ONE covered op through its generated callable. A RETURNING-chained tx op runs THROUGH the
-     * runtime tx boundary ({@see withTransaction()} over the driver ctx) so BEGIN/COMMIT bracket the
-     * leaf's body statements on the tx-owned connection; every other op calls its entry directly.
+     * Run ONE covered op through its generated callable. A writing op runs THROUGH the runtime tx boundary
+     * ({@see withTransaction()} over the driver ctx) so BEGIN/COMMIT bracket its statements on the tx-owned
+     * connection; a read calls its entry directly.
      *
      * @param array<string,callable> $fns
      */
     public static function runOp(array $fns, \PDO|ExecutionContext $driver, string $op, int $it, string $dialect = 'sqlite'): mixed
     {
         $inp = self::opInput($dialect, $op, $it);
-        if (in_array($op, self::TX_OPS, true)) {
+        if (in_array($op, self::WRITE_OPS, true)) {
             return withTransaction(Context::of($driver), static fn (ExecutionContext $_tx): mixed => $fns[$op]($inp));
         }
         return $fns[$op]($inp);

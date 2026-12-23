@@ -134,7 +134,9 @@ $GLOBALS['STATEMENT_LOG'] = [];
 
 LiteDbModel\Runtime\registerMiddleware(LiteDbModel\Runtime\createMiddleware([
     'execute' => function (callable $next, string $sql, array $params): mixed {
-        $GLOBALS['STATEMENT_LOG'][] = ['sql' => $sql, 'params' => array_values($params)];
+        if (!in_array($sql, ['BEGIN', 'COMMIT'], true)) { // the boundary's, no part of a vector
+            $GLOBALS['STATEMENT_LOG'][] = ['sql' => $sql, 'params' => array_values($params)];
+        }
         return $next($sql, $params);
     },
 ]));
@@ -212,7 +214,12 @@ function runVector(object $mod, string $dialect, \PDO $pdo, array $vector): arra
     $GLOBALS['STATEMENT_LOG'] = [];
     $name = (string) $vector['entry'];
     $input = (array) $vector['input'];
-    $result = Leaves::withTransport($pdo, $dialect, static fn (): mixed => callEntry($mod, $name, $input));
+    $ctx = LiteDbModel\Runtime\Context::forPdo($pdo);
+    $call = static fn (): mixed => callEntry($mod, $name, $input);
+    $writes = ($vector['expectedDbState'] ?? []) !== [];
+    $result = Leaves::withTransport($ctx, $dialect, $writes
+        ? static fn (): mixed => LiteDbModel\Runtime\transaction($ctx, $call, null, $dialect)
+        : $call);
     $problems = [];
     $statements = normalizedStatements($GLOBALS['STATEMENT_LOG']);
     $expectedStatements = normalizedStatements(expectedStatementsFor((string) $vector['dialect'], $vector['expectedStatements']));

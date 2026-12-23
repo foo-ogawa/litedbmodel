@@ -63,14 +63,11 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, TypeVar, Union
 
-from .driver import Driver, RunInfo, TxConnection, _Statements, is_runtime_driver
-from .errors import TransactionClosedError
+from .driver import Driver, RunInfo, SqliteDriver, TxConnection, _Statements, is_runtime_driver
+from .errors import TransactionClosedError, WriteInReadOnlyContextError, WriteOutsideTransactionError
 from .tx_options import (
     IsolationLevel,
     TransactionOptions,
-    WriteInReadOnlyContextError,
-    WriteOutsideTransactionError,
-    check_write_allowed,
     is_connection_error,
     is_retryable_tx_error,
     isolation_prelude,
@@ -445,10 +442,8 @@ class ExecutionContext:
         return self._routing if self._routing is not None else self._driver
 
     def in_transaction(self) -> bool:
-        """Is this a tx-scoped ctx (a pinned connection is present)? This is the Python analogue of
-        the TS async-local "inside a transaction" marker — the write=tx guard reads it (via the
-        ambient contextvar), and the public :func:`transaction` boundary reads it for NESTED-tx join
-        detection."""
+        """Is this a tx-scoped ctx (a pinned connection is present)? :func:`check_write_allowed` reads it, and the
+        public :func:`transaction` boundary for NESTED-tx join detection."""
         return self._pinned is not None
 
     def read_only(self) -> bool:
@@ -458,8 +453,7 @@ class ExecutionContext:
 
     def with_read_only(self) -> "ExecutionContext":
         """Derive a READ-ONLY-scoped ctx (mirror v1 ``withWriter`` / the TS ``withReadOnly`` / rust/go
-        ``with_read_only``): reads are allowed, but ANY write funneled through the GUARDED write seam
-        (:func:`run_guarded`) is rejected with
+        ``with_read_only``): reads are allowed, but a write (:func:`check_write_allowed`) is rejected with
         :class:`WriteInReadOnlyContextError`. A tx-scoped ctx INHERITS its pinned connection + driver +
         middleware; a Transaction() opened inside a read-only scope stays read-only (v1 parity)."""
         return ExecutionContext(
@@ -623,21 +617,32 @@ class Scope:
     statements run on — the transaction open on that ctx's owner, else ``bound`` itself. ``reads`` /
     ``writes`` are that ctx's connections (:meth:`ExecutionContext.scope_connections`), resolved here so a
     statement does not resolve them again; both are ``None`` when each statement has to go through the ctx (no
-    binding, or a ctx that carries its own middleware)."""
+    binding, or a ctx that carries its own middleware).
 
-    __slots__ = ("pins", "bound", "dialect", "ctx", "reads", "writes")
+    ``read_only`` marks a read-only scope; it holds for every scope inside it. ``writable`` says that a write is
+    allowed: the runtime's transaction is open on ``ctx``, and nothing here is read-only. Otherwise
+    :func:`check_write_allowed` decides."""
+
+    __slots__ = ("pins", "bound", "dialect", "ctx", "reads", "writes", "read_only", "writable")
 
     def __init__(
-        self, pins: Mapping[int, ExecutionContext], bound: Optional[ExecutionContext], dialect: Optional[str]
+        self,
+        pins: Mapping[int, ExecutionContext],
+        bound: Optional[ExecutionContext],
+        dialect: Optional[str],
+        read_only: bool = False,
     ) -> None:
         self.pins = pins
         self.bound = bound
         self.dialect = dialect
+        self.read_only = read_only
         if bound is None:
             self.ctx = self.reads = self.writes = None
+            self.writable = False
         else:
             self.ctx = ctx = pins.get(id(bound.pin_owner()), bound) if pins else bound
             self.reads, self.writes = ctx._scope_connections or ctx.scope_connections()
+            self.writable = ctx._pinned is not None and not (read_only or bound._read_only)
 
 
 # A concurrent scope (a distinct thread) sees its OWN value; the base value pins and binds nothing.
@@ -656,7 +661,8 @@ def with_leaf_transport(driver_or_ctx: Union[Driver, ExecutionContext], dialect:
     registry then resolve per statement) and ``dialect``. A transaction already open on that context is what
     the binding runs on. The prior binding is restored on exit, so scopes nest. Bind per request with that
     request's context: the context is the request scope."""
-    token = _scope.set(Scope(_scope.get().pins, as_context(driver_or_ctx), dialect))
+    outer = _scope.get()
+    token = _scope.set(Scope(outer.pins, as_context(driver_or_ctx), dialect, outer.read_only))
     try:
         return fn()
     finally:
@@ -671,32 +677,28 @@ def current_context(ctx: ExecutionContext) -> Optional[ExecutionContext]:
     return _scope.get().pins.get(id(ctx.pin_owner()))
 
 
-def pinned_contexts() -> Tuple[ExecutionContext, ...]:
-    """Every ctx pinned in THIS execution scope, whatever its owner (the scope-wide write=tx guard
-    markers and :func:`~litedbmodel_runtime.connection_routing.with_writer` read them)."""
-    return tuple(_scope.get().pins.values())
-
-
 def run_with_pinned_context(ctx: ExecutionContext, fn: Callable[[], _T]) -> _T:
     """Run ``fn`` with ``ctx`` pinned as the ambient ctx of its owner for THIS scope (§3). Every
     ``current_context(c)`` for a ``c`` of that owner inside ``fn`` returns ``ctx``. Restores the prior pins on exit.
     This is the Python per-execution-ownership mechanism (the TS ``runWithPinnedAsyncConnection(owner, …)``
     analogue); it is thread-safe by construction — ``contextvars`` are per-thread, so a concurrent
-    thread's pin never leaks here.
+    thread's pin never leaks here. The pins of every other owner are kept, and a leaf transport bound to a ctx of
+    this owner runs on the pinned ctx.
     """
-    return run_with_pinned_contexts((ctx,), fn)
-
-
-def run_with_pinned_contexts(ctxs: Sequence[ExecutionContext], fn: Callable[[], _T]) -> _T:
-    """Run ``fn`` with each of ``ctxs`` pinned as the ambient ctx of its owner for THIS scope (the
-    single-ctx form is :func:`run_with_pinned_context`). The pins of every other owner are kept, and a leaf
-    transport bound to a ctx of one of these owners runs on the pinned ctx; the prior scope is restored on
-    exit."""
     outer = _scope.get()
-    pins: Dict[int, ExecutionContext] = dict(outer.pins)
-    for ctx in ctxs:
-        pins[id(ctx.pin_owner())] = ctx
-    token = _scope.set(Scope(pins, outer.bound, outer.dialect))
+    pins: Dict[int, ExecutionContext] = {**outer.pins, id(ctx.pin_owner()): ctx}
+    token = _scope.set(Scope(pins, outer.bound, outer.dialect, outer.read_only or ctx._read_only))
+    try:
+        return fn()
+    finally:
+        _scope.reset(token)
+
+
+def run_read_only(fn: Callable[[], _T]) -> _T:
+    """Run ``fn`` in a read-only scope: every write in it raises :class:`WriteInReadOnlyContextError`, inside a
+    transaction too. The prior scope is restored on exit."""
+    outer = _scope.get()
+    token = _scope.set(Scope(outer.pins, outer.bound, outer.dialect, True))
     try:
         return fn()
     finally:
@@ -953,34 +955,28 @@ def with_transaction(
 # ── The write=tx GUARD seam (Phase B / #84) ────────────────────────────────────
 
 
-def ambient_in_transaction() -> bool:
-    """Is THIS execution scope inside an active transaction? Reads every pinned ctx
-    (:func:`pinned_contexts`): like the TS ``txActiveStore``, the guard marker belongs to the scope, not
-    to one context. A bare write outside :func:`transaction` sees no pin ⇒ False."""
-    return any(pinned.in_transaction() for pinned in pinned_contexts())
-
-
 def ambient_read_only() -> bool:
-    """Is THIS execution scope a READ-ONLY context? Reads every pinned ctx's read-only marker (like the
-    TS ``readOnlyStore``, the marker belongs to the scope, not to one context), OR the
-    Phase C :func:`litedbmodel_runtime.connection_routing.with_writer` bare read-only marker (so a write
-    inside ``with_writer`` is rejected even when routing is not ctx-threaded — v1's writerContext is
-    both writer-routing and read-only)."""
-    if any(pinned.read_only() for pinned in pinned_contexts()):
-        return True
-    from .connection_routing import in_writer_read_only_scope
-
-    return in_writer_read_only_scope()
+    """Is THIS execution scope read-only (:func:`run_read_only`, a pinned read-only ctx, or
+    :func:`litedbmodel_runtime.connection_routing.with_writer`)?"""
+    return _scope.get().read_only
 
 
-def check_write_allowed_ambient(operation: str, model: Optional[str] = None) -> None:
-    """Enforce the write=tx guard against the AMBIENT (contextvar-propagated) tx/read-only markers
-    (mirror v1 ``_checkWriteAllowed`` / the TS ``checkWriteAllowed``). A write in a read-only scope →
-    :class:`WriteInReadOnlyContextError`; a write with NO active transaction →
-    :class:`WriteOutsideTransactionError`. Read-only is checked FIRST (v1 order). The Python port reads
-    the guard state from the ambient contextvar (not an explicit ctx arg) so a bare model-level write —
-    which only has the raw driver — still sees the caller's :func:`transaction` scope."""
-    check_write_allowed(operation, model, ambient_in_transaction(), ambient_read_only())
+def check_write_allowed(ctx: ExecutionContext, operation: Optional[str] = None, model: Optional[str] = None) -> None:
+    """May a write run on ``ctx``? The ONE decision of every declared write — a generated module's and
+    :func:`run_guarded`'s — made before its SQL, its middleware and its connection.
+
+    In a read-only scope it raises :class:`WriteInReadOnlyContextError`. With no transaction open on ``ctx`` it
+    raises :class:`WriteOutsideTransactionError`: one that is open on another ctx is not this write's. A transaction
+    the application opened on the ``sqlite3`` connection it handed over counts, since the application decides how it
+    ends; a server connection of the application cannot be handed over."""
+    if _scope.get().read_only or ctx._read_only:
+        raise WriteInReadOnlyContextError(operation, model)
+    ctx = current_context(ctx) or ctx
+    if ctx._pinned is not None:
+        return
+    if ctx._routing is None and isinstance(ctx._driver, SqliteDriver) and ctx._driver.conn.in_transaction:
+        return
+    raise WriteOutsideTransactionError(operation, model)
 
 
 def run_guarded(
@@ -990,14 +986,12 @@ def run_guarded(
     operation: str,
     model: Optional[str] = None,
 ) -> RunInfo:
-    """GUARDED write seam (mirror the TS ``runGuarded`` / go ``RunGuarded``): enforce the write=tx
-    guard (:func:`check_write_allowed_ambient`) for a DATA-mutating statement, then delegate to
-    :func:`run`. A write issued OUTSIDE a :func:`transaction` throws
-    :class:`WriteOutsideTransactionError`; a write in a read-only scope throws
-    :class:`WriteInReadOnlyContextError`. Tx-control statements (BEGIN/COMMIT/ROLLBACK/SET) are NOT
-    guarded — the tx runtime issues them to OPEN the very scope the guard checks."""
-    check_write_allowed_ambient(operation, model)
-    return run(ctx, sql, params, WRITE_INTENT)
+    """GUARDED write seam (mirror the TS ``runGuarded`` / go ``RunGuarded``): :func:`run` for a DATA-mutating
+    statement :func:`check_write_allowed` allows, on the transaction open on ``ctx``'s owner. Tx-control statements
+    (BEGIN/COMMIT/ROLLBACK/SET) are NOT guarded — the tx runtime issues them to OPEN the very transaction the guard
+    looks for."""
+    check_write_allowed(ctx, operation, model)
+    return run(current_context(ctx) or ctx, sql, params, WRITE_INTENT)
 
 
 # ── The PUBLIC user-controlled transaction boundary (Phase B-core / #86, python) ──

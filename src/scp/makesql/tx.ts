@@ -39,10 +39,11 @@ import { mysqlPkHint } from './mysql-returning';
 import {
   type AsyncExecutionContext,
   type PooledAsyncContext,
+  checkWriteAllowed,
   withTransactionAsync,
 } from '../exec-context';
 import { executeSQLAsync, type AsyncLeafContext } from '../leaves';
-import { type TransactionOptions, checkWriteAllowed } from '../tx-options';
+import { type TransactionOptions } from '../tx-options';
 import { isConnectionError } from '../../connection-errors';
 import { DBConditions, type ConditionObject } from '../../DBConditions';
 import { splitAtPlaceholders } from '../../DBValues';
@@ -811,8 +812,7 @@ export interface WriteExecOptions extends TransactionOptions {
  * checkWriteAllowed} BEFORE any SQL: `WriteOutsideTransactionError` (no active tx) /
  * `WriteInReadOnlyContextError` (read-only scope). The check runs at ENTRY — before
  * `withTransactionAsync` would open the write's own envelope — so it sees the CALLER's scope, exactly
- * mirroring v1 `DBModel._checkWriteAllowed` (:886, called at the public write entry, not the plan
- * executor). Inside a `transaction(fn)` the ambient marker is set ⇒ the guard passes and the write
+ * mirroring `DBModel._checkWriteAllowed`. Inside a `transaction(fn)` on `ctx` the check passes and the write
  * joins. The structured {@link TransactionResult} is identical to the sync {@link executeTransaction}.
  */
 export function executeTransactionAsync(
@@ -822,19 +822,12 @@ export function executeTransactionAsync(
   dialect: MakeSQLDialect = 'sqlite',
   options: WriteExecOptions = {},
 ): Promise<TransactionResult> {
-  // write=tx guard (#86), enforced at ENTRY so it sees the CALLER's scope — a write inside a user
-  // `transaction(fn)` has the ambient "inside a tx" marker set (⇒ passes + JOINS the outer); a bare
-  // write outside any boundary has no marker (⇒ WriteOutsideTransactionError). Reject as a REJECTED
-  // promise (never a synchronous throw) since this entry is async. Tx-control statements the runtime
-  // itself issues (BEGIN/COMMIT) never pass through here — only data-write plans do.
+  // Enforced at ENTRY, before the plan would open a transaction of its own: a write inside `transaction(fn)` JOINS it, and one
+  // outside is refused. Reject as a REJECTED promise (never a synchronous throw) since this entry is async. Tx-control
+  // statements the runtime itself issues (BEGIN/COMMIT) never pass through here — only data-write plans do.
   if (options.guard !== false) {
-    // Run the guard, then the plan, as a REJECTED promise on failure (never a synchronous throw).
-    // `checkWriteAllowed` mirrors v1 ordering (:886): read-only is rejected FIRST
-    // (`WriteInReadOnlyContextError`), then a missing active tx (`WriteOutsideTransactionError`).
-    // Inside a user `transaction(fn)` the ambient marker is set ⇒ neither fires and the write JOINS
-    // the outer; outside any boundary the no-active-tx branch throws.
     return Promise.resolve().then(() => {
-      checkWriteAllowed('WRITE', plan.statements[0]?.id);
+      checkWriteAllowed(ctx, 'WRITE', plan.statements[0]?.id);
       return runTransactionPlanAsync(ctx, plan, input, dialect, options);
     });
   }

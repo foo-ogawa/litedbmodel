@@ -1,6 +1,7 @@
 """A ``sqlite3`` connection the application opened, handed to :class:`SqliteDriver` as it is: what a write leaves
 in the database is read through ANOTHER connection."""
 
+import asyncio
 import contextlib
 import sqlite3
 import sys
@@ -10,14 +11,24 @@ import time
 import pytest
 
 from litedbmodel_runtime import (
+    ConnectionRegistry,
+    ExecutionContext,
+    MiddlewareChain,
+    RoutingConfig,
     SqliteDriver,
     TransactionOptions,
+    WriteOutsideTransactionError,
+    WriterStickyClock,
     context_for_driver,
+    raw_query,
     rt,
+    run,
+    single_pool_pair,
     sql_failure_of,
     transaction,
     with_leaf_transport,
 )
+from litedbmodel_runtime.connection_routing import ConnectionPool
 from litedbmodel_runtime.leaves import execute_sql
 
 needs_312 = pytest.mark.skipif(sys.version_info < (3, 12), reason="sqlite3 has no autocommit attribute before 3.12")
@@ -63,7 +74,12 @@ class Db:
     def bound(self, fn):
         return with_leaf_transport(self.ctx, "sqlite", fn)
 
+    def own(self, sql, params=()):
+        """A statement the application wrote."""
+        return run(self.ctx, sql, params).changes
+
     def execute(self, sql, params=()):
+        """A write a generated module declares."""
         return self.bound(lambda: rt.execute(sql, params))["changes"]
 
     def query(self, sql, params=(), write=False):
@@ -85,20 +101,19 @@ def open_db(tmp_path):
 
 @pytest.mark.parametrize("options", COMMITTING)
 @every_write
-def test_a_write_outside_a_transaction_is_saved(open_db, options, sql, params, after):
+def test_a_write_of_the_application_outside_a_transaction_is_saved(open_db, options, sql, params, after):
     db = open_db(options)
     settings = db.conn.isolation_level, getattr(db.conn, "autocommit", None)
-    assert db.execute(sql, params) == 1
+    assert db.own(sql, params) == 1
     assert (db.saved(), db.conn.in_transaction) == (after, False)
     assert (db.conn.isolation_level, getattr(db.conn, "autocommit", None)) == settings
 
 
 @pytest.mark.parametrize("options", COMMITTING)
-@pytest.mark.parametrize("write", [True, False])
-def test_a_write_that_returns_its_rows_is_saved(open_db, options, write):
+def test_a_write_that_returns_its_rows_is_saved(open_db, options):
     db = open_db(options)
-    rows = db.query("INSERT INTO t (id, name) VALUES (?, ?), (?, ?) RETURNING id, name", (3, "c", 4, "d"), write)
-    assert rows == [(3, "c"), (4, "d")]
+    rows = raw_query(db.ctx, "INSERT INTO t (id, name) VALUES (?, ?), (?, ?) RETURNING id, name", (3, "c", 4, "d"))
+    assert rows == [{"id": 3, "name": "c"}, {"id": 4, "name": "d"}]
     assert (db.saved(), db.conn.in_transaction) == ([*BEFORE, (3, "c"), (4, "d")], False)
     # A write whose rows nobody asks for.
     assert db.driver.run("UPDATE t SET name = 'e' WHERE id = 4 RETURNING id", ()) is not None
@@ -113,7 +128,7 @@ def test_a_read_and_a_ddl(open_db, options):
     assert db.query("SELECT id, name FROM t WHERE id = ?", (1,)) == [(1, "a")]
     assert (len(seen), db.conn.in_transaction) == (1, False)
     db.conn.set_trace_callback(None)
-    db.execute("CREATE TABLE other (id INTEGER)")
+    db.own("CREATE TABLE other (id INTEGER)")
     assert (db._other("SELECT * FROM other"), db.conn.in_transaction) == ([], False)
 
 
@@ -121,16 +136,16 @@ def test_a_read_and_a_ddl(open_db, options):
 def test_the_changes_of_a_write_that_starts_with_a_cte(open_db, options):
     db = open_db(options)
     db.conn.row_factory = sqlite3.Row
-    db.execute("CREATE TABLE log (id INTEGER)")
-    db.execute("CREATE TRIGGER g AFTER INSERT ON t BEGIN INSERT INTO log VALUES (1), (2); END")
-    summary = db.bound(lambda: rt.execute("WITH n(v) AS (SELECT 'c' UNION ALL SELECT 'd') INSERT INTO t (name) SELECT v FROM n", ()))
-    assert summary == {"changes": 2, "lastInsertRowid": 4}
-    assert db.execute(" -- all\n/* of */ with n AS (SELECT 1) UPDATE t SET name = name || '!'") == 4
-    assert db.execute("WITH n AS (SELECT 1) DELETE FROM t WHERE id = 99") == 0
-    assert db.execute("WITH n AS (SELECT 4 AS id) DELETE FROM t WHERE id IN (SELECT id FROM n)") == 1
+    db.own("CREATE TABLE log (id INTEGER)")
+    db.own("CREATE TRIGGER g AFTER INSERT ON t BEGIN INSERT INTO log VALUES (1), (2); END")
+    summary = db.driver.run("WITH n(v) AS (SELECT 'c' UNION ALL SELECT 'd') INSERT INTO t (name) SELECT v FROM n", ())
+    assert (summary.changes, summary.last_insert_rowid) == (2, 4)
+    assert db.own(" -- all\n/* of */ with n AS (SELECT 1) UPDATE t SET name = name || '!'") == 4
+    assert db.own("WITH n AS (SELECT 1) DELETE FROM t WHERE id = 99") == 0
+    assert db.own("WITH n AS (SELECT 4 AS id) DELETE FROM t WHERE id IN (SELECT id FROM n)") == 1
     assert db.saved() == [(1, "a!"), (2, "b!"), (3, "c!")]
     # Not a write: the count is not that of the write before it.
-    assert (db.execute("CREATE TABLE other (id INTEGER)"), db.execute("PRAGMA user_version")) == (0, 0)
+    assert (db.own("CREATE TABLE other (id INTEGER)"), db.driver.run("PRAGMA user_version", ()).changes) == (0, 0)
 
 
 def _dicts(cursor, row):
@@ -153,17 +168,22 @@ def test_the_rows_of_a_connection_with_a_row_factory(open_db, options, row_facto
     write = {"write": {"returning": True}, "whereDynamic": None, "guard": None, "db": None}
     leaf = lambda sql, params, **opts: db.bound(lambda: execute_sql({"sql": sql, "params": params, **opts}))
 
-    def statements():
+    def reads():
         assert db.query(select) == [*BEFORE]
         assert db.bound(lambda: rt.query_named("SELECT * FROM t ORDER BY id", (), ("name", "id"))) == ([*BEFORE], (1, 0))
         assert leaf(select, []) == [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}]
+
+    def writes():
+        reads()
         assert db.execute("UPDATE t SET name = ? WHERE id = ?", ("x", 1)) == 1
         assert db.query("UPDATE t SET name = ? WHERE id = ? RETURNING id, name", ("y", 1), True) == [(1, "y")]
         assert leaf("UPDATE t SET name = ? WHERE id = ? RETURNING id, name", ["a", 1], opts=write) == [{"id": 1, "name": "a"}]
         assert db.execute("WITH n AS (SELECT 1) UPDATE t SET name = name") == 2
 
-    statements()
-    transaction(db.ctx, statements)
+    reads()
+    transaction(db.ctx, writes)
+    returned = raw_query(db.ctx, "UPDATE t SET name = ? WHERE id = ? RETURNING id, name", ["a", 1])
+    assert (returned, db.own("WITH n AS (SELECT 1) UPDATE t SET name = name")) == ([{"id": 1, "name": "a"}], 2)
     assert (db.saved(), db.conn.row_factory) == (BEFORE, row_factory)
     assert not isinstance(db.conn.execute(select).fetchone(), tuple) or row_factory is _Reversed
 
@@ -184,14 +204,14 @@ def test_the_text_of_a_connection_with_a_text_factory(open_db):
 def test_a_failed_write_leaves_no_transaction_open(open_db, options):
     db = open_db(options)
     for fail in (
-        lambda: db.execute("INSERT INTO t (id, name) VALUES (?, ?)", (3, "a")),
-        lambda: db.query("INSERT INTO t (id, name) VALUES (?, ?), (?, ?) RETURNING id, name", (3, "c", 4, "a"), True),
-        lambda: db.execute("INSERT INTO t (id, name) VALUES (?, ?)", (3,)),
+        lambda: db.own("INSERT INTO t (id, name) VALUES (?, ?)", (3, "a")),
+        lambda: db.own("INSERT INTO t (id, name) VALUES (?, ?), (?, ?) RETURNING id, name", (3, "c", 4, "a")),
+        lambda: db.own("INSERT INTO t (id, name) VALUES (?, ?)", (3,)),
     ):
         with pytest.raises(sqlite3.Error):
             fail()
         assert (db.saved(), db.conn.in_transaction) == (BEFORE, False)
-    assert db.execute("UPDATE t SET name = ? WHERE id = ?", ("x", 1)) == 1
+    assert db.own("UPDATE t SET name = ? WHERE id = ?", ("x", 1)) == 1
     assert db.saved() == [(1, "x"), (2, "b")]
 
 
@@ -199,9 +219,9 @@ def test_a_failed_write_leaves_no_transaction_open(open_db, options):
 def test_a_write_whose_commit_fails(open_db, options):
     db = open_db(options)
     db.conn.execute("PRAGMA foreign_keys = ON")
-    db.execute("CREATE TABLE child (id INTEGER REFERENCES t (id) DEFERRABLE INITIALLY DEFERRED)")
+    db.own("CREATE TABLE child (id INTEGER REFERENCES t (id) DEFERRABLE INITIALLY DEFERRED)")
     with pytest.raises(sqlite3.IntegrityError) as e:
-        db.execute("INSERT INTO child VALUES (?)", (9,))
+        db.own("INSERT INTO child VALUES (?)", (9,))
     assert sql_failure_of(e.value).kind == "foreign_key_violation"
     assert (db._other("SELECT * FROM child"), db.conn.in_transaction) == ([], False)
 
@@ -214,16 +234,13 @@ def test_a_write_the_database_is_too_busy_to_commit(open_db, options, returning)
     reader.execute("BEGIN")
     reader.execute("SELECT * FROM t").fetchall()  # holds the read lock a commit has to wait for
     with pytest.raises(sqlite3.OperationalError) as e:
-        if returning:
-            db.query("UPDATE t SET name = 'x' WHERE id = 1 RETURNING id, name", (), True)
-        else:
-            db.execute("UPDATE t SET name = 'x' WHERE id = 1")
+        db.own("UPDATE t SET name = 'x' WHERE id = 1" + (" RETURNING id, name" if returning else ""))
     assert sql_failure_of(e.value).kind == "retryable"
     assert not db.conn.in_transaction
     reader.execute("COMMIT")
     reader.close()
     assert db.saved() == BEFORE
-    assert db.execute("UPDATE t SET name = 'y' WHERE id = 1") == 1
+    assert db.own("UPDATE t SET name = 'y' WHERE id = 1") == 1
     assert db.saved() == [(1, "y"), (2, "b")]
 
 
@@ -308,9 +325,31 @@ def test_the_connection_as_a_context_manager_opens_no_transaction(open_db, optio
     db = open_db(options)
     with pytest.raises(ValueError):
         with db.conn:
-            db.execute("UPDATE t SET name = 'x' WHERE id = 1")
+            with pytest.raises(WriteOutsideTransactionError):
+                db.execute("UPDATE t SET name = 'y' WHERE id = 1")
+            db.own("UPDATE t SET name = 'x' WHERE id = 1")
             raise ValueError("the write before it is saved: transaction() undoes several together")
     assert db.saved() == [(1, "x"), (2, "b")]
+
+
+@pytest.mark.parametrize("options", COMMITTING)
+@every_write
+def test_a_declared_write_runs_in_the_transaction_the_application_began(open_db, options, sql, params, after):
+    db = open_db(options)
+    for start in ("BEGIN", "BEGIN IMMEDIATE", "SAVEPOINT s"):
+        with pytest.raises(WriteOutsideTransactionError):
+            db.execute(sql, params)
+        assert (db.saved(), db.conn.in_transaction) == (BEFORE, False)
+        db.conn.execute(start)
+        assert (db.execute(sql, params), db.saved(), db.conn.in_transaction) == (1, BEFORE, True)
+        db.conn.execute("ROLLBACK")
+        assert db.saved() == BEFORE
+    db.conn.execute("BEGIN")
+    db.query("INSERT INTO t (id, name) VALUES (?, ?) RETURNING id, name", (9, "i"), True)
+    db.conn.execute("COMMIT")
+    assert db.saved() == [*BEFORE, (9, "i")]
+    with pytest.raises(WriteOutsideTransactionError):
+        db.execute(sql, params)
 
 
 @pytest.mark.parametrize("options", COMMITTING)
@@ -326,11 +365,11 @@ def test_a_transaction_of_the_application_stays_its_own(open_db, options, sql, p
     assert db.saved() == BEFORE
     # … also when it is opened through the runtime.
     for start, end in (("BEGIN", "COMMIT"), (" -- mine\n/* 1 */ savepoint s", "RELEASE s")):
-        db.execute(start)
+        db.own(start)
         assert db.conn.in_transaction
         db.execute("DELETE FROM t WHERE id = 2")
         assert (2, "b") in db.saved() or start != "BEGIN"
-        db.execute(end)
+        db.own(end)
         assert not db.conn.in_transaction
     assert db.saved() == [(1, "a")]
 
@@ -361,6 +400,47 @@ def test_a_transaction_of_the_runtime(open_db, options, sql, params, after):
     assert (db.saved(), db.conn.in_transaction) == (BEFORE, False)
     transaction(db.ctx, write())
     assert (db.saved(), db.conn.in_transaction) == (after, False)
+
+
+def test_the_transaction_of_the_application_is_that_of_its_own_connection(open_db):
+    """A routed write runs on the writer of its pool, not on the driver the context also holds."""
+    mine, writer = open_db({}), open_db({"isolation_level": None})
+
+    class Pool(ConnectionPool):
+        def acquire(self):
+            return writer.conn
+
+        def release(self, conn, destroy=False):
+            pass
+
+    routing = RoutingConfig(ConnectionRegistry.from_default(single_pool_pair(Pool())).build(), WriterStickyClock())
+    ctx = ExecutionContext(mine.driver, MiddlewareChain(), routing=routing)
+    insert = lambda: rt.execute("INSERT INTO t (id) VALUES (?)", (3,))
+    mine.conn.execute("BEGIN")
+    with pytest.raises(WriteOutsideTransactionError):
+        with_leaf_transport(ctx, "sqlite", insert)
+    with_leaf_transport(ctx, "sqlite", lambda: transaction(ctx, insert, None, "sqlite"))
+    mine.conn.execute("COMMIT")
+    assert (mine.saved(), writer.saved()) == (BEFORE, [*BEFORE, (3, None)])
+
+
+def test_the_transaction_of_a_task_is_not_that_of_the_task_beside_it(open_db):
+    dbs = [open_db({}), open_db({})]
+
+    async def request(db, id_):
+        for i in range(3):
+            transaction(db.ctx, lambda: db.execute("INSERT INTO t (id) VALUES (?)", (id_ + i,)))
+            await asyncio.sleep(0)
+            with pytest.raises(WriteOutsideTransactionError):
+                db.execute("INSERT INTO t (id) VALUES (?)", (id_ + 5,))
+            await asyncio.sleep(0)
+
+    async def main():
+        await asyncio.gather(*[request(db, id_) for id_ in (10, 20) for db in dbs])
+
+    asyncio.run(main())
+    for db in dbs:
+        assert db.saved() == [*BEFORE, *[(i, None) for i in (10, 11, 12, 20, 21, 22)]]
 
 
 @needs_312

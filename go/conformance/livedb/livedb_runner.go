@@ -606,6 +606,9 @@ func entryCoverage(corpus corpusT) (used int, missing []gap) {
 var stmtLog []stmtT
 
 func recordStmt(sqlText string, args []any) {
+	if sqlText == "BEGIN" || sqlText == "COMMIT" { // the transaction's, and no part of a vector
+		return
+	}
 	// Copy the args into the plain-JSON tree canon compares (encode/no-encode is folded there).
 	params := make([]any, len(args))
 	for i, a := range args {
@@ -654,7 +657,18 @@ type tally struct {
 
 func runVector(db *sql.DB, ctx *rt.ExecutionContext, v vecT) (bool, string) {
 	stmtLog = nil
-	result, callErr := callEntry(rt.BindLeafTransport(ctx, v.Dialect), v.Dialect, v.Entry, v.Input)
+	var result any
+	call := func(ctx context.Context) (err error) {
+		result, err = callEntry(ctx, v.Dialect, v.Entry, v.Input)
+		return err
+	}
+	bound := rt.BindLeafTransport(ctx, v.Dialect)
+	var callErr error
+	if len(v.ExpectedDbState) > 0 { // a write
+		callErr = rt.WithAmbientTransaction(bound, call)
+	} else {
+		callErr = call(bound)
+	}
 	// Snapshot the vector's statements BEFORE any DB-state query (which runs through the same seam).
 	got := make([]stmtT, len(stmtLog))
 	copy(got, stmtLog)
