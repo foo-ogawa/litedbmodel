@@ -389,6 +389,7 @@ describe('Middleware Hook Verification', () => {
   });
 
   describe('Multiple middlewares chain correctly', () => {
+    // @verifies FR-903
     it('should call hooks in registration order', async () => {
       const order: string[] = [];
       

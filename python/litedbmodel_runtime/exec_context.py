@@ -269,6 +269,7 @@ def _no_middlewares() -> Sequence[Middleware]:
 
 
 # @implements FR-902
+# @implements FR-903
 class MiddlewareChain:
     """The ordered middleware chain a ctx carries (§4). :meth:`wrap` folds the middlewares around
     ``next`` (the connection-resolve + execute terminal). An EMPTY chain is a pure passthrough —

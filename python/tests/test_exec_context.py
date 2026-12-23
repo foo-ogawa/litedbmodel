@@ -152,6 +152,7 @@ def test_middleware_wraps_and_delegates():
     assert r == [{"n": 1}, {"mw": True}]
 
 
+# @verifies FR-903
 def test_middleware_order_is_outermost_first():
     order = []
 

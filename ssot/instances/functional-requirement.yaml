@@ -1505,6 +1505,29 @@ tracesTargets: []
 relatedToTargets: []
 relationNotes: []
 ---
+id: FR-903
+level: L1
+name: "SQL の middleware は先に登録した物を外側にする"
+description: "SQL の middleware は、先に登録した物を外側にして呼ぶ。順は 5 言語で同じ。"
+type: functional
+priority: must
+category: middleware
+acceptanceCriteria:
+  - id: FR-903-01
+    description: "A、B の順に登録した時、A の前処理、B の前処理、実行、B の後処理、A の後処理の順になる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
 id: FR-1001
 level: L1
 name: "モデルは decorator の方式と build の道具に依らず同じになる"

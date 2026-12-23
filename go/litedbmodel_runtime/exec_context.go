@@ -205,6 +205,7 @@ func (m *MiddlewareChain) IsEmpty() bool {
 }
 
 // wrapRead folds the READ chain around `next`, then invokes it. Empty ⇒ next(sql, args) verbatim.
+// @implements FR-903
 func (m *MiddlewareChain) wrapRead(sql string, args []any, next SeamNext[[]wire.WireValue]) ([]wire.WireValue, error) {
 	read, _ := m.resolve()
 	if len(read) == 0 {

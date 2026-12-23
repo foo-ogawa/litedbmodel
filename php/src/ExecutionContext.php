@@ -608,6 +608,7 @@ final class PdoTxConnection implements PositionalConnection
  * Empty source ⇒ still a byte-identical passthrough (the conformance/livedb runners register none).
  */
 // @implements FR-902
+// @implements FR-903
 final class MiddlewareChain
 {
     /**

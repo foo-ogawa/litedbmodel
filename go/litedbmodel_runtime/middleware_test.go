@@ -276,6 +276,7 @@ func TestD1ShortCircuit(t *testing.T) {
 }
 
 // Applied ORDER: first-registered is outermost (A.before → B.before → B.after → A.after).
+// @verifies FR-903
 func TestD1AppliedOrder(t *testing.T) {
 	db := mwDB(t)
 	defer db.Close()

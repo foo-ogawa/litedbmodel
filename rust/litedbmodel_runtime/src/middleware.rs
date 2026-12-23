@@ -57,6 +57,7 @@ type Hook = Arc<dyn ErasedHook>;
 
 /// What a hook wraps: the hooks registered after it, then the database. It may be run more than once, or not at all.
 #[derive(Clone, Copy)]
+// @implements FR-903
 pub struct Next<'a> {
     pub(crate) hooks: &'a [Hook],
     pub(crate) ctx: &'a ExecutionContext,

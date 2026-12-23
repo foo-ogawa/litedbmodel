@@ -199,6 +199,7 @@ export class MiddlewareChain {
 }
 
 /** Run `next` inside `stack`, whose first member is the outermost. */
+// @implements FR-903
 function foldMiddlewares<T>(stack: readonly Middleware<unknown>[], sql: string, params: readonly unknown[], next: SeamNext<T>): T {
   if (stack.length === 0) return next(sql, params);
   const first = stack.reduceRight<SeamNext<unknown>>((inner, mw) => (s, p) => mw(s, p, inner), next);
