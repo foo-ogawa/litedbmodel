@@ -41,8 +41,8 @@ func TestQueryReadsDeclaredTypesLive(t *testing.T) {
 		if want := `true ["a" "b c" "q\"\\" ""] [1 9223372036854775807] [1.5 NaN] [true false] ["500.00"] ["2026-06-01 04:30:00.5+00"] [<nil> <nil> <nil> <nil> <nil> <nil> <nil>]`; got != want {
 			t.Errorf("%s: got  %s\nwant %s", path, got, want)
 		}
-		if _, err := row.TextList(7, "T", "tags"); err == nil || err.Error() != "TYPE_MISMATCH: node 'T': tags: expected string, got NULL" {
-			t.Errorf("%s: a NULL element is not a string: got %v", path, err)
+		if _, err := row.TextList(7, "T", "tags"); err == nil || err.Error() != "TYPE_MISMATCH: node 'T': tags: expected arr(string), got S" {
+			t.Errorf("%s: a list with a NULL element fails as the column, not as the element: got %v", path, err)
 		}
 	})
 	onEveryPath(t, dbs["mysql"], func(path string, exec *ExecutionContext) {
