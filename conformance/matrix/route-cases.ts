@@ -1,21 +1,26 @@
 /** 文の行き先（読み書きの振り分け・名前付きの DB・手で書いた入口）、middleware、利用者が開いた接続。 */
-import { call, fails, NONE, one, ownTx, query, row, rows, tx, wrote, type Case, type Dialect, type Except, type Step } from './model';
+import { call, fails, NO_WRITE_CHECK, NONE, one, ownTx, query, row, rows, tx, wrote, type Case, type Dialect, type Except, type Step } from './model';
 import { landed, resetSites, summary } from './routes';
 
 /** SQLite で、文ごとに接続を選ぶ口が無い言語。 */
 const ONE_SQLITE: Except = { 'ts/sqlite': '同期の入口は、渡した 1 つの接続だけを使う', 'rust/sqlite': 'SQLite の driver は thread をまたげず、pool に入れられない' };
-const routed = (id: string, detail: string, steps: (d: Dialect) => readonly Step[], on?: readonly Dialect[]): Case =>
-  ({ id, item: 6, detail, routes: true, except: ONE_SQLITE, ...(on === undefined ? {} : { on }), steps: (d) => [...resetSites(d), ...steps(d)] });
+const routed = (id: string, detail: string, steps: (d: Dialect) => readonly Step[], on?: readonly Dialect[], except: Except = {}): Case =>
+  ({ id, item: 6, detail, routes: true, except: { ...ONE_SQLITE, ...except }, ...(on === undefined ? {} : { on }), steps: (d) => [...resetSites(d), ...steps(d)] });
 const at = (site: string) => ({ id: 0n, name: site });
+/** トランザクションの外で呼ぶ、断られる書き込み。 */
+const outside = (entry: string): Step => ({ do: 'call', entry, input: { id: 1n, name: 'a' }, expect: fails({ message: 'requires a transaction' }), outside: true });
 
 const ROUTES: readonly Case[] = [
   routed('読み取りは読み取り用、書き込みは書き込み用', '読み書きの振り分け', (d) => [
     call('routeById', { id: 0n }, one(at('dr'))), call('createRoute', { id: 1n, name: 'a' }, wrote(1)), call('createRouteBack', { id: 2n, name: 'b' }, row({ id: 2n, name: 'b' })),
-    call('routeById', { id: 1n }, NONE), landed(d, { dw: 2 }),
+    landed(d, { dw: 2 }),
   ]),
   routed('トランザクションの中と、その直後の読み取りは書き込み用', '読み書きの振り分け', (d) => [
     tx([call('createRoute', { id: 1n, name: 'a' }, wrote(1)), call('routeById', { id: 1n }, one({ id: 1n, name: 'a' }))]), call('routeById', { id: 0n }, one(at('dw'))), landed(d, { dw: 1 }),
   ]),
+  routed('トランザクションの外の書き込みは、どこにも残らない', '読み書きの振り分け', (d) => [
+    outside('createRoute'), outside('createNamed'), outside('createNamedBack'), outside('handInsertMain'), call('routeById', { id: 0n }, one(at('dr'))), landed(d, {}),
+  ], undefined, NO_WRITE_CHECK),
   routed('名前付きの DB の読み取りと書き込み', '名前付きの DB', (d) => [
     call('namedById', { id: 0n }, one(at('mr'))), call('createNamed', { id: 1n, name: 'a' }, wrote(1)), call('createNamedBack', { id: 2n, name: 'b' }, row({ id: 2n, name: 'b' })), landed(d, { mw: 2 }),
   ]),
@@ -53,12 +58,12 @@ const ITEM3 = { id: 3n, grp: 2n, name: 'three', qty: 30n };
 const watch = (steps: readonly Step[], sees: readonly string[], refuse?: string): Step => ({ do: 'watch', steps, sees, ...(refuse === undefined ? {} : { refuse }) });
 const MIDDLEWARE: readonly Case[] = [
   { id: 'middleware に、全部の文が順に見える', item: 6, detail: 'middleware', steps: () => [
-    watch([call('itemsByGrp', { grp: 2n }, rows(ITEM3)), call('createItem', NEW, wrote(1))], ['SELECT', 'INSERT']),
+    watch([call('itemsByGrp', { grp: 2n }, rows(ITEM3)), call('createItem', NEW, wrote(1))], ['SELECT', 'BEGIN', 'INSERT', 'COMMIT']),
     watch([tx([call('setQty', { id: 9n, qty: 1n }, wrote(1)), call('itemById', { id: 9n }, one({ ...NEW, qty: 1n }))])], ['BEGIN', 'UPDATE', 'SELECT', 'COMMIT']),
     call('itemsByGrp', { grp: 2n }, rows(ITEM3)),
   ] },
   { id: 'middleware が断った文は、DB に届かない', item: 6, detail: 'middleware', steps: () => [
-    watch([call('removeItem', { id: 3n }, fails({ message: 'refused' }))], ['DELETE'], 'DELETE'), call('itemsByGrp', { grp: 2n }, rows(ITEM3)),
+    watch([call('removeItem', { id: 3n }, fails({ message: 'refused' }))], ['BEGIN', 'DELETE', 'ROLLBACK'], 'DELETE'), call('itemsByGrp', { grp: 2n }, rows(ITEM3)),
   ] },
 ];
 

@@ -52,12 +52,18 @@ const OPS = [
     'create', 'update', 'upsert', 'createMany', 'upsertMany', 'updateMany',
     'nestedCreate', 'nestedUpsert', 'nestedUpdate', 'delete',
 ];
+// The ops that write, which run in a transaction.
+const WRITE_OPS = [
+    'create', 'update', 'upsert', 'createMany', 'upsertMany', 'updateMany',
+    'nestedCreate', 'nestedUpsert', 'nestedUpdate', 'delete',
+];
 
 const RELATION_QUERY_COUNTS = [
     'nestedFindAll' => 2, 'nestedFindFirst' => 2, 'nestedFindUnique' => 2,
     'nestedRelations' => 3, 'compositeRelations' => 3,
 ];
-const BATCH_QUERY_COUNTS = ['createMany' => 1, 'upsertMany' => 1, 'updateMany' => 1];
+// Batch write: BEGIN + ONE statement for N records + COMMIT.
+const BATCH_QUERY_COUNTS = ['createMany' => 3, 'upsertMany' => 3, 'updateMany' => 3];
 // tx: BEGIN + body + COMMIT — the same count the native cell proves, since the baseline issues the same
 // statements (a MySQL RETURNING write plus its recovery is ONE logical statement in both surfaces).
 const TX_STMT_COUNTS = ['nestedCreate' => 4, 'nestedUpsert' => 4, 'nestedUpdate' => 4, 'delete' => 4];
@@ -152,35 +158,14 @@ final class Db
      * counts a MySQL RETURNING write as one (its recovery runs below the seam) while counting the row it
      * recovers — so the rows are tallied and the statement count is not bumped a second time.
      *
-     * Outside a transaction ($inTx false) the runtime runs the recovery's steps in a BEGIN … COMMIT of
-     * their own (`php/src/LiveDb.php`), below its seam: so does the baseline, uncounted.
-     *
      * @param list<mixed> $params
      * @param array{writeSql:string,selectSql:string,binds:list<array{kind:string,index?:int}>,lockSql:string,lockBinds:list<array{kind:string,index?:int}>,keyCols:list<string>}|null $recovery
      */
-    public function writeReturningId(string $sql, array $params, ?array $recovery, bool $inTx): int
+    public function writeReturningId(string $sql, array $params, ?array $recovery): int
     {
         if ($recovery === null) {
             return (int) $this->query($sql, $params)[0][0];
         }
-        if (!$inTx) {
-            $this->pdo->exec('BEGIN');
-        }
-        $id = $this->recoveredId($params, $recovery);
-        if (!$inTx) {
-            $this->pdo->exec('COMMIT');
-        }
-        return $id;
-    }
-
-    /**
-     * The steps of a MySQL RETURNING recovery ({@see writeReturningId()}), on the current transaction.
-     *
-     * @param list<mixed> $params
-     * @param array{writeSql:string,selectSql:string,binds:list<array{kind:string,index?:int}>,lockSql:string,lockBinds:list<array{kind:string,index?:int}>,keyCols:list<string>} $recovery
-     */
-    private function recoveredId(array $params, array $recovery): int
-    {
         if ($recovery['lockSql'] !== '') {
             // An UPDATE (#361): lock and key its rows BEFORE the write, then recover the written rows by
             // those keys. The lock read is below the runtime's seam, so it is neither counted nor tallied.
@@ -553,11 +538,23 @@ function materializeComposite(Db $db, array $sqlList): array
  * $setup['ops'][$op], captured at the runtime seam). The baseline hand-writes no SQL: the report divides
  * native by sdk, which only isolates the runtime's cost if both send the DB the same statements. What
  * stays hand-written is what a raw-driver user writes: param binding, decode, grouping children into
- * parents, and the transaction bracket.
+ * parents, and the transaction bracket of an op that writes.
  *
- * @param list<string> $sqlList
+ * @param array<string,mixed> $doc
  */
 function runOp(Db $db, array $doc, string $op, int $it): void
+{
+    if (!in_array($op, WRITE_OPS, true)) {
+        runBody($db, $doc, $op, $it);
+        return;
+    }
+    $db->execRaw('BEGIN');
+    runBody($db, $doc, $op, $it);
+    $db->execRaw('COMMIT');
+}
+
+/** @param array<string,mixed> $doc */
+function runBody(Db $db, array $doc, string $op, int $it): void
 {
     $sqlList = $doc['ops'][$op];
     $inp = \lm_bench_op_input($doc, $op, $it);
@@ -618,30 +615,22 @@ function runOp(Db $db, array $doc, string $op, int $it): void
             $db->exec($sqlList[0], batchParams($db, $inp['rows'], $sqlList[0], \lm_bench_batch_columns($doc, $op)));
             break;
         case 'nestedCreate':
-            $db->execRaw('BEGIN');
-            $uid = $db->writeReturningId($sqlList[0], [$inp['email'], $inp['name']], $rec(0), true);
+            $uid = $db->writeReturningId($sqlList[0], [$inp['email'], $inp['name']], $rec(0));
             $db->exec($sqlList[1], [$uid, $inp['title']]);
-            $db->execRaw('COMMIT');
             break;
         case 'nestedUpsert':
-            $db->execRaw('BEGIN');
-            $uid = $db->writeReturningId($sqlList[0], [$inp['email'], $inp['name']], $rec(0), true);
+            $uid = $db->writeReturningId($sqlList[0], [$inp['email'], $inp['name']], $rec(0));
             $db->exec($sqlList[1], [$uid, $inp['title']]);
-            $db->execRaw('COMMIT');
             break;
         case 'nestedUpdate':
-            $db->execRaw('BEGIN');
             // The generated runner chains the dependent UPDATE off the id the first UPDATE returned; taking
             // the id from the input instead would skip a statement's worth of work.
-            $uid = $db->writeReturningId($sqlList[0], [$inp['name'], $inp['id']], $rec(0), true);
+            $uid = $db->writeReturningId($sqlList[0], [$inp['name'], $inp['id']], $rec(0));
             $db->exec($sqlList[1], [$inp['title'], $uid]);
-            $db->execRaw('COMMIT');
             break;
         case 'delete':
-            $db->execRaw('BEGIN');
-            $uid = $db->writeReturningId($sqlList[0], [$inp['email'], $inp['name']], $rec(0), true);
+            $uid = $db->writeReturningId($sqlList[0], [$inp['email'], $inp['name']], $rec(0));
             $db->exec($sqlList[1], [$uid]);
-            $db->execRaw('COMMIT');
             break;
         default:
             throw new \RuntimeException("unknown op {$op}");

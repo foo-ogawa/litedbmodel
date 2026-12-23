@@ -32,8 +32,8 @@ export type Expect =
   | { readonly perLang: Readonly<Record<Lang, Value>> };
 
 export type Step =
-  /** 生成コードの入口を呼ぶ。 */
-  | { readonly do: 'call'; readonly entry: string; readonly input: Input; readonly expect: Expect }
+  /** 生成コードの入口を呼ぶ。書き込みは、1 つずつトランザクションに入れて呼ぶ（`cases.ts`）。`outside` は、入れずに呼ぶ。 */
+  | { readonly do: 'call'; readonly entry: string; readonly input: Input; readonly expect: Expect; readonly outside?: true }
   /** 手で書いた文。`expect` を省くと、成功だけを確かめる。 */
   | { readonly do: 'sql'; readonly sql: string; readonly expect?: Expect }
   /** DB の状態を、文字列にして読む。 */
@@ -50,6 +50,9 @@ export type Step =
   | { readonly do: 'share'; readonly entry: string; readonly input: Input; readonly field: string; readonly column: string; readonly expect: Expect }
   /** 同時に呼ぶ。`expect` は 1 つずつ。 */
   | { readonly do: 'together'; readonly calls: readonly { readonly entry: string; readonly input: Input; readonly expect: Expect }[] };
+
+/** トランザクションの外の書き込みを断らない言語。 */
+export const NO_WRITE_CHECK: Except = { rust: 'トランザクションの外の書き込みも実行する' };
 
 /** その driver に無い機能と、その理由。言語か、言語と DB の組で書く。 */
 export type Except = Readonly<Partial<Record<Lang | `${Lang}/${Dialect}`, string>>>;

@@ -23,7 +23,7 @@ import {
   use,
 } from '../../../dist/scp/index.mjs';
 
-import { TX_OPS } from './expectations.js';
+import { ORM_WRITE_OP_IDS } from '../contract.js';
 import type { Cell, Dialect } from './cell.js';
 import { MYSQL_CONFIG, PG_CONFIG, resolveInput, setupFor, tallyRows } from './cell.js';
 
@@ -89,7 +89,7 @@ export async function openCodegen(dialect: Dialect): Promise<Cell> {
     },
     run: async (op, it) => {
       const input = resolveInput(setup.inputs, op, it);
-      if (!TX_OPS.has(op)) {
+      if (!ORM_WRITE_OP_IDS.has(op)) {
         await facade[op](input);
         return;
       }

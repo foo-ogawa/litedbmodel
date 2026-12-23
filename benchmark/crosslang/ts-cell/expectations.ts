@@ -8,8 +8,8 @@
 
 /**
  * The statement count each op must issue. Relations prove 1 parent + 1 batched child per LEVEL
- * (N+1-free) regardless of parent fan-out; a batch write is ONE statement; a RETURNING-chained
- * transaction is BEGIN + 2 body + COMMIT. Identical to the go/rust/python/php cells' expectations.
+ * (N+1-free) regardless of parent fan-out; a batch write is ONE statement; every write adds the BEGIN and
+ * COMMIT of its transaction. Identical to the go/rust/python/php cells' expectations.
  */
 export const EXPECTED_STATEMENTS: Readonly<Record<string, number>> = {
   findAll: 1,
@@ -21,17 +21,14 @@ export const EXPECTED_STATEMENTS: Readonly<Record<string, number>> = {
   nestedFindUnique: 2,
   nestedRelations: 3,
   compositeRelations: 3,
-  create: 1,
-  update: 1,
-  upsert: 1,
-  createMany: 1,
-  upsertMany: 1,
-  updateMany: 1,
+  create: 3,
+  update: 3,
+  upsert: 3,
+  createMany: 3,
+  upsertMany: 3,
+  updateMany: 3,
   nestedCreate: 4,
   nestedUpsert: 4,
   nestedUpdate: 4,
   delete: 4,
 };
-
-/** The ops whose count is BEGIN + body + COMMIT rather than plain queries (labelling only). */
-export const TX_OPS: ReadonlySet<string> = new Set(['nestedCreate', 'nestedUpsert', 'nestedUpdate', 'delete']);

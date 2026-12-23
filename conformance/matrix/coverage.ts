@@ -1,5 +1,5 @@
 /** 6 項目の細目。表の欄は、ここに書いた細目の試験が全部成功した時だけ ○ になる。 */
-import type { Dialect, Except, Item, Lang } from './model';
+import { NO_WRITE_CHECK, type Dialect, type Except, type Item, type Lang } from './model';
 
 export interface Detail {
   readonly name: string;
@@ -40,6 +40,7 @@ const DETAILS: Readonly<Record<Item, readonly Detail[]>> = {
   4: [
     { name: '確定・取り消し' }, { name: '入れ子', except: { 'ts/sqlite': '同期の入口に、ライブラリのトランザクションの口が無い' } }, { name: '読みかけの後の確定' },
     { name: '同時の文', except: { rust: '2 つの thread から使えない', php: '同時に流せない', 'ts/sqlite': '同期なので、同時に流せない' } },
+    { name: '外の書き込み', except: NO_WRITE_CHECK },
     { name: '終わった後の文', except: { rust: '本体の外に持ち出せない', 'ts/sqlite': '同期の入口に、ライブラリのトランザクションの口が無い' } },
   ],
   5: [

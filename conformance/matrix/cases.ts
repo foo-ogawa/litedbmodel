@@ -1,10 +1,11 @@
 /** 表の手順と期待値。型ごとの値は `values.ts` から作る。 */
 import { CONNECTIONS } from './route-cases';
+import { writesOf } from './declare';
 import { textOf, typesOf, KEY_TYPES } from './values';
 import { VECTORS } from './vectors';
 import {
-  anyOrder, batch, call, DIALECTS, fails, NONE, one, query, row, rows, sql, tx, value, wrote,
-  type Case, type Dialect, type Expect, type Step, type Value,
+  anyOrder, batch, call, DIALECTS, fails, NO_WRITE_CHECK, NONE, one, query, row, rows, sql, tx, value, wrote,
+  type Case, type Dialect, type Expect, type Input, type Step, type Value,
 } from './model';
 
 const ITEM1 = { id: 1n, grp: 1n, name: 'one', qty: 10n };
@@ -168,7 +169,30 @@ const TIMEZONES: readonly Case[] = [
   ])] },
 ];
 
-/** 全部の手順。 */
-export const CASES: readonly Case[] = [
-  ...SHAPES, ...SHARED, ...WRITES, ...DIALECTS.flatMap((d) => [...valueCases(d), ...keyCases(d)]), ...TIMEZONES, ...COUNTS, ...FAILURES, ...TRANSACTIONS, ...POOL, ...CONNECTIONS, ...VECTORS,
+/** トランザクションの外の書き込み。SQL も BEGIN も流れず、行は変わらない。 */
+const OUTSIDE_FAILURE = fails({ message: 'requires a transaction' });
+const outside = (entry: string, input: Input): Step => ({ do: 'call', entry, input, expect: OUTSIDE_FAILURE, outside: true });
+const OUTSIDE: readonly Case[] = [
+  { id: 'トランザクションの外の書き込みを断る', item: 4, detail: '外の書き込み', except: NO_WRITE_CHECK, steps: (d) => [{ do: 'watch', sees: [], steps: [
+    outside('createItem', NEW), outside('createItemBack', NEW), outside('putItem', { ...ITEM1, qty: 99n }), outside('putItemBack', { ...ITEM1, qty: 99n }), outside('keepItem', NEW), outside('keepItemBack', NEW),
+    outside('createItems', batch(d, [NEW])), outside('createItemsBack', batch(d, [NEW])), outside('putItems', batch(d, [{ ...ITEM1, qty: 99n }])), outside('updateItems', batch(d, [{ id: 1n, qty: 11n }])),
+    outside('updateItemsBack', batch(d, [{ id: 1n, qty: 11n }])), outside('removeItems', { ids: [3n] }), outside('removeItemsBack', { ids: [3n] }), outside('setQty', { id: 1n, qty: 11n }), outside('setQtyBack', { id: 1n, qty: 11n }),
+    outside('setGrpQtyBack', { grp: 1n, qty: 5n }), outside('removeItem', { id: 3n }), outside('removeItemBack', { id: 3n }), outside('removeGrpBack', { grp: 2n }),
+  ] }, items(d, ...I)] },
+  { id: 'トランザクションの後の書き込みを断る', item: 4, detail: '外の書き込み', except: NO_WRITE_CHECK, steps: (d) => [tx([call('createItem', NEW, wrote(1))]), outside('setQty', { id: 9n, qty: 91n }), items(d, ...I, '9:9:nine:90')] },
 ];
+
+/** 書き込みを、1 つずつトランザクションに入れる。 */
+function inTransactions(steps: readonly Step[], writes: ReadonlyMap<string, string | undefined>): readonly Step[] {
+  return steps.map((s): Step => {
+    if (s.do === 'watch') return { ...s, steps: inTransactions(s.steps, writes) };
+    if (s.do !== 'call' || s.outside === true || !writes.has(s.entry)) return s;
+    return tx([s], 'commit', 'fails' in s.expect ? fails({}) : undefined, writes.get(s.entry));
+  });
+}
+const WRITES_OF = Object.fromEntries(DIALECTS.map((d) => [d, writesOf(d)])) as Record<Dialect, ReturnType<typeof writesOf>>;
+
+/** 全部の手順。 */
+export const CASES: readonly Case[] = ([
+  ...SHAPES, ...SHARED, ...WRITES, ...DIALECTS.flatMap((d) => [...valueCases(d), ...keyCases(d)]), ...TIMEZONES, ...COUNTS, ...FAILURES, ...TRANSACTIONS, ...OUTSIDE, ...POOL, ...CONNECTIONS, ...VECTORS,
+] as readonly Case[]).map((c) => ({ ...c, steps: (d) => inTransactions(c.steps(d), WRITES_OF[d]) }));

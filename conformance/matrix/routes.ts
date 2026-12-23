@@ -29,15 +29,15 @@ export function landed(d: Dialect, rows: Partial<Record<Site, number>>, names: P
 }
 
 // ── 手で書いた入口 ──
-interface Hand { readonly name: string; readonly params: readonly { name: string; type: string }[]; readonly returnType: string; readonly body: string }
+interface Hand { readonly write: boolean; readonly db: string | null; readonly name: string; readonly params: readonly { name: string; type: string }[]; readonly returnType: string; readonly body: string }
 /** `write` を書いた文は書き込み用へ、書かない文は読み取り用へ行く。`db` は、名前付きの DB。 */
 const options = (write: boolean | null, db: string | null): string =>
   `{ db: ${JSON.stringify(db)}, write: ${write === null ? 'null' : `{ returning: ${write} }`}, whereDynamic: null, guard: null }`;
 const ID_NAME = [{ name: 'id', type: 'Int' }, { name: 'name', type: 'string' }];
 const ID_GRP = [{ name: 'id', type: 'Int' }, { name: 'grp', type: 'Int' }];
-const hand = (name: string, row: 'HandRow' | 'HandSummary', text: string, params: Hand['params'], order: readonly string[], opts?: string): Hand => ({
-  name, params, returnType: `${row}[]`,
-  body: `const rows: ${row}[] = Db.executeSQL(${JSON.stringify(text)}, [${order.join(', ')}]${opts === undefined ? '' : `, ${opts}`}) as ${row}[];\n    return rows;`,
+const hand = (name: string, row: 'HandRow' | 'HandSummary', text: string, params: Hand['params'], order: readonly string[], write: boolean | null = null, db: string | null = null): Hand => ({
+  name, params, write: write !== null, db, returnType: `${row}[]`,
+  body: `const rows: ${row}[] = Db.executeSQL(${JSON.stringify(text)}, [${order.join(', ')}]${write === null && db === null ? '' : `, ${options(write, db)}`}) as ${row}[];\n    return rows;`,
 });
 
 export function handWritten(d: Dialect): readonly Hand[] {
@@ -50,20 +50,20 @@ export function handWritten(d: Dialect): readonly Hand[] {
   const both = ['id', 'name'];
   return [
     hand('handRead', 'HandRow', `SELECT id, name FROM ${TABLE} WHERE id = ?`, [ID_NAME[0]], ['id']),
-    hand('handReadMain', 'HandRow', `SELECT id, name FROM ${TABLE} WHERE id = ?`, [ID_NAME[0]], ['id'], options(null, 'main')),
-    hand('handInsert', 'HandSummary', insert, ID_NAME, both, options(false, null)),
-    hand('handInsertBack', 'HandRow', insert + back, ID_NAME, both, options(true, null)),
-    hand('handUpdate', 'HandSummary', `UPDATE ${TABLE} SET name = ? WHERE id = ?`, ID_NAME, ['name', 'id'], options(false, null)),
-    hand('handUpdateBack', 'HandRow', `UPDATE ${TABLE} SET name = ? WHERE id = ?${back}`, ID_NAME, ['name', 'id'], options(true, null)),
-    hand('handDelete', 'HandSummary', `DELETE FROM ${TABLE} WHERE id = ?`, [ID_NAME[0]], ['id'], options(false, null)),
-    hand('handDeleteBack', 'HandRow', `DELETE FROM ${TABLE} WHERE id = ?${back}`, [ID_NAME[0]], ['id'], options(true, null)),
-    hand('handWith', 'HandSummary', withFirst, d === 'mysql' ? [ID_NAME[1]] : ID_NAME, d === 'mysql' ? ['name'] : both, options(false, null)),
-    hand('handInsertMain', 'HandSummary', insert, ID_NAME, both, options(false, 'main')),
-    hand('handInsertMainBack', 'HandRow', insert + back, ID_NAME, both, options(true, 'main')),
+    hand('handReadMain', 'HandRow', `SELECT id, name FROM ${TABLE} WHERE id = ?`, [ID_NAME[0]], ['id'], null, 'main'),
+    hand('handInsert', 'HandSummary', insert, ID_NAME, both, false),
+    hand('handInsertBack', 'HandRow', insert + back, ID_NAME, both, true),
+    hand('handUpdate', 'HandSummary', `UPDATE ${TABLE} SET name = ? WHERE id = ?`, ID_NAME, ['name', 'id'], false),
+    hand('handUpdateBack', 'HandRow', `UPDATE ${TABLE} SET name = ? WHERE id = ?${back}`, ID_NAME, ['name', 'id'], true),
+    hand('handDelete', 'HandSummary', `DELETE FROM ${TABLE} WHERE id = ?`, [ID_NAME[0]], ['id'], false),
+    hand('handDeleteBack', 'HandRow', `DELETE FROM ${TABLE} WHERE id = ?${back}`, [ID_NAME[0]], ['id'], true),
+    hand('handWith', 'HandSummary', withFirst, d === 'mysql' ? [ID_NAME[1]] : ID_NAME, d === 'mysql' ? ['name'] : both, false),
+    hand('handInsertMain', 'HandSummary', insert, ID_NAME, both, false, 'main'),
+    hand('handInsertMainBack', 'HandRow', insert + back, ID_NAME, both, true, 'main'),
     // 番号が順でない引数。2 つとも整数なので、取り違えてもエラーにならない。
     ...(d !== 'postgres' ? [] : [
       hand('handNumbered', 'HandRow', 'SELECT id, name FROM confm_items WHERE grp = $2 AND id = $1', ID_GRP, ['id', 'grp']),
-      hand('handNumberedSet', 'HandSummary', 'UPDATE confm_items SET grp = $2 WHERE id = $1 AND qty > $1', ID_GRP, ['id', 'grp'], options(false, null)),
+      hand('handNumberedSet', 'HandSummary', 'UPDATE confm_items SET grp = $2 WHERE id = $1 AND qty > $1', ID_GRP, ['id', 'grp'], false),
     ]),
     hand('handInsertUnmarked', 'HandRow', `${insert}${d === 'mysql' ? '' : ' RETURNING id, name'}`, ID_NAME, both),
   ];

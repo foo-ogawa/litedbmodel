@@ -16,6 +16,7 @@ import { Pool as PgPool } from 'pg';
 import mysql from 'mysql2/promise';
 import type { ResultSetHeader, RowDataPacket } from 'mysql2/promise';
 
+import { ORM_WRITE_OP_IDS } from '../contract.js';
 import type { Cell, Dialect, Recovery, RecoveryBind, Setup } from './cell.js';
 import { keyedSelectSql, MYSQL_CONFIG, PG_CONFIG, resolveInput, setupFor } from './cell.js';
 
@@ -92,23 +93,12 @@ abstract class Db {
    * instead of a hand-copied guess at it. The recovery belongs to the SAME logical statement — the
    * runtime's seam counts a MySQL RETURNING write as one and issues the recovery below itself — so its
    * rows are tallied and the statement count is not bumped a second time.
-   *
-   * Outside a transaction (`inTx` false) the runtime runs the recovery's steps in a BEGIN … COMMIT of their
-   * own (`src/scp/makesql/pool-executor.ts`), below its seam: so does the baseline, uncounted.
    */
-  async writeReturningId(sql: string, params: readonly unknown[], recovery: Recovery | null, inTx: boolean): Promise<number> {
+  async writeReturningId(sql: string, params: readonly unknown[], recovery: Recovery | null): Promise<number> {
     if (recovery === null) {
       const rows = await this.query(sql, params);
       return Number(rows[0].id);
     }
-    if (!inTx) await this.run('BEGIN', []);
-    const id = await this.recoveredId(params, recovery);
-    if (!inTx) await this.run('COMMIT', []);
-    return id;
-  }
-
-  /** The steps of a MySQL RETURNING recovery ({@link writeReturningId}), on the current transaction. */
-  private async recoveredId(params: readonly unknown[], recovery: Recovery): Promise<number> {
     if (recovery.lockSql !== '') {
       // An UPDATE (#361): lock and key its rows BEFORE the write, then recover the written rows by those
       // keys. The lock read is below the runtime's seam, so it is neither counted nor tallied.
@@ -351,9 +341,16 @@ let sink: unknown;
  * `native ÷ sdk`, which only isolates the runtime's cost if both sides send the DB the same statements.
  *
  * What stays hand-written here is what a raw-driver user actually writes: the param binding, the decode,
- * the grouping of children into parents, and the transaction bracket.
+ * the grouping of children into parents, and the transaction bracket of an op that writes.
  */
 async function runOp(db: Db, setup: Setup, op: string, it: number): Promise<void> {
+  if (!ORM_WRITE_OP_IDS.has(op)) return runBody(db, setup, op, it);
+  await db.exec('BEGIN');
+  await runBody(db, setup, op, it);
+  await db.exec('COMMIT');
+}
+
+async function runBody(db: Db, setup: Setup, op: string, it: number): Promise<void> {
   const sql = setup.ops[op];
   const input = resolveInput(setup.inputs, op, it) as Record<string, never>;
   /** This statement's MySQL RETURNING recovery — null wherever the database executes RETURNING itself. */
@@ -412,33 +409,25 @@ async function runOp(db: Db, setup: Setup, op: string, it: number): Promise<void
       await db.exec(sql[0], batchParams(db, input.rows as readonly Row[], sql[0], columns()));
       return;
     case 'nestedCreate': {
-      await db.exec('BEGIN');
-      const uid = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0), true);
+      const uid = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0));
       await db.exec(sql[1], [uid, input.title]);
-      await db.exec('COMMIT');
       return;
     }
     case 'nestedUpsert': {
-      await db.exec('BEGIN');
-      const uid = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0), true);
+      const uid = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0));
       await db.exec(sql[1], [uid, input.title]);
-      await db.exec('COMMIT');
       return;
     }
     case 'nestedUpdate': {
-      await db.exec('BEGIN');
       // The generated runner chains the dependent UPDATE off the id the first UPDATE returned; taking the
       // id from the input instead would skip a statement's worth of work.
-      const uid = await db.writeReturningId(sql[0], [input.name, input.id], recovery(0), true);
+      const uid = await db.writeReturningId(sql[0], [input.name, input.id], recovery(0));
       await db.exec(sql[1], [input.title, uid]);
-      await db.exec('COMMIT');
       return;
     }
     case 'delete': {
-      await db.exec('BEGIN');
-      const uid = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0), true);
+      const uid = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0));
       await db.exec(sql[1], [uid]);
-      await db.exec('COMMIT');
       return;
     }
     default:

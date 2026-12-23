@@ -69,9 +69,8 @@ const userPatches = (): readonly OrmOpInputRecord[] =>
 
 // ── The 19 ORM ops (== benchmark.ts testCategories) ─
 // Order + labels mirror benchmark/benchmark.ts exactly. `write` marks the ops whose
-// logical op mutates. benchmark.ts runs each of them inside a transaction (BEGIN … COMMIT), like the
-// other ORMs' columns; the cross-language cells send a single-statement write alone, native and sdk alike
-// (ts-cell/expectations.ts).
+// logical op mutates: every cell, and every column of benchmark.ts, runs them inside a transaction
+// (BEGIN … COMMIT).
 export interface OrmOpMeta {
   readonly id: string; // stable slug (protocol id)
   readonly label: string; // the human label (== benchmark.ts / golden op key)

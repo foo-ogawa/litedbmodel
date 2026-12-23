@@ -49,6 +49,8 @@ OPS: List[str] = [
     "create", "update", "upsert", "createMany", "upsertMany", "updateMany",
     "nestedCreate", "nestedUpsert", "nestedUpdate", "delete",
 ]
+# The ops that write, which run in a transaction.
+WRITE_OPS = frozenset(OPS[OPS.index("create"):])
 
 # ── the ONE exec seam. All DB access rides these methods, so the statement counter (safety proof) lives
 #    in one place. Prepared-statement reuse is the sqlite3 connection's own statement cache. ──────────
@@ -98,7 +100,7 @@ class Db:
         insert_id = getattr(cur, "lastrowid", None)
         return {"insert_id": insert_id, "affected": cur.rowcount if cur.rowcount is not None else 0}
 
-    def write_returning_id(self, sql: str, params: tuple, recovery: Optional[Dict[str, Any]], in_tx: bool) -> int:
+    def write_returning_id(self, sql: str, params: tuple, recovery: Optional[Dict[str, Any]]) -> int:
         """A write that hands back the id of the row it wrote — the `` RETURNING id`` the authored native
         module declares for every id-chaining write (``benchmark/crosslang/native-model.ts``). The baseline
         issues the SAME statement and reads the SAME row back, so the two surfaces do equal work.
@@ -110,21 +112,9 @@ class Db:
         statement — the runtime's seam counts a MySQL RETURNING write as one (its recovery runs below the
         seam) while counting the row it recovers — so the rows are tallied here and the statement count is
         not bumped a second time.
-
-        Outside a transaction (``in_tx`` false) the runtime runs the recovery's steps in a BEGIN … COMMIT of
-        their own (``litedbmodel_runtime`` ``driver.py``), below its seam: so does the baseline, uncounted.
         """
         if recovery is None:
             return int(self.query(sql, params)[0][0])
-        if not in_tx:
-            self._cursor("BEGIN", ())
-        rid = self._recovered_id(params, recovery)
-        if not in_tx:
-            self._cursor("COMMIT", ())
-        return rid
-
-    def _recovered_id(self, params: tuple, recovery: Dict[str, Any]) -> int:
-        """The steps of a MySQL RETURNING recovery (``write_returning_id``), on the current transaction."""
         if recovery["lockSql"]:
             # An UPDATE (#361): lock and key its rows BEFORE the write, then recover the written rows by
             # those keys. The lock read is below the runtime's seam, so it is neither counted nor tallied.
@@ -430,7 +420,15 @@ def run_op(db: Db, doc: Dict[str, Any], op: str, it: int) -> None:
     captured write by the library's own ``buildMysqlReselect``). The baseline hand-writes no SQL and no
     value: the report divides native by sdk, which only isolates the runtime's cost if both send the DB the
     same statements with the same params. What stays hand-written is what a raw-driver user writes: param
-    binding, decode, grouping children into parents, and the transaction bracket."""
+    binding, decode, grouping children into parents, and the transaction bracket of an op that writes."""
+    if op not in WRITE_OPS:
+        return _run_body(db, doc, op, it)
+    db.exec_script("BEGIN")
+    _run_body(db, doc, op, it)
+    db.exec_script("COMMIT")
+
+
+def _run_body(db: Db, doc: Dict[str, Any], op: str, it: int) -> None:
     sql = doc["ops"][op]
     inp = lm_bench_setup.op_input(doc, op, it)
     rec = lambda i: lm_bench_setup.recovery(doc, op, i)  # noqa: E731
@@ -462,27 +460,19 @@ def run_op(db: Db, doc: Dict[str, Any], op: str, it: int) -> None:
         # The SAME 10 records the native module writes, bound the way the statement asks for them.
         db.exec(sql[0], _batch_params(db, inp["rows"], sql[0], lm_bench_setup.batch_columns(doc, op)))
     elif op == "nestedCreate":
-        db.exec_script("BEGIN")
-        uid = db.write_returning_id(sql[0], (inp["email"], inp["name"]), rec(0), True)
+        uid = db.write_returning_id(sql[0], (inp["email"], inp["name"]), rec(0))
         db.exec(sql[1], (uid, inp["title"]))
-        db.exec_script("COMMIT")
     elif op == "nestedUpsert":
-        db.exec_script("BEGIN")
-        uid = db.write_returning_id(sql[0], (inp["email"], inp["name"]), rec(0), True)
+        uid = db.write_returning_id(sql[0], (inp["email"], inp["name"]), rec(0))
         db.exec(sql[1], (uid, inp["title"]))
-        db.exec_script("COMMIT")
     elif op == "nestedUpdate":
-        db.exec_script("BEGIN")
         # The generated runner chains the dependent UPDATE off the id the first UPDATE returned; taking the
         # id from the input instead would skip a statement's worth of work.
-        uid = db.write_returning_id(sql[0], (inp["name"], inp["id"]), rec(0), True)
+        uid = db.write_returning_id(sql[0], (inp["name"], inp["id"]), rec(0))
         db.exec(sql[1], (inp["title"], uid))
-        db.exec_script("COMMIT")
     elif op == "delete":
-        db.exec_script("BEGIN")
-        uid = db.write_returning_id(sql[0], (inp["email"], inp["name"]), rec(0), True)
+        uid = db.write_returning_id(sql[0], (inp["email"], inp["name"]), rec(0))
         db.exec(sql[1], (uid,))
-        db.exec_script("COMMIT")
     else:
         raise ValueError(f"unknown op {op!r}")
 
@@ -490,7 +480,7 @@ def run_op(db: Db, doc: Dict[str, Any], op: str, it: int) -> None:
 # ── safety expectations (mirror the native cell) ──────────────────────────────────────────────────
 RELATION_QUERY_COUNTS = {"nestedFindAll": 2, "nestedFindFirst": 2, "nestedFindUnique": 2,
                          "nestedRelations": 3, "compositeRelations": 3}
-BATCH_QUERY_COUNTS = {"createMany": 1, "upsertMany": 1, "updateMany": 1}
+BATCH_QUERY_COUNTS = {"createMany": 3, "upsertMany": 3, "updateMany": 3}  # BEGIN + ONE statement for N records + COMMIT
 # tx: BEGIN + body + COMMIT — the same count the native cell proves, since the baseline issues the same
 # statements (a MySQL RETURNING write plus its recovery is ONE logical statement in both surfaces).
 TX_STMT_COUNTS = {"nestedCreate": 4, "nestedUpsert": 4, "nestedUpdate": 4, "delete": 4}

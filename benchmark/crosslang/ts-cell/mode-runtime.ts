@@ -6,14 +6,10 @@
 // N+1 invariant holds here too. TypeScript is the only language with this path, which is why the TS
 // cell has three modes and the other languages have two.
 //
-// runtime's writes are transaction-only by policy (`WriteOutsideTransactionError`), so a single-row create
-// here really is BEGIN + INSERT + COMMIT. `EXPECTED` below states that rather than relaxing the check.
-
 import 'reflect-metadata';
 import { DBModel, closeAllPools, column, model, hasMany, belongsTo, type ColumnsOf } from '../../../dist/index.cjs';
 import { clearMiddlewares, createMiddleware, use } from '../../../dist/scp/index.mjs';
 
-import { EXPECTED_STATEMENTS } from './expectations.js';
 import type { Cell, Dialect } from './cell.js';
 import { MYSQL_CONFIG, PG_CONFIG, SQLITE_CONFIG, resolveInput, setupFor } from './cell.js';
 
@@ -100,20 +96,6 @@ class TenantCommentModel extends DBModel {
 }
 const TenantComment = TenantCommentModel as typeof TenantCommentModel & ColumnsOf<TenantCommentModel>;
 
-
-/**
- * runtime's counts. The reads match every other mode; the writes carry the +2 of the mandatory
- * transaction, and the already-transactional ops are unchanged.
- */
-const EXPECTED: Readonly<Record<string, number>> = {
-  ...EXPECTED_STATEMENTS,
-  create: 3,
-  update: 3,
-  upsert: 3,
-  createMany: 3,
-  upsertMany: 3,
-  updateMany: 3,
-};
 
 /** Held so the engine cannot elide the relation materialization. */
 let sink: unknown;
@@ -358,7 +340,6 @@ export async function openRuntime(dialect: Dialect): Promise<Cell> {
   return {
     dialect,
     sync: false,
-    expectedStatements: EXPECTED,
     seed: async () => {
       const before = count;
       for (const stmt of [...setup.delete, ...setup.insert]) await raw(stmt);
