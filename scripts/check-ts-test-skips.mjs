@@ -168,6 +168,7 @@ const LIVE_FILES = [
   'test/integration/TxIsolation.test.ts',
   'test/integration/UndefinedValues.test.ts',
   'test/integration/UuidPk.test.ts',
+  'test/integration/ValueRoundTrip.test.ts',
   'test/integration/WriteInTransaction.test.ts',
 ];
 
@@ -185,7 +186,7 @@ const OFFLINE_FILES = ['test/integration/MiddlewareHooks.test.ts', 'test/integra
  * The individual tests INSIDE a live file that legitimately pass with no server, and must — the same
  * device php's and python's gates use for their offline corpus checks.
  *
- * Six live files are mixed: `ReadmeConformance`, `SkipPattern`, `QueryModelRelation` and `DeclaredTypeContract` run their
+ * Seven live files are mixed: `ReadmeConformance`, `SkipPattern`, `QueryModelRelation`, `DeclaredTypeContract` and `ValueRoundTrip` run their
  * SQLite dialect leg in-process while their PG/MySQL legs skip or fail, `MultiDB` asserts class
  * structure that needs no connection, and `Postgres` has one error-path test that throws before
  * dialling. Naming them is what
@@ -340,6 +341,7 @@ const OFFLINE_TESTS = [
   "test/integration/UndefinedValues.test.ts › sqlite an updateMany row without its key is refused, whether undefined or SKIP",
   "test/integration/UndefinedValues.test.ts › sqlite create and createMany give the column its default",
   "test/integration/UndefinedValues.test.ts › sqlite update and updateMany keep what the column holds",
+  "test/integration/ValueRoundTrip.test.ts › sqlite every value of the table is saved as it is, by create, createMany, updateMany and an upsert",
 ];
 
 const configText = readFileSync(join(ROOT, 'vitest.config.ts'), 'utf8');
