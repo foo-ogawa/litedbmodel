@@ -130,6 +130,9 @@ match createUser(email, name).await {
 `#[error(transparent)]` of `thiserror` hides the error it wraps from `source()`. Where you want its `kind`, wrap it with a
 text of your own: `#[error("database error")] Database(#[from] BehaviorError)`.
 
+The driver's own error may hold values of the row: PostgreSQL's names them in its DETAIL. Log the failure's text
+(`{}`) with its `kind` and `constraint`, not `{:?}` or anyhow's `{:#}`, which print every `source()`.
+
 ## Values
 
 They are those of "Values in generated code" in the [README](../README.md). A `TIMESTAMPTZ` is the text the server
