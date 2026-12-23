@@ -108,8 +108,12 @@ $rows = Leaves::withTransport($execCtx, $dialect, static fn () => $userrepo::fin
 ## 5. litedbmodel が提供するもの（これだけ）
 
 1. **デコレータ** — メタ収集のみ。SCP も IR も作らない。
-2. **`@leaf static` 転送宣言** — `src/scp/leaf-transport.ts` の `Db`（`executeSQL` / `pluck` / `group`）。
-   **リポジトリ内で唯一のリーフカタログ**。bench の `native-model.ts` もこれを import する（再宣言禁止）。
+2. **DB アクセスの境界（`@leaf static` の宣言）** — DB との接続・実行・行の受け取り・失敗の変換・トランザクションは、ランタイムだけが担う。
+   - 宣言は `src/scp/leaf-transport.ts` の 1 か所に置き、ほか（計測のコードを含む）で再宣言しない。
+   - 固定するのは、BC が規定した結果と振る舞い（値・失敗の種類と順・SQL を実行する回数と順・トランザクション）。途中の手順・データ構造・関数の分け方は固定しない。
+   - driver の違い（値の型・日時の形・エラーの番号・文の書き方）を吸収して、どの言語・DB でも同じ結果にする処理は、振る舞いの一部として残す。
+   - 各言語は、その言語で最も効率のよい素直な実装を使う。値を渡すためだけの中間のデータ構造や変換を設けない。
+   - 部品の名前・引数・分け方は、実装の仕様として `docs/architecture.md` で管理する。
 3. **lowering**（デコレータ → SCP制限TS）＋ **makesql**（方言SQL生成・v1 byte-parity、約4700行）
 4. **各言語ランタイム**（driver / exec-context / grouping / de-box）
 
