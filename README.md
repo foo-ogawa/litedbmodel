@@ -423,6 +423,9 @@ open a connection for you apply the settings the table needs. For your own conne
 | Python | a `sqlite3` connection | A write runs in the transaction you started with `conn.execute("BEGIN")`, or inside `transaction()`; `with conn:` alone starts none. See [python/README.md](./python/README.md). |
 | PHP | a `\PDO` | A write runs in the transaction you started with `beginTransaction()`, or inside `transaction()`. On SQLite, PHP 8.3 and older do not see one started with `exec('BEGIN')`. See [php/README.md](./php/README.md), also for the attributes that matter, mostly on MySQL. |
 
+A `createMany` or `updateMany` generated for PostgreSQL takes one list for each column. Give them the same length: PostgreSQL
+puts `NULL` where one is shorter.
+
 ### Column Options
 
 Every family takes the same argument: a column name, or an options object.
