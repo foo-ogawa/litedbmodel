@@ -539,7 +539,7 @@ const PAREN_KEYWORDS = new Set([
 // @implements FR-406
 export function isResendableStatement(sql: string): boolean {
   if (!isReadOnlyStatement(sql) || /;\s*\S|\/\*|--|#/.test(sql)) return false;
-  for (const m of sql.matchAll(/(\.\s*)?("(?:[^"]|"")*"|`(?:[^`]|``)*`|[A-Za-z_][A-Za-z0-9_$]*)\s*\(/g)) {
+  for (const m of sql.matchAll(/(\.\s*)?("(?:[^"]|"")*"|`(?:[^`]|``)*`|[A-Za-z_\x80-\uffff][\w$\x80-\uffff]*)\s*\(/g)) {
     if (m[1] !== undefined || /^["`]/.test(m[2]) || !PAREN_KEYWORDS.has(m[2].toLowerCase())) return false;
   }
   return true;

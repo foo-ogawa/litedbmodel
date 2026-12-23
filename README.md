@@ -1111,7 +1111,8 @@ await DBModel.transaction(
   statement is re-sent. A `SELECT` that calls a function (including `COUNT(*)`), a `SELECT` with
   `FOR UPDATE`, `FOR SHARE` or `INTO`, a text with a comment, and a text of two statements are never re-sent. Writes
   are never re-sent.
-- To have a function call that writes retried, run it inside `transaction()`.
+- Run a `SELECT` that writes through a view or an operator inside `transaction()`: the text does not show that it writes, so it is
+  re-sent. To have a function call that writes retried, run it inside `transaction()` too.
 - A retry after a connection error runs only on a connection that passes a check. After a failover or
   a database restart the pool can still hold dead connections, so each connection taken for the retry
   is first sent `SELECT 1`; one that fails it is closed (not returned to the pool) and another is
