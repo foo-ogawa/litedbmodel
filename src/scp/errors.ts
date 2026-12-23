@@ -160,13 +160,13 @@ export function sqlFailureOf(e: unknown): SqlFailureInfo | undefined {
  * Map a driver error to the {@link SqlFailure} a write plan throws, with the driver's error as its `cause`.
  * A constraint failure is not retried; `retryable` is.
  *
- * The message of a SQLite failure starts with its `SQLITE_*` code.
+ * The message is the driver's own; a SQLite failure's starts with its `SQLITE_*` code.
  */
 export function mapSqliteError(e: unknown): SqlFailure {
   const failure = sqlFailureOf(e);
   const kind = failure?.kind ?? 'driver_error';
   const policy = kind === 'retryable' ? 'retry' : 'fail';
   const message = e instanceof Error ? e.message : String(e);
-  if (!failure?.code.startsWith('SQLITE_')) return new SqlFailure(kind, policy, undefined, `non-SQLite driver error: ${message}`, { cause: e });
+  if (!failure?.code.startsWith('SQLITE_')) return new SqlFailure(kind, policy, undefined, message, { cause: e });
   return new SqlFailure(kind, policy, failure.code, `[${failure.code}] ${message}`, { cause: e });
 }

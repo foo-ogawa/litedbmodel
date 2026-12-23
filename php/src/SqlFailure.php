@@ -80,7 +80,6 @@ final class SqlFailure extends \RuntimeException
         if ($sqlite !== null) {
             return self::fromCode($sqlite, $message, $e);
         }
-        $message = "non-SQLite driver error: {$message}";
         $constraint = self::CODES[$sqlstate ?? ''] ?? self::CODES[$errno ?? ''] ?? null;
         if ($constraint !== null || str_starts_with($sqlstate ?? '', '23')) {
             $kind = $constraint === self::FOREIGN_KEY ? self::KIND_FOREIGN_KEY : self::KIND_CONSTRAINT;

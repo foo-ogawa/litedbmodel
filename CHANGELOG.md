@@ -116,6 +116,8 @@ PHP:
 | デッドロック・直列化の失敗・MySQL のロック待ちの時間切れ | `driver_error` | `retryable` |
 
 - `driver_error` で分けていた所に、新しい種類を足す。文面で判定していた所は `constraint` に替える（README の「Database Failures」）。
+- 失敗の文の先頭に付いていた `non-SQLite driver error:` を外した。PostgreSQL・MySQL の失敗では、driver の文がそのまま届く（Rust は、SQLite の番号の分からない失敗だけに付いていた）。
+  Python は、先頭の `[23505]` などの番号も付かない。`[SQLITE_…]` は変わらない。文で判定している場合は、`kind`・`constraint` に替える。
 - トランザクションの再試行も DB の番号で判定する。Go・Python・PHP で、やり直しても成功しない失敗までやり直す場合があった。
 - TypeScript: mysql2 の例外の `sql` に、値の入った SQL でなく、placeholder のままの SQL が入る。`DBModel` が列の値を変換できない時の
   エラーの文は、値でなく列の名前を示す。

@@ -62,7 +62,7 @@ final class SqlFailureLiveTest extends TestCase
                     self::assertInstanceOf(\PDOException::class, $failure->wrapped);
                     self::assertSame($failure->wrapped, $failure->getPrevious());
                     self::assertSame($dialect === 'sqlite', $failure->sqliteCode !== null);
-                    self::assertStringStartsWith($dialect === 'sqlite' ? '[SQLITE_' : 'non-SQLite driver error: ', $failure->getMessage());
+                    self::assertSame(($dialect === 'sqlite' ? "[{$failure->sqliteCode}] " : '') . $failure->wrapped->getMessage(), $failure->getMessage());
                 }
                 self::assertSame($generated->getPrevious(), SqlFailure::of($generated)->wrapped);
             }

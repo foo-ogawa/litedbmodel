@@ -686,6 +686,7 @@ def test_a_constraint_violation_is_told_apart(db):
         assert (failure.kind, failure.constraint, failure.cause) == (kind, constraint, cause), sql
         direct = sql_failure_of(cause)
         assert (direct.kind, direct.constraint) == (kind, constraint)
+        assert str(direct) == (f"[{direct.sqlite_code}] {cause}" if db.name == "sqlite" else str(cause))
 
 
 @every_db

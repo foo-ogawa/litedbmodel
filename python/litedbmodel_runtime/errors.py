@@ -290,10 +290,10 @@ def _driver_code(e: BaseException) -> Tuple[object, Tuple[str, Optional[str]]]:
 
 def map_sqlite_error(e: BaseException) -> SqlFailure:
     """Map a caught driver error — of any of the three databases — to a :class:`SqlFailure` (kind/policy as
-    TS)."""
+    TS). The message is the driver's own; a SQLite failure's starts with its ``SQLITE_*`` code."""
     code, (kind, constraint) = _driver_code(e)
     sqlite_code = code if isinstance(e, sqlite3.Error) and isinstance(code, str) else None
-    message = f"non-SQLite driver error: {e}" if sqlite_code is None and kind == "driver_error" else f"[{code}] {e}"
+    message = str(e) if sqlite_code is None else f"[{sqlite_code}] {e}"
     return SqlFailure(kind, _KIND_POLICY[kind], sqlite_code, message, wrapped=e, constraint=constraint)
 
 

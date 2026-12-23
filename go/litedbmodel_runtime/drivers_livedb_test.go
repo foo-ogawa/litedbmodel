@@ -265,6 +265,9 @@ func TestSqlFailureOfLive(t *testing.T) {
 			if errors.As(f, &pg) != (dialect == "postgres") || errors.As(f, &my) != (dialect == "mysql") {
 				t.Errorf("%s: %s: the driver's error is not reachable: %v", dialect, stmt, err)
 			}
+			if f.Msg != errors.Unwrap(f).Error() {
+				t.Errorf("%s: %s: got the message %q, not the driver's", dialect, stmt, f.Msg)
+			}
 		}
 		// A value that reads like a retryable code does not make its failure one.
 		for _, name := range []string{"1213", "40001"} {

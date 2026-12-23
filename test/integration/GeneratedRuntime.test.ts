@@ -250,7 +250,7 @@ describe('failures', () => {
         expect(f!.cause).toBe(e);
         expect(sqlFailureOfRoot(e)).toEqual(f);
         // The failure a write plan throws says the same, and keeps the driver's error
-        expect(mapSqliteError(e)).toMatchObject({ kind: c[2], policy: 'fail', sqliteCode: undefined, cause: e });
+        expect(mapSqliteError(e)).toMatchObject({ kind: c[2], policy: 'fail', sqliteCode: undefined, cause: e, message: (e as Error).message });
         expect(sqlFailureOf(mapSqliteError(e))).toEqual(f);
       }
       const syntax: unknown = await rt.query(rt.statement('SELEC 1'), []).catch((x: unknown) => x);

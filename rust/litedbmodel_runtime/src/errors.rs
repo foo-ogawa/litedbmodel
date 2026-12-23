@@ -246,7 +246,7 @@ pub fn map_sqlite_error(e: &rusqlite::Error) -> SqlFailure {
             kind: "driver_error".into(),
             policy: "fail".into(),
             sqlite_code: None,
-            message: format!("non-SQLite driver error: {e}"),
+            message: e.to_string(),
         };
     };
 
@@ -331,5 +331,27 @@ pub fn re_error_to_sql_failure(message: &str) -> SqlFailure {
         policy: "fail".into(),
         sqlite_code: None,
         message: message.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_message_is_the_drivers_behind_the_code_when_there_is_one() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY); INSERT INTO t VALUES (1)")
+            .unwrap();
+        for (sql, code) in [
+            ("INSERT INTO t VALUES (1)", Some("SQLITE_CONSTRAINT")),
+            ("SELECT * FROM nowhere", None),
+        ] {
+            let error = conn.execute_batch(sql).unwrap_err();
+            let failure = map_sqlite_error(&error);
+            let tag = code.map(|c| format!("[{c}] ")).unwrap_or_default();
+            assert_eq!(failure.sqlite_code.as_deref(), code);
+            assert_eq!(failure.message, format!("{tag}{error}"));
+        }
     }
 }

@@ -262,10 +262,9 @@ func mapSqliteError(err error) *SqlFailure {
 	if f.Kind == KindRetryable {
 		f.Policy = "retry"
 	}
-	if f.SqliteCode == "" {
-		f.Msg = "non-SQLite driver error: " + err.Error()
-	} else {
-		f.Msg = "[" + f.SqliteCode + "] " + err.Error()
+	f.Msg = err.Error()
+	if f.SqliteCode != "" {
+		f.Msg = "[" + f.SqliteCode + "] " + f.Msg
 	}
 	return f
 }
