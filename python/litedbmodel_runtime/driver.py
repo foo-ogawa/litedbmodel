@@ -18,7 +18,7 @@ import sqlite3
 from functools import lru_cache
 from typing import Any, Callable, Dict, FrozenSet, List, NamedTuple, Optional, Protocol, Sequence, Tuple
 
-from .errors import TransactionRolledBackError, error_number
+from .errors import error_number
 from .tx_options import is_connection_error
 
 
@@ -253,22 +253,13 @@ class SqliteDriver(_SqliteStatements):
     application or :meth:`begin_tx` opened, it is that transaction's.
     """
 
-    __slots__ = ("_tx",)
-
-    def __init__(self, conn: "sqlite3.Connection") -> None:
-        self.conn = conn
-        #: The transaction :meth:`begin_tx` opened, which a statement run on the driver itself is part of.
-        self._tx: Optional["_SqliteTxConnection"] = None
+    __slots__ = ()
 
     def fetch(
         self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
     ) -> Sequence[Tuple[Any, ...]]:
         if not self._opens_implicitly(sql):
-            try:
-                return _SqliteStatements.fetch(self, sql, params, columns, names)
-            except BaseException as error:
-                self._failed(error)
-                raise
+            return _SqliteStatements.fetch(self, sql, params, columns, names)
         try:
             rows = _SqliteStatements.fetch(self, sql, params, columns, names)
             if self.conn.in_transaction:
@@ -280,11 +271,7 @@ class SqliteDriver(_SqliteStatements):
 
     def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
         if not self._opens_implicitly(sql):
-            try:
-                return _SqliteStatements.run(self, sql, params)
-            except BaseException as error:
-                self._failed(error)
-                raise
+            return _SqliteStatements.run(self, sql, params)
         try:
             info = _SqliteStatements.run(self, sql, params)
             if self.conn.in_transaction:
@@ -293,10 +280,6 @@ class SqliteDriver(_SqliteStatements):
         except BaseException:
             self._undo_implicit()
             raise
-
-    def _failed(self, error: BaseException) -> None:
-        if self._tx is not None:
-            self._tx.rolled_back_by(error)
 
     def _opens_implicitly(self, sql: str) -> bool:
         """Does ``sqlite3`` put this statement in a transaction it opens by itself, which no one else then knows of
@@ -342,31 +325,10 @@ class SqliteDriver(_SqliteStatements):
         SQLite has NO per-transaction isolation level; the Phase B contract loud-rejects an isolation
         request for SQLite BEFORE it reaches here (:func:`isolation_prelude`), so the combinator issues a
         bare BEGIN with no prelude on this path."""
-        self._tx = tx = _SqliteTxConnection(self.conn, self)
-        return tx
+        return _SqliteTxConnection(self.conn)
 
     def close(self) -> None:
         self.conn.close()
-
-
-class _RolledBackConnection:
-    """What stands for the connection from the moment SQLite rolled the runtime's transaction back until that one is
-    released: a statement would be committed by itself, so it is refused."""
-
-    __slots__ = ("conn", "_failure")
-
-    isolation_level = None
-    in_transaction = False
-
-    def __init__(self, conn: "sqlite3.Connection", failure: BaseException) -> None:
-        self.conn = conn
-        self._failure = failure
-
-    def execute(self, sql: str, params: Sequence[Any] = ()) -> "sqlite3.Cursor":
-        raise TransactionRolledBackError(self._failure)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self.conn, name)
 
 
 class _SqliteTxConnection(_SqliteStatements):
@@ -375,27 +337,16 @@ class _SqliteTxConnection(_SqliteStatements):
     routed THROUGH the seam by the combinator (Phase D / #95) — so a middleware observes them. This
     handle owns the conn (there is no pool to return to); it no longer issues tx-control itself."""
 
-    __slots__ = ("_driver",)
-
-    def __init__(self, conn: "sqlite3.Connection", driver: Optional[SqliteDriver] = None) -> None:
-        self.conn = conn
-        self._driver = driver
+    __slots__ = ()
 
     def rolled_back_by(self, error: BaseException) -> bool:
-        if self.conn.in_transaction:
-            return False
-        if self._driver is not None and not isinstance(self.conn, _RolledBackConnection):
-            self.conn = self._driver.conn = _RolledBackConnection(self.conn, error)
-        return True
+        return not self.conn.in_transaction
 
     def release(self, destroy: bool) -> None:
         # SQLite is single-connection (the driver owns THE conn); there is no pool to return to and
-        # the shared conn is never dropped mid-life.
-        driver = self._driver
-        if driver is not None:
-            driver._tx = None
-            if isinstance(self.conn, _RolledBackConnection):
-                driver.conn = self.conn.conn
+        # the shared conn is never dropped mid-life. A no-op — the combinator's finally still calls it
+        # uniformly so the release contract is honored across drivers.
+        pass
 
 
 # ── Live PostgreSQL / MySQL drivers (WS7g #36; async/pooled #40) ────────────────

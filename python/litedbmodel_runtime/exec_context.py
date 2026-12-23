@@ -207,12 +207,12 @@ class _TxBodyConnection(Connection):
     the connection commits every further statement by itself, so each is refused with
     :class:`TransactionRolledBackError`; the lock is still held then, so none slips in before."""
 
-    __slots__ = ("_tx", "_lock", "_closed", "failure", "rolled_back")
+    __slots__ = ("_tx", "_lock", "_closed", "settled", "failure", "rolled_back")
 
     def __init__(self, tx: TxConnection) -> None:
         self._tx = tx
         self._lock = threading.Lock()
-        self._closed = False
+        self._closed = self.settled = False
         self.failure: Optional[BaseException] = None
         self.rolled_back = False
 
@@ -237,13 +237,11 @@ class _TxBodyConnection(Connection):
                 raise
 
     def _refusal(self) -> Exception:
-        if self.rolled_back and self.failure is not None:
+        if self.rolled_back and self.failure is not None and not self.settled:
             return TransactionRolledBackError(self.failure)
         return TransactionClosedError()
 
     def _failed(self, error: BaseException) -> None:
-        if isinstance(error, TransactionRolledBackError) and error.__cause__ is not None:
-            error = error.__cause__  # of a statement the application ran on the driver itself
         # PostgreSQL answers every statement after the failed one with 25P02: the first is the cause.
         if self.failure is None or error_number(error) != "25P02":
             self.failure = error
@@ -274,7 +272,7 @@ class _TxBodyConnection(Connection):
         """Close the connection to the body; return True when a statement was unfinished at that moment (idempotent).
         The lock is held for as long as one is, and those waiting for it are refused when they get it. An exception
         that comes from outside (a signal) never leaves the lock taken: the transaction settles once more then."""
-        self._closed = True
+        self._closed = self.settled = True
         unfinished = self._lock.locked()
         with self._lock:  # wait for the statement in flight
             pass
@@ -505,6 +503,12 @@ class ExecutionContext:
             from .connection_routing import assert_routable_named_db
 
             assert_routable_named_db(intent.db, "a single-driver (non-routed) execution context")
+        if isinstance(self._driver, SqliteDriver):
+            # Its one connection: a statement in the body of a transaction is one of the transaction. A pin can outlive
+            # the transaction, when an exception from outside (a signal) comes before it is taken away.
+            pinned = current_context(self)
+            if pinned is not None and isinstance(pinned._pinned, _TxBodyConnection) and not pinned._pinned.settled:
+                return pinned._pinned
         return DriverConnection(self._driver)
 
     def scope_connections(self) -> Tuple[Any, Any]:
