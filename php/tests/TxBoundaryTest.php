@@ -8,9 +8,11 @@ use LiteDbModel\Runtime\ConnectionRegistry;
 use LiteDbModel\Runtime\Context;
 use LiteDbModel\Runtime\ExecutionContext;
 use LiteDbModel\Runtime\IsolationLevel;
+use LiteDbModel\Runtime\Leaves;
 use LiteDbModel\Runtime\PdoDriver;
 use LiteDbModel\Runtime\PlainPdoPool;
 use LiteDbModel\Runtime\RoutingConfig;
+use LiteDbModel\Runtime\Rt;
 use LiteDbModel\Runtime\RunInfo;
 use LiteDbModel\Runtime\SqlFailure;
 use LiteDbModel\Runtime\TransactionOptions;
@@ -58,8 +60,6 @@ use function LiteDbModel\Runtime\withTransactionDecided;
  */
 final class TxBoundaryTest extends TestCase
 {
-    use RelationThroughLeavesTrait;
-
     private const TBL = 'scp_tx_boundary_php';
 
     private static function makeDriver(RecordingSink $sink): RecordingPdo
@@ -314,18 +314,14 @@ final class TxBoundaryTest extends TestCase
         $sinkB->reset();
         $ctxA = Context::forPdo($a);
         $ctxB = Context::forPdo($b);
-        $leafB = self::boundLeaves($ctxB, 'sqlite')['executeSQL'];
         $select = 'SELECT id, worker FROM ' . self::TBL . ' ORDER BY id';
-        $rows = static fn (array $out): array => array_map(static fn ($r): array => [(int) $r->id, (int) $r->worker], $out);
+        $onB = static fn (callable $fn): mixed => Leaves::withTransport($ctxB, 'sqlite', $fn);
 
         $seen = null;
-        transaction($ctxA, function () use ($ctxB, $leafB, $select, $rows, &$seen): void {
-            $seen = $rows($leafB(['sql' => $select, 'params' => []]));
-            transaction($ctxB, static fn () => $leafB([
-                'sql' => self::INSERT_SQL,
-                'params' => [2, 2, 0],
-                'opts' => (object) ['db' => null, 'write' => (object) ['returning' => false], 'whereDynamic' => null, 'guard' => null],
-            ]), new TransactionOptions(retryOnError: false), 'sqlite');
+        transaction($ctxA, function () use ($ctxB, $onB, $select, &$seen): void {
+            $seen = $onB(static fn (): array => Rt::query($select, [], ['id', 'worker']));
+            $insert = static fn (): \stdClass => Rt::exec(self::INSERT_SQL, [2, 2, 0]);
+            transaction($ctxB, static fn () => $onB($insert), new TransactionOptions(retryOnError: false), 'sqlite');
         }, new TransactionOptions(retryOnError: false), 'sqlite');
 
         $this->assertSame([[1, 2]], $seen, "B's leaf must read B, not the open transaction on A");

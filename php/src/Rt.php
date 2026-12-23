@@ -169,7 +169,7 @@ final class Rt
     {
         if (self::$ctx === null) {
             throw new \LogicException(
-                'scp leaf: executeSQL called with no bound execution context — call the generated entry inside '
+                'scp leaf: a statement ran with no bound execution context — call the generated entry inside '
                 . 'Leaves::withTransport($ctx, $dialect, $fn)'
             );
         }

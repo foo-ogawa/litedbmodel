@@ -238,6 +238,7 @@ func finish(opts *Options, sql string, args []any, dialect string) (string, []an
 
 // assemble joins the conditions that are not skipped to the statement's head, and its tail after them. Nothing is
 // located in the text: the head ends where the WHERE does, because the emitter's SELECT builder split it there.
+// @implements FR-708
 func (w *DynamicWhere) assemble(head string, args []any) (string, []any) {
 	var sql strings.Builder
 	sql.WriteString(head)

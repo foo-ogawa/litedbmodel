@@ -66,11 +66,9 @@ func TestJSONRows(t *testing.T) {
 		for i, r := range list {
 			items[i] = r.wireOf()
 		}
-		for _, dialect := range []string{"sqlite", "mysql"} {
-			want := leafParam(wire.WireListOf(items), dialect)
-			if got := JSONRows(list, writeRecord); any(got) != want {
-				t.Errorf("%s, %s:\n got %s\nwant %s", name, dialect, got, want)
-			}
+		want := driverValue(wire.WireListOf(items))
+		if got := JSONRows(list, writeRecord); any(got) != want {
+			t.Errorf("%s:\n got %s\nwant %s", name, got, want)
 		}
 	}
 	if got := JSONRows([]jsonRecord{}, writeRecord); got != "[]" {

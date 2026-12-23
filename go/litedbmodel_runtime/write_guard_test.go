@@ -53,13 +53,6 @@ func declaredWrites(dialect string) map[string]func(ctx context.Context, exec *E
 			return err
 		}
 	}
-	leaf := func(returning bool, sql string) func(context.Context, *ExecutionContext) error {
-		return func(ctx context.Context, _ *ExecutionContext) error {
-			_, err := ExecuteSQL(ctx, leafPayload(optsPort(wire.WireNull(), writeModeRow(returning), wire.WireNull(), wire.WireNull()),
-				port("params", wire.WireListOf([]wire.WireValue{wire.WireInt(9), wire.WireStr("new")})), port("sql", wire.WireStr(sql))))
-			return err
-		}
-	}
 	return map[string]func(context.Context, *ExecutionContext) error{
 		"create":      exec(insert, int64(9), "new"),
 		"update":      exec("UPDATE "+guardTable+" SET name = ? WHERE id = ?", "new", int64(1)),
@@ -82,8 +75,6 @@ func declaredWrites(dialect string) map[string]func(ctx context.Context, exec *E
 			}
 			return nil
 		},
-		"the wire plane":           leaf(false, insert),
-		"the wire plane returning": leaf(true, insert+returning(dialect)),
 		"RunGuarded": func(_ context.Context, exec *ExecutionContext) error {
 			_, err := RunGuarded(exec, renderPlaceholders(insert, dialect), []any{int64(9), "new"}, "INSERT", guardTable)
 			return err

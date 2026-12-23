@@ -148,8 +148,8 @@ export interface RelationOp {
    * connection. The SQL text and `dialect`-driven placeholder/bind are already correct for the target;
    * the name only ROUTES the statement, and it reaches the router as the
    * {@link import('./exec-context').StatementIntent}'s `db` on BOTH read surfaces — the codegen one
-   * through the child fetch's `db` control field ({@link import('./leaf-transport').ExecOptions}) the
-   * emitter bakes, the typed-object/lazy one through {@link runRelationOp}. The registry that resolves
+   * through the `db` the emitter bakes into the child fetch's statement
+   * ({@link import("./runtime").StatementOptions}), the typed-object/lazy one through {@link runRelationOp}. The registry that resolves
    * the name is the ctx's ({@link import('./connection-routing').ConnectionRegistry}); an unresolvable
    * name is LOUD, never a silent same-DB fallback.
    */
@@ -159,7 +159,7 @@ export interface RelationOp {
    * every dialect and arity: single-key as the scalar set (PG `= ANY(?::t[])` / MySQL·SQLite
    * single-JSON), composite as the ONE array-of-tuples JSON param every dialect expands server-side
    * (PG `json_array_elements`, MySQL `JSON_TABLE`, SQLite `json_each`). Value-length-independent, so
-   * `sql` is fixed — and the key set is exactly the ONE array the `pluck` leaf yields. It binds FIRST; the
+   * `sql` is fixed — and the key set is exactly the ONE array of the parents' distinct keys. It binds FIRST; the
    * relation's own conditions (if any) bind after it, as {@link conditionParams}.
    */
   readonly sql: string;
@@ -198,8 +198,8 @@ export interface RelationOp {
    * effective per-batch row cap RESOLVED at compile (per-relation override → global). When the batch
    * fetches MORE than this TOTAL, {@link import('./errors').LimitExceededError} is raised
    * (`context: 'relation'`, EXACT count) — by {@link runRelationOp} on the typed-object / lazy
-   * surface, and by the `executeSQL` leaf on the CODEGEN surface, where the emitter bakes this cap
-   * into the child fetch's `guard` port (the raw child rows are only visible there, before `group`).
+   * surface, and by `runtime.ts` on the CODEGEN surface, where the emitter bakes this cap
+   * into the child fetch's statement (the raw child rows are only visible there).
    * BOTH read it through {@link relationGuard} + `assertRelationHardLimit`, so neither the cap nor the
    * error identity can drift between surfaces or languages. Absent ⇒ no check (disabled, or a relation
    * with an intrinsic per-parent `limit` window whose fanout is already bounded).
@@ -499,13 +499,10 @@ export function targetKeyCols(op: RelationOp): readonly string[] {
  * `limit` window whose fanout is already bounded). The ONE projection of a compiled op onto the
  * {@link RelationGuard} record — read by BOTH consumers of the cap: {@link runRelationOp} (the
  * typed-object / lazy batch) and the emitter, which bakes this record into the generated child fetch's
- * `guard` port so the leaf enforces the SAME resolved cap. Nothing downstream re-derives it.
+ * statement so the runtime enforces the SAME resolved cap. Nothing downstream re-derives it.
  *
- * TOTAL in `model`: a compiled op always carries its {@link RelationOp.targetTable}, so this side of
- * the cap never produces the "unknown model" case. Only the WIRE side does — the port is `opt(string)`
- * and {@link import('./leaves').leafHandlers}' reader still has to accept a `null` — which is why the
- * return type is narrower than {@link RelationGuard} itself: the emitter must be able to spell `model`
- * with NO branch (a branch that omits the key emits a module `bc generate` rejects, #208).
+ * TOTAL in `model`: a compiled op always carries its {@link RelationOp.targetTable}, so the return type is narrower than
+ * {@link RelationGuard} itself.
  */
 export function relationGuard(op: RelationOp): (RelationGuard & { readonly model: string }) | null {
   if (op.hardLimit === undefined) return null;
@@ -565,7 +562,7 @@ export function runRelationOp(
   // A BIGINT/DATE/BOOL child column de-boxes identically to a top-level read (INT→number /
   // BIGINT→string / DATE→string / bool).
   const childCols = op.materializers;
-  // The EXACT-integer seam, unconditionally — the same one the `executeSQL` leaf reads through. This
+  // The EXACT-integer seam, unconditionally — the same one generated code reads through. This
   // used to switch to the inexact seam unless a child column was declared `int64`, which made ONE
   // column read back as two different JS types depending on which surface fetched it: `1n` through
   // codegen, `1` through the lazy path. Exactness is not a per-endpoint choice; the DECLARED type
@@ -574,7 +571,7 @@ export function runRelationOp(
   // The batch's own DATABASE: the compiled op names it ({@link RelationOp.connection} — the TARGET
   // model's), and the ctx owns the registry that resolves the name. They meet HERE, on the
   // {@link import('./exec-context').StatementIntent} — the only input `connectionFor` routes on, and
-  // the SAME channel the `executeSQL` leaf uses on the codegen surface (`leaves.ts` `prepareSql`).
+  // the SAME channel a statement of generated code uses (`runtime.ts`).
   // An untagged (same-DB) relation leaves `db` unspelled ⇒ the DEFAULT connection.
   const rawRows = seamExecuteSafe(ctx, sql, boundParams, {
     write: false,
@@ -583,13 +580,13 @@ export function runRelationOp(
   // Hard-limit runaway guard (Phase E-2, epic #74; v1 `_selectForRelation`): POST-fetch, if the batch
   // TOTAL exceeds the baked cap, throw with the EXACT count (the batch is fetched in full, no N+1).
   // The check itself is the SHARED relation primitive (`assertRelationHardLimit`) over the op's own
-  // guard — the SAME two functions the codegen path runs in the `executeSQL` leaf, so the two read
+  // guard — the SAME functions the codegen path runs in `runtime.ts`, so the two read
   // surfaces cannot drift on the cap, the count or the error identity. Runs BEFORE grouping/hydration
   // so an over-cap read never assembles an unbounded result set.
   assertRelationHardLimit(rawRows, relationGuard(op));
   const rows = materializeChildRows(rawRows, childCols);
   // Group the child rows by their target-key identity — the shared grouping SSoT ({@link groupByKey}),
-  // the SAME core the eager `group` leaf uses (no duplicated grouping).
+  // the ONE grouping of the typed-object path.
   return { sql, keys, batch: groupByKey(rows, tCols) };
 }
 
@@ -614,8 +611,8 @@ function materializeChildRows(
 /**
  * Distribute a resolved {@link RelationBatch} onto ONE parent per the relation cardinality:
  * `hasMany` → the child list (`[]` when none); `belongsTo`/`hasOne` → the single child (or `null`).
- * A thin consumer over the shared grouping SSoT ({@link attachToParent}) — the SAME core the eager
- * `group` leaf uses (no duplicated grouping). `null`/`[]` is the declared cardinality's empty
+ * A thin consumer over the grouping SSoT ({@link attachToParent}).
+ * `null`/`[]` is the declared cardinality's empty
  * representation, not an ad-hoc default.
  */
 export function distributeToParent(

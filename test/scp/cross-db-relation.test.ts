@@ -7,8 +7,8 @@
  *
  * The compiled op NAMES its database (`RelationOp.connection`, from the target model) and the
  * EXECUTION TARGET owns the registry that resolves names. They meet on the `StatementIntent` — the
- * only input `connectionFor` routes on, and the same channel the `executeSQL` leaf uses on the codegen
- * surface (`leaves.ts` `prepareSql` → `test/scp/leaves.test.ts`, live in
+ * only input `connectionFor` routes on, and the same channel a generated statement uses on the codegen
+ * surface (`runtime.ts` → `test/scp/runtime.test.ts`, live in
  * `test/integration/NamedDbCodegen.test.ts`). This surface therefore carries NO connection registry of
  * its own: it hands the name to the seam.
  *

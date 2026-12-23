@@ -9,7 +9,7 @@ from decimal import Decimal
 
 import pytest
 
-from litedbmodel_runtime import RowCountError, SqliteDriver, rt, sql_failure_of
+from litedbmodel_runtime import RowCountError, rt, sql_failure_of
 from litedbmodel_runtime.errors import LimitExceededError
 from litedbmodel_runtime.exec_context import ABSENT
 from litedbmodel_runtime.leaves import with_leaf_transport
@@ -63,6 +63,7 @@ def test_a_cell_of_another_class_is_converted(read, value, result):
     assert got == result and type(got) is type(result)
 
 
+# @verifies FR-404
 @pytest.mark.parametrize(
     "read, value, expected, wire, raw",
     [
@@ -128,24 +129,18 @@ def test_a_statement_outside_a_binding_is_loud():
             call()
 
 
-def test_lists_are_encoded_per_dialect():
-    driver = SqliteDriver(sqlite3.connect(":memory:"))
-    bound = lambda dialect, sql, params: with_leaf_transport(driver, dialect, lambda: rt.bind_lists(sql, params))
-    assert rt.json_array([1, "あ"]) == '[1,"あ"]'
-    assert bound("mysql", "SELECT ?", ([1, 2],)) == ("SELECT ?", ["[1,2]"])
-    assert bound("postgres", "SELECT 1 WHERE a = ANY(?::@@PG_ARRAY_CAST@@)", ([1, 2],)) == (
-        "SELECT 1 WHERE a = ANY($1::bigint[])", [[1, 2]],
-    )
-    composite = "SELECT 1 FROM json_array_elements(?::json)"
-    for keys, text in (([[1, "a"]], '[[1,"a"]]'), ([], "[]")):
-        assert bound("postgres", composite, (keys,)) == ("SELECT 1 FROM json_array_elements($1::json)", [text])
+def test_a_list_as_the_json_text_a_statement_expands():
+    assert [rt.json_array(v) for v in ([1, "あ"], [[1, "a"]], [])] == ['[1,"あ"]', '[[1,"a"]]', "[]"]
 
 
+# @verifies FR-708
 def test_dynamic_where_drops_the_skipped_fragments():
     frags = [(True, "a = ?", [1]), (False, "b = ?", [2]), (False, "c = ?", [3])]
     assert rt.dynamic_where("SELECT 1 FROM t WHERE d = ?", (0,), frags, "AND", " LIMIT ?", (9,)) == (
         "SELECT 1 FROM t WHERE d = ? AND b = ? AND c = ? LIMIT ?", [0, 2, 3, 9],
     )
+    skipped = [(True, sql, params) for _, sql, params in frags]
+    assert rt.dynamic_where("SELECT 1 FROM t", (), skipped, "WHERE", " LIMIT ?", (9,)) == ("SELECT 1 FROM t LIMIT ?", [9])
 
 
 def test_a_failure_raised_while_handling_a_sql_failure_is_not_one():
@@ -157,15 +152,6 @@ def test_a_failure_raised_while_handling_a_sql_failure_is_not_one():
     except ValueError as error:
         assert sql_failure_of(error) is None
     assert sql_failure_of(ValueError(1062, "no driver raised this")) is None
-
-
-# @verifies FR-404
-def test_a_port_failure_names_the_type_and_not_the_value():
-    from litedbmodel_runtime.leaves import execute_sql
-
-    driver = SqliteDriver(sqlite3.connect(":memory:"))
-    with pytest.raises(ValueError, match="'params' must be list, got str$"):
-        with_leaf_transport(driver, "sqlite", lambda: execute_sql({"sql": "SELECT 1", "params": "s3cret"}))
 
 
 def test_an_array_cell():

@@ -29,7 +29,6 @@ from litedbmodel_runtime import (
     with_leaf_transport,
 )
 from litedbmodel_runtime.connection_routing import ConnectionPool
-from litedbmodel_runtime.leaves import execute_sql
 
 needs_312 = pytest.mark.skipif(sys.version_info < (3, 12), reason="sqlite3 has no autocommit attribute before 3.12")
 OPENED = {
@@ -165,19 +164,15 @@ def test_the_rows_of_a_connection_with_a_row_factory(open_db, options, row_facto
     db = open_db(options)
     db.conn.row_factory = row_factory
     select = "SELECT id, name FROM t ORDER BY id"
-    write = {"write": {"returning": True}, "whereDynamic": None, "guard": None, "db": None}
-    leaf = lambda sql, params, **opts: db.bound(lambda: execute_sql({"sql": sql, "params": params, **opts}))
 
     def reads():
         assert db.query(select) == [*BEFORE]
         assert db.bound(lambda: rt.query_named("SELECT * FROM t ORDER BY id", (), ("name", "id"))) == ([*BEFORE], (1, 0))
-        assert leaf(select, []) == [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}]
 
     def writes():
         reads()
         assert db.execute("UPDATE t SET name = ? WHERE id = ?", ("x", 1)) == 1
         assert db.query("UPDATE t SET name = ? WHERE id = ? RETURNING id, name", ("y", 1), True) == [(1, "y")]
-        assert leaf("UPDATE t SET name = ? WHERE id = ? RETURNING id, name", ["a", 1], opts=write) == [{"id": 1, "name": "a"}]
         assert db.execute("WITH n AS (SELECT 1) UPDATE t SET name = name") == 2
 
     reads()

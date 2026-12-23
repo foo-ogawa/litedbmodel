@@ -4,7 +4,7 @@
  * This is the "TS runner green" bar of the conformance harness: it loads the FROZEN vector corpus
  * (`conformance/vectors/*.json`, generated from the declarations by `conformance/gen-vectors.ts`)
  * and re-runs the live pipeline — decorated models + declared endpoints → `emitBehaviorModule` →
- * `bc generate` → `bindTyped(leafHandlers(ctx))` → SQLite / live PostgreSQL / live MySQL — against
+ * `bc generate` → `bind(new SqlRuntime(ctx))` → SQLite / live PostgreSQL / live MySQL — against
  * every vector, asserting the identical statements (render axis), the identical materialized result
  * and DB state (exec axis), the identical typed throw (guard axis) and the identical dialect
  * primitive (dialect axis).

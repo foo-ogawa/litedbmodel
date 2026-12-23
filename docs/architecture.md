@@ -19,11 +19,11 @@ graphddb（DynamoDB バックエンド）と同型で、差分は **SQL 方言�
   runtime-core を consume する **SQL バックエンド consumer** になる。
 - **コンパイル経路は1本**（§9）。ORM ユーザはデコレータでモデルと **宣言エンドポイント**（SQL を書かない）
   を書き、`` `emitBehaviorModule` (`src/scp/emit/emitter.ts`) `` が **SCP 制限 TS**（`@behavior static`
-  メソッドが唯一のリーフカタログ `Db` を呼ぶ形）へ lowering し、`bc generate --from` がそれを読んで
-  go / rust / py / php / ts の native モジュールを生成する。リーフへの配線は bc が自動生成する。
+  メソッドが、文ごとの `@leaf` を呼ぶ形）へ lowering し、`bc generate --from` がそれを読んで
+  go / rust / py / php / ts の native モジュールを生成する。部品の関数を呼ぶコードは bc が自動生成する。
 - **生成コードと DB の間にあるのは、各言語の部品（runtime）だけ**。部品は SQL と値を普通の引数で受け、接続の選択・
-  middleware・行の受け取り・driver の違いの吸収を担う（§10.1〜§10.6）。bc に宣言するリーフは
-  `` `Db.executeSQL` / `Db.pluck` / `Db.group` (`src/scp/leaf-transport.ts`) `` の3本（§9）。
+  middleware・行の受け取り・driver の違いの吸収を担う（§10.1〜§10.6）。どの関数をどの引数で呼ぶかは、
+  文ごとの `@leaf` の宣言に書く（§9）。
 - 形が実行時にしか決まらない **真のアドホッククエリ**（`find({ where })`）は静的 SQL を持たないので、
   codegen 経路ではなく **v1 命令パス**で走る（§9）。
 - litedbmodel は **可搬 IR ドキュメントを emit しない**（§8）。方言は TS 側で一度だけ解決され、方言別の
@@ -39,25 +39,25 @@ behavior-contracts は SCP を **汎用化**し、consumer が差し込む拡張
 graphddb と並ぶ SQL backend の consumer である。`` `src/scp/index.ts` `` の先頭が公開サーフェスを4点に
 確定している（`litedbmodel supplies exactly four things and nothing else`）:
 
-1. **リーフ転送宣言** — `Db`（`@leaf static executeSQL / pluck / group`）。`bc generate --from` が読む、
-   リポジトリで唯一のリーフカタログ（`src/scp/leaf-transport.ts`）。
-2. **リーフ転送実装** — `` `leafHandlers` / `leafHandlersAsync` (`src/scp/leaves.ts`) ``。bc 生成 TS
-   モジュールの `bind(handlers)` / `bindAsync(handlers)` が consume する TS 実行シーム。
+1. **lowering** — `` `emitBehaviorModule` (`src/scp/emit/emitter.ts`) ``。宣言エンドポイントを、`bc generate --from`
+   が読む SCP 制限 TS にする。文は 1 つずつ `@leaf` として宣言し、各言語が呼ぶ部品の関数を名指しする（§9）。
+2. **生成した TS モジュールが動く場所** — `` `SqlRuntime` / `AsyncSqlRuntime` (`src/scp/runtime.ts`) `` と、列を読む関数
+   （`src/scp/fields.ts`）。生成モジュールの `bind(runtime)` / `bindAsync(runtime)` に渡す。
 3. **チューニング済み SQL** — `src/scp/makesql` サブツリー（方言別 SELECT / INSERT / UPDATE / DELETE /
    relation / batch ビルダ、v1 ビルダと byte 一致）と、その上の write bundle / transaction plan。
 4. **各言語ランタイム** — 実行コンテキスト（接続ルーティング・middleware・transaction）と、driver の違いの吸収
    （値の型・日時の形・エラーの番号・文の書き方・同期か非同期か）。生成した操作では、親子の組み分けと、行を宣言の型の
    完成形にする処理は、生成コードが担う（§10.1）。`DBModel` の API では、ライブラリの中で行う。
 
-**配線は自動**。behavior は TS で宣言され bc がコンパイルし、言語別の手配線は「ハーネスが生成メソッドを
-リーフハンドラ付きで呼ぶ」部分だけ。**ランタイム IR も、プログラム的コンパイルも、ランタイム behavior
+**配線は自動**。behavior は TS で宣言され bc がコンパイルし、言語別の手配線は「ハーネスが、上の部品を束ねて
+生成メソッドを呼ぶ」部分だけ。**ランタイム IR も、プログラム的コンパイルも、ランタイム behavior
 ディスパッチも、このパッケージには存在しない**（`src/scp/index.ts`）。
 
 **litedbmodel v2 が実装する拡張点（これ以外は bc から得る）:**
 
 | 拡張点 | litedbmodel v2 での中身 |
 |---|---|
-| **Catalog leaf** | `makeSQL(sql, params, skip?)`（bc catalog leaf。`src/scp/makesql/makesql.ts`）と、codegen 経路の3本 op 非依存リーフ `Db`（§8/§11） |
+| **Leaf** | codegen 経路は、文ごとの `@leaf` の宣言（`src/scp/emit/direct.ts`。§9）。ランタイム経路は `makeSQL(sql, params, skip?)`（bc catalog leaf。`src/scp/makesql/makesql.ts`。§8） |
 | **Authoring** | デコレータ付きモデル + 宣言エンドポイント（`src/scp/emit/endpoint.ts`）→ SCP 制限 TS |
 | **Backend Compile** | 宣言エンドポイント → 方言 SQL テキスト + `?` パラメータ（`src/scp/makesql`）。`?`→`$N` は runtime 最終1パス |
 | **Handler** | catalog leaf → driver 実行 + 行→論理モデル assembly（`src/scp/makesql/handler.ts`） |
@@ -163,9 +163,9 @@ rows, err := postqueries.CreatePost(ctx, 7, "title") // ctx = litedbmodel_runtim
 ```
 デコレータ付きモデル + 宣言エンドポイント（SQL なし）        ← src/decorators.ts + src/scp/emit/endpoint.ts
    ↓  emitBehaviorModule（lowering）                        ← src/scp/emit/emitter.ts
-SCP 制限 TS: @behavior static メソッド（方言 SQL は makesql で焼き込み済み）が唯一の @leaf カタログ Db を呼ぶ
+SCP 制限 TS: @behavior static メソッドが、文ごとの @leaf を呼ぶ（方言 SQL は makesql で焼き込み済み）
    ↓  bc generate --from
-go / rust / py / php / ts native モジュール（リーフ配線は bc が自動生成）
+go / rust / py / php / ts native モジュール（部品の関数を直接呼ぶ）
    ↓  実行時
 薄い Runtime: 文の実行・接続・middleware・driver の違いの吸収 — §9/§10
 ```
@@ -261,12 +261,23 @@ JOINs by default`）。v1 `LazyRelation` と同型の **staged batch query-compo
   - **宣言 select**（`with: ['author']`）… ページ全体を batch 先読み。
   - **lazy**（`await post.author`）… prototype getter が兄弟集合に同一 op を撃つ
     （`src/scp/typed-object.ts` の非列挙 Symbol batch context）。
-- **暴走ガード**: guarded relation の子フェッチは runaway cap（`` `CapGuard` (`src/scp/leaf-transport.ts`) ``）
-  を運び、リーフが生の子行件数を cap に照合して超過時 `LimitExceededError` を投げる（RAW 子行が存在するのは
-  この場所だけ・SCP に throw が無いため）。
-- **cross-DB relation**: 文が属する DB 名（`ExecOptions.db`）は relation の **target モデル**から解決され
+- **暴走ガード**: 上限のある関連の子フェッチは、上限と名前（`` `RelationGuard` (`src/scp/limit-config.ts`) ``）を部品に
+  渡す。部品は、受け取った子の全部の行数を、親に付ける前に上限と照らし、超えたら `LimitExceededError` を投げる
+  （付かない子も数える）。
+- **cross-DB relation**: 文が属する DB 名は relation の **target モデル**から解決され
   （`` `connectionOf` (`src/scp/decorator-adapter.ts`) ``）、接続ルーティング（`src/scp/connection-routing.ts`）
   が named connection の reader/writer 対を選ぶ。未登録名は loud（silent に別 DB へ走らせない）。
+- **キーの比べ方**（生成コード）: 親子の列が同じ型なら、宣言の型の値をそのまま比べる。DB の照合順序で等しくても、値が
+  違えば付かない。NULL はどのキーとも等しくない。列の型が違う時は、`` `keyComparison` (`src/scp/emit/emitter.ts`) `` が
+  比べ方を決め、`@behavior` の `nativeCalls` の `compare` に書く。
+
+  | `compare` | 使う組 | 等しい値 |
+  |---|---|---|
+  | `"number"` | 整数・浮動小数点・真偽どうし | 同じ数。真偽は 1 と 0 |
+  | `"text"` | 文字列とほかの型 | 数は、整数なら整数の文字、端数は一番短い 10 進の文字。真偽は `true` と `false` |
+  | `"digits"` | 文字列と真偽（MySQL・SQLite） | 真偽は `1` と `0` |
+
+  端数のある浮動小数点と文字列の比べ方を約束するのは、絶対値が 0.0001 以上 1e15 未満で、有効桁が 15 桁までの値。
 - ホストオブジェクト化は graphddb と同形の `` `hydrate` (`src/scp/typed-object.ts`) `` factory
   （relation 解決の後・`null` には適用しない）。
 
@@ -362,10 +373,10 @@ emitter はそれを TypeScript として **RENDER するだけ**である。
 | relation batch SQL + キー | `` `compileRelationOp` (`src/scp/relation.ts`) `` |
 | 行型 | `` `deriveReadRow` (`src/scp/makesql/outtype.ts`) `` |
 | 列 SQL 型 | `` `deriveModelColumns` (`src/scp/decorator-adapter.ts`) `` |
-| リーフカタログ | `` `Db` (`src/scp/leaf-transport.ts`) `` |
+| 文の宣言 | `` `DirectLeaves` (`src/scp/emit/direct.ts`) `` |
 
 生成された SCP 制限 TS は `bc generate --from` が読み、go / rust / py / php / ts の native モジュールへ
-落ちる（リーフ配線は bc が自動生成）。**制御構造は bc 準拠のネイティブ TS**（`?:` / `&&` / `.map`）で、
+落ちる（部品の関数を呼ぶコードは bc が自動生成）。**制御構造は bc 準拠のネイティブ TS**（`?:` / `&&` / `.map`）で、
 新語彙を足さない。lower 可能サブセット外の自由 SQL は **契約付き Raw SQL**（`QueryView` #98 の派生 CTE
 = `WITH <alias> AS (<query>) SELECT … FROM <alias>` を含む・`src/scp/emit/endpoint.ts` の `QueryView`）。
 
@@ -385,14 +396,14 @@ compile`）。「中間 IR の形」ではなく、次の2つが実体である:
    束ねる値または **ネストした `makeSQL`**（サブクエリ）、`skip?` は presence 条件。`= ANY` / `LATERAL` /
    `UNNEST` / cast / batch は **全て `sql` 内のテキスト**でモデル化しない（`makesql.ts`: `never modeled`）。
 
-**動的 WHERE（SKIP）の断片語彙**（CLAUDE.md §2 準拠・`src/scp/leaf-transport.ts`）:
+**動的 WHERE（SKIP）の断片語彙**（CLAUDE.md §2 準拠・`src/scp/runtime.ts`）:
 
 - 断片は **SQL テキスト + params + SKIP フラグ**だけ（中間 IR 語彙を作らない）。1断片 =
-  `` `DynamicWhereFrag` (`src/scp/leaf-transport.ts`) `` = `{ skipped, sql, params }` の均質な struct で、
+  `` `DynamicWhereFrag` (`src/scp/runtime.ts`) `` = `{ skipped, sql, params }` の均質な struct で、
   `cond`→null のバリアント要素にしない（native-codegen エミッタが拒否する形）。
-- optional 述語を宣言した read だけが `` `DynamicWherePlan` (`src/scp/leaf-transport.ts`) `` を運ぶ。bounded
-  述語は emit 時に静的 WHERE へ lower される（native-clean）。plan は head / lead / tail / tailParams を持ち、
-  リーフ（`` `assembleDynamicWhere` (`src/scp/leaves.ts`) ``）が生存断片を連結する（文字列 scan はしない）。
+- optional 述語を宣言した read だけが `` `DynamicWherePlan` (`src/scp/runtime.ts`) `` を運ぶ。bounded
+  述語は emit 時に静的 WHERE へ lower される（native-clean）。plan は frags / lead / tail / tailParams を持ち、
+  部品（`` `continueWhere` (`src/scp/runtime.ts`) ``）が生存断片を連結する（文字列 scan はしない）。
 - **`?`→`$N` はプレースホルダ変換であって最終 SQL 確定後**（PG のみ・左から機械変換1パス）。SKIP で形が
   変わるため生成段では確定できない。`` `toDollarPlaceholders` (`src/scp/dialect.ts`) `` が最終フラットテキストを
   一度だけ走査する（番号振り直し問題は設計から消滅）。どの `?` がプレースホルダかの判定は 1 つ（`` `replacePlaceholders`
@@ -407,23 +418,22 @@ compile`）。「中間 IR の形」ではなく、次の2つが実体である:
 ## 9. 実行経路 — コンパイル経路は1本
 
 **コンパイル経路は1本**（CLAUDE.md §1）: デコレータ付きモデル + 宣言エンドポイント →
-`emitBehaviorModule` → SCP 制限 TS → `bc generate --from` → go / rust / py / php / ts native。リーフ配線は
-bc が自動生成する。実行時のサーフェスは **3本の op 非依存リーフ**（`src/scp/leaf-transport.ts` の
-`Db.executeSQL` / `Db.pluck` / `Db.group`）に閉じ、方言 SQL はこの3本が運ぶテキスト＋パラメータで表現する。
+`emitBehaviorModule` → SCP 制限 TS → `bc generate --from` → go / rust / py / php / ts native。部品の関数を呼ぶコードは
+bc が自動生成する。
 
-<!--@embedoc:code_snippet file="src/scp/leaf-transport.ts" grep="^  @leaf static"-->
-```ts
-@leaf static executeSQL(sql: string, params: (WireValue | null)[], opts?: ExecOptions | null): WireValue[] { return declarationStub('executeSQL', [sql, params, opts]); }
-@leaf static pluck(rows: WireValue[], col: string[]): WireValue[] { return declarationStub('pluck', [rows, col]); }
-@leaf static group(parents: WireValue[], children: WireValue[], pk: string[], fk: string[], into: string, single: boolean): WireValue[] { return declarationStub('group', [parents, children, pk, fk, into, single]); }
-```
-<!--@embedoc:end-->
+`emitBehaviorModule` が出すソースの `@leaf` は 3 種類で、宣言は `` `DirectLeaves` (`src/scp/emit/direct.ts`) `` が書く。
 
-- **`executeSQL`** — SQL の実行。`sql` + `params` に加えて任意の1制御 struct `ExecOptions`（どの DB で
-  走るか・read/write モード・SKIP plan・relation ガード）を運ぶ。plain read は `opts` を省略（native-clean）。
-  接続・middleware・行の受け取り・失敗の変換は部品が担い、口の名前と引数は §10.3 に書く。
-- **`pluck`** — relation のキーの抽出（dedup・非 null のキー集合）。DB に触れない。
-- **`group`** — 子の行を親の `into` に入れる組み分け。DB に触れない。
+| `@leaf` | 数 | 中身 |
+|---|---|---|
+| 文 | 文ごとに 1 つ | 値の引数と、行の型。言語ごとに、呼ぶ部品の関数・引数の並び・一覧の値の変え方・列を読む関数（§10.4） |
+| 親のキーの取り出し | 型ごとに 1 つ | 重なりと NULL を除いた、最初に出た順のキー |
+| 子の組み付け | 型ごとに 1 つ | 子を、キーの等しい全部の親の欄に入れる。1 件だけの側は、並びの最初の子（無ければ NULL） |
+
+- 文の `@leaf` は、部品の関数を直接呼ぶコードになる。接続・middleware・行の受け取り・失敗の変換は部品が担い、関数の
+  名前と引数は §10.3 に書く。
+- 下の 2 つは、生成コードの中の繰り返しになる。部品は呼ばず、DB にも触れない。
+- 文の行の数（0 か 1、必ず 1、一覧）と、型の違うキーの比べ方（§5）は、呼ぶ所ごとに違うので、
+  `@behavior` の `nativeCalls` に書く。
 
 列の値は、宣言の型ごとに 1 つの形で返す。driver の違いは部品が吸収し（§10.4・§10.5）、宣言と違う値は
 `TYPE_MISMATCH` にする。
@@ -433,7 +443,7 @@ bc が自動生成する。実行時のサーフェスは **3本の op 非依存
 断片モデルで codegen 経路に載る。
 
 各言語の実行モデルは bc の native codegen が決める（go/rust は `go-typed-native` / `rust-typed-native`、
-py/php は `python-native` / `php-native`。いずれも IR を持たない生成コードで、リーフ転送を直接呼ぶ）。
+py/php は `python-native` / `php-native`。いずれも IR を持たない生成コードで、部品の関数を直接呼ぶ）。
 同一の IR から同一のコンパイラが各言語の生成物を出すので、経路差による意味論のズレは構造上生じない。
 
 ---
@@ -485,7 +495,7 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
 | 必ず 1 行 | `exactlyOneRow(step, rows)` | `QueryOne` | `exactly_one(rows)` | `queryOne` |
 | 行を返さない書き込み | `run(statement, params)` | `Exec(ctx, opts, sql, args...)` | `execute(sql, params, db)` | `exec($sql, $params, $db)` |
 | 列の並びが実行の時に決まる文 | `query`（行は列の名前で持つ） | `Options.ByName` | `query_named` | `queryNamed` |
-| optional の述語（§8） | `` `assembleDynamicWhere` (`src/scp/leaves.ts`) `` | `Options.Where` | `dynamic_where` | `where` |
+| optional の述語（§8） | `queryWhere(statement, params, where)` | `Options.Where` | `dynamic_where` | `where` |
 | 関連の子の行数の上限 | `` `assertRelationHardLimit` (`src/scp/limit-config.ts`) `` | `Options.Limit` | `check_limit` | `queryRelation` |
 
 件数が宣言と違う時は、`OP_FAILED` の失敗にする。文は `expected at most 1 row, got more`・
@@ -577,8 +587,8 @@ Rust では、生成コードの失敗から `source()` で `SqlFailure`、そ�
 
 **litedbmodel v2 が実装する（`src/scp/index.ts` の4点の具体化）:**
 
-1. **Catalog leaf**: ランタイム経路の `` `makeSQL` (`src/scp/makesql/makesql.ts`) ``（1 component）と、codegen
-   経路の3本 op 非依存リーフ `` `Db` (`src/scp/leaf-transport.ts`) ``。
+1. **Leaf**: codegen 経路は、文ごとの `@leaf` の宣言（`` `DirectLeaves` (`src/scp/emit/direct.ts`) ``）。ランタイム経路は
+   `` `makeSQL` (`src/scp/makesql/makesql.ts`) ``（1 component の catalog leaf）。
 2. **Handler**: catalog leaf の唯一の consumer 実装点（`` `renderPlaceholders` を含む
    `src/scp/makesql/handler.ts` ``）— bind params → SQL 実行 → 行→論理モデル assembly。副作用/driver/接続は
    ここに閉じる（IR は実装を運ばない）。

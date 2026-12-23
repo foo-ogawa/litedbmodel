@@ -1,7 +1,6 @@
 /**
  * What generated code sends its SQL through. A statement whose text is fixed is prepared once
- * ({@link SqlRuntime.statement}) and sent per call; the leaf transport (`./leaves`) prepares per call
- * ({@link prepareSql}). Both meet the database at the one seam of `./exec-context`.
+ * ({@link SqlRuntime.statement}) and sent per call. It meets the database at the seam of `./exec-context`.
  */
 
 import {
@@ -19,8 +18,30 @@ import type { Dialect } from './makesql/handler';
 import { renderPlaceholders } from './makesql/handler';
 import { resolvePgArrayCast } from './makesql/compile-relation';
 import { encodeJsonArrayParam } from './makesql/json-array';
-import type { DynamicWherePlan } from './leaf-transport';
 import { assertRelationHardLimit, type RelationGuard } from './limit-config';
+
+/**
+ * One OPTIONAL predicate of a read: its SQL text, the values it binds, and whether this call skips it. Every
+ * fragment has all three, so a plan is a list of one shape.
+ */
+export interface DynamicWhereFrag {
+  readonly skipped: boolean;
+  readonly sql: string;
+  readonly params: readonly unknown[];
+}
+
+/**
+ * What finishes a read with optional predicates. The statement stops at the end of its WHERE, where the SELECT
+ * builder put it, so nothing has to look for the place: `lead` joins the first predicate that is not skipped
+ * (`AND` when the statement has a WHERE already, `WHERE` when it has none), and `tail` follows the last.
+ */
+export interface DynamicWherePlan {
+  readonly frags: readonly DynamicWhereFrag[];
+  readonly lead: string;
+  readonly tail: string;
+  /** The values of the tail's own placeholders (a bound page), which bind last. */
+  readonly tailParams: readonly unknown[];
+}
 
 /** A statement ready to be sent, and what it asks of its connection. */
 export interface SqlStatement {
@@ -109,6 +130,7 @@ export function writeSummary(info: RunInfo): WriteSummary {
  * Finish a statement whose optional predicates this call decides. `text` ends at the statement's WHERE: the
  * predicates that are not skipped continue it, and the plan's tail follows. The values keep the same order.
  */
+// @implements FR-708
 export function continueWhere(text: string, params: readonly unknown[], where: DynamicWherePlan): { sql: string; params: unknown[] } {
   const present = where.frags.filter((f) => !f.skipped);
   const clause = present.length === 0 ? '' : ` ${where.lead} ${present.map((f) => f.sql).join(' AND ')}`;

@@ -15,7 +15,7 @@
  *
  * SINGLE-ROW writes are NOT here, and READS are NOT here. Both are declared on the
  * `@behavior` / `@leaf` authoring surface and lowered by `bc generate` into a native module per
- * language; the TS runtime seam for such a module is `bind(leafHandlers(ctx))` (see `./leaves`).
+ * language; a TS module runs on `bindAsync(new AsyncSqlRuntime(ctx))` (see `./runtime`).
  * There is no runtime read-compile and no runtime single-write compile.
  */
 

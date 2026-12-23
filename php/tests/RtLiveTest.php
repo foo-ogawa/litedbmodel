@@ -166,13 +166,6 @@ final class RtLiveTest extends TestCase
             foreach ([[[[1, 'a'], [2, 'x'], [3, 'c']], [1, 3]], [[], []]] as [$keys, $ids]) {
                 self::assertSame($ids, array_column($read("SELECT name, id FROM {$t} WHERE {$pairs} ORDER BY id", Rt::jsonArray($keys)), 1));
             }
-            // The leaf takes the list itself, and types a deferred PostgreSQL array from it.
-            $leaf = static fn (string $where, array $keys): array => array_map(
-                static fn (\stdClass $r): int => $r->id,
-                Leaves::executeSQL(['sql' => "SELECT name, id FROM {$t} WHERE {$where} ORDER BY id", 'params' => [$keys]]),
-            );
-            $deferred = str_replace('bigint[]', '@@PG_ARRAY_CAST@@', $in);
-            self::assertSame([[1, 3], [], [1, 3], []], [$leaf($deferred, [1, 3]), $leaf($deferred, []), $leaf($pairs, [[1, 'a'], [2, 'x'], [3, 'c']]), $leaf($pairs, [])]);
         });
     }
 
@@ -276,7 +269,7 @@ final class RtLiveTest extends TestCase
     {
         $e = self::errorOf(static fn () => Rt::query('SELECT 1', [], ['a']));
         self::assertInstanceOf(\LogicException::class, $e);
-        self::assertStringContainsString('called with no bound execution context', $e->getMessage());
+        self::assertStringContainsString('ran with no bound execution context', $e->getMessage());
     }
 
     /**
@@ -342,7 +335,6 @@ final class RtLiveTest extends TestCase
             $reads = [
                 static fn (int $id): array => Rt::query($sql, [$id], ['id', 'a']),
                 static fn (int $id): array => Rt::queryNamed($sql, [$id], $at),
-                static fn (int $id): array => array_map(static fn (\stdClass $r): array => array_values((array) $r), Leaves::executeSQL(['sql' => $sql, 'params' => [$id]])),
             ];
             foreach ($reads as $read) {
                 $e = self::errorOf(static fn () => $read(9));
@@ -373,12 +365,5 @@ final class RtLiveTest extends TestCase
                 self::assertSame([['same', 5]], Rt::query("DELETE FROM {$t} WHERE id = ? RETURNING name, id {$hint}", [5], self::COLUMNS, write: true));
             }));
         }
-    }
-
-    // @verifies FR-404
-    public function testAMalformedPayloadIsNamedByItsTypeNotItsValue(): void
-    {
-        $e = self::errorOf(static fn () => self::on(new \PDO('sqlite::memory:'), 'sqlite', static fn () => Leaves::executeSQL(['sql' => ['a secret value'], 'params' => []])));
-        self::assertSame("scp leaf: the executeSQL payload's 'sql' must be string, got array", $e->getMessage());
     }
 }

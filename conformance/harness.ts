@@ -413,7 +413,7 @@ const ENDPOINTS: EndpointSet = {
    * SKIP **×** a BOUND page — the combination that puts base params on BOTH sides of the dynamic
    * clause (#200). The bounded `author_id` binds before it and the page counts bind after it, so the
    * runtime must splice the surviving fragments' params into the MIDDLE of the base params
-   * (`assembleDynamicWhere`), not at either end. `minId` is an INT cursor on purpose: it is
+   * (`continueWhere`), not at either end. `minId` is an INT cursor on purpose: it is
    * type-compatible with the three base params, so a mis-placed slot produces a different ROW SET
    * rather than a bind error — the only shape that catches this on every dialect (PostgreSQL renders
    * `?`→`$N` AFTER assembly, so a swapped binding still LOOKS like correct SQL).

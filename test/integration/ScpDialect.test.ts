@@ -11,7 +11,7 @@
  *       direct execution of the equivalent v1-SqlBuilder / v1-condition SQL on the SAME dialect.
  *
  * The SCP path renders + executes through the CURRENT shipped makeSQL runtime — reads via
- * `compileSelect` + `executeSQLAsync` (the op-independent leaf transport), writes/tx via
+ * `compileSelect` + `AsyncSqlRuntime`, writes/tx via
  * `compileWriteNode` + the batch bundles' derived `TransactionPlan` + `renderTxStatement`,
  * relation batches via `compileRelationOp` + its render (resolving the #46 deferred PG array cast
  * from the real keys). No mock, no hand-written SQL for the SCP side. The v1 side calls the REAL v1
@@ -40,7 +40,6 @@ import {
   compileUpdateBundle,
   compileDeleteBundle,
   compileRelationOp,
-  executeSQLAsync,
   renderTxStatement,
   renderPlaceholders,
   resolvePgArrayCast,
@@ -260,8 +259,8 @@ function toPlain(v: unknown): unknown {
 
 /**
  * Adapt a raw async `query(sql, params)` function to the {@link AsyncExecutionContext} seam
- * `executeSQLAsync` (`../../src/scp/leaves`) needs to run a compiled read — a THIN environment
- * adapter (no SQL, no compile), exactly what a `LeafContext`/`AsyncLeafContext` is: the boundary
+ * `AsyncSqlRuntime` needs to run a compiled read — a THIN environment
+ * adapter (no SQL, no compile): the boundary
  * injection point, never a second compiler. `withConnection` is unused for a plain (non-tx) read.
  */
 function asyncCtx(queryFn: (sql: string, params: unknown[]) => Promise<Row[]>): AsyncExecutionContext {
@@ -278,16 +277,14 @@ function asyncCtx(queryFn: (sql: string, params: unknown[]) => Promise<Row[]>): 
 
 /**
  * Compile a read with the REAL `compileSelect` SSoT compiler and execute it through the REAL
- * op-independent `executeSQLAsync` leaf transport — the SAME two-step pipeline the removed
+ * runtime — the SAME two-step pipeline the removed
  * `whereEq`/`whereIn` recorder sugar drove internally (compile → the ONE SQL transport). Also
  * renders the dialect placeholder form (`renderPlaceholders`) for the SQL-shape assertions.
  */
 async function scpSelect(desc: SelectDesc, execAsync: AsyncExecutionContext): Promise<{ rows: Row[]; renderedSql: string }> {
   const compiled = compileSelect(desc);
-  const rows = (await executeSQLAsync(
-    { sql: compiled.sql, params: compiled.params, write: null },
-    { execAsync, dialect: desc.dialect },
-  )) as Row[];
+  const rt = new AsyncSqlRuntime({ execAsync, dialect: desc.dialect });
+  const rows = (await rt.query(rt.statement(compiled.sql), compiled.params)) as Row[];
   return { rows, renderedSql: renderPlaceholders(compiled.sql, desc.dialect) };
 }
 
@@ -472,7 +469,7 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
 
   it('SELECT by user_id: SCP rows == v1 direct execution (`$N` placeholders on real PG)', async () => {
     // Assert the emitted PG SQL (`$N`) via the real render axis, then execute via the real async
-    // runtime (compileSelect + executeSQLAsync).
+    // runtime (compileSelect + AsyncSqlRuntime).
     const { rows: scpRows, renderedSql } = await scpSelect(byUserDesc('postgres', 1), execAsync());
     expect(renderedSql).toBe(`SELECT id, user_id, title, view_count FROM ${T_POSTS} WHERE user_id = $1 ORDER BY id ASC`);
 
@@ -989,7 +986,7 @@ function myClient(conn: mysql.Connection): LiveClient {
   return {
     async query(sql, params) {
       // A RETURNING write rides `execute` (where the recovery lives); a bare write rides `run` — the
-      // same split `executeSQLAsync` makes from its `returning` port.
+      // same split generated code makes.
       const ac = await pool.acquire();
       if (/^\s*select\b/i.test(sql) || /\breturning\b/i.test(sql)) {
         return { rows: (await ac.execute(sql, params)) as Row[], affected: 0, insertId: 0 };
@@ -1169,7 +1166,7 @@ describe('#377 composite-PK deleteMany deletes exactly the given tuples (PG + My
 // text and `ON u.k = JSON_UNQUOTE(v.k)` compared a string with a BIGINT as DOUBLE: one supplied key on a
 // non-indexed BIGINT column overwrote the other tenants' rows that round to the same double. The
 // statement below is the one baked into every runtime's generated module; it binds the records array
-// to each `?`, as the generated `Db.executeSQL(sql, [rows, …])` does.
+// to each `?`, as the generated code does.
 describe('#381 codegen MySQL updateMany keyed by a non-indexed BIGINT updates exactly one row', () => {
   const T = 'scp381_ext_rows';
   const TYPES: Record<string, string> = { id: 'INT', tenant: 'INT', ext_id: 'BIGINT', v: 'VARCHAR(20)' };

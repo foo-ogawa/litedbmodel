@@ -14,7 +14,7 @@ use PHPUnit\Framework\TestCase;
  * Render-layer placeholder resolution + dialect NULLS-ordering unit tests.
  *
  * The dialect placeholder render ({@see StaticBundle::renderPlaceholders}) is the render-layer step the
- * leaf transport ({@see \LiteDbModel\Runtime\Leaves}::executeSQL) applies after the dynamic (SKIP)
+ * statement functions ({@see \LiteDbModel\Runtime\Rt}) apply after the dynamic (SKIP)
  * WHERE is assembled; the dialect NULLS ordering is the {@see Dialect} strategy the conformance
  * `dialect` suite pins. The byte-for-byte SQL is otherwise pinned by the frozen vector corpus.
  */
@@ -129,13 +129,5 @@ final class RenderTest extends TestCase
     {
         $this->expectException(\RuntimeException::class);
         Dialect::forName('oracle')->orderByNulls('c', 'ASC', 'FIRST');
-    }
-
-    /** A deferred array cast holds every value of the list. */
-    public function testDeferredArrayCast(): void
-    {
-        foreach ([['', []], ['::bigint[]', [1, 3000000000]], ['::numeric[]', [5.0, 1.5]], ['::boolean[]', [true]], ['::text[]', ['a']]] as [$expected, $values]) {
-            self::assertSame("x = ANY(?{$expected})", StaticBundle::resolvePgArrayCast('x = ANY(?::@@PG_ARRAY_CAST@@)', $values));
-        }
     }
 }

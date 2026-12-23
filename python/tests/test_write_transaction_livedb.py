@@ -45,7 +45,6 @@ from litedbmodel_runtime import (
     with_writer,
 )
 from litedbmodel_runtime.connection_routing import ConnectionPool, ReaderWriterPools, _pool_exec_config
-from litedbmodel_runtime.leaves import execute_sql
 from test_rt_livedb import EVERY_DB, _Db, _step, _target, every_db, servers
 
 T = f"scp_write_py_{os.getpid()}"
@@ -88,9 +87,6 @@ def _writes(d):
     upsert = "ON DUPLICATE KEY UPDATE name = VALUES(name)" if d.name == "mysql" else "ON CONFLICT (id) DO UPDATE SET name = excluded.name"
     insert = f"INSERT INTO {T} (id, name) VALUES (?, ?)"
     returning = f"{insert} RETURNING id, name{hint}"
-    leaf = lambda sql, rows: execute_sql(
-        {"sql": sql, "params": [3, "c"], "opts": {"db": None, "write": {"returning": rows}, "whereDynamic": None, "guard": None}}
-    )
     numbered = insert.replace("?, ?", "$1, $2") if d.name == "postgres" else insert
     return {
         "insert": lambda: rt.execute(insert, (3, "c")),
@@ -100,8 +96,6 @@ def _writes(d):
         "batch": lambda: rt.execute(f"{insert}, (?, ?)", (3, "c", 4, "d")),
         "returning": lambda: rt.query(returning, (3, "c"), COLS, write=True),
         "returning, named": lambda: rt.query_named(returning, (3, "c"), COLS, write=True),
-        "leaf": lambda: leaf(insert, False),
-        "leaf, returning": lambda: leaf(returning, True),
         "guarded": lambda: run_guarded(d.ctx, numbered, [3, "c"], "INSERT", T),
     }
 

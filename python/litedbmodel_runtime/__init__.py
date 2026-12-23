@@ -1,11 +1,9 @@
 """litedbmodel v2 SCP — Python runtime.
 
-The Python leg of the multi-language SCP runtime: the SQL-backend concerns a bc ``python-native`` module
-needs at run time — the op-agnostic leaf transports it calls (``execute_sql`` / ``pluck_keys`` /
-``group_children``), the execution context they run on (connection routing, middleware, transactions),
-the drivers, the relation grouping and the render-layer placeholder resolution. The generated module
-carries the execution plan, the expressions and the de-box itself; it imports this package for the
-transports only, and nothing here evaluates an IR.
+The Python leg of the multi-language SCP runtime: what a bc ``python-native`` module needs at run time — the
+statements and cells it calls (:mod:`~litedbmodel_runtime.rt`), the execution context they run on (connection
+routing, middleware, transactions), the drivers and the render-layer placeholder resolution. The generated module
+carries the execution plan, the expressions, the relation grouping and the types itself; nothing here evaluates an IR.
 """
 
 from __future__ import annotations
@@ -107,7 +105,7 @@ from .connection_routing import (
     single_pool_pair,
     with_writer,
 )
-from .leaves import execute_sql, group_children, pluck_keys, render_placeholders, with_leaf_transport
+from .leaves import render_placeholders, with_leaf_transport
 
 __version__ = "2.4.0"
 
@@ -218,12 +216,8 @@ __all__ = [
     "session_statements",
     "single_pool_pair",
     "with_writer",
-    # the op-agnostic leaf transports a bc-generated python-native module calls (#141 / #387), the
-    # ambient binding a caller opens around those calls, and the render-layer placeholder resolution
-    # (`?`→`$N`) the SQL transport applies
-    "execute_sql",
-    "group_children",
-    "pluck_keys",
+    # the ambient binding a caller opens around a generated module's calls, and the render-layer placeholder
+    # resolution (`?`→`$N`)
     "render_placeholders",
     "with_leaf_transport",
 ]

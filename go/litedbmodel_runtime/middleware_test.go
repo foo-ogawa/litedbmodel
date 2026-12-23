@@ -23,6 +23,7 @@ package litedbmodel_runtime
 import (
 	"context"
 	"database/sql"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -526,58 +527,51 @@ func relE2EDB(t *testing.T) *sql.DB {
 	return db
 }
 
-// The SQL a relation issues — both statements of it — is middleware-visible, on the path PRODUCTION
-// takes: the codegen module reaches a relation through the three leaves only, so the parent read and the
-// batched child fetch are two `executeSQL` calls, each crossing the central seam. A middleware
-// registered in the scope the leaf transport is bound to therefore observes BOTH.
-const relParentSQL = "SELECT id, name FROM parent WHERE id = 1"
-const relChildSQL = "SELECT id, parent_id, label FROM child WHERE parent_id IN (SELECT value FROM json_each(?))"
-
+// A generated relation is two statements, the parents' and their children's, and a middleware sees both. A context with
+// no middleware gives the same rows.
 func TestD1RelationBatchEndToEnd(t *testing.T) {
 	db := relE2EDB(t)
 	defer db.Close()
+	const parents = "SELECT id, name FROM parent WHERE id = 1"
+	const children = "SELECT id, parent_id, label FROM child WHERE parent_id IN (SELECT value FROM json_each(?))"
+	relation := func(goCtx context.Context) (count int, err error) {
+		ctx := BindLeafTransport(ContextForDBCtx(goCtx, db), "sqlite")
+		var keys []int64
+		for row, err := range Query(ctx, nil, parents, []string{"id", "name"}) {
+			if err != nil {
+				return 0, err
+			}
+			id, err := row.Int(0, "Parent", "id")
+			if err != nil {
+				return 0, err
+			}
+			keys = append(keys, id)
+		}
+		for _, err := range Query(ctx, nil, children, []string{"id", "parent_id", "label"}, keys) {
+			if err != nil {
+				return 0, err
+			}
+			count++
+		}
+		return count, nil
+	}
 	var seen []string
 	var mu sync.Mutex
-
-	var grouped wire.WireValue
-	_, err := WithMiddlewareScope(context.Background(), func(scopeCtx context.Context) (struct{}, error) {
-		RegisterMiddleware(scopeCtx, observeMiddleware(&seen, &mu).Descriptor())
-		g, e := relationThroughLeaves(BindLeafTransport(ContextForDBCtx(scopeCtx, db), "sqlite"), relParentSQL, relChildSQL, "id", "parent_id", "kids", wire.WireNull())
-		grouped = g
-		return struct{}{}, e
-	})
-	if err != nil {
-		t.Fatalf("scope: %v", err)
+	if got, err := relation(context.Background()); err != nil || got != 2 || len(seen) != 0 {
+		t.Fatalf("no middleware: %d children, %v, saw %v", got, err, seen)
 	}
-	// The relation actually loaded (2 children under parent 1) — a genuine two-statement read, not a
-	// middleware fixture that observed an empty result.
-	if got := childrenUnder(t, grouped, 0, "kids"); got != 2 {
-		t.Fatalf("relation load: got %d children want 2", got)
+	if _, err := WithMiddlewareScope(context.Background(), func(scope context.Context) (struct{}, error) {
+		RegisterMiddleware(scope, observeMiddleware(&seen, &mu).Descriptor())
+		got, err := relation(scope)
+		if got != 2 {
+			t.Errorf("%d children, want 2", got)
+		}
+		return struct{}{}, err
+	}); err != nil {
+		t.Fatal(err)
 	}
-	// The middleware saw the parent read AND the batched child fetch.
-	if !containsSub(seen, "from child") && !containsSub(seen, "FROM child") {
-		t.Errorf("relation child-fetch SQL not observed: %v", seen)
-	}
-	if !containsSub(seen, "FROM parent") {
-		t.Errorf("primary read SQL not observed: %v", seen)
-	}
-}
-
-// RED proof: without registration, neither statement is observed — and the relation still loads, so the
-// unregistered chain is a byte-identical passthrough rather than a broken path.
-func TestD1RelationBatchRed(t *testing.T) {
-	db := relE2EDB(t)
-	defer db.Close()
-	var seen []string
-	grouped, err := relationThroughLeaves(BindLeafTransport(ContextForDB(db), "sqlite"), relParentSQL, relChildSQL, "id", "parent_id", "kids", wire.WireNull())
-	if err != nil {
-		t.Fatalf("relation through leaves: %v", err)
-	}
-	if got := childrenUnder(t, grouped, 0, "kids"); got != 2 {
-		t.Fatalf("relation load: got %d want 2", got)
-	}
-	if len(seen) != 0 {
-		t.Errorf("RED: expected no observation, got %v", seen)
+	if !reflect.DeepEqual(seen, []string{parents, children}) {
+		t.Errorf("the middleware saw %q", seen)
 	}
 }
 

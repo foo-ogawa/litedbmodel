@@ -7,12 +7,9 @@ namespace LiteDbModel\Runtime;
 /**
  * litedbmodel v2 SCP — the render-layer placeholder resolution (PHP, spec §8).
  *
- * The self-built `SqlBundle`/`ReadGraph` execution was deleted (#227): the only execution path is the
- * bc-generated `php-native` module calling the leaf transport ({@see Leaves::withTransport()}). What remains
- * here are the final render-layer helpers the leaf transport (`{@see Leaves}::executeSQL`) — and the
- * conformance runner's expected-value encoder — apply once a statement's SQL text AND its bound params
- * are final: resolve each deferred PG array-cast token from the array that fills it, encode a PG array
- * literal PDO can bind, and rewrite `?` → the dialect placeholder form (`$N` for Postgres).
+ * What a statement takes once its SQL text and its values are final: the dialect's placeholder form (`$N` for
+ * Postgres), and a PG array as the literal PDO can bind. The generated module's statements ({@see Rt}) and the
+ * conformance runner's expected-value encoder apply them.
  */
 final class StaticBundle
 {
@@ -232,56 +229,5 @@ final class StaticBundle
             }
         }
         return '{' . implode(',', $parts) . '}';
-    }
-
-    // ── Deferred PG array-cast resolution (#46 — mirrors compile-relation.ts) ────
-
-    /** The DEFERRED PG array-cast placeholder, resolved at render from the bound array. */
-    private const PG_ARRAY_CAST_TOKEN = '@@PG_ARRAY_CAST@@';
-
-    /**
-     * Port of the ORIGINAL inferPgArrayType (v1 LazyRelation): the element type inferred from the
-     * sample values (no sqlCast at this schema-less surface). PHP has no bool/int subclass trap.
-     *
-     * @param list<mixed> $values
-     */
-    private static function inferPgArrayType(array $values): string
-    {
-        if (count($values) === 0) {
-            return 'text[]';
-        }
-        $sample = $values[0];
-        if (is_bool($sample)) {
-            return 'boolean[]';
-        }
-        if (is_int($sample)) {
-            return 'bigint[]';
-        }
-        if (is_float($sample)) {
-            return 'numeric[]';
-        }
-        return 'text[]';
-    }
-
-    /**
-     * Resolve the FIRST unresolved cast token to the element type inferred from $values (mirrors TS
-     * resolvePgArrayCast). SQL with no token is unchanged.
-     *
-     * An EMPTY list tells no type, and a guessed `text[]` does not compare with a non-text column, so
-     * `= ANY(?)` is left uncast: PostgreSQL then types the param from the column.
-     *
-     * @param list<mixed> $values
-     */
-    public static function resolvePgArrayCast(string $sql, array $values): string
-    {
-        $at = strpos($sql, self::PG_ARRAY_CAST_TOKEN);
-        if ($at === false) {
-            return $sql;
-        }
-        [$head, $after] = [substr($sql, 0, $at), substr($sql, $at + strlen(self::PG_ARRAY_CAST_TOKEN))];
-        if ($values === [] && str_ends_with($head, 'ANY(?::')) {
-            return substr($head, 0, -2) . $after;
-        }
-        return $head . self::inferPgArrayType($values) . $after;
     }
 }

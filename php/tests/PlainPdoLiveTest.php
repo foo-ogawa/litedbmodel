@@ -114,8 +114,9 @@ final class PlainPdoLiveTest extends TestCase
             ));
 
             $in = ['sqlite' => 'IN (SELECT value FROM json_each(?))', 'postgres' => '= ANY(?::int[])', 'mysql' => "IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS (v INT PATH '$')) j)"][$dialect];
-            $rows = Leaves::executeSQL(['sql' => "SELECT id FROM {$t} WHERE id {$in} AND name IS NOT NULL ORDER BY id", 'params' => [[2, 4, 5]]]);
-            self::assertSame([2, 4], array_column($rows, 'id'));
+            $keys = $dialect === 'postgres' ? Rt::pgArray([2, 4, 5]) : Rt::jsonArray([2, 4, 5]);
+            $rows = Rt::query("SELECT id FROM {$t} WHERE id {$in} AND name IS NOT NULL ORDER BY id", [$keys], ['id']);
+            self::assertSame([[2], [4]], $rows);
         });
     }
 

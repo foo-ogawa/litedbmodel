@@ -36,6 +36,47 @@ const user = await repo.findById({ id });       // 新（行か null）
 - 親が 0 件の時（親のキーが全て NULL の時を含む）は、関連の SQL を実行しない。結果は同じで、middleware に届く文の数が減る。
 - 型の違う値を読んだら、残りの SQL を実行せずに失敗する。前は、全部の SQL を実行した後に失敗していた。
 
+#### 生成の手順（#455）
+
+生成したコードが、ランタイムの関数を直接呼ぶ形になった。behavior-contracts 0.14.0 で、次のとおりに直してから生成し直す。
+
+宣言を TypeScript に変換する所から、`leafImport` を外す。渡したままだと、
+`emit: 'leafImport' is no longer used: the generated module calls the runtime directly. Remove it from the spec.` で失敗する。
+
+```ts
+emitBehaviorModule({ behavior: 'Repo', dialect: 'postgres', leafImport: '…/leaf-transport.js', endpoints });  // 前
+emitBehaviorModule({ behavior: 'Repo', dialect: 'postgres', endpoints });                                      // 新
+```
+
+`bc generate` の引数から、`--leaf-transport` と `--leaf-transport-import` を外す。TypeScript は `--lang` も変わる。
+
+```bash
+bc generate --from repo.ts --behavior Repo --out repo.gen.ts --lang typescript-native                                                 # 前
+bc generate --from repo.ts --behavior Repo --out repo.gen.ts --lang typescript-typed --runtime-import behavior-contracts/runtime      # 新
+```
+
+TypeScript は、生成したモジュールの結び方も変わる。Go・Python・PHP・Rust の結び方と呼び方は変わらない。
+
+```ts
+const repo = bindTypedAsync(leafHandlersAsync({ execAsync: ctx, dialect: 'postgres' }));  // 前
+const repo = bindAsync(new AsyncSqlRuntime({ execAsync: ctx, dialect: 'postgres' }));     // 新
+
+const repo = bindTyped(leafHandlers({ exec: ctx, dialect: 'sqlite' }));                   // 前（SQLite）
+const repo = bind(new SqlRuntime({ exec: ctx, dialect: 'sqlite' }));                      // 新（SQLite）
+```
+
+生成したコードだけが使っていた、前の口を削除した。自分のコードから呼んでいる所は、新しい口に直す。
+
+| 言語 | 削除した口 | 新しい口 |
+|---|---|---|
+| TypeScript（`litedbmodel/scp`） | `Db`・`LEAF_TRANSPORT_SYMBOLS`・`leafHandlers`・`leafHandlersAsync`・`LeafContext`・`AsyncLeafContext`・`executeSQL`・`executeSQLAsync`・`prepareSql`・`assembleDynamicWhere` | `SqlRuntime`・`AsyncSqlRuntime` |
+| Go | `ExecuteSQL` | `Query`・`QueryRow`・`QueryOne`・`Exec` |
+| Python | `execute_sql`、`leaves` の `resolve_pg_array_cast`・`infer_pg_array_type`・`PG_ARRAY_CAST_TOKEN` | `rt` の `query`・`execute` |
+| PHP | `Leaves::executeSQL`、`StaticBundle::resolvePgArrayCast` | `Rt::query`・`Rt::exec` |
+| TypeScript・Go・Python・PHP | 関連の組み分け: `pluck`・`group`（TypeScript）、`PluckKeys`・`GroupChildren`（Go）、`pluck_keys`・`group_children` と `grouping`（Python）、`Leaves::pluckKeys`・`Leaves::groupChildren` と `Grouping`（PHP） | なし。生成したコードの中で組み分ける |
+
+手で書いた SQL を流す口（`rawExecute` など）は変わらない。
+
 #### 値の形（#455）
 
 新しい値の一覧は README の「Values in generated code」。日時・小数・JSON は、DB が返す文字列のままになる。
@@ -300,6 +341,12 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
   `@behavior` のメソッドを自身で記述し、関連や `IN` の検索を行っている場合が対象で、型を宣言したモデルから生成したコードは影響しない（#450）。
 - 生成（2.2.0〜2.3.12）: `select` に関連のキー列が無いと、`with` で指定した関連がエラーにならず空で返っていた。生成の時にエラーにするよう修正した。
   エラーになった場合は、表示されたキー列を `select` に加えて生成し直す（#448）。
+- 生成したコードの関連（生成し直した後、#455）:
+  - PostgreSQL: NUMERIC の列を子の側のキーにした関連が、`operator does not exist: numeric = text` で失敗していた。読めるよう修正した。
+  - Go・Python: 端数のある小数と文字列のキー（`1.5` と `"1.5"`）の子が、付いていなかった。ほかの言語と同じく付くよう修正した。
+  - 数・真偽の列を親、文字列の列を子にした関連は、DB と言語によって子が付かないか失敗する。生成の時に、その関連の名前を挙げて警告する。
+    2 つの列を同じ型で宣言する。
+  - Python（MySQL）: 小数の秒の桁数が違う列（`DATETIME(3)` と `DATETIME(6)`）どうしの関連は、ほかの言語と同じく付かなくなる。桁数をそろえる。
 
 - TypeScript・Python・PHP: MySQL で、`RETURNING` を使う書き込みをトランザクションの外で実行して失敗し、取り消し（`ROLLBACK`）も失敗すると、
   書き込みの失敗の代わりに取り消しの失敗が返っていた。書き込みの失敗を返すよう修正した。

@@ -205,6 +205,7 @@ final class FieldLiveTest extends TestCase
         self::assertSame('MISSING_PROP', self::errorOf(static fn () => Field::stringList(AbsentColumn::Value, 'M', 'v'))->failureCode);
     }
 
+    // @verifies FR-404
     public function testOtherFieldsFailWithTheirNames(): void
     {
         self::assertSame([3, 3], [Field::int(3.0, 'M', 'a'), Field::optInt(3.0, 'M', 'a')]);

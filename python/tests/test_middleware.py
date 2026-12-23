@@ -41,6 +41,7 @@ from litedbmodel_runtime import (
     raw_execute,
     raw_query,
     register_middleware,
+    rt,
     run as seam_run,
     run_guarded,
     run_method,
@@ -49,6 +50,7 @@ from litedbmodel_runtime import (
     with_middleware_scope,
 )
 from litedbmodel_runtime.exec_context import current_context
+from litedbmodel_runtime.leaves import with_leaf_transport
 
 
 def _fresh_db() -> sqlite3.Connection:
@@ -449,7 +451,7 @@ def test_tx_control_is_exempt_from_write_tx_guard():
 # ── D1 END-TO-END: a real relation-BATCH read is observed by a registered middleware ──
 
 
-#: The two statements a relation issues, as the codegen path issues them (three leaves, no other entry).
+#: The two statements a relation issues.
 _REL_PARENT_SQL = "SELECT id, name FROM parent WHERE id = 1"
 _REL_CHILD_SQL = "SELECT id, parent_id, label FROM child WHERE parent_id IN (SELECT value FROM json_each(?))"
 
@@ -464,43 +466,29 @@ def _rel_db() -> sqlite3.Connection:
     return conn
 
 
-# @verifies FR-902
-def test_middleware_observes_relation_batch_sql_end_to_end(relation_through_leaves):
-    """A registered middleware observes BOTH statements of a relation, on the path PRODUCTION takes.
+def _relation():
+    """A relation as a generated module reads it: the parents, then the children of their keys."""
 
-    A generated module reaches a relation through the three leaves only, so the parent read and the
-    batched child fetch are two ``executeSQL`` calls — each crossing the central seam over the ctx the
-    transport is bound to (``with_leaf_transport``), which is what makes them middleware-visible."""
-    conn = _rel_db()
+    def body():
+        keys = [id_ for id_, _ in rt.query(_REL_PARENT_SQL, (), ("id", "name"))]
+        return list(rt.query(_REL_CHILD_SQL, (rt.json_array(keys),), ("id", "parent_id", "label")))
+
+    return with_leaf_transport(SqliteDriver(_rel_db()), "sqlite", body)
+
+
+# @verifies FR-902
+def test_middleware_observes_relation_batch_sql_end_to_end():
+    """A registered middleware sees BOTH statements of a relation; without one the relation gives the same rows."""
     seen = []
-    result = {}
+    children = [(10, 1, "a"), (11, 1, "b")]
+    assert (_relation(), seen) == (children, [])
 
     def scope():
         use(create_middleware(execute=lambda st, nxt, sql, params: (seen.append(sql), nxt(sql, params))[1]))
-        result["grouped"] = relation_through_leaves(
-            SqliteDriver(conn), "sqlite", _REL_PARENT_SQL, _REL_CHILD_SQL, "id", "parent_id", "kids"
-        )
+        return _relation()
 
-    with_middleware_scope(scope)
-    # The relation actually loaded (2 children under parent 1) — a genuine two-statement read, not a
-    # middleware fixture that observed an empty result.
-    assert len(result["grouped"][0]["kids"]) == 2
-    assert result["grouped"][0]["kids"][0]["label"] == "a"
-    # The middleware saw the batched child fetch AND the parent read.
-    assert any("from child" in s.lower() for s in seen), seen
-    assert any("from parent" in s.lower() for s in seen), seen
-
-
-def test_red_relation_batch_not_observed_without_registration(relation_through_leaves):
-    conn = _rel_db()
-    seen = []
-    # No middleware registered → both statements run as a byte-identical passthrough.
-    grouped = relation_through_leaves(
-        SqliteDriver(conn), "sqlite", _REL_PARENT_SQL, _REL_CHILD_SQL, "id", "parent_id", "kids"
-    )
-    # The read still WORKS (byte-identical) — the relation loaded — but nothing was observed.
-    assert len(grouped[0]["kids"]) == 2
-    assert not any("from child" in s.lower() for s in seen)
+    assert with_middleware_scope(scope) == children
+    assert seen == [_REL_PARENT_SQL, _REL_CHILD_SQL]
 
 
 # ── D2: method-level hooks ─────────────────────────────────────────────────────

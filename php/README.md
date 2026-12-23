@@ -1,22 +1,19 @@
 # litedbmodel/runtime (PHP)
 
 The PHP leg of the litedbmodel v2 SCP multi-language runtime. A `bc generate --lang php-native` module
-is plain PHP with no behavior-contracts runtime; it calls the three leaf transports this package
-provides — `Leaves::executeSQL` / `Leaves::pluckKeys` / `Leaves::groupChildren` — wired to the central
-execute/run seam, connection routing, transactions, and the render-layer placeholder resolution.
-Semantics-identical to the TS reference (`src/scp`).
+is plain PHP with no behavior-contracts runtime; it calls the static methods of `Rt`, which this package
+wires to the central execute/run seam, connection routing, transactions, and the render-layer placeholder
+resolution. Semantics-identical to the TS reference (`src/scp`).
 
 The generated module reproduces the frozen corpus byte-for-byte: same SQL across all three dialects,
 executed on real PDO SQLite and on the live PG/MySQL cross-language pass.
 
 ## Calling a generated module
 
-The module is generated with the transports baked in:
+Generate the module:
 
 ```bash
-bc generate --from <model>.ts --lang php-native \
-  --leaf-transport executeSQL=executeSQL pluck=pluckKeys group=groupChildren \
-  --leaf-transport-import 'LiteDbModel\Runtime\Leaves'
+bc generate --from <model>.ts --behavior <Class> --out <module>.php --lang php-native
 ```
 
 Its `require` returns an object whose public static methods are the authored entries. The execution
@@ -95,12 +92,12 @@ The package has no behavior-contracts dependency.
 ```
 php/
   composer.json                       # package litedbmodel/runtime
-  src/Leaves.php                      # the op-agnostic leaf transport (executeSQL/pluckKeys/groupChildren) + withTransport()
-  src/Rt.php                          # the statement functions of a module that reads rows by position
+  src/Leaves.php                      # withTransport(): binds the context a module runs on
+  src/Rt.php                          # the statement functions a module calls
   src/Field.php                       # reads one field of such a row as its declared type
   src/ExecutionContext.php            # the ExecutionContext + central execute/run/runGuarded seam + transaction()
   src/Runtime.php                     # the in-source version mirror (scripts/sync-versions.mjs SSoT)
-  src/StaticBundle.php                # the render-layer placeholder resolution (?→$N, PG array-cast)
+  src/StaticBundle.php                # the render-layer placeholder resolution (?→$N, a PG array literal)
   src/Dialect.php                     # dialect strategy (finalizePlaceholders / orderByNulls)
   src/SqlFailure.php                  # PDO error → SCP failure mapping (port of src/scp/errors.ts)
   conformance/behaviors_<dialect>.php # generated php-native modules for the live-DB corpus

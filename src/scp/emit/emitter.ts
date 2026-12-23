@@ -968,6 +968,7 @@ interface RelationLevel {
  * How the two columns a relation links are compared when they are declared with different types; `null` when they are
  * alike. A boolean the database keeps as a number is written `1` / `0` there, also when it is compared as text.
  */
+// @implements FR-202
 function keyComparison(parent: string, child: string, dialect: DialectName): 'number' | 'text' | 'digits' | null {
   const types = [sqlTypeToBcScalar(parent), sqlTypeToBcScalar(child)];
   if (types[0] === types[1]) return null;

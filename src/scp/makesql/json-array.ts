@@ -204,7 +204,7 @@ export function tupleInPredicate(
 
 /**
  * Encode an array as the ONE JSON param a server-side form expands — the SINGLE array encoder, shared
- * by {@link inListJson} (the imperative path) and the leaf transport's `encodeParams` (the generated
+ * by {@link inListJson} (the imperative path) and `runtime.ts` (the generated
  * path), so the two can never diverge. MySQL/SQLite bind every array this way; PostgreSQL binds its
  * scalar arrays natively and only its composite key TUPLE sets here ({@link tupleInPredicate} /
  * the composite relation batch):

@@ -9,7 +9,7 @@ import mysql from 'mysql2/promise';
 import pg from 'pg';
 import {
   AsyncSqlRuntime, ConnectionRegistry, LimitExceededError, configurePgDeboxTypeParsers, PooledAsyncContext, SqlRuntime, WriteInReadOnlyContextError, WriteOutsideTransactionError,
-  WriterStickyClock, contextForDriver, createMiddleware, leafHandlers, leafHandlersAsync, mysqlConnectionPool, mysqlDeboxPoolOptions, pgConnectionPool,
+  WriterStickyClock, contextForDriver, createMiddleware, mysqlConnectionPool, mysqlDeboxPoolOptions, pgConnectionPool,
   runGuarded, runGuardedAsync, sqlFailureOf, transaction, use, withReadOnly, withWriter, type AsyncConnectionPool,
 } from '../../src/scp';
 import { DBModel, TransactionClosedError, closeAllPools, column, model } from '../../src';
@@ -32,7 +32,6 @@ interface Engine {
   /** How many connections were taken since the last call. */
   taken(): number;
   guarded(sql: string): unknown;
-  leaf(sql: string, params: readonly unknown[], returning: boolean): unknown;
   /** Run SQL on a connection of the test's own. */
   own(sql: string): Promise<unknown>;
 }
@@ -51,14 +50,12 @@ function asyncEngine(name: 'postgres' | 'mysql', pool: AsyncConnectionPool, own:
   let count = 0;
   const [ctx, otherCtx] = [0, 1].map(() => new PooledAsyncContext(counting(pool, () => void count++)));
   const [rt, other] = [ctx, otherCtx].map((execAsync) => new AsyncSqlRuntime({ execAsync, dialect: name }));
-  const leaves = leafHandlersAsync({ execAsync: ctx, dialect: name });
   return {
     name, rt, other, own,
     tx: (body, on = rt) => transaction(on === rt ? ctx : otherCtx, async () => body(), { retryOnError: false }, name),
     stored: async () => format(await rows()),
     taken: () => { const n = count; count = 0; return n; },
     guarded: (sql) => runGuardedAsync(ctx, sql, [], 'INSERT'),
-    leaf: (sql, params, returning) => leaves.executeSQL({ sql, params, opts: { db: null, write: { returning }, whereDynamic: null, guard: null } } as never, {} as never),
   };
 }
 
@@ -68,7 +65,6 @@ beforeAll(async () => {
   const rt = new SqlRuntime({ exec, dialect: 'sqlite' });
   const other = new SqlRuntime({ exec: contextForDriver(otherDb), dialect: 'sqlite' });
   for (const d of [db, otherDb]) d.exec(`CREATE TABLE ${T} (id INT PRIMARY KEY, v INT NOT NULL)`);
-  const leaves = leafHandlers({ exec, dialect: 'sqlite' });
   engines.push({
     name: 'sqlite', rt, other,
     async tx(body, on = rt) {
@@ -86,7 +82,6 @@ beforeAll(async () => {
     stored: async () => format([...db.prepare(SELECT).all(), ...otherDb.prepare(SELECT).all()] as { id: unknown; v: unknown }[]),
     taken: () => 0,
     guarded: (sql) => runGuarded(exec, sql, [], 'INSERT'),
-    leaf: (sql, params, returning) => leaves.executeSQL({ sql, params, opts: { db: null, write: { returning }, whereDynamic: null, guard: null } } as never, {} as never),
     own: async (sql) => void [db, otherDb].forEach((d) => d.exec(sql)),
   });
 
@@ -163,8 +158,6 @@ const WRITES: readonly (readonly [string, (e: Engine) => unknown, stored: string
   ['upsert', (e) => run(e.rt, e.name === 'mysql' ? `INSERT INTO ${T} (id, v) VALUES (1, 12) ON DUPLICATE KEY UPDATE v = 12` : `INSERT INTO ${T} (id, v) VALUES (1, 12) ON CONFLICT (id) DO UPDATE SET v = 12`), '1=12'],
   ['returning', (e) => (e.rt as AsyncSqlRuntime).query(e.rt.statement(`INSERT INTO ${T} (id, v) VALUES (?, ?) RETURNING id, v${e.name === 'mysql' ? ' /*scp:pk=id;ai=*/' : ''}`, { write: true }), [4, 40]), '1=10 4=40'],
   ['queryWhere', (e) => (e.rt as AsyncSqlRuntime).queryWhere(e.rt.statement(`UPDATE ${T} SET v = 13`, { write: true }), [], { frags: [{ skipped: false, sql: 'id = ?', params: [1n] }], lead: 'WHERE', tail: e.name === 'mysql' ? '' : ' RETURNING id', tailParams: [] } as never), '1=13'],
-  ['leaf', (e) => e.leaf(`INSERT INTO ${T} (id, v) VALUES (5, 50)`, [], false), '1=10 5=50'],
-  ['leaf returning', (e) => e.leaf(`INSERT INTO ${T} (id, v) VALUES (?, ?) RETURNING id${e.name === 'mysql' ? ' /*scp:pk=id;ai=*/' : ''}`, [6, 60], true), '1=10 6=60'],
   ['runGuarded', (e) => e.guarded(`INSERT INTO ${T} (id, v) VALUES (7, 70)`), '1=10 7=70'],
 ];
 

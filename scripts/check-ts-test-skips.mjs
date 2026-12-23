@@ -153,7 +153,6 @@ const LIVE_FILES = [
   'test/integration/ReadSentAgain.test.ts',
   'test/integration/ReadmeConformance.test.ts',
   'test/integration/RelationColumns.test.ts',
-  'test/integration/RelationNestedGraph.test.ts',
   'test/integration/RelationStatements.test.ts',
   'test/integration/ScpDialect.test.ts',
   'test/integration/ScpMiddleware.test.ts',

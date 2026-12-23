@@ -20,7 +20,7 @@
  *      around the connection-resolve terminal.
  *   2. **method-level hook** — at the ORM operation boundary, keyed by the operation KIND
  *      (`find`/`findOne`/`findById`/`count`/`create`/`createMany`/`update`/`updateMany`/`delete`/
- *      `query`). In v2 the "methods" map onto the read (leaf `executeSQL`) / write (`executeTransactionAsync`)
+ *      `query`). In v2 the "methods" map onto the read / write (`executeTransactionAsync`)
  *      operations tagged with their {@link MethodKind}; {@link runMethod} folds the matching method
  *      hooks around the operation. A method hook runs before/after (around) the whole operation and
  *      can rewrite its args / short-circuit its result.

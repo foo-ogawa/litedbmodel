@@ -95,11 +95,6 @@ final class WriteTransactionLiveTest extends TestCase
         $upsert = $dialect === 'mysql' ? 'ON DUPLICATE KEY UPDATE name = VALUES(name)' : 'ON CONFLICT (id) DO UPDATE SET name = excluded.name';
         $insert = "INSERT INTO {$t} (id, name) VALUES (?, ?)";
         $returning = "{$insert} RETURNING id, name{$hint}";
-        $leaf = static fn (string $sql, bool $rows): callable => static fn (): array => Leaves::executeSQL([
-            'sql' => $sql,
-            'params' => [3, 'c'],
-            'opts' => (object) ['db' => null, 'write' => (object) ['returning' => $rows], 'whereDynamic' => null, 'guard' => null],
-        ]);
         return [
             'insert' => static fn () => Rt::exec($insert, [3, 'c']),
             'update' => static fn () => Rt::exec("UPDATE {$t} SET name = ? WHERE id = ?", ['x', 1]),
@@ -110,8 +105,6 @@ final class WriteTransactionLiveTest extends TestCase
             'returning, one' => static fn () => Rt::queryOne($returning, [3, 'c'], self::COLUMNS, write: true),
             'returning, at most one' => static fn () => Rt::queryOptional($returning, [3, 'c'], self::COLUMNS, write: true),
             'returning, named' => static fn () => Rt::queryNamed($returning, [3, 'c'], $at, write: true),
-            'leaf' => $leaf($insert, false),
-            'leaf, returning' => $leaf($returning, true),
             'guarded' => static fn () => runGuarded($ctx, $insert, [3, 'c'], 'INSERT', $t),
         ];
     }

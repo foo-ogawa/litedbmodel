@@ -5,7 +5,7 @@ The Go leg of the litedbmodel v2 SCP multi-language runtime. It is the shared ru
 
 **Status: implemented.** There is no litedbmodel-owned bundle/read-graph/tx-plan execution (the
 self-built `SqlBundle`/`ReadGraph` surface was removed in #227): a BC-generated native module drives
-the closed-set orchestration and calls the leaf handlers directly. The leg passes the full frozen
+the closed-set orchestration and calls this package's functions directly. The leg passes the full frozen
 conformance corpus (SQL byte-for-byte across all three dialects) against real in-proc SQLite + the
 live PG/MySQL cross-language pass.
 
@@ -14,8 +14,8 @@ live PG/MySQL cross-language pass.
 - **`litedbmodel_runtime/`** — the shared runtime the generated native module binds to:
   - `query.go` / `row.go` — what a generated module calls with ordinary arguments: `Query` (rows one at a time),
     `QueryRow` (at most one), `QueryOne` (exactly one), `Exec`, and the column readers of `Row` (`Int`, `OptText`, …).
-  - `leaf_transport.go` — the op-agnostic leaf transport (`executeSQL` / `pluck` / `group`), the
-    leaf catalog of the wire plane, plus the render-layer placeholder resolution (`?`→`$N`
+  - `leaf_transport.go` — `BindLeafTransport`, which puts the connection and the dialect a module runs on in its
+    context, plus the render-layer placeholder resolution (`?`→`$N`
     quote-aware + the deferred PG array-cast) that a statement's final SQL passes through.
   - `exec_context.go` / `middleware.go` — the `ExecutionContext` + the central `Execute`/`Run`/
     `RunGuarded` seam every SQL funnels through, and the middleware chain.
@@ -23,7 +23,7 @@ live PG/MySQL cross-language pass.
     pool / writer-sticky / per-execution tx ownership, and the live PG/MySQL drivers.
   - `dialect.go` — the closed dialect strategy (SSoT): `orderByNulls` (native NULLS for PG/SQLite,
     `IS NULL` emulation for MySQL), the placeholder finalize form — ported from `src/scp/dialect.ts`.
-  - `grouping.go` / `wire/` — the shared grouping SSoT + the de-box wire layer.
+  - `wire/` — the value and failure types a generated module shares with this package.
   - `postgres.go` / `mysqlstmt.go` / `sqldb.go` — what makes the drivers answer alike: the PostgreSQL connections that
     read the server's text, the MySQL statements prepared per argument types, the `database/sql` seam and value
     marshalling.
@@ -74,7 +74,7 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 ## bc runtime-core is CONSUMED, not reimplemented
 
 The generic Expression-IR evaluation AND the plan/map/wire/output orchestration live in the
-bc-GENERATED native module (compiled from the declared endpoints), which calls the leaf handlers by
+bc-GENERATED native module (compiled from the declared endpoints), which calls this package by
 straight-line native code. The runtime delegates to the shared common core
 `github.com/foo-ogawa/behavior-contracts/go`, **consumed via the published VCS tag `go/v0.2.0`**
 (mirroring graphddb). No local `replace` onto a sibling checkout — the `check-no-local-deps` gate

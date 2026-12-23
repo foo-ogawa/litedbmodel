@@ -37,7 +37,7 @@
  * This module is the TypeScript member of a 5-language SSoT: `rust/litedbmodel_runtime/src/livedb.rs`
  * (`build_mysql_reselect`), `go/litedbmodel_runtime/livedb.go`, `python/litedbmodel_runtime/driver.py`
  * and `php/src/LiveDb.php` derive the identical write/select/bind triple. Every TS execution path —
- * the generated (codegen) leaf `executeSQL`, the mode-2 transaction plan, and the v1 MySQL driver
+ * generated code, the mode-2 transaction plan, and the v1 MySQL driver
  * (`src/drivers/mysql.ts`, DBModel with a v1 middleware registered) — runs it through the ONE executor
  * (`pool-executor.mysqlReturning`), so they cannot return different rows.
  */

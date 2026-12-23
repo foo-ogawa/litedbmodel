@@ -40,9 +40,11 @@ import {
   type AsyncExecutionContext,
   type PooledAsyncContext,
   checkWriteAllowed,
+  executeAsync,
+  runAsync,
   withTransactionAsync,
 } from '../exec-context';
-import { executeSQLAsync, type AsyncLeafContext } from '../leaves';
+import { prepareSql } from '../runtime';
 import { type TransactionOptions } from '../tx-options';
 import { isConnectionError } from '../../connection-errors';
 import { DBConditions, type ConditionObject } from '../../DBConditions';
@@ -716,10 +718,10 @@ function toDriverParam(v: Value, dialect: MakeSQLDialect): unknown {
  * Evaluate a statement's makeSQL op against the tx scope to RAW `?` SQL + driver-coerced params:
  * evaluate each deferred Expression-IR param to a concrete value (bc `evaluateExpression`), assemble
  * the concrete `makeSQL` (splice nested makeSQL), and coerce each param to the driver form
- * ({@link toDriverParam}). Placeholder render (`?`→`$N`) is NOT done here — it is the transport leaf's
- * job (`executeSQL`) so a tx body statement rides the SAME op-independent transport as every read/write.
- * This is the single eval/assemble/coerce for both the sync leaf exec ({@link execStatement}) and the
- * placeholder-rendered {@link renderStatement} (async path + golden export).
+ * ({@link toDriverParam}). Placeholder render (`?`→`$N`) is NOT done here: `prepareSql` does it, as for
+ * every read/write.
+ * This is the single eval/assemble/coerce for the execution ({@link execStatementAsync}) and the
+ * placeholder-rendered {@link renderStatement} (golden export).
  */
 function evalAssemble(op: TxOp, scope: Scope, dialect: MakeSQLDialect): { sql: string; params: unknown[] } {
   const concrete: unknown[] = op.params.map((p) => evaluateExpression(p, scope));
@@ -729,8 +731,8 @@ function evalAssemble(op: TxOp, scope: Scope, dialect: MakeSQLDialect): { sql: s
 
 /**
  * Render a statement's makeSQL op against the tx scope to the dialect placeholder form ({@link
- * evalAssemble} + `?`→`$N`). Used by the ASYNC tx path ({@link execStatementAsync}) and the golden
- * export {@link renderTxStatement}; the SYNC path renders via the transport leaf ({@link execStatement}).
+ * evalAssemble} + `?`→`$N`), for the golden
+ * export {@link renderTxStatement}.
  */
 function renderStatement(op: TxOp, scope: Scope, dialect: MakeSQLDialect): { sql: string; params: unknown[] } {
   const { sql, params } = evalAssemble(op, scope, dialect);
@@ -752,8 +754,8 @@ export function renderTxStatement(op: TxOp, scope: Scope, dialect: MakeSQLDialec
 // ============================================================================
 
 /**
- * Run ONE rendered tx statement through the async seam — the SAME op-independent `executeSQL`
- * transport leaf every read/write rides. Returns `{ rows, changes }`.
+ * Run ONE rendered tx statement through the async seam every read/write rides. Returns
+ * `{ rows, changes }`.
  *
  * MySQL's missing RETURNING is NOT handled here: it is a property of the CONNECTION, and the mysql
  * connection adapter ({@link import('./pool-executor').mysqlConnectionPool}) owns it — so the mode-2
@@ -767,13 +769,14 @@ async function execStatementAsync(
   dialect: MakeSQLDialect,
 ): Promise<{ rows: Record<string, unknown>[]; changes: number }> {
   // Eval value-specs + assemble to RAW `?` SQL + coerced params (the SSoT `evalAssemble`, shared with
-  // the sync path). The leaf renders `?`→`$N` per dialect after the final SQL is assembled.
+  // the sync path); `?`→`$N` is rendered per dialect after the final SQL is assembled.
   const { sql, params } = evalAssemble(op, scope, dialect);
 
-  // A SELECT/RETURNING reads rows; a bare write returns the `[{changes,…}]` summary.
-  const hasReturn = /\bselect\b/i.test(sql.slice(0, 8)) || /\breturning\b/i.test(sql);
-  const out = await executeSQLAsync({ sql, params, write: { returning: hasReturn } }, { execAsync: ctx, dialect } satisfies AsyncLeafContext, undefined, true); // the plan was checked at its entry
-  return hasReturn ? { rows: out, changes: out.length } : { rows: [], changes: Number(out[0]?.changes ?? 0) };
+  // A SELECT/RETURNING reads rows; a bare write counts them. The plan was checked at its entry.
+  const { sql: rendered, bound, intent } = prepareSql({ sql, params, write: true }, dialect);
+  if (!/\bselect\b/i.test(sql.slice(0, 8)) && !/\breturning\b/i.test(sql)) return { rows: [], changes: Number((await runAsync(ctx, rendered, bound, intent)).changes) };
+  const rows = (await executeAsync(ctx, rendered, bound, intent)) as Record<string, unknown>[];
+  return { rows, changes: rows.length };
 }
 
 /**

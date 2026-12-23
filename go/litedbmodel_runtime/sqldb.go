@@ -211,8 +211,6 @@ func bindArgs(args []any, dialect string) (arrays bool, err error) {
 				args[i] = wholeAsInt(*t)
 			}
 			continue
-		case wire.WireValue:
-			args[i] = leafParam(t, dialect)
 		case []int64:
 			args[i], err = bindList(t, dialect)
 		case []string:

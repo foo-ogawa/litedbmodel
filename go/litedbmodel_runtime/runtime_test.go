@@ -7,7 +7,7 @@ import (
 	conf "github.com/foo-ogawa/litedbmodel/go/v2/conformance"
 )
 
-// ── render-layer placeholder resolution (the leaf transport's `?`→`$N` step) ────
+// ── render-layer placeholder resolution (the `?`→`$N` step) ────
 
 func TestRenderPlaceholdersQuoteAware(t *testing.T) {
 	if got := renderPlaceholders("SELECT '?' AS q WHERE a = ?", "postgres"); got != "SELECT '?' AS q WHERE a = $1" {

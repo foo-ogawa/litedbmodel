@@ -27,7 +27,7 @@ export type ComparisonOp = 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge' | 'like';
  * `<column> <op> <param>`. The parameter's TS type is resolved from the column's declared SQL type.
  *
  * `optional: true` makes the predicate a SKIP member: the parameter is nullable and the predicate is
- * DROPPED when it is null. Only such a predicate rides the dynamic-WHERE plan the `executeSQL` leaf
+ * DROPPED when it is null. Only such a predicate rides the dynamic-WHERE plan the runtime
  * assembles per call; a BOUNDED one is lowered into the emitted statement's static WHERE (CLAUDE.md §2).
  */
 export interface ComparePredicate {
@@ -111,7 +111,7 @@ export type Predicate = ComparePredicate | InPredicate | TupleInPredicate | Null
 /**
  * An eagerly-selected relation: the `@hasMany` / `@belongsTo` / `@hasOne` property name, optionally
  * with its OWN nested selections (users → posts → comments). Each level is ONE batched child query
- * (`pluck` → `executeSQL` → `group`), never one query per parent.
+ * (the parents' keys → the children of all of them → each to its parents), never one query per parent.
  */
 export type RelationSelection = string | { readonly name: string; readonly with?: readonly RelationSelection[] };
 

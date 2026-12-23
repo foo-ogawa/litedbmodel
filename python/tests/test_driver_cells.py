@@ -1,11 +1,9 @@
 """#363 — the live driver's cell canonicalization (``driver._scalar``) keeps every cell's exact value.
 
 psycopg (NUMERIC / BYTEA) and PyMySQL (DECIMAL / BINARY) hand those cells back as ``decimal.Decimal`` /
-``bytes``. ``_scalar`` used to round a Decimal through ``float`` and decode bytes with
-``errors='replace'``, so two different rows came back with ONE key: ``pluck`` deduped the two parents to
-one key and ``group`` attached one parent's children to both. The rows here are fed through the real
-pooled-row path (``_conn_all`` → ``_scalar``) by a DB-API cursor shaped like those
-drivers, then through the real relation leaves.
+``bytes``. Rounding a Decimal through ``float``, or decoding bytes with ``errors='replace'``, gives two different
+rows ONE key, and one parent the children of both. The rows here come through the real pooled-row path
+(``_conn_all`` → ``_scalar``) from a DB-API cursor shaped like those drivers.
 """
 
 from __future__ import annotations
@@ -15,7 +13,6 @@ from decimal import Decimal
 import pytest
 
 from litedbmodel_runtime.driver import _conn_all
-from litedbmodel_runtime.leaves import group_children, pluck_keys
 
 
 class _Cursor:
@@ -62,27 +59,6 @@ def test_decimal_cells_round_trip_exactly() -> None:
         )
     )
     assert rows == [{"a": "9007199254740993", "b": "12345.123456789012345678", "c": "0.0000001", "d": "NaN"}]
-
-
-def test_adjacent_big_numeric_parents_keep_their_own_children() -> None:
-    parents = _rows(
-        _Conn((["id", "owner"], [(Decimal("9007199254740992"), "A"), (Decimal("9007199254740993"), "B")]))
-    )
-    keys = pluck_keys({"rows": parents, "col": ["id"]})
-    assert keys == ["9007199254740992", "9007199254740993"]
-
-    children = _rows(
-        _Conn(
-            (
-                ["id", "account_id"],
-                [(1, Decimal("9007199254740992")), (2, Decimal("9007199254740993"))],
-            )
-        )
-    )
-    grouped = group_children(
-        {"parents": parents, "children": children, "pk": ["id"], "fk": ["account_id"], "into": "rows", "single": False}
-    )
-    assert [(g["owner"], [c["id"] for c in g["rows"]]) for g in grouped] == [("A", [1]), ("B", [2])]
 
 
 def test_bytes_cell_decodes_strictly() -> None:

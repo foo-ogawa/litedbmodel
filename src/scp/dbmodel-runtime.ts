@@ -46,7 +46,7 @@ export interface RuntimeContext {
    * The Phase A-E execution context (routing + middleware + tx-pinning) over real pools. This IS the
    * async read/write seam every statement funnels through — a v1-built SELECT via `DBModel.execute`,
    * a compiled write bundle via {@link executeWriteAsync}, and a generated read module via
-   * `bindAsync(leafHandlersAsync({ execAsync: ctx, dialect }))`.
+   * `bindAsync(new AsyncSqlRuntime({ execAsync: ctx, dialect }))`.
    */
   readonly ctx: PooledAsyncContext;
   /** The compiled SQL dialect (`postgres` / `mysql`). */

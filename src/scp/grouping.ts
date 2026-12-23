@@ -1,21 +1,16 @@
 /**
  * litedbmodel v2 SCP — the SHARED relation-grouping core (#141).
  *
- * The ONE implementation of relation key-identity + dedupe + parent grouping, used by BOTH surfaces
- * so there is a single source of truth (no duplicated grouping logic):
- *
- *   - the EAGER graph — the op-independent `pluck` / `group` leaves (`./leaves`), run by bc
- *     `bindBehaviors` (N+1-free: `parents → pluck → executeSQL(WHERE fk = ANY(keys)) → group`);
- *   - the RUNTIME lazy / declarative path — `./relation` `runRelationOp` / `distributeToParent`, the
- *     typed-object lazy prototype getters + declarative `with` (a lazy relation can't be a baked
- *     graph — it fires on property access — so it keeps this grouping at runtime, over the SAME core).
+ * The ONE implementation of relation key-identity + dedupe + parent grouping of `DBModel`: `./relation`
+ * `runRelationOp` / `distributeToParent`, the typed-object lazy prototype getters + declarative `with`. A lazy
+ * relation fires on property access, so it groups at runtime; generated code writes its own grouping.
  *
  * Nothing here touches SQL or a driver: it is pure in-memory grouping over already-fetched rows.
  */
 
 /**
  * A NUL separator no scalar `String(v)` contains, so distinct tuples never collide. Spelled as an
- * ESCAPE, the way `go/litedbmodel_runtime/grouping.go` and `php/src/Grouping.php` spell the same byte:
+ * ESCAPE:
  * a literal NUL in the source makes git treat the whole file as binary, so `git diff` reports only
  * "Binary files differ" and `git grep` only "Binary file matches", and the file stops being reviewable.
  */

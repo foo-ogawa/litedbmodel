@@ -1,6 +1,6 @@
 {
     "name": "litedbmodel/runtime",
-    "description": "litedbmodel v2 SCP PHP runtime — the leaf transport (executeSQL / pluckKeys / groupChildren), execution context, transactions and connection routing that a behavior-contracts php-native generated module calls. Semantics-identical to the TS reference.",
+    "description": "litedbmodel v2 SCP PHP runtime — the statement functions of the generated modules, execution context, transactions and connection routing that a behavior-contracts php-native generated module calls. Semantics-identical to the TS reference.",
     "type": "library",
     "license": "MIT",
     "require": {

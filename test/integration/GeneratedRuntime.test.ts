@@ -11,7 +11,7 @@ import { DBModel, Middleware, TransactionClosedError, closeAllPools, column, mod
 import { mysqlConfig, pgConfig } from '../helpers/setup';
 import {
   AsyncSqlRuntime, PooledAsyncContext, SqlRuntime, configurePgDeboxTypeParsers, contextForDriver, executeAsync,
-  leafHandlersAsync, stringListField, intListField, floatListField, boolListField, optIntList, LimitExceededError, mapSqliteError, mysqlConnectionPool, mysqlDeboxPoolOptions, numericTextField, optIntBool, optNumericText, boolField, intBoolField,
+  stringListField, intListField, floatListField, boolListField, optIntList, LimitExceededError, mapSqliteError, mysqlConnectionPool, mysqlDeboxPoolOptions, numericTextField, optIntBool, optNumericText, boolField, intBoolField,
   pgConnectionPool, sqlFailureOf, stringField, transaction, withTransactionAsync,
 } from '../../src/scp';
 
@@ -103,12 +103,6 @@ describe('values', () => {
     const [row] = await onPg.query(onPg.statement('SELECT NULL::int8[] AS a'), []);
     expect(optIntList(step, row.a, 'a')).toBeNull();
     expect(() => intListField(step, row.a, 'a')).toThrow(/TYPE_MISMATCH|null/);
-  });
-
-  it('the leaf transport reads them the same way', async () => {
-    const leaves = leafHandlersAsync({ execAsync: pgCtx, dialect: 'postgres' });
-    const rows = await leaves.executeSQL({ sql: "SELECT '{\"a\": 1}'::jsonb AS b, '{1.50}'::numeric[] AS n", params: [] } as never, {} as never);
-    expect(rows).toEqual({ ok: [{ b: '{"a": 1}', n: ['1.50'] }] });
   });
 
   it('booleans: a boolean of postgres, an integer of mysql and sqlite', async () => {

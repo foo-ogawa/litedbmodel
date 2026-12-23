@@ -29,11 +29,10 @@ from .dialect import to_dollar_placeholders
 from .driver import _scalar
 from .errors import LimitExceededError, RowCountError
 from .exec_context import ABSENT, READ_INTENT, WRITE_INTENT, StatementIntent, check_write_allowed, current_scope
-from .leaves import bind_statement, bound_scope, dynamic_where, json_array
+from .leaves import bound_scope, dynamic_where, json_array
 
 __all__ = [
     "BehaviorError",
-    "bind_lists",
     "check_limit",
     "dynamic_where",
     "exactly_one",
@@ -146,12 +145,6 @@ def exactly_one(rows: Sequence[Tuple[Any, ...]]) -> Tuple[Any, ...]:
 def check_limit(rows: Sequence[Tuple[Any, ...]], limit: int, model: Optional[str], relation: str) -> None:
     """The runaway cap of a relation's child fetch."""
     LimitExceededError.check(limit, len(rows), "relation", model, relation)
-
-
-def bind_lists(sql: str, params: Sequence[Any]) -> Tuple[str, List[Any]]:
-    """``sql`` / ``params`` of a statement that binds a list whose encoding is not known when the module is
-    generated: a native array or the JSON text the statement expands, per the bound dialect."""
-    return bind_statement(sql, params, bound_scope().dialect)
 
 
 # ── Cells ─────────────────────────────────────────────────────────────────────

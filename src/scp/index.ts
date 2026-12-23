@@ -4,12 +4,10 @@
  * The SQL-backend consumer layer over behavior-contracts (spec §1). litedbmodel supplies exactly four
  * things and nothing else:
  *
- *  1. **The leaf transport declaration** — `Db` (`@leaf static executeSQL / pluck / group`), the ONE
- *     `@leaf` catalog every authored / emitted model imports (`./leaf-transport`). `bc generate --from`
- *     reads it; there is no second declaration anywhere in the repo.
- *  2. **The leaf transport implementation** — `leafHandlers` / `leafHandlersAsync` (`./leaves`), the
- *     handler map a bc-generated TS module's `bind(handlers)` / `bindAsync(handlers)` consumes. This is
- *     the whole TS runtime seam: `bind(leafHandlers({ exec, dialect }))`.
+ *  1. **The lowering** — `emitBehaviorModule` (`./emit`): declared endpoints over decorated models → the SCP-restricted
+ *     TypeScript `bc generate --from` reads, each statement declared as a leaf that names the runtime function to call.
+ *  2. **What a generated TS module runs on** — `SqlRuntime` / `AsyncSqlRuntime` (`./runtime`) and the readers of a
+ *     column (`./fields`): `bindAsync(new AsyncSqlRuntime({ execAsync, dialect }))`.
  *  3. **The tuned SQL** — the `./makesql` subtree (dialect SELECT / INSERT / UPDATE / DELETE / relation
  *     / batch builders, byte-true to the v1 builders) and the write bundles + gate-first transaction
  *     plans built on it.
@@ -17,7 +15,7 @@
  *     the relation grouping core, the column-type de-box SoT, and the typed-object read surface.
  *
  * WIRING IS AUTOMATIC. A behavior is declared in TypeScript, bc compiles it, and the only per-language
- * hand-wiring is the harness calling the generated module's method with the handler map above. There is
+ * hand-wiring is handing the generated module the runtime above. There is
  * no runtime IR, no programmatic compile, and no runtime behavior dispatch in this package.
  */
 
@@ -77,20 +75,9 @@ export type {
   Mysql2ModuleLike,
 } from './makesql';
 
-// The op-INDEPENDENT leaf transport. `Db` is the `@leaf static` DECLARATION every authored / emitted
-// model imports (the single catalog `bc generate --from` reads); `leafHandlers`/`leafHandlersAsync` are
-// its executable bodies, injected into a generated module's `bind`/`bindAsync`.
-export { Db } from './leaf-transport';
-// The two dynamic-WHERE control-port types live WITH the leaf catalog (the `--from` SSoT), not the
-// runtime bodies; `ExecOptions` (the `opts` control record) and `CapGuard` (its `guard` struct) are
-// emitter-internal — the emitted module writes the literal, so nothing downstream names the type.
-export type { DynamicWhereFrag, DynamicWherePlan } from './leaf-transport';
-export { executeSQL, executeSQLAsync, pluck, group, leafHandlers, leafHandlersAsync, LEAF_TRANSPORT_SYMBOLS, assembleDynamicWhere } from './leaves';
-export type { LeafContext, AsyncLeafContext } from './leaves';
-
 // What typed generated code runs on: the statements, the columns of its rows, and the rows themselves.
-export { SqlRuntime, AsyncSqlRuntime, limitConcurrency, prepareSql } from './runtime';
-export type { SqlStatement, StatementOptions, WriteSummary } from './runtime';
+export { SqlRuntime, AsyncSqlRuntime, limitConcurrency } from './runtime';
+export type { DynamicWhereFrag, DynamicWherePlan, SqlStatement, StatementOptions, WriteSummary } from './runtime';
 export {
   stringField, optString, intField, optInt, int64Field, optInt64, floatField, optFloat, boolField, optBool,
   intBoolField, optIntBool, numericTextField, optNumericText, atMostOneRow, exactlyOneRow,

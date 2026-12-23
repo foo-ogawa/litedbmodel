@@ -121,7 +121,7 @@ export interface SelectDesc extends RowLockOptions {
  * The split exists because a DYNAMIC (SKIP) WHERE has to be spliced at exactly that boundary at RUN time
  * (CLAUDE.md §2), and this function is where the boundary IS: the WHERE clause is appended here and the
  * `GROUP BY` / `ORDER BY` / page / lock / append tail is appended right after it. Handing the two sides
- * over as text is what lets the five leaf transports CONCATENATE instead of re-DISCOVERING the boundary
+ * over as text is what lets the five runtimes CONCATENATE instead of re-DISCOVERING the boundary
  * by scanning the finished statement — a scan that cannot tell a nested statement's tail keyword from the
  * outer one's (#198) and cannot count a quoted `?` the way the placeholder render does (#202).
  */

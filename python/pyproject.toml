@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "litedbmodel-runtime"
 version = "2.4.0"
-description = "litedbmodel v2 SCP Python runtime: the op-agnostic leaf transports, execution context, drivers and relation grouping that the bc python-native modules call."
+description = "litedbmodel v2 SCP Python runtime: the statement functions, execution context and drivers that the bc python-native modules call."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }

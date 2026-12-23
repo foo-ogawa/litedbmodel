@@ -9,8 +9,8 @@ promise — **同一宣言 + 入力 → 同一 SQL + 同一結果** — across d
 decorated models + DECLARED endpoints (harness.ts fixtures — no SQL anywhere)
   → emitBehaviorModule                    the library's lowering (src/scp/emit)
   → tsc --strict over the emitted source  bc's authoring requirement
-  → bc generate --lang typescript-native  the real CLI; no litedbmodel code in the path
-  → bindTyped(leafHandlers(ctx))          the ONLY hand-wiring: calling the generated method
+  → bc generate --lang typescript-typed   the real CLI; no litedbmodel code in the path
+  → bind(new SqlRuntime(ctx))             the ONLY hand-wiring: calling the generated method
   → SQLite (in-memory) / live PostgreSQL / live MySQL
 ```
 
@@ -38,8 +38,8 @@ relation CONTENT contracts. It is part of `vitest run`.
 
 | suite     | what one vector pins                                                                      |
 |-----------|-------------------------------------------------------------------------------------------|
-| `exec`    | one endpoint call on one dialect: the ordered `{sql, params}` the transport handed the driver, the FULL materialized result (nested relation children included), and — for a write — the resulting DB state |
-| `guard`   | a read whose baked runaway cap is exceeded, and the `LimitExceededError` it raises: `findHardLimit` bakes `LIMIT cap + 1` and the READ BOUNDARY throws; `hasManyHardLimit` (or a per-relation override) rides on the relation child fetch and the `executeSQL` TRANSPORT throws — the raw child rows exist nowhere else, so the vector's statements stop at the fetch that overran |
+| `exec`    | one endpoint call on one dialect: the ordered `{sql, params}` the runtime handed the driver, the FULL materialized result (nested relation children included), and — for a write — the resulting DB state |
+| `guard`   | a read whose baked runaway cap is exceeded, and the `LimitExceededError` it raises: `findHardLimit` bakes `LIMIT cap + 1` and the READ BOUNDARY throws; `hasManyHardLimit` (or a per-relation override) rides on the relation child fetch and the RUNTIME throws — the raw child rows exist nowhere else, so the vector's statements stop at the fetch that overran |
 | `dialect` | the `orderByNulls` dialect primitive                                                      |
 
 The SQL golden and the result golden come from the SAME execution, so a rendered statement in the

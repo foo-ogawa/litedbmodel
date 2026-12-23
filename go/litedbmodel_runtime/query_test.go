@@ -219,8 +219,8 @@ func TestSqlFailureOfSqlite(t *testing.T) {
 	}
 }
 
-// The optional conditions of the two entries — the statement functions and the wire plane's [ExecuteSQL] — make one
-// statement.
+// The optional conditions that are not skipped, and only their arguments, are in the statement.
+// @verifies FR-708
 func TestDynamicWhere(t *testing.T) {
 	db := mustMemory(t)
 	if _, err := db.Exec("CREATE TABLE item (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO item VALUES (1, 'a'), (2, 'b'), (3, 'c')"); err != nil {
@@ -234,26 +234,27 @@ func TestDynamicWhere(t *testing.T) {
 		return next(sql, args)
 	}})
 	ctx := BindLeafTransport(ContextForDBCtx(goCtx, db), "sqlite")
-	for _, skip := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
+	const head, tail = "SELECT id, name FROM item WHERE id < ?", " ORDER BY id LIMIT ?"
+	for _, c := range []struct {
+		skip [2]bool
+		want string
+		rows []string
+	}{
+		{[2]bool{false, false}, head + " AND id > ? AND name <> ?" + tail + "[10 1 c 9]", []string{"2 b"}},
+		{[2]bool{true, false}, head + " AND name <> ?" + tail + "[10 c 9]", []string{"1 a", "2 b"}},
+		{[2]bool{false, true}, head + " AND id > ?" + tail + "[10 1 9]", []string{"2 b", "3 c"}},
+		{[2]bool{true, true}, head + tail + "[10 9]", []string{"1 a", "2 b", "3 c"}},
+	} {
 		seen = nil
 		got, err := names(ctx, &Options{Where: &DynamicWhere{
-			Predicates: []Predicate{{Skip: skip[0], SQL: "id > ?", Args: []any{int64(1)}}, {Skip: skip[1], SQL: "name <> ?", Args: []any{"c"}}},
-			Lead:       "AND", Tail: " ORDER BY id LIMIT ?", TailArgs: []any{int64(9)},
-		}}, "SELECT id, name FROM item WHERE id < ?", int64(10))
+			Predicates: []Predicate{{Skip: c.skip[0], SQL: "id > ?", Args: []any{int64(1)}}, {Skip: c.skip[1], SQL: "name <> ?", Args: []any{"c"}}},
+			Lead:       "AND", Tail: tail, TailArgs: []any{int64(9)},
+		}}, head, int64(10))
 		if err != nil {
 			t.Fatal(err)
 		}
-		frag := func(skip bool, sql string, arg wire.WireValue) wire.WireValue {
-			return wire.WireRowOf([]wire.WireField{{Key: "skipped", Val: wire.WireBool(skip)}, {Key: "sql", Val: wire.WireStr(sql)}, {Key: "params", Val: wire.WireListOf([]wire.WireValue{arg})}})
-		}
-		plan := planRow([]wire.WireValue{frag(skip[0], "id > ?", wire.WireInt(1)), frag(skip[1], "name <> ?", wire.WireStr("c"))}, "AND", " ORDER BY id LIMIT ?", []wire.WireValue{wire.WireInt(9)})
-		out, err := ExecuteSQL(ctx, leafPayload(port("params", wire.WireListOf([]wire.WireValue{wire.WireInt(10)})), port("sql", wire.WireStr("SELECT id, name FROM item WHERE id < ?")),
-			optsPort(wire.WireNull(), wire.WireNull(), plan, wire.WireNull())))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(seen) != 2 || seen[0] != seen[1] || len(got) != out.AsList().Got.Len() {
-			t.Errorf("skip %v: %q, rows %q and %d", skip, seen, got, out.AsList().Got.Len())
+		if !reflect.DeepEqual(seen, []string{c.want}) || !reflect.DeepEqual(got, c.rows) {
+			t.Errorf("skip %v:\n got %q %q\nwant %q %q", c.skip, seen, got, c.want, c.rows)
 		}
 	}
 }

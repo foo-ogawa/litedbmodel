@@ -19,7 +19,7 @@
  * The STATIC composite forms ({@link compileCompositeKeyStaticUnlimited} /
  * {@link compileCompositeKeyStaticLimited}) deviate from those v1 texts on EVERY dialect: they bind
  * the key set as ONE array-of-tuples param (RESULT parity, not byte-identity) so a composite batch
- * rides the same three-leaf transport as everything else. The v1 texts stay proven by the
+ * is sent like every other statement. The v1 texts stay proven by the
  * value-expanding builders below.
  *
  * The PG type text (`?::type[]`) comes from the ORIGINAL `inferPgArrayType` (sqlCast
@@ -152,15 +152,13 @@ export interface CompositeStaticBase extends RelationCompileBase {
 }
 
 /**
- * The PG composite key-set DERIVED TABLE: the ONE JSON array-of-tuples param (exactly what the
- * `pluck` leaf yields, and exactly what MySQL/SQLite already bind) expanded SERVER-side into one
- * typed row per key tuple — `key0 … keyN-1`, in `targetKeys` order.
+ * The PG composite key-set DERIVED TABLE: the ONE JSON array-of-tuples param (exactly what
+ * MySQL/SQLite already bind) expanded SERVER-side into one typed row per key tuple — `key0 … keyN-1`, in
+ * `targetKeys` order.
  *
- * ONE `?`, fixed text, no per-column params: that is what lets a COMPOSITE relation ride the same
- * three-leaf transport as every other statement (`pluck` → `executeSQL` → `group`) — the per-column
- * `unnest(?::t1[], ?::t2[])` form needed a key-tuple TRANSPOSE that no composition of the three
- * leaves can express (#159). `->>` yields text and the declared per-column cast normalizes it, so a
- * key bound as a JSON number and one bound as a JSON string (a BIGINT read arrives as a string) both
+ * ONE `?`, fixed text, no per-column params, so the keys need no transpose (#159). `->>` yields
+ * text and the declared per-column cast normalizes it, so a key bound as a JSON number and one bound as a JSON
+ * string (a BIGINT read arrives as a string) both
  * compare equal to the child column.
  *
  * The SINGLE spelling of the expansion — both static composite forms (unlimited JOIN + per-parent

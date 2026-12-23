@@ -15,7 +15,7 @@ import "math"
 // back up to 2^63, so `f == float64(int64(f))` holds for f = 2^63 there, while x86-64's `cvttsd2si` yields
 // MinInt64 (#262). Both bounds are exactly representable as a float64; the upper one is EXCLUSIVE because
 // `float64(MaxInt64)` rounds up to 2^63. The range test also excludes ±Inf and NaN. Same rule, same
-// constants as rust `grouping.rs` and php `Grouping.php`.
+// constants as the other languages.
 func wholeInt64(f float64) (int64, bool) {
 	const i64MinF = -9223372036854775808.0 // MinInt64, exact
 	const i64SupF = 9223372036854775808.0  // 2^63, the first float64 past MaxInt64

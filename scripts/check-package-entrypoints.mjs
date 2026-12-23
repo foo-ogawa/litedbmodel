@@ -54,7 +54,7 @@ const SUBPATHS = [
     `,
   },
   { path: './drivers', cjs: true, esm: true, exercise: `if (typeof m.getSqlBuilder('sqlite').buildInsert !== 'function') throw new Error('no sqlite SqlBuilder');` },
-  { path: './scp', cjs: true, esm: true, exercise: `if (typeof m.leafHandlers !== 'function' || typeof m.contextForConnection !== 'function') throw new Error('scp surface missing');` },
+  { path: './scp', cjs: true, esm: true, exercise: `if (typeof m.AsyncSqlRuntime !== 'function' || typeof m.contextForConnection !== 'function') throw new Error('scp surface missing');` },
 ];
 
 function run(cmd, args, cwd) {
@@ -67,7 +67,7 @@ function load(dir, spec, exercise, mode) {
   const src =
     mode === 'cjs'
       ? `const m = require(${JSON.stringify(spec)});\n${body}`
-      : `import * as ns from ${JSON.stringify(spec)};\nconst m = ns.DBModel || ns.leafHandlers || ns.getSqlBuilder ? ns : ns.default;\n${body}`;
+      : `import * as ns from ${JSON.stringify(spec)};\nconst m = ns.DBModel || ns.AsyncSqlRuntime || ns.getSqlBuilder ? ns : ns.default;\n${body}`;
   const file = join(dir, mode === 'cjs' ? 'probe.cjs' : 'probe.mjs');
   writeFileSync(file, src);
   try {

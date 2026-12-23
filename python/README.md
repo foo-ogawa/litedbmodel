@@ -1,19 +1,16 @@
 # litedbmodel-runtime (Python)
 
 The Python leg of the litedbmodel v2 SCP multi-language runtime. A `bc generate --lang python-native`
-module is plain Python with no behavior-contracts runtime; it calls what this package provides — the
-leaf transports `execute_sql` / `pluck_keys` / `group_children` in `litedbmodel_runtime.leaves`, or the
-plain-argument functions of `litedbmodel_runtime.rt` — wired to the central execute/run seam, connection
+module is plain Python with no behavior-contracts runtime; it calls the plain-argument functions of
+`litedbmodel_runtime.rt`, which this package wires to the central execute/run seam, connection
 routing, transactions, and the render-layer placeholder resolution. Semantics-identical to the TS reference (`src/scp`).
 
 ## Calling a generated module
 
-The module is generated with the transports baked in:
+Generate the module:
 
 ```bash
-bc generate --from <model>.ts --lang python-native \
-  --leaf-transport executeSQL=execute_sql pluck=pluck_keys group=group_children \
-  --leaf-transport-import litedbmodel_runtime.leaves
+bc generate --from <model>.ts --behavior <Class> --out <module>.py --lang python-native
 ```
 
 Its entries are module-level functions (snake_case names, authored parameter names). The execution
@@ -102,11 +99,11 @@ The package has no behavior-contracts dependency.
 python/
   pyproject.toml                       # PyPI package (litedbmodel-runtime), version-synced from package.json
   litedbmodel_runtime/
-    leaves.py                          # the op-agnostic leaf transport + with_leaf_transport()
+    leaves.py                          # with_leaf_transport(), and the steps of a statement that need its values
     rt.py                              # the statement and cell functions a generated module calls
     exec_context.py                    # the ExecutionContext + central execute/run seam + transactions
     connection_routing.py              # reader/writer + named-connection routing
-    driver.py / dialect.py / grouping.py / errors.py / middleware.py / tx_options.py
+    driver.py / dialect.py / errors.py / middleware.py / tx_options.py
   conformance/
     behaviors_<dialect>.py             # generated python-native modules for the live-DB corpus
     livedb_runner.py                   # the live-DB corpus runner

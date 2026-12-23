@@ -8,6 +8,7 @@ use LiteDbModel\Runtime\Connection;
 use LiteDbModel\Runtime\ConnectionRegistry;
 use LiteDbModel\Runtime\Context;
 use LiteDbModel\Runtime\ExecutionContext;
+use LiteDbModel\Runtime\Leaves;
 use LiteDbModel\Runtime\LogEntry;
 use LiteDbModel\Runtime\MethodKind;
 use LiteDbModel\Runtime\MiddlewareChain;
@@ -17,6 +18,7 @@ use LiteDbModel\Runtime\ReaderWriterPools;
 use LiteDbModel\Runtime\Registry;
 use LiteDbModel\Runtime\RoutingConfig;
 use LiteDbModel\Runtime\RoutingExecutionContext;
+use LiteDbModel\Runtime\Rt;
 use LiteDbModel\Runtime\RunInfo;
 use LiteDbModel\Runtime\WriterStickyClock;
 use PHPUnit\Framework\TestCase;
@@ -55,8 +57,6 @@ use function LiteDbModel\Runtime\withMiddlewareScope;
  */
 final class MiddlewareTest extends TestCase
 {
-    use RelationThroughLeavesTrait;
-
     protected function setUp(): void
     {
         clearMiddlewares();
@@ -257,52 +257,35 @@ final class MiddlewareTest extends TestCase
 
     // ── D1 END-TO-END: a real relation-BATCH read fans out through the seam ────
 
-    /**
-     * A registered middleware observes the relation-BATCH SELECT of a real multi-node relation read.
-     * The batched child fetch runs through the SAME read seam
-     * ({@see execute()}) the primary read uses — so a registered SQL middleware sees the child SELECT.
-     * This is the reference relation-coverage proof the ports copy. RED: unregistered ⇒ NOT observed.
-     */
+    /** A registered middleware sees BOTH statements of a relation; without one the relation gives the same rows. */
     // @verifies FR-902
     public function testMiddlewareObservesRelationBatchSql(): void
     {
-        $db = self::relDb();
         $seen = [];
-        $grouped = withMiddlewareScope(function () use ($db, &$seen) {
+        $children = [[10, 1, 'a'], [11, 1, 'b']];
+        $this->assertSame($children, self::relation());
+
+        $observed = withMiddlewareScope(function () use (&$seen): array {
             use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
                 $seen[] = $sql;
                 return $next($sql, $params);
             }]));
-            // Both statements of the relation, as the codegen path issues them: the three leaves.
-            $handlers = self::boundLeaves($db, 'sqlite');
-            return self::relationThroughLeaves($handlers, self::REL_PARENT_SQL, self::REL_CHILD_SQL, 'id', 'parent_id', 'kids');
+            return self::relation();
         });
-
-        // The relation actually loaded (2 children under parent 1) — a genuine two-statement read, not a
-        // middleware fixture that observed an empty result.
-        $labels = array_map(static fn (\stdClass $r) => $r->label, $grouped[0]->kids);
-        $this->assertSame(['a', 'b'], $labels);
-        // The middleware saw the batched child fetch AND the parent read.
-        $this->assertNotEmpty(
-            array_filter($seen, static fn (string $s) => preg_match('/from\s+child/i', $s) === 1),
-            'middleware must observe the batched child fetch',
-        );
-        $this->assertNotEmpty(array_filter($seen, static fn (string $s) => preg_match('/from\s+parent/i', $s) === 1));
+        $this->assertSame($children, $observed);
+        $this->assertSame([self::REL_PARENT_SQL, self::REL_CHILD_SQL], $seen);
     }
 
-    public function testRedProofRelationBatchNotObservedWithoutRegistration(): void
+    /** A relation as a generated module reads it: the parents, then the children of their keys. */
+    private static function relation(): array
     {
-        $db = self::relDb();
-        $seen = [];
-        // No middleware registered → both statements run as a byte-identical passthrough.
-        $handlers = self::boundLeaves($db, 'sqlite');
-        $grouped = self::relationThroughLeaves($handlers, self::REL_PARENT_SQL, self::REL_CHILD_SQL, 'id', 'parent_id', 'kids');
-        // The read still WORKS (byte-identical) — 2 children loaded — but nothing was observed.
-        $this->assertCount(2, $grouped[0]->kids);
-        $this->assertEmpty(array_filter($seen, static fn (string $s) => preg_match('/from\s+child/i', $s) === 1));
+        return Leaves::withTransport(self::relDb(), 'sqlite', static function (): array {
+            $keys = array_column(Rt::query(self::REL_PARENT_SQL, [], ['id', 'name']), 0);
+            return Rt::query(self::REL_CHILD_SQL, [Rt::jsonArray($keys)], ['id', 'parent_id', 'label']);
+        });
     }
 
-    /** The two statements a relation issues, as the codegen path issues them. */
+    /** The two statements a relation issues. */
     private const REL_PARENT_SQL = 'SELECT id, name FROM parent WHERE id = 1';
     private const REL_CHILD_SQL = 'SELECT id, parent_id, label FROM child WHERE parent_id IN (SELECT value FROM json_each(?))';
 

@@ -29,9 +29,7 @@ import {
   rawExecute,
   rawQuery,
   clearMiddlewares,
-  executeSQL,
-  pluck,
-  group,
+  SqlRuntime,
   type ExecutionContext,
 } from '../../src/scp';
 import { Middleware } from '../../src/Middleware';
@@ -178,15 +176,8 @@ describe('Phase D — SQL-level execute hook (D1)', () => {
   });
 });
 
-// ── D1 END-TO-END: a real multi-node `.map` relation read fans out to relation-batch
-//    statements — prove the middleware observes the relation-batch SQL, not just the primary
-//    read. This is the reference relation-coverage test the ports (#93-96) copy. The primary
-//    read AND the hasMany relation batch both funnel through `executeSQL → seamExecute`, so a
-//    registered SQL middleware sees BOTH. The retired `read(...)` typed-object pipeline (which
-//    authored `Parents` via `emitRead`/`publishBehaviors`) is gone — driven here by calling the
-//    SAME leaf transport primitives that pipeline called internally (`executeSQL`/`pluck`/`group`,
-//    `src/scp/leaves.ts`, unchanged), so the interception proof is exactly as strong: the leaf IS
-//    the point the middleware chain wraps.
+// ── D1 END-TO-END: a relation read is two statements — prove the middleware observes the relation-batch
+//    SQL, not just the primary read. This is the reference relation-coverage test the ports (#93-96) copy.
 
 function relDb(): Database.Database {
   const db = new Database(':memory:');
@@ -197,24 +188,16 @@ function relDb(): Database.Database {
   return db;
 }
 
-/** Primary `parent` read + hasMany `child` batch read + group, via the leaf transport directly
- * (mirrors what the retired `read(...)` pipeline did internally: primary SELECT → pluck parent
- * keys → batch SELECT over those keys → group children onto their parent). */
+/** The two statements of a relation read, sent the way generated code sends them: the parents, then the children
+ *  of all of their keys. */
 function readParentsWithKids(ctx: ExecutionContext): Record<string, unknown>[] {
-  const parents = executeSQL(
-    { sql: 'SELECT id, name FROM parent WHERE id = ? ORDER BY id ASC', params: [1], write: null },
-    { exec: ctx, dialect: 'sqlite' },
+  const rt = new SqlRuntime({ exec: ctx, dialect: 'sqlite' });
+  const parents = rt.query(rt.statement('SELECT id, name FROM parent WHERE id = ? ORDER BY id ASC'), [1]);
+  const children = rt.query(
+    rt.statement('SELECT id, parent_id, label FROM child WHERE parent_id IN (SELECT value FROM json_each(?)) ORDER BY id ASC'),
+    [parents.map((p) => p.id)],
   );
-  const keys = pluck({ rows: parents, col: ['id'] }) as number[];
-  const children = executeSQL(
-    {
-      sql: `SELECT id, parent_id, label FROM child WHERE parent_id IN (${keys.map(() => '?').join(', ')}) ORDER BY id ASC`,
-      params: keys,
-      write: null,
-    },
-    { exec: ctx, dialect: 'sqlite' },
-  );
-  return group({ parents, children, pk: ['id'], fk: ['parent_id'], into: 'kids', single: false });
+  return parents.map((p) => ({ ...p, kids: children.filter((c) => c.parent_id === p.id) }));
 }
 
 describe('Phase D — SQL-level hook over a real relation-batch read (D1 end-to-end)', () => {

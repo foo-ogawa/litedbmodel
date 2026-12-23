@@ -115,8 +115,8 @@ export function assertFindHardLimit(rows: readonly unknown[], cap: number | unde
  * plus the identity the error reports (`model` = the child TABLE, `relation` = the relation name).
  *
  * It is a PLAIN JSON record on purpose. The compiled op is the SSoT, and the same record is what the
- * emitter bakes into the generated relation child fetch (`leaf-transport.Db.executeSQL`'s `guard`
- * port), so the codegen path and the typed-object/lazy path enforce ONE resolved cap — there is no
+ * emitter bakes into the statement of the generated relation child fetch, so the codegen path and the
+ * typed-object/lazy path enforce ONE resolved cap — there is no
  * second config surface anywhere downstream, in any language.
  */
 export interface RelationGuard {
@@ -135,9 +135,9 @@ export interface RelationGuard {
 /**
  * The relation hard-limit POST-FETCH check — the ONE `count > cap ⇒ throw` primitive for the relation
  * context, shared by BOTH v2 read surfaces: the typed-object / lazy batch
- * ({@link import('./relation').runRelationOp}) and the CODEGEN path, where the `executeSQL` leaf runs
+ * ({@link import("./relation").runRelationOp}) and the CODEGEN path, where `runtime.ts` runs
  * it on the raw child rows of a guarded relation fetch — the only place the raw child rows exist
- * (past `group` the graph is nested, and SCP itself has no throw).
+ * (once attached the graph is nested, and SCP itself has no throw).
  *
  * Unlike the find twin the batch is fetched IN FULL (v1 `_selectForRelation` parity — no `LIMIT
  * cap + 1` on a relation batch), so `count` is the EXACT batch total, exactly as
