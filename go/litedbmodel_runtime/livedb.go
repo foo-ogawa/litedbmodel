@@ -148,7 +148,8 @@ func (c scpMysqlConnector) Connect(ctx context.Context) (driver.Conn, error) {
 func (c scpMysqlConnector) Driver() driver.Driver { return scpMysqlDriver{} }
 
 // scpMysqlConn wraps a go-sql-driver connection, intercepting RETURNING queries. It forwards every
-// other driver capability to the base connection.
+// other driver capability to the base connection: database/sql asks each one of the connection it holds,
+// so one that is not forwarded is one the pool does without.
 type scpMysqlConn struct {
 	base driver.Conn
 	// inTx: a transaction is open on this connection. go-sql-driver keeps the server's status flags to
@@ -156,10 +157,46 @@ type scpMysqlConn struct {
 	// the wrapped [scpMysqlTx], and the BEGIN / COMMIT / ROLLBACK the runtime's tx boundary issues
 	// through [scpMysqlConn.ExecContext] (exec_context.go WithTransactionDecidedIsolated).
 	inTx bool
+	// unended: a COMMIT / ROLLBACK of this connection's own transaction failed, so the transaction may still
+	// be open. The pool drops such a connection ([scpMysqlConn.IsValid]).
+	unended bool
 }
 
 func (c *scpMysqlConn) Prepare(query string) (driver.Stmt, error) { return c.base.Prepare(query) }
 func (c *scpMysqlConn) Close() error                              { return c.base.Close() }
+
+// ResetSession is what database/sql calls before it hands out a pooled connection: go-sql-driver answers
+// ErrBadConn there for one the server has closed, and the pool opens another.
+func (c *scpMysqlConn) ResetSession(ctx context.Context) error {
+	if r, ok := c.base.(driver.SessionResetter); ok {
+		return r.ResetSession(ctx)
+	}
+	return nil
+}
+
+// IsValid is what database/sql asks before it takes a connection back into the pool.
+func (c *scpMysqlConn) IsValid() bool {
+	if c.unended {
+		return false
+	}
+	v, ok := c.base.(driver.Validator)
+	return !ok || v.IsValid()
+}
+
+func (c *scpMysqlConn) Ping(ctx context.Context) error {
+	if p, ok := c.base.(driver.Pinger); ok {
+		return p.Ping(ctx)
+	}
+	return nil
+}
+
+func (c *scpMysqlConn) CheckNamedValue(value *driver.NamedValue) error {
+	if n, ok := c.base.(driver.NamedValueChecker); ok {
+		return n.CheckNamedValue(value)
+	}
+	return driver.ErrSkip
+}
+
 func (c *scpMysqlConn) Begin() (driver.Tx, error) {
 	return c.BeginTx(context.Background(), driver.TxOptions{})
 }
@@ -215,6 +252,9 @@ func txControlEffect(query string) int {
 // transaction, or in their own BEGIN … COMMIT (ROLLBACK when a step — the fail-closed recovery
 // included — fails, so its write does not survive). The steps return MATERIALIZED rows: a live cursor
 // would block the COMMIT on this connection.
+//
+// The transaction is ended whether or not the caller has cancelled: a cancelled context would refuse the
+// ROLLBACK itself and leave the transaction open on a connection that goes back to the pool.
 func (c *scpMysqlConn) atomically(ctx context.Context, steps func() (*memRows, error)) (*memRows, error) {
 	if c.inTx {
 		return steps()
@@ -223,14 +263,25 @@ func (c *scpMysqlConn) atomically(ctx context.Context, steps func() (*memRows, e
 		return nil, err
 	}
 	rows, err := steps()
+	if err == nil {
+		err = ctx.Err() // cancelled before the COMMIT: the caller is told so, and nothing is written
+	}
 	if err != nil {
-		_, _ = c.ExecContext(ctx, "ROLLBACK", nil)
+		c.end(ctx, "ROLLBACK")
 		return nil, err
 	}
-	if _, err := c.ExecContext(ctx, "COMMIT", nil); err != nil {
+	if err := c.end(ctx, "COMMIT"); err != nil {
 		return nil, err
 	}
 	return rows, nil
+}
+
+// end sends the COMMIT / ROLLBACK of the connection's own transaction. A connection on which it fails is one
+// the pool must not hand out again.
+func (c *scpMysqlConn) end(ctx context.Context, control string) error {
+	_, err := c.ExecContext(context.WithoutCancel(ctx), control, nil)
+	c.unended = err != nil
+	return err
 }
 
 // QueryContext intercepts ANY write that declares a RETURNING — create/createMany, upsert, update,

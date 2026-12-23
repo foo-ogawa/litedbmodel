@@ -25,6 +25,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - TypeScript・Python・PHP: 接続の設定を閉じる処理（`close`）で、接続を閉じる時のエラーを返していなかった。
   全ての接続を閉じた後に、最初のエラーを返すよう修正した（Go は修正前から返している。以上 #453）。
 
+- Go: MySQL で `RETURNING` を使う書き込みが取り消された場合も、トランザクションを必ず終えるようにした。終えられない接続は捨て、次の処理に渡さない。
+- Go: MySQL の接続を pool から取り出す時に、接続が切断されていないかを確認するようにした。切断されていれば接続し直す（以上 #454）。
+
 ### Added
 
 - TypeScript: 接続の設定に `preparedStatements` を追加した。PostgreSQL で、同じ SQL を 2 回目から準備済みの文として実行するかどうかを選べる（#452）。
