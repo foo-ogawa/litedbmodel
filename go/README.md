@@ -41,6 +41,9 @@ live PG/MySQL cross-language pass.
   has `clientFoundRows=true`.
 - `pgx`: a `TIMESTAMPTZ` is returned in UTC, not in the session's time zone.
 
+On PostgreSQL, a finite number too large for a `REAL` (beyond about ±3.4e38) is stored as `Infinity` or `-Infinity`, in a
+`REAL[]` too, and the write succeeds. Declare the column `DOUBLE PRECISION`, or check the range before you write.
+
 ## Transactions
 
 A write of a generated module runs only in a transaction. Outside one it fails before any SQL is sent: `SqlFailureOf(err)`
