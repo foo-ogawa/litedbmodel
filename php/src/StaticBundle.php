@@ -208,6 +208,9 @@ final class StaticBundle
      * Resolve the FIRST unresolved cast token to the element type inferred from $values (mirrors TS
      * resolvePgArrayCast). SQL with no token is unchanged.
      *
+     * An EMPTY list tells no type, and a guessed `text[]` does not compare with a non-text column, so
+     * `= ANY(?)` is left uncast: PostgreSQL then types the param from the column.
+     *
      * @param list<mixed> $values
      */
     public static function resolvePgArrayCast(string $sql, array $values): string
@@ -216,7 +219,10 @@ final class StaticBundle
         if ($at === false) {
             return $sql;
         }
-        return substr($sql, 0, $at) . self::inferPgArrayType($values)
-            . substr($sql, $at + strlen(self::PG_ARRAY_CAST_TOKEN));
+        [$head, $after] = [substr($sql, 0, $at), substr($sql, $at + strlen(self::PG_ARRAY_CAST_TOKEN))];
+        if ($values === [] && str_ends_with($head, 'ANY(?::')) {
+            return substr($head, 0, -2) . $after;
+        }
+        return $head . self::inferPgArrayType($values) . $after;
     }
 }

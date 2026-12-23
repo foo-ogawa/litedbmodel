@@ -107,6 +107,16 @@ test('postgres: a composite key set binds as JSON even when EMPTY; an empty scal
   expect(bound('SELECT 1 FROM t WHERE a = ANY(?::int[])', [[]])).toEqual([[]]);
 });
 
+test('postgres: a deferred array cast infers the type of its values; an EMPTY list is left uncast', () => {
+  const sql = (ids: unknown[]) => {
+    const calls: Call[] = [];
+    executeSQL({ sql: 'SELECT 1 FROM t WHERE x = ANY(?::@@PG_ARRAY_CAST@@)', params: [ids], write: null }, { exec: contextForConnection(recordingConn(calls)), dialect: 'postgres' });
+    return calls[0].sql;
+  };
+  expect(sql([1])).toBe('SELECT 1 FROM t WHERE x = ANY($1::int[])');
+  expect(sql([])).toBe('SELECT 1 FROM t WHERE x = ANY($1)');
+});
+
 test('write routes through the run seam and returns the affected summary', () => {
   const calls: Call[] = [];
   const ctx: LeafContext = { exec: contextForConnection(recordingConn(calls)), dialect: 'sqlite' };

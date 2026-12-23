@@ -123,14 +123,17 @@ fn infer_pg_array_type(values: &[Value]) -> &'static str {
 
 #[doc(hidden)]
 pub fn resolve_pg_array_cast(sql: &str, values: &[Value]) -> String {
-    match sql.find(PG_ARRAY_CAST_TOKEN) {
-        None => sql.to_string(),
-        Some(at) => format!(
-            "{}{}{}",
-            &sql[..at],
-            infer_pg_array_type(values),
-            &sql[at + PG_ARRAY_CAST_TOKEN.len()..]
-        ),
+    let Some(at) = sql.find(PG_ARRAY_CAST_TOKEN) else {
+        return sql.to_string();
+    };
+    let (head, after) = (&sql[..at], &sql[at + PG_ARRAY_CAST_TOKEN.len()..]);
+    // An EMPTY list tells no type, and a guessed `text[]` does not compare with a non-text column, so
+    // `= ANY(?)` is left uncast: PostgreSQL then types the param from the column.
+    match head.strip_suffix("::") {
+        Some(uncast) if values.is_empty() && uncast.ends_with("ANY(?") => {
+            format!("{uncast}{after}")
+        }
+        _ => format!("{head}{}{after}", infer_pg_array_type(values)),
     }
 }
 
@@ -195,16 +198,16 @@ pub(crate) mod tests {
     fn deferred_array_cast() {
         let (i, f) = (Value::Int, Value::Float);
         for (values, expected) in [
-            (vec![], "text[]"),
-            (vec![i(1), i(3_000_000_000)], "bigint[]"),
-            (vec![f(5.0), f(6.0)], "bigint[]"),
-            (vec![f(5.0), f(1.5)], "numeric[]"),
-            (vec![Value::Bool(true)], "boolean[]"),
-            (vec![Value::Str("a".into())], "text[]"),
+            (vec![], ""),
+            (vec![i(1), i(3_000_000_000)], "::bigint[]"),
+            (vec![f(5.0), f(6.0)], "::bigint[]"),
+            (vec![f(5.0), f(1.5)], "::numeric[]"),
+            (vec![Value::Bool(true)], "::boolean[]"),
+            (vec![Value::Str("a".into())], "::text[]"),
         ] {
             assert_eq!(
                 resolve_pg_array_cast("x = ANY(?::@@PG_ARRAY_CAST@@)", &values),
-                format!("x = ANY(?::{expected})")
+                format!("x = ANY(?{expected})")
             );
         }
     }

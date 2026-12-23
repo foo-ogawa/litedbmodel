@@ -520,26 +520,28 @@ func TestGroupChildrenLeavesItsInputAlone(t *testing.T) {
 	}
 }
 
-// The PG array type of a list whose column type the statement does not declare.
-func TestInferPgArrayType(t *testing.T) {
+// The PG array cast of a list whose column type the statement does not declare.
+func TestResolvePgArrayCasts(t *testing.T) {
 	i, f, s := wire.WireInt, wire.WireFloat, wire.WireStr
 	for _, c := range []struct {
 		items []wire.WireValue
 		want  string
 	}{
-		{nil, "text[]"},
-		{[]wire.WireValue{i(1), i(3000000000)}, "bigint[]"},
-		{[]wire.WireValue{i(1), wire.WireNull()}, "bigint[]"},
-		{[]wire.WireValue{f(5), f(6)}, "bigint[]"},
-		{[]wire.WireValue{f(5), f(1.5)}, "numeric[]"},
-		{[]wire.WireValue{f(1.5), f(5)}, "numeric[]"},
-		{[]wire.WireValue{f(1e19)}, "numeric[]"},
-		{[]wire.WireValue{s("a")}, "text[]"},
-		{[]wire.WireValue{wire.WireBool(true)}, "boolean[]"},
-		{[]wire.WireValue{wire.WireNull(), i(1)}, "text[]"},
+		{nil, ""},
+		{[]wire.WireValue{i(1), i(3000000000)}, "::bigint[]"},
+		{[]wire.WireValue{i(1), wire.WireNull()}, "::bigint[]"},
+		{[]wire.WireValue{f(5), f(6)}, "::bigint[]"},
+		{[]wire.WireValue{f(5), f(1.5)}, "::numeric[]"},
+		{[]wire.WireValue{f(1.5), f(5)}, "::numeric[]"},
+		{[]wire.WireValue{f(1e19)}, "::numeric[]"},
+		{[]wire.WireValue{s("a")}, "::text[]"},
+		{[]wire.WireValue{wire.WireBool(true)}, "::boolean[]"},
+		{[]wire.WireValue{wire.WireNull(), i(1)}, "::text[]"},
 	} {
-		if got := inferPgArrayType(c.items); got != c.want {
-			t.Errorf("inferPgArrayType(%s) = %s, want %s", appendJSON(nil, wire.WireListOf(c.items)), got, c.want)
+		params := []wire.WireValue{i(1), wire.WireListOf(c.items)}
+		got := resolvePgArrayCasts("a = ? AND x = ANY(?::"+pgArrayCastToken+")", params)
+		if want := "a = ? AND x = ANY(?" + c.want + ")"; got != want {
+			t.Errorf("%s: got %s, want %s", appendJSON(nil, params[1]), got, want)
 		}
 	}
 }

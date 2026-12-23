@@ -61,12 +61,12 @@ def test_numbered_placeholders_are_told_from_text(rendered, params, bound):
 @pytest.mark.parametrize(
     "values, expected",
     [
-        ([], "text[]"),
-        ([1, 3000000000], "bigint[]"),
-        ([5.0, 1.5], "numeric[]"),
-        ([True], "boolean[]"),
-        (["a"], "text[]"),
+        ([], ""),
+        ([1, 3000000000], "::bigint[]"),
+        ([5.0, 1.5], "::numeric[]"),
+        ([True], "::boolean[]"),
+        (["a"], "::text[]"),
     ],
 )
 def test_a_deferred_array_cast_holds_every_value(values, expected):
-    assert resolve_pg_array_cast("x = ANY(?::@@PG_ARRAY_CAST@@)", values) == f"x = ANY(?::{expected})"
+    assert resolve_pg_array_cast("x = ANY(?::@@PG_ARRAY_CAST@@)", values) == f"x = ANY(?{expected})"

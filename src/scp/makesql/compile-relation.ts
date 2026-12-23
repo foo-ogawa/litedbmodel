@@ -76,11 +76,16 @@ export const PG_ARRAY_CAST_TOKEN = '@@PG_ARRAY_CAST@@';
  * type inferred from the bound `values` (v1 `inferPgArrayType`). Called at render time, once per
  * array param, left-to-right — so each deferred array cast binds the type of its own value set.
  * SQL with no token is returned unchanged (every non-deferred cast is already concrete).
+ *
+ * An EMPTY key set tells no type, and a guessed `text[]` does not compare with a non-text column, so
+ * `= ANY(?)` is left uncast: PostgreSQL then types the param from the column.
  */
 export function resolvePgArrayCast(sql: string, values: unknown[]): string {
   const at = sql.indexOf(PG_ARRAY_CAST_TOKEN);
   if (at < 0) return sql;
-  return sql.slice(0, at) + inferPgArrayType(values) + sql.slice(at + PG_ARRAY_CAST_TOKEN.length);
+  const after = sql.slice(at + PG_ARRAY_CAST_TOKEN.length);
+  if (values.length === 0 && sql.startsWith('ANY(?::', at - 7)) return sql.slice(0, at - 2) + after;
+  return sql.slice(0, at) + inferPgArrayType(values) + after;
 }
 
 export interface RelationCompileBase {

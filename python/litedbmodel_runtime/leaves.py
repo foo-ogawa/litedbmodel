@@ -384,8 +384,13 @@ def infer_pg_array_type(values: Sequence[Any], sql_cast: Any = None) -> str:
 
 def resolve_pg_array_cast(sql: str, values: Sequence[Any]) -> str:
     """Resolve the FIRST unresolved PG array-cast token to the element type inferred from
-    ``values`` (mirrors TS ``resolvePgArrayCast``). SQL with no token is unchanged."""
+    ``values`` (mirrors TS ``resolvePgArrayCast``). SQL with no token is unchanged. An EMPTY list tells no
+    type, and a guessed ``text[]`` does not compare with a non-text column, so ``= ANY(?)`` is left
+    uncast: PostgreSQL then types the param from the column."""
     at = sql.find(PG_ARRAY_CAST_TOKEN)
     if at < 0:
         return sql
-    return sql[:at] + infer_pg_array_type(values) + sql[at + len(PG_ARRAY_CAST_TOKEN):]
+    head, after = sql[:at], sql[at + len(PG_ARRAY_CAST_TOKEN):]
+    if not values and head.endswith("ANY(?::"):
+        return head[:-2] + after
+    return head + infer_pg_array_type(values) + after

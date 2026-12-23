@@ -98,8 +98,8 @@ final class RenderTest extends TestCase
     /** A deferred array cast holds every value of the list. */
     public function testDeferredArrayCast(): void
     {
-        foreach ([['text[]', []], ['bigint[]', [1, 3000000000]], ['numeric[]', [5.0, 1.5]], ['boolean[]', [true]], ['text[]', ['a']]] as [$expected, $values]) {
-            self::assertSame("x = ANY(?::{$expected})", StaticBundle::resolvePgArrayCast('x = ANY(?::@@PG_ARRAY_CAST@@)', $values));
+        foreach ([['', []], ['::bigint[]', [1, 3000000000]], ['::numeric[]', [5.0, 1.5]], ['::boolean[]', [true]], ['::text[]', ['a']]] as [$expected, $values]) {
+            self::assertSame("x = ANY(?{$expected})", StaticBundle::resolvePgArrayCast('x = ANY(?::@@PG_ARRAY_CAST@@)', $values));
         }
     }
 }

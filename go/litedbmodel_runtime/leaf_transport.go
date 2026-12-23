@@ -760,14 +760,23 @@ func inferPgArrayType(items []wire.WireValue) string {
 
 // resolvePgArrayCasts resolves the deferred cast tokens left to right, each from the array param that
 // fills it: the list binds and the tokens are in the same order. SQL with no token is unchanged.
+// An EMPTY list tells no type, and a guessed text[] does not compare with a non-text column, so `= ANY(?)` is
+// left uncast: PostgreSQL then types the param from the column.
 func resolvePgArrayCasts(sql string, params []wire.WireValue) string {
 	for _, p := range params {
 		at := strings.Index(sql, pgArrayCastToken)
 		if at < 0 {
 			break
 		}
-		if p.WireType() == "array" {
-			sql = sql[:at] + inferPgArrayType(p.AsList().Got.Items()) + sql[at+len(pgArrayCastToken):]
+		if p.WireType() != "array" {
+			continue
+		}
+		items := p.AsList().Got.Items()
+		head, after := sql[:at], sql[at+len(pgArrayCastToken):]
+		if uncast, ok := strings.CutSuffix(head, "::"); ok && len(items) == 0 && strings.HasSuffix(uncast, "ANY(?") {
+			sql = uncast + after
+		} else {
+			sql = head + inferPgArrayType(items) + after
 		}
 	}
 	return sql
