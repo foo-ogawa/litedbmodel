@@ -3,10 +3,10 @@
 
 What runs here is the module bc GENERATED for this language from the SAME declaration the TS leg
 runs (``conformance/harness.ts`` → ``emitBehaviorModule`` → ``bc generate --lang python-native``, one
-module per live dialect, written by ``conformance/gen-livedb.ts``). The module is native: it calls the
-runtime's op-agnostic leaf transports directly. Nothing is replayed from a serialized bundle.
+module per live dialect, written by ``conformance/gen-livedb.ts``). The module is native: it calls
+``litedbmodel_runtime.rt`` directly. Nothing is replayed from a serialized bundle.
 
-The only hand-wiring is what makes the generated entry callable — bind the leaf transport to a live
+The only hand-wiring is what makes the generated entry callable — bind a live
 connection around the call, and call the entry (the authored method, snake_case) with the vector's
 input bound to its parameters by name (:func:`_call`)::
 
@@ -14,7 +14,7 @@ input bound to its parameters by name (:func:`_call`)::
 
 Every vector is then compared against what the TS leg observed on the SAME server for the SAME
 dialect (``conformance/vectors-livedb/livedb.json``, projected from the frozen exec suite): the
-ORDERED statements the leaf handed the driver, the FULL nested result (relation children and their
+ORDERED statements the runtime handed the driver, the FULL nested result (relation children and their
 field values included — a row count is not a check, #150), and the resulting DB state for a write.
 
 REAL DBs, no mock, NO silent skip: if PG or MySQL is unreachable this ERRORS OUT LOUDLY (exit 3).
@@ -142,7 +142,7 @@ def _statements(log: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [{"sql": s["sql"], "params": [_normalize_json_param(p) for p in s["params"]]} for s in log]
 
 
-# ── the statement TAP: what the leaf transport actually handed the driver ─────────────────────
+# ── the statement TAP: what the runtime actually handed the driver ─────────────────────
 
 
 class _TapPrepared:

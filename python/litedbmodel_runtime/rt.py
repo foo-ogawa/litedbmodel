@@ -76,7 +76,7 @@ def query(
         return _fetch(sql, params, columns, None, write, db)
     if scope.dialect == "postgres":
         sql = to_dollar_placeholders(sql)
-    return conn.fetch(sql, params)
+    return conn.fetch(sql, params, columns)
 
 
 def query_named(

@@ -14,8 +14,8 @@ import (
 
 // The signatures are asserted at compile time: `body` is nullable (`*string`), the WHERE key `id` is `int64`.
 var (
-	_ func(context.Context, *string, int64) ([]WriteSummary, error) = RenameNote
-	_ func(context.Context, int64) ([]WriteSummary, error)          = RemoveNote
+	_ func(context.Context, *string, int64) (WriteSummary, error) = RenameNote
+	_ func(context.Context, int64) (WriteSummary, error)          = RemoveNote
 )
 
 func openNullableDB(t *testing.T) (*sql.DB, context.Context) {

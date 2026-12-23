@@ -55,7 +55,7 @@ import {
 } from '../../src/scp';
 import { compileSelect, compileDeleteMany, assembleMakeSQL, encodeJsonArrayParam, type SelectDesc, type Dialect as MakeSQLDialect } from '../../src/scp/makesql';
 import Database from 'better-sqlite3';
-import { emitBehaviorModule, leafHandlersAsync, PooledAsyncContext, pgConnectionPool, type EndpointSet } from '../../src/scp';
+import { AsyncSqlRuntime, emitBehaviorModule, PooledAsyncContext, pgConnectionPool, type EndpointSet } from '../../src/scp';
 import { model, column } from '../../src/decorators';
 
 // ── Connection config (env-driven; matches docker-compose.test.yml) ────────────
@@ -513,7 +513,7 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
   // int / uuid / bigint / text / bool / timestamp / numeric, empty lists included.
   //
   // The path under test is the REAL one end-to-end: decorated model → `emitBehaviorModule` →
-  // `bc generate` → `bindTypedAsync(leafHandlersAsync)` → this live Postgres.
+  // `bc generate` → `bindAsync(new AsyncSqlRuntime)` → this live Postgres.
   describe('#46 no-cast `= ANY($1)` IN-list — decorated model → emitter → bc generate → live PG', () => {
     let inWorkDir: string;
     let emittedIn: string;
@@ -523,7 +523,6 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
       const emitted = emitBehaviorModule({
         behavior: 'InLists',
         dialect: 'postgres',
-        leafImport: resolve(REPO_ROOT, 'src/scp/leaf-transport.js'),
         endpoints: IN_LIST_ENDPOINTS,
         models: (n) => IN_LIST_MODELS[n],
         columnOptions: IN_LIST_COLUMN_TYPES,
@@ -535,12 +534,12 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
       const out = join(inWorkDir, 'in-lists-generated.ts');
       execFileSync(
         join(REPO_ROOT, 'node_modules/.bin/bc'),
-        ['generate', '--lang', 'typescript-native', '--from', authored, '--behavior', 'InLists', '--out', out],
+        ['generate', '--lang', 'typescript-typed', '--runtime-import', 'behavior-contracts/runtime', '--from', authored, '--behavior', 'InLists', '--out', out],
         { cwd: REPO_ROOT, stdio: 'pipe' },
       );
-      const generated = (await import(out)) as { bindTypedAsync: (h: ReturnType<typeof leafHandlersAsync>) => InListApi };
+      const generated = (await import(out)) as { bindAsync: (runtime: AsyncSqlRuntime) => InListApi };
       const execAsyncCtx = new PooledAsyncContext(pgConnectionPool(pgPool as never));
-      q = generated.bindTypedAsync(leafHandlersAsync({ execAsync: execAsyncCtx, dialect: 'postgres' }));
+      q = generated.bindAsync(new AsyncSqlRuntime({ execAsync: execAsyncCtx, dialect: 'postgres' }));
     }, 120_000);
 
     afterAll(() => {

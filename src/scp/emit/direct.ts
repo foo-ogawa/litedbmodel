@@ -1,8 +1,7 @@
 /**
- * The DIRECT form of an emitted module: every statement is a leaf of its own, typed by the row it returns, and
- * declares the runtime function each language calls for it. `bc generate` (0.14 on) then writes the call, the
- * reading of each column and the assembly of the result into the generated module, where the transport form
- * ({@link import('../leaf-transport')}) hands every statement to one op-agnostic leaf.
+ * The leaves of an emitted module: every statement is a leaf of its own, typed by the row it returns, and
+ * declares the runtime function each language calls for it. `bc generate` writes the call, the reading of each
+ * column and the assembly of the result into the generated module.
  *
  * This file only spells the declarations. What a statement is — its text, its values, what it may return — is
  * the emitter's.
@@ -27,7 +26,7 @@ export interface OptionalWhere {
   readonly tailValues: readonly BoundValue[];
 }
 
-/** A statement, as every form of an emitted module carries it. */
+/** A statement. */
 export interface Statement {
   readonly sql: string;
   readonly values: readonly BoundValue[];
@@ -202,7 +201,7 @@ const LANGUAGES: Readonly<Record<'typescript' | 'go' | 'python' | 'php' | 'rust'
       const callee = count === undefined ? 'run' : guard !== undefined ? 'query_relation' : { one: 'query_one', optional: 'query_opt', many: 'query' }[count];
       const records = ports.filter(isRecords).map((p) => `${p.name}: { callee: 'json_rows', ${RUST_WRITERS} }`);
       return (
-        `module: 'litedbmodel_runtime::rt', callee: '${callee}', pack: true, optionType: 'Options', optionSymbol: '${write === undefined ? 'READ' : 'WRITE'}', ` +
+        `module: 'litedbmodel_runtime::rt', callee: '${callee}', pack: true, optionType: 'Options', optionFields: ['write', 'db'], optionSymbol: '${write === undefined ? 'READ' : 'WRITE'}', ` +
         `${guard === undefined ? '' : 'optionalArguments: [1], '}` +
         `${records.length === 0 ? '' : `transforms: { ${records.join(', ')} }, `}` +
         (where === undefined ? `arguments: [${quoted(['text', ...names(ports)])}]` : assembled('dynamic_where', ['text', 'params', 'frags', 'lead', 'tail', 'tailParams'], undefined))
@@ -231,10 +230,10 @@ export class DirectLeaves {
         const table = (names: readonly string[]): string => `{ ${READERS.map((r, i) => `${propertyName(r)}: '${names[i]}'`).join(', ')} }`;
         return [`const ${name}Readers = ${table(readers)};`, `const ${name}OptionalReaders = ${table(readers.map((r) => language.optional(r)))};`];
       }),
-      `const takeKeys = { role: 'keys', parent: 'rows', key: 'columns' };`,
-      `const TAKE_KEYS = ${roles('takeKeys')};`,
-      `const attach = { role: 'attach', parent: 'parents', child: 'children', key: 'key', foreign: 'foreign', field: 'field', single: 'single' };`,
-      `const ATTACH = ${roles('attach')};`,
+      `const takeKeys = { role: 'keys', parent: 'rows', key: 'columns' } as const;`,
+      `const TAKE_KEYS = ${roles('takeKeys')} as const;`,
+      `const attach = { role: 'attach', parent: 'parents', child: 'children', key: 'key', foreign: 'foreign', field: 'field', single: 'single' } as const;`,
+      `const ATTACH = ${roles('attach')} as const;`,
       ...ARGUMENT_TYPES.filter((type) => this.uses(/^interface (\w+)/.exec(type)![1])),
     ];
   }
@@ -330,21 +329,21 @@ function whereValues(values: readonly BoundValue[], where: OptionalWhere): Port[
   const frags = `[${where.frags.map((f) => `{ skipped: ${f.param} === null, sql: ${JSON.stringify(f.sql)}, params: ${list(f.values)} }`).join(', ')}]`;
   const [lead, tail, tailParams] = [JSON.stringify(where.lead), JSON.stringify(where.tail), list(where.tailValues)];
   return [
-    { name: 'params', expr: list(values), type: 'WireValue[]' },
+    { name: 'params', expr: list(values), type: '(WireValue | null)[]' },
     { name: 'where', expr: `{ frags: ${frags}, lead: ${lead}, tail: ${tail}, tailParams: ${tailParams} }`, type: 'Where' },
     { name: 'frags', expr: frags, type: 'Fragment[]' },
     { name: 'lead', expr: lead, type: 'string' },
     { name: 'tail', expr: tail, type: 'string' },
-    { name: 'tailParams', expr: tailParams, type: 'WireValue[]' },
+    { name: 'tailParams', expr: tailParams, type: '(WireValue | null)[]' },
   ];
 }
 
 /** The types of the arguments above and of {@link goOptions}, for the module that uses them. */
 const ARGUMENT_TYPES: readonly string[] = [
-  'interface Fragment { skipped: boolean; sql: string; params: WireValue[] }',
-  'interface Where { frags: Fragment[]; lead: string; tail: string; tailParams: WireValue[] }',
-  'interface GoPredicate { Skip: boolean; SQL: string; Args: WireValue[] }',
-  'interface GoWhere { Predicates: GoPredicate[]; Lead: string; Tail: string; TailArgs: WireValue[] }',
+  'interface Fragment { skipped: boolean; sql: string; params: (WireValue | null)[] }',
+  'interface Where { frags: Fragment[]; lead: string; tail: string; tailParams: (WireValue | null)[] }',
+  'interface GoPredicate { Skip: boolean; SQL: string; Args: (WireValue | null)[] }',
+  'interface GoWhere { Predicates: GoPredicate[]; Lead: string; Tail: string; TailArgs: (WireValue | null)[] }',
   'interface GoLimit { Limit: Int; Model: string; Relation: string }',
 ];
 

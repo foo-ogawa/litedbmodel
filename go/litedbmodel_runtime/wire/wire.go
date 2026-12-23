@@ -34,7 +34,10 @@ type BehaviorError struct {
 	Code    string
 	Message string
 	Detail  *ErrorDetail
+	Cause   error `json:"-"`
 }
+
+func (e *BehaviorError) Unwrap() error { return e.Cause }
 
 func (e *BehaviorError) Error() string { return e.Code + ": " + e.Message }
 

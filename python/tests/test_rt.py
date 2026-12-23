@@ -189,3 +189,16 @@ def test_an_array_cell():
     assert failure("int", [1, 2.5]) == ("TYPE_MISMATCH", "int", "float", "2.5")
     assert failure("int", [True]) == ("TYPE_MISMATCH", "int", "bool", "true")
     assert failure("bool", [1]) == ("TYPE_MISMATCH", "bool", "int", "1")
+
+
+def test_a_driver_of_the_callers_own_is_read_by_column_name():
+    class Statement:
+        def all(self, params):
+            return [{"name": "Ada", "id": params[0]}]
+
+    class Driver:
+        def prepare(self, sql):
+            return Statement()
+
+    rows = with_leaf_transport(Driver(), "sqlite", lambda: rt.query("SELECT id, name FROM t WHERE id = ?", (1,), ("id", "name")))
+    assert rows == [(1, "Ada")]

@@ -3,16 +3,16 @@
 // What runs here is the module bc GENERATED for this language from the SAME declaration the TS leg
 // runs (conformance/harness.ts → emitBehaviorModule → `bc generate --lang go-typed-native`, one module
 // per live dialect, written by conformance/gen-livedb.ts). Nothing is replayed from a serialized
-// bundle: a leaf-executed module needs a LIVE in-process handle, which is why the recorder-era
+// bundle: a generated module needs a LIVE in-process handle, which is why the recorder-era
 // bundle-replay model is gone.
 //
-// The ONLY hand-wiring is the two things that make the generated module callable: BIND the op-agnostic
-// leaf transport to a live *sql.DB (litedbmodel_runtime.BindLeafTransport returns the context the
+// The ONLY hand-wiring is the two things that make the generated module callable: BIND
+// a live *sql.DB (litedbmodel_runtime.BindLeafTransport returns the context the
 // generated entries take) and CALL the endpoint by its SIGNATURE. The dispatch below is the sanctioned conformance-runner switch (CLAUDE.md §3.1) — a plain
 // signature-direct call table on vector.entry, not a per-endpoint hand-written exec seam.
 //
 // Every vector is compared against what the TS leg observed on the SAME server for the SAME dialect
-// (conformance/vectors-livedb/livedb.json): the ORDERED statements the leaf handed the driver (captured
+// (conformance/vectors-livedb/livedb.json): the ORDERED statements the runtime handed the driver (captured
 // at the runtime's SQL seam via a middleware — the SAME seam the python/php taps use), the FULL nested
 // typed result (relation children and their field VALUES included — a row count is not a check, #150),
 // and the resulting DB state for a write.
@@ -596,7 +596,7 @@ func entryCoverage(corpus corpusT) (used int, missing []gap) {
 	return len(order), missing
 }
 
-// ── statement TAP: the SQL the leaf transport handed the driver, at the runtime SQL seam ───────────
+// ── statement TAP: the SQL the runtime handed the driver, at the runtime SQL seam ───────────
 //
 // A middleware on the runtime's OWN execute/run seam — the SAME layer the python `_TapDriver` and php
 // middleware tap. What it records is the exact driver-bound form: the dynamic (SKIP) WHERE already
@@ -631,6 +631,12 @@ func argToAny(a any) any {
 		return out
 	default:
 		rv := reflect.ValueOf(a)
+		if rv.Kind() == reflect.Pointer { // an element of a nullable column's array
+			if rv.IsNil() {
+				return nil
+			}
+			return argToAny(rv.Elem().Interface())
+		}
 		if rv.Kind() == reflect.Slice {
 			out := make([]any, rv.Len())
 			for i := 0; i < rv.Len(); i++ {
@@ -880,7 +886,7 @@ func main() {
 	}
 	defer mydb.Close()
 
-	// The statement tap is registered once, process-globally (the seam middleware the leaf funnels
+	// The statement tap is registered once, process-globally (the seam middleware every statement funnels
 	// through). Schema + DB-state run OFF this seam, so a vector's log holds only its own ops.
 	mw := rt.NewMiddleware(rt.MiddlewareConfig{
 		Execute: func(_ any, next rt.ExecNext, sqlText string, args []any) (any, error) {

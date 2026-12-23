@@ -186,10 +186,11 @@ func TestTimeTextBeforeChrist(t *testing.T) {
 }
 
 func TestBindArgs(t *testing.T) {
-	whole, half, nothing := 2.0, 1.5, (*float64)(nil)
+	whole, half, nothing, text, id, on := 2.0, 1.5, (*float64)(nil), "a", int64(1), true
 	for _, c := range []struct{ in, postgres, other any }{
 		{"a", "a", "a"}, {int64(1), int64(1), int64(1)}, {nil, nil, nil}, {true, true, true},
 		{2.0, int64(2), int64(2)}, {1.5, 1.5, 1.5}, {&whole, int64(2), int64(2)}, {&half, 1.5, 1.5}, {nothing, nil, nil},
+		{&text, "a", "a"}, {&id, int64(1), int64(1)}, {&on, true, true}, {(*string)(nil), nil, nil},
 		{[]int64{1, 2}, []int64{1, 2}, "[1,2]"}, {[]int64(nil), []int64{}, "[]"},
 		{[]string{"a", `"`}, []string{"a", `"`}, `["a","\""]`}, {[]bool{true}, []bool{true}, "[true]"},
 		{[]float64{2, 1.5}, []any{int64(2), 1.5}, "[2,1.5]"},

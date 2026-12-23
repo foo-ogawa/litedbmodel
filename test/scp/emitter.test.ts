@@ -13,8 +13,6 @@ import { emitBehaviorModule, resetLimitConfig, setLimitConfig, type EndpointSet 
 import type { ModelClassLike } from '../../src/scp/decorator-adapter';
 import { EMIT_COLUMN_OPTIONS, EMIT_ENDPOINTS, Keyed, KeyedChild, NAMED_DB, NAMED_DB_ENDPOINTS, emitModels, Post, NamedUser, TenantUser, User } from './emit-models';
 
-const LEAF = '../../src/scp/leaf-transport.js';
-
 /**
  * The endpoints a dialect can express. ONE declaration is deliberately NOT emittable everywhere and is
  * a loud reject rather than silently-wrong SQL (asserted below): a RETURNING write on MySQL.
@@ -28,42 +26,47 @@ function emit(dialect: 'sqlite' | 'postgres' | 'mysql', endpoints: EndpointSet =
   return emitBehaviorModule({
     behavior: 'Blog',
     dialect,
-    leafImport: LEAF,
     endpoints,
     models: emitModels,
     columnOptions: EMIT_COLUMN_OPTIONS,
   });
 }
 
-/** The body lines of ONE emitted method (whitespace-trimmed). */
-function bodyOf(source: string, method: string): string[] {
-  const start = source.indexOf(`@behavior static ${method}(`);
-  expect(start, `method '${method}' is not emitted`).toBeGreaterThan(-1);
-  const end = source.indexOf('\n  }', start);
-  return source
-    .slice(source.indexOf('{', source.indexOf(')', start)) + 1, end)
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
+/** The text of ONE emitted method, from its marker to its closing brace. */
+function methodOf(source: string, method: string): string {
+  const at = source.indexOf(` static async ${method}(`, source.indexOf('\nexport class '));
+  expect(at, `method '${method}' is not emitted`).toBeGreaterThan(-1);
+  return source.slice(source.lastIndexOf('\n', at) + 1, source.indexOf('\n  }', at));
 }
 
-describe('emitter — the emitted module is SCP-restricted TS over the ONE leaf catalog', () => {
-  it('imports only bc authoring markers + the library leaf catalog, and exports the declared class', () => {
+/** The body lines of ONE emitted method (whitespace-trimmed). */
+function bodyOf(source: string, method: string): string[] {
+  return methodOf(source, method).split('\n').slice(1).map((l) => l.trim());
+}
+
+/** What ONE emitted method declares of its calls. */
+function siteOf(source: string, method: string): string {
+  return /nativeCalls: \{ (.*) \} \}\) static/.exec(methodOf(source, method))?.[1] ?? '';
+}
+
+describe('emitter — the emitted module is SCP-restricted TS', () => {
+  it('imports only bc authoring markers, and exports the declared class', () => {
     const { source } = emit('sqlite');
-    expect(source).toContain(`import { Db } from "${LEAF}";`);
-    expect(source).toMatch(/^import \{ behavior, type .*\} from 'behavior-contracts';$/m);
+    expect(source.match(/^import .*$/gm)).toEqual(["import { behavior, leaf, type Int, type WireValue } from 'behavior-contracts';"]);
     expect(source).toContain('export class Blog {');
-    // No second leaf declaration, no IR, no SQL builder call — the module is declarations only.
-    expect(source).not.toMatch(/@leaf\s+static/);
     expect(source).not.toContain('irVersion');
   });
 
-  it('every emitted method is `@behavior static` and every DB call goes through `Db.`', () => {
+  it('every emitted method is `@behavior static`', () => {
     const { source, endpoints } = emit('sqlite');
-    for (const e of endpoints) expect(source).toContain(`@behavior static ${e.name}(`);
-    for (const line of source.split('\n')) {
-      if (line.includes('Db.')) expect(line).toMatch(/Db\.(executeSQL|pluck|group)\(/);
-    }
+    for (const e of endpoints) expect(source).toMatch(new RegExp(`^  @behavior(\\(.*\\))? static async ${e.name}\\(`, 'm'));
+  });
+
+  it('a spec that still names a leaf module is an error, not ignored', () => {
+    const spec = { behavior: 'Blog', dialect: 'sqlite', endpoints: { removeUser: EMIT_ENDPOINTS.removeUser }, leafImport: './leaf-transport.js' } as const;
+    expect(() => emitBehaviorModule(spec)).toThrow(
+      "emit: 'leafImport' is no longer used: the generated module calls the runtime directly. Remove it from the spec.",
+    );
   });
 });
 
@@ -86,7 +89,7 @@ describe('emitter — READ', () => {
     expect(line).not.toContain('::text[]');
     expect(line).not.toContain('PG_ARRAY_CAST');
     // ONE param — the whole key set. The text does not depend on how many keys are passed.
-    expect(line).toContain('[ids]');
+    expect(line).toMatch(/", ids\);$/);
   });
 
   it('types the projection + the bound params from the model column SoT (never hand-written)', () => {
@@ -107,13 +110,13 @@ describe('emitter — READ', () => {
   it('#97 — a typed IN-subquery binds its own param inside the subquery', () => {
     const line = bodyOf(emit('sqlite').source, 'usersWhoWrote')[0];
     expect(line).toContain('WHERE e2e_users.id IN (SELECT e2e_posts.author_id FROM e2e_posts WHERE e2e_posts.title = ?)');
-    expect(line).toContain('[title]');
+    expect(line).toMatch(/", title\);$/);
   });
 
   it('#98 — a QUERY view reads from the derived CTE, its own params bound FIRST', () => {
     const line = bodyOf(emit('sqlite').source, 'postsOfAuthorView')[0];
     expect(line).toContain('WITH derived AS (SELECT id, title FROM e2e_posts WHERE author_id = ?) SELECT id, title FROM derived ORDER BY id ASC');
-    expect(line).toContain('[1 as Int]'); // the fragment's own literal param rides the CTE slot (an integer constant is an `Int`)
+    expect(line).toMatch(/", 1 as Int\);$/); // the fragment's own literal param rides the CTE slot (an integer constant is an `Int`)
   });
 });
 
@@ -123,7 +126,7 @@ describe('emitter — #133 composite tuple-IN (a CONSTANT number of params, what
     expect(bodyOf(r.source, 'tenantPostsByKeys')[0]).toContain(
       '(e2e_tenant_posts.tenant_id, e2e_tenant_posts.user_id) IN (SELECT * FROM UNNEST(?::bigint[], ?::bigint[]))',
     );
-    expect(bodyOf(r.source, 'tenantPostsByKeys')[0]).toContain('[keys_tenant_id, keys_user_id]');
+    expect(bodyOf(r.source, 'tenantPostsByKeys')[0]).toMatch(/", keys_tenant_id, keys_user_id\);$/);
     expect(r.endpoints[0].params).toEqual([
       { name: 'keys_tenant_id', type: 'Int[]' },
       { name: 'keys_user_id', type: 'Int[]' },
@@ -156,15 +159,15 @@ describe('emitter — #133 composite tuple-IN (a CONSTANT number of params, what
   });
 });
 
-describe('emitter — SKIP / dynamic WHERE (assembled by the leaf at execution time)', () => {
+describe('emitter — SKIP / dynamic WHERE (assembled by the runtime at execution time)', () => {
   it('bakes the BOUNDED predicate statically and passes only the optional ones as fragments', () => {
     const body = bodyOf(emit('sqlite').source, 'feed');
     const call = body.join(' ');
     // The BOUNDED predicate IS the emitted statement's WHERE — static SQL + a main param, exactly as it
     // is on a read that declares no optional predicate at all (CLAUDE.md §2, native-clean). With a plan
     // the `sql` port is the statement's HEAD: it STOPS at the end of that WHERE, and the tail rides the
-    // plan (#198 / #202 — the leaf concatenates instead of scanning for the boundary).
-    expect(call).toContain('SELECT id, author_id, title FROM e2e_posts WHERE author_id = ?", [authorId]');
+    // plan (#198 / #202 — the runtime concatenates instead of scanning for the boundary).
+    expect(call).toContain('SELECT id, author_id, title FROM e2e_posts WHERE author_id = ?", authorId, [authorId], ');
     // …so the plan holds the ACTUALLY-optional predicates and nothing else: no `skipped: false` frag,
     // and `author_id` never appears in one. `lead` is ` AND ` because the head ends in a WHERE; `tail`
     // is the text that follows it and `tailParams` its own bound values (none here).
@@ -191,7 +194,7 @@ describe('emitter — SKIP / dynamic WHERE (assembled by the leaf at execution t
     const line = bodyOf(r.source, 'optionalOnly')[0];
     // The head is the statement UP TO its (absent) WHERE — no ` WHERE` text at all — so the first
     // survivor has to OPEN one. That is `lead`, decided by the builder that emitted the head.
-    expect(line).toContain('Db.executeSQL("SELECT id, title FROM e2e_posts", []');
+    expect(line).toContain('Statements.optionalOnly("SELECT id, title FROM e2e_posts", [], ');
     expect(line).toContain('lead: "WHERE"');
     expect(line).toContain('tail: " ORDER BY id ASC"');
   });
@@ -214,7 +217,7 @@ describe('emitter — SKIP / dynamic WHERE (assembled by the leaf at execution t
     });
     const line = bodyOf(r.source, 'viewFeed')[0];
     expect(line).toContain(
-      'Db.executeSQL("WITH derived AS (SELECT id, title FROM e2e_posts WHERE title <> \' WHERE \' ORDER BY id ASC LIMIT 2) SELECT id, title FROM derived", []',
+      'Statements.viewFeed("WITH derived AS (SELECT id, title FROM e2e_posts WHERE title <> \' WHERE \' ORDER BY id ASC LIMIT 2) SELECT id, title FROM derived", [], ',
     );
     // The OUTER statement carries no WHERE, so the survivor OPENS one — the CTE's WHERE is not the
     // outer statement's and does not make this an ` AND `.
@@ -239,7 +242,7 @@ describe('emitter — SKIP / dynamic WHERE (assembled by the leaf at execution t
       },
     });
     const line = bodyOf(r.source, 'quotedOrderFeed')[0];
-    expect(line).toContain('Db.executeSQL("SELECT id, title FROM e2e_posts WHERE author_id = ?", [authorId]');
+    expect(line).toContain('Statements.quotedOrderFeed("SELECT id, title FROM e2e_posts WHERE author_id = ?", authorId, [authorId], ');
     // The tail carries the quoted `?` AND the bound page. `tailParams` is the page count ALONE — the
     // quoted `?` binds nothing, and there is no count anywhere to get wrong.
     expect(line).toContain('tail: " ORDER BY CASE WHEN title = \'?\' THEN 0 ELSE 1 END, id ASC LIMIT ?", tailParams: [limit]');
@@ -260,49 +263,37 @@ describe('emitter — SKIP / dynamic WHERE (assembled by the leaf at execution t
 });
 
 describe('emitter — RELATIONS (one query per level, N+1-free)', () => {
-  it('lowers users → posts → comments as pluck / executeSQL / group, deepest level grouped first', () => {
+  it('lowers users → posts → comments as keys / SELECT / attach, deepest level attached first', () => {
     const body = bodyOf(emit('sqlite').source, 'usersWithPosts');
     expect(body.map((l) => l.replace(/ =.*/, ''))).toEqual([
-      'const rows: WireValue[]',
-      'const postsKeys: WireValue[]',
-      'const posts: WireValue[]',
-      'const commentsKeys: WireValue[]',
-      'const comments: WireValue[]',
-      'const commentsGraph: WireValue[]',
+      'const e2e_users: UsersWithPostsRowColumns[]',
+      'const postsKeys: Int[]',
+      'const posts: UsersWithPostsRow_postsColumns[]',
+      'const commentsKeys: Int[]',
+      'const comments: UsersWithPostsRow_posts_comments[]',
+      'const commentsGraph: UsersWithPostsRow_posts[]',
       'const postsGraph: UsersWithPostsRow[]',
       'return postsGraph;',
     ]);
-    expect(body[1]).toContain('Db.pluck(rows, ["id"])');
-    expect(body[2]).toContain('WHERE author_id IN (SELECT value FROM json_each(?)) ORDER BY id ASC');
-    expect(body[3]).toContain('Db.pluck(posts, ["id"])');
-    expect(body[5]).toContain('Db.group(posts, comments, ["id"], ["post_id"], "comments", false)');
-    expect(body[6]).toContain('Db.group(rows, commentsGraph, ["id"], ["author_id"], "posts", false)');
+    expect(body[1]).toContain('(e2e_users, ["id"])');
+    expect(body[2]).toContain('WHERE author_id IN (SELECT value FROM json_each(?)) ORDER BY id ASC", postsKeys)');
+    expect(body[3]).toContain('(posts, ["id"])');
+    expect(body[5]).toContain('(posts, comments, ["id"], ["post_id"], "comments", false)');
+    expect(body[6]).toContain('(e2e_users, commentsGraph, ["id"], ["author_id"], "posts", false)');
   });
 
-  it('a GUARDED relation child carries the cap as a NAMED field — no empty-plan filler (#193)', () => {
+  it('a GUARDED relation child carries the cap, and its parents carry none', () => {
     try {
       setLimitConfig({ hasManyHardLimit: 7 });
-      const body = bodyOf(emit('sqlite').source, 'usersWithPosts');
-      // The child fetch's whole control surface is ONE record: the cap under its own `guard` field,
-      // and "no dynamic WHERE" spelled as `whereDynamic: null`. Before #193 the guard could only be
-      // reached POSITIONALLY, so the emitter passed an EMPTY plan (`{ frags: [] }`) to get past the
-      // `whereDynamic` slot — a value that claimed a plan the statement does not have.
-      expect(body[2]).toContain(
-        ', { db: null, write: null, whereDynamic: null, guard: { limit: 7 as Int, model: "e2e_posts", relation: "posts" } });',
-      );
-      expect(body[2]).not.toContain('frags');
-      // The relation batch is a READ — `write: null` is how the record says so (#206: one field,
-      // three values, so a read cannot accidentally claim to return rows without being a write).
-      expect(body[4]).toContain('guard: { limit: 7 as Int,');
+      const site = siteOf(emit('sqlite').source, 'usersWithPosts');
+      expect([...site.matchAll(/guard: (\{[^}]*\})/g)].map((m) => m[1])).toEqual([
+        '{"limit":7,"model":"e2e_posts","relation":"posts"}',
+        '{"limit":7,"model":"e2e_comments","relation":"comments"}',
+      ]);
+      expect(site.slice(0, site.indexOf(' posts: '))).not.toContain('guard');
     } finally {
       resetLimitConfig();
     }
-  });
-
-  it('the SINGLE de-box is the terminal group; every intermediate stays opaque WireValue[]', () => {
-    const body = bodyOf(emit('sqlite').source, 'usersWithPosts');
-    expect(body.filter((l) => l.includes(' as ')).length).toBe(1);
-    expect(body[6]).toMatch(/const postsGraph: UsersWithPostsRow\[\] = Db\.group\(.*\) as UsersWithPostsRow\[\];/);
   });
 
   it('the nested row type carries the child FIELDS at every level (#150 — never an empty struct)', () => {
@@ -314,23 +305,20 @@ describe('emitter — RELATIONS (one query per level, N+1-free)', () => {
 
   it('composite-key relations bind the key TUPLE set on mysql/sqlite', () => {
     const body = bodyOf(emit('sqlite').source, 'tenantUsersWithPosts');
-    expect(body[1]).toContain('Db.pluck(rows, ["tenant_id", "user_id"])');
+    expect(body[1]).toContain('_postsKeys(e2e_tenant_users, ["tenant_id","user_id"])');
     expect(body[2]).toContain("(e2e_tenant_posts.tenant_id, e2e_tenant_posts.user_id) IN (SELECT json_extract(value, '$[0]')");
   });
 
   it('a composite-key relation on POSTGRES binds the SAME single key-tuple param (#159)', () => {
     const body = bodyOf(emit('postgres').source, 'tenantUsersWithPosts');
-    // The key set is the ONE array `pluck` yields — the same call the mysql/sqlite form emits.
-    expect(body[1]).toContain('Db.pluck(rows, ["tenant_id", "user_id"])');
+    // The key set is ONE array of tuples, as on mysql/sqlite.
+    expect(body[1]).toContain('_postsKeys(e2e_tenant_users, ["tenant_id","user_id"])');
     // …expanded server-side into typed key rows, so the statement binds exactly ONE param.
     expect(body[2]).toContain(
       'JOIN (SELECT (_t->>0)::bigint AS key0, (_t->>1)::bigint AS key1 FROM json_array_elements(?::json) AS _t) AS _keys ' +
         'ON e2e_tenant_posts.tenant_id = _keys.key0 AND e2e_tenant_posts.user_id = _keys.key1',
     );
-    expect(body[2]).toContain('Db.executeSQL(');
-    // An UNCAPPED relation child carries NO control record at all — the statement is `sql` + `params`
-    // and nothing else (#193: there is no trailing port left to reach, so no filler is emitted).
-    expect(body[2]).toContain(', [postsKeys]);');
+    expect(body[2]).toMatch(/", postsKeys\);$/);
     expect(body[2].match(/\?/g)).toHaveLength(1); // ONE placeholder ⇒ ONE bound param
   });
 });
@@ -340,11 +328,11 @@ describe('emitter — WRITES', () => {
     const { source } = emit('sqlite');
     expect(bodyOf(source, 'createUser')[0]).toContain('INSERT INTO e2e_users (name) VALUES (?) RETURNING id, name');
     expect(bodyOf(source, 'renameUser')[0]).toContain('UPDATE e2e_users SET name = ? WHERE id = ?');
-    expect(bodyOf(source, 'renameUser')[0]).toContain('[name, id]');
+    expect(bodyOf(source, 'renameUser')[0]).toMatch(/", name, id\);$/);
     expect(bodyOf(source, 'removeUser')[0]).toContain('DELETE FROM e2e_users WHERE id = ?');
   });
 
-  it('a non-RETURNING write returns the uniform transport summary row', () => {
+  it('a non-RETURNING write returns its summary', () => {
     const { source } = emit('sqlite');
     expect(source).toContain('interface WriteSummary {');
     expect(source).toMatch(/interface WriteSummary \{\n {2}changes: Int;\n {2}lastInsertRowid: Int;\n\}/);
@@ -352,12 +340,11 @@ describe('emitter — WRITES', () => {
 
   it('a RETURNING write emits for MySQL too — the connection adapter recovers the rows (#130)', () => {
     // MySQL parses no RETURNING, but the recovery is a property of the CONNECTION
-    // (`pool-executor.mysqlConnection`), which the leaf transport reaches like every other statement
+    // (`pool-executor.mysqlConnection`), which the runtime reaches like every other statement
     // — so the emitted SQL declares RETURNING on mysql exactly as it does on the other dialects, and
     // the adapter strips it and re-selects. Emitting the mysql module must therefore NOT throw.
     const { source } = emit('mysql', { createUser: EMIT_ENDPOINTS.createUser });
     expect(bodyOf(source, 'createUser')[0]).toContain('INSERT INTO e2e_users (name) VALUES (?) RETURNING id, name');
-    expect(bodyOf(source, 'createUser')[0]).toContain('{ db: null, write: { returning: true }, whereDynamic: null, guard: null }');
   });
 
   it('batch writes bind ONE record-array JSON param on mysql/sqlite', () => {
@@ -365,7 +352,7 @@ describe('emitter — WRITES', () => {
     expect(bodyOf(source, 'createComments')[0]).toContain(
       "INSERT INTO e2e_comments (body, post_id) SELECT json_extract(value, '$.body'), json_extract(value, '$.post_id') FROM json_each(?)",
     );
-    expect(bodyOf(source, 'createComments')[0]).toContain('[rows]');
+    expect(bodyOf(source, 'createComments')[0]).toMatch(/", rows\);$/);
     expect(endpoints.find((e) => e.name === 'createComments')?.params).toEqual([{ name: 'rows', type: 'CreateCommentsRecord[]' }]);
     expect(source).toMatch(/interface CreateCommentsRecord \{\n {2}post_id: Int \| null;\n {2}body: string \| null;\n\}/);
   });
@@ -391,7 +378,6 @@ describe('emitter — WRITES', () => {
     const r = emitBehaviorModule({
       behavior: 'Blog',
       dialect: 'sqlite',
-      leafImport: LEAF,
       endpoints: set,
       models: emitModels,
       columnOptions: notNullTitle,
@@ -428,7 +414,7 @@ describe('emitter — #132 row locks (a declared read may take FOR UPDATE / FOR 
     for (const dialect of ['postgres', 'sqlite', 'mysql'] as const) {
       const r = emit(dialect, { lockedPosts: EMIT_ENDPOINTS.lockedPosts });
       expect(bodyOf(r.source, 'lockedPosts')[0]).toContain(
-        'Db.executeSQL("SELECT id, title FROM e2e_posts WHERE author_id = ? ORDER BY id ASC FOR SHARE", [authorId]',
+        'Statements.lockedPosts("SELECT id, title FROM e2e_posts WHERE author_id = ? ORDER BY id ASC FOR SHARE", authorId);',
       );
     }
   });
@@ -454,9 +440,9 @@ describe('emitter — #161 paging (a page position may be an INPUT)', () => {
       const r = emit(dialect, { pagedPosts: EMIT_ENDPOINTS.pagedPosts });
       // ONE statement, the page bound — not baked. The `?`→`$N` render happens at execution time.
       expect(bodyOf(r.source, 'pagedPosts')[0]).toContain(
-        'Db.executeSQL("SELECT id, title FROM e2e_posts ORDER BY id ASC LIMIT ? OFFSET ?", [limit, offset]',
+        'Statements.pagedPosts("SELECT id, title FROM e2e_posts ORDER BY id ASC LIMIT ? OFFSET ?", limit, offset);',
       );
-      expect(r.source).toContain('@behavior static pagedPosts(limit: Int, offset: Int): PagedPostsRow[]');
+      expect(r.source).toContain('static async pagedPosts(limit: Int, offset: Int): Promise<PagedPostsRow[]> {');
       expect(r.endpoints[0].params).toEqual([{ name: 'limit', type: 'Int' }, { name: 'offset', type: 'Int' }]);
     }
   });
@@ -465,7 +451,7 @@ describe('emitter — #161 paging (a page position may be an INPUT)', () => {
     for (const dialect of ['postgres', 'sqlite', 'mysql'] as const) {
       const r = emit(dialect, staticPage);
       expect(bodyOf(r.source, 'top')[0]).toContain(
-        'Db.executeSQL("SELECT id, name FROM e2e_users ORDER BY id ASC LIMIT 2 OFFSET 1", []',
+        'Statements.top("SELECT id, name FROM e2e_users ORDER BY id ASC LIMIT 2 OFFSET 1");',
       );
       expect(r.endpoints[0].params).toEqual([]);
     }
@@ -484,7 +470,7 @@ describe('emitter — #161 paging (a page position may be an INPUT)', () => {
       },
     });
     expect(bodyOf(r.source, 'pagedByAuthor')[0]).toContain(
-      'Db.executeSQL("SELECT id, title FROM e2e_posts WHERE author_id = ? ORDER BY id ASC LIMIT ? OFFSET ?", [authorId, limit, offset]',
+      'Statements.pagedByAuthor("SELECT id, title FROM e2e_posts WHERE author_id = ? ORDER BY id ASC LIMIT ? OFFSET ?", authorId, limit, offset);',
     );
   });
 
@@ -500,10 +486,10 @@ describe('emitter — #161 paging (a page position may be an INPUT)', () => {
       },
     });
     const line = bodyOf(r.source, 'pagedFeed')[0];
-    // The bounded predicate is baked; the page tail binds after it. The leaf CONTINUES that WHERE with
-    // the surviving fragment (`assembleDynamicWhere`) and binds its param between the two — the slot
-    // the fragment's own `?` occupies — so `LIMIT ?` stays last however many fragments survive.
-    expect(line).toContain('Db.executeSQL("SELECT id, title FROM e2e_posts WHERE author_id = ?", [authorId]');
+    // The bounded predicate is baked; the page tail binds after it. The runtime CONTINUES that WHERE with
+    // the surviving fragment and binds its param between the two — the slot the fragment's own `?`
+    // occupies — so `LIMIT ?` stays last however many fragments survive.
+    expect(line).toContain('Statements.pagedFeed("SELECT id, title FROM e2e_posts WHERE author_id = ?", authorId, [authorId], ');
     expect(line).toContain(
       '{ frags: [{ skipped: title === null, sql: "title LIKE ?", params: [title] }], lead: "AND", tail: " ORDER BY id ASC LIMIT ?", tailParams: [limit] }',
     );
@@ -588,48 +574,42 @@ describe('emitter — named-DB (#217): the model names the database, the emitter
 
   it('a CROSS-DB relation batches on the TARGET model\'s connection, not the parent\'s (v1 LazyRelation.ts:236)', () => {
     const body = bodyOf(named(), 'postsWithAuthor');
-    // The PARENT read is on the DEFAULT connection, so it carries NO control record at all — the
-    // native-clean payload (`sql` + `params`). This is why a single-DB module is byte-unchanged.
-    expect(body[0]).toContain('Db.executeSQL("SELECT id, author_id, title FROM scp217_posts ORDER BY id ASC", [])');
-    expect(body[0]).not.toContain('db:');
-    // The CHILD fetch names `analytics` — the target model's database. Dropping this field is exactly
+    // The PARENT read is on the DEFAULT connection, so it names none.
+    expect(body[0]).toContain('Statements.postsWithAuthor("SELECT id, author_id, title FROM scp217_posts ORDER BY id ASC");');
+    // The CHILD fetch names `analytics` — the target model's database. Dropping it is exactly
     // the defect: the batch would run against the parent's DB, where scp217_users does not exist.
-    expect(body[2]).toContain(`, { db: "${NAMED_DB}", write: null, whereDynamic: null, guard: null });`);
+    expect(body[2]).toContain(`, { DB: "${NAMED_DB}" });`);
+    const [parent, child] = siteOf(named(), 'postsWithAuthor').split(' author: ');
+    expect(parent).not.toContain('db:');
+    expect(child).toContain(`db: "${NAMED_DB}"`);
   });
 
   it('an ENDPOINT whose own model is on another connection runs EVERY statement there (read and write)', () => {
     const source = named();
-    expect(bodyOf(source, 'usersOnB')[0]).toContain(`, { db: "${NAMED_DB}", write: null, whereDynamic: null, guard: null })`);
-    // A WRITE names it too — the `db` field and the `write` field are independent facts of ONE record.
-    expect(bodyOf(source, 'renameUserOnB')[0]).toContain(
-      `, { db: "${NAMED_DB}", write: { returning: false }, whereDynamic: null, guard: null })`,
-    );
+    expect(siteOf(source, 'usersOnB')).toContain(`prepare: { arguments: [{ db: "${NAMED_DB}" }] }`);
+    // A WRITE names it too — that it writes and where it runs are independent facts.
+    expect(siteOf(source, 'renameUserOnB')).toContain(`prepare: { arguments: [{ write: true, db: "${NAMED_DB}" }] }`);
   });
 
   it('the name is DIALECT-INDEPENDENT — it routes the statement, it does not shape the SQL', () => {
     // Same connection name on all three dialects: `db` is a routing tag, so only the SQL text differs.
     for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
-      expect(bodyOf(named(dialect), 'usersOnB')[0]).toContain(`{ db: "${NAMED_DB}",`);
+      expect(siteOf(named(dialect), 'usersOnB')).toContain(`{ db: "${NAMED_DB}" }`);
     }
   });
 
-  it('a DEFAULT-connection model names nothing — the whole option record stays unspelled', () => {
-    // The negative half of the same rule: `EMIT_ENDPOINTS`' models declare no connection, so no `db`
-    // appears anywhere in that module. A `db: null` leaking into a bounded read would un-do the
-    // native-clean payload for every single-DB consumer.
-    const body = bodyOf(emit('sqlite').source, 'usersByIds');
-    expect(body[0]).not.toContain('db:');
+  it('a DEFAULT-connection model names nothing', () => {
+    // The negative half of the same rule: `EMIT_ENDPOINTS`' models declare no connection.
+    expect(emit('sqlite').source).not.toContain('db:');
   });
 });
 
-describe('emitter — the DIRECT form (`calls: \'direct\'`)', () => {
-  const direct = (dialect: 'sqlite' | 'postgres' | 'mysql', endpoints: EndpointSet): string =>
-    emitBehaviorModule({ behavior: 'Blog', dialect, leafImport: LEAF, endpoints, models: emitModels, columnOptions: EMIT_COLUMN_OPTIONS, calls: 'direct' }).source;
+describe('emitter — what each leaf declares', () => {
+  const direct = (dialect: 'sqlite' | 'postgres' | 'mysql', endpoints: EndpointSet): string => emit(dialect, endpoints).source;
   const site = (source: string): string => /nativeCalls: (\{.*\}) \}\) static/.exec(source)?.[1] ?? '';
 
-  it('names no transport, and gives every statement a leaf typed by its row', () => {
+  it('gives every statement a leaf typed by its row', () => {
     const source = direct('postgres', { usersByIds: EMIT_ENDPOINTS.usersByIds });
-    expect(source).not.toContain('Db.');
     expect(source).toContain('static async usersByIds(text: string, value0: Int[]): Promise<UsersByIdsRow[]>');
     expect(source).toContain('return await Statements.usersByIds("SELECT id, name FROM e2e_users WHERE id = ANY(?) ORDER BY id ASC", ids);');
     expect(site(source)).toBe("{ return: { count: 'many', fields: { id: { index: 0 }, name: { index: 1 } } } }");
@@ -710,7 +690,7 @@ describe('emitter — the DIRECT form (`calls: \'direct\'`)', () => {
       expect(notes('python')).toContain("many: 'check_limit'");
       expect(notes('php')).toContain("callee: 'queryRelation'");
       // The model's name is optional there
-      expect(notes('rust')).toContain("callee: 'query_relation', pack: true, optionType: 'Options', optionSymbol: 'READ', optionalArguments: [1]");
+      expect(notes('rust')).toContain("callee: 'query_relation', pack: true, optionType: 'Options', optionFields: ['write', 'db'], optionSymbol: 'READ', optionalArguments: [1]");
     } finally {
       resetLimitConfig();
     }

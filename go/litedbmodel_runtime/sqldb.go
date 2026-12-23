@@ -196,6 +196,15 @@ func bindArgs(args []any, dialect string) (arrays bool, err error) {
 		case float64:
 			args[i] = wholeAsInt(t)
 			continue
+		case *string:
+			args[i] = valueOf(t)
+			continue
+		case *int64:
+			args[i] = valueOf(t)
+			continue
+		case *bool:
+			args[i] = valueOf(t)
+			continue
 		case *float64:
 			args[i] = nil
 			if t != nil {
@@ -239,6 +248,14 @@ func bindArgs(args []any, dialect string) (arrays bool, err error) {
 		arrays = arrays || pgArrayType(args[i]) != ""
 	}
 	return arrays, nil
+}
+
+// valueOf is what a pointer holds, as nil or a plain value: a middleware reads the args too.
+func valueOf[T any](p *T) any {
+	if p == nil {
+		return nil
+	}
+	return *p
 }
 
 // wholeAsInt binds a whole number as int64 whichever numeric kind carries it ([driverValue]).
