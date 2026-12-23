@@ -11,7 +11,7 @@ namespace LiteDbModel\Runtime;
  * rust port `rust/litedbmodel_runtime/src/exec_context.rs` (#76), the go port
  * `go/litedbmodel_runtime/exec_context.go` (#77) and the python port
  * `python/litedbmodel_runtime/exec_context.py` (#78). It replaces the raw `\PDO $db` threaded
- * through the leaf transport ({@see execute()} / {@see run()} / {@see runGuarded()})
+ * through the central functions ({@see execute()} / {@see run()} / {@see runGuarded()})
  * with an {@see ExecutionContext} that carries:
  *
  *   1. a **connection provider** — {@see ExecutionContext::connectionFor()} `(intent)` resolves WHICH
@@ -175,6 +175,11 @@ final class PdoConnection implements PositionalConnection
 
     private ?string $driver = null;
 
+    /** @internal the runtime's transaction on this connection: it is told of a statement that fails. */
+    public ?PdoTxConnection $tx = null;
+    /** @internal a statement of {@see $tx} failed: the next one is sent only if the transaction is still there. */
+    public bool $failed = false;
+
     public function __construct(private readonly \PDO $pdo)
     {
     }
@@ -201,8 +206,7 @@ final class PdoConnection implements PositionalConnection
             }
             return $rows;
         } catch (\Throwable $e) {
-            self::close($stmt);
-            throw $e;
+            throw $this->statementFailed($e, $stmt);
         }
     }
 
@@ -231,8 +235,7 @@ final class PdoConnection implements PositionalConnection
                 $first = array_map(static fn (string $name): mixed => $first[$name], $names);
             }
         } catch (\Throwable $e) {
-            self::close($stmt);
-            throw $e;
+            throw $this->statementFailed($e, $stmt);
         }
         $at = array_flip($names);
         array_unshift($rows, array_values($first));
@@ -251,9 +254,10 @@ final class PdoConnection implements PositionalConnection
                 if ($stmt->errorCode() !== '00000') {
                     throw self::failure($stmt);
                 }
-            } finally {
-                self::close($stmt);
+            } catch (\Throwable $e) {
+                throw $this->statementFailed($e, $stmt);
             }
+            self::close($stmt);
         }
         return $info;
     }
@@ -266,6 +270,50 @@ final class PdoConnection implements PositionalConnection
         }
     }
 
+    /**
+     * Inside a transaction, after a statement failed with `$error`: did the database end the transaction with it, so
+     * that the connection commits every further statement by itself?
+     */
+    public function rolledBackBy(\PDOException $error): bool
+    {
+        $errno = pdoErrorCodes($error)['errno'];
+        return match ($this->driver()) {
+            // ER_LOCK_DEADLOCK; ER_LOCK_WAIT_TIMEOUT where the server is set to undo more than the statement
+            'mysql' => $errno === 1213 || ($errno === 1205 && $this->rollsBackOnTimeout()),
+            'sqlite' => $this->sqliteTransactionEnded(),
+            default => false,
+        };
+    }
+
+    private function rollsBackOnTimeout(): bool
+    {
+        try {
+            return (int) $this->rows('SELECT @@innodb_rollback_on_timeout', [], [])[0][0] === 1;
+        } catch (\Throwable) {
+            return false; // the connection is gone: it runs nothing more
+        }
+    }
+
+    /** Asked with a BEGIN, which SQLite refuses inside a transaction: before PHP 8.4 PDO does not know of one that exec() opened. */
+    private function sqliteTransactionEnded(): bool
+    {
+        try {
+            if (@$this->pdo->exec('BEGIN') === false) {
+                return false;
+            }
+        } catch (\PDOException) {
+            return false;
+        }
+        $this->pdo->exec('ROLLBACK');
+        return true;
+    }
+
+    /** Is a transaction open that can only be rolled back? PostgreSQL answers no statement in one. */
+    public function aborted(): bool
+    {
+        return $this->driver() === 'pgsql' && !answers($this);
+    }
+
     private function driver(): string
     {
         return $this->driver ??= $this->pdo->getAttribute(\PDO::ATTR_DRIVER_NAME);
@@ -274,6 +322,12 @@ final class PdoConnection implements PositionalConnection
     /** @param array<mixed> $params */
     private function executed(string $sql, array $params): \PDOStatement|MysqlReturningStatement
     {
+        if ($this->failed) {
+            if ($this->tx->rolledBack()) {
+                throw new TransactionRolledBackError($this->tx->failure());
+            }
+            $this->failed = false;
+        }
         $stmt = $this->stmts[$sql] ?? $this->prepare($sql);
         $params = \array_values($params);
         if (\in_array(false, $params, true)) {
@@ -294,10 +348,17 @@ final class PdoConnection implements PositionalConnection
                 throw self::failure($stmt);
             }
         } catch (\Throwable $e) {
-            self::close($stmt);
-            throw $e;
+            throw $this->statementFailed($e, $stmt);
         }
         return $stmt;
+    }
+
+    /** Close the statement that failed with `$e`, and tell the transaction. */
+    private function statementFailed(\Throwable $e, \PDOStatement|MysqlReturningStatement $stmt): \Throwable
+    {
+        self::close($stmt);
+        $this->tx?->failed($e);
+        return $e;
     }
 
     private function prepare(string $sql): \PDOStatement|MysqlReturningStatement
@@ -490,6 +551,11 @@ final class PdoDriver
 final class PdoTxConnection implements PositionalConnection
 {
     private bool $released = false;
+    /** The failure of a statement of the body, if one failed. */
+    private ?\Throwable $failure = null;
+    /** The last such failure, until {@see rolledBack()} has asked what it did. */
+    private ?\PDOException $unasked = null;
+    private bool $rolledBack = false;
     /** How many times {@see release()} actually ran its body (must be EXACTLY 1 over a tx lifetime). */
     private int $releaseCount = 0;
     /** The `destroy` flag of the effective release (null until released) — true ⇒ the poisoned path. */
@@ -499,6 +565,7 @@ final class PdoTxConnection implements PositionalConnection
 
     public function __construct(private readonly PdoConnection $conn)
     {
+        $conn->tx = $this;
     }
 
     /** The number of effective releases (the leak-guard assertion: EXACTLY 1 on every tx path). */
@@ -523,6 +590,51 @@ final class PdoTxConnection implements PositionalConnection
             throw new TransactionClosedError();
         }
         return $this->conn;
+    }
+
+    /**
+     * Keep the failure `$error` of a statement of the body.
+     *
+     * @internal
+     */
+    public function failed(\Throwable $error): void
+    {
+        if (!$error instanceof \PDOException) {
+            return;
+        }
+        // PostgreSQL answers every statement after the failed one with 25P02: the first is the cause.
+        if ($this->failure === null || pdoErrorCodes($error)['sqlstate'] !== '25P02') {
+            $this->failure = $error;
+        }
+        $this->unasked = $error;
+        $this->conn->failed = true;
+    }
+
+    /** The failure of a statement of the body, or null when none failed. */
+    public function failure(): ?\Throwable
+    {
+        return $this->failure;
+    }
+
+    /**
+     * Did the database roll the transaction back with a statement that failed? Nothing is open on the connection then.
+     * It is asked when the body goes on, never for a failure that leaves the body.
+     */
+    public function rolledBack(): bool
+    {
+        if ($this->unasked !== null) {
+            [$error, $this->unasked] = [$this->unasked, null];
+            $failure = $this->failure;
+            $this->rolledBack = $this->conn->rolledBackBy($error);
+            [$this->failure, $this->unasked, $this->conn->failed] = [$failure, null, $this->rolledBack];
+        }
+        return $this->rolledBack;
+    }
+
+    /** After a failure: will the database answer COMMIT with a rollback? */
+    public function aborted(): bool
+    {
+        return $this->conn->aborted();
     }
 
     public function execute(string $sql, array $params): array
@@ -587,6 +699,8 @@ final class PdoTxConnection implements PositionalConnection
                 // or is genuinely unusable; either way this is the single release point.
             }
         }
+        $this->conn->tx = null;
+        $this->conn->failed = false;
     }
 }
 
@@ -672,7 +786,7 @@ final class MiddlewareChain
 // ── The ExecutionContext (§2 / §5) — ONE interface ────────────────────────────
 
 /**
- * The execution context threaded through the leaf transport and the central execute/run/runGuarded
+ * The execution context threaded through the central execute/run/runGuarded
  * seam in place of a raw `\PDO`. It carries the
  * connection provider (the primary driver + an optional pinned tx connection), the middleware chain,
  * and derives a tx-scoped ctx via {@see withConnection()}.
@@ -1214,7 +1328,7 @@ function transactionAttempt(ExecutionContext $ctx, callable $body, array $before
             // failure. A rollback that itself throws must NOT mask the body error — swallow it but keep
             // destroy=true so the finally clears the connection. A clean rollback ⇒ proven clean.
             try {
-                runControl($txCtx, 'ROLLBACK');
+                rollBack($txCtx, $tx);
                 $destroy = false;
             } catch (\Throwable) {
                 // poisoned; destroy stays true. The original body error surfaces via the re-throw.
@@ -1223,18 +1337,44 @@ function transactionAttempt(ExecutionContext $ctx, callable $body, array $before
         }
         if ($decision->rollback) {
             // A legitimate non-error rollback (e.g. a gate short-circuit): roll back, return the value.
-            runControl($txCtx, 'ROLLBACK');
+            rollBack($txCtx, $tx);
             $destroy = false;
             return $decision->value;
         }
+        // The body handled the failure of a statement and returned; the transaction may be gone with it.
+        $failure = $tx->failure();
+        if ($failure !== null && $tx->rolledBack()) {
+            $destroy = false;
+            throw new TransactionRolledBackError($failure);
+        }
+        $aborted = $failure !== null && $tx->aborted();
         runControl($txCtx, 'COMMIT');
         $destroy = false;
+        if ($aborted) {
+            throw new TransactionRolledBackError($failure, savepoint: true);
+        }
         return $decision->value;
     } finally {
         // Restore the prior ambient BEFORE releasing (symmetric unwinding), then the SINGLE release
         // point — runs on every path (success, body error, throwing commit/rollback).
         TxAmbient::restore($prevAmbient);
         $tx->release($destroy);
+    }
+}
+
+/**
+ * ROLLBACK. After the database did it already, SQLite refuses one, on a connection that is fine.
+ *
+ * @internal
+ */
+function rollBack(ExecutionContext $txCtx, PdoTxConnection $tx): void
+{
+    try {
+        runControl($txCtx, 'ROLLBACK');
+    } catch (\Throwable $e) {
+        if (isConnectionError($e) || !$tx->rolledBack()) {
+            throw $e;
+        }
     }
 }
 

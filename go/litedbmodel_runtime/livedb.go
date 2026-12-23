@@ -185,6 +185,7 @@ func (c *scpMysqlConn) PrepareContext(ctx context.Context, query string) (driver
 // ResetSession is what database/sql calls before it hands out a pooled connection: go-sql-driver answers
 // ErrBadConn there for one the server has closed, and the pool opens another.
 func (c *scpMysqlConn) ResetSession(ctx context.Context) error {
+	c.inTx = false // a transaction the server undid ends without a COMMIT or a ROLLBACK
 	if r, ok := c.base.(driver.SessionResetter); ok {
 		return r.ResetSession(ctx)
 	}

@@ -21,6 +21,7 @@ final class SqlFailure extends \RuntimeException
     public const KIND_FOREIGN_KEY = 'foreign_key_violation';
     public const KIND_RETRYABLE = 'retryable';
     public const KIND_DRIVER = 'driver_error';
+    public const KIND_ROLLED_BACK = 'transaction_rolled_back';
 
     public const UNIQUE = 'unique';
     public const FOREIGN_KEY = 'foreign_key';
@@ -57,8 +58,8 @@ final class SqlFailure extends \RuntimeException
     /**
      * The database failure behind an error a call threw — a generated module's `BehaviorError`, the
      * `\PDOException` of a statement, or the SqlFailure of a {@see transaction()} — or null when it is not one. A
-     * write that was refused ({@see WriteOutsideTransactionError}, {@see WriteInReadOnlyContextError}) is one, with
-     * its own `$kind`.
+     * write that was refused ({@see WriteOutsideTransactionError}, {@see WriteInReadOnlyContextError}) and a
+     * transaction the database rolled back ({@see TransactionRolledBackError}) are one, with their own `$kind`.
      */
     public static function of(\Throwable $e): ?self
     {
@@ -71,6 +72,10 @@ final class SqlFailure extends \RuntimeException
             }
             if ($cause instanceof WriteRefusedError) {
                 return new self($cause->kind, 'fail', null, $cause->getMessage(), $cause);
+            }
+            if ($cause instanceof TransactionRolledBackError) {
+                $policy = $cause->kind === self::KIND_RETRYABLE ? 'retry' : 'fail';
+                return new self($cause->kind, $policy, null, $cause->getMessage(), $cause);
             }
         }
         return null;

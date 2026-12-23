@@ -1,6 +1,7 @@
 package litedbmodel_runtime
 
 import (
+	"cmp"
 	"database/sql"
 	"fmt"
 	"math"
@@ -19,7 +20,7 @@ type Row struct {
 	cells   []any
 	targets []any     // the scan target of each column of the result
 	rows    *sql.Rows // nil for answered rows, and once the row is closed
-	release func(failed bool)
+	release func(err error)
 	seam    *answeredRows
 	types   []*sql.ColumnType
 	count   int // rows received so far
@@ -119,7 +120,7 @@ func (r *Row) close() {
 		return
 	}
 	err := r.rows.Close()
-	r.release(err != nil || r.err != nil || r.rows.Err() != nil)
+	r.release(cmp.Or(r.err, r.rows.Err(), err))
 	r.rows = nil
 }
 

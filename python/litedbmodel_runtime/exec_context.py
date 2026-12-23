@@ -3,7 +3,7 @@
 The Python port of the TS contract-defining artifact ``src/scp/exec-context.ts`` (#75), mirroring the
 rust port ``rust/litedbmodel_runtime/src/exec_context.rs`` (#76) and the go port
 ``go/litedbmodel_runtime/exec_context.go`` (#77). It replaces the raw ``driver: Driver`` threaded
-through the leaf transport (:func:`execute` / :func:`run` / :func:`run_guarded`)
+through the central functions (:func:`execute` / :func:`run` / :func:`run_guarded`)
 with an :class:`ExecutionContext` that carries:
 
   1. a **connection provider** — :meth:`ExecutionContext.connection_for` ``(intent)`` resolves WHICH
@@ -64,7 +64,13 @@ import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, TypeVar, Union
 
 from .driver import Driver, RunInfo, SqliteDriver, TxConnection, _Statements, is_runtime_driver
-from .errors import TransactionClosedError, WriteInReadOnlyContextError, WriteOutsideTransactionError
+from .errors import (
+    TransactionClosedError,
+    TransactionRolledBackError,
+    WriteInReadOnlyContextError,
+    WriteOutsideTransactionError,
+    error_number,
+)
 from .tx_options import (
     IsolationLevel,
     TransactionOptions,
@@ -195,26 +201,58 @@ class _TxBodyConnection(Connection):
 
     It hands statements on until :meth:`settle`, then refuses each with :class:`TransactionClosedError` (#330). The
     lock is held while a statement runs, so :meth:`settle` waits for one in flight and none slips in after it. The
-    runtime's own BEGIN/COMMIT/ROLLBACK go to the :class:`TxConnection` itself."""
+    runtime's own BEGIN/COMMIT/ROLLBACK go to the :class:`TxConnection` itself.
 
-    __slots__ = ("_tx", "_lock", "_closed")
+    A failed statement is kept in ``failure``. When the database rolled the transaction back with it (``rolled_back``),
+    the connection commits every further statement by itself, so each is refused with
+    :class:`TransactionRolledBackError`; the lock is still held then, so none slips in before."""
+
+    __slots__ = ("_tx", "_lock", "_closed", "failure", "rolled_back")
 
     def __init__(self, tx: TxConnection) -> None:
         self._tx = tx
         self._lock = threading.Lock()
         self._closed = False
+        self.failure: Optional[BaseException] = None
+        self.rolled_back = False
 
     def execute(self, sql: str, params: Sequence[Any]) -> Rows:
         with self._lock:
             if self._closed:
-                raise TransactionClosedError()
-            return self._tx.all(sql, params)
+                raise self._refusal()
+            try:
+                return self._tx.all(sql, params)
+            except BaseException as error:
+                self._failed(error)
+                raise
 
     def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
         with self._lock:
             if self._closed:
-                raise TransactionClosedError()
-            return self._tx.run(sql, params)
+                raise self._refusal()
+            try:
+                return self._tx.run(sql, params)
+            except BaseException as error:
+                self._failed(error)
+                raise
+
+    def _refusal(self) -> Exception:
+        if self.rolled_back and self.failure is not None:
+            return TransactionRolledBackError(self.failure)
+        return TransactionClosedError()
+
+    def _failed(self, error: BaseException) -> None:
+        if isinstance(error, TransactionRolledBackError) and error.__cause__ is not None:
+            error = error.__cause__  # of a statement the application ran on the driver itself
+        # PostgreSQL answers every statement after the failed one with 25P02: the first is the cause.
+        if self.failure is None or error_number(error) != "25P02":
+            self.failure = error
+        if isinstance(self._tx, _Statements) and self._tx.rolled_back_by(error):
+            self.rolled_back = self._closed = True
+
+    def aborted(self) -> bool:
+        """After a failure: will the database answer COMMIT with a rollback?"""
+        return isinstance(self._tx, _Statements) and self._tx.aborted()
 
     def fetch(
         self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
@@ -225,8 +263,12 @@ class _TxBodyConnection(Connection):
         # another statement of the same transaction while it reads them.
         with self._lock:
             if self._closed:
-                raise TransactionClosedError()
-            return self._tx.fetch(sql, params, columns, names)
+                raise self._refusal()
+            try:
+                return self._tx.fetch(sql, params, columns, names)
+            except BaseException as error:
+                self._failed(error)
+                raise
 
     def settle(self) -> bool:
         """Close the connection to the body; return True when a statement was unfinished at that moment (idempotent).
@@ -335,7 +377,7 @@ _EMPTY_CHAIN = MiddlewareChain()
 
 
 class ExecutionContext:
-    """The execution context threaded through the leaf transport and the central execute/run/run_guarded
+    """The execution context threaded through the central execute/run/run_guarded
     seam in place of a raw :class:`Driver`. It carries the
     connection provider (the primary driver + an optional pinned tx connection), the middleware chain,
     and derives a tx-scoped ctx via :meth:`with_connection`.
@@ -779,6 +821,15 @@ def _tx_control(ctx: ExecutionContext, tx: TxConnection, sql: str) -> None:
         tx.run(sql, [])
 
 
+def _roll_back(ctx: ExecutionContext, tx: TxConnection, body: _TxBodyConnection) -> None:
+    """ROLLBACK. After the database did it already, SQLite refuses one, on a connection that is fine."""
+    try:
+        _tx_control(ctx, tx, "ROLLBACK")
+    except Exception as error:
+        if not body.rolled_back or is_connection_error(error):
+            raise
+
+
 def with_transaction_decided(
     ctx: ExecutionContext,
     body: Callable[["ExecutionContext"], TxDecision],
@@ -856,7 +907,7 @@ def with_transaction_decided(
             # that itself raises must NOT mask the body error — swallow it but keep destroy=True so
             # the finally drops the poisoned connection. A clean rollback ⇒ back to the pool.
             try:
-                _tx_control(ctx, tx, "ROLLBACK")
+                _roll_back(ctx, tx, guard)
                 destroy = False
             except Exception:
                 pass  # poisoned; destroy stays True. Original body error surfaces via `raise`.
@@ -869,15 +920,23 @@ def with_transaction_decided(
         if unfinished:
             # A statement started inside the body had not finished when it returned: never COMMIT it
             # (the settle waited for it, so the connection is idle) — roll back and fail. #330.
-            _tx_control(ctx, tx, "ROLLBACK")
+            _roll_back(ctx, tx, guard)
             destroy = False
             raise TransactionClosedError(unfinished=True)
         if decision.rollback:
             # A legitimate non-error rollback (e.g. a gate short-circuit): roll back, return value.
             # A rollbackOnly (dry-run) tx committed NOTHING ⇒ it does NOT arm writer-stickiness.
-            _tx_control(ctx, tx, "ROLLBACK")
+            _roll_back(ctx, tx, guard)
             destroy = False
             return decision.value
+        # The body handled the failure of a statement and returned; the transaction may be gone with it.
+        failure = guard.failure
+        aborted = False
+        if failure is not None:
+            if guard.rolled_back:
+                destroy = False
+                raise TransactionRolledBackError(failure)
+            aborted = guard.aborted()
         try:
             _tx_control(ctx, tx, "COMMIT")
         except BaseException:
@@ -885,11 +944,13 @@ def with_transaction_decided(
             # keep the connection: end it, BEST-EFFORT, then re-raise the ORIGINAL failure. destroy
             # stays True.
             try:
-                _tx_control(ctx, tx, "ROLLBACK")
+                _roll_back(ctx, tx, guard)
             except Exception:
                 pass
             raise
         destroy = False
+        if failure is not None and aborted:
+            raise TransactionRolledBackError(failure, savepoint=True)
         # WRITER-STICKY (Phase C-1, read-your-writes): a committed tx marks the sticky clock so
         # subsequent reads within `writer_sticky_duration` route to the writer pool (v1
         # `_lastTransactionTime`). A no-op on the single-driver path (no routing), and skipped

@@ -311,6 +311,32 @@ final class TransactionClosedError extends \RuntimeException
     }
 }
 
+/**
+ * The database rolled the transaction back when a statement in it failed, and the body went on: thrown for the next
+ * statement, or in place of the body's value. `getPrevious()` is the failure of that statement.
+ *
+ * `$kind` is {@see SqlFailure::KIND_RETRYABLE} when that failure is (a deadlock), so {@see transaction()} runs the body
+ * again as it does for the failure itself; otherwise {@see SqlFailure::KIND_ROLLED_BACK}.
+ */
+final class TransactionRolledBackError extends \RuntimeException
+{
+    public readonly string $kind;
+
+    /** @param bool $savepoint the transaction would have stayed open if the statement had run in a savepoint. */
+    public function __construct(\Throwable $failure, bool $savepoint = false)
+    {
+        $this->kind = SqlFailure::of($failure)?->kind === SqlFailure::KIND_RETRYABLE
+            ? SqlFailure::KIND_RETRYABLE
+            : SqlFailure::KIND_ROLLED_BACK;
+        parent::__construct(
+            'The transaction was rolled back: a statement in it failed, and nothing was saved. '
+            . 'Let that error leave the transaction' . ($savepoint ? ', or run the statement in a savepoint.' : '.'),
+            0,
+            $failure
+        );
+    }
+}
+
 // ── A write that is not run ───────────────────────────────────────────────────
 
 /**

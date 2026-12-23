@@ -625,7 +625,7 @@ func (c pooledStatementConnection) query(ctx context.Context, sql, dialect strin
 		_ = c.pool.Release(conn, err != nil)
 		return res, err
 	}
-	res.release = func(failed bool) { _ = c.pool.Release(conn, failed) }
+	res.release = func(err error) { _ = c.pool.Release(conn, err != nil) }
 	return res, nil
 }
 
@@ -701,6 +701,8 @@ func RunGuarded(ctx *ExecutionContext, sql string, args []any, operation string,
 type settleGuard struct {
 	turn       chan struct{} // capacity 1: the statement whose value is in it has the connection
 	closed     bool          // read and written while holding the turn
+	failure    error         // the last failure of a statement
+	undone     bool          // the server undid the transaction on it; both are read and written while holding the turn
 	started    atomic.Int64  // statements that began (waiting included) and have not finished
 	unfinished atomic.Bool   // a statement had not finished when settle began
 }
@@ -717,6 +719,11 @@ func (g *settleGuard) begin(ctx context.Context) error {
 	if g.closed {
 		g.end()
 		return TransactionClosed()
+	}
+	if g.undone {
+		err := TransactionRolledBack(g.failure)
+		g.end()
+		return err
 	}
 	return nil
 }
@@ -745,6 +752,16 @@ type settleGuardConnection struct {
 	conn Connection
 }
 
+// note keeps the failure of a statement, and whether the server undid the whole transaction on it. Called while holding
+// the turn, with no rows open.
+func (g *settleGuardConnection) note(err error) {
+	if err == nil || driverCode(err) == "pg 25P02" { // "current transaction is aborted": the failure before it is the cause
+		return
+	}
+	g.failure = err
+	g.undone = g.undone || undoneByServer(g.conn, err)
+}
+
 func (g *settleGuardConnection) Execute(sql string, args []any) ([]wire.WireValue, error) {
 	return executeOn(context.Background(), g, sql, args)
 }
@@ -759,11 +776,15 @@ func (g *settleGuardConnection) query(ctx context.Context, sql, dialect string, 
 		return result{}, err
 	}
 	res, err := queryOn(ctx, g.conn, sql, dialect, args)
+	g.note(err)
 	if err != nil || res.rows == nil {
 		g.end()
 		return res, err
 	}
-	res.release = func(bool) { g.end() }
+	res.release = func(err error) {
+		g.note(err)
+		g.end()
+	}
 	return res, nil
 }
 
@@ -772,7 +793,9 @@ func (g *settleGuardConnection) exec(ctx context.Context, sql, dialect string, a
 		return RunInfo{}, err
 	}
 	defer g.end()
-	return execOn(ctx, g.conn, sql, dialect, args)
+	info, err := execOn(ctx, g.conn, sql, dialect, args)
+	g.note(err)
+	return info, err
 }
 
 // TxDecision is the body's decision about how to end the transaction — so a body can legitimately
@@ -891,6 +914,9 @@ func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLev
 	// whose body did not succeed ends, whether the body returned an error or panicked.
 	rollback := func() error {
 		_, e := Run(ctlCtx, "ROLLBACK", nil, WriteIntent())
+		if guard.undone && driverCode(e) != "" {
+			e = nil // SQLite refuses the ROLLBACK of a transaction it has undone; the connection is outside one
+		}
 		if e == nil {
 			poisoned = false
 		}
@@ -942,6 +968,11 @@ func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLev
 		}
 		return result, nil
 	}
+	if guard.undone {
+		poisoned = false // the connection is outside any transaction
+		return zero, TransactionRolledBack(guard.failure)
+	}
+	aborted := inFailedTransaction(conn)
 	// (4b) COMMIT through the seam — middleware observes it. A failed COMMIT rolls back (best-effort; a
 	// failed ROLLBACK leaves the connection poisoned).
 	if _, e := Run(ctlCtx, "COMMIT", nil, WriteIntent()); e != nil {
@@ -954,6 +985,9 @@ func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLev
 		return zero, f
 	}
 	poisoned = false // the COMMIT completed ⇒ the connection is clean
+	if aborted {
+		return zero, commitRolledBack(guard.failure)
+	}
 	// Phase C (#89): a SUCCESSFUL commit ARMS writer-sticky (read-your-writes) for the committing ctx's
 	// REQUEST SCOPE — that request's subsequent reads within writerStickyDuration route to the WRITER, and
 	// no other request's do. No-op when the ctx carries no routing / no sticky clock (the Phase A/B path)

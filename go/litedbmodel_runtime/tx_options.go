@@ -18,6 +18,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // ── Isolation level (the portable enum + per-dialect SQL) ─────────────────────
@@ -325,6 +327,29 @@ func TransactionClosed() *SqlFailure {
 		Msg: "Query issued after the transaction function settled. " +
 			"Await every query started inside DBModel.transaction() before returning.",
 	}
+}
+
+// TransactionRolledBack is the outcome of a transaction the server has undone because a statement in it failed, when the
+// transaction function went on and returned without an error; on MySQL and SQLite every later statement of the
+// transaction fails with it too. A [SqlFailure] with Kind = "transaction_rolled_back" that wraps the statement's failure,
+// cause. When that one is retryable (a deadlock) so is this, and the transaction is retried as for the failure itself.
+func TransactionRolledBack(cause error) *SqlFailure {
+	return rolledBack(cause, "Let that error leave the transaction.")
+}
+
+func rolledBack(cause error, advice string) *SqlFailure {
+	f := &SqlFailure{Kind: "transaction_rolled_back", Policy: "fail", wrapped: cause,
+		Msg: "The transaction was rolled back: a statement in it failed, and nothing was saved. " + advice}
+	if failed := SqlFailureOf(cause); failed != nil && failed.Kind == KindRetryable {
+		f.Kind, f.Policy = failed.Kind, failed.Policy
+	}
+	return f
+}
+
+// commitRolledBack is [TransactionRolledBack] for a PostgreSQL transaction, whose failed statement a savepoint could
+// have undone alone.
+func commitRolledBack(cause error) *SqlFailure {
+	return rolledBack(errors.Join(pgx.ErrTxCommitRollback, cause), "Let that error leave the transaction, or run the statement in a savepoint.")
 }
 
 // CheckWriteAllowed enforces the write=tx guard (mirror v1 `DBModel._checkWriteAllowed`,

@@ -97,15 +97,15 @@ type statementConn interface {
 }
 
 // result is what a statement that yields rows answered: the driver's rows, or — a [Connection] the host supplied has
-// no other — rows received already. release gives the connection back once the rows are closed; failed says the
-// statement did not end well.
+// no other — rows received already. release gives the connection back once the rows are closed, with the error the
+// statement ended with.
 type result struct {
 	rows     *sql.Rows
-	release  func(failed bool)
+	release  func(err error)
 	answered []wire.WireValue
 }
 
-func nothingToRelease(bool) {}
+func nothingToRelease(error) {}
 
 // queryOn runs a statement that yields rows on conn.
 func queryOn(ctx context.Context, conn Connection, query, dialect string, args []any) (result, error) {

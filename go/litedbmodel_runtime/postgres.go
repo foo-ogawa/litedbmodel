@@ -36,6 +36,26 @@ func (c pgConnector) Connect(ctx context.Context) (driver.Conn, error) {
 
 type pgConnection struct{ *stdlib.Conn }
 
+// inFailedTransaction reports that a statement of the PostgreSQL transaction open on conn failed and no savepoint undid
+// it. The server answers its COMMIT with a ROLLBACK and no error, so it is asked before the COMMIT, of what pgx keeps
+// from the server's last answer. A connection of another driver, or one the host wrapped, does not tell: false.
+func inFailedTransaction(conn Connection) (failed bool) {
+	owned, ok := conn.(*ownedConnection)
+	if !ok {
+		return false
+	}
+	_ = owned.conn.Raw(func(driverConn any) error {
+		if c, ok := driverConn.(*pgConnection); ok {
+			driverConn = c.Conn
+		}
+		if c, ok := driverConn.(*stdlib.Conn); ok {
+			failed = c.Conn().PgConn().TxStatus() == 'E'
+		}
+		return nil
+	})
+	return failed
+}
+
 func (c *pgConnection) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
 	st, err := c.Conn.PrepareContext(ctx, query)
 	if err != nil {

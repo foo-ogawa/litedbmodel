@@ -166,6 +166,24 @@ class TransactionClosedError(Exception):
         self.name = "TransactionClosedError"
 
 
+class TransactionRolledBackError(Exception):
+    """The database rolled the transaction back when a statement in it failed, and the body went on: raised for
+    the next statement, or in place of the body's value. ``__cause__`` is the failure of that statement.
+
+    ``kind`` is ``retryable`` when that failure is (a deadlock), so ``transaction()`` runs the body again as it
+    does for the failure itself; otherwise ``transaction_rolled_back``."""
+
+    def __init__(self, failure: BaseException, savepoint: bool = False) -> None:
+        # ``savepoint``: the statement's failure would have left the transaction open after a savepoint.
+        super().__init__(
+            "The transaction was rolled back: a statement in it failed, and nothing was saved. "
+            f"Let that error leave the transaction{', or run the statement in a savepoint' if savepoint else ''}."
+        )
+        self.name = "TransactionRolledBackError"
+        self.__cause__ = failure
+        self.kind = "retryable" if _driver_code(failure)[1] == _RETRYABLE else "transaction_rolled_back"
+
+
 class _WriteRefusedError(Exception):
     """A write that is not run: no SQL is sent, no connection is taken, and no middleware sees it."""
 
@@ -352,14 +370,17 @@ def sql_failure_of(e: BaseException) -> Optional[SqlFailure]:
                 return conflict()
             raise
 
-    A write that was refused (:class:`WriteOutsideTransactionError`, :class:`WriteInReadOnlyContextError`) is one
-    too, with its own ``kind``. ``None`` when no SQL statement failed. An error that was merely raised while a SQL
+    A write that was refused (:class:`WriteOutsideTransactionError`, :class:`WriteInReadOnlyContextError`) and a
+    transaction the database rolled back (:class:`TransactionRolledBackError`) are one too, with their own ``kind``.
+    ``None`` when no SQL statement failed. An error that was merely raised while a SQL
     failure was being handled is not one."""
     for error in iter_error_chain(e, implicit=False):
         if isinstance(error, SqlFailure):
             return error
         if isinstance(error, _WriteRefusedError):
             return SqlFailure(error.kind, "fail", None, str(error), wrapped=error)
+        if isinstance(error, TransactionRolledBackError):
+            return SqlFailure(error.kind, _KIND_POLICY.get(error.kind, "fail"), None, str(error), wrapped=error)
         if _is_driver_error(error):
             return map_sqlite_error(error)
     return None
