@@ -149,7 +149,7 @@ export interface ReadEndpoint {
   readonly kind: 'read';
   /** The model whose table is read and whose `@column` metadata types the projection + params. */
   readonly model: ModelClassLike;
-  /** The projected columns (default: every declared `@column`). */
+  /** The projected columns (default: every declared `@column`). A relation named in `with` needs its key columns here. */
   readonly select?: readonly string[];
   readonly where?: readonly Predicate[];
   readonly order?: string;

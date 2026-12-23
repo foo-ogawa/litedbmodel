@@ -463,6 +463,15 @@ class EmitContext {
     for (const sel of selections) {
       const { decl, targetModel } = this.relationDecl(model, sel.name, at);
       const op = compileRelationOp(decl, this.resolver(targetModel));
+      // The key set and the grouping both read the parent row by these columns: one the read does not
+      // select would be read as NULL, and every parent would answer an empty relation.
+      const unselected = parentKeyCols(op).filter((c) => !Object.hasOwn(parentObj, c));
+      if (unselected.length > 0) {
+        throw new Error(
+          `emit: ${at}: relation '${sel.name}' is keyed by ${unselected.map(quote).join(', ')}, ` +
+            `which the read does not select — add it to \`select\``,
+        );
+      }
       const keysVar = fresh(`${sel.name}Keys`);
       lines.push(`const ${keysVar}: WireValue[] = Db.pluck(${acc}, ${jsonArray(parentKeyCols(op))});`);
       const childVar = fresh(sel.name);

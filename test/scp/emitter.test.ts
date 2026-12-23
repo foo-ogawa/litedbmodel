@@ -9,6 +9,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { emitBehaviorModule, resetLimitConfig, setLimitConfig, type EndpointSet } from '../../src/scp';
+import type { ModelClassLike } from '../../src/scp/decorator-adapter';
 import { EMIT_COLUMN_OPTIONS, EMIT_ENDPOINTS, NAMED_DB, NAMED_DB_ENDPOINTS, emitModels, Post, TenantUser, User } from './emit-models';
 
 const LEAF = '../../src/scp/leaf-transport.js';
@@ -565,6 +566,13 @@ describe('emitter — fail-closed', () => {
     expect(() => emit('sqlite', { bad: { kind: 'read', model: TenantUser, with: ['nope'] } })).toThrow(
       /declares no relation 'nope'/,
     );
+  });
+
+  it('rejects a relation whose parent key the read does not select — it would answer empty', () => {
+    const read = (model: ModelClassLike, select: string[]) => () => emit('sqlite', { r: { kind: 'read', model, select, with: ['posts'] } });
+    expect(read(User, ['name'])).toThrow(/relation 'posts' is keyed by "id", which the read does not select/);
+    expect(read(TenantUser, ['tenant_id', 'name'])).toThrow(/is keyed by "user_id", which the read does not select/);
+    expect(read(TenantUser, ['tenant_id', 'user_id'])).not.toThrow();
   });
 
 });
