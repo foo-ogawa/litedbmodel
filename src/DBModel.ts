@@ -239,11 +239,11 @@ export abstract class DBModel {
   /** Limit config for safety guards */
   protected static _limitConfig: LimitConfig = {};
 
+  /** What `setConfig()` and `createDBBase()` start from: an option that is not given is the default. @internal */
+  private static readonly _defaultOptions: DBConfigOptions = { useWriterAfterTransaction: true, writerStickyDuration: 5000 };
+
   /** Configuration options for reader/writer separation */
-  protected static _configOptions: DBConfigOptions = {
-    useWriterAfterTransaction: true,
-    writerStickyDuration: 5000,
-  };
+  protected static _configOptions: DBConfigOptions = this._defaultOptions;
 
   /** Writer-sticky clock of the v1 execution path (the SCP runtime carries its own in its routing). */
   protected static _writerSticky: WriterStickyClock = new WriterStickyClock();
@@ -438,7 +438,7 @@ export abstract class DBModel {
       hasManyHardLimit: options?.hasManyHardLimit,
     };
     this._configOptions = {
-      ...this._configOptions,
+      ...DBModel._defaultOptions, // and not the options of an earlier call
       ...options,
     };
     this._writerSticky = new WriterStickyClock({
@@ -3402,13 +3402,13 @@ export abstract class DBModel {
         hasManyHardLimit: options?.hasManyHardLimit,
       };
       protected static _configOptions: DBConfigOptions = {
-        useWriterAfterTransaction: options?.useWriterAfterTransaction ?? true,
-        writerStickyDuration: options?.writerStickyDuration ?? 5000,
+        ...DBModel._defaultOptions,
         ...options,
       };
+      // The writer-sticky clock of this base class's own options
       protected static _writerSticky: WriterStickyClock = new WriterStickyClock({
-        useWriterAfterTransaction: options?.useWriterAfterTransaction ?? true,
-        writerStickyDuration: options?.writerStickyDuration ?? 5000,
+        useWriterAfterTransaction: this._configOptions.useWriterAfterTransaction,
+        writerStickyDuration: this._configOptions.writerStickyDuration,
       });
       // Phase F-2 (#105): this base class gets its OWN SCP runtime slot (built lazily from ITS config),
       // isolated from DBModel's default-config runtime and from other base classes — otherwise a
