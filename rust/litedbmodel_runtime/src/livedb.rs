@@ -561,9 +561,8 @@ impl PgRow<'_> {
             Read::Value(v) => Ok(Some(v)),
             Read::Null => Ok(Some(WireValue::Null)),
             Read::Other => Err(SqlFailure::new(format!(
-                "postgres read col {}: the type {} is not supported",
+                "postgres read col {}: error deserializing column {i}",
                 column.name(),
-                column.type_()
             ))),
         }
     }
@@ -1271,11 +1270,14 @@ impl<'a> MyRow<'a> {
             Read::Value(v) => Ok(Some(v)),
             Read::Null => Ok(Some(WireValue::Null)),
             Read::Other => match self.row.columns().get(i) {
-                Some(column) => Err(SqlFailure::new(format!(
-                    "mysql decode col {}: the type {} is not supported",
-                    column.name(),
-                    column.type_info().name()
-                ))),
+                Some(column) => {
+                    let why = match self.row.try_get::<String, _>(i) {
+                        Err(e) => e.to_string(),
+                        Ok(_) => format!("the type {} is not supported", column.type_info().name()),
+                    };
+                    let name = column.name();
+                    Err(SqlFailure::new(format!("mysql decode col {name}: {why}")))
+                }
                 None => Ok(None),
             },
         }

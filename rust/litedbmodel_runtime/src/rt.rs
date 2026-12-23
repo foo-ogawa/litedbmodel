@@ -5,7 +5,9 @@
 //! adds the name of its step to it. The inner one is a column that does not have its declared type.
 
 use crate::driver::{sqlite_run, values, Rows, RunInfo};
-use crate::errors::{LimitExceededError, RowCountError, SqlFailure, LIMIT_CONTEXT_RELATION};
+use crate::errors::{
+    sql_failure_of, LimitExceededError, RowCountError, SqlFailure, LIMIT_CONTEXT_RELATION,
+};
 use crate::exec_context::{self, current_context, ExecutionContext, StatementIntent};
 #[cfg(feature = "livedb")]
 use crate::livedb::{self, LiveRows};
@@ -272,6 +274,13 @@ struct Received {
     read: Result<(), BehaviorError>,
 }
 impl Received {
+    /// A cell the driver cannot read is a failure of the statement.
+    fn decoded(self) -> Result<Received, Failure> {
+        match self.read.as_ref().err().and_then(|e| sql_failure_of(e)) {
+            Some(e) => Err(Failure::Sql(e.clone())),
+            None => Ok(self),
+        }
+    }
     // @implements FR-101, FR-104
     fn at_most_one<T>(self, found: Option<T>) -> Outcome<Option<T>> {
         if self.count > 1 {
@@ -340,7 +349,7 @@ async fn select(
         conn.finish().await?; // the next statement can have the connection while the rows are read
         rows
     };
-    Ok(match rows {
+    let received = match rows {
         #[cfg(feature = "livedb")]
         Rows::Live(LiveRows::Postgres(rows)) => Received {
             count: rows.len(),
@@ -382,7 +391,8 @@ async fn select(
             }
             Received { count, read }
         }
-    })
+    };
+    received.decoded()
 }
 fn sqlite_rows(
     c: &rusqlite::Connection,

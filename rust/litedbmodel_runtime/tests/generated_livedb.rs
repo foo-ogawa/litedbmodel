@@ -57,6 +57,17 @@ async fn postgres(schema: &str) -> (ExecutionContext, Arc<PostgresDriver>) {
     (ctx, driver)
 }
 
+/// A cell of a type the driver does not read fails the statement, as one the server refuses does.
+async fn unreadable_name(ctx: &ExecutionContext, failure: &str) {
+    let e = with_ambient_context(ctx, one_table::lookup::findUnique("a@x".into())).await;
+    let e = e.err().expect("a failure");
+    let message = format!("operation 'n0' failed under 'fail' policy: {failure}");
+    assert_eq!(
+        (e.code.as_str(), e.message.as_str()),
+        ("OP_FAILED", &*message)
+    );
+}
+
 #[tokio::test]
 async fn one_table_postgres() {
     let (ctx, _) = postgres("generated_rust_one").await;
@@ -66,6 +77,13 @@ async fn one_table_postgres() {
     )
     .await;
     one_table(&ctx, TxDialect::Postgres).await;
+
+    let (ctx, _) = postgres("generated_rust_one").await;
+    let table = "CREATE TABLE users (id INT, email TEXT, name BYTEA)";
+    let row = "INSERT INTO users VALUES (1, 'a@x', 'A')";
+    ddl(&ctx, &[table, row]).await;
+    let failure = "postgres read col name: error deserializing column 2";
+    unreadable_name(&ctx, failure).await;
     ddl(&ctx, &["DROP SCHEMA generated_rust_one CASCADE"]).await;
 }
 
@@ -77,6 +95,10 @@ async fn one_table_mysql() {
     ));
     ddl(&ctx, &["DROP TABLE IF EXISTS users", "CREATE TABLE users (id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(64) UNIQUE, name TEXT)"]).await;
     one_table(&ctx, TxDialect::Mysql).await;
+    let bytes = "ALTER TABLE users MODIFY name VARBINARY(8)";
+    ddl(&ctx, &[bytes]).await;
+    let failure = "mysql decode col name: error occurred while decoding column 2: mismatched types; Rust type `alloc::string::String` (as SQL type `VARCHAR`) is not compatible with SQL type `VARBINARY`";
+    unreadable_name(&ctx, failure).await;
     ddl(&ctx, &["DROP TABLE users"]).await;
 }
 
