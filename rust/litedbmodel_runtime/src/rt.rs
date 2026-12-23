@@ -860,18 +860,18 @@ macro_rules! text {
                 Value::Str(self.to_string())
             }
         }
+        impl Key for $type {
+            fn json(&self, out: &mut String) {
+                write_json_string(self, out);
+            }
+            fn text(&self) -> Cow<'_, str> {
+                Cow::Borrowed(self)
+            }
+        }
     };
 }
 text!(String);
 text!(&str); // a constant of the statement
-impl Key for String {
-    fn json(&self, out: &mut String) {
-        write_json_string(self, out);
-    }
-    fn text(&self) -> Cow<'_, str> {
-        Cow::Borrowed(self)
-    }
-}
 
 macro_rules! scalar {
     ($type:ty, $value:ident, $format:ident, $write:ident, sqlite $sqlite:expr, mysql $mysql:expr, json $json:expr, text $text:expr $(, $also:item)?) => {
@@ -979,26 +979,32 @@ impl<T: Key> Key for Option<T> {
         self.as_ref().map_or(Cow::Borrowed("NULL"), Key::text)
     }
 }
-impl<T: Key> Param for Vec<T> {
-    #[cfg(feature = "livedb")]
-    fn postgres_format(&self, ty: &PgType) -> PgFormat {
-        livedb::list_format(self, ty)
-    }
-    #[cfg(feature = "livedb")]
-    fn postgres(&self, ty: &PgType, out: &mut PgOut) -> PgWritten {
-        livedb::write_list(self, ty, out)
-    }
-    #[cfg(feature = "livedb")]
-    fn mysql<'q>(&'q self, q: MyQuery<'q>) -> MyQuery<'q> {
-        q.bind(json(self, Key::mysql_json))
-    }
-    fn sqlite(&self) -> ToSqlOutput<'_> {
-        ToSqlOutput::Owned(SqliteValue::Text(json(self, Key::json)))
-    }
-    fn to_value(&self) -> Value {
-        Value::Arr(self.iter().map(Param::to_value).collect())
-    }
+macro_rules! list {
+    ($type:ty $(, $length:ident)?) => {
+        impl<T: Key $(, const $length: usize)?> Param for $type {
+            #[cfg(feature = "livedb")]
+            fn postgres_format(&self, ty: &PgType) -> PgFormat {
+                livedb::list_format(self, ty)
+            }
+            #[cfg(feature = "livedb")]
+            fn postgres(&self, ty: &PgType, out: &mut PgOut) -> PgWritten {
+                livedb::write_list(self, ty, out)
+            }
+            #[cfg(feature = "livedb")]
+            fn mysql<'q>(&'q self, q: MyQuery<'q>) -> MyQuery<'q> {
+                q.bind(json(self, Key::mysql_json))
+            }
+            fn sqlite(&self) -> ToSqlOutput<'_> {
+                ToSqlOutput::Owned(SqliteValue::Text(json(self, Key::json)))
+            }
+            fn to_value(&self) -> Value {
+                Value::Arr(self.iter().map(Param::to_value).collect())
+            }
+        }
+    };
 }
+list!(Vec<T>);
+list!([T; N], N); // a constant of the statement
 pub(crate) fn json<T>(list: &[T], element: impl Fn(&T, &mut String)) -> String {
     let mut out = String::with_capacity(list.len() * 6 + 2);
     out.push('[');

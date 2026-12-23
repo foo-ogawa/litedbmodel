@@ -18,7 +18,7 @@ mod one_table;
 use litedbmodel_runtime::{
     for_driver, rt, sql_failure_of, with_ambient_context, ExecutionContext, SqliteDriver, TxDialect,
 };
-use one_table::{ddl, lookup, one_table, send};
+use one_table::{ddl, lists, lookup, one_table, send};
 use std::error::Error;
 use std::sync::Arc;
 
@@ -35,6 +35,11 @@ async fn one_table_sqlite() {
         sqlite(&["CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, name TEXT)"])
             .await;
     one_table(&ctx, TxDialect::Sqlite).await;
+}
+
+#[tokio::test]
+async fn lists_sqlite() {
+    lists(&sqlite(&[]).await, TxDialect::Sqlite).await;
 }
 
 /// A column of another type is the failure of the read, not of the statement: no step is named, and nothing is behind it.

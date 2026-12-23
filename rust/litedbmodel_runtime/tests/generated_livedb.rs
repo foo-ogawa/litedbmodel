@@ -32,7 +32,7 @@ use litedbmodel_runtime::{
     LimitExceededError, MysqlDriver, PostgresDriver, ReaderWriterPools, RoutingConfig, SqlFailure,
     TxDialect, WriterStickyClock,
 };
-use one_table::{ddl, one_table, send, sources};
+use one_table::{ddl, lists, one_table, send, sources};
 use std::sync::Arc;
 
 const GATE: &str = "LITEDBMODEL_TX_ISOLATION";
@@ -262,4 +262,18 @@ async fn arrays_postgres() {
         [vec!["x", "y, z", ""], vec![]]
     );
     ddl(&ctx, &["DROP SCHEMA generated_rust_arrays CASCADE"]).await;
+}
+
+#[tokio::test]
+async fn lists_postgres() {
+    let (ctx, _) = postgres("generated_rust_lists").await;
+    lists(&ctx, TxDialect::Postgres).await;
+    ddl(&ctx, &["DROP SCHEMA generated_rust_lists CASCADE"]).await;
+}
+
+#[tokio::test]
+async fn lists_mysql() {
+    common::require_live_db(GATE);
+    let driver = MysqlDriver::connect(&common::mysql_url()).await.unwrap();
+    lists(&for_driver(Arc::new(driver)), TxDialect::Mysql).await;
 }

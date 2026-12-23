@@ -146,6 +146,8 @@ const LIVE_TESTS = [
   'every_step_postgres',
   'isolation_retry_guard_and_nesting_mysql',
   'isolation_retry_guard_and_nesting_pg',
+  'lists_mysql',
+  'lists_postgres',
   'mysql_decode_decimal_and_unsigned_bigint',
   'mysql_returning_bigint_key',
   'mysql_returning_bulk_auto_inc',

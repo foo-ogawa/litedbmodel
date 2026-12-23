@@ -2206,6 +2206,7 @@ mod tests {
         );
         // `json_array_elements(?::json)`: the list is one JSON text, an empty one too.
         assert_eq!(text(vec![1, 2], PgType::JSON), "[1,2]");
+        assert_eq!(text([1, 2], PgType::JSON), "[1,2]");
         assert_eq!(text(Vec::<i64>::new(), PgType::JSON), "[]");
         assert_eq!(
             text(
@@ -2227,6 +2228,10 @@ mod tests {
             binary::<Vec<Option<i64>>>(ids.clone(), PgType::INT8_ARRAY),
             ids
         );
+        assert_eq!(
+            sent(&[Some(1i64), None], &PgType::INT8_ARRAY),
+            sent(&ids, &PgType::INT8_ARRAY)
+        );
         let names = vec![Some("NULL".to_string()), None];
         assert_eq!(
             binary::<Vec<Option<String>>>(names.clone(), PgType::TEXT_ARRAY),
@@ -2242,6 +2247,10 @@ mod tests {
         assert_eq!(
             text(vec![Some(true), None], PgType::NUMERIC_ARRAY),
             r#"{"true",NULL}"#
+        );
+        assert_eq!(
+            text([Some("1.5"), None, Some("a\"b")], PgType::NUMERIC_ARRAY),
+            r#"{"1.5",NULL,"a\"b"}"#
         );
         assert_eq!(text("live", PgType::JSONB), "live");
     }
