@@ -372,7 +372,7 @@ def infer_pg_array_type(values: Sequence[Any], sql_cast: Any = None) -> str:
     if isinstance(sample, bool):
         return "boolean[]"
     if isinstance(sample, int):
-        return "int[]"
+        return "bigint[]"
     if isinstance(sample, float):
         return "numeric[]"
     return "text[]"

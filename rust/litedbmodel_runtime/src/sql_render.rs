@@ -106,13 +106,13 @@ fn infer_pg_array_type(values: &[Value]) -> &'static str {
     match values.first() {
         None => "text[]",
         Some(Value::Bool(_)) => "boolean[]",
-        Some(Value::Int(_)) => "int[]",
+        Some(Value::Int(_)) => "bigint[]",
         Some(Value::Float(_)) => {
             if values
                 .iter()
                 .all(|v| matches!(v, Value::Float(f) if f.fract() == 0.0))
             {
-                "int[]"
+                "bigint[]"
             } else {
                 "numeric[]"
             }
@@ -187,6 +187,25 @@ pub(crate) mod tests {
             assert_eq!(&render_placeholders(text, "postgres"), rendered);
             assert_eq!(&crate::dialect::to_dollar_placeholders(text), rendered);
             assert_eq!(&render_placeholders(text, "mysql"), text);
+        }
+    }
+
+    /// A deferred array cast holds every value of the list.
+    #[test]
+    fn deferred_array_cast() {
+        let (i, f) = (Value::Int, Value::Float);
+        for (values, expected) in [
+            (vec![], "text[]"),
+            (vec![i(1), i(3_000_000_000)], "bigint[]"),
+            (vec![f(5.0), f(6.0)], "bigint[]"),
+            (vec![f(5.0), f(1.5)], "numeric[]"),
+            (vec![Value::Bool(true)], "boolean[]"),
+            (vec![Value::Str("a".into())], "text[]"),
+        ] {
+            assert_eq!(
+                resolve_pg_array_cast("x = ANY(?::@@PG_ARRAY_CAST@@)", &values),
+                format!("x = ANY(?::{expected})")
+            );
         }
     }
 }
