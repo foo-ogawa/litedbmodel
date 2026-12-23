@@ -83,9 +83,10 @@ export const PG_ARRAY_CAST_TOKEN = '@@PG_ARRAY_CAST@@';
 export function resolvePgArrayCast(sql: string, values: unknown[]): string {
   const at = sql.indexOf(PG_ARRAY_CAST_TOKEN);
   if (at < 0) return sql;
+  const before = sql.slice(0, at);
   const after = sql.slice(at + PG_ARRAY_CAST_TOKEN.length);
-  if (values.length === 0 && sql.startsWith('ANY(?::', at - 7)) return sql.slice(0, at - 2) + after;
-  return sql.slice(0, at) + inferPgArrayType(values) + after;
+  if (values.length === 0 && /ANY\((?:\?|\$\d+)::$/.test(before)) return before.slice(0, -'::'.length) + after;
+  return before + inferPgArrayType(values) + after;
 }
 
 export interface RelationCompileBase {

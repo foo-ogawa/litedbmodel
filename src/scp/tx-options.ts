@@ -17,6 +17,7 @@
 import { WriteOutsideTransactionError, WriteInReadOnlyContextError } from '../types';
 import type { Dialect } from './makesql/handler';
 import type { AsyncConnection } from './exec-context';
+import { currentScope, runInScope } from './scope';
 
 export { WriteOutsideTransactionError, WriteInReadOnlyContextError };
 
@@ -205,23 +206,9 @@ export function sleep(ms: number): Promise<void> {
 
 // ── write=tx guards (mirror v1 `checkWriteAllowed`, DBModel.ts:886) ────────────
 
-import { AsyncLocalStorage } from 'node:async_hooks';
-
-/**
- * Ambient "inside an active transaction" marker (§ write=tx guard). Set by the tx runtime while a
- * transaction body runs — {@link isInTransaction} reads it, {@link checkWriteAllowed} enforces it.
- * This is the guard-facing mirror of the exec-context ALS connection pin: the pin proves per-
- * execution ownership; THIS marker proves the write is inside a caller-opened tx scope. The native
- * ports mark the SAME scope in their task-local / contextvar / `context.Context`.
- */
-const txActiveStore = new AsyncLocalStorage<true>();
-
-/** Ambient "read-only context" marker (mirror v1 `withWriter`): a write here is REJECTED. */
-const readOnlyStore = new AsyncLocalStorage<true>();
-
 /** Run `fn` with the "inside a transaction" marker set (called by the tx runtime around the body). */
 export function runInTransactionScope<R>(fn: () => R): R {
-  return txActiveStore.run(true, fn);
+  return runInScope({ inTransaction: true }, fn);
 }
 
 /**
@@ -230,17 +217,17 @@ export function runInTransactionScope<R>(fn: () => R): R {
  * read scope that must never accidentally mutate.
  */
 export function withReadOnly<R>(fn: () => R): R {
-  return readOnlyStore.run(true, fn);
+  return runInScope({ readOnly: true }, fn);
 }
 
 /** True if the current async scope is inside an active transaction (guard/nested detection). */
 export function isInTransaction(): boolean {
-  return txActiveStore.getStore() === true;
+  return currentScope()?.inTransaction === true;
 }
 
 /** True if the current async scope is a read-only context ({@link withReadOnly}). */
 export function isReadOnly(): boolean {
-  return readOnlyStore.getStore() === true;
+  return currentScope()?.readOnly === true;
 }
 
 /**

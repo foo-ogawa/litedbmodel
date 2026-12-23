@@ -54,7 +54,7 @@
  * middleware BODY is that language's closure/impl. TS is the reference for the shape.
  */
 
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { currentScope, runInScope, type ExecutionScope } from './scope';
 import type { Middleware as SqlMiddleware } from './exec-context';
 
 // ── The SQL-level middleware (re-export the seam's shape) ──────────────────────
@@ -146,7 +146,9 @@ export interface MiddlewareHandle<S extends object = Record<string, never>> {
  * isolation) — the two share this class; only their lifetime differs.
  */
 export class Registry {
-  private stack: MiddlewareDescriptor[] = [];
+  private stack: readonly MiddlewareDescriptor[] = [];
+  /** The SQL-level hooks of {@link stack}, kept beside it because every statement reads them. */
+  private sql: readonly SqlHook[] = [];
   /**
    * Per-scope STATE instances, keyed by the state-owning token a {@link createMiddleware} descriptor
    * carries. Because the Registry is itself per-execution-scope ({@link withMiddlewareScope} pushes a
@@ -184,10 +186,9 @@ export class Registry {
 
   /** Register `mw` (appended ⇒ outermost). Returns an idempotent un-register fn. */
   use(mw: MiddlewareDescriptor): () => void {
-    this.stack.push(mw);
+    this.replace([...this.stack, mw]);
     return () => {
-      const i = this.stack.indexOf(mw);
-      if (i !== -1) this.stack.splice(i, 1);
+      this.remove(mw);
     };
   }
 
@@ -195,13 +196,13 @@ export class Registry {
   remove(mw: MiddlewareDescriptor): boolean {
     const i = this.stack.indexOf(mw);
     if (i === -1) return false;
-    this.stack.splice(i, 1);
+    this.replace([...this.stack.slice(0, i), ...this.stack.slice(i + 1)]);
     return true;
   }
 
   /** Drop every registration (v1 `clearMiddlewares` — testing). */
   clear(): void {
-    this.stack = [];
+    this.replace([]);
   }
 
   /** The registered descriptors, registration order (index 0 = first = outermost). */
@@ -211,9 +212,7 @@ export class Registry {
 
   /** The SQL-level hooks (registration order), for the {@link MiddlewareChain} fold. */
   sqlHooks(): readonly SqlHook[] {
-    const out: SqlHook[] = [];
-    for (const mw of this.stack) if (mw.sql !== undefined) out.push(mw.sql);
-    return out;
+    return this.sql;
   }
 
   /** The method hooks for `kind` (registration order), for the {@link runMethod} fold. */
@@ -229,20 +228,27 @@ export class Registry {
   /** A shallow COPY (used to seed an isolated per-scope registry that starts from the global set). */
   copy(): Registry {
     const r = new Registry();
-    r.stack = [...this.stack];
+    r.replace(this.stack);
     return r;
+  }
+
+  private replace(stack: readonly MiddlewareDescriptor[]): void {
+    this.stack = stack;
+    this.sql = stack.flatMap((mw) => (mw.sql === undefined ? [] : [mw.sql]));
   }
 }
 
 /** The process-global default registry (app-startup `use` with no explicit scope). Retains no state. */
 const globalRegistry = new Registry({ retainsState: false });
 
-/** The per-execution-scope registry override (ALS): present ⇒ `use`/reads target THIS scope's copy. */
-const registryScope = new AsyncLocalStorage<Registry>();
+/** The registry `scope` resolves to: its own copy, else the global default. */
+export function registryIn(scope: ExecutionScope | undefined): Registry {
+  return scope?.registry ?? globalRegistry;
+}
 
-/** The registry the current execution scope resolves to: the ALS override, else the global default. */
+/** The registry the current execution scope resolves to. */
 export function currentRegistry(): Registry {
-  return registryScope.getStore() ?? globalRegistry;
+  return registryIn(currentScope());
 }
 
 /**
@@ -255,7 +261,7 @@ export function currentRegistry(): Registry {
  */
 export function withMiddlewareScope<R>(fn: () => R, opts: { inherit?: boolean } = {}): R {
   const seed = opts.inherit === false ? new Registry() : currentRegistry().copy();
-  return registryScope.run(seed, fn);
+  return runInScope({ registry: seed }, fn);
 }
 
 /**

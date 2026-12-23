@@ -16,6 +16,8 @@ export function isConnectionError(error: Error): boolean {
     message.includes('connect ECONNREFUSED') ||
     message.includes('Connection lost') ||
     message.includes('This socket has been ended by the other party') ||
+    // mysql2 refuses a statement on a connection that is already closed. The failure carries no code.
+    message.includes("Can't add new command when connection is in closed state") ||
     code === 'ECONNRESET' ||
     code === 'ECONNREFUSED' ||
     code === 'EPIPE' ||

@@ -85,8 +85,17 @@ export { Db } from './leaf-transport';
 // runtime bodies; `ExecOptions` (the `opts` control record) and `CapGuard` (its `guard` struct) are
 // emitter-internal — the emitted module writes the literal, so nothing downstream names the type.
 export type { DynamicWhereFrag, DynamicWherePlan } from './leaf-transport';
-export { executeSQL, executeSQLAsync, pluck, group, leafHandlers, leafHandlersAsync, LEAF_TRANSPORT_SYMBOLS, prepareSql, assembleDynamicWhere } from './leaves';
+export { executeSQL, executeSQLAsync, pluck, group, leafHandlers, leafHandlersAsync, LEAF_TRANSPORT_SYMBOLS, assembleDynamicWhere } from './leaves';
 export type { LeafContext, AsyncLeafContext } from './leaves';
+
+// What typed generated code runs on: the statements, the columns of its rows, and the rows themselves.
+export { SqlRuntime, AsyncSqlRuntime, limitConcurrency, prepareSql } from './runtime';
+export type { SqlStatement, StatementOptions, WriteSummary } from './runtime';
+export {
+  stringField, optString, intField, optInt, int64Field, optInt64, floatField, optFloat, boolField, optBool,
+  intBoolField, optIntBool, numericTextField, optNumericText, listField, optList, atMostOneRow, exactlyOneRow,
+} from './fields';
+export type { Step } from './fields';
 
 // ── The decorator → SCP LOWERING (CLAUDE.md §1): declared endpoints + `@column`/`@hasMany` metadata
 // → the SCP-restricted TS `bc generate --from` reads. The emitter builds no SQL of its own — it renders
@@ -128,8 +137,8 @@ export type { Dialect, DialectName } from './dialect';
 
 
 // Error Mapping (spec §11 item 5): driver error → SCP Failure + Policy Kind.
-export { mapSqliteError, SqlFailure, LimitExceededError } from './errors';
-export type { SqlFailureKind, LimitExceededContext } from './errors';
+export { mapSqliteError, sqlFailureOf, SqlFailure, LimitExceededError } from './errors';
+export type { SqlFailureKind, SqlConstraint, SqlFailureInfo, LimitExceededContext } from './errors';
 
 // Hard-limit runaway prevention (Phase E-2, epic #74; v1 `setLimitConfig`/`LimitExceededError`
 // parity): the global find/hasMany hard-limit config. Read at COMPILE time to bake the effective
@@ -137,8 +146,8 @@ export type { SqlFailureKind, LimitExceededContext } from './errors';
 // TS runtime + the native ports throw `LimitExceededError` post-fetch when a read / relation batch
 // exceeds its cap. `null` disables; a per-relation `hardLimit` override wins; a relation with an
 // intrinsic per-parent `limit` window skips the batch-total check.
-export { setLimitConfig, getLimitConfig, resetLimitConfig, resolveFindHardLimit, resolveHasManyHardLimit, assertFindHardLimit } from './limit-config';
-export type { LimitConfig } from './limit-config';
+export { setLimitConfig, getLimitConfig, resetLimitConfig, resolveFindHardLimit, resolveHasManyHardLimit, assertFindHardLimit, assertRelationHardLimit } from './limit-config';
+export type { LimitConfig, RelationGuard } from './limit-config';
 
 
 // Column type system (spec §4.1; #58): SQL type → bc outType scalar, and the schema/DDL SoT

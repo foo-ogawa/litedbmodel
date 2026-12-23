@@ -10,8 +10,10 @@ import { defaultLogger } from './types';
 import { isConnectionError, acquireCheckedConnection } from '../connection-errors';
 import { isResendableStatement } from '../scp/middleware';
 import { resolveTxOptions } from '../scp/tx-options';
-import { mysqlConnectionOptions, mysqlReturning, type MysqlQueryLike } from '../scp/makesql/pool-executor';
+import { mysqlConnectionOptions, runMysqlStatement, type MysqlQueryLike } from '../scp/makesql/pool-executor';
 import { buildMysqlReselect } from '../scp/makesql/mysql-returning';
+import { resolveConnectionConfig, sessionStatements } from '../scp/connection-routing';
+import { toConnectionConfig } from '../scp/dbmodel-runtime';
 
 // mysql2 types (loaded dynamically)
 interface Mysql2Pool {
@@ -21,7 +23,9 @@ interface Mysql2Pool {
 }
 
 interface Mysql2PoolConnection {
-  query(sql: string, values?: unknown[]): Promise<[unknown[], unknown]>;
+  /** The server connection behind this handle. */
+  readonly connection?: object;
+  query: MysqlQueryLike['query'];
   release(): void;
   destroy(): void;
 }
@@ -69,18 +73,18 @@ function poolOptions(config: DBConfig): Record<string, unknown> {
 }
 
 /**
- * Get pool cache key from config: every option the pool is built from (the credentials included), so two
- * configs share a pool only when they would build the same one.
+ * Get pool cache key from config: every option the pool is built from (the credentials included) and the
+ * settings of its sessions, so two configs share a pool only when they would build the same one.
  */
-function getPoolKey(config: DBConfig): string {
-  return JSON.stringify(poolOptions(config));
+function getPoolKey(config: DBConfig, session: readonly string[]): string {
+  return JSON.stringify([poolOptions(config), session]);
 }
 
 /**
  * Get or create a connection pool
  */
-function getPool(config: DBConfig): Mysql2Pool {
-  const key = getPoolKey(config);
+function getPool(config: DBConfig, session: readonly string[]): Mysql2Pool {
+  const key = getPoolKey(config, session);
 
   let pool = pools.get(key);
   if (!pool) {
@@ -95,8 +99,8 @@ function getPool(config: DBConfig): Mysql2Pool {
 /**
  * Close a specific pool
  */
-async function closePool(config: DBConfig): Promise<void> {
-  const key = getPoolKey(config);
+async function closePool(config: DBConfig, session: readonly string[]): Promise<void> {
+  const key = getPoolKey(config, session);
   const pool = pools.get(key);
   if (pool) {
     await pool.end();
@@ -162,41 +166,35 @@ function convertOnConflictToMysql(sql: string): string {
 }
 
 /**
- * Run one statement on a mysql2 connection / pool and shape its result. MySQL parses no `RETURNING`: a
- * write that declares one ({@link buildMysqlReselect}) runs through the SAME emulation executor the SCP
- * connection adapter uses ({@link mysqlReturning}) — on ONE connection, which `connection` returns (a
- * transaction's own connection, or one checked out of the pool for the write and released after it).
+ * Run one statement on one connection and shape its result. A write that declares a `RETURNING`, which
+ * MySQL does not parse, runs through the emulation of the SCP connection adapter ({@link runMysqlStatement}).
  */
-async function runMysql(
-  sql: string,
-  params: unknown[],
-  query: MysqlQueryLike['query'],
-  connection: () => Promise<{ conn: MysqlQueryLike; done: () => void }>,
-): Promise<QueryResult> {
-  const reselect = buildMysqlReselect(sql);
-  if (reselect !== null) {
-    const { conn, done } = await connection();
-    try {
-      const rows = (await mysqlReturning(conn, reselect, params)) as Record<string, unknown>[];
-      return { rows, rowCount: rows.length };
-    } finally {
-      done();
-    }
-  }
-  const [result] = await query(sql, params);
+async function runMysql(conn: MysqlQueryLike, sql: string, params: unknown[]): Promise<QueryResult> {
+  const result = await runMysqlStatement(conn, sql, params, buildMysqlReselect(sql));
   if (Array.isArray(result)) {
     const rows = result as Record<string, unknown>[];
     return { rows, rowCount: rows.length };
   }
-  return { rows: [], rowCount: ((result as Record<string, unknown>).affectedRows as number) ?? 0 };
+  return { rows: [], rowCount: (result as { affectedRows?: number } | undefined)?.affectedRows ?? 0 };
 }
 
-/** One pooled connection for a RETURNING write, released after it. */
-function pooledConnection(pool: Mysql2Pool): () => Promise<{ conn: MysqlQueryLike; done: () => void }> {
-  return async () => {
-    const conn = await pool.getConnection();
-    return { conn, done: () => conn.release() };
-  };
+/** The server connections whose session carries the settings of their pool. */
+const configured = new WeakSet<object>();
+
+/** Take a connection of `pool`, whose session carries `session` (set once per server connection). */
+async function takeConnection(pool: Mysql2Pool, session: readonly string[]): Promise<Mysql2PoolConnection> {
+  const conn = await pool.getConnection();
+  // mysql2 wraps the server connection anew each time it is taken
+  const server = conn.connection ?? conn;
+  if (session.length === 0 || configured.has(server)) return conn;
+  try {
+    for (const statement of session) await conn.query(statement);
+  } catch (error) {
+    conn.destroy();
+    throw error;
+  }
+  configured.add(server);
+  return conn;
 }
 
 // ============================================
@@ -211,8 +209,7 @@ class MysqlConnection implements DBConnection {
     // Handle MySQL-specific conversions
     const convertedSql = convertOnConflictToMysql(sql);
     this.logger.debug(`SQL: ${convertedSql}`, params ?? []);
-    const conn = this.connection;
-    return runMysql(convertedSql, convertParams(params || []), (q, v) => conn.query(q, v), async () => ({ conn, done: () => undefined }));
+    return runMysql(this.connection, convertedSql, convertParams(params || []));
   }
 
   release(error?: Error | boolean): void {
@@ -239,12 +236,15 @@ export class MysqlDriver implements DBDriver {
   private config: DBConfig;
   private writerConfig: DBConfig | null;
   private logger: Logger;
+  /** The statements that give a session the settings of the config: the ones the SCP pools run. */
+  private readonly session: readonly string[];
 
   constructor(options: DBDriverOptions) {
     this.config = options.config;
     this.writerConfig = options.writerConfig || null;
-    this.pool = getPool(options.config);
-    this.writerPool = options.writerConfig ? getPool(options.writerConfig) : null;
+    this.session = sessionStatements(resolveConnectionConfig({ ...toConnectionConfig(options.config), driver: 'mysql' }));
+    this.pool = getPool(options.config, this.session);
+    this.writerPool = options.writerConfig ? getPool(options.writerConfig, this.session) : null;
     this.logger = options.logger || defaultLogger;
   }
 
@@ -260,11 +260,10 @@ export class MysqlDriver implements DBDriver {
     const convertedSql = convertOnConflictToMysql(sql);
     const convertedParams = convertParams(params);
     this.logger.debug(`SQL: ${convertedSql}`, convertedParams);
-    const run = () => runMysql(convertedSql, convertedParams, (q, v) => pool.query(q, v), pooledConnection(pool));
 
     const startTime = Date.now();
     try {
-      const result = await run();
+      const result = await this.runOnPool(pool, convertedSql, convertedParams);
       this.logger.debug(`Query completed in ${Date.now() - startTime}ms, rows: ${result.rows.length}, affected: ${result.rowCount}`);
       return result;
     } catch (error) {
@@ -300,12 +299,24 @@ export class MysqlDriver implements DBDriver {
 
     const startTime = Date.now();
     try {
-      const result = await runMysql(convertedSql, convertedParams, (q, v) => pool.query(q, v), pooledConnection(pool));
+      const result = await this.runOnPool(pool, convertedSql, convertedParams);
       this.logger.debug(`Write completed in ${Date.now() - startTime}ms, rows: ${result.rows.length}, affected: ${result.rowCount}`);
       return result;
     } catch (error) {
       this.logger.error(`Write failed: ${convertedSql}`, error);
       throw error;
+    }
+  }
+
+  /**
+   * Run one statement on a connection of `pool` and give it back.
+   */
+  private async runOnPool(pool: Mysql2Pool, sql: string, params: unknown[]): Promise<QueryResult> {
+    const conn = await takeConnection(pool, this.session);
+    try {
+      return await runMysql(conn, sql, params);
+    } finally {
+      conn.release();
     }
   }
 
@@ -323,7 +334,7 @@ export class MysqlDriver implements DBDriver {
    * probed and a dead one destroyed and replaced, at most that many ({@link acquireCheckedConnection}).
    */
   private async connect(pool: Mysql2Pool, checkAttempts?: number): Promise<MysqlConnection> {
-    const take = async (): Promise<MysqlConnection> => new MysqlConnection(await pool.getConnection(), this.logger);
+    const take = async (): Promise<MysqlConnection> => new MysqlConnection(await takeConnection(pool, this.session), this.logger);
     if (checkAttempts === undefined) return take();
     return acquireCheckedConnection(take, (conn, probe) => conn.query(probe), (conn) => conn.release(true), checkAttempts);
   }
@@ -332,9 +343,9 @@ export class MysqlDriver implements DBDriver {
    * Close all connections
    */
   async close(): Promise<void> {
-    await closePool(this.config);
+    await closePool(this.config, this.session);
     if (this.writerConfig) {
-      await closePool(this.writerConfig);
+      await closePool(this.writerConfig, this.session);
     }
   }
 

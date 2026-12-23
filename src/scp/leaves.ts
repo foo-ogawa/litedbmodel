@@ -42,14 +42,12 @@ import {
   run as seamRun,
   executeAsync as seamExecuteAsync,
   runAsync as seamRunAsync,
-  type StatementIntent,
-  type RunInfo,
+  type RowDecoding,
 } from './exec-context';
 import { assertRelationHardLimit, type RelationGuard } from './limit-config';
 import type { DynamicWhereFrag, DynamicWherePlan, ExecOptions, WriteMode } from './leaf-transport';
-import { renderPlaceholders, type Dialect } from './makesql/handler';
-import { encodeJsonArrayParam } from './makesql/json-array';
-import { resolvePgArrayCast } from './makesql/compile-relation';
+import type { Dialect } from './makesql/handler';
+import { prepareSql, writeSummary } from './runtime';
 import { dedupeKeyTuples, groupByKey, attachToParent } from './grouping';
 
 /**
@@ -153,83 +151,7 @@ function effectiveStatement(p: ExecuteSqlPorts): { sql: string; params: unknown[
   return { ...assembleDynamicWhere({ sql: p.sql, params: p.params, whereDynamic: p.whereDynamic }), write, db };
 }
 
-/** Normalize a driver integer (number|bigint) to bc's `int` value model (BigInt). */
-function toBcInt(v: number | bigint): bigint {
-  return typeof v === 'bigint' ? v : BigInt(v);
-}
-
 // ── executeSQL — the sole op-independent SQL transport ─────────────────────────
-
-/**
- * Encode a value list for the driver: a bound scalar passes through; an ARRAY element (a key set or a
- * batch record list bound as ONE param — `= ANY(?)` / `json_each(?)` / `JSON_TABLE(?)`) binds as the
- * raw array on PostgreSQL and as a single JSON string on MySQL/SQLite (the `makesql` locked model).
- *
- * A TUPLE SET (an array whose elements are themselves arrays — the composite relation key set the
- * `pluck` leaf yields) binds as the single JSON array-of-tuples string on EVERY dialect, PostgreSQL
- * included: each dialect's composite batch expands that ONE param server-side
- * (`json_array_elements` / `JSON_TABLE` / `json_each`), which is what lets a composite relation ride
- * the same three-leaf transport as everything else instead of needing a per-column transpose (#159).
- *
- * The JSON encoding is the SHARED one ({@link encodeJsonArrayParam}) — the same encoder the imperative
- * `inListJson` path uses, so the generated and imperative paths cannot drift on bigint / boolean
- * element handling.
- */
-function encodeParams(params: readonly unknown[], dialect: Dialect, sql: string): unknown[] {
-  return params.map((p, i) => {
-    if (!Array.isArray(p)) return p;
-    if (dialect === 'postgres' && !isTupleSet(p, sql, i)) return p;
-    return encodeJsonArrayParam(dialect, p);
-  });
-}
-
-/**
- * A composite key set: a bound array whose elements are the key TUPLES (arrays). Total under the
- * library's type system — every OTHER array param is a list of SCALAR cells (a single-key set, an
- * IN-list, a batch write's per-column array), because every non-scalar column class (json / uuid /
- * decimal) de-boxes to a bc STRING ({@link import('./coltype').keyArrayElemScalar}), never a JS array.
- *
- * An EMPTY set has no element to tell, so the rendered statement tells: a composite batch expands its
- * param with `json_array_elements`, which rejects PostgreSQL's own empty array text `{}`.
- */
-function isTupleSet(param: readonly unknown[], sql: string, index: number): boolean {
-  return param.length > 0 ? Array.isArray(param[0]) : sql.includes(`json_array_elements($${index + 1}::json)`);
-}
-
-/**
- * Prepare a statement for the seam: resolve deferred PG cast(s), render `?`→`$N`, encode params, and
- * carry the ONE {@link StatementIntent} both seams take. The intent is the statement's RUN MODE
- * ({@link effectiveStatement} — a write mode present ⇒ a write), NOT the branch: the branch picks the
- * SEAM (`returning` ⇒ the row seam), the intent picks the CONNECTION
- * ({@link import('./connection-routing').resolvePool}), so a RETURNING write runs on `execute` and
- * still routes to the WRITER. The four native transports derive it the same way (#207).
- */
-export function prepareSql(p: { sql: string; params: unknown[]; write: boolean; db?: string | null }, dialect: Dialect): { sql: string; bound: unknown[]; intent: StatementIntent } {
-  let sql = p.sql;
-  if (dialect === 'postgres') {
-    for (const param of p.params) if (Array.isArray(param)) sql = resolvePgArrayCast(sql, param);
-  }
-  sql = renderPlaceholders(sql, dialect);
-  const bound = encodeParams(p.params, dialect, sql);
-  // The NAMED database rides on the SAME intent as the write mode, because it is resolved by the same
-  // function: `resolvePool` picks the named connection's reader/writer PAIR first, then applies the
-  // write/sticky split within it. Absent ⇒ the key is omitted (the default connection), which keeps a
-  // single-DB intent identical to the one this seam has always built.
-  const intent: StatementIntent = { write: p.write, ...(p.db != null ? { db: p.db } : {}) };
-  return { sql, bound, intent };
-}
-
-/**
- * The affected-write summary row a non-returning write yields (uniform `items` output shape).
- *
- * BOTH fields are integers, so both are normalized to bc's `int` value model (BigInt) — the shape a
- * declared `{changes: Int, lastInsertRowid: Int}` contract conforms against, and the shape the rust /
- * go / python / php transports return. Leaving `changes` a JS number made the SAME generated IR
- * conform in one language and fail `expected int, got float` in another.
- */
-function writeSummary(info: RunInfo): Array<Record<string, unknown>> {
-  return [{ changes: toBcInt(info.changes), lastInsertRowid: toBcInt(info.lastInsertRowid) }];
-}
 
 /**
  * The SYNC `executeSQL` body. `write` selects `run` (INSERT/UPDATE/DELETE) vs `execute` (SELECT /
@@ -246,17 +168,17 @@ function writeSummary(info: RunInfo): Array<Record<string, unknown>> {
  */
 export function executeSQL(p: ExecuteSqlPorts, ctx: LeafContext): Array<Record<string, unknown>> {
   const prepared = prepareSql(effectiveStatement(p), ctx.dialect);
-  if (p.write !== null && !p.write.returning) return writeSummary(seamRun(ctx.exec, prepared.sql, prepared.bound, prepared.intent));
+  if (p.write !== null && !p.write.returning) return [writeSummary(seamRun(ctx.exec, prepared.sql, prepared.bound, prepared.intent))];
   const rows = seamExecuteSafe(ctx.exec, prepared.sql, prepared.bound, prepared.intent) as Array<Record<string, unknown>>;
   assertRelationHardLimit(rows, p.guard);
   return rows;
 }
 
-/** The ASYNC (live PG / MySQL) `executeSQL` body — the twin of {@link executeSQL} over the async seam. */
-export async function executeSQLAsync(p: ExecuteSqlPorts, ctx: AsyncLeafContext): Promise<Array<Record<string, unknown>>> {
+/** The ASYNC (live PG / MySQL) `executeSQL` body — the twin of {@link executeSQL}. `decoding` is how a read gives its rows. */
+export async function executeSQLAsync(p: ExecuteSqlPorts, ctx: AsyncLeafContext, decoding?: RowDecoding): Promise<Array<Record<string, unknown>>> {
   const prepared = prepareSql(effectiveStatement(p), ctx.dialect);
-  if (p.write !== null && !p.write.returning) return writeSummary(await seamRunAsync(ctx.execAsync, prepared.sql, prepared.bound, prepared.intent));
-  const rows = (await seamExecuteAsync(ctx.execAsync, prepared.sql, prepared.bound, prepared.intent)) as Array<Record<string, unknown>>;
+  if (p.write !== null && !p.write.returning) return [writeSummary(await seamRunAsync(ctx.execAsync, prepared.sql, prepared.bound, prepared.intent))];
+  const rows = (await seamExecuteAsync(ctx.execAsync, prepared.sql, prepared.bound, prepared.intent, decoding)) as Array<Record<string, unknown>>;
   assertRelationHardLimit(rows, p.guard);
   return rows;
 }
@@ -329,10 +251,7 @@ function portTyped(value: unknown, what: string, declared: Declared): unknown {
   const kind = (declared.endsWith('|null') ? declared.slice(0, -'|null'.length) : declared) as keyof typeof PORT_TYPES;
   if (kind !== declared && value === null) return null;
   if (!PORT_TYPES[kind](value)) {
-    // bc's `int` value model is a BigInt on this plane, so the rendering has to survive one appearing
-    // where another type was declared — a bare JSON.stringify throws on it and would replace the port
-    // failure with a serializer failure.
-    const got = JSON.stringify(value, (_k, v: unknown) => (typeof v === 'bigint' ? `${v}n` : v));
+    const got = value === null ? 'null' : Array.isArray(value) ? 'list' : typeof value;
     throw new Error(`scp leaf: ${what} must be ${declared}, got ${got}`);
   }
   return value;
@@ -515,7 +434,7 @@ export function leafHandlers(ctx: LeafContext): Handlers {
 export function leafHandlersAsync(ctx: AsyncLeafContext): AsyncHandlers {
   return {
     ...shapingHandlers,
-    executeSQL: async (ports): Promise<ExecOutcome> => ({ ok: (await executeSQLAsync(executeSqlPorts(ports), ctx)) as unknown as Value }),
+    executeSQL: async (ports): Promise<ExecOutcome> => ({ ok: (await executeSQLAsync(executeSqlPorts(ports), ctx, 'server-text')) as unknown as Value }),
   };
 }
 

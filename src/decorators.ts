@@ -50,7 +50,7 @@ const RELATIONS_KEY = Symbol('litedbmodel:relations');
 // ============================================
 
 /** Type cast of one read value; `model` is the class it is read for, whose driver decides how arrays and JSON arrive. */
-type TypeCastFn = (value: unknown, model: unknown) => unknown;
+type TypeCastFn = (value: unknown, model: unknown, columnName?: string) => unknown;
 
 /** The casts of `model`'s own driver. */
 function castsOf(model: unknown): TypeCastFunctions {
@@ -627,9 +627,9 @@ export const column = Object.assign(
     boolean: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<boolean | null | undefined>(
         // v2 read contract: BOOLEAN → boolean, via the shared materializer (issue #9).
-        (v) => {
+        (v, _model, columnName) => {
           if (v === undefined) return undefined;
-          return materializeCell(v, 'bool');
+          return materializeCell(v, 'bool', columnName);
         },
         undefined,  // no custom serialize
         'boolean'   // sqlCast for updateMany type inference
@@ -658,9 +658,9 @@ export const column = Object.assign(
         // An integer column reads back as a JS `bigint` — behavior-contracts' `int` value model
         // (`int` = bigint, checked i64), which is what the drivers already hand over. `JSON.stringify`
         // does not serialize a bigint: give the field a `toJSON`, or convert at the boundary.
-        (v) => {
+        (v, _model, columnName) => {
           if (v === undefined) return undefined;
-          return materializeCell(v, 'int');
+          return materializeCell(v, 'int', columnName);
         },
         undefined,  // no custom serialize
         'bigint'    // sqlCast for WHERE/INSERT type casting
@@ -685,9 +685,9 @@ export const column = Object.assign(
         // v2 read contract: DATE/TIMESTAMP/TIMESTAMPTZ/DATETIME/TIME → TZ-attached STRING (NOT a
         // TZ-shifted JS Date), via the shared materializer (issue #9). A driver already returning the
         // native textual form passes through; a JS Date is rendered to its lossless ISO instant.
-        (v) => {
+        (v, _model, columnName) => {
           if (v === undefined) return undefined;
-          return materializeCell(v, 'date');
+          return materializeCell(v, 'date', columnName);
         },
         // Delegate to driver-specific serializeDatetime
         (val, typeCast) => {
@@ -817,10 +817,10 @@ export const column = Object.assign(
         // TZ-shifted JS Date. The array family used to be the one place a `Date` still came back, so
         // `JSON.stringify` of a row silently re-rendered those elements in UTC — the exact hazard #9
         // closed for the scalar.
-        (v, model) => {
+        (v, model, columnName) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
-          return castsOf(model).castToDatetimeArray(v).map((d) => (d === null ? null : materializeCell(d, 'date')));
+          return castsOf(model).castToDatetimeArray(v).map((d) => (d === null ? null : materializeCell(d, 'date', columnName)));
         },
         // An array as the driver writes every other one, each Date as its ISO string
         (val, typeCast) => serializeArray(
@@ -1340,10 +1340,10 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
   }
 
   // 2. Pre-filter columns with typeCast for faster DB reads (optimization)
-  const typeCastColumns: Array<[string, TypeCastFn]> = [];
+  const typeCastColumns: Array<[propKey: string, columnName: string, typeCast: TypeCastFn]> = [];
   for (const [propKey, meta] of columns) {
     if (meta.typeCast) {
-      typeCastColumns.push([propKey, meta.typeCast]);
+      typeCastColumns.push([propKey, meta.columnName, meta.typeCast]);
     }
   }
 
@@ -1363,9 +1363,9 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
       }
 
       // Apply decorator-defined type casts (pre-filtered, no condition check)
-      for (const [propKey, typeCast] of typeCastColumns) {
+      for (const [propKey, columnName, typeCast] of typeCastColumns) {
         const currentValue = (this as Record<string, unknown>)[propKey];
-        (this as Record<string, unknown>)[propKey] = typeCast(currentValue, this.constructor);
+        (this as Record<string, unknown>)[propKey] = typeCast(currentValue, this.constructor, columnName);
       }
     };
   }

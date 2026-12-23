@@ -250,11 +250,17 @@ export function keyArrayElemScalar(sqlType: string): BcScalar {
 }
 
 /** bc's `int` is a checked i64 (`behavior-contracts` #272): a wider value is outside the value model. */
-const I64_MIN = -(2n ** 63n);
-const I64_MAX = 2n ** 63n - 1n;
-function checkI64(v: bigint): bigint {
+export const I64_MIN = -(2n ** 63n);
+export const I64_MAX = 2n ** 63n - 1n;
+
+/** How a failure names the column a value came from. */
+function columnLabel(name: string | undefined): string {
+  return name === undefined ? 'column' : `column '${name}'`;
+}
+
+function checkI64(v: bigint, columnName: string | undefined): bigint {
   if (v < I64_MIN || v > I64_MAX) {
-    throw new Error(`materialize int: ${v} is outside the i64 range behavior-contracts' \`int\` admits`);
+    throw new Error(`materialize int: the ${columnLabel(columnName)} holds a value outside the i64 range behavior-contracts' \`int\` admits`);
   }
   return v;
 }
@@ -271,23 +277,23 @@ function checkI64(v: bigint): bigint {
  *   - `bool` : `0`/`1`/`0n`/`1n` → boolean; a boolean stays.
  *   - `passthrough`: unchanged.
  */
-export function materializeCell(value: unknown, klass: MaterializeClass): unknown {
+export function materializeCell(value: unknown, klass: MaterializeClass, columnName?: string): unknown {
   if (value === null || value === undefined) return value;
   switch (klass) {
     case 'int': {
       // An integer column reads back as a JS `bigint` — behavior-contracts' `int`, checked i64. The
       // drivers already hand one over; accept the other exact forms a driver may still produce, and
       // refuse anything that has ALREADY lost the value before it got here.
-      if (typeof value === 'bigint') return checkI64(value);
+      if (typeof value === 'bigint') return checkI64(value, columnName);
       if (typeof value === 'string') {
-        if (!/^-?\d+$/.test(value)) throw new Error(`materialize int: driver returned a non-integer string '${value}'`);
-        return checkI64(BigInt(value)); // pg int8-as-string / mysql2 bigNumberStrings
+        if (!/^-?\d+$/.test(value)) throw new Error(`materialize int: driver returned a non-integer string for the ${columnLabel(columnName)}`);
+        return checkI64(BigInt(value), columnName); // pg int8-as-string / mysql2 bigNumberStrings
       }
       if (typeof value === 'number') {
-        if (!Number.isInteger(value)) throw new Error(`materialize int: driver returned a non-integer number ${value} for an integer column`);
+        if (!Number.isInteger(value)) throw new Error(`materialize int: driver returned a non-integer number for the ${columnLabel(columnName)}`);
         if (!Number.isSafeInteger(value)) {
           throw new Error(
-            `materialize int: driver returned an UNSAFE JS number ${value} for an integer column — ` +
+            `materialize int: driver returned an UNSAFE JS number for the ${columnLabel(columnName)} — ` +
               `precision was already lost before materialization (the driver must return integers as ` +
               `bigint/string, not a rounded double). Configure the driver (better-sqlite3 safeIntegers / ` +
               `mysql2 supportBigNumbers+bigNumberStrings / pg int-as-bigint).`,
@@ -295,12 +301,12 @@ export function materializeCell(value: unknown, klass: MaterializeClass): unknow
         }
         return BigInt(value);
       }
-      throw new Error(`materialize int: unexpected driver JS type ${typeof value}`);
+      throw new Error(`materialize int: unexpected driver JS type ${typeof value} for the ${columnLabel(columnName)}`);
     }
     case 'date': {
       if (typeof value === 'string') return value;
       if (value instanceof Date) return dateToTzString(value);
-      throw new Error(`materialize date: unexpected driver JS type ${typeof value}`);
+      throw new Error(`materialize date: unexpected driver JS type ${typeof value} for the ${columnLabel(columnName)}`);
     }
     case 'bool': {
       if (typeof value === 'boolean') return value;
@@ -314,7 +320,7 @@ export function materializeCell(value: unknown, klass: MaterializeClass): unknow
         if (s === 't' || s === 'true' || s === '1') return true;
         if (s === 'f' || s === 'false' || s === '0') return false;
       }
-      throw new Error(`materialize bool: unexpected driver JS type ${typeof value} (${String(value)})`);
+      throw new Error(`materialize bool: unexpected driver JS type ${typeof value} for the ${columnLabel(columnName)}`);
     }
     case 'passthrough':
       return value;

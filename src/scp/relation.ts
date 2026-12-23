@@ -585,7 +585,7 @@ function materializeChildRows(
   for (const row of rows) {
     for (const key of Object.keys(row)) {
       const klass = cols?.[key];
-      if (klass !== undefined) { row[key] = materializeCell(row[key], klass); continue; }
+      if (klass !== undefined) { row[key] = materializeCell(row[key], klass, key); continue; }
       // An UNDECLARED integer column arrives as a bigint from the exact seam, and STAYS one: that is
       // behavior-contracts' `int` value model, the same thing a declared column materializes to.
       // Narrowing it here (to a number when it fit, to a string when it did not) split one column's

@@ -107,6 +107,15 @@ describe('#59 coverage — materializeCell (per-cell JS coercion)', () => {
     expect(() => materializeCell(-(2n ** 63n) - 1n, 'int')).toThrow(/i64/);
   });
 
+  it('a failure names the column, never its value', () => {
+    const refused: readonly (readonly [value: unknown, klass: 'int' | 'bool'])[] = [[2n ** 63n, 'int'], ['secret', 'int'], [4815.16, 'int'], [2 ** 60, 'int'], ['secret', 'bool']];
+    for (const [value, klass] of refused) {
+      const fail = () => materializeCell(value, klass, 'amount');
+      expect(fail).toThrow(/column 'amount'/);
+      expect(fail).not.toThrow(String(value));
+    }
+  });
+
   it('date: a JS Date → its ISO string; a string stays', () => {
     expect(materializeCell('2026-07-14', 'date')).toBe('2026-07-14');
     expect(materializeCell(new Date('2026-07-14T00:00:00.000Z'), 'date')).toBe('2026-07-14T00:00:00.000Z');

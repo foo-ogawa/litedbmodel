@@ -17,7 +17,7 @@
  * force either into a consumer that only uses the sync better-sqlite3 conformance path.
  */
 
-import type { AsyncConnection, AsyncConnectionPool, Rows, RunInfo } from '../exec-context';
+import type { AsyncConnection, AsyncConnectionPool, RowDecoding, Rows, RunInfo } from '../exec-context';
 import type { ResolvedConnectionConfig, PoolFactory, PoolCloser } from '../connection-routing';
 // MySQL parses no RETURNING — the write→re-select derivation lives in ONE place for all five runtimes.
 import { buildMysqlReselect, bindReselect, writtenRowCount, checkRecovered, keyedSelectSql, MYSQL_ER_DUP_ENTRY, type MysqlReselect } from './mysql-returning';
@@ -111,7 +111,7 @@ export const mysqlDeboxPoolOptions = {
 /** The `mysql2` field surface `typeCast` reads: the column's declared type and its raw text. */
 export interface MysqlFieldLike {
   readonly type: string;
-  string(): string | null;
+  string(encoding?: string): string | null;
 }
 
 /**
@@ -119,6 +119,11 @@ export interface MysqlFieldLike {
  * absent — they are float columns, whatever their values look like.
  */
 const MYSQL_INT_TYPES: ReadonlySet<string> = new Set(['TINY', 'SHORT', 'INT24', 'LONG', 'LONGLONG']);
+
+/** The typeCast of a `'server-text'` read: a JSON keeps the text the server wrote. */
+function serverTextCast(field: MysqlFieldLike, next: () => unknown): unknown {
+  return field.type === 'JSON' ? field.string('utf8') : mysqlDeboxPoolOptions.typeCast(field, next);
+}
 
 /** The minimal `pg.Pool` surface we need: `query(text, values)` resolving `{ rows }`. */
 export interface PgPoolLike {
@@ -172,10 +177,16 @@ export interface Mysql2ModuleLike {
 export interface PgOwnedPoolLike {
   connect(): Promise<PgPoolClientLike>;
 }
+/** The per-query `types` of pg: the parser of each column of the result. */
+export interface PgQueryTypes {
+  getTypeParser(oid: number, format: 'text' | 'binary'): (value: string) => unknown;
+}
 /** The pg `PoolClient`: parameterized `query`, and `release(destroy?)` back to the pool. */
 export interface PgPoolClientLike extends LeasedClientLike {
-  query(text: string | { name: string; text: string }, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
+  query(text: string | { text: string; name?: string; types?: PgQueryTypes }, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
   release(destroy?: Error | boolean): void;
+  /** The parser of a column type. A client without it decodes every row its own way. */
+  getTypeParser?(oid: number, format: 'text' | 'binary'): (value: string) => unknown;
 }
 
 /**
@@ -184,24 +195,58 @@ export interface PgPoolClientLike extends LeasedClientLike {
  */
 const statements = new PgStatements(`ldbs_${Math.random().toString(36).slice(2, 10)}_`, (sql) => sql);
 
-/** Run one statement: a text that repeats runs as a prepared statement, parsed once per connection. */
-function pgQuery(client: PgPoolClientLike, sql: string, params: readonly unknown[], prepare: boolean): ReturnType<PgPoolClientLike['query']> {
-  const s = prepare ? statements.resolve(sql) : undefined;
-  return client.query(s?.name === undefined || s.isMulti ? sql : { name: s.name, text: sql }, params as unknown[]);
-}
+/** The PostgreSQL types {@link RowDecoding} `'server-text'` leaves as the server wrote them: json, jsonb, interval. */
+const PG_TEXT_TYPES: ReadonlySet<number> = new Set([114, 3802, 1186]);
+/** … and the array types whose elements it leaves so: numeric, timestamp, date, timestamptz, json, jsonb, interval. */
+const PG_TEXT_ARRAYS: ReadonlySet<number> = new Set([1231, 1115, 1182, 1185, 199, 3807, 1187]);
+const PG_INT8_ARRAY = 1016;
+const PG_TEXT_ARRAY = 1009;
 
-/** Adapt a pg `PoolClient` to the {@link AsyncConnection} seam (one owned connection). */
-function pgConnection(client: PgPoolClientLike, prepare: boolean): AsyncConnection {
-  return {
-    async execute(sql, params) {
-      const r = await pgQuery(client, sql, params, prepare);
-      return r.rows as Rows;
-    },
-    async run(sql, params) {
-      const r = await pgQuery(client, sql, params, prepare);
-      return { changes: r.rowCount ?? 0, lastInsertRowid: 0 } as RunInfo;
-    },
-  };
+type PgTypeParser = (value: string) => unknown;
+const asServerText: PgTypeParser = (value) => value;
+
+/** One leased pg client as an {@link AsyncConnection}. */
+class PgConnection implements AsyncConnection {
+  // pg-pool detaches its idle 'error' listener while the client is leased: receive it here.
+  private readonly settle: ReturnType<typeof guardLeasedClient>;
+
+  constructor(private readonly client: PgPoolClientLike, private readonly prepare: boolean) {
+    this.settle = guardLeasedClient(client, defaultLogger);
+  }
+
+  async execute(sql: string, params: readonly unknown[], decoding?: RowDecoding): Promise<Rows> {
+    return (await this.query(sql, params, decoding)).rows;
+  }
+
+  async run(sql: string, params: readonly unknown[]): Promise<RunInfo> {
+    return { changes: (await this.query(sql, params)).rowCount ?? 0, lastInsertRowid: 0 };
+  }
+
+  release(destroy: boolean): void {
+    this.client.release(this.settle(destroy));
+  }
+
+  /** The parsers of a `'server-text'` read: pg asks the `types` of a query for the parser of each column. */
+  getTypeParser(oid: number, format: 'text' | 'binary'): PgTypeParser {
+    const { client } = this;
+    if (format !== 'text') return client.getTypeParser!(oid, format);
+    if (PG_TEXT_TYPES.has(oid)) return asServerText;
+    if (PG_TEXT_ARRAYS.has(oid)) return client.getTypeParser!(PG_TEXT_ARRAY, format);
+    const parse = client.getTypeParser!(oid, format);
+    if (oid !== PG_INT8_ARRAY) return parse;
+    return (value) => (parse(value) as unknown[]).map((e) => (typeof e === 'string' ? BigInt(e) : e));
+  }
+
+  /** Run one statement: a text that repeats runs as a prepared statement, parsed once per connection. */
+  private query(sql: string, params: readonly unknown[], decoding?: RowDecoding): ReturnType<PgPoolClientLike['query']> {
+    const s = this.prepare ? statements.resolve(sql) : undefined;
+    const name = s?.name === undefined || s.isMulti ? undefined : s.name;
+    const types = decoding !== undefined && this.client.getTypeParser !== undefined ? this : undefined;
+    const text = name === undefined && types === undefined
+      ? sql
+      : { text: sql, ...(name === undefined ? {} : { name }), ...(types === undefined ? {} : { types }) };
+    return this.client.query(text, params as unknown[]);
+  }
 }
 
 /**
@@ -210,21 +255,16 @@ function pgConnection(client: PgPoolClientLike, prepare: boolean): AsyncConnecti
  * `withTransactionAsync` for per-execution connection ownership.
  *
  * `preparedStatements: true` runs a text that repeats as a prepared statement: from its second time, `query`
- * receives `{ name, text }` in place of the text. It is off by default, since the pool is the caller's.
+ * receives a `name` with the text. It is off by default, since the pool is the caller's.
  */
 export function pgConnectionPool(pool: PgOwnedPoolLike, options: { readonly preparedStatements?: boolean } = {}): AsyncConnectionPool {
-  const handles = new WeakMap<AsyncConnection, { client: PgPoolClientLike; settle: ReturnType<typeof guardLeasedClient> }>();
+  const prepare = options.preparedStatements === true;
   return {
     async acquire() {
-      const client = await pool.connect();
-      const conn = pgConnection(client, options.preparedStatements === true);
-      // pg-pool detaches its idle 'error' listener while the client is leased: receive it here.
-      handles.set(conn, { client, settle: guardLeasedClient(client, defaultLogger) });
-      return conn;
+      return new PgConnection(await pool.connect(), prepare);
     },
     async release(conn, destroy) {
-      const h = handles.get(conn);
-      h?.client.release(h.settle(destroy === true));
+      if (conn instanceof PgConnection) conn.release(destroy === true);
     },
   };
 }
@@ -233,9 +273,11 @@ export function pgConnectionPool(pool: PgOwnedPoolLike, options: { readonly prep
 export interface MysqlOwnedPoolLike {
   getConnection(): Promise<MysqlPoolConnLike>;
 }
+/** A mysql2 `typeCast`: the value of one field. */
+export type MysqlTypeCast = (field: MysqlFieldLike, next: () => unknown) => unknown;
 /** A mysql2/promise pooled connection: `query`, and `release()` back to the pool. */
 export interface MysqlPoolConnLike {
-  query(sql: string, values?: unknown[]): Promise<[unknown, unknown]>;
+  query(sql: string | { sql: string; typeCast: MysqlTypeCast }, values?: unknown[]): Promise<[unknown, unknown]>;
   release(): void;
   destroy(): void;
 }
@@ -245,7 +287,7 @@ export interface MysqlPoolConnLike {
  * connection whose transaction it could not end.
  */
 export interface MysqlQueryLike {
-  query(sql: string, values?: unknown[]): Promise<[unknown, unknown]>;
+  query(sql: string | { sql: string; typeCast: MysqlTypeCast }, values?: unknown[]): Promise<[unknown, unknown]>;
   destroy(): void;
 }
 
@@ -331,30 +373,63 @@ export async function mysqlReturning(conn: MysqlQueryLike, reselect: MysqlResele
   return r;
 }
 
+/** The end of the last statement in line on a connection that runs the RETURNING emulation. */
+const lines = new WeakMap<MysqlQueryLike, Promise<unknown>>();
+
 /**
- * Adapt a mysql2 pooled connection to the {@link AsyncConnection} seam (one owned connection).
- *
- * `execute` also carries the **MySQL RETURNING emulation** ({@link mysqlReturning}): a write that
- * declares a `RETURNING` returns the rows it wrote. Placing it on the connection — the mysql analogue of
- * the rust/go/py/php driver wrappers — is what makes the mode-2 plan executor and a generated (codegen)
- * write return the SAME rows: both reach the DB here.
+ * Send a statement on `conn`. The emulation's steps are ONE statement to the caller: while they run, the
+ * other statements of the same connection wait in line behind them.
  */
-function mysqlConnection(conn: MysqlPoolConnLike): AsyncConnection {
-  return {
-    async execute(sql, params) {
-      const reselect = buildMysqlReselect(sql);
-      if (reselect === null) {
-        const [raw] = await conn.query(sql, params as unknown[]);
-        return (Array.isArray(raw) ? raw : []) as Rows;
-      }
-      return mysqlReturning(conn, reselect, params);
-    },
-    async run(sql, params) {
-      const [res] = await conn.query(sql, params as unknown[]);
-      const h = res as { affectedRows?: number; insertId?: number };
-      return { changes: h?.affectedRows ?? 0, lastInsertRowid: h?.insertId ?? 0 } as RunInfo;
-    },
-  };
+function inTurn<T>(conn: MysqlQueryLike, emulated: boolean, send: () => Promise<T>): Promise<T> {
+  const before = lines.get(conn);
+  if (before === undefined && !emulated) return send();
+  const sent = before === undefined ? send() : before.then(send);
+  const end: Promise<void> = sent.then(() => undefined, () => undefined).then(() => {
+    if (lines.get(conn) === end) lines.delete(conn);
+  });
+  lines.set(conn, end);
+  return sent;
+}
+
+/**
+ * Run one statement on ONE mysql2 connection and return its rows or its OK packet. With `reselect`
+ * ({@link buildMysqlReselect}) it runs through the RETURNING emulation ({@link mysqlReturning}).
+ * Both the SCP connection adapter and the v1 MySQL driver send their statements here.
+ *
+ * mysql2 writes the values into the SQL it puts on a failure (`sql`): the failure gets the statement with
+ * its placeholders instead.
+ */
+export async function runMysqlStatement(conn: MysqlQueryLike, sql: string, params: readonly unknown[], reselect: MysqlReselect | null, decoding?: RowDecoding): Promise<unknown> {
+  const on: MysqlQueryLike = decoding === undefined
+    ? conn
+    : { query: (text, values) => conn.query({ sql: text as string, typeCast: serverTextCast }, values), destroy: () => conn.destroy() };
+  try {
+    return await inTurn<unknown>(conn, reselect !== null, async () =>
+      reselect === null ? (await on.query(sql, params as unknown[]))[0] : mysqlReturning(on, reselect, params));
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'sql' in error) Reflect.set(error, 'sql', sql);
+    throw error;
+  }
+}
+
+/** One leased mysql2 connection as an {@link AsyncConnection}. */
+class MysqlConnection implements AsyncConnection {
+  constructor(private readonly conn: MysqlPoolConnLike) {}
+
+  async execute(sql: string, params: readonly unknown[], decoding?: RowDecoding): Promise<Rows> {
+    const result = await runMysqlStatement(this.conn, sql, params, buildMysqlReselect(sql), decoding);
+    return (Array.isArray(result) ? result : []) as Rows;
+  }
+
+  async run(sql: string, params: readonly unknown[]): Promise<RunInfo> {
+    const result = (await runMysqlStatement(this.conn, sql, params, null)) as { affectedRows?: number; insertId?: number } | undefined;
+    return { changes: result?.affectedRows ?? 0, lastInsertRowid: result?.insertId ?? 0 };
+  }
+
+  release(destroy: boolean): void {
+    if (destroy) this.conn.destroy();
+    else this.conn.release();
+  }
 }
 
 /**
@@ -366,11 +441,10 @@ function mysqlConnection(conn: MysqlPoolConnLike): AsyncConnection {
  * `connectTimeoutMillis`) bounds that wait, and a connection that arrives after it is released.
  */
 export function mysqlConnectionPool(pool: MysqlOwnedPoolLike, acquireTimeoutMillis?: number): AsyncConnectionPool {
-  const handles = new WeakMap<AsyncConnection, MysqlPoolConnLike>();
   return {
     async acquire() {
       const pending = pool.getConnection();
-      const raw = acquireTimeoutMillis === undefined
+      return new MysqlConnection(acquireTimeoutMillis === undefined
         ? await pending
         : await new Promise<MysqlPoolConnLike>((resolve, reject) => {
             const timer = setTimeout(() => {
@@ -381,16 +455,10 @@ export function mysqlConnectionPool(pool: MysqlOwnedPoolLike, acquireTimeoutMill
               (c) => { clearTimeout(timer); resolve(c); },
               (e: unknown) => { clearTimeout(timer); reject(e); },
             );
-          });
-      const conn = mysqlConnection(raw);
-      handles.set(conn, raw);
-      return conn;
+          }));
     },
     async release(conn, destroy) {
-      const raw = handles.get(conn);
-      if (raw === undefined) return;
-      if (destroy === true) raw.destroy();
-      else raw.release();
+      if (conn instanceof MysqlConnection) conn.release(destroy === true);
     },
   };
 }

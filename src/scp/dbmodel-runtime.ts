@@ -104,7 +104,7 @@ export interface RuntimeContext {
 const PG_DEFAULT_QUERY_TIMEOUT_MS = 30000;
 
 /** Map a {@link RuntimeDbConfig} to the C3 {@link ConnectionConfig} pool-construction knobs. */
-function toConnectionConfig(config: RuntimeDbConfig): ConnectionConfig {
+export function toConnectionConfig(config: RuntimeDbConfig): ConnectionConfig {
   return {
     ...(config.host !== undefined ? { host: config.host } : {}),
     ...(config.port !== undefined ? { port: config.port } : {}),

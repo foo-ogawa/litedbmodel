@@ -37,6 +37,7 @@
 import type { AsyncConnectionPool } from './exec-context';
 import type { Mysql2ConnectionOptions } from '../types';
 import { currentRequestScope } from '../RequestScope';
+import { currentScope, runInScope } from './scope';
 
 // ── The runtime config (C3) — mirrors v1 DBConfig/DBConfigOptions ──────────────
 
@@ -342,14 +343,9 @@ export class ConnectionRegistryBuilder {
 
 // ── Writer-sticky + withWriter (C1) ────────────────────────────────────────────
 
-import { AsyncLocalStorage } from 'node:async_hooks';
-
-/** Ambient "route reads to the writer" marker (mirror v1 `withWriter` writer context). */
-const writerScopeStore = new AsyncLocalStorage<true>();
-
 /** True if the current async scope is inside a {@link withWriter} scope. */
 export function inWriterScope(): boolean {
-  return writerScopeStore.getStore() === true;
+  return currentScope()?.writer === true;
 }
 
 /**
@@ -364,9 +360,8 @@ export function inWriterScope(): boolean {
  */
 export function withWriter<R>(fn: () => Promise<R>): Promise<R> {
   if (inWriterScope()) return fn();
-  // Enter BOTH the writer-routing marker and the read-only (write-reject) marker — v1's single
-  // writerContext is both. `withReadOnly` (tx-options) owns the write-reject half.
-  return writerScopeStore.run(true, () => withReadOnlyAsync(fn));
+  // Reads go to the writer, and writes are rejected.
+  return runInScope({ writer: true, readOnly: true }, fn);
 }
 
 /**
@@ -434,10 +429,10 @@ export interface RoutingConfig {
  *
  * Single-pool (reader === writer) ⇒ every branch returns the same pool (backward-compat).
  */
-export function resolvePool(intent: { readonly write: boolean; readonly db?: string }, routing: RoutingConfig): AsyncConnectionPool {
+export function resolvePool(intent: { readonly write: boolean; readonly db?: string }, routing: RoutingConfig, writerScope: boolean = inWriterScope()): AsyncConnectionPool {
   const pair = routing.registry.pairFor(intent.db);
-  if (intent.write) return pair.writer; // writes always to the writer
-  if (inWriterScope() || routing.sticky.isSticky()) return pair.writer; // read-your-writes
+  if (intent.write || pair.reader === pair.writer) return pair.writer; // writes always to the writer
+  if (writerScope || routing.sticky.isSticky()) return pair.writer; // read-your-writes
   return pair.reader; // plain read → reader
 }
 
@@ -598,18 +593,4 @@ async function closeRouting(closers: readonly PoolCloser[]): Promise<void> {
     await c().catch((e: unknown) => void failures.push(e));
   }
   if (failures.length > 0) throw failures[0];
-}
-
-// ── read-only async scope (bridge to tx-options withReadOnly for the async body) ─
-
-import { withReadOnly } from './tx-options';
-
-/**
- * Run an ASYNC `fn` inside the tx-options read-only scope. `withReadOnly` is generic over its body's
- * return, so an async body's Promise is carried through the ALS run correctly (the marker stays set
- * across the awaits inside `fn` because ALS spans the async chain). Kept here so {@link withWriter}
- * composes the write-reject half without exec-context needing to know about it.
- */
-function withReadOnlyAsync<R>(fn: () => Promise<R>): Promise<R> {
-  return withReadOnly(fn);
 }

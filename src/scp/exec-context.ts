@@ -54,7 +54,7 @@
  * `test/integration/tx-isolation` proof).
  */
 
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { currentScope, runInScope, type ExecutionScope } from './scope';
 import {
   type TransactionOptions,
   beginStatements,
@@ -73,7 +73,7 @@ import {
   resolvePool,
 } from './connection-routing';
 import type { Dialect } from './makesql/handler';
-import { activeSqlMiddlewares } from './middleware';
+import { activeSqlMiddlewares, registryIn } from './middleware';
 import { isConnectionError as defaultIsConnectionError, isUnretriedConnectionError, assertNestedConnection, createTransactionGuard, acquireCheckedConnection } from '../connection-errors';
 import { defaultLogger } from '../drivers/types';
 
@@ -129,9 +129,15 @@ export interface RawStmt {
   safeIntegers?(v: boolean): unknown;
 }
 
+/**
+ * How a statement's rows are decoded. `'server-text'` keeps a JSON, an interval and the elements of an array
+ * as the server wrote them, where the driver would build JS objects and rounded numbers.
+ */
+export type RowDecoding = 'server-text';
+
 /** The async twin: one OWNED pooled connection (PG client / mysql2 connection). */
 export interface AsyncConnection {
-  execute(sql: string, params: readonly unknown[]): Promise<Rows>;
+  execute(sql: string, params: readonly unknown[], decoding?: RowDecoding): Promise<Rows>;
   run(sql: string, params: readonly unknown[]): Promise<RunInfo>;
 }
 
@@ -177,18 +183,22 @@ export class MiddlewareChain {
     return this.source().length === 0;
   }
 
+  /** The middlewares wrapping a statement issued in `scope`, outermost first. */
+  hooksIn(scope: ExecutionScope | undefined): readonly Middleware<unknown>[] {
+    return this.source === activeSqlMiddlewares ? registryIn(scope).sqlHooks() : this.source();
+  }
+
   /** Fold the chain around `next`, then invoke it. Empty chain ⇒ `next(sql, params)` verbatim. */
   wrap<T>(sql: string, params: readonly unknown[], next: SeamNext<T>): T {
-    const stack = this.source();
-    if (stack.length === 0) return next(sql, params);
-    let fn = next as SeamNext<unknown>;
-    for (let i = stack.length - 1; i >= 0; i--) {
-      const mw = stack[i];
-      const inner = fn;
-      fn = (s, p) => mw(s, p, inner);
-    }
-    return fn(sql, params) as T;
+    return foldMiddlewares(this.source(), sql, params, next);
   }
+}
+
+/** Run `next` inside `stack`, whose first member is the outermost. */
+function foldMiddlewares<T>(stack: readonly Middleware<unknown>[], sql: string, params: readonly unknown[], next: SeamNext<T>): T {
+  if (stack.length === 0) return next(sql, params);
+  const first = stack.reduceRight<SeamNext<unknown>>((inner, mw) => (s, p) => mw(s, p, inner), next);
+  return first(sql, params) as T;
 }
 
 // ── The ExecutionContext contract (§2 / §5) ───────────────────────────────────
@@ -242,14 +252,25 @@ export function run(ctx: ExecutionContext, sql: string, params: readonly unknown
   return ctx.middleware.wrap<RunInfo>(sql, params, (s, p) => ctx.connectionFor(intent).run(s, p));
 }
 
+/** One call on a connection: `execute` for a read, `run` for a write. */
+type ConnectionCall<T> = (conn: AsyncConnection, sql: string, params: readonly unknown[], decoding?: RowDecoding) => Promise<T>;
+const callExecute: ConnectionCall<Rows> = (conn, sql, params, decoding) => conn.execute(sql, params, decoding);
+const callRun: ConnectionCall<RunInfo> = (conn, sql, params) => conn.run(sql, params);
+
 /** Central READ seam (async) — the live PG / MySQL twin of {@link execute}. */
-export function executeAsync(ctx: AsyncExecutionContext, sql: string, params: readonly unknown[], intent: StatementIntent = { write: false }): Promise<Rows> {
-  return ctx.middleware.wrap<Promise<Rows>>(sql, params, (s, p) => ctx.connectionFor(intent).execute(s, p));
+export function executeAsync(ctx: AsyncExecutionContext, sql: string, params: readonly unknown[], intent: StatementIntent = { write: false }, decoding?: RowDecoding): Promise<Rows> {
+  return sendAsync(ctx, callExecute, sql, params, intent, decoding);
 }
 
 /** Central WRITE seam (async) — the live PG / MySQL twin of {@link run}. */
 export function runAsync(ctx: AsyncExecutionContext, sql: string, params: readonly unknown[], intent: StatementIntent = { write: true }): Promise<RunInfo> {
-  return ctx.middleware.wrap<Promise<RunInfo>>(sql, params, (s, p) => ctx.connectionFor(intent).run(s, p));
+  return sendAsync(ctx, callRun, sql, params, intent);
+}
+
+function sendAsync<T>(ctx: AsyncExecutionContext, call: ConnectionCall<T>, sql: string, params: readonly unknown[], intent: StatementIntent, decoding?: RowDecoding): Promise<T> {
+  if (ctx instanceof PooledAsyncContext) return ctx.send(call, sql, params, intent, decoding);
+  // A context the caller implements itself.
+  return ctx.middleware.wrap(sql, params, (s, p) => call(ctx.connectionFor(intent), s, p, decoding));
 }
 
 /**
@@ -287,9 +308,11 @@ export interface SqliteDriver {
 
 /** Adapt a better-sqlite3 `Database` to the {@link SyncConnection} seam (the ONE driver contact). */
 export function connectionForDriver(driver: SqliteDriver): SyncConnection {
+  // better-sqlite3 refuses a boolean; SQLite stores one as 1 / 0
+  const bind = (params: readonly unknown[]): unknown[] => params.map((p) => (typeof p === 'boolean' ? Number(p) : p));
   return {
     execute(sql, params) {
-      return driver.prepare(sql).all(...params) as Rows;
+      return driver.prepare(sql).all(...bind(params)) as Rows;
     },
     executeSafeIntegers(sql, params) {
       const stmt = driver.prepare(sql) as RawStmt;
@@ -297,10 +320,10 @@ export function connectionForDriver(driver: SqliteDriver): SyncConnection {
       // a JS number would round it). A driver without the toggle degrades to a plain `.all` (its
       // rows come back in whatever exact form it natively uses — pg/mysql string BIGINT).
       if (typeof stmt.safeIntegers === 'function') stmt.safeIntegers(true);
-      return stmt.all(...params) as Rows;
+      return stmt.all(...bind(params)) as Rows;
     },
     run(sql, params) {
-      return driver.prepare(sql).run(...params);
+      return driver.prepare(sql).run(...bind(params));
     },
   };
 }
@@ -389,12 +412,10 @@ export interface AsyncConnectionPool {
 }
 
 /**
- * What the ALS pin carries: the transaction's OWNED connection and the NAME of the database it opened
- * on (`null` ⇒ the default connection). The name has to ride HERE and nowhere else on this plane,
- * because {@link PooledAsyncContext.withConnection} returns `this` — the tx-scoped ctx is not a distinct
- * object, so a per-scope fact cannot be a field on it. `connectionFor` reads both: the connection to run
- * on, and the name a NAMED statement must agree with ({@link assertTxDbAgrees}). The four ports carry the
- * same pair on their tx-scoped ctx (the go / python / rust `connection` field, php's).
+ * A transaction: its OWNED connection and the NAME of the database it opened on (`null` ⇒ the default
+ * connection), which a statement that names a database must agree with ({@link assertTxDbAgrees}). It is
+ * ambient in the body ({@link ExecutionScope.pins}), and the context the body receives carries it too
+ * ({@link PooledAsyncContext.pinnedTo}).
  */
 export interface PinnedTx {
   readonly conn: AsyncConnection;
@@ -404,20 +425,23 @@ export interface PinnedTx {
   readonly opened: AsyncConnection;
 }
 
-/** Per-async-execution ambient ctx: the ALS slot carrying the tx-scoped connection (§3). */
-const asyncCtxStore = new AsyncLocalStorage<ReadonlyMap<AsyncExecutionContext, PinnedTx>>();
+/** Run one statement on a connection borrowed from `pool` for it. */
+async function runOnPool<T>(pool: AsyncConnectionPool, call: ConnectionCall<T>, sql: string, params: readonly unknown[], decoding?: RowDecoding): Promise<T> {
+  const conn = await pool.acquire();
+  try {
+    return await call(conn, sql, params, decoding);
+  } finally {
+    await pool.release(conn);
+  }
+}
 
 /**
  * A pooled async {@link AsyncExecutionContext}. Outside a transaction, `connectionFor` acquires a
  * fresh pooled connection per statement (the existing read fan-out model — each concurrent sibling
  * on its own connection). Inside a transaction, {@link withTransactionAsync} pins ONE acquired
- * connection into the ALS store; `connectionFor` returns THAT for every statement in the body of the tx's own database
+ * connection, on which every statement of the body runs when it is of the tx's own database
  * (an unnamed one, or one naming that database — a statement naming a DIFFERENT database is rejected), so the
  * whole tx runs on one owned connection — isolated from concurrent transactions.
- *
- * NB: outside a tx, `connectionFor` returns a **per-statement** owned connection wrapper that
- * acquires-runs-releases; the read walker issues one statement per `executeAsync`, matching the
- * existing `SqlExecutorAsync` "acquire per exec" semantics byte-for-byte.
  */
 export class PooledAsyncContext implements AsyncExecutionContext {
   readonly middleware: MiddlewareChain;
@@ -435,7 +459,7 @@ export class PooledAsyncContext implements AsyncExecutionContext {
    * reader === writer, sticky disabled — byte-identical to Phase A/B) OR a full {@link RoutingConfig}
    * (Phase C: reader/writer separation + writer-sticky + named-DB routing).
    */
-  constructor(poolOrRouting: AsyncConnectionPool | RoutingConfig, middleware: MiddlewareChain = new MiddlewareChain(activeSqlMiddlewares)) {
+  constructor(poolOrRouting: AsyncConnectionPool | RoutingConfig, middleware: MiddlewareChain = new MiddlewareChain(activeSqlMiddlewares), private readonly pin?: PinnedTx) {
     this.middleware = middleware;
     this.routing = isRoutingConfig(poolOrRouting)
       ? poolOrRouting
@@ -444,49 +468,49 @@ export class PooledAsyncContext implements AsyncExecutionContext {
         { registry: ConnectionRegistry.singleDefault(poolOrRouting), sticky: new WriterStickyClock({ useWriterAfterTransaction: false }) };
   }
 
-  connectionFor(intent: StatementIntent): AsyncConnection {
-    // STEP 1 (§3): inside a tx, the ALS-pinned owned connection is resolved FIRST — every statement
-    // of the tx's own database (an unnamed one, or one naming that database) on the SAME conn (the per-execution ownership the concurrent-tx
-    // fix depends on); one naming a DIFFERENT database is rejected below. The tx pin is a per-scope fact
-    // only the ctx's ALS holds, so it is resolved HERE, before the pool-selection steps.
-    const pinned = currentPinnedAsyncConnection(this);
-    if (pinned !== undefined) {
-      // A statement that names a DIFFERENT database than the transaction opened on cannot be honored on
-      // the pinned connection — a transaction is ONE connection on ONE database — so it is LOUD rather
-      // than silently executed against the transaction's database (#217). An unnamed statement, and one
-      // naming the SAME database, run on the pin exactly as before.
-      assertTxDbAgrees(intent.db, pinned.db);
-      return pinned.conn;
+  /** Run one statement through the middlewares and on the connection it leads to, reading the ambient scope once. */
+  send<T>(call: ConnectionCall<T>, sql: string, params: readonly unknown[], intent: StatementIntent, decoding?: RowDecoding): Promise<T> {
+    const scope = currentScope();
+    const hooks = this.middleware.hooksIn(scope);
+    if (hooks.length === 0) return this.deliver(scope, call, sql, params, intent, decoding);
+    // A middleware may enter a scope before it calls `next`, so the scope is read again where `next` runs.
+    return foldMiddlewares<Promise<T>>(hooks, sql, params, (s, p) => this.deliver(currentScope(), call, s, p, intent, decoding));
+  }
+
+  /** The transaction `scope` runs inside on this context: the one the context itself was handed to, else the ambient one. */
+  pinIn(scope: ExecutionScope | undefined): PinnedTx | undefined {
+    return this.pin ?? scope?.pins?.get(this);
+  }
+
+  /** Run `call` on the connection `scope` and `intent` lead to. */
+  private deliver<T>(scope: ExecutionScope | undefined, call: ConnectionCall<T>, sql: string, params: readonly unknown[], intent: StatementIntent, decoding?: RowDecoding): Promise<T> {
+    // The transaction this statement runs inside comes first: it is ONE connection on ONE database, so a
+    // statement naming another database is rejected instead of running there.
+    const pin = this.pinIn(scope);
+    if (pin !== undefined) {
+      assertTxDbAgrees(intent.db, pin.db);
+      return call(pin.conn, sql, params, decoding);
     }
-    // STEPS 2-4 (§3): named-DB → reader/writer split → writer-sticky/withWriter. `resolvePool`
-    // returns WHICH pool serves this intent; the returned wrapper acquires/runs/releases one owned
-    // connection per statement (the read fan-out: each concurrent sibling on its own connection).
-    const pool = resolvePool(intent, this.routing);
+    return runOnPool(resolvePool(intent, this.routing, scope?.writer === true), call, sql, params, decoding);
+  }
+
+  connectionFor(intent: StatementIntent): AsyncConnection {
     return {
-      async execute(sql, params) {
-        const c = await pool.acquire();
-        try {
-          return await c.execute(sql, params);
-        } finally {
-          await pool.release(c);
-        }
-      },
-      async run(sql, params) {
-        const c = await pool.acquire();
-        try {
-          return await c.run(sql, params);
-        } finally {
-          await pool.release(c);
-        }
-      },
+      execute: (sql, params, decoding) => this.deliver(currentScope(), callExecute, sql, params, intent, decoding),
+      run: (sql, params) => this.deliver(currentScope(), callRun, sql, params, intent),
     };
   }
 
-  withConnection(_conn: AsyncConnection, _tx: boolean): AsyncExecutionContext {
-    // Deriving a tx-scoped ctx pins the connection via the ALS run in withTransactionAsync (not by
-    // mutating this object); the derived ctx shares the routing + middleware and is never used to
-    // acquire (the ALS-pinned connection is what `connectionFor` returns for every statement of the tx's own database).
-    return this;
+  withConnection(conn: AsyncConnection, tx: boolean): AsyncExecutionContext {
+    return tx ? this.pinnedTo({ conn, db: null, opened: conn }) : this;
+  }
+
+  /**
+   * The context a transaction body receives. It carries the transaction itself, so a statement issued on it
+   * after the transaction settled is rejected by the transaction's guard, also outside the body's scope.
+   */
+  pinnedTo(pin: PinnedTx): PooledAsyncContext {
+    return new PooledAsyncContext(this.routing, this.middleware, pin);
   }
 
   /**
@@ -525,7 +549,7 @@ function isRoutingConfig(x: AsyncConnectionPool | RoutingConfig): x is RoutingCo
  * SAME effect.
  */
 export function runWithPinnedAsyncConnection<R>(owner: AsyncExecutionContext, pin: PinnedTx, fn: () => Promise<R>): Promise<R> {
-  return asyncCtxStore.run(new Map(asyncCtxStore.getStore()).set(owner, pin), fn);
+  return runInScope({ pins: new Map(currentScope()?.pins).set(owner, pin) }, fn);
 }
 
 /**
@@ -538,7 +562,8 @@ export function runWithPinnedAsyncConnection<R>(owner: AsyncExecutionContext, pi
  * contextvar / `context.Context` for the SAME nested detection.
  */
 export function currentPinnedAsyncConnection(owner: AsyncExecutionContext): PinnedTx | undefined {
-  return asyncCtxStore.getStore()?.get(owner);
+  const scope = currentScope();
+  return owner instanceof PooledAsyncContext ? owner.pinIn(scope) : scope?.pins?.get(owner);
 }
 
 // ── The async per-execution-ownership transaction (§3) — the concurrent-tx fix ─
@@ -594,10 +619,8 @@ export async function withTransactionAsync<R>(
   if (outer !== undefined) {
     // A given connection must be the outer transaction's own (else an error, never silently ignored).
     assertNestedConnection(opts.connection, outer.opened);
-    // Reuse the outer's ctx (`connectionFor` already returns the pinned conn for every statement
-    // of the tx's own database). Isolation/retry/
-    // rollbackOnly options on a NESTED call are ignored — the outer transaction owns them.
-    return fn(ctx.withConnection(outer.conn, true));
+    // Isolation/retry/rollbackOnly options on a NESTED call are ignored — the outer transaction owns them.
+    return fn(ctx.pinnedTo(outer));
   }
 
   const resolved = resolveTxOptions(opts);
@@ -628,8 +651,6 @@ export async function withTransactionAsync<R>(
       attemptResult = { ok: false, error: acquired.error };
     } else {
       const { conn } = acquired;
-      const txCtx = ctx.withConnection(conn, true);
-
       // One attempt: BEGIN…body…COMMIT/ROLLBACK on the pinned conn. Returns `{ ok, value }` on success
       // or `{ ok:false, error }` on failure — so the release + retry decision happens OUTSIDE the ALS
       // run and the connection is released EXACTLY once per attempt.
@@ -640,12 +661,14 @@ export async function withTransactionAsync<R>(
       // middleware chain onto `conn` directly, not through the pin.
       const guard = createTransactionGuard(defaultLogger);
       const pinned: AsyncConnection = {
-        execute: (sql, params) => guard.run(() => conn.execute(sql, params)),
+        execute: (sql, params, decoding) => guard.run(() => conn.execute(sql, params, decoding)),
         run: (sql, params) => guard.run(() => conn.run(sql, params)),
       };
+      const pin: PinnedTx = { conn: pinned, db: connection ?? null, opened: conn };
+      const txCtx = ctx.pinnedTo(pin);
       const control = (sql: string): Promise<RunInfo> =>
         ctx.middleware.wrap<Promise<RunInfo>>(sql, [], (s, p) => conn.run(s, p));
-      attemptResult = await runWithPinnedAsyncConnection(ctx, { conn: pinned, db: connection ?? null, opened: conn }, async (): Promise<{ ok: true; value: R } | { ok: false; error: unknown }> => {
+      attemptResult = await runWithPinnedAsyncConnection(ctx, pin, async (): Promise<{ ok: true; value: R } | { ok: false; error: unknown }> => {
         try {
           for (const begin of begins) await control(begin);
           // Mark the body as "inside a transaction" so a nested write's guard (`checkWriteAllowed`)
@@ -748,44 +771,4 @@ export function transaction<R>(
   // resolve the pinned connection through the ALS, not an explicit arg (v1 `txContext.run(func)`).
   // `connection` (Phase C-2) routes the tx to a NAMED connection's writer pool (default when absent).
   return withTransactionAsync(ctx, () => fn(), options, dialect, isConnectionError, connection);
-}
-
-/**
- * **The SYNC transaction boundary (#141)** — the sync twin of {@link withTransactionAsync} for the
- * in-process better-sqlite3 runtime. Pins ONE connection for the whole transaction (BEGIN…COMMIT on
- * the same conn — the per-execution ownership the async path gets from the pool), issues the
- * isolation-aware `BEGIN` ({@link beginStatements}), runs `fn(txCtx)` inside the tx scope marker
- * (`runInTransactionScope` — so a nested write's guard/detection sees an active tx), then COMMITs or
- * ROLLBACKs by the body's signal:
- *   - `{ commit: true, value }`  → `COMMIT`, return `value`;
- *   - `{ commit: false, value }` → `ROLLBACK`, return `value` (a gate short-circuit / rollbackOnly —
- *     no committed change, but the body result is still returned, e.g. the short-circuit reason);
- *   - a THROW from `fn`           → best-effort `ROLLBACK`, re-raise (the caller maps the driver error).
- *
- * Every statement `fn` issues of the tx's own database (an unnamed one, or one naming that database) resolves the pinned tx connection via
- * `connectionFor` (the tx-owned conn), so the whole body runs atomically on one connection; one naming a
- * DIFFERENT database is rejected instead of joining it. This is the boundary the write/tx leaf
- * path runs inside; the tx-control statements (BEGIN/COMMIT/ROLLBACK) go through the seam here, while
- * the body's data statements ride the `executeSQL` transport leaf.
- */
-export function withTransactionSync<R>(
-  outer: ExecutionContext,
-  fn: (txCtx: ExecutionContext) => { commit: boolean; value: R },
-  dialect: Dialect = 'sqlite',
-  isolation?: TransactionOptions['isolation'],
-): R {
-  const ctx = outer.withConnection(outer.connectionFor({ write: true }), true);
-  for (const begin of beginStatements(dialect, isolation)) run(ctx, begin, []);
-  try {
-    const r = runInTransactionScope(() => fn(ctx));
-    run(ctx, r.commit ? 'COMMIT' : 'ROLLBACK', []);
-    return r.value;
-  } catch (e) {
-    try {
-      run(ctx, 'ROLLBACK', []);
-    } catch {
-      /* ROLLBACK best-effort; the caller surfaces the original failure */
-    }
-    throw e;
-  }
 }

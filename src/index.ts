@@ -264,3 +264,4 @@ export { formatLocalDate, formatUTCDate } from './TypeCast';
 // ============================================
 
 export { isConnectionError } from './connection-errors';
+export { sqlFailureOf, type SqlFailureInfo } from './scp/errors';

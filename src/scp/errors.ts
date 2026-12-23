@@ -1,14 +1,14 @@
 /**
- * litedbmodel v2 SCP — Error Mapping (WS3, #23; spec §11 item 5).
+ * litedbmodel v2 SCP — what a failed statement was (spec §11 item 5).
  *
- * Maps a SQLite driver error (better-sqlite3 `SqliteError`, carrying a `SQLITE_*` `code`)
- * to an SCP {@link SqlFailure}: a structured Failure with a stable `kind` and the bc
+ * {@link sqlFailureOf} classifies a driver's error; {@link mapSqliteError} turns it into the failure a write plan throws,
+ * the SCP {@link SqlFailure}: a structured Failure with a stable `kind` and the bc
  * Execution-Plan {@link PolicyKind} the runtime honors (fail / retry / continue). The
  * handler returns `{ error }` to bc's `runBehavior`; a `fail`-policy node re-throws through
  * `runPlan` (`OP_FAILED`), so the driver surfaces this structured failure at the boundary.
  *
  * The mapping is closed and explicit (no silent catch-all that hides a driver error): an
- * unrecognized SQLite code maps to `kind: 'driver_error'` with `policy: 'fail'` — loud, and
+ * unrecognized code maps to `kind: 'driver_error'` with `policy: 'fail'` — loud, and
  * carrying the original code + message for diagnosis.
  */
 
@@ -32,8 +32,9 @@ export class SqlFailure extends Error {
     readonly policy: PolicyKind,
     readonly sqliteCode: string | undefined,
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
     this.name = 'SqlFailure';
   }
 }
@@ -92,42 +93,80 @@ export class LimitExceededError extends Error {
   }
 }
 
-/** True if `e` looks like a better-sqlite3 `SqliteError` (has a `SQLITE_*` string `code`). */
-function isSqliteError(e: unknown): e is { code: string; message: string } {
-  return (
-    typeof e === 'object' &&
-    e !== null &&
-    typeof (e as { code?: unknown }).code === 'string' &&
-    (e as { code: string }).code.startsWith('SQLITE_')
-  );
+/** Which constraint a statement broke. */
+export type SqlConstraint = 'unique' | 'foreign_key' | 'not_null' | 'check';
+
+/** What the database answered a statement with, classified the same way for every database. */
+export interface SqlFailureInfo {
+  readonly kind: SqlFailureKind;
+  /** Absent when no constraint was broken, or one of another sort. */
+  readonly constraint?: SqlConstraint;
+  /** PostgreSQL's SQLSTATE, MySQL's error number, or SQLite's `SQLITE_*` name. */
+  readonly code: string;
+  /** The driver's own error. */
+  readonly cause: Error;
+}
+
+type FailureClass = readonly [kind: SqlFailureKind, constraint?: SqlConstraint];
+const UNIQUE: FailureClass = ['constraint_violation', 'unique'];
+const FOREIGN_KEY: FailureClass = ['foreign_key_violation', 'foreign_key'];
+const NOT_NULL: FailureClass = ['constraint_violation', 'not_null'];
+const CHECK: FailureClass = ['constraint_violation', 'check'];
+const OTHER_CONSTRAINT: FailureClass = ['constraint_violation'];
+const RETRYABLE: FailureClass = ['retryable'];
+
+/** The one table from a database's code to a class. The codes of the three databases do not overlap. */
+const FAILURE_CLASSES: ReadonlyMap<string, FailureClass> = new Map([
+  // PostgreSQL SQLSTATE
+  ['23505', UNIQUE], ['23503', FOREIGN_KEY], ['23001', FOREIGN_KEY], ['23502', NOT_NULL], ['23514', CHECK],
+  ['23P01', OTHER_CONSTRAINT], ['23000', OTHER_CONSTRAINT],
+  ['40001', RETRYABLE], ['40P01', RETRYABLE],
+  // MySQL / MariaDB error number. 1364 is a column that has no default and was given no value.
+  ['1062', UNIQUE], ['1022', UNIQUE], ['1169', UNIQUE], ['1586', UNIQUE],
+  ['1451', FOREIGN_KEY], ['1452', FOREIGN_KEY], ['1216', FOREIGN_KEY], ['1217', FOREIGN_KEY],
+  ['1048', NOT_NULL], ['1364', NOT_NULL], ['3819', CHECK], ['4025', CHECK],
+  ['1213', RETRYABLE], ['1205', RETRYABLE],
+  // SQLite
+  ['SQLITE_CONSTRAINT_UNIQUE', UNIQUE], ['SQLITE_CONSTRAINT_PRIMARYKEY', UNIQUE], ['SQLITE_CONSTRAINT_FOREIGNKEY', FOREIGN_KEY],
+  ['SQLITE_CONSTRAINT_NOTNULL', NOT_NULL], ['SQLITE_CONSTRAINT_CHECK', CHECK],
+  ['SQLITE_BUSY', RETRYABLE], ['SQLITE_LOCKED', RETRYABLE],
+]);
+
+/** The database's code on a driver's error, or `undefined` when the error is not a database's answer. */
+function databaseCode(e: Error): string | undefined {
+  const { code, errno, severity, sqlState } = e as { code?: unknown; errno?: unknown; severity?: unknown; sqlState?: unknown };
+  if (typeof code === 'string' && code.startsWith('SQLITE_')) return code; // better-sqlite3
+  if (typeof code === 'string' && typeof severity === 'string') return code; // pg
+  if (typeof errno === 'number' && typeof sqlState === 'string') return String(errno); // mysql2
+  return undefined;
 }
 
 /**
- * Map a caught driver error to an {@link SqlFailure}. The `SQLITE_CONSTRAINT_*` family maps
- * to constraint / FK kinds (Policy `fail` — a data conflict is not retryable); the
- * `SQLITE_BUSY` / `SQLITE_LOCKED` family maps to `retryable` (Policy `retry`). Anything else
- * (including a non-SQLite error) maps to `driver_error` (Policy `fail`), preserving the
- * original message.
+ * Tell what a failure of generated code, of a transaction or of `DBModel` was: which constraint it broke, or
+ * whether a retry can succeed. The error itself is the driver's own and stays as it was thrown. `undefined`
+ * when the database did not answer with it (a lost connection, an error of the application).
+ */
+export function sqlFailureOf(e: unknown): SqlFailureInfo | undefined {
+  // By name: the package's two entry points carry a copy of the class each
+  const cause = e instanceof Error && e.name === 'SqlFailure' ? e.cause : e;
+  if (!(cause instanceof Error)) return undefined;
+  const code = databaseCode(cause);
+  if (code === undefined) return undefined;
+  const [kind, constraint] = FAILURE_CLASSES.get(code) ?? (code.startsWith('SQLITE_CONSTRAINT') ? OTHER_CONSTRAINT : ['driver_error']);
+  return { kind, ...(constraint === undefined ? {} : { constraint }), code, cause };
+}
+
+/**
+ * Map a driver error to the {@link SqlFailure} a write plan throws, with the driver's error as its `cause`.
+ * A constraint failure is not retried; `retryable` is.
+ *
+ * The message of a SQLite failure starts with its `SQLITE_*` code.
  */
 export function mapSqliteError(e: unknown): SqlFailure {
-  if (!isSqliteError(e)) {
-    const message = e instanceof Error ? e.message : String(e);
-    return new SqlFailure('driver_error', 'fail', undefined, `non-SQLite driver error: ${message}`);
-  }
-  const { code, message } = e;
-  // The message embeds the `SQLITE_*` code so it survives being wrapped by bc's `runPlan`
-  // (`OP_FAILED: <handler message>`); the runtime re-maps from it to re-surface the
-  // structured SqlFailure (kind / policy / code) at the boundary.
-  const tagged = `[${code}] ${message}`;
-  if (code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
-    return new SqlFailure('foreign_key_violation', 'fail', code, tagged);
-  }
-  if (code.startsWith('SQLITE_CONSTRAINT')) {
-    // UNIQUE / PRIMARYKEY / CHECK / NOTNULL / … — a durable constraint conflict.
-    return new SqlFailure('constraint_violation', 'fail', code, tagged);
-  }
-  if (code === 'SQLITE_BUSY' || code === 'SQLITE_LOCKED') {
-    return new SqlFailure('retryable', 'retry', code, tagged);
-  }
-  return new SqlFailure('driver_error', 'fail', code, tagged);
+  const failure = sqlFailureOf(e);
+  const kind = failure?.kind ?? 'driver_error';
+  const policy = kind === 'retryable' ? 'retry' : 'fail';
+  const message = e instanceof Error ? e.message : String(e);
+  if (!failure?.code.startsWith('SQLITE_')) return new SqlFailure(kind, policy, undefined, `non-SQLite driver error: ${message}`, { cause: e });
+  return new SqlFailure(kind, policy, failure.code, `[${failure.code}] ${message}`, { cause: e });
 }

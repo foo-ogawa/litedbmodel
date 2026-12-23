@@ -369,7 +369,7 @@ test('a MISSING or MISTYPED field of a present struct is loud in every position 
   // is how a `returning` that is not a bool ran an INSERT on the READ seam and a `skipped` that is not
   // a bool applied a predicate the call SKIPPED — the #209 failure modes, reached by another route.
   expect(() => run({ sql: 42, params: [] })).toThrow(/payload's 'sql' must be string/);
-  expect(() => run({ sql: SQL, params: 'x' })).toThrow(/payload's 'params' must be list/);
+  expect(() => run({ sql: SQL, params: 'secret' })).toThrow(/payload's 'params' must be list, got string$/);
   expect(() => run({ sql: SQL, params: [], opts: 'nope' })).toThrow(/payload's 'opts' must be record\|null/);
   const badOpt = (kw: Record<string, unknown>): unknown => ({ sql: SQL, params: [], opts: { db: null, write: null, whereDynamic: null, guard: null, ...kw } });
   expect(() => run(badOpt({ db: 42 }))).toThrow(/control record's 'db' must be string\|null/);
