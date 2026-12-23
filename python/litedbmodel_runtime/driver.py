@@ -337,16 +337,23 @@ class _SqliteTxConnection(_SqliteStatements):
     routed THROUGH the seam by the combinator (Phase D / #95) — so a middleware observes them. This
     handle owns the conn (there is no pool to return to); it no longer issues tx-control itself."""
 
-    __slots__ = ()
+    __slots__ = ("_own",)
+
+    def __init__(self, conn: "sqlite3.Connection") -> None:
+        self.conn = conn
+        #: Is a transaction that is open later this one? BEGIN is refused while the application has its own open.
+        self._own = not conn.in_transaction
 
     def rolled_back_by(self, error: BaseException) -> bool:
         return not self.conn.in_transaction
 
     def release(self, destroy: bool) -> None:
         # SQLite is single-connection (the driver owns THE conn); there is no pool to return to and
-        # the shared conn is never dropped mid-life. A no-op — the combinator's finally still calls it
-        # uniformly so the release contract is honored across drivers.
-        pass
+        # the shared conn is never dropped mid-life. An exception from outside (a signal) can come right after BEGIN:
+        # the transaction must not stay open for the next caller.
+        if destroy and self._own and self.conn.in_transaction:
+            with contextlib.suppress(sqlite3.Error):
+                self.conn.execute("ROLLBACK")
 
 
 # ── Live PostgreSQL / MySQL drivers (WS7g #36; async/pooled #40) ────────────────
