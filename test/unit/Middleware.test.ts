@@ -491,5 +491,20 @@ describe('createMiddleware', () => {
       TestMW.clearContext();
     });
   });
+
+  describe('DBModel.clearMiddlewares', () => {
+    it('called on a model, clears the registrations every model shares', () => {
+      class Model extends DBModel {}
+      const First = DBModel.createMiddleware({ state: {} });
+      const Second = DBModel.createMiddleware({ state: {} });
+      DBModel.use(First);
+      Model.clearMiddlewares();
+      expect(DBModel.getMiddlewares()).toEqual([]);
+
+      const removeSecond = DBModel.use(Second);
+      expect(Model.getMiddlewares()).toEqual([Second]);
+      removeSecond();
+    });
+  });
 });
 

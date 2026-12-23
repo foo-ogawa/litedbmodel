@@ -49,7 +49,7 @@ final class RenderTest extends TestCase
     {
         $this->assertSame("a = '$1' AND b = ?", StaticBundle::positionalPlaceholders("a = '$1' AND b = $1"));
         $this->assertSame(
-            'a = ? AND b = $q$ $2 $q$ AND c = ? -- $3',
+            "a = ? AND b = E' \$2 ' AND c = ? -- \$3",
             StaticBundle::positionalPlaceholders('a = $1 AND b = $q$ $2 $q$ AND c = $2 -- $3'),
         );
         $this->assertSame('"a$1" = ? AND b$1 = ?', StaticBundle::positionalPlaceholders('"a$1" = $1 AND b$1 = $12'));
@@ -60,8 +60,10 @@ final class RenderTest extends TestCase
     {
         $before84 = \PHP_VERSION_ID < 80400;
         $cases = [
-            'SELECT $1, $$a?$$' => $before84 ? 'SELECT ?, $$a??$$' : 'SELECT ?, $$a?$$',
-            'SELECT $q$a??$q$, $1' => 'SELECT $q$a????$q$, ?',
+            'SELECT $1, $$a?$$' => "SELECT ?, E'a?'",
+            'SELECT $q$it\'s "??" \\ $$ /* -- $q$, $1' => "SELECT E'it''s \"??\" \\\\ \$\$ /* -- ', ?",
+            'SELECT $$$$, $q$$q$, $1' => "SELECT E'', E'', ?",
+            'SELECT $$open ?, $1' => 'SELECT $$open ?, ?',
             "a LIKE $1 ESCAPE '\\' AND b = 'x?'" => $before84 ? "a LIKE ? ESCAPE E'\\\\' AND b = 'x?'" : "a LIKE ? ESCAPE '\\' AND b = 'x?'",
             "a = 'b\\''\\c?' AND b = $1" => $before84 ? "a = E'b\\\\''\\\\c?' AND b = ?" : "a = 'b\\''\\c?' AND b = ?",
         ];
@@ -71,6 +73,14 @@ final class RenderTest extends TestCase
         }
         foreach ($cases as $sql => $given) {
             $this->assertSame($given, StaticBundle::positionalPlaceholders($sql));
+        }
+    }
+
+    public function testTheNumbersOfAStatement(): void
+    {
+        foreach (['a = $1 AND b = $2' => null, 'a = 1' => null, 'a = $2 AND b = $1' => [2, 1], 'a = $1 OR b = $1' => [1, 1], 'a = $12 AND b = $$ $3 $$' => [12]] as $sql => $numbers) {
+            StaticBundle::positionalPlaceholders($sql, $got);
+            $this->assertSame($numbers, $got, $sql);
         }
     }
 

@@ -32,11 +32,14 @@ into the worker threads of a parallel stage. Open it once per request rather tha
 
 `SqliteDriver(conn)` takes a `sqlite3` connection as you opened it, and does not change its settings:
 
-- Each write outside a transaction is committed by itself, and undone when it fails. `with conn:` therefore does not
-  undo the writes of a generated module. To undo several together, use `transaction()`.
+- Each write outside a transaction is committed by itself, and undone when it fails. `with conn:` and
+  `conn.rollback()` therefore do not undo the writes of a generated module. To undo several together, use
+  `transaction()`, which is also faster for many writes of one row each: a commit writes to the disk.
 - In a transaction you started with `conn.execute("BEGIN")`, nothing is committed or rolled back for you.
 - With `autocommit=False` (Python 3.12) `sqlite3` keeps a transaction open all the time: commit yourself with
   `conn.commit()`. `transaction()` fails on such a connection.
+- Do not write from several threads at once on one connection. Open one per thread, or let one write at a time:
+  `sqlite3` keeps one transaction for the connection, so one thread's write ends up in another's.
 
 A statement failure surfaces as the module's `BehaviorError` (`OP_FAILED`). Its `__cause__` is the driver's own
 error (`sqlite3.IntegrityError`, `psycopg.errors.UniqueViolation`, `pymysql.err.IntegrityError`, …), or

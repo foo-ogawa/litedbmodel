@@ -1,8 +1,11 @@
 """A ``sqlite3`` connection the application opened, handed to :class:`SqliteDriver` as it is: what a write leaves
 in the database is read through ANOTHER connection."""
 
+import contextlib
 import sqlite3
 import sys
+import threading
+import time
 
 import pytest
 
@@ -159,6 +162,82 @@ def test_a_write_the_database_is_too_busy_to_commit(open_db, options, returning)
     assert db.saved() == BEFORE
     assert db.execute("UPDATE t SET name = 'y' WHERE id = 1") == 1
     assert db.saved() == [(1, "y"), (2, "b")]
+
+
+@pytest.mark.parametrize("options", COMMITTING)
+def test_a_read_leaves_the_transaction_of_another_thread_alone(open_db, options):
+    """Every transaction is rolled back while other threads read on the same connection: nothing is saved."""
+    db = open_db({**options, "check_same_thread": False})
+    stop = threading.Event()
+
+    def reads(sql):
+        while not stop.is_set():
+            with contextlib.suppress(Exception):  # sqlite3 mixes up the errors of a connection's threads
+                db.driver.fetch(sql, ())
+
+    threads = [threading.Thread(target=reads, args=(sql,)) for sql in ("SELECT 1", "SELECT 2", "SELECT * FROM nowhere")]
+    for thread in threads:
+        thread.start()
+    until = time.monotonic() + 2
+    undone = 0
+    try:
+        while time.monotonic() < until:
+            with contextlib.suppress(Exception):
+                transaction(
+                    db.ctx,
+                    lambda: db.execute("INSERT INTO t (name) VALUES (?)", (f"r{undone}",)),
+                    TransactionOptions(rollback_only=True, retry_on_error=False),
+                )
+                undone += 1
+    finally:
+        stop.set()
+        for thread in threads:
+            thread.join()
+    assert db.saved() == BEFORE
+    assert undone > 10
+
+
+def test_only_a_write_sqlite3_opens_a_transaction_for_is_ended():
+    """What else opens one is not the runtime's to commit or to roll back."""
+    conn = sqlite3.connect(":memory:")
+    driver = SqliteDriver(conn)
+    driver.run("CREATE TABLE t (id INTEGER PRIMARY KEY)", ())
+    for begin in ("BEGIN", "/* a */ BEGIN IMMEDIATE", "-- INSERT\nSAVEPOINT s"):
+        driver.run(begin, ())
+        assert conn.in_transaction, begin
+        conn.rollback()
+    for i, comment in enumerate(("", "  \n\t", "-- a\n", "/* a */", "/**/ /***/ /* * / */", "/* /* -- */\n--\n")):
+        driver.run(f"{comment}INSERT INTO t VALUES ({i})", ())
+        assert not conn.in_transaction, comment
+    # A statement of another thread's transaction that fails: the reader's failure is not its end.
+    seen = []
+
+    class Between(SqliteDriver):
+        """Another thread's BEGIN comes between the look at the connection and the statement."""
+
+        def _opens_implicitly(self, sql):
+            opens = super()._opens_implicitly(sql)
+            seen.append(opens)
+            self.conn.execute("BEGIN")
+            return opens
+
+    for sql in ("SELECT 1", "SELECT * FROM nowhere", "WITH n AS (SELECT 1) SELECT * FROM n", "PRAGMA user_version"):
+        try:
+            Between(conn).fetch(sql, ())
+        except sqlite3.Error:
+            pass
+        assert conn.in_transaction, sql
+        conn.rollback()
+    assert seen == [False] * 4
+
+
+def test_the_comments_before_a_statement_take_no_time():
+    driver = SqliteDriver(sqlite3.connect(":memory:"))
+    started = time.monotonic()
+    for sql in ("/* a */" * 5000 + "SELECT 1", "/* " * 5000 + "*/ SELECT 1", "/*" + "*" * 5000 + "/ SELECT 1", "-- a\n" * 5000 + "SELECT 1"):
+        assert driver.fetch(sql, ()) == [(1,)]
+        driver.run(sql, ())
+    assert time.monotonic() - started < 1
 
 
 @pytest.mark.parametrize("options", COMMITTING)

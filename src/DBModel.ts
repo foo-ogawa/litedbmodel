@@ -263,6 +263,17 @@ export abstract class DBModel {
   protected static _scpRuntimeGen: number = -1;
 
   /**
+   * The class whose database config this class uses: the nearest one, from this class upwards, that has its
+   * own `_dbConfig` (`DBModel`, a `createDBBase()` base, or a class `setConfig()` was called on). The SCP
+   * runtime is held there and nowhere else, so every model of one config shares one set of pools and one
+   * transaction context. @internal
+   */
+  private static _configOwner(): typeof DBModel {
+    if (Object.prototype.hasOwnProperty.call(this, '_dbConfig')) return this;
+    return (Object.getPrototypeOf(this) as typeof DBModel)._configOwner();
+  }
+
+  /**
    * Get the SCP runtime context for this model's config (Phase F-2 / #105), lazily built from
    * `_dbConfig`. Returns `null` when the model should use the v1 in-proc path (sqlite, or no live
    * config, or the pg/mysql peer dep is unavailable) — the backward-compat fallback (empty middleware
@@ -270,15 +281,16 @@ export abstract class DBModel {
    * ctx seam (middleware + tx-pinning) all come from here. @internal
    */
   protected static _getScpRuntime(): RuntimeContext | null {
-    if (this._scpRuntime === false) return null;
+    const owner = this._configOwner();
+    if (owner._scpRuntime === false) return null;
     // A cached runtime is reusable only while its pools are still open — i.e. its generation still matches.
     // After a `closeAllPools()` bumped the generation, the cache points at a closed pool; fall through to
     // rebuild rather than hand back a runtime whose `acquire()` throws "pool after end" (#182).
-    if (this._scpRuntime !== null && this._scpRuntimeGen === scpRuntimeGeneration()) return this._scpRuntime;
-    const config = this._dbConfig;
+    if (owner._scpRuntime !== null && owner._scpRuntimeGen === scpRuntimeGeneration()) return owner._scpRuntime;
+    const config = owner._dbConfig;
     const driver = config?.driver ?? (config ? 'postgres' : undefined);
     if (config === null || driver === 'sqlite' || driver === undefined) {
-      this._scpRuntime = false;
+      owner._scpRuntime = false;
       return null;
     }
     try {
@@ -300,17 +312,17 @@ export abstract class DBModel {
           driver: driver as 'postgres' | 'mysql',
         },
         {
-          ...(this._configOptions.writerConfig !== undefined ? { writerConfig: this._configOptions.writerConfig as never } : {}),
-          ...(this._configOptions.useWriterAfterTransaction !== undefined ? { useWriterAfterTransaction: this._configOptions.useWriterAfterTransaction } : {}),
-          ...(this._configOptions.writerStickyDuration !== undefined ? { writerStickyDuration: this._configOptions.writerStickyDuration } : {}),
+          ...(owner._configOptions.writerConfig !== undefined ? { writerConfig: owner._configOptions.writerConfig as never } : {}),
+          ...(owner._configOptions.useWriterAfterTransaction !== undefined ? { useWriterAfterTransaction: owner._configOptions.useWriterAfterTransaction } : {}),
+          ...(owner._configOptions.writerStickyDuration !== undefined ? { writerStickyDuration: owner._configOptions.writerStickyDuration } : {}),
         },
       );
-      this._scpRuntime = rt;
-      this._scpRuntimeGen = scpRuntimeGeneration();
+      owner._scpRuntime = rt;
+      owner._scpRuntimeGen = scpRuntimeGeneration();
       return rt;
     } catch {
       // The pg/mysql peer dep is unavailable (or pool construction failed) — fall back to the v1 path.
-      this._scpRuntime = false;
+      owner._scpRuntime = false;
       return null;
     }
   }
@@ -698,7 +710,7 @@ export abstract class DBModel {
    * Clear all middlewares (useful for testing)
    */
   static clearMiddlewares(): void {
-    this._middlewares = [];
+    DBModel._middlewares = [];
   }
 
   /**
