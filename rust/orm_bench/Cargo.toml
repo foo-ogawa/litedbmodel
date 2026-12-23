@@ -30,6 +30,8 @@ serde_json = "1.0.157"
 # runtime is written against that rust-crate API (mirrors rust/e1_native_proof/Cargo.toml). Not used
 # directly here — a version-alignment pin only.
 behavior-contracts = { version = "=0.13.34", default-features = false }
+# src/bin/split.rs の raw（driver を直接使う手書き）が使う。版は runtime が使う物と同じ
+rusqlite = { version = "0.41", features = ["bundled"] }
 
 # `livedb` (opt-in): route the SAME generated adapter + runtime against docker Postgres / MySQL via
 # litedbmodel_runtime's live Driver. The default (SQLite) build needs neither the postgres nor mysql crate.

@@ -938,6 +938,7 @@ dependencies = [
  "behavior-contracts",
  "litedbmodel_runtime",
  "orm_bench_common",
+ "rusqlite",
  "serde_json",
 ]
 
