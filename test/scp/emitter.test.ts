@@ -7,10 +7,11 @@
  * REAL `bc generate` in `test/integration/EmitterEndToEnd.test.ts`.
  */
 
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { emitBehaviorModule, resetLimitConfig, setLimitConfig, type EndpointSet } from '../../src/scp';
 import type { ModelClassLike } from '../../src/scp/decorator-adapter';
-import { EMIT_COLUMN_OPTIONS, EMIT_ENDPOINTS, NAMED_DB, NAMED_DB_ENDPOINTS, emitModels, Post, TenantUser, User } from './emit-models';
+import { EMIT_COLUMN_OPTIONS, EMIT_ENDPOINTS, Keyed, KeyedChild, NAMED_DB, NAMED_DB_ENDPOINTS, emitModels, Post, TenantUser, User } from './emit-models';
 
 const LEAF = '../../src/scp/leaf-transport.js';
 
@@ -618,5 +619,100 @@ describe('emitter — named-DB (#217): the model names the database, the emitter
     // native-clean payload for every single-DB consumer.
     const body = bodyOf(emit('sqlite').source, 'usersByIds');
     expect(body[0]).not.toContain('db:');
+  });
+});
+
+describe('emitter — the DIRECT form (`calls: \'direct\'`)', () => {
+  const direct = (dialect: 'sqlite' | 'postgres' | 'mysql', endpoints: EndpointSet): string =>
+    emitBehaviorModule({ behavior: 'Blog', dialect, leafImport: LEAF, endpoints, models: emitModels, columnOptions: EMIT_COLUMN_OPTIONS, calls: 'direct' }).source;
+  const site = (source: string): string => /nativeCalls: (\{.*\}) \}\) static/.exec(source)?.[1] ?? '';
+
+  it('names no transport, and gives every statement a leaf typed by its row', () => {
+    const source = direct('postgres', { usersByIds: EMIT_ENDPOINTS.usersByIds });
+    expect(source).not.toContain('Db.');
+    expect(source).toContain('static usersByIds(text: string, value0: Int[]): UsersByIdsRow[]');
+    expect(source).toContain('return Statements.usersByIds("SELECT id, name FROM e2e_users WHERE id = ANY(?) ORDER BY id ASC", ids);');
+    expect(site(source)).toBe("{ return: { count: 'many', fields: { id: { index: 0 }, name: { index: 1 } } } }");
+  });
+
+  it('declares how many rows a statement gives', () => {
+    const byId = [{ column: 'id', op: 'eq', param: 'id' }] as const;
+    const count = (endpoint: EndpointSet[string]): string | undefined => /count: '(\w+)'/.exec(site(direct('sqlite', { it: endpoint })))?.[1];
+    expect(count({ kind: 'read', model: Keyed, where: byId })).toBe('optional');
+    expect(count({ kind: 'read', model: Keyed, limit: 1 })).toBe('optional');
+    expect(count({ kind: 'read', model: Keyed, limit: 2 })).toBe('many');
+    expect(count({ kind: 'read', model: Keyed, where: [{ ...byId[0], optional: true }] })).toBe('many');
+    expect(count({ kind: 'read', model: Keyed, where: byId, view: { query: { sql: 'SELECT id FROM keyed', params: [] } } })).toBe('many');
+    expect(count({ kind: 'create', model: Keyed, values: [{ column: 'id', param: 'id' }], returning: ['id'] })).toBe('one');
+    expect(count({ kind: 'create', model: Keyed, values: [{ column: 'id', param: 'id' }], onConflict: ['id'], onConflictAction: 'ignore', returning: ['id'] })).toBe('optional');
+    expect(count({ kind: 'update', model: Keyed, set: [{ column: 'flag', param: 'flag' }], where: byId, returning: ['id'] })).toBe('optional');
+    expect(count({ kind: 'delete', model: Keyed, where: [{ column: 'flag', op: 'eq', param: 'flag' }], returning: ['id'] })).toBe('many');
+    expect(direct('sqlite', { it: { kind: 'delete', model: Keyed, where: byId } })).toContain("callee: 'run'");
+  });
+
+  it('names the reader a driver needs for a column', () => {
+    const readers = (dialect: 'sqlite' | 'postgres' | 'mysql'): string[] =>
+      [...site(direct(dialect, { it: { kind: 'read', model: Keyed } })).matchAll(/(\w+): \{ index: \d+(?:, reader: '(\w+)')? \}/g)].map((m) => `${m[1]}:${m[2] ?? '-'}`);
+    expect(readers('postgres')).toEqual(['id:-', 'flag:-', 'price:-', 'doc:-']);
+    expect(readers('mysql')).toEqual(['id:int64', 'flag:intBool', 'price:-', 'doc:-']);
+    expect(readers('sqlite')).toEqual(['id:-', 'flag:intBool', 'price:numericText', 'doc:numericText']);
+  });
+
+  it('declares the parents of a relation unique only where their key is the primary key', () => {
+    expect(site(direct('postgres', { it: { kind: 'read', model: Keyed, with: ['children'] } }))).toContain('childrenGraph: { unique: true }');
+    expect(site(direct('postgres', { it: { kind: 'read', model: KeyedChild, with: ['parent'] } }))).not.toContain('unique');
+    expect(site(direct('postgres', { it: { kind: 'read', model: Keyed, view: { query: { sql: 'SELECT id FROM keyed', params: [] } }, with: ['children'] } }))).not.toContain('unique');
+  });
+
+  it('sends what a statement asks of its connection to its preparation', () => {
+    const source = direct('postgres', { renameUserOnB: NAMED_DB_ENDPOINTS.renameUserOnB });
+    expect(site(source)).toBe(`{ return: { prepare: { arguments: [{ write: true, db: "${NAMED_DB}" }] }, arguments: ["${NAMED_DB}"] } }`);
+  });
+
+  /** What the leaf `name` declares for a language: the text between its braces. */
+  const target = (source: string, language: string): string | undefined => new RegExp(`^    ${language}: \\{ (.*) \\},$`, 'm').exec(source)?.[1];
+
+  it('each language calls the function of its runtime for the number of rows', () => {
+    const byId = [{ column: 'id', op: 'eq', param: 'id' }] as const;
+    const callees = (endpoint: EndpointSet[string]): (string | undefined)[] => {
+      const source = direct('postgres', { it: endpoint });
+      return ['typescript', 'go', 'python', 'php'].map((l) => /callee: '(\w+)'/.exec(target(source, l) ?? '')?.[1]);
+    };
+    expect(callees({ kind: 'read', model: Keyed })).toEqual(['query', 'Query', 'query', 'query']);
+    expect(callees({ kind: 'read', model: Keyed, where: byId })).toEqual(['query', 'QueryRow', 'query', 'queryOptional']);
+    expect(callees({ kind: 'delete', model: Keyed, where: byId })).toEqual(['run', 'Exec', 'execute', 'exec']);
+    // Go's options have no declaration yet, so it is not told that a query writes
+    expect(callees({ kind: 'create', model: Keyed, values: [{ column: 'id', param: 'id' }], returning: ['id'] })).toEqual(['query', undefined, 'query', 'queryOne']);
+  });
+
+  it('a list is passed to Python and PHP in the form the statement expands', () => {
+    const transforms = (dialect: 'sqlite' | 'postgres' | 'mysql', name: string, language: string): string | undefined =>
+      /transforms: (\{.*?\})/.exec(target(direct(dialect, { [name]: EMIT_ENDPOINTS[name] }), language) ?? '')?.[1];
+    expect(transforms('sqlite', 'usersByIds', 'python')).toBe("{ value0: 'json_array' }");
+    expect(transforms('mysql', 'usersByIds', 'php')).toBe("{ value0: 'jsonArray' }");
+    expect(transforms('postgres', 'usersByIds', 'python')).toBeUndefined();
+    expect(transforms('postgres', 'usersByIds', 'php')).toBe("{ value0: 'pgArray' }");
+    // The keys of a composite relation are tuples, which PostgreSQL expands from JSON too.
+    const composite = direct('postgres', { tenantUsersWithPosts: EMIT_ENDPOINTS.tenantUsersWithPosts });
+    expect(composite).toContain("transforms: { value0: 'json_array' }");
+    expect(composite).toContain("transforms: { value0: 'jsonArray' }");
+  });
+
+  it('passes the limit of a relation, whether a query writes and the database after the values', () => {
+    const args = (source: string): string[] => [...site(source).matchAll(/[ ,]arguments: (\[[^\]{]*\])/g)].map((m) => m[1]);
+    setLimitConfig({ hasManyHardLimit: 5 });
+    try {
+      expect(args(direct('postgres', { it: { kind: 'read', model: Keyed, with: ['children'] } }))).toEqual(['[5, "keyed_child", "children"]']);
+    } finally {
+      resetLimitConfig();
+    }
+    expect(args(direct('postgres', { it: { kind: 'create', model: Keyed, values: [{ column: 'id', param: 'id' }], returning: ['id'] } }))).toEqual(['[true]']);
+    expect(args(direct('postgres', { usersOnB: NAMED_DB_ENDPOINTS.usersOnB }))).toEqual([`[false, "${NAMED_DB}"]`]);
+    expect(args(direct('postgres', { renameUserOnB: NAMED_DB_ENDPOINTS.renameUserOnB }))).toEqual([`["${NAMED_DB}"]`]);
+  });
+
+  it('names the Go runtime by the module path of go.mod', () => {
+    const module = /^module (\S+)$/m.exec(readFileSync(new URL('../../go/go.mod', import.meta.url), 'utf8'))![1];
+    expect(target(direct('sqlite', { usersByIds: EMIT_ENDPOINTS.usersByIds }), 'go')).toContain(`module: '${module}/litedbmodel_runtime'`);
   });
 });

@@ -70,12 +70,13 @@ import type { PortableType } from 'behavior-contracts/runtime';
 import { DBExists, DBSubquery, DBParentRef, type ColumnRef, type SubqueryCondition } from '../../DBValues';
 import { putCondition, withDefaultFilter, defaultFilterFragment, type ConditionObject, type ConditionValue } from '../../DBConditions';
 import type { ScopeFragment } from '../../drivers/types';
+import { orderByColumns, selectedColumns } from '../makesql/stored-text';
 import { compileSelect, type BoundCount, type SelectBundle, type SelectDesc } from '../makesql/compile-select';
 import { compileWhere, formatterFor } from '../makesql/compile';
 import { inListPredicate, tupleInPredicate } from '../makesql/json-array';
 import { compileWriteNode } from '../makesql/tx';
 import { deriveReadRow } from '../makesql/outtype';
-import { sqlTypeIsNotNull, sqlTypeToBcScalar, type BcScalar, type ColumnTypeResolver } from '../coltype';
+import { keyArrayElemScalar, sqlTypeIsNotNull, sqlTypeToBcScalar, type BcScalar, type ColumnTypeResolver } from '../coltype';
 import { compileRelationOp, parentKeyCols, relationGuard, targetKeyCols, type RelationDecl } from '../relation';
 import { resolveFindHardLimit } from '../limit-config';
 import {
@@ -90,6 +91,7 @@ import {
 } from '../decorator-adapter';
 import { getPrimaryKey, getRelationMeta } from '../../decorators';
 import type { DialectName } from '../dialect';
+import { DirectLeaves, resultType, type BoundValue, type OptionalWhere, type RowCount, type RowsOf, type Statement } from './direct';
 import type {
   ComparePredicate,
   CorrelationTerm,
@@ -126,6 +128,12 @@ export interface EmitSpec {
    * `bc generate --from` type-checks the emitted source.
    */
   readonly leafImport: string;
+  /**
+   * How the emitted module reaches the runtime. `transport` hands every statement to the op-agnostic leaves of
+   * `leafImport`; `direct` declares, per statement, the runtime function to call and how each column is read,
+   * which `bc generate` 0.14 writes into the generated module.
+   */
+  readonly calls?: 'transport' | 'direct';
   /** The declared endpoints — one `@behavior static` method each, in declaration order. */
   readonly endpoints: EndpointSet;
   /** Model NAME → model class, for resolving a relation's target model (as `deriveRelationDecls` takes). */
@@ -199,6 +207,8 @@ interface Method {
   readonly params: readonly ParamDecl[];
   readonly returnType: string;
   readonly lines: readonly string[];
+  /** What the direct form declares of each call, by the binding that receives it. */
+  readonly sites?: Readonly<Record<string, string>>;
 }
 
 class EmitContext {
@@ -206,8 +216,12 @@ class EmitContext {
   private readonly interfaces = new Map<string, string>();
   /** The per-endpoint call contracts, in emission order. */
   readonly contracts: EmittedEndpoint[] = [];
+  /** The leaves of the direct form; absent for the transport form. */
+  private readonly direct: DirectLeaves | undefined;
 
-  constructor(private readonly spec: EmitSpec) {}
+  constructor(private readonly spec: EmitSpec) {
+    this.direct = spec.calls === 'direct' ? new DirectLeaves(spec.dialect) : undefined;
+  }
 
   // ── model metadata (all of it from the decorator SoT) ───────────────────────────────────────
 
@@ -361,13 +375,13 @@ class EmitContext {
     const compiled = compileSelect({
       dialect: this.spec.dialect,
       tableName: table,
-      select: projection.join(', '),
+      select: selectedColumns(this.spec.dialect, table, projection, readResolve).join(', '),
       // The BOUNDED predicates — this read's static WHERE, whatever else it declares. (An all-optional
       // read compiles an EMPTY condition set, which is the same no-WHERE statement it always was.)
       // AND the model's default filter (`@model({ filter })`), as every v1 `find` does.
       conditions: withDefaultFilter(this.conditions(model, where.filter((p) => !isOptional(p)), endpoint.view !== undefined), findFilterOf(model, this.spec.dialect)),
       ...(endpoint.view !== undefined ? { cte: cteOf(endpoint.view) } : {}),
-      ...(endpoint.order !== undefined ? { order: endpoint.order } : {}),
+      ...(endpoint.order !== undefined ? { order: orderByColumns(this.spec.dialect, table, projection, endpoint.order, readResolve) } : {}),
       ...(limit !== undefined ? { limit } : {}),
       ...(offset !== undefined ? { offset } : {}),
       ...(endpoint.lock === 'update' ? { forUpdate: true } : endpoint.lock === 'share' ? { forShare: true } : {}),
@@ -378,39 +392,37 @@ class EmitContext {
     // CONCATENATES instead of scanning the finished statement for the boundary (#198 / #202). The split
     // comes from the builder that created the boundary (`compileSelect`), never from re-reading its
     // output. A read with no optional predicate carries no plan and therefore the WHOLE statement.
-    const plan = optional.length > 0 ? this.dynamicWherePlan(model, optional, compiled) : undefined;
-    const [sql, slots] = plan === undefined ? [compiled.sql, compiled.params] : [compiled.head, compiled.headParams];
-    const call = `${quote(sql)}, [${slots.map(renderSlot).join(', ')}]${execOptions({
+    const statement: Statement = {
+      ...(optional.length === 0
+        ? { sql: compiled.sql, values: boundValues(compiled.params, params) }
+        : { sql: compiled.head, values: boundValues(compiled.headParams, params), where: this.optionalWhere(model, optional, compiled, params) }),
       ...this.dbOf(model),
-      ...(plan !== undefined ? { whereDynamic: plan } : {}),
-    })}`;
+    };
 
     const rowObj = objOf(deriveReadRow(table, projection, readResolve, `endpoint '${name}'`).outType, name);
     const selections = normalizeSelections(endpoint.with ?? []);
 
     const fresh = freshNames(params.map((p) => p.name));
+    const count = this.readCount(endpoint);
+    const rows = (type: string): RowsOf => ({ type, count, columns: projection.map((c) => ({ name: c, sqlType: readResolve(table, c) })) });
     if (selections.length === 0) {
       const rowType = this.declareInterface(`${cap1(name)}Row`, rowObj);
-      const out = fresh('rows');
-      return {
-        name,
-        params,
-        returnType: `${rowType}[]`,
-        lines: [`const ${out}: ${rowType}[] = Db.executeSQL(${call}) as ${rowType}[];`, `return ${out};`],
-      };
+      return this.single(name, params, statement, rows(rowType), fresh);
     }
 
     // Relation graph: parents → (pluck → child executeSQL → group)*, ONE query per level (N+1-free).
     const lines: string[] = [];
-    const parentVar = fresh('rows');
-    lines.push(`const ${parentVar}: WireValue[] = Db.executeSQL(${call});`);
-    const graph = this.relations(model, parentVar, rowObj, selections, lines, fresh, `endpoint '${name}'`);
-    const rowType = this.declareInterface(`${cap1(name)}Row`, graph.obj);
-    // The terminal binding is the SINGLE de-box point: the annotation is what bc reads, the one
-    // assertion is what narrows the opaque wire value for tsc.
-    lines[lines.length - 1] = `const ${graph.terminalVar}: ${rowType}[] = ${graph.terminalCall} as ${rowType}[];`;
-    lines.push(`return ${graph.terminalVar};`);
-    return { name, params, returnType: `${rowType}[]`, lines };
+    const sites: Record<string, string> = {};
+    const parentVar = fresh(this.direct === undefined ? 'rows' : identifierOf(table));
+    const own = this.direct === undefined ? 'WireValue' : this.declareInterface(`${cap1(name)}RowColumns`, rowObj);
+    const parentType = this.direct === undefined ? 'WireValue[]' : resultType(own, count);
+    lines.push(`const ${parentVar}: ${parentType} = ${this.fetch(name, statement, rows(own), parentVar, sites)};`);
+    const graph = this.relations({
+      model, parents: { expr: parentVar, type: parentType }, obj: rowObj, count, selections, lines, sites, fresh, at: `endpoint '${name}'`,
+      unique: endpoint.view === undefined, base: name, final: `${cap1(name)}Row`,
+    });
+    lines.push(`return ${graph.expr};`);
+    return { name, params, returnType: this.direct === undefined ? graph.type : resultType(`${cap1(name)}Row`, count), lines, sites };
   }
 
   /**
@@ -430,42 +442,71 @@ class EmitContext {
    * `head` + clause + `tail`; nothing on the run side has to find the boundary again, which is what a
    * lexical scan got wrong on a nested statement (#198) and on a quoted `?` (#202).
    */
-  private dynamicWherePlan(model: ModelClassLike, optional: readonly OptionalPredicate[], compiled: SelectBundle): string {
-    const frags = optional.map((p) => {
-      const w = compileWhere(this.conditions(model, [p]), this.spec.dialect);
-      return `{ skipped: ${p.param} === null, sql: ${quote(w.sql)}, params: [${w.params.map(renderSlot).join(', ')}] }`;
-    });
-    return (
-      `{ frags: [${frags.join(', ')}], lead: ${quote(compiled.lead)}, tail: ${quote(compiled.tail)}, ` +
-      `tailParams: [${compiled.tailParams.map(renderSlot).join(', ')}] }`
-    );
+  private optionalWhere(model: ModelClassLike, optional: readonly OptionalPredicate[], compiled: SelectBundle, params: readonly ParamDecl[]): OptionalWhere {
+    return {
+      frags: optional.map((p) => {
+        const w = compileWhere(this.conditions(model, [p]), this.spec.dialect);
+        return { param: p.param, sql: w.sql, values: boundValues(w.params, params) };
+      }),
+      lead: compiled.lead,
+      tail: compiled.tail,
+      tailValues: boundValues(compiled.tailParams, params),
+    };
   }
 
   /**
-   * Emit ONE relation LEVEL: for each selected relation, pluck the parent key set, run the ONE batched
-   * child SELECT (`compileRelationOp`'s static SQL) and nest the children under the parent. A nested
-   * selection recurses FIRST, so a grandchild level is grouped into its own parent before that parent
-   * is grouped into ours (one query per depth — never one per parent).
+   * How many rows a read gives: none or one when it is limited to one, or when a predicate that is always
+   * applied fixes every column of the model's primary key. A view's rows need not be unique by that key.
    */
-  private relations(
-    model: ModelClassLike,
-    parentVar: string,
-    parentObj: Record<string, PortableType>,
-    selections: readonly { name: string; with: readonly RelationSelection[] }[],
-    lines: string[],
-    fresh: (base: string) => string,
-    at: string,
-  ): { obj: Record<string, PortableType>; terminalCall: string; terminalVar: string } {
-    let acc = parentVar;
-    const obj: Record<string, PortableType> = { ...parentObj };
-    let terminalCall = '';
-    let terminalVar = '';
-    for (const sel of selections) {
+  private readCount(endpoint: ReadEndpoint): RowCount {
+    if (this.direct === undefined) return 'many';
+    if (endpoint.limit === 1) return 'optional';
+    return endpoint.view === undefined && this.fixesPrimaryKey(endpoint.model, endpoint.where ?? []) ? 'optional' : 'many';
+  }
+
+  private fixesPrimaryKey(model: ModelClassLike, where: readonly Predicate[]): boolean {
+    const key = getPrimaryKey(model);
+    const fixed = new Set(where.flatMap((p) => ((p.kind === undefined || p.kind === 'compare') && p.op === 'eq' && p.optional !== true ? [p.column] : [])));
+    return key.declared && key.columns.every((column) => fixed.has(column));
+  }
+
+  /** The call that fetches a statement's rows, and what the direct form declares of it. */
+  private fetch(base: string, statement: Statement, rows: RowsOf, binding: string, sites: Record<string, string>): string {
+    if (this.direct === undefined) return transportCall(statement);
+    const { call, site } = this.direct.rows(base, statement, rows);
+    sites[binding] = site;
+    return call;
+  }
+
+  /** A method of ONE statement, whose rows are its result. */
+  private single(name: string, params: readonly ParamDecl[], statement: Statement, rows: RowsOf, fresh: (base: string) => string): Method {
+    if (this.direct !== undefined) {
+      const sites: Record<string, string> = {};
+      const call = this.fetch(name, statement, rows, 'return', sites);
+      return { name, params, returnType: resultType(rows.type, rows.count), lines: [`return ${call};`], sites };
+    }
+    const out = fresh('rows');
+    return { name, params, returnType: `${rows.type}[]`, lines: [`const ${out}: ${rows.type}[] = ${transportCall(statement)} as ${rows.type}[];`, `return ${out};`] };
+  }
+
+  /**
+   * Emit ONE relation LEVEL: for each selected relation, take the keys of the parents, run the ONE batched
+   * child SELECT (`compileRelationOp`'s static SQL) and give each parent its children. A nested selection
+   * recurses FIRST, so a grandchild level is grouped into its own parent before that parent is grouped into
+   * ours (one query per depth — never one per parent).
+   */
+  private relations(level: RelationLevel): { obj: Record<string, PortableType>; expr: string; type: string } {
+    const { model, selections, lines, sites, fresh, at } = level;
+    let parents = level.parents;
+    const obj: Record<string, PortableType> = { ...level.obj };
+    selections.forEach((sel, i) => {
       const { decl, targetModel } = this.relationDecl(model, sel.name, at);
-      const op = compileRelationOp(decl, this.resolver(targetModel));
+      const resolve = this.resolver(targetModel);
+      const op = compileRelationOp(decl, resolve);
+      const key = parentKeyCols(op);
       // The key set and the grouping both read the parent row by these columns: one the read does not
       // select would be read as NULL, and every parent would answer an empty relation.
-      const unselected = parentKeyCols(op).filter((c) => !Object.hasOwn(parentObj, c));
+      const unselected = key.filter((c) => !Object.hasOwn(level.obj, c));
       if (unselected.length > 0) {
         throw new Error(
           `emit: ${at}: relation '${sel.name}' is keyed by ${unselected.map(quote).join(', ')}, ` +
@@ -473,50 +514,64 @@ class EmitContext {
         );
       }
       const keysVar = fresh(`${sel.name}Keys`);
-      lines.push(`const ${keysVar}: WireValue[] = Db.pluck(${acc}, ${jsonArray(parentKeyCols(op))});`);
-      const childVar = fresh(sel.name);
-      // The runaway guard the compiled op resolved (`hasManyHardLimit` / the per-relation override):
-      // baked onto the child fetch so the `executeSQL` transport asserts the RAW child row count — the
-      // only point they are visible, since `group` receives an already-nested graph. A relation batch
-      // never carries a dynamic WHERE (its SQL is fully static), and it says so with the `whereDynamic:
-      // null` FIELD of the option record — an uncapped batch on the DEFAULT connection carries no
-      // record at all.
+      const keyType = this.keyTypeOf(model, key);
+      const keys = this.direct === undefined ? `Db.pluck(${parents.expr}, ${jsonArray(key)})` : this.direct.keys(`${level.base}_${sel.name}Keys`, parents, key, keyType);
+      lines.push(`const ${keysVar}: ${this.direct === undefined ? 'WireValue' : keyType}[] = ${keys};`);
+      // The runaway guard the compiled op resolved (`hasManyHardLimit` / the per-relation override) rides on
+      // the child fetch: the RAW child rows are only counted there, before they are given to their parents.
       const guard = relationGuard(op);
-      // The guard rides as a CONCRETE `CapGuard` struct (leaf-transport), so the native emitters build
-      // it directly: `limit` is an `Int` LITERAL (a plain `number` would emit as a float and the wire
-      // int-probe would miss the cap). EVERY field is spelled — bc types a port by the literal wired
-      // into it, so a struct with a field left out is a DIFFERENT type and `bc generate` rejects the
-      // module (#208); `relationGuard` is total in `model` so there is nothing to branch on.
-      const guardExpr =
-        guard !== null ? `{ limit: ${guard.limit} as Int, model: ${quote(guard.model)}, relation: ${quote(guard.relation)} }` : undefined;
-      // CROSS-DB (V0 R1): the batch runs on the TARGET model's connection, which `relationDeclOf`
-      // already resolved onto the compiled op — v1 `LazyRelation.ts:236` runs a relation on
-      // `TargetClass.getDriverType()`'s driver, so a relation whose target lives in another database is
-      // fetched THERE and not against the parent's (which would read a missing / same-named table).
-      lines.push(
-        `const ${childVar}: WireValue[] = Db.executeSQL(${quote(op.sql)}, [${[keysVar, ...(op.conditionParams ?? []).map(renderSlot)].join(', ')}]${execOptions({
-          ...(op.connection !== undefined ? { db: op.connection } : {}),
-          ...(guardExpr !== undefined ? { guard: guardExpr } : {}),
-        })});`,
-      );
-      let childRows = childVar;
-      let childObj = objOf(
-        deriveReadRow(decl.targetTable, decl.select, this.resolver(targetModel), `${at} relation '${sel.name}'`).outType,
-        `${at} relation '${sel.name}'`,
-      );
+      const statement: Statement = {
+        sql: op.sql,
+        values: [{ expr: keysVar, type: `${keyType}[]` }, ...boundValues(op.conditionParams ?? [], [])],
+        // CROSS-DB (V0 R1): the batch runs on the TARGET model's connection, which `relationDeclOf` already
+        // resolved onto the compiled op, never on the parent's.
+        ...(op.connection !== undefined ? { db: op.connection } : {}),
+        ...(guard !== null ? { guard } : {}),
+      };
+      const childAt = `${at} relation '${sel.name}'`;
+      let childObj = objOf(deriveReadRow(decl.targetTable, decl.select, resolve, childAt).outType, childAt);
+      const childName = cap1(`${level.final}_${sel.name}`);
+      const ownType = (own: string): string => (this.direct === undefined ? 'WireValue' : this.declareInterface(own, childObj));
+      const rowType = ownType(sel.with.length > 0 ? `${childName}Columns` : childName);
+      const childVar = fresh(sel.name);
+      const columns = decl.select.map((c) => ({ name: c, sqlType: resolve(decl.targetTable, c) }));
+      lines.push(`const ${childVar}: ${rowType}[] = ${this.fetch(`${level.base}_${sel.name}`, statement, { type: rowType, count: 'many', columns }, childVar, sites)};`);
+      let children = { expr: childVar, type: `${rowType}[]` };
       if (sel.with.length > 0) {
-        const nested = this.relations(targetModel, childVar, childObj, normalizeSelections(sel.with), lines, fresh, `${at}.${sel.name}`);
+        const nested = this.relations({
+          ...level, model: targetModel, parents: children, obj: childObj, count: 'many', selections: normalizeSelections(sel.with),
+          at: `${at}.${sel.name}`, unique: true, base: `${level.base}_${sel.name}`, final: childName, nested: true,
+        });
         childObj = nested.obj;
-        childRows = nested.terminalVar;
+        children = nested;
       }
       const single = decl.kind !== 'hasMany';
       obj[sel.name] = single ? { opt: { obj: childObj } } : { arr: { obj: childObj } };
-      terminalVar = fresh(`${sel.name}Graph`);
-      terminalCall = `Db.group(${acc}, ${childRows}, ${jsonArray(parentKeyCols(op))}, ${jsonArray(targetKeyCols(op))}, ${quote(sel.name)}, ${single})`;
-      lines.push(`const ${terminalVar}: WireValue[] = ${terminalCall};`);
-      acc = terminalVar;
-    }
-    return { obj, terminalCall, terminalVar };
+      const graphVar = fresh(`${sel.name}Graph`);
+      const last = i === selections.length - 1;
+      if (this.direct === undefined) {
+        const call = `Db.group(${parents.expr}, ${children.expr}, ${jsonArray(key)}, ${jsonArray(targetKeyCols(op))}, ${quote(sel.name)}, ${single})`;
+        // The terminal binding is the SINGLE de-box point: the annotation is what bc reads, the one
+        // assertion is what narrows the opaque wire value for tsc.
+        const type = last && level.nested !== true ? this.declareInterface(level.final, obj) : 'WireValue';
+        lines.push(`const ${graphVar}: ${type}[] = ${call}${type === 'WireValue' ? '' : ` as ${type}[]`};`);
+        parents = { expr: graphVar, type: `${type}[]` };
+        return;
+      }
+      const type = resultType(this.declareInterface(last ? level.final : `${level.final}With${i + 1}`, obj), level.count);
+      const foreign = targetKeyCols(op);
+      lines.push(`const ${graphVar}: ${type} = ${this.direct.attach(`${level.base}_${sel.name}Graph`, { parents, children, key, foreign, field: sel.name, single, type })};`);
+      if (level.unique && decl.kind !== 'belongsTo' && coversPrimaryKey(model, key)) sites[graphVar] = '{ unique: true }';
+      parents = { expr: graphVar, type };
+    });
+    return { obj, ...parents };
+  }
+
+  /** The TS type of one key of a relation: the parent's column, or the tuple of its columns. */
+  private keyTypeOf(model: ModelClassLike, columns: readonly string[]): string {
+    const types = [...new Set(columns.map((c) => tsScalar(keyArrayElemScalar(this.sqlTypeOf(model, c)))))];
+    if (columns.length === 1) return types[0];
+    return `${types.length === 1 ? types[0] : `(${types.join(' | ')})`}[]`;
   }
 
   /** The model's `@hasMany`/`@belongsTo`/`@hasOne` declaration for `name` (the decorator SoT). */
@@ -562,17 +617,24 @@ class EmitContext {
     }
 
     const op = compileWriteNode({ component, ports } as Parameters<typeof compileWriteNode>[0], this.spec.dialect, this.resolver(model));
-    const rowType = this.writeRowType(name, model, returning);
-    const out = freshNames(params.map((p) => p.name))('rows');
-    return {
-      name,
-      params,
-      returnType: `${rowType}[]`,
-      lines: [
-        `const ${out}: ${rowType}[] = Db.executeSQL(${quote(op.sql)}, [${op.params.map(renderSlot).join(', ')}]${execOptions({ ...this.dbOf(model), write: { returning: returning !== undefined } })}) as ${rowType}[];`,
-        `return ${out};`,
-      ],
-    };
+    const insert = endpoint.kind === 'create' && endpoint.onConflictAction !== 'ignore';
+    const count = insert ? 'one' : endpoint.kind === 'create' || this.fixesPrimaryKey(model, endpoint.where) ? 'optional' : 'many';
+    return this.written(name, model, params, op.sql, op.params, returning, count);
+  }
+
+  /**
+   * A method of ONE write. An insert writes one row unless a conflict may skip it; an update or a delete that
+   * fixes the primary key, at most one; every other write, as many as it does.
+   */
+  private written(name: string, model: ModelClassLike, params: readonly ParamDecl[], sql: string, slots: readonly unknown[], returning: readonly string[] | undefined, count: RowCount): Method {
+    const statement: Statement = { sql, values: boundValues(slots, params), ...this.dbOf(model), write: { returning: returning !== undefined } };
+    const type = this.writeRowType(name, model, returning);
+    if (this.direct !== undefined && returning === undefined) {
+      const { call, site } = this.direct.summary(name, statement, type);
+      return { name, params, returnType: type, lines: [`return ${call};`], sites: { return: site } };
+    }
+    const columns = (returning ?? []).map((c) => ({ name: c, sqlType: this.sqlTypeOf(model, c) }));
+    return this.single(name, params, statement, { type, count, columns }, freshNames(params.map((p) => p.name)));
   }
 
   /**
@@ -665,18 +727,8 @@ class EmitContext {
 
     const component = endpoint.kind === 'createMany' ? 'Insert' : 'Update';
     const op = compileWriteNode({ component, ports } as Parameters<typeof compileWriteNode>[0], this.spec.dialect, this.resolver(model));
-    const rowType = this.writeRowType(name, model, endpoint.returning);
-    const slots = op.params.map((p) => (isBatchRowsMarker(p) ? endpoint.param : renderSlot(p)));
-    const out = freshNames(params.map((p) => p.name))('rows');
-    return {
-      name,
-      params,
-      returnType: `${rowType}[]`,
-      lines: [
-        `const ${out}: ${rowType}[] = Db.executeSQL(${quote(op.sql)}, [${slots.join(', ')}]${execOptions({ ...this.dbOf(model), write: { returning: endpoint.returning !== undefined } })}) as ${rowType}[];`,
-        `return ${out};`,
-      ],
-    };
+    const slots = op.params.map((p) => (isBatchRowsMarker(p) ? new ParamRef(endpoint.param) : p));
+    return this.written(name, model, params, op.sql, slots, endpoint.returning, 'many');
   }
 
   /**
@@ -696,17 +748,7 @@ class EmitContext {
     };
     this.returningPorts(model, endpoint.returning, ports);
     const op = compileWriteNode({ component: 'Delete', ports } as Parameters<typeof compileWriteNode>[0], this.spec.dialect, this.resolver(model));
-    const rowType = this.writeRowType(name, model, endpoint.returning);
-    const out = freshNames(params.map((p) => p.name))('rows');
-    return {
-      name,
-      params,
-      returnType: `${rowType}[]`,
-      lines: [
-        `const ${out}: ${rowType}[] = Db.executeSQL(${quote(op.sql)}, [${op.params.map(renderSlot).join(', ')}]${execOptions({ ...this.dbOf(model), write: { returning: endpoint.returning !== undefined } })}) as ${rowType}[];`,
-        `return ${out};`,
-      ],
-    };
+    return this.written(name, model, params, op.sql, op.params, endpoint.returning, 'many');
   }
 
   /**
@@ -716,7 +758,7 @@ class EmitContext {
    */
   private returningPorts(model: ModelClassLike, returning: readonly string[] | undefined, ports: Record<string, unknown>): void {
     if (returning === undefined) return;
-    ports.returning = returning.join(', ');
+    ports.returning = selectedColumns(this.spec.dialect, tableNameOf(model), returning, this.resolver(model)).join(', ');
     const pkey = getPrimaryKey(model);
     ports.pk = pkey.columns.join(',');
     if (pkey.autoInc !== null) ports.autoInc = pkey.autoInc;
@@ -886,7 +928,8 @@ class EmitContext {
   // ── module rendering ───────────────────────────────────────────────────────────────────────
 
   render(methods: readonly Method[]): string {
-    const text = [...this.interfaces.values(), ...methods.flatMap((m) => [...m.lines, ...m.params.map((p) => p.type)])].join('\n');
+    const leaves = this.direct === undefined ? [] : [...this.direct.constants(), '', this.direct.render(), ''];
+    const text = [...this.interfaces.values(), ...leaves, ...methods.flatMap((m) => [...m.lines, ...m.params.map((p) => p.type)])].join('\n');
     const typeImports = ['Int', 'Float', 'WireValue'].filter((s) => new RegExp(`\\b${s}\\b`).test(text));
     const head = [
       `// GENERATED by litedbmodel \`emitBehaviorModule\` — the decorator → SCP lowering. DO NOT EDIT.`,
@@ -894,21 +937,89 @@ class EmitContext {
       `// Read by \`bc generate --from\`: each \`@behavior static\` method is one declared endpoint, its`,
       `// parameters are the input ports and its return type is the output contract. The SQL is the`,
       `// ${this.spec.dialect} text the litedbmodel \`makesql\` builders produced; the transports are the`,
-      `// library's ONE \`@leaf\` catalog (\`Db\`).`,
-      `import { behavior${typeImports.length > 0 ? `, type ${typeImports.join(', type ')}` : ''} } from 'behavior-contracts';`,
-      `import { Db } from ${quote(this.spec.leafImport)};`,
+      this.direct === undefined ? `// library's ONE \`@leaf\` catalog (\`Db\`).` : `// functions of litedbmodel's runtime that each \`@leaf\` below names.`,
+      `import { behavior${leaves.length > 0 ? ', leaf' : ''}${typeImports.length > 0 ? `, type ${typeImports.join(', type ')}` : ''} } from 'behavior-contracts';`,
+      ...(this.direct === undefined || /\bDynamicWherePlan\b/.test(text) ? [`import { ${this.direct === undefined ? 'Db' : 'type DynamicWherePlan'} } from ${quote(this.spec.leafImport)};`] : []),
       ``,
     ];
     const decls = [...this.interfaces].map(([name, body]) => `interface ${name} {\n${body}\n}`);
     const body = methods.map((m) => {
       const sig = m.params.map((p) => `${p.name}: ${p.type}`).join(', ');
-      return `  @behavior static ${m.name}(${sig}): ${m.returnType} {\n${m.lines.map((l) => `    ${l}`).join('\n')}\n  }`;
+      const sites = Object.entries(m.sites ?? {}).map(([binding, site]) => `${binding}: ${site}`);
+      const marker = sites.length === 0 ? '@behavior' : `@behavior({ nativeCalls: { ${sites.join(', ')} } })`;
+      return `  ${marker} static ${m.name}(${sig}): ${m.returnType} {\n${m.lines.map((l) => `    ${l}`).join('\n')}\n  }`;
     });
-    return `${head.join('\n')}${decls.join('\n\n')}\n\nexport class ${this.spec.behavior} {\n${body.join('\n\n')}\n}\n`;
+    return `${head.join('\n')}${decls.join('\n\n')}\n\n${leaves.map((l) => `${l}\n`).join('')}export class ${this.spec.behavior} {\n${body.join('\n\n')}\n}\n`;
   }
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────────────────────
+
+/** One level of a relation graph: the parents fetched so far, and the relations to give them. */
+interface RelationLevel {
+  readonly model: ModelClassLike;
+  readonly parents: { readonly expr: string; readonly type: string };
+  readonly obj: Record<string, PortableType>;
+  readonly count: RowCount;
+  readonly selections: readonly { name: string; with: readonly RelationSelection[] }[];
+  readonly lines: string[];
+  readonly sites: Record<string, string>;
+  readonly fresh: (base: string) => string;
+  readonly at: string;
+  /** The parents are rows of the model's table, each of them once. */
+  readonly unique: boolean;
+  /** The names the direct form derives its leaves and interfaces from. */
+  readonly base: string;
+  readonly final: string;
+  readonly nested?: boolean;
+}
+
+/** Whether `columns` hold the model's declared primary key, so that no two of its rows share them. */
+function coversPrimaryKey(model: ModelClassLike, columns: readonly string[]): boolean {
+  const key = getPrimaryKey(model);
+  return key.declared && key.columns.every((c) => columns.includes(c));
+}
+
+/** The values a statement binds, each with the type of the parameter or the constant it is. */
+function boundValues(slots: readonly unknown[], params: readonly ParamDecl[]): BoundValue[] {
+  return slots.map((slot) => {
+    const expr = renderSlot(slot);
+    const type = params.find((p) => p.name === expr)?.type ?? constantType(slot);
+    return { expr, type };
+  });
+}
+
+function constantType(slot: unknown): string {
+  if (slot === null) return 'string | null';
+  if (typeof slot === 'bigint') return 'Int';
+  if (typeof slot === 'number') return Number.isInteger(slot) ? 'Int' : 'Float';
+  return typeof slot;
+}
+
+/** A statement as a call of the op-agnostic transport. */
+function transportCall(s: Statement): string {
+  const list = (values: readonly BoundValue[]): string => `[${values.map((v) => v.expr).join(', ')}]`;
+  const where =
+    s.where === undefined
+      ? undefined
+      : `{ frags: [${s.where.frags.map((f) => `{ skipped: ${f.param} === null, sql: ${quote(f.sql)}, params: ${list(f.values)} }`).join(', ')}], ` +
+        `lead: ${quote(s.where.lead)}, tail: ${quote(s.where.tail)}, tailParams: ${list(s.where.tailValues)} }`;
+  // EVERY field of the guard is spelled: bc types a port by the literal wired into it, so a struct with a
+  // field left out is a DIFFERENT type (#208). `limit` is an `Int` LITERAL, since a plain `number` is a float.
+  const guard = s.guard === undefined ? undefined : `{ limit: ${s.guard.limit} as Int, model: ${quote(s.guard.model)}, relation: ${quote(s.guard.relation)} }`;
+  return `Db.executeSQL(${quote(s.sql)}, ${list(s.values)}${execOptions({
+    ...(s.db !== undefined ? { db: s.db } : {}),
+    ...(s.write !== undefined ? { write: s.write } : {}),
+    ...(where !== undefined ? { whereDynamic: where } : {}),
+    ...(guard !== undefined ? { guard } : {}),
+  })})`;
+}
+
+/** A table's name as a binding of the emitted source. */
+function identifierOf(table: string): string {
+  const name = table.replace(/[^A-Za-z0-9_]/g, '_');
+  return /^[A-Za-z_]/.test(name) ? name : `_${name}`;
+}
 
 /** The SQL comparison text of each declared comparison operator (the v1 custom-operator key form). */
 const SQL_OPS: Readonly<Record<Exclude<ComparePredicate['op'], 'eq'>, string>> = {

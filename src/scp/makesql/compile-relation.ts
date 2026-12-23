@@ -33,20 +33,11 @@
 
 import { DBConditions, mergeConditions, type ConditionObject } from '../../DBConditions';
 import { tupleInPredicate } from './json-array';
-import { pgTypeSpecimen } from './tx';
+import { pgElementType } from '../coltype';
 import type { MakeSQL } from './makesql';
 import { compileSelect } from './compile-select';
 import type { Dialect } from './handler';
 import { inferPgType, pgAnyOf, pgUnnestArray } from '../../drivers/pg-array-param';
-
-/**
- * The PG ELEMENT type of a value set — the ONE type inference every PG cast in this module is built
- * on ({@link inferPgArrayType} appends `[]`; the composite key-row expansion casts each key column
- * with it), shared with the v1 builders ({@link inferPgType}).
- */
-export function inferPgElementType(values: unknown[]): string {
-  return inferPgType(values);
-}
 
 /**
  * Reproduce the ORIGINAL `LazyRelation.inferPgArrayType`: sqlCast wins (`<cast>[]`);
@@ -55,7 +46,7 @@ export function inferPgElementType(values: unknown[]): string {
  */
 export function inferPgArrayType(values: unknown[], sqlCast?: string): string {
   if (sqlCast) return `${sqlCast}[]`;
-  return `${inferPgElementType(values)}[]`;
+  return `${inferPgType(values)}[]`;
 }
 
 /**
@@ -183,7 +174,7 @@ function pgCompositeKeyRows(opts: { tableName: string; targetKeys: readonly stri
           `the key rows must be cast to the child column's type (pass the model's ColumnTypeResolver to compileRelationOp)`,
       );
     }
-    return `(_t->>${i})::${inferPgElementType([pgTypeSpecimen(declared)])} AS key${i}`;
+    return `(_t->>${i})::${pgElementType(declared)} AS key${i}`;
   });
   return `(SELECT ${cols.join(', ')} FROM json_array_elements(?::json) AS _t) AS ${PG_KEYS_ALIAS}`;
 }

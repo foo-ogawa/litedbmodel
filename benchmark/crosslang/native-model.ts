@@ -230,7 +230,7 @@ export class BenchPostgres {
   @behavior static nestedFindAll(): UserWithPosts[] {
     const users: WireValue[] = Db.executeSQL("SELECT id, email, name FROM benchmark_users ORDER BY id ASC LIMIT 100", []);
     const userKeys: WireValue[] = Db.pluck(users, ["id"]);
-    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC", [userKeys]);
+    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC", [userKeys]);
     const usersWithPosts: UserWithPosts[] = Db.group(users, posts, ["id"], ["author_id"], "posts", false) as UserWithPosts[];
     return usersWithPosts;
   }
@@ -238,7 +238,7 @@ export class BenchPostgres {
   @behavior static nestedFindFirst(name: string): UserWithPosts[] {
     const users: WireValue[] = Db.executeSQL("SELECT id, email, name FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [name]);
     const userKeys: WireValue[] = Db.pluck(users, ["id"]);
-    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC", [userKeys]);
+    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC", [userKeys]);
     const usersWithPosts: UserWithPosts[] = Db.group(users, posts, ["id"], ["author_id"], "posts", false) as UserWithPosts[];
     return usersWithPosts;
   }
@@ -246,7 +246,7 @@ export class BenchPostgres {
   @behavior static nestedFindUnique(email: string): UserWithPosts[] {
     const users: WireValue[] = Db.executeSQL("SELECT id, email, name FROM benchmark_users WHERE email = ? LIMIT 1", [email]);
     const userKeys: WireValue[] = Db.pluck(users, ["id"]);
-    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC", [userKeys]);
+    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC", [userKeys]);
     const usersWithPosts: UserWithPosts[] = Db.group(users, posts, ["id"], ["author_id"], "posts", false) as UserWithPosts[];
     return usersWithPosts;
   }
@@ -254,9 +254,9 @@ export class BenchPostgres {
   @behavior static nestedRelations(): UserWithPostsAndComments[] {
     const users: WireValue[] = Db.executeSQL("SELECT id, email, name FROM benchmark_users ORDER BY id ASC LIMIT 100", []);
     const userKeys: WireValue[] = Db.pluck(users, ["id"]);
-    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC", [userKeys]);
+    const posts: WireValue[] = Db.executeSQL("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC", [userKeys]);
     const postKeys: WireValue[] = Db.pluck(posts, ["id"]);
-    const comments: WireValue[] = Db.executeSQL("SELECT id, body, post_id FROM benchmark_comments WHERE benchmark_comments.post_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC", [postKeys]);
+    const comments: WireValue[] = Db.executeSQL("SELECT id, body, post_id FROM benchmark_comments WHERE benchmark_comments.post_id = ANY(?::bigint[]) ORDER BY id ASC", [postKeys]);
     const postsWithComments: WireValue[] = Db.group(posts, comments, ["id"], ["post_id"], "comments", false);
     const usersWithPosts: UserWithPostsAndComments[] = Db.group(users, postsWithComments, ["id"], ["author_id"], "posts", false) as UserWithPostsAndComments[];
     return usersWithPosts;

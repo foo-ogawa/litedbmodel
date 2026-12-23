@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { ExprFailure } from 'behavior-contracts/runtime';
 import {
   stringField, optString, intField, optInt, int64Field, optInt64, floatField, optFloat, boolField, optBool,
-  intBoolField, optIntBool, numericTextField, optNumericText, listField, optList, atMostOneRow, exactlyOneRow, limitConcurrency,
+  intBoolField, optIntBool, numericTextField, optNumericText, stringListField, intListField, optIntList, atMostOneRow, exactlyOneRow, limitConcurrency,
 } from '../../src/scp';
 
 const step = { node: 'n0', path: 'result' };
@@ -36,7 +36,7 @@ describe('a column of a declared type', () => {
   it('gives null for a NULL only when the column is nullable', () => {
     const optional = [optString, optInt, optInt64, optFloat, optBool, optIntBool, optNumericText];
     expect(optional.map((read) => read(step, null, 'c'))).toEqual(optional.map(() => null));
-    expect(optList(step, 'int', null, 'c')).toBeNull();
+    expect(optIntList(step, null, 'c')).toBeNull();
     const required = [stringField, intField, int64Field, floatField, boolField, intBoolField, numericTextField];
     for (const read of required) expect(failureOf(() => read(step, null, 'c')).code).toBe('TYPE_MISMATCH');
   });
@@ -56,10 +56,10 @@ describe('a column of a declared type', () => {
   });
 
   it('checks every element of an array column', () => {
-    expect(listField(step, 'int', [1, 2n], 'c')).toEqual([1n, 2n]);
-    expect(listField(step, 'string', [], 'c')).toEqual([]);
-    expect(failureOf(() => listField(step, 'string', ['a', 1n], 'c')).message).toBe("node 'n0': result.c[1]: expected string, got int");
-    expect(failureOf(() => listField(step, 'string', '{a}', 'c')).message).toBe("node 'n0': result.c: expected arr, got string");
+    expect(intListField(step, [1, 2n], 'c')).toEqual([1n, 2n]);
+    expect(stringListField(step, [], 'c')).toEqual([]);
+    expect(failureOf(() => stringListField(step, ['a', 1n], 'c')).message).toBe("node 'n0': result.c[1]: expected string, got int");
+    expect(failureOf(() => stringListField(step, '{a}', 'c')).message).toBe("node 'n0': result.c: expected arr, got string");
   });
 });
 

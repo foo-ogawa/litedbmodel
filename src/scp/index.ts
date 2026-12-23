@@ -93,7 +93,8 @@ export { SqlRuntime, AsyncSqlRuntime, limitConcurrency, prepareSql } from './run
 export type { SqlStatement, StatementOptions, WriteSummary } from './runtime';
 export {
   stringField, optString, intField, optInt, int64Field, optInt64, floatField, optFloat, boolField, optBool,
-  intBoolField, optIntBool, numericTextField, optNumericText, listField, optList, atMostOneRow, exactlyOneRow,
+  intBoolField, optIntBool, numericTextField, optNumericText, atMostOneRow, exactlyOneRow,
+  stringListField, optStringList, intListField, optIntList, floatListField, optFloatList, boolListField, optBoolList,
 } from './fields';
 export type { Step } from './fields';
 

@@ -31,9 +31,8 @@
 import { DBConditions, type ConditionObject, type ConditionValue } from '../../DBConditions';
 import { DBToken } from '../../DBValues';
 import type { SqlCastFormatter } from '../../DBValues';
-import { normalizeSqlTypeToken, sqlTypeToBcScalar } from '../coltype';
+import { normalizeSqlTypeToken, pgElementType, sqlTypeToBcScalar } from '../coltype';
 import { PG_ARRAY_CAST_TOKEN, inferPgArrayType } from './compile-relation';
-import { pgTypeSpecimen } from './tx';
 import type { Dialect } from './handler';
 import { pgUnnestArray } from '../../drivers/pg-array-param';
 
@@ -153,7 +152,7 @@ export function inListPredicate(dialect: Dialect, col: string, columnType?: stri
  *  - **PostgreSQL**: `(t.k1, t.k2) IN (SELECT * FROM UNNEST(?::<T1>, ?::<T2>))` — ONE array param PER
  *    key column (the constant-param form; v1's `dbTupleIn` binds 2×N params instead, which is the
  *    degradation this replaces). `UNNEST` needs its argument types, derived here from the declared type
- *    (`pgTypeSpecimen` → `inferPgArrayType`). Deriving them from the VALUES is not an option: an EMPTY
+ *    ({@link pgElementType}). Deriving them from the VALUES is not an option: an EMPTY
  *    key set infers `text[]` and the statement fails `operator does not exist: integer = text` at plan
  *    time — the same trap #46 hit on the single-key IN-list, which could drop the cast entirely because
  *    `= ANY` infers from the column while `UNNEST` cannot. Without `columnTypes` the type comes from
@@ -185,8 +184,8 @@ export function tupleInPredicate(
     const unnest = columns
       .map((column, i) => {
         const declared = columnTypes?.[i];
-        const known = declared === undefined ? keyValues?.[i] : [pgTypeSpecimen(declared)];
-        const arrayType = known === undefined ? undefined : inferPgArrayType([...known]);
+        const known = keyValues?.[i];
+        const arrayType = declared !== undefined ? `${pgElementType(declared)}[]` : known === undefined ? undefined : inferPgArrayType([...known]);
         // A QUERY view-model reads a CTE: there is no table to take a datetime's type from
         return fromQuery ? `?::${arrayType ?? PG_ARRAY_CAST_TOKEN}` : pgUnnestArray(arrayType, table, column);
       })

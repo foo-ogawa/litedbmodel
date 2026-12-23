@@ -9148,7 +9148,7 @@
       "case": "typedRows: date + bool columns are PROJECTED and decode identically",
       "expectedStatements": [
         {
-          "sql": "SELECT id, ts, flag, label FROM conf_typed ORDER BY id ASC",
+          "sql": "SELECT id, +ts AS ts, flag, label FROM conf_typed ORDER BY id ASC",
           "params": []
         }
       ],

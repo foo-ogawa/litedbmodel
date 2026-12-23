@@ -298,7 +298,7 @@ def nested_find_all():
         produced_n1 = True
     # op 'n2' (executeSQL, parent:n1)
     if produced_n1:
-        payload_n2 = {"params": [t_n1], "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC"}
+        payload_n2 = {"params": [t_n1], "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC"}
         try:
             w_n2 = _bc_leaf_execute_sql(payload_n2)
         except Exception as err_n2:
@@ -409,7 +409,7 @@ def nested_find_first(name):
         produced_n1 = True
     # op 'n2' (executeSQL, parent:n1)
     if produced_n1:
-        payload_n2 = {"params": [t_n1], "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC"}
+        payload_n2 = {"params": [t_n1], "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC"}
         try:
             w_n2 = _bc_leaf_execute_sql(payload_n2)
         except Exception as err_n2:
@@ -520,7 +520,7 @@ def nested_find_unique(email):
         produced_n1 = True
     # op 'n2' (executeSQL, parent:n1)
     if produced_n1:
-        payload_n2 = {"params": [t_n1], "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC"}
+        payload_n2 = {"params": [t_n1], "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC"}
         try:
             w_n2 = _bc_leaf_execute_sql(payload_n2)
         except Exception as err_n2:
@@ -637,7 +637,7 @@ def nested_relations():
         produced_n1 = True
     # op 'n2' (executeSQL, parent:n1)
     if produced_n1:
-        payload_n2 = {"params": [t_n1], "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC"}
+        payload_n2 = {"params": [t_n1], "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC"}
         try:
             w_n2 = _bc_leaf_execute_sql(payload_n2)
         except Exception as err_n2:
@@ -665,7 +665,7 @@ def nested_relations():
         produced_n3 = True
     # op 'n4' (executeSQL, parent:n3)
     if produced_n3:
-        payload_n4 = {"params": [t_n3], "sql": "SELECT id, body, post_id FROM benchmark_comments WHERE benchmark_comments.post_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC"}
+        payload_n4 = {"params": [t_n3], "sql": "SELECT id, body, post_id FROM benchmark_comments WHERE benchmark_comments.post_id = ANY(?::bigint[]) ORDER BY id ASC"}
         try:
             w_n4 = _bc_leaf_execute_sql(payload_n4)
         except Exception as err_n4:

@@ -583,7 +583,7 @@ function run_nestedFindAll(h$executeSQL: Handler | undefined, h$pluck: Handler |
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n2: Record<string, Value> = {
     "params": [r_n1],
-    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC",
+    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC",
   };
   const o_n2 = h$executeSQL(ports_n2, { nodeId: "n2", component: "executeSQL" });
   if ("error" in o_n2) throw new PlanFailure("OP_FAILED", `operation 'n2' failed under 'fail' policy: ${o_n2.error}`);
@@ -627,7 +627,7 @@ async function run_nestedFindAll_async(h$executeSQL: AsyncHandler | undefined, h
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n2: Record<string, Value> = {
     "params": [r_n1],
-    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC",
+    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC",
   };
   const o_n2 = await h$executeSQL(ports_n2, { nodeId: "n2", component: "executeSQL" });
   if ("error" in o_n2) throw new PlanFailure("OP_FAILED", `operation 'n2' failed under 'fail' policy: ${o_n2.error}`);
@@ -671,7 +671,7 @@ function run_nestedFindFirst(h$executeSQL: Handler | undefined, h$pluck: Handler
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n2: Record<string, Value> = {
     "params": [r_n1],
-    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC",
+    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC",
   };
   const o_n2 = h$executeSQL(ports_n2, { nodeId: "n2", component: "executeSQL" });
   if ("error" in o_n2) throw new PlanFailure("OP_FAILED", `operation 'n2' failed under 'fail' policy: ${o_n2.error}`);
@@ -715,7 +715,7 @@ async function run_nestedFindFirst_async(h$executeSQL: AsyncHandler | undefined,
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n2: Record<string, Value> = {
     "params": [r_n1],
-    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC",
+    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC",
   };
   const o_n2 = await h$executeSQL(ports_n2, { nodeId: "n2", component: "executeSQL" });
   if ("error" in o_n2) throw new PlanFailure("OP_FAILED", `operation 'n2' failed under 'fail' policy: ${o_n2.error}`);
@@ -759,7 +759,7 @@ function run_nestedFindUnique(h$executeSQL: Handler | undefined, h$pluck: Handle
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n2: Record<string, Value> = {
     "params": [r_n1],
-    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC",
+    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC",
   };
   const o_n2 = h$executeSQL(ports_n2, { nodeId: "n2", component: "executeSQL" });
   if ("error" in o_n2) throw new PlanFailure("OP_FAILED", `operation 'n2' failed under 'fail' policy: ${o_n2.error}`);
@@ -803,7 +803,7 @@ async function run_nestedFindUnique_async(h$executeSQL: AsyncHandler | undefined
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n2: Record<string, Value> = {
     "params": [r_n1],
-    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC",
+    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC",
   };
   const o_n2 = await h$executeSQL(ports_n2, { nodeId: "n2", component: "executeSQL" });
   if ("error" in o_n2) throw new PlanFailure("OP_FAILED", `operation 'n2' failed under 'fail' policy: ${o_n2.error}`);
@@ -847,7 +847,7 @@ function run_nestedRelations(h$executeSQL: Handler | undefined, h$pluck: Handler
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n2: Record<string, Value> = {
     "params": [r_n1],
-    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC",
+    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC",
   };
   const o_n2 = h$executeSQL(ports_n2, { nodeId: "n2", component: "executeSQL" });
   if ("error" in o_n2) throw new PlanFailure("OP_FAILED", `operation 'n2' failed under 'fail' policy: ${o_n2.error}`);
@@ -865,7 +865,7 @@ function run_nestedRelations(h$executeSQL: Handler | undefined, h$pluck: Handler
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n4: Record<string, Value> = {
     "params": [r_n3],
-    "sql": "SELECT id, body, post_id FROM benchmark_comments WHERE benchmark_comments.post_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC",
+    "sql": "SELECT id, body, post_id FROM benchmark_comments WHERE benchmark_comments.post_id = ANY(?::bigint[]) ORDER BY id ASC",
   };
   const o_n4 = h$executeSQL(ports_n4, { nodeId: "n4", component: "executeSQL" });
   if ("error" in o_n4) throw new PlanFailure("OP_FAILED", `operation 'n4' failed under 'fail' policy: ${o_n4.error}`);
@@ -922,7 +922,7 @@ async function run_nestedRelations_async(h$executeSQL: AsyncHandler | undefined,
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n2: Record<string, Value> = {
     "params": [r_n1],
-    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC",
+    "sql": "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC",
   };
   const o_n2 = await h$executeSQL(ports_n2, { nodeId: "n2", component: "executeSQL" });
   if ("error" in o_n2) throw new PlanFailure("OP_FAILED", `operation 'n2' failed under 'fail' policy: ${o_n2.error}`);
@@ -940,7 +940,7 @@ async function run_nestedRelations_async(h$executeSQL: AsyncHandler | undefined,
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n4: Record<string, Value> = {
     "params": [r_n3],
-    "sql": "SELECT id, body, post_id FROM benchmark_comments WHERE benchmark_comments.post_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC",
+    "sql": "SELECT id, body, post_id FROM benchmark_comments WHERE benchmark_comments.post_id = ANY(?::bigint[]) ORDER BY id ASC",
   };
   const o_n4 = await h$executeSQL(ports_n4, { nodeId: "n4", component: "executeSQL" });
   if ("error" in o_n4) throw new PlanFailure("OP_FAILED", `operation 'n4' failed under 'fail' policy: ${o_n4.error}`);

@@ -629,7 +629,7 @@ pub fn nestedFindAll(
     }
     // ── op 'n2' (executeSQL, parent:n1) ──
     if produced_n1.get() {
-        let payload_n2 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n1.take() })] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC")))] };
+        let payload_n2 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n1.take() })] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC")))] };
         let wire_n2 = match execute_sql(payload_n2) {
             Ok(r) => r,
             Err(e) => return Err(op_failed("n2", "fail", e)),
@@ -783,7 +783,7 @@ pub fn nestedFindFirst(
     }
     // ── op 'n2' (executeSQL, parent:n1) ──
     if produced_n1.get() {
-        let payload_n2 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n1.take() })] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC")))] };
+        let payload_n2 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n1.take() })] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC")))] };
         let wire_n2 = match execute_sql(payload_n2) {
             Ok(r) => r,
             Err(e) => return Err(op_failed("n2", "fail", e)),
@@ -937,7 +937,7 @@ pub fn nestedFindUnique(
     }
     // ── op 'n2' (executeSQL, parent:n1) ──
     if produced_n1.get() {
-        let payload_n2 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n1.take() })] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC")))] };
+        let payload_n2 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n1.take() })] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC")))] };
         let wire_n2 = match execute_sql(payload_n2) {
             Ok(r) => r,
             Err(e) => return Err(op_failed("n2", "fail", e)),
@@ -1099,7 +1099,7 @@ pub fn nestedRelations(
     }
     // ── op 'n2' (executeSQL, parent:n1) ──
     if produced_n1.get() {
-        let payload_n2 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n1.take() })] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC")))] };
+        let payload_n2 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n1.take() })] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC")))] };
         let wire_n2 = match execute_sql(payload_n2) {
             Ok(r) => r,
             Err(e) => return Err(op_failed("n2", "fail", e)),
@@ -1129,7 +1129,7 @@ pub fn nestedRelations(
     }
     // ── op 'n4' (executeSQL, parent:n3) ──
     if produced_n3.get() {
-        let payload_n4 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n3.take() })] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT id, body, post_id FROM benchmark_comments WHERE benchmark_comments.post_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC")))] };
+        let payload_n4 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n3.take() })] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT id, body, post_id FROM benchmark_comments WHERE benchmark_comments.post_id = ANY(?::bigint[]) ORDER BY id ASC")))] };
         let wire_n4 = match execute_sql(payload_n4) {
             Ok(r) => r,
             Err(e) => return Err(op_failed("n4", "fail", e)),

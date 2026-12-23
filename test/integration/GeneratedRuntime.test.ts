@@ -11,7 +11,7 @@ import { DBModel, Middleware, TransactionClosedError, closeAllPools, column, mod
 import { mysqlConfig, pgConfig } from '../helpers/setup';
 import {
   AsyncSqlRuntime, PooledAsyncContext, SqlRuntime, configurePgDeboxTypeParsers, contextForDriver, executeAsync,
-  leafHandlersAsync, listField, mapSqliteError, mysqlConnectionPool, mysqlDeboxPoolOptions, numericTextField, optIntBool, optNumericText, boolField, intBoolField,
+  leafHandlersAsync, stringListField, intListField, floatListField, boolListField, optIntList, LimitExceededError, mapSqliteError, mysqlConnectionPool, mysqlDeboxPoolOptions, numericTextField, optIntBool, optNumericText, boolField, intBoolField,
   pgConnectionPool, sqlFailureOf, stringField, transaction, withTransactionAsync,
 } from '../../src/scp';
 
@@ -83,16 +83,22 @@ describe('values', () => {
     const [row] = await onPg.query(onPg.statement(`SELECT '{9223372036854775807,2}'::int8[] AS i8, '{1,2}'::int4[] AS i4, '{500.00,1.5}'::numeric[] AS num,
       '{"2026-06-01 04:30:00.5"}'::timestamp[] AS ts, '{2026-06-01}'::date[] AS d, array['{"a": 1}'::jsonb] AS jb, '{1.1,2}'::float8[] AS f8,
       '{t,f}'::boolean[] AS b, '{a,"b,c"}'::text[] AS t, '{}'::numeric[] AS none`), []);
-    expect(listField(step, 'int', row.i8, 'i8')).toEqual([9223372036854775807n, 2n]);
-    expect(listField(step, 'int', row.i4, 'i4')).toEqual([1n, 2n]);
-    expect(listField(step, 'string', row.num, 'num')).toEqual(['500.00', '1.5']);
-    expect(listField(step, 'string', row.ts, 'ts')).toEqual(['2026-06-01 04:30:00.5']);
-    expect(listField(step, 'string', row.d, 'd')).toEqual(['2026-06-01']);
-    expect(listField(step, 'string', row.jb, 'jb')).toEqual(['{"a": 1}']);
-    expect(listField(step, 'float', row.f8, 'f8')).toEqual([1.1, 2]);
-    expect(listField(step, 'bool', row.b, 'b')).toEqual([true, false]);
-    expect(listField(step, 'string', row.t, 't')).toEqual(['a', 'b,c']);
-    expect(listField(step, 'string', row.none, 'none')).toEqual([]);
+    expect(intListField(step, row.i8, 'i8')).toEqual([9223372036854775807n, 2n]);
+    expect(intListField(step, row.i4, 'i4')).toEqual([1n, 2n]);
+    expect(stringListField(step, row.num, 'num')).toEqual(['500.00', '1.5']);
+    expect(stringListField(step, row.ts, 'ts')).toEqual(['2026-06-01 04:30:00.5']);
+    expect(stringListField(step, row.d, 'd')).toEqual(['2026-06-01']);
+    expect(stringListField(step, row.jb, 'jb')).toEqual(['{"a": 1}']);
+    expect(floatListField(step, row.f8, 'f8')).toEqual([1.1, 2]);
+    expect(boolListField(step, row.b, 'b')).toEqual([true, false]);
+    expect(stringListField(step, row.t, 't')).toEqual(['a', 'b,c']);
+    expect(stringListField(step, row.none, 'none')).toEqual([]);
+  });
+
+  it('an array that is NULL: the reader of a nullable column gives null, the other fails', async () => {
+    const [row] = await onPg.query(onPg.statement('SELECT NULL::int8[] AS a'), []);
+    expect(optIntList(step, row.a, 'a')).toBeNull();
+    expect(() => intListField(step, row.a, 'a')).toThrow(/TYPE_MISMATCH|null/);
   });
 
   it('the leaf transport reads them the same way', async () => {
@@ -183,6 +189,43 @@ describe('lists', () => {
     const q = onPg.statement(`SELECT id FROM ${T}_p WHERE id = ANY(?::@@PG_ARRAY_CAST@@)`);
     expect(await onPg.query(q, [[]])).toEqual([]);
     expect(await onPg.query(q, [[1n]])).toEqual([]);
+  });
+});
+
+describe('what a prepared statement declares', () => {
+  const three = 'SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT 3';
+  const runtimes = (): [string, (sql: string, options?: object) => { query(params: unknown[]): unknown; where(params: unknown[], where: never): unknown }][] => {
+    const db = new SqlRuntime({ exec: contextForDriver(new Database(':memory:')), dialect: 'sqlite' });
+    return [['sqlite', db], ['postgres', onPg], ['mysql', onMysql]].map(([name, rt]) => [
+      name as string,
+      (sql, options) => {
+        const runtime = rt as AsyncSqlRuntime;
+        const statement = runtime.statement(sql, options);
+        return { query: (params) => runtime.query(statement, params), where: (params, where) => runtime.queryWhere(statement, params, where) };
+      },
+    ]);
+  };
+
+  it('guard: more rows than the limit fail, as many do not', async () => {
+    for (const [name, prepare] of runtimes()) {
+      const guard = (limit: number) => ({ guard: { limit, model: 'posts', relation: 'comments' } });
+      expect(await prepare(three, guard(3)).query([]), name).toHaveLength(3);
+      const failure = await Promise.resolve().then(() => prepare(three, guard(2)).query([])).catch((e: unknown) => e);
+      expect(failure, name).toBeInstanceOf(LimitExceededError);
+      expect(failure, name).toMatchObject({ limit: 2, count: 3, model: 'posts', relation: 'comments' });
+    }
+  });
+
+  it('queryWhere: only the predicates a call declares, with their values in order', async () => {
+    for (const [name, prepare] of runtimes()) {
+      const statement = prepare(`SELECT n FROM (${three}) t WHERE n > ?`);
+      const frag = (sql: string, value: bigint | null) => ({ skipped: value === null, sql, params: [value] });
+      const run = async (min: bigint | null, not: bigint | null) =>
+        ((await statement.where([0n], { frags: [frag('n >= ?', min), frag('n <> ?', not)], lead: 'AND', tail: ' ORDER BY n DESC LIMIT ?', tailParams: [2n] } as never)) as { n: bigint }[]).map((r) => r.n);
+      expect(await run(null, null), name).toEqual([3n, 2n]);
+      expect(await run(3n, null), name).toEqual([3n]);
+      expect(await run(1n, 3n), name).toEqual([2n, 1n]);
+    }
   });
 });
 

@@ -34,7 +34,8 @@ import {
   executeSafe as seamExecuteSafe,
   contextForDriver,
 } from './exec-context';
-import { materializeCell, sqlTypeToMaterializeClass, type MaterializeClass, type ColumnTypeResolver } from './coltype';
+import { orderByColumns, selectedColumns } from './makesql/stored-text';
+import { materializeCell, pgElementType, sqlTypeToMaterializeClass, type MaterializeClass, type ColumnTypeResolver } from './coltype';
 import { parseProjectionColumn } from './makesql/outtype';
 import { assertRelationHardLimit, resolveHasManyHardLimit, type RelationGuard } from './limit-config';
 import { dedupeKeyTuples, groupByKey, attachToParent } from './grouping';
@@ -44,10 +45,8 @@ import {
   compileSingleKeyLimited,
   compileCompositeKeyStaticUnlimited,
   compileCompositeKeyStaticLimited,
-  inferPgElementType,
   resolvePgArrayCast,
 } from './makesql/compile-relation';
-import { pgTypeSpecimen } from './makesql/tx';
 import { compileWhere } from './makesql/compile';
 import type { ConditionObject } from '../DBConditions';
 
@@ -355,14 +354,15 @@ function keyTypesOf(decl: RelationDecl, dialect: Dialect, targetKeys: readonly s
  * them, since the rows are grouped by them. Without a name for every column (a wildcard, an unnamed
  * expression) the batch takes every column of the table.
  */
-function limitedProjection(decl: RelationDecl): { select: string; outputColumns?: string[] } {
-  const every = { select: decl.select.join(', ') };
+function limitedProjection(decl: RelationDecl, dialect: Dialect, resolveColumnType?: ColumnTypeResolver): { select: string; outputColumns?: string[] } {
+  const text = (columns: readonly string[]): string => selectedColumns(dialect, decl.targetTable, columns, resolveColumnType).join(', ');
+  const every = { select: text(decl.select) };
   if (decl.select.length === 0 || decl.select.some((c) => c.trim().endsWith('*'))) return every;
   const entries = decl.select.map((c) => parseProjectionColumn(c, decl.targetTable, `relation '${decl.name}'`));
   if (!entries.every((e) => e.kind === 'column')) return every;
   const names = entries.map((e) => e.outputKey);
   const keys = (decl.targetKeys ?? [decl.targetKey as string]).filter((k) => !names.includes(k));
-  return { select: [...decl.select, ...keys].join(', '), outputColumns: [...names, ...keys] };
+  return { select: text([...decl.select, ...keys]), outputColumns: [...names, ...keys] };
 }
 
 /**
@@ -381,15 +381,15 @@ function compiledBatchSql(decl: RelationDecl, dialect: Dialect, resolveColumnTyp
     const compositeBase = {
       dialect,
       tableName: decl.targetTable,
-      select: decl.select.join(', '),
-      order: decl.order,
+      select: selectedColumns(dialect, decl.targetTable, decl.select, resolveColumnType).join(', '),
+      order: decl.limit === undefined ? orderByColumns(dialect, decl.targetTable, decl.select, decl.order, resolveColumnType) : decl.order,
       targetKeys,
       keyTypes: keyTypesOf(decl, dialect, targetKeys, resolveColumnType),
       ...(decl.conditions !== undefined ? { conditions: decl.conditions } : {}),
     };
     const node =
       decl.limit !== undefined
-        ? compileCompositeKeyStaticLimited({ ...compositeBase, ...limitedProjection(decl), limit: decl.limit })
+        ? compileCompositeKeyStaticLimited({ ...compositeBase, ...limitedProjection(decl, dialect, resolveColumnType), limit: decl.limit })
         : compileCompositeKeyStaticUnlimited(compositeBase);
     return keySetFirst(decl, dialect, assembleMakeSQL(node));
   }
@@ -404,12 +404,12 @@ function compiledBatchSql(decl: RelationDecl, dialect: Dialect, resolveColumnTyp
   // `text[]`. On MySQL it types the key element of the IN-list (#376). Only fall back to render-time
   // inference (PG) / the untyped element (MySQL) when no resolver is available.
   const keyType = resolveColumnType?.(decl.targetTable, decl.targetKey as string);
-  const pgKeyCast = dialect === 'postgres' && keyType !== undefined ? inferPgElementType([pgTypeSpecimen(keyType)]) : undefined;
+  const pgKeyCast = dialect === 'postgres' && keyType !== undefined ? pgElementType(keyType) : undefined;
   const base = {
     dialect,
     tableName: decl.targetTable,
-    select: decl.select.join(', '),
-    order: decl.order,
+    select: selectedColumns(dialect, decl.targetTable, decl.select, resolveColumnType).join(', '),
+    order: decl.limit === undefined ? orderByColumns(dialect, decl.targetTable, decl.select, decl.order, resolveColumnType) : decl.order,
     targetKey: decl.targetKey as string,
     values: placeholderKeys,
     ...(decl.conditions !== undefined ? { conditions: decl.conditions } : {}),
@@ -420,7 +420,7 @@ function compiledBatchSql(decl: RelationDecl, dialect: Dialect, resolveColumnTyp
   };
   const node: MakeSQL =
     decl.limit !== undefined
-      ? compileSingleKeyLimited({ ...base, ...limitedProjection(decl), limit: decl.limit })
+      ? compileSingleKeyLimited({ ...base, ...limitedProjection(decl, dialect, resolveColumnType), limit: decl.limit })
       : compileSingleKeyUnlimited(base);
   // The builder emits the SQL with ONE `?` for the whole key array, then the conditions' own `?`s.
   return keySetFirst(decl, dialect, assembleMakeSQL(node));

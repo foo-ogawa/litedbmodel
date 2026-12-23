@@ -279,7 +279,7 @@ namespace {
             }
             // op 'n2' (executeSQL, parent:n1)
             if ($produced_n1) {
-                $payload_n2 = ["params" => [$t_n1], "sql" => "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC"];
+                $payload_n2 = ["params" => [$t_n1], "sql" => "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC"];
                 try {
                     $w_n2 = \LiteDbModel\Runtime\Leaves::executeSQL($payload_n2);
                 } catch (\Exception $err_n2) {
@@ -417,7 +417,7 @@ namespace {
             }
             // op 'n2' (executeSQL, parent:n1)
             if ($produced_n1) {
-                $payload_n2 = ["params" => [$t_n1], "sql" => "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC"];
+                $payload_n2 = ["params" => [$t_n1], "sql" => "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC"];
                 try {
                     $w_n2 = \LiteDbModel\Runtime\Leaves::executeSQL($payload_n2);
                 } catch (\Exception $err_n2) {
@@ -555,7 +555,7 @@ namespace {
             }
             // op 'n2' (executeSQL, parent:n1)
             if ($produced_n1) {
-                $payload_n2 = ["params" => [$t_n1], "sql" => "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC"];
+                $payload_n2 = ["params" => [$t_n1], "sql" => "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC"];
                 try {
                     $w_n2 = \LiteDbModel\Runtime\Leaves::executeSQL($payload_n2);
                 } catch (\Exception $err_n2) {
@@ -699,7 +699,7 @@ namespace {
             }
             // op 'n2' (executeSQL, parent:n1)
             if ($produced_n1) {
-                $payload_n2 = ["params" => [$t_n1], "sql" => "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC"];
+                $payload_n2 = ["params" => [$t_n1], "sql" => "SELECT id, title, author_id FROM benchmark_posts WHERE benchmark_posts.author_id = ANY(?::bigint[]) ORDER BY id ASC"];
                 try {
                     $w_n2 = \LiteDbModel\Runtime\Leaves::executeSQL($payload_n2);
                 } catch (\Exception $err_n2) {
@@ -735,7 +735,7 @@ namespace {
             }
             // op 'n4' (executeSQL, parent:n3)
             if ($produced_n3) {
-                $payload_n4 = ["params" => [$t_n3], "sql" => "SELECT id, body, post_id FROM benchmark_comments WHERE benchmark_comments.post_id = ANY(?::@@PG_ARRAY_CAST@@) ORDER BY id ASC"];
+                $payload_n4 = ["params" => [$t_n3], "sql" => "SELECT id, body, post_id FROM benchmark_comments WHERE benchmark_comments.post_id = ANY(?::bigint[]) ORDER BY id ASC"];
                 try {
                     $w_n4 = \LiteDbModel\Runtime\Leaves::executeSQL($payload_n4);
                 } catch (\Exception $err_n4) {
