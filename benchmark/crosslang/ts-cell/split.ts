@@ -13,13 +13,14 @@
 //   含まれない: 実 driver（pg）の通信・プロトコルの解析・値の text→JS 型の変換・DB 本体。
 //
 //   node --expose-gc dist/split-build/ts-cell/split.js           （dist/split-tsconfig.json を tsc でコンパイルした後）
-//   環境変数 SPLIT_LAYER=runtime（既定）, SPLIT_ROUNDS（既定 10）, SPLIT_SCALE（既定 1.0）
+//   環境変数 SPLIT_LAYER=runtime（既定）|postgres, SPLIT_ROUNDS（既定 10）, SPLIT_SCALE（既定 1.0）
 
 import { EventEmitter } from 'node:events';
 import { deepStrictEqual } from 'node:assert';
 import { PerformanceObserver } from 'node:perf_hooks';
 import v8 from 'node:v8';
-import { PooledAsyncContext, leafHandlersAsync, pgConnectionPool, transaction } from '../../../dist/scp/index.mjs';
+import { Pool as PgPool, types as pgTypes } from 'pg';
+import { PooledAsyncContext, configurePgDeboxTypeParsers, leafHandlersAsync, pgConnectionPool, transaction } from '../../../dist/scp/index.mjs';
 import {
   bindTypedAsync,
   type CommentRow,
@@ -33,6 +34,7 @@ import {
   type UserWithPostsAndComments,
   type WriteSummary,
 } from './behaviors_postgres.js';
+import { PG_CONFIG, setupFor } from './cell.js';
 
 // ── 文（native が実際に出す文面。stub はこの文面で行を引く。違えば stub が落ちる）──
 const Q_USERS = 'SELECT id, email, name FROM benchmark_users ORDER BY id ASC LIMIT 100';
@@ -393,6 +395,18 @@ const PER_CASE: Record<Case, number> = {
   nestedCreate: 40000,
 };
 
+// 層 postgres の 1 組の回数
+const PER_CASE_PG: Record<Case, number> = {
+  findAll: 500,
+  findUnique: 1000,
+  nestedFindAll: 100,
+  nestedRelations: 20,
+  compositeRelations: 15,
+  create: 1000,
+  createMany: 500,
+  nestedCreate: 300,
+};
+
 const gc = (globalThis as { gc?: () => void }).gc;
 if (gc === undefined) {
   console.error('--expose-gc が要る: node --expose-gc …');
@@ -442,25 +456,45 @@ async function bytesPerOp(f: OpFn, emails: string[], many: NewUser[][]): Promise
   return one;
 }
 
+// 層 postgres: 本物の pg の Pool で、fixture を入れた PostgreSQL まで通す（結果の一致だけを確かめる。文と引数は層 runtime で確認済み）。
+async function openPostgres(): Promise<{ pool: StubPool; seed: () => Promise<void>; close: () => Promise<void> }> {
+  configurePgDeboxTypeParsers(pgTypes);
+  const pool = new PgPool({ ...PG_CONFIG, max: 4 });
+  const setup = setupFor('postgres');
+  for (const s of setup.schema) await pool.query(s);
+  return {
+    pool: pool as unknown as StubPool,
+    seed: async () => {
+      for (const s of [...setup.delete, ...setup.insert]) await pool.query(s);
+    },
+    close: () => pool.end(),
+  };
+}
+
 async function main(): Promise<void> {
   const layer = process.env.SPLIT_LAYER ?? 'runtime';
-  if (layer !== 'runtime') {
-    console.error(`SPLIT_LAYER=${layer}: TypeScript は層 runtime だけ（PostgreSQL の層は既存の cell で測る）`);
+  if (layer !== 'runtime' && layer !== 'postgres') {
+    console.error(`SPLIT_LAYER=${layer}: runtime か postgres を指定する`);
     process.exit(1);
   }
   const rounds = Number(process.env.SPLIT_ROUNDS ?? 10);
   const scale = Number(process.env.SPLIT_SCALE ?? 1.0);
   await verifySameWork();
   console.log('lib,lang,layer,case,surface,round,wall_ns,cpu_ns,allocs,bytes');
-  const pool = newStub();
+  const pg = layer === 'postgres' ? await openPostgres() : null;
+  const pool = pg?.pool ?? newStub();
   for (const cs of CASES) {
-    const n = Math.max(1, Math.round(PER_CASE[cs] * scale));
+    if (pg !== null) await pg.seed();
+    const n = Math.max(1, Math.round((pg === null ? PER_CASE[cs] : PER_CASE_PG[cs]) * scale));
     const nat = nativeFn(cs, pool);
     const hand = handFn(cs, pool);
     const ops: [string, OpFn][] = [
       ['native', nat],
       ['hand', hand],
     ];
+    if (pg !== null && !['create', 'createMany', 'nestedCreate'].includes(cs)) {
+      deepStrictEqual(await nat('', []), await hand('', []), `${cs}: postgres で結果が違う`);
+    }
     const prep = (m: number): [string[], NewUser[][]] => {
       const emails = Array.from({ length: m }, fresh);
       return [emails, emails.map(freshMany)];
@@ -475,12 +509,14 @@ async function main(): Promise<void> {
         const [name, f] = ops[(k + r) % 2];
         const [e, m] = prep(n);
         const [wall, cpu] = await timed(n, f, e, m);
-        const [e2, m2] = prep(n);
-        const bytes = await bytesPerOp(f, e2, m2);
-        console.log(`litedbmodel,ts,${layer},${cs},${name},${r},${wall.toFixed(1)},${cpu.toFixed(1)},,${bytes.toFixed(1)}`);
+        const [e2, m2] = pg === null ? prep(n) : [[], []];
+        // 層 postgres では bytes を取らない（再試行で同じ行を書いてしまうため。確保量は層 runtime で見る）
+        const bytes = pg === null ? (await bytesPerOp(f, e2, m2)).toFixed(1) : '';
+        console.log(`litedbmodel,ts,${layer},${cs},${name},${r},${wall.toFixed(1)},${cpu.toFixed(1)},,${bytes}`);
       }
     }
   }
+  await pg?.close();
 }
 
 await main();
