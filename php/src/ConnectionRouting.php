@@ -1205,7 +1205,8 @@ function setConfig(
         new WriterStickyClock($useWriterAfterTransaction, $writerStickyDuration, $now),
     );
     $close = new PoolCloser(static function () use ($closers): void {
-        // Close every DISTINCT closer (deduped by identity), tolerating individual failures.
+        // Close every DISTINCT closer (deduped by identity), then throw the first failure (if any).
+        $first = null;
         $seen = [];
         foreach ($closers as $c) {
             $id = spl_object_id($c);
@@ -1215,9 +1216,12 @@ function setConfig(
             $seen[$id] = true;
             try {
                 ($c)();
-            } catch (\Throwable) {
-                // best-effort close.
+            } catch (\Throwable $e) {
+                $first ??= $e;
             }
+        }
+        if ($first !== null) {
+            throw $first;
         }
     });
     return new RoutingSetup($routing, $close);

@@ -890,17 +890,20 @@ def _close_all(closers: Sequence[PoolCloser]) -> PoolCloser:
 
 
 def close_all_pools(closers: Sequence[PoolCloser]) -> None:
-    """Close every DISTINCT pool closer (deduped by identity), tolerating individual failures. Mirrors
+    """Close every DISTINCT pool closer (deduped by identity), then raise the first failure (if any). Mirrors
     the TS ``closeRouting``."""
     seen = set()
+    first: Optional[Exception] = None
     for c in closers:
         if id(c) in seen:
             continue
         seen.add(id(c))
         try:
             c()
-        except Exception:
-            pass
+        except Exception as error:
+            first = first or error
+    if first is not None:
+        raise first
 
 
 # ── The pg / mysql pool factories — sizing/keepAlive applied at CONSTRUCTION ────

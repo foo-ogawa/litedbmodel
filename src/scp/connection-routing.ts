@@ -588,14 +588,16 @@ export function buildRoutingConfig(
   return { routing, close: () => closeRouting(closers) };
 }
 
-/** Close every DISTINCT pool closer (deduped by identity), tolerating individual failures. */
+/** Close every DISTINCT pool closer (deduped by identity), then throw the first failure (if any). */
 async function closeRouting(closers: readonly PoolCloser[]): Promise<void> {
   const seen = new Set<PoolCloser>();
+  const failures: unknown[] = [];
   for (const c of closers) {
     if (seen.has(c)) continue;
     seen.add(c);
-    await c().catch(() => undefined);
+    await c().catch((e: unknown) => void failures.push(e));
   }
+  if (failures.length > 0) throw failures[0];
 }
 
 // ── read-only async scope (bridge to tx-options withReadOnly for the async body) ─

@@ -132,20 +132,24 @@ class _SqlitePrepared:
 
     def all(self, params: Sequence[Any]) -> List[Dict[str, Any]]:
         cur = self._conn.execute(self._sql, tuple(params))
-        # Straight-line, per-column-set compiled dict builder (cached) instead of a per-row
-        # `dict(zip(cols, row))` — byte-identical rows, far less per-row overhead on multi-row reads
-        # (#63 §② SQLite `Find all` hot loop). No coercion: SQLite already returns native scalars.
-        build = _row_builder_for(cur.description)
-        rows = [build(r) for r in cur.fetchall()]
-        cur.close()
-        return rows
+        try:
+            # Straight-line, per-column-set compiled dict builder (cached) instead of a per-row
+            # `dict(zip(cols, row))` — byte-identical rows, far less per-row overhead on multi-row reads
+            # (#63 §② SQLite `Find all` hot loop). No coercion: SQLite already returns native scalars.
+            build = _row_builder_for(cur.description)
+            rows = [build(r) for r in cur.fetchall()]
+            return rows
+        finally:
+            cur.close()
 
     def run(self, params: Sequence[Any]) -> RunInfo:
         cur = self._conn.execute(self._sql, tuple(params))
-        changes = cur.rowcount if cur.rowcount is not None else 0
-        last = cur.lastrowid if cur.lastrowid is not None else 0
-        cur.close()
-        return RunInfo(changes, last)
+        try:
+            changes = cur.rowcount if cur.rowcount is not None else 0
+            last = cur.lastrowid if cur.lastrowid is not None else 0
+            return RunInfo(changes, last)
+        finally:
+            cur.close()
 
 
 class SqliteDriver:
@@ -918,21 +922,31 @@ def _conn_all(conn: Any, sql: str, params: Sequence[Any], xform, emulate_returni
 def _atomically(conn: Any, steps):
     """Run the RETURNING emulation's steps as ONE unit: inside the connection's open transaction, or in
     their own BEGIN … COMMIT (ROLLBACK when a step — the fail-closed recovery included — fails, so its
-    write does not survive). Whether a transaction is open is the SERVER's answer: PyMySQL keeps the
+    write does not survive; the step's own failure is raised). A connection whose COMMIT or ROLLBACK failed
+    is closed: its transaction may still be open, and the pool must not hand it out again.
+    Whether a transaction is open is the SERVER's answer: PyMySQL keeps the
     status flags of the last OK/EOF packet in ``server_status``, whoever issued the BEGIN."""
     if conn.server_status & _SERVER_STATUS_IN_TRANS:
         return steps()
     cur = conn.cursor()
-    cur.execute("BEGIN")
     try:
-        result = steps()
-    except BaseException:
-        cur.execute("ROLLBACK")
+        cur.execute("BEGIN")
+        try:
+            result = steps()
+        except BaseException:
+            try:
+                cur.execute("ROLLBACK")
+            except Exception:
+                _close_quietly(conn)
+            raise
+        try:
+            cur.execute("COMMIT")
+        except BaseException:
+            _close_quietly(conn)
+            raise
+        return result
+    finally:
         cur.close()
-        raise
-    cur.execute("COMMIT")
-    cur.close()
-    return result
 
 
 def _conn_returning(conn: Any, rs: _MysqlReselect, params: Sequence[Any], xform) -> List[Dict[str, Any]]:
@@ -940,9 +954,11 @@ def _conn_returning(conn: Any, rs: _MysqlReselect, params: Sequence[Any], xform)
     if rs.before:
         rows = _conn_select(conn, xform(rs.select_sql), _bind_reselect(rs.binds, list(params), 0, 0))
         cur = conn.cursor()
-        cur.execute(xform(rs.write_sql), tuple(params))
-        affected = cur.rowcount
-        cur.close()
+        try:
+            cur.execute(xform(rs.write_sql), tuple(params))
+            affected = cur.rowcount
+        finally:
+            cur.close()
         # The DELETE must have removed exactly the locked pre-image.
         return _check_recovered(rows, _written_row_count(rs.written, affected), rs.write_sql)
     if rs.lock_sql:
@@ -950,8 +966,10 @@ def _conn_returning(conn: Any, rs: _MysqlReselect, params: Sequence[Any], xform)
         # WHERE re-evaluated after it).
         keys = _conn_select(conn, xform(rs.lock_sql), _bind_reselect(rs.lock_binds, list(params), 0, 0))
         cur = conn.cursor()
-        cur.execute(xform(rs.write_sql), tuple(params))
-        cur.close()
+        try:
+            cur.execute(xform(rs.write_sql), tuple(params))
+        finally:
+            cur.close()
         if not keys:
             return []
         key_values = [k[c] for k in keys for c in rs.key_cols]
@@ -961,17 +979,18 @@ def _conn_returning(conn: Any, rs: _MysqlReselect, params: Sequence[Any], xform)
         _conn_select(conn, rs.anchor_sql, [])
     cur = conn.cursor()
     try:
-        cur.execute(xform(rs.write_sql), tuple(params))
-    except Exception as e:
-        # An insert-or-ignore's duplicate key: the conflict it skips — it wrote nothing (only the
-        # statement rolled back). PyMySQL raises it as an IntegrityError whose args[0] is the error number.
+        try:
+            cur.execute(xform(rs.write_sql), tuple(params))
+        except Exception as e:
+            # An insert-or-ignore's duplicate key: the conflict it skips — it wrote nothing (only the
+            # statement rolled back). PyMySQL raises it as an IntegrityError whose args[0] is the error number.
+            if rs.duplicate_is_skip and e.args and e.args[0] == _MYSQL_ER_DUP_ENTRY:
+                return []
+            raise
+        last_id = cur.lastrowid or 0
+        affected = cur.rowcount
+    finally:
         cur.close()
-        if rs.duplicate_is_skip and e.args and e.args[0] == _MYSQL_ER_DUP_ENTRY:
-            return []
-        raise
-    last_id = cur.lastrowid or 0
-    affected = cur.rowcount
-    cur.close()
     # A write that wrote no row (an INSERT IGNORE that hit a conflict) returns nothing.
     written = _written_row_count(rs.written, affected)
     if written == 0:
@@ -983,20 +1002,23 @@ def _conn_returning(conn: Any, rs: _MysqlReselect, params: Sequence[Any], xform)
 def _conn_select(conn: Any, sql: str, params: Sequence[Any]) -> List[Dict[str, Any]]:
     """Run one already-transformed row-returning statement on ``conn`` and materialize its rows."""
     cur = conn.cursor()
-    cur.execute(sql, tuple(params))
-    rows = _fetch_all(cur)
-    cur.close()
-    return rows
+    try:
+        cur.execute(sql, tuple(params))
+        return _fetch_all(cur)
+    finally:
+        cur.close()
 
 
 def _conn_run(conn: Any, sql: str, params: Sequence[Any], xform) -> RunInfo:
     """Run a non-returning write on ``conn`` and report the affected summary."""
     cur = conn.cursor()
-    cur.execute(xform(sql), tuple(params))
-    changes = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
-    last = cur.lastrowid if getattr(cur, "lastrowid", None) is not None else 0
-    cur.close()
-    return RunInfo(changes, last)
+    try:
+        cur.execute(xform(sql), tuple(params))
+        changes = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
+        last = cur.lastrowid if getattr(cur, "lastrowid", None) is not None else 0
+        return RunInfo(changes, last)
+    finally:
+        cur.close()
 
 
 class _PooledPrepared:
@@ -1104,9 +1126,10 @@ class _PooledDriver:
         except BaseException as error:
             # The pool's connections are autocommit, so a SQL error (constraint violation, syntax error,
             # statement_timeout) leaves the session usable: return it. DISCARD only a connection error
-            # (dropped mid-statement) or a non-Exception interruption (KeyboardInterrupt etc. can land
+            # (dropped mid-statement, or closed by the runtime because its transaction could not be ended)
+            # or a non-Exception interruption (KeyboardInterrupt etc. can land
             # mid-statement), whose state is unknown. #330 defect 1.
-            if is_connection_error(error) or not isinstance(error, Exception):
+            if is_connection_error(error) or not isinstance(error, Exception) or getattr(conn, "open", True) is False:
                 self._pool.discard(conn)
             else:
                 self._pool.release(conn)
@@ -1117,9 +1140,11 @@ class _PooledDriver:
     def exec_ddl(self, statements: Sequence[str]) -> None:
         def run_all(conn):
             cur = conn.cursor()
-            for stmt in statements:
-                cur.execute(stmt)
-            cur.close()
+            try:
+                for stmt in statements:
+                    cur.execute(stmt)
+            finally:
+                cur.close()
 
         self._with_conn(run_all)
 

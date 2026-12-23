@@ -577,3 +577,21 @@ def test_idle_connection_is_closed_by_the_pool():
     assert pool.acquire() is held  # reused before its idle time ran out ⇒ still open
     assert not held.closed
     pool.close()
+
+
+def test_close_closes_every_pool_and_raises_the_first_failure():
+    closed = []
+
+    def factory(config, role):
+        def close():
+            closed.append(role)
+            raise RuntimeError(f"{role} did not close")
+
+        return _FakePool(role), close
+
+    _, close = build_routing_config(
+        [ConnectionSetup(pool_factory=factory, config=ConnectionConfig(driver="postgres"), separate_writer=True)]
+    )
+    with pytest.raises(RuntimeError, match="reader did not close"):
+        close()
+    assert closed == ["reader", "writer"]

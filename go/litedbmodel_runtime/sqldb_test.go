@@ -2,8 +2,10 @@ package litedbmodel_runtime
 
 import (
 	"database/sql"
+	"errors"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
@@ -75,5 +77,25 @@ func TestJSONPayloadKeepsAFloatOutsideInt64(t *testing.T) {
 		if got := string(appendJSON(nil, wire.WireFloat(in))); got != want {
 			t.Errorf("appendJSON(%v): got %s, want %s", in, got, want)
 		}
+	}
+}
+
+// uncountedDB is a SQLDB whose driver cannot tell how many rows a write changed.
+type uncountedDB struct{ SQLDB }
+
+type uncountedResult struct{}
+
+var errUncounted = errors.New("no RowsAffected available")
+
+func (uncountedResult) RowsAffected() (int64, error) { return 0, errUncounted }
+func (uncountedResult) LastInsertId() (int64, error) {
+	return 0, errors.New("no LastInsertId available")
+}
+
+func (uncountedDB) Exec(string, ...any) (sql.Result, error) { return uncountedResult{}, nil }
+
+func TestExecWriteReturnsTheFailureToCountTheRows(t *testing.T) {
+	if _, _, err := execWrite(uncountedDB{}, "UPDATE t SET a = 1", nil); err == nil || !strings.Contains(err.Error(), errUncounted.Error()) {
+		t.Fatalf("want the RowsAffected failure, got %v", err)
 	}
 }

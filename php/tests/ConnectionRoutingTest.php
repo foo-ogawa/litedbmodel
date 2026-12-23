@@ -8,7 +8,11 @@ use LiteDbModel\Runtime\ConnectionConfig;
 use LiteDbModel\Runtime\ConnectionRegistry;
 use LiteDbModel\Runtime\ConnectionRegistryBuilder;
 use LiteDbModel\Runtime\PdoPool;
+use LiteDbModel\Runtime\ConnectionSetup;
 use LiteDbModel\Runtime\PdoPoolFactory;
+use LiteDbModel\Runtime\PoolCloser;
+use LiteDbModel\Runtime\PoolFactory;
+use LiteDbModel\Runtime\ResolvedConnectionConfig;
 use LiteDbModel\Runtime\PdoDriver;
 use LiteDbModel\Runtime\ReaderWriterPools;
 use LiteDbModel\Runtime\RoutingConfig;
@@ -18,6 +22,7 @@ use LiteDbModel\Runtime\Connection;
 use LiteDbModel\Runtime\RunInfo;
 use PHPUnit\Framework\TestCase;
 
+use function LiteDbModel\Runtime\buildRoutingConfig;
 use function LiteDbModel\Runtime\inWriterScope;
 use function LiteDbModel\Runtime\resolveConnectionConfig;
 use function LiteDbModel\Runtime\resolvePool;
@@ -401,6 +406,36 @@ final class ConnectionRoutingTest extends TestCase
         // A commit at clock t=0 arms the sticky clock.
         $sticky->mark();
         $this->assertSame($writer, resolvePool(new StatementIntent(write: false), $routing));
+    }
+
+    public function testCloseClosesEveryPoolAndThrowsTheFirstFailure(): void
+    {
+        $closed = [];
+        $factory = new class ($closed) implements PoolFactory {
+            /** @param list<string> $closed */
+            public function __construct(private array &$closed)
+            {
+            }
+
+            public function build(ResolvedConnectionConfig $config, string $role): array
+            {
+                return [
+                    'pool' => new FakePool($role),
+                    'close' => new PoolCloser(function () use ($role): void {
+                        $this->closed[] = $role;
+                        throw new \RuntimeException("{$role} did not close");
+                    }),
+                ];
+            }
+        };
+        $setup = buildRoutingConfig([new ConnectionSetup($factory, new ConnectionConfig(driver: 'sqlite'), separateWriter: true)]);
+        try {
+            ($setup->close)();
+            self::fail('expected the first failure');
+        } catch (\RuntimeException $e) {
+            self::assertSame('reader did not close', $e->getMessage());
+        }
+        self::assertSame(['reader', 'writer'], $closed);
     }
 }
 

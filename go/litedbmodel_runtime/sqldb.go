@@ -345,15 +345,22 @@ func execWrite(db SQLDB, query string, args []any) (changes int64, lastInsert in
 		if e != nil {
 			return 0, 0, e
 		}
-		changes, _ = res.RowsAffected()
-		lastInsert, _ = res.LastInsertId()
-		return changes, lastInsert, nil
+		return writeSummary(res)
 	}
 	res, e := db.Exec(query, args...)
 	if e != nil {
 		return 0, 0, mapSqliteError(e)
 	}
-	changes, _ = res.RowsAffected()
+	return writeSummary(res)
+}
+
+// writeSummary reads a write's counts. LastInsertId fails on a driver without one (PostgreSQL), which is not a
+// failure of the write: its value is then 0.
+func writeSummary(res sql.Result) (changes int64, lastInsert int64, err error) {
+	changes, err = res.RowsAffected()
+	if err != nil {
+		return 0, 0, mapSqliteError(err)
+	}
 	lastInsert, _ = res.LastInsertId()
 	return changes, lastInsert, nil
 }

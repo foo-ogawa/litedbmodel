@@ -664,7 +664,11 @@ final class MysqlReturningStatement extends \PDOStatement
         try {
             $rows = $steps();
         } catch (\Throwable $e) {
-            $this->pdo->rollBack();
+            try {
+                $this->pdo->rollBack();
+            } catch (\Throwable) {
+                // $e is what the caller acts on; a rollback fails when the connection is already gone.
+            }
             throw $e;
         }
         $this->pdo->commit();
