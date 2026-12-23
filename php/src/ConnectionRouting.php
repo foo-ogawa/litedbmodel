@@ -496,7 +496,7 @@ function assertTxDbAgrees(?string $db, ?string $txDb): void
 
 function assertRoutableNamedDb(?string $db, string $contextDescription): void
 {
-    if (effectiveConnection($db) === DEFAULT_CONNECTION) {
+    if ($db === null || effectiveConnection($db) === DEFAULT_CONNECTION) {
         return;
     }
     throw new \RuntimeException(
@@ -854,6 +854,12 @@ final class RoutingExecutionContext extends ExecutionContext
         return $this->connection;
     }
 
+    /** The writer pool of the connection this ctx's transaction opens on ({@see $connection}). */
+    public function transactionPool(): ?PdoPool
+    {
+        return $this->routing->registry->pairFor($this->connection)->writer;
+    }
+
     /**
      * Resolve WHICH connection a statement runs on (§3). STEP 1: the tx-owned (pinned) connection wins
      * (the base ctx's `$pinned` — a named-DB tx runs entirely on it, for every statement of the tx's own database;
@@ -935,7 +941,7 @@ final class RoutingExecutionContext extends ExecutionContext
  * A statement error releases it as `$destroy`, so a reset that fails too does not replace the error. This is
  * the PHP analogue of the TS `PooledAsyncContext.connectionFor` per-statement acquire/run/release wrapper.
  */
-final class RoutedConnection implements Connection
+final class RoutedConnection implements PositionalConnection
 {
     public function __construct(private readonly PdoPool $pool)
     {
@@ -943,28 +949,28 @@ final class RoutedConnection implements Connection
 
     public function execute(string $sql, array $params): array
     {
-        $conn = $this->pool->acquire();
-        try {
-            $rows = $conn->execute($sql, $params);
-        } catch (\Throwable $e) {
-            $this->pool->release($conn, true);
-            throw $e;
-        }
-        $this->pool->release($conn, false);
-        return $rows;
+        return $this->checkedOut(static fn (Connection $conn): array => $conn->execute($sql, $params));
+    }
+
+    public function rows(string $sql, array $params, array $columns): array
+    {
+        return $this->checkedOut(static fn (Connection $conn): array => $conn instanceof PositionalConnection
+            ? $conn->rows($sql, $params, $columns)
+            : positionalRows($conn->execute($sql, $params), $columns));
+    }
+
+    public function namedRows(string $sql, array $params, ?array &$at): array
+    {
+        return $this->checkedOut(static function (Connection $conn) use ($sql, $params, &$at): array {
+            return $conn instanceof PositionalConnection
+                ? $conn->namedRows($sql, $params, $at)
+                : positionalNamedRows($conn->execute($sql, $params), $at);
+        });
     }
 
     public function run(string $sql, array $params): RunInfo
     {
-        $conn = $this->pool->acquire();
-        try {
-            $info = $conn->run($sql, $params);
-        } catch (\Throwable $e) {
-            $this->pool->release($conn, true);
-            throw $e;
-        }
-        $this->pool->release($conn, false);
-        return $info;
+        return $this->checkedOut(static fn (Connection $conn): RunInfo => $conn->run($sql, $params));
     }
 
     public function control(string $sql): void
@@ -973,14 +979,29 @@ final class RoutedConnection implements Connection
         // the PINNED tx connection (a {@see TxConnectionAdapter}, which wins in `connectionFor`), so
         // this non-tx routed path is not the tx-control terminal in practice; it is implemented
         // faithfully (acquire → control → release) to satisfy the {@see Connection} contract.
+        $this->checkedOut(static function (Connection $conn) use ($sql): void {
+            $conn->control($sql);
+        });
+    }
+
+    /**
+     * Run ONE statement on a connection acquired from the pool, and release it.
+     *
+     * @template T
+     * @param callable(Connection): T $statement
+     * @return T
+     */
+    private function checkedOut(callable $statement): mixed
+    {
         $conn = $this->pool->acquire();
         try {
-            $conn->control($sql);
+            $result = $statement($conn);
         } catch (\Throwable $e) {
             $this->pool->release($conn, true);
             throw $e;
         }
         $this->pool->release($conn, false);
+        return $result;
     }
 }
 
@@ -1088,8 +1109,9 @@ final class PdoPoolFactory implements PoolFactory
      * Construct a `\PDO` from the config's connection params, applying `keepAlive` →
      * {@see PDO::ATTR_PERSISTENT} and, for the server dialects, `connectTimeoutMillis` →
      * {@see PDO::ATTR_TIMEOUT} (whole seconds, rounded up) at construction. PG → {@see PgLivePdo},
-     * MySQL → {@see MysqlLivePdo} (the dialect-adapting subclasses), SQLite → a plain `\PDO` (where
-     * `ATTR_TIMEOUT` is the busy-lock wait, not a connect bound, so it is not set).
+     * MySQL → {@see MysqlLivePdo} (the dialect-adapting subclasses), SQLite → a plain `\PDO` with foreign keys
+     * enforced, as the other runtimes open it (`ATTR_TIMEOUT` is the busy-lock wait there, not a connect bound,
+     * so it is not set).
      */
     private static function connectFromConfig(ResolvedConnectionConfig $config): \PDO
     {
@@ -1097,7 +1119,9 @@ final class PdoPoolFactory implements PoolFactory
         // keepAlive → a persistent connection (the PHP analogue of a warm pooled connection).
         if ($config->keepAlive) {
             // A string is the key PHP shares the persistent connection by (besides the DSN and the user).
-            $opts[\PDO::ATTR_PERSISTENT] = implode('; ', sessionStatements($config)) ?: true;
+            // A connection opened with other options, or without these, is not this one.
+            $key = $config->driver === 'mysql' ? ['found rows'] : [];
+            $opts[\PDO::ATTR_PERSISTENT] = implode('; ', [...$key, ...sessionStatements($config)]) ?: true;
         }
         $connectTimeoutSeconds = (int) ceil($config->connectTimeoutMillis / 1000);
         switch ($config->driver) {
@@ -1108,7 +1132,7 @@ final class PdoPoolFactory implements PoolFactory
             case 'mysql':
                 $dsn = "mysql:host={$config->host};port={$config->port};dbname={$config->database}";
                 $opts[\PDO::ATTR_TIMEOUT] = $connectTimeoutSeconds;
-                $opts[\PDO::ATTR_EMULATE_PREPARES] = false;
+                $opts += MysqlLivePdo::options();
                 // connectTimeoutMillis = 0 (no limit): pdo_mysql reads ATTR_TIMEOUT 0 as "none given"
                 // and bounds the TCP connect by default_socket_timeout, so that ini is lifted to -1 (no
                 // limit) for this construction only.
@@ -1116,16 +1140,16 @@ final class PdoPoolFactory implements PoolFactory
                     ? ini_set('default_socket_timeout', '-1')
                     : false;
                 try {
-                    $pdo = new MysqlLivePdo($dsn, (string) $config->user, (string) $config->password, $opts);
+                    return new MysqlLivePdo($dsn, (string) $config->user, (string) $config->password, $opts);
                 } finally {
                     if (is_string($previousSocketTimeout)) {
                         ini_set('default_socket_timeout', $previousSocketTimeout);
                     }
                 }
-                $pdo->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [MysqlReturningStatement::class, [$pdo]]);
-                return $pdo;
             case 'sqlite':
-                return new \PDO("sqlite:{$config->database}", null, null, $opts);
+                $pdo = new \PDO("sqlite:{$config->database}", null, null, $opts);
+                $pdo->exec('PRAGMA foreign_keys = ON');
+                return $pdo;
             default:
                 throw new \RuntimeException("scp connection routing: unknown driver '{$config->driver}'");
         }
@@ -1316,18 +1340,8 @@ function routedTransaction(
         $connection,
     );
 
-    // The tx's connection is CHECKED OUT of the writer pool, as every routed statement's is
-    // ({@see RoutedConnection}): `acquire()` applies the config's session statements (queryTimeout /
-    // searchPath / charset) on the `\PDO` the tx then BEGINs on, and `release()` resets them after it —
-    // as `$destroy` when the tx failed, the same rule a failed routed statement follows.
-    $conn = $writerPool->acquire();
-    try {
-        $result = transaction($txCtx, $fn, $opts, $dialectName);
-    } catch (\Throwable $e) {
-        $writerPool->release($conn, true);
-        throw $e;
-    }
-    $writerPool->release($conn, false);
+    // transaction() checks the connection out of that pool ({@see withTransactionConnection()}).
+    $result = transaction($txCtx, $fn, $opts, $dialectName);
     // C1 writer-sticky: a COMMITTED tx arms the sticky clock (a rollbackOnly dry-run committed nothing),
     // unless this tx opted out per-transaction (#134 — `useWriterAfterTransaction: false`). The GLOBAL
     // setting still wins the other way: mark() is a no-op on a clock the deployment disabled.

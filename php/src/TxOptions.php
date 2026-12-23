@@ -22,26 +22,14 @@ namespace LiteDbModel\Runtime;
  * mirrors v1 `DBModel.ts` (`transaction` :2787, `checkWriteAllowed` :886, `isRetryableError` :2865)
  * but on the SCP seam.
  *
- * ## The typed-code retryable classifier is LOAD-BEARING (go #83 audit lesson)
+ * ## The retry decision reads the driver's code
  *
- * The retryable classification extracts the driver error CODE **TYPED** — a {@see \PDOException}
- * carries the standard `errorInfo` triple `[SQLSTATE, driverCode, driverMessage]`. For PG the
- * SQLSTATE is `errorInfo[0]` (`40001` serialization_failure / `40P01` deadlock_detected); for MySQL
- * the numeric errno is `errorInfo[1]` (`1213` ER_LOCK_DEADLOCK / `1205` ER_LOCK_WAIT_TIMEOUT). This
- * is the PRIMARY, driver-version-independent classifier — it does NOT string-match. The go port's
- * first attempt shipped the typed block as DEAD CODE (the live driver error was flattened to a
- * plain-string failure before it reached the classifier, so only the string-substring fallback ever
- * fired — esp. at COMMIT, where a PG 40001 write-skew or a MySQL 1213 deadlock actually surfaces).
- *
- * For PARITY with rust/go/py the PHP tx runtime maps a raw {@see \PDOException} into the
- * {@see SqlFailure} envelope (retaining the concrete error on `$wrapped` + `getPrevious()` — the go
- * `SqlFailure.Unwrap()` analogue) BEFORE the retry classifier sees it. So the LIVE retry path
- * classifies a PG 40001 / MySQL 1213 THROUGH the envelope, exactly like go/rust/py:
- * {@see isRetryableTxError()} TRAVERSES the wrapped chain ({@see retryableByTypedCode()}) to reach the
- * concrete {@see \PDOException}'s `errorInfo`. The message-substring match is a belt-and-suspenders
- * FALLBACK for a type-erased error; it is EXERCISE-DISABLABLE ({@see disableRetryStringFallback()})
- * so the live regression test can prove the typed path alone still classifies live 40001 / 1213
- * (guarding against silent rot back to dead code — the exact defect go #83's audit caught).
+ * A {@see \PDOException} carries the standard `errorInfo` triple `[SQLSTATE, driverCode, driverMessage]`. For
+ * PG the SQLSTATE is `errorInfo[0]` (`40001` serialization_failure / `40P01` deadlock_detected); for MySQL the
+ * errno is `errorInfo[1]` (`1213` ER_LOCK_DEADLOCK / `1205` ER_LOCK_WAIT_TIMEOUT). {@see transaction()} maps
+ * the error to a {@see SqlFailure} that keeps it, and {@see isRetryableTxError()} reads the code through that
+ * (and through whatever else wrapped it). The message is not read for a number: it can hold any value of the
+ * statement.
  */
 
 // ── Isolation level (the portable enum + per-dialect SQL) ─────────────────────
@@ -196,47 +184,8 @@ final class TransactionOptions
 // ── Retryable-error classification (per dialect) ──────────────────────────────
 
 /**
- * The exercise-only toggle behind {@see isRetryableTxError()}'s string FALLBACK. When true, the
- * classifier SKIPS the message-substring fallback so the PRIMARY typed-code path (`errorInfo`
- * SQLSTATE/errno traversed through the wrapped {@see \PDOException}) must stand on its own. It exists
- * ONLY for the live regression test that proves the typed extraction is genuinely load-bearing
- * (guarding against the typed block silently rotting back to dead code — the defect go #83's audit
- * caught); production never sets it. Process-level (1-req-1-process); the regression test flips it
- * serially and restores it in a `finally`.
- */
-final class RetryClassifierFlags
-{
-    /** @internal exercise-only — see {@see disableRetryStringFallback()}. */
-    public static bool $disableStringFallback = false;
-
-    /**
-     * @internal exercise-only. When true, {@see iterErrorChain()} yields ONLY the top-of-chain error
-     *           (no traversal into `$wrapped` / `getPrevious()`), so the typed classifier can NOT reach
-     *           a concrete {@see \PDOException} that was mapped into a {@see SqlFailure} at COMMIT time.
-     *           This is the FAITHFUL NEUTER used by the live retry RED proof: with the string fallback
-     *           ALSO off, a mapped live 40001 / 1213 can no longer be classified retryable — so the
-     *           loser can't retry and gives up (RED). It proves the wrapped-chain traversal (the go
-     *           `SqlFailure.Unwrap()` analogue) is genuinely load-bearing on the live retry path, not
-     *           dead code (the exact defect go #83's audit caught). Production never sets it.
-     */
-    public static bool $neuterWrappedChain = false;
-}
-
-/**
- * @internal Set/clear the string-fallback disable flag (exercise-only). Returns the prior value so the
- *           caller can restore it. Used ONLY by the live typed-retry regression proof.
- */
-function disableRetryStringFallback(bool $disable): bool
-{
-    $prior = RetryClassifierFlags::$disableStringFallback;
-    RetryClassifierFlags::$disableStringFallback = $disable;
-    return $prior;
-}
-
-/**
- * Yield `$error` then every wrapped/caused error reachable via {@see SqlFailure::$wrapped} /
- * `getPrevious()` — so the typed classifier reaches a concrete {@see \PDOException} even when it was
- * mapped into a {@see SqlFailure} at COMMIT time. Bounded + cycle-guarded.
+ * `$error` then every wrapped/caused error reachable via {@see SqlFailure::$wrapped} / `getPrevious()`, so a
+ * classifier reaches the driver's own {@see \PDOException}. Cycle-guarded.
  *
  * @return list<\Throwable>
  */
@@ -248,13 +197,6 @@ function iterErrorChain(\Throwable $error): array
     while ($cur !== null && !in_array(spl_object_id($cur), $seen, true)) {
         $seen[] = spl_object_id($cur);
         $out[] = $cur;
-        // EXERCISE-ONLY neuter (the live retry RED proof): stop at the top of the chain so the typed
-        // classifier can't reach a mapped-away concrete \PDOException (proving the traversal is load-bearing).
-        if (RetryClassifierFlags::$neuterWrappedChain) {
-            break;
-        }
-        // `$wrapped` is the explicit retained driver error (go Unwrap() analogue); getPrevious() is set
-        // by `new SqlFailure(.., $wrapped)` (which threads it as $previous).
         $next = $cur instanceof SqlFailure ? $cur->wrapped : null;
         $next ??= $cur->getPrevious();
         $cur = $next;
@@ -263,8 +205,8 @@ function iterErrorChain(\Throwable $error): array
 }
 
 /**
- * The PG SQLSTATE + MySQL errno for `$err` if it is a {@see \PDOException}, from the standard
- * `errorInfo` triple `[SQLSTATE, driverCode, driverMessage]`. TYPED extraction — NOT a string match.
+ * The SQLSTATE and the driver's own code of `$err`, from the standard `errorInfo` triple `[SQLSTATE,
+ * driverCode, driverMessage]`.
  *
  *   - PG: `errorInfo[0]` is the 5-char SQLSTATE (e.g. `40001`); PDO_pgsql sets it on EVERY server
  *     error (including one raised at COMMIT, e.g. a SERIALIZABLE write-skew 40001).
@@ -283,11 +225,7 @@ function pdoErrorCodes(\PDOException $err): array
 
 /**
  * Does any error in `$error`'s wrapped chain carry a retryable PG SQLSTATE (40001/40P01) or MySQL
- * errno (1213/1205)? This is the PRIMARY, driver-version-independent classifier — it does NOT
- * string-match. It is the load-bearing live path: a PG 40001 raised at COMMIT is mapped into a
- * {@see SqlFailure} whose `$wrapped` / `getPrevious()` re-exposes the concrete {@see \PDOException},
- * and this reaches its `errorInfo`. Mirrors go `retryableByTypedCode` (`errors.As` on the concrete
- * driver error via `SqlFailure.Unwrap()`) / python `retryable_by_typed_code`.
+ * errno (1213/1205)? Mirrors go `retryableByTypedCode` / python `retryable_by_typed_code`.
  */
 function retryableByTypedCode(\Throwable $error): bool
 {
@@ -309,13 +247,26 @@ function retryableByTypedCode(\Throwable $error): bool
 }
 
 /**
- * Is `$error` a broken/stale connection (retryable via reconnect)? A message/-code heuristic matching
- * `src/connection-errors.ts` (`isConnectionError`) plus the PDO_pgsql / PDO_mysql connection-closed
- * phrasings. A dropped/reset/refused connection reconnects on the next attempt (a fresh connection).
- * Mirrors rust/go/py `is_connection_error`.
+ * Is `$error` a broken/stale connection (retryable via reconnect)? A driver error that carries a code of the
+ * server or of the MySQL client is decided by the code: its message can hold any value of the statement. A
+ * loss libpq reports has no code of its own (`HY000`, or class 08), and an error of another library has none
+ * either; those are decided by the message (the phrasings of `src/connection-errors.ts` and of PDO).
  */
 function isConnectionError(\Throwable $error): bool
 {
+    foreach (iterErrorChain($error) as $e) {
+        if ($e instanceof \PDOException) {
+            ['sqlstate' => $state, 'errno' => $errno] = pdoErrorCodes($e);
+            // CR_SERVER_GONE_ERROR / CR_SERVER_LOST / CR_SERVER_LOST_EXTENDED, admin_shutdown / crash_shutdown
+            if (in_array($errno, [2006, 2013, 2055], true) || $state === '57P01' || $state === '57P02') {
+                return true;
+            }
+            if ($errno >= 1000 || ($state !== null && $state !== 'HY000' && !str_starts_with($state, '08'))) {
+                return false;
+            }
+            break;
+        }
+    }
     $m = $error->getMessage();
     return str_contains($m, 'Connection terminated')
         || str_contains($m, 'Client has encountered a connection error')
@@ -335,49 +286,25 @@ function isConnectionError(\Throwable $error): bool
 
 /**
  * Is `$error` a RETRYABLE transaction failure — a deadlock, a serialization failure, or a broken
- * connection — for which re-running the whole transaction can succeed? Classification is by the
- * driver's stable error CODE first (PG SQLSTATE / MySQL errno via {@see \PDOException::$errorInfo},
- * traversed through the wrapped chain), with the v1 message substrings as a FALLBACK (mirrors TS
- * `isRetryableTxError` / rust / go / py). A data conflict (unique/FK/check) is NOT retryable —
- * re-running would fail identically.
+ * connection — for which re-running the whole transaction can succeed? A data conflict (unique/FK/check) is
+ * NOT: re-running would fail identically.
  *
- * Codes (per dialect):
  *   - **postgres** SQLSTATE: `40001` serialization_failure, `40P01` deadlock_detected.
  *   - **mysql** errno: `1213` ER_LOCK_DEADLOCK, `1205` ER_LOCK_WAIT_TIMEOUT.
  *   - **connection errors** (either dialect): via {@see isConnectionError()}.
- *
- * The typed-code extraction ({@see retryableByTypedCode()}, traversing the wrapped chain to the
- * concrete {@see \PDOException}) is the PRIMARY, load-bearing mechanism — NOT dead code behind the
- * string match. The string fallback is EXERCISE-DISABLABLE ({@see disableRetryStringFallback()}) so
- * the live regression proves the typed path alone catches PG 40001 + MySQL 1213 (the go #83 audit
- * lesson).
  */
 function isRetryableTxError(\Throwable $error): bool
 {
-    if (isConnectionError($error)) {
-        return true;
+    return isConnectionError($error) || retryableByTypedCode($error);
+}
+
+/** A statement issued on a transaction's context after the transaction ended. Twin of the TS `TransactionClosedError`. */
+final class TransactionClosedError extends \RuntimeException
+{
+    public function __construct()
+    {
+        parent::__construct('Query issued after the transaction function settled.');
     }
-    // PRIMARY: stable CODE via the concrete driver error (reachable through the wrapped chain).
-    if (retryableByTypedCode($error)) {
-        return true;
-    }
-    // FALLBACK: the v1 message substrings (driver-version-independent phrasing) — belt-and-suspenders
-    // for a type-erased error. Disablable in tests to prove the typed path is load-bearing.
-    if (RetryClassifierFlags::$disableStringFallback) {
-        return false;
-    }
-    $m = $error->getMessage();
-    return str_contains($m, '40001')
-        || str_contains($m, '40P01')
-        || str_contains($m, '1213')
-        || str_contains($m, '1205')
-        || str_contains($m, 'The transaction might succeed if retried')
-        || str_contains($m, 'try restarting transaction')
-        || str_contains($m, 'could not serialize access due to concurrent update')
-        || str_contains($m, 'could not serialize access')
-        || str_contains($m, 'Deadlock found')
-        || str_contains($m, 'deadlock detected')
-        || str_contains($m, 'Lock wait timeout exceeded');
 }
 
 // ── write=tx guards (mirror v1 `checkWriteAllowed`, DBModel.ts:886) ────────────

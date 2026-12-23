@@ -7,16 +7,13 @@ namespace LiteDbModel\Runtime;
 /**
  * litedbmodel v2 SCP — Error Mapping (PHP port of src/scp/errors.ts, WS7d #33; spec §11 item 5).
  *
- * Maps a PDO driver error to an SCP {@link SqlFailure}: a structured Failure with a stable
- * `kind` and the bc Execution-Plan Policy Kind the runtime honors (fail / retry / continue).
- * The SQL handler returns `{error}` to bc's `runBehavior`; a `fail`-policy node re-throws through
- * `runPlan` (`OP_FAILED`), so the driver surfaces this structured failure at the boundary.
+ * Classifies a PDO driver error of any of the three databases as a {@link SqlFailure}: a stable `kind`, the bc
+ * Execution-Plan Policy Kind the runtime honors (fail / retry), which constraint was violated, and the driver's
+ * own error. {@see of()} classifies whatever a call threw; {@see transaction()} throws one.
  *
- * The mapping is closed and explicit (no silent catch-all that hides a driver error). The TS
- * reference keys off better-sqlite3's `SQLITE_*` string `code`; PDO SQLite exposes the SQLite
- * extended result code via `errorInfo[1]` (int) and an SQLSTATE class in `getCode()`. This port
- * derives the SAME `SQLITE_*` family from the PDO error so the message embeds it (surviving bc's
- * `OP_FAILED` wrap) and re-mapping at the boundary reproduces the same kind/policy/code.
+ * The classification reads the error's CODE — PostgreSQL's SQLSTATE, MySQL's errno, SQLite's result code. PDO
+ * answers SQLite's basic result code only, so which constraint a SQLite violation is comes from the driver's
+ * message, which has no values in it.
  */
 final class SqlFailure extends \RuntimeException
 {
@@ -25,19 +22,26 @@ final class SqlFailure extends \RuntimeException
     public const KIND_RETRYABLE = 'retryable';
     public const KIND_DRIVER = 'driver_error';
 
+    public const UNIQUE = 'unique';
+    public const FOREIGN_KEY = 'foreign_key';
+    public const NOT_NULL = 'not_null';
+    public const CHECK = 'check';
+
+    /** PostgreSQL SQLSTATE / MySQL errno => the constraint it reports. */
+    private const CODES = [
+        '23505' => self::UNIQUE, 1062 => self::UNIQUE, 1022 => self::UNIQUE, 1169 => self::UNIQUE, 1586 => self::UNIQUE,
+        '23503' => self::FOREIGN_KEY, '23001' => self::FOREIGN_KEY,
+        1451 => self::FOREIGN_KEY, 1452 => self::FOREIGN_KEY, 1216 => self::FOREIGN_KEY, 1217 => self::FOREIGN_KEY,
+        '23502' => self::NOT_NULL, 1048 => self::NOT_NULL, 1364 => self::NOT_NULL,
+        '23514' => self::CHECK, 3819 => self::CHECK, 4025 => self::CHECK,
+    ];
+
     /**
-     * @param \Throwable|null $wrapped the ORIGINAL concrete driver error (a live {@see \PDOException})
-     *        when this failure maps a live-DB error (Phase B / #85). {@see fromPdo()} flattens the
-     *        driver TEXT into the message, but a text string is OPAQUE to a TYPED classifier — so
-     *        {@see \LiteDbModel\Runtime\isRetryableTxError()}'s SQLSTATE/errno extraction (the robust,
-     *        driver-version-independent classifier) would be DEAD CODE unless the concrete error stays
-     *        reachable. `$wrapped` (the go `SqlFailure.Unwrap()` analogue) re-exposes it so the
-     *        classifier reads `errorInfo` (PG SQLSTATE / MySQL errno) even at COMMIT time (where a PG
-     *        40001 write-skew / MySQL 1213 deadlock surfaces). It is ALSO threaded as the exception
-     *        `$previous` so `getPrevious()` reaches the same concrete error. `null` for a synthetic
-     *        failure or an in-proc SQLite error (which carries its own `sqliteCode`). This attribute
-     *        never touches the byte-identical conformance surface (the corpus compares the encoded
-     *        result, never the error object).
+     * @param string|null $sqliteCode the `SQLITE_*` code of a SQLite failure, else null.
+     * @param \Throwable|null $wrapped the driver's own error (a {@see \PDOException}), also `getPrevious()`;
+     *        null for a failure made from a code.
+     * @param string|null $constraint which constraint a violation is of ({@see UNIQUE} / {@see FOREIGN_KEY} /
+     *        {@see NOT_NULL} / {@see CHECK}); null for another failure, or when the driver does not say.
      */
     public function __construct(
         public readonly string $kind,
@@ -45,44 +49,66 @@ final class SqlFailure extends \RuntimeException
         public readonly ?string $sqliteCode,
         string $message,
         public readonly ?\Throwable $wrapped = null,
+        public readonly ?string $constraint = null,
     ) {
         parent::__construct($message, 0, $wrapped);
     }
 
     /**
-     * Map a caught PDO error to a SqlFailure. The `SQLITE_CONSTRAINT_*` family maps to
-     * constraint / FK kinds (policy `fail` — a data conflict is not retryable); `SQLITE_BUSY` /
-     * `SQLITE_LOCKED` map to `retryable` (policy `retry`); anything else maps to `driver_error`
-     * (policy `fail`), preserving the original message (errors.ts `mapSqliteError`).
-     *
-     * A NON-SQLite (live PG/MySQL) driver error retains the concrete {@see \PDOException} as
-     * `$wrapped` so the TYPED retryable classifier can reach its `errorInfo` SQLSTATE/errno through the
-     * mapped failure (Phase B / #85 typed-retryable path). This is the branch a PG 40001 raised at
-     * COMMIT lands in.
+     * The database failure behind an error a call threw — a generated module's `BehaviorError`, the
+     * `\PDOException` of a statement, or the SqlFailure of a {@see transaction()} — or null when it is not one.
      */
+    public static function of(\Throwable $e): ?self
+    {
+        foreach (iterErrorChain($e) as $cause) {
+            if ($cause instanceof self) {
+                return $cause;
+            }
+            if ($cause instanceof \PDOException) {
+                return self::fromPdo($cause);
+            }
+        }
+        return null;
+    }
+
+    /** Map a caught PDO error to a SqlFailure, with the error as `$wrapped`. */
     public static function fromPdo(\PDOException $e): self
     {
-        $code = self::sqliteCodeOf($e);
         $message = $e->getMessage();
-        if ($code === null) {
-            return new self(self::KIND_DRIVER, 'fail', null, "non-SQLite driver error: {$message}", $e);
+        ['sqlstate' => $sqlstate, 'errno' => $errno] = pdoErrorCodes($e);
+        $sqlite = self::sqliteCode($errno, $message);
+        if ($sqlite !== null) {
+            return self::fromCode($sqlite, $message, $e);
         }
-        return self::fromCode($code, $message, $e);
+        $message = "non-SQLite driver error: {$message}";
+        $constraint = self::CODES[$sqlstate ?? ''] ?? self::CODES[$errno ?? ''] ?? null;
+        if ($constraint !== null || str_starts_with($sqlstate ?? '', '23')) {
+            $kind = $constraint === self::FOREIGN_KEY ? self::KIND_FOREIGN_KEY : self::KIND_CONSTRAINT;
+            return new self($kind, 'fail', null, $message, $e, $constraint);
+        }
+        return retryableByTypedCode($e)
+            ? new self(self::KIND_RETRYABLE, 'retry', null, $message, $e)
+            : new self(self::KIND_DRIVER, 'fail', null, $message, $e);
     }
 
     /**
-     * Build a SqlFailure from a resolved `SQLITE_*` code + message. Used both by {@link fromPdo}
-     * and by the boundary re-map (errors.ts `mapSqliteError` code path) — the message embeds the
-     * `[SQLITE_*]` tag so it survives being wrapped by bc's `runPlan` `OP_FAILED`.
+     * Build a SqlFailure from a resolved `SQLITE_*` code + message (errors.ts `mapSqliteError` code path). The
+     * message embeds the `[SQLITE_*]` tag.
      */
     public static function fromCode(string $code, string $message, ?\Throwable $wrapped = null): self
     {
         $tagged = "[{$code}] {$message}";
         if ($code === 'SQLITE_CONSTRAINT_FOREIGNKEY') {
-            return new self(self::KIND_FOREIGN_KEY, 'fail', $code, $tagged, $wrapped);
+            return new self(self::KIND_FOREIGN_KEY, 'fail', $code, $tagged, $wrapped, self::FOREIGN_KEY);
         }
         if (str_starts_with($code, 'SQLITE_CONSTRAINT')) {
-            return new self(self::KIND_CONSTRAINT, 'fail', $code, $tagged, $wrapped);
+            $constraint = match (true) {
+                stripos($message, 'UNIQUE constraint failed') !== false => self::UNIQUE,
+                stripos($message, 'NOT NULL constraint failed') !== false => self::NOT_NULL,
+                stripos($message, 'CHECK constraint failed') !== false => self::CHECK,
+                default => null,
+            };
+            return new self(self::KIND_CONSTRAINT, 'fail', $code, $tagged, $wrapped, $constraint);
         }
         if ($code === 'SQLITE_BUSY' || $code === 'SQLITE_LOCKED') {
             return new self(self::KIND_RETRYABLE, 'retry', $code, $tagged, $wrapped);
@@ -91,47 +117,19 @@ final class SqlFailure extends \RuntimeException
     }
 
     /**
-     * Derive the `SQLITE_*` code family from a PDO error. PDO's `errorInfo[1]` is the SQLite
-     * extended result code (int); the message also carries the human family. We prefer the
-     * message text (it names the constraint family precisely) and fall back to the extended code.
-     * Returns null when the error is not recognizably a SQLite driver error.
+     * The `SQLITE_*` code of a PDO_sqlite error, or null for another driver's. SQLite's result codes are 1 to 101,
+     * MySQL's errnos start at 1000, and PDO_pgsql answers 7 (libpq's fatal error) for every PostgreSQL error.
      */
-    private static function sqliteCodeOf(\PDOException $e): ?string
+    private static function sqliteCode(?int $errno, string $message): ?string
     {
-        $info = $e->errorInfo;
-        $extended = is_array($info) && isset($info[1]) && is_int($info[1]) ? $info[1] : null;
-        $msg = $e->getMessage();
-
-        // SQLite constraint messages are stable text; map the family from the message.
-        if (stripos($msg, 'FOREIGN KEY constraint failed') !== false) {
-            return 'SQLITE_CONSTRAINT_FOREIGNKEY';
+        if ($errno === null || $errno <= 0 || $errno === 7 || $errno > 101) {
+            return null;
         }
-        if (
-            stripos($msg, 'UNIQUE constraint failed') !== false
-            || stripos($msg, 'PRIMARY KEY') !== false
-            || stripos($msg, 'CHECK constraint failed') !== false
-            || stripos($msg, 'NOT NULL constraint failed') !== false
-            || stripos($msg, 'constraint failed') !== false
-        ) {
-            return 'SQLITE_CONSTRAINT';
-        }
-        if (stripos($msg, 'database is locked') !== false) {
-            return 'SQLITE_BUSY';
-        }
-        // Extended-result-code fallback: 19 = SQLITE_CONSTRAINT, 5 = SQLITE_BUSY, 6 = SQLITE_LOCKED.
-        if ($extended === 19) {
-            return 'SQLITE_CONSTRAINT';
-        }
-        if ($extended === 5) {
-            return 'SQLITE_BUSY';
-        }
-        if ($extended === 6) {
-            return 'SQLITE_LOCKED';
-        }
-        // An SQLSTATE HY000 (general SQLite error) with no recognizable family → generic driver.
-        if ($e->getCode() !== '' && $e->getCode() !== 0) {
-            return 'SQLITE_ERROR';
-        }
-        return null;
+        return match ($errno) {
+            19 => stripos($message, 'FOREIGN KEY constraint failed') !== false ? 'SQLITE_CONSTRAINT_FOREIGNKEY' : 'SQLITE_CONSTRAINT',
+            5 => 'SQLITE_BUSY',
+            6 => 'SQLITE_LOCKED',
+            default => 'SQLITE_ERROR',
+        };
     }
 }

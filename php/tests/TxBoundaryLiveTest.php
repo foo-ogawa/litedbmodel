@@ -8,7 +8,6 @@ use LiteDbModel\Runtime\Context;
 use LiteDbModel\Runtime\ExecutionContext;
 use LiteDbModel\Runtime\IsolationLevel;
 use LiteDbModel\Runtime\LiveDb;
-use LiteDbModel\Runtime\RetryClassifierFlags;
 use LiteDbModel\Runtime\RunInfo;
 use LiteDbModel\Runtime\SqlFailure;
 use LiteDbModel\Runtime\TransactionOptions;
@@ -42,12 +41,8 @@ use function LiteDbModel\Runtime\withTransaction;
  *       READ COMMITTED sees a concurrent commit (behavioral).
  *   (4) RETRY under REAL contention — two OS processes (pcntl_fork; PHP has no threads) race a PG
  *       SERIALIZABLE write-skew → REAL 40001, and a MySQL opposite-order deadlock → REAL 1213; the loser
- *       (wrapped in transaction() with retry) retries on a FRESH connection and commits. Proven with the
- *       string fallback DISABLED so the TYPED-code path (errorInfo SQLSTATE/errno, reached through the
- *       mapped SqlFailure's wrapped chain) is shown genuinely load-bearing; and a RED proof (neuter the
- *       wrapped-chain traversal + string fallback → the loser can no longer classify the real 40001/1213
- *       → it gives up) confirms the typed path is not dead code (the go #83 audit lesson).
- *   (5) NESTED (live) — one BEGIN/COMMIT; an inner error rolls back the whole tx; a nested
+ *       (wrapped in transaction() with retry) retries on a FRESH connection and commits. The code is read
+ *       (errorInfo SQLSTATE/errno) through the mapped SqlFailure's wrapped chain.
  *       withTransaction() joins too, so a failed outer keeps none of its rows (#352).
  *
  * ## Concurrent-tx isolation: N/A for PHP (honest note)
@@ -303,30 +298,21 @@ final class TxBoundaryLiveTest extends TestCase
     public function testPgRetryOnRealSerializationFailure(): void
     {
         $db = $this->connectOrFail([self::class, 'pg'], 'postgres');
-        // GREEN: typed path (string fallback OFF) absorbs a REAL 40001 → both workers commit + a retry fired.
-        $out = $this->runForkedWriteSkew('postgres', typedOnly: true, neuter: false);
+        // The retry absorbs a REAL 40001 → both workers commit + a retry fired.
+        $out = $this->runForkedWriteSkew();
         $this->assertSame(['COMMITTED', 'COMMITTED'], [$out[0]['status'], $out[1]['status']], 'PG: both workers must commit (retry absorbs the real 40001)');
         $this->assertGreaterThan(1, max($out[0]['attempts'], $out[1]['attempts']), 'PG: the loser must have RETRIED (>1 attempt) on the real 40001');
         $this->assertContains('40001', [$out[0]['code'], $out[1]['code']], 'PG: a real 40001 SQLSTATE must have surfaced');
-
-        // RED (teeth): neuter the wrapped-chain traversal + string fallback → the mapped 40001 can no
-        // longer be classified → the loser gives up (FAILED). Proves the typed/wrapped path is load-bearing.
-        $red = $this->runForkedWriteSkew('postgres', typedOnly: true, neuter: true);
-        $this->assertContains('FAILED', [$red[0]['status'], $red[1]['status']], 'PG RED PROOF: neutering the typed wrapped-chain (string fallback off) must make the loser give up on a real 40001');
     }
 
     public function testMysqlRetryOnRealDeadlock(): void
     {
         $db = $this->connectOrFail([self::class, 'mysql'], 'mysql');
-        // GREEN: typed path (string fallback OFF) absorbs a REAL 1213 → the loser retries + commits.
-        $out = $this->runForkedDeadlock(typedOnly: true, neuter: false);
+        // The retry absorbs a REAL 1213 → the loser retries + commits.
+        $out = $this->runForkedDeadlock();
         $this->assertSame(['COMMITTED', 'COMMITTED'], [$out[0]['status'], $out[1]['status']], 'MySQL: both workers must commit (retry absorbs the real 1213)');
         $this->assertGreaterThan(1, max($out[0]['attempts'], $out[1]['attempts']), 'MySQL: the loser must have RETRIED (>1 attempt) on the real 1213');
         $this->assertContains(1213, [$out[0]['errno'], $out[1]['errno']], 'MySQL: a real 1213 errno must have surfaced');
-
-        // RED (teeth): neuter the wrapped chain + string fallback → the mapped 1213 can't classify → give up.
-        $red = $this->runForkedDeadlock(typedOnly: true, neuter: true);
-        $this->assertContains('FAILED', [$red[0]['status'], $red[1]['status']], 'MySQL RED PROOF: neutering the typed wrapped-chain (string fallback off) must make the loser give up on a real 1213');
     }
 
     // ── (5) NESTED transaction (live) ───────────────────────────────────────────
@@ -390,7 +376,7 @@ final class TxBoundaryLiveTest extends TestCase
      *
      * @return array<int,array{status:string,attempts:int,code:string}>
      */
-    private function runForkedWriteSkew(string $dialect, bool $typedOnly, bool $neuter): array
+    private function runForkedWriteSkew(): array
     {
         $boot = self::pg();
         self::reset($boot, 'INTEGER');
@@ -405,7 +391,7 @@ final class TxBoundaryLiveTest extends TestCase
         for ($i = 0; $i < 2; $i++) {
             $pid = pcntl_fork();
             if ($pid === 0) {
-                $this->writeSkewChild($i, $files[$i], $typedOnly, $neuter);
+                $this->writeSkewChild($i, $files[$i]);
                 exit(0);
             }
             $pids[] = $pid;
@@ -416,10 +402,8 @@ final class TxBoundaryLiveTest extends TestCase
         return [self::readChild($files[0]), self::readChild($files[1])];
     }
 
-    private function writeSkewChild(int $i, string $file, bool $typedOnly, bool $neuter): void
+    private function writeSkewChild(int $i, string $file): void
     {
-        RetryClassifierFlags::$disableStringFallback = $typedOnly;
-        RetryClassifierFlags::$neuterWrappedChain = $neuter;
         $conn = self::pg();
         $barrier = self::pg();
         $ctx = Context::forPdo($conn);
@@ -460,7 +444,7 @@ final class TxBoundaryLiveTest extends TestCase
      *
      * @return array<int,array{status:string,attempts:int,errno:int}>
      */
-    private function runForkedDeadlock(bool $typedOnly, bool $neuter): array
+    private function runForkedDeadlock(): array
     {
         $boot = self::mysql();
         self::reset($boot, 'INT');
@@ -475,7 +459,7 @@ final class TxBoundaryLiveTest extends TestCase
         for ($i = 0; $i < 2; $i++) {
             $pid = pcntl_fork();
             if ($pid === 0) {
-                $this->deadlockChild($i, $files[$i], $typedOnly, $neuter);
+                $this->deadlockChild($i, $files[$i]);
                 exit(0);
             }
             $pids[] = $pid;
@@ -486,10 +470,8 @@ final class TxBoundaryLiveTest extends TestCase
         return [self::readChild($files[0]), self::readChild($files[1])];
     }
 
-    private function deadlockChild(int $i, string $file, bool $typedOnly, bool $neuter): void
+    private function deadlockChild(int $i, string $file): void
     {
-        RetryClassifierFlags::$disableStringFallback = $typedOnly;
-        RetryClassifierFlags::$neuterWrappedChain = $neuter;
         $conn = self::mysql();
         $conn->exec('SET innodb_lock_wait_timeout=3');
         $barrier = self::mysql();

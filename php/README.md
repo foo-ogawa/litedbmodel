@@ -29,7 +29,24 @@ $rows = Leaves::withTransport($pdoOrCtx, 'postgres', static fn () => $repo::find
 
 `$pdoOrCtx` is a raw `\PDO` or an `ExecutionContext` (a routed context resolves its connection per
 statement). A statement failure surfaces as `\BehaviorContractsNative\BehaviorError` (`OP_FAILED`)
-with the `SqlFailure` / `LimitExceededError` as its previous exception.
+with the driver's own `\PDOException`, or the `LimitExceededError`, as its previous exception.
+
+`SqlFailure::of()` classifies a failure the same way on PostgreSQL, MySQL and SQLite, whether it came from a
+generated module, a statement, or `transaction()`. It answers `null` for an error that is not the database's:
+
+```php
+try {
+    Leaves::withTransport($pdoOrCtx, 'postgres', static fn () => $repo::createUser('a@b.c'));
+} catch (\BehaviorContractsNative\BehaviorError $e) {
+    if (SqlFailure::of($e)?->constraint === SqlFailure::UNIQUE) {
+        return conflict();
+    }
+    throw $e;
+}
+```
+
+`kind` is `constraint_violation`, `foreign_key_violation`, `retryable` or `driver_error`; `constraint` is
+`unique`, `foreign_key`, `not_null` or `check`; `wrapped` is the `\PDOException`.
 
 > **Check the type of external values before passing them.** Argument types are not checked at run time. A
 > value of another type than the column can match rows you did not intend. Validate values taken from a request
@@ -43,6 +60,8 @@ The package has no behavior-contracts dependency.
 php/
   composer.json                       # package litedbmodel/runtime
   src/Leaves.php                      # the op-agnostic leaf transport (executeSQL/pluckKeys/groupChildren) + withTransport()
+  src/Rt.php                          # the statement functions of a module that reads rows by position
+  src/Field.php                       # reads one field of such a row as its declared type
   src/ExecutionContext.php            # the ExecutionContext + central execute/run/runGuarded seam + transaction()
   src/Runtime.php                     # the in-source version mirror (scripts/sync-versions.mjs SSoT)
   src/StaticBundle.php                # the render-layer placeholder resolution (?→$N, PG array-cast)

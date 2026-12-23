@@ -90,7 +90,7 @@ final class Leaves
         };
         if (!$ok) {
             throw new \RuntimeException(
-                "scp leaf: {$what} must be {$declared}, got " . json_encode($value),
+                "scp leaf: {$what} must be {$declared}, got " . get_debug_type($value),
             );
         }
         return $value;
@@ -126,7 +126,7 @@ final class Leaves
     /**
      * The `[sql, params]` a statement actually executes: the DYNAMIC (SKIP) WHERE plan assembled when it
      * has surviving fragments, the ports verbatim otherwise. Port of `src/scp/leaves.ts`
-     * `assembleDynamicWhere`.
+     * `assembleDynamicWhere`; the assembly itself is {@see Rt::where()}.
      *
      * `$plan` is the control record's `whereDynamic` field (null ⇒ no dynamic WHERE — only a read that
      * declares an OPTIONAL predicate carries one; CLAUDE.md §2). A SKIP predicate's presence is
@@ -153,8 +153,7 @@ final class Leaves
         if ($plan === null) {
             return [$sql, $params];
         }
-        $clause = '';
-        $whereParams = [];
+        $frags = [];
         // EVERY field of EVERY fragment is unboxed fail-closed BEFORE any of them is used, skipped ones
         // included — a fragment is a PRESENT struct like every other and the generator spells it in
         // full, so a missing or mistyped field is an ABI break and NOT a default: without `skipped` the
@@ -168,73 +167,18 @@ final class Leaves
             $skipped = self::required($frag, 'skipped', self::FRAG, 'bool');
             $fragSql = self::required($frag, 'sql', self::FRAG, 'string');
             $fragParams = self::required($frag, 'params', self::FRAG, 'list');
-            if ($skipped) {
-                continue;
-            }
-            $clause .= ($clause === '' ? '' : ' AND ') . $fragSql;
-            foreach ($fragParams as $p) {
-                $whereParams[] = $p;
-            }
+            $frags[] = [$skipped, $fragSql, $fragParams];
         }
         $lead = self::required($plan, 'lead', self::PLAN, 'string');
         $tail = self::required($plan, 'tail', self::PLAN, 'string');
         $tailParams = array_values(self::required($plan, 'tailParams', self::PLAN, 'list'));
-        return [
-            $sql . ($clause === '' ? '' : " {$lead} {$clause}") . $tail,
-            array_merge($params, $whereParams, $tailParams),
-        ];
+        return [Rt::where($sql, $params, $lead, $frags, $tail, $tailParams), $params];
     }
 
     /**
-     * Bind a leaf's resolved param list for the driver per dialect — the SAME rule as TS
-     * `leaves.encodeParams`, mirrored by the python / rust / go leaf transports.
-     *
-     * A COMPOSITE key set (an array whose elements are the key TUPLES) binds as ONE JSON
-     * array-of-tuples string on EVERY dialect (#159): PostgreSQL expands it server-side with
-     * `json_array_elements`, and a `{…}` array literal would hand the server a nested array no cast
-     * can turn into json. Any other array is a list of scalar cells: postgres binds it as the `{…}`
-     * array-literal TEXT (PDO binds scalars only) for `= ANY($1)`, sqlite/mysql JSON-encode it for
-     * `json_each` / `JSON_TABLE`. A scalar param binds unchanged.
-     *
-     * @param list<mixed> $params
-     * @return list<mixed>
-     */
-    private static function bindParams(array $params, string $dialect, string $sql): array
-    {
-        $json = static fn (array $p): string => (string) json_encode($p, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        // A composite key set — its first element is itself an array. No column class de-boxes to a
-        // nested list, so every other array param is a list of scalar cells. An EMPTY set has no element
-        // to tell, so the rendered statement tells: a composite batch expands its param with
-        // `json_array_elements`, which rejects PostgreSQL's own empty array text `{}`.
-        $isTupleSet = static fn (array $p, int $i): bool => count($p) > 0
-            ? is_array(array_values($p)[0])
-            : str_contains($sql, 'json_array_elements($' . ($i + 1) . '::json)');
-        $params = array_values($params);
-        return array_map(
-            static function ($p, int $i) use ($dialect, $json, $isTupleSet) {
-                if (!is_array($p)) {
-                    return $p;
-                }
-                if ($dialect === 'postgres' && !$isTupleSet($p, $i)) {
-                    // PDO binds SCALARS only, so a PG array param rides as the `{…}` array-literal TEXT —
-                    // the SAME conversion the imperative paths use ({@see StaticBundle::pgArrayLiteral}).
-                    return StaticBundle::pgArrayLiteral($p);
-                }
-                return $json($p);
-            },
-            $params,
-            array_keys($params),
-        );
-    }
-
-    /** @var array{0: ExecutionContext, 1: string}|null the ambient binding (context + dialect), or null. */
-    private static ?array $binding = null;
-
-    /**
-     * Run `$fn` — calls of a bc `php-native` module's entries — with the leaf transport bound to
-     * `$driverOrCtx` (a raw `\PDO`, or an {@see ExecutionContext} whose routing / middleware / named-DB
-     * registry then resolve per statement) and `$dialect`. The prior binding is restored on exit, so scopes
-     * nest.
+     * Run `$fn` — calls of a generated module's entries — with the transport bound to `$driverOrCtx` (a raw
+     * `\PDO`, or an {@see ExecutionContext} whose routing / middleware / named-DB registry then resolve per
+     * statement) and `$dialect`. The prior binding is restored on exit, so scopes nest.
      *
      * @template T
      * @param callable(): T $fn
@@ -242,50 +186,22 @@ final class Leaves
      */
     public static function withTransport(\PDO|ExecutionContext $driverOrCtx, string $dialect, callable $fn): mixed
     {
-        $prior = self::$binding;
-        self::$binding = [Context::of($driverOrCtx), $dialect];
-        try {
-            return $fn();
-        } finally {
-            self::$binding = $prior;
-        }
-    }
-
-    /**
-     * The ambient binding, or a LOUD failure: a statement with no execution context has no connection to
-     * run on, and there is nothing else to fall back to.
-     *
-     * @return array{0: ExecutionContext, 1: string}
-     */
-    private static function bound(): array
-    {
-        if (self::$binding === null) {
-            throw new \LogicException(
-                'scp leaf: executeSQL called with no bound execution context — call the generated entry inside '
-                . 'Leaves::withTransport($ctx, $dialect, $fn)'
-            );
-        }
-        return self::$binding;
+        return Rt::bound(Context::of($driverOrCtx), $dialect, $fn);
     }
 
     /**
      * The SQL transport (the `executeSQL` leaf): run ONE statement on the bound execution context and return
      * its rows (a non-returning write: the one-row affected summary). Every SQL access funnels through the
      * central {@see execute()} / {@see run()} seam — the SAME seam the runtime read/relation path uses
-     * (middleware-visible, N+1-free). A driver failure throws {@see SqlFailure}.
+     * (middleware-visible, N+1-free). A driver failure is the driver's own `\PDOException`
+     * ({@see SqlFailure::of()} reads it).
      *
      * @param array<string,mixed> $ports
      * @return list<mixed>
      */
     public static function executeSQL(array $ports): array
     {
-        [$ctx, $dialect] = self::bound();
-        // Resolve the AMBIENT tx-scoped ctx when this leaf runs inside a `withTransaction` scope
-        // opened on the bound ctx's owner (the combinator pins it), so every statement of the tx's own database (an unnamed one, or one naming that database) resolves
-        // the tx-OWNED connection — the tx
-        // boundary is the runtime's, not baked into the generated runner. Outside such a tx (none
-        // open, or one open on ANOTHER owner), `currentContext($ctx)` is null ⇒ the bound ctx.
-        $active = currentContext($ctx) ?? $ctx;
+        $active = Rt::context();
         // The OPTIONAL `opts` control record — how to run the statement plus the two optional control
         // structs. An OMITTED port is the ONE legitimate absence: a plain READ with no dynamic WHERE
         // and no cap (the ONE statement shape that omits it, so its payload is `sql` + `params` and
@@ -304,18 +220,8 @@ final class Leaves
         $db = $opts === null ? null : self::required($opts, 'db', self::RECORD, 'string|null');
         // The DYNAMIC (SKIP) WHERE is assembled FIRST: the final statement shape is only known
         // here, so the placeholder render must follow it (CLAUDE.md §2).
-        [$effectiveSql, $effectiveParams] = self::effectiveStatement($ports, $plan);
-        if ($dialect === 'postgres') {
-            // The DEFERRED `?::<T>[]` element type (#46) resolves from the REAL bound key set —
-            // the same render-layer step, and the same SSoT, the imperative relation path uses.
-            foreach ($effectiveParams as $p) {
-                if (is_array($p)) {
-                    $effectiveSql = StaticBundle::resolvePgArrayCast($effectiveSql, $p);
-                }
-            }
-        }
-        $sql = StaticBundle::renderPlaceholders($effectiveSql, $dialect);
-        $params = self::bindParams($effectiveParams, $dialect, $sql);
+        [$sql, $params] = self::effectiveStatement($ports, $plan);
+        Rt::finalize($sql, $params);
         // `write` is the statement's RUN MODE: null ⇒ a read; an object ⇒ a write carrying
         // its OWN `returning` (ONE field, three values — "returns rows but is not a write" is
         // not a state the ABI can hold, #206).
@@ -333,9 +239,8 @@ final class Leaves
         // single-DB statement has always carried.
         $intent = new StatementIntent($write !== null, $db);
         if ($write !== null && !self::required($write, 'returning', "the 'write' mode", 'bool')) {
-            $info = run($active, $sql, $params, $intent);
             // The affected-write summary row (uniform list output shape — TS `writeSummary`).
-            return [(object) ['changes' => $info->changes, 'lastInsertRowid' => $info->lastInsertRowid]];
+            return [Rt::summary(run($active, $sql, $params, $intent))];
         }
         $rows = execute($active, $sql, $params, $intent);
         // The RELATION runaway guard, on the RAW child rows — the only point they are visible (past

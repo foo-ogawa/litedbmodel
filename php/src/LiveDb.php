@@ -19,7 +19,7 @@ namespace LiteDbModel\Runtime;
  *
  *   - MySQL ({@see MysqlLivePdo} + {@see MysqlReturningStatement}): the `mysql`-tagged bundle
  *     renders `?` (native to PDO_mysql — no rewrite), but MySQL 8.0 has NO `RETURNING`. The
- *     statement subclass emulates it at the seam (strip RETURNING → run the INSERT → re-select the
+ *     statement emulates it at the seam (strip RETURNING → run the INSERT → re-select the
  *     AUTO_INCREMENT PK's columns) — the dialect-behavior-by-convention the WS6 TS ScpDialect uses.
  *
  * Both run with PDO autocommit ON so the runtime's explicit `BEGIN`/`COMMIT`/`ROLLBACK` envelope
@@ -41,14 +41,7 @@ final class LiveDb
     {
         // 127.0.0.1 (not "localhost") forces a TCP connection to the published container port.
         $dsn = "mysql:host={$host};port={$port};dbname={$dbname}";
-        // Native prepares (emulate OFF) so an integer param binds over the binary protocol as an
-        // integer — MySQL rejects a QUOTED `LIMIT '20'`, which emulated prepares would produce.
-        $pdo = new MysqlLivePdo($dsn, $user, $password, [
-            \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
-            \PDO::ATTR_EMULATE_PREPARES => false,
-        ]);
-        $pdo->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [MysqlReturningStatement::class, [$pdo]]);
-        return $pdo;
+        return new MysqlLivePdo($dsn, $user, $password, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION] + MysqlLivePdo::options());
     }
 }
 
@@ -585,65 +578,131 @@ final class MysqlReturning
 }
 
 /**
- * A `\PDO` for MySQL that emulates `… RETURNING`. With native prepares (emulate OFF) a server-side
- * prepare of a RETURNING statement fails at `prepare()` time — BEFORE any statement override could
- * run. So `prepare()` itself intercepts: it derives the recovery ({@see MysqlReturning::build}),
- * stashes it in {@see $pendingReturning}, and server-prepares the RETURNING-stripped write. The
- * {@see MysqlReturningStatement} its statements are reads that pending slot on `execute()`.
- * Statements in the gate-first tx run sequentially, so a single pending slot is race-free.
+ * A `\PDO` for MySQL that emulates `… RETURNING`. A server-side prepare of a RETURNING statement fails at
+ * `prepare()` time, so `prepare()` derives the recovery ({@see MysqlReturning::build}), server-prepares the
+ * RETURNING-stripped write, and answers a {@see MysqlReturningStatement} that runs the two together. Any
+ * other statement is PDO's own.
  */
 final class MysqlLivePdo extends \PDO
 {
-    /** The recovery for the NEXT execute() (null = a statement that returns no written rows). */
-    public ?MysqlReselect $pendingReturning = null;
+    /**
+     * The driver options every MySQL connection of this runtime opens with.
+     *
+     * @return array<int, bool>
+     */
+    public static function options(): array
+    {
+        return [
+            // Native prepares, so an integer param binds as an integer: MySQL rejects a QUOTED `LIMIT '20'`.
+            \PDO::ATTR_EMULATE_PREPARES => false,
+            // An UPDATE reports the rows its WHERE matched, as PostgreSQL and SQLite do. PHP 8.4 names the option
+            // Pdo\Mysql::ATTR_FOUND_ROWS; a class constant resolves only on the branch that runs.
+            (\PHP_VERSION_ID >= 80400 ? \Pdo\Mysql::ATTR_FOUND_ROWS : \PDO::MYSQL_ATTR_FOUND_ROWS) => true,
+        ];
+    }
 
     #[\ReturnTypeWillChange]
-    public function prepare(string $query, array $options = []): \PDOStatement|false
+    public function prepare(string $query, array $options = []): \PDOStatement|MysqlReturningStatement|false
     {
-        $this->pendingReturning = MysqlReturning::build($query);
-        return parent::prepare($this->pendingReturning?->writeSql ?? $query, $options);
+        $returning = MysqlReturning::build($query);
+        return $returning === null
+            ? parent::prepare($query, $options)
+            : new MysqlReturningStatement($this, $returning, parent::prepare($returning->writeSql, $options));
     }
 }
 
 /**
- * A `\PDOStatement` that, when its owning {@see MysqlLivePdo} derived a recovery at prepare time,
- * runs the (RETURNING-stripped) write and the recovering SELECT as the coordinated pair
- * {@see MysqlReturning::build} describes — the SELECT first for a DELETE (its pre-image IS the
- * written row set), after the write otherwise. A plain statement behaves normally.
+ * A prepared MySQL write whose RETURNING rows are recovered: `execute()` runs the (RETURNING-stripped) write
+ * and the recovering SELECT as the coordinated pair {@see MysqlReturning::build} describes — the SELECT first
+ * for a DELETE (its pre-image IS the written row set), after the write otherwise. It has the part of
+ * `\PDOStatement` the runtime uses, and is not one: a persistent `\PDO` takes no statement class of its own.
  */
-final class MysqlReturningStatement extends \PDOStatement
+final class MysqlReturningStatement
 {
-    private MysqlLivePdo $pdo;
-    /** @var list<\stdClass>|null cached re-selected RETURNING rows (null = passthrough). */
-    private ?array $returningRows = null;
-    /** Captured at construction from the PDO's slot. */
-    private ?MysqlReselect $returning;
-    /**
-     * The recovering SELECT, prepared ONCE for this statement's lifetime (#257). `$returning` is fixed
-     * at construction, so `$returning->selectSql` never varies here — re-preparing it per execute made
-     * every mysql RETURNING write pay a second parse on top of the write's own, which is the same cost
-     * the prepared-statement cache removes for the write itself.
-     */
+    /** @var list<list<mixed>> the written rows, in the order of the RETURNING columns */
+    private array $rows = [];
+    /** How many of {@see $rows} {@see fetch()} has answered. */
+    private int $fetched = 0;
+    /** The SELECT {@see $rows} came from: it names their columns. */
+    private ?\PDOStatement $source = null;
+    /** The recovering SELECT, prepared once: `$returning->selectSql` does not vary (#257). */
     private ?\PDOStatement $reselectStmt = null;
 
-    protected function __construct(MysqlLivePdo $pdo)
-    {
-        $this->pdo = $pdo;
-        // The PDO set its pending slot in prepare() immediately before constructing this statement.
-        $this->returning = $pdo->pendingReturning;
-        $pdo->pendingReturning = null;
+    public function __construct(
+        private readonly MysqlLivePdo $pdo,
+        private readonly MysqlReselect $returning,
+        private readonly \PDOStatement $write,
+    ) {
     }
 
-    #[\ReturnTypeWillChange]
+    /** @param array<mixed>|null $params */
     public function execute(?array $params = null): bool
     {
-        $bound = $params === null ? null : array_values($params);
-        if ($this->returning === null) {
-            $this->returningRows = null;
-            return parent::execute($bound);
-        }
-        $this->returningRows = $this->atomically(fn (): array => $this->returningSteps($bound ?? []));
+        $bound = array_values($params ?? []);
+        $this->closeCursor();
+        $this->rows = $this->atomically(fn (): array => $this->returningSteps($bound));
         return true;
+    }
+
+    /** The number of rows the write affected. */
+    public function rowCount(): int
+    {
+        return $this->write->rowCount();
+    }
+
+    public function columnCount(): int
+    {
+        return $this->source === null ? 0 : $this->source->columnCount();
+    }
+
+    /** @return array<string, mixed>|false */
+    public function getColumnMeta(int $column): array|false
+    {
+        return $this->source === null ? false : $this->source->getColumnMeta($column);
+    }
+
+    public function closeCursor(): bool
+    {
+        $this->rows = [];
+        $this->fetched = 0;
+        return true;
+    }
+
+    /** The next row (`FETCH_OBJ`, `FETCH_ASSOC` or `FETCH_NUM`), or `false` after the last. */
+    public function fetch(int $mode = \PDO::FETCH_OBJ): mixed
+    {
+        return isset($this->rows[$this->fetched]) ? $this->shaped([$this->rows[$this->fetched++]], $mode)[0] : false;
+    }
+
+    /**
+     * The rows not yet fetched (`FETCH_OBJ`, `FETCH_ASSOC` or `FETCH_NUM`).
+     *
+     * @return list<mixed>
+     */
+    public function fetchAll(int $mode = \PDO::FETCH_OBJ): array
+    {
+        $rows = array_slice($this->rows, $this->fetched);
+        $this->closeCursor();
+        return $this->shaped($rows, $mode);
+    }
+
+    /**
+     * @param list<list<mixed>> $rows
+     * @return list<mixed>
+     */
+    private function shaped(array $rows, int $mode): array
+    {
+        if ($mode === \PDO::FETCH_NUM || $rows === []) {
+            return $rows;
+        }
+        $names = [];
+        foreach ($rows[0] as $i => $_) {
+            $names[] = $this->source->getColumnMeta($i)['name'];
+        }
+        return array_map(static fn (array $row): mixed => match ($mode) {
+            \PDO::FETCH_ASSOC => array_combine($names, $row),
+            \PDO::FETCH_OBJ => (object) array_combine($names, $row),
+        }, $rows);
     }
 
     /**
@@ -652,8 +711,8 @@ final class MysqlReturningStatement extends \PDOStatement
      * write does not survive). `inTransaction()` is the SERVER's answer for pdo_mysql (the
      * SERVER_STATUS_IN_TRANS flag), so a BEGIN issued through `exec()` counts too.
      *
-     * @param  callable(): list<\stdClass> $steps
-     * @return list<\stdClass>
+     * @param  callable(): list<list<mixed>> $steps
+     * @return list<list<mixed>>
      */
     private function atomically(callable $steps): array
     {
@@ -679,7 +738,7 @@ final class MysqlReturningStatement extends \PDOStatement
      * One RETURNING emulation's steps on THIS connection (the caller makes them atomic).
      *
      * @param  list<mixed> $bound
-     * @return list<\stdClass>
+     * @return list<list<mixed>>
      */
     private function returningSteps(array $bound): array
     {
@@ -687,8 +746,8 @@ final class MysqlReturningStatement extends \PDOStatement
             // DELETE…RETURNING: the locked pre-image IS the written row set — capture it, THEN delete,
             // and the DELETE must have removed exactly those rows.
             $pre = $this->reselect($bound, 0, 0);
-            parent::execute($bound);
-            return MysqlReturning::checkRecovered($pre, MysqlReturning::writtenRowCount($this->returning->written, $this->rowCount()), $this->returning->writeSql);
+            $this->write->execute($bound);
+            return MysqlReturning::checkRecovered($pre, MysqlReturning::writtenRowCount($this->returning->written, $this->write->rowCount()), $this->returning->writeSql);
         }
         if ($this->returning->lockSql !== '') {
             // UPDATE…RETURNING: recover the written rows by the keys locked BEFORE the write (never by
@@ -696,7 +755,7 @@ final class MysqlReturningStatement extends \PDOStatement
             $lock = $this->pdo->prepare($this->returning->lockSql);
             $lock->execute(MysqlReturning::bind($this->returning->lockBinds, $bound, 0, 0));
             $keys = $lock->fetchAll(\PDO::FETCH_ASSOC);
-            parent::execute($bound);
+            $this->write->execute($bound);
             if ($keys === []) {
                 return [];
             }
@@ -706,15 +765,15 @@ final class MysqlReturningStatement extends \PDOStatement
                     $keyValues[] = $key[$c];
                 }
             }
-            $sel = $this->pdo->prepare(MysqlReturning::keyedSelectSql($this->returning, count($keys)));
+            $sel = $this->source = $this->pdo->prepare(MysqlReturning::keyedSelectSql($this->returning, count($keys)));
             $sel->execute($keyValues);
-            return MysqlReturning::checkRecovered(array_values($sel->fetchAll(\PDO::FETCH_OBJ)), count($keys), $this->returning->writeSql);
+            return MysqlReturning::checkRecovered($sel->fetchAll(\PDO::FETCH_NUM), count($keys), $this->returning->writeSql);
         }
         if ($this->returning->anchorSql !== '') {
             $this->pdo->query($this->returning->anchorSql)->fetchAll();
         }
         try {
-            parent::execute($bound); // the RETURNING-stripped write
+            $this->write->execute($bound); // the RETURNING-stripped write
         } catch (\PDOException $e) {
             // An insert-or-ignore's duplicate key: the conflict it skips — it wrote nothing (only the
             // statement rolled back).
@@ -724,7 +783,7 @@ final class MysqlReturningStatement extends \PDOStatement
             throw $e;
         }
         $lastInsertId = (int) $this->pdo->lastInsertId();
-        $affected = $this->rowCount();
+        $affected = $this->write->rowCount();
         // A write that wrote no row (an INSERT IGNORE that hit a conflict) returns nothing.
         $written = MysqlReturning::writtenRowCount($this->returning->written, $affected);
         return $written === 0
@@ -736,23 +795,13 @@ final class MysqlReturningStatement extends \PDOStatement
      * Run the recovering SELECT on THIS connection (so it sees the write's uncommitted rows).
      *
      * @param  list<mixed> $bound
-     * @return list<\stdClass>
+     * @return list<list<mixed>>
      */
     private function reselect(array $bound, int $lastInsertId, int $affected): array
     {
-        $sel = $this->reselectStmt ??= $this->pdo->prepare($this->returning->selectSql);
+        $sel = $this->source = $this->reselectStmt ??= $this->pdo->prepare($this->returning->selectSql);
         $sel->closeCursor(); // a reused statement must not re-execute with rows still pending
         $sel->execute(MysqlReturning::bind($this->returning->binds, $bound, $lastInsertId, $affected));
-        $rows = $sel->fetchAll(\PDO::FETCH_OBJ);
-        return is_array($rows) ? array_values($rows) : [];
-    }
-
-    #[\ReturnTypeWillChange]
-    public function fetchAll(int $mode = \PDO::FETCH_DEFAULT, ...$args): array
-    {
-        if ($this->returningRows !== null) {
-            return $this->returningRows;
-        }
-        return parent::fetchAll($mode, ...$args);
+        return $sel->fetchAll(\PDO::FETCH_NUM);
     }
 }

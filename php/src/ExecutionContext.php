@@ -104,6 +104,34 @@ interface Connection
     public function control(string $sql): void;
 }
 
+/**
+ * A {@see Connection} that also answers rows by position (the SELECT's column order), the form a generated
+ * module reads. A connection without it is asked for `\stdClass` rows, which are then put in column order.
+ *
+ * @internal
+ */
+interface PositionalConnection extends Connection
+{
+    /**
+     * `$columns` names the columns in order, for a connection that has to read rows by name.
+     *
+     * @param list<mixed> $params
+     * @param list<string> $columns
+     * @return list<list<mixed>>
+     */
+    public function rows(string $sql, array $params, array $columns): array;
+
+    /**
+     * As {@see rows()}, for a statement whose columns are known only from its result: `$at` receives
+     * column name => position (the last one of a repeated name), or `[]` when there is no row.
+     *
+     * @param list<mixed> $params
+     * @param array<string, int>|null $at
+     * @return list<list<mixed>>
+     */
+    public function namedRows(string $sql, array $params, ?array &$at): array;
+}
+
 /** The summary of a non-returning write: affected-row count + last insert id (mirrors better-sqlite3). */
 final class RunInfo
 {
@@ -112,87 +140,168 @@ final class RunInfo
         public readonly int|string $lastInsertRowid,
     ) {
     }
-
-    /**
-     * The summary of the write `$stmt` just ran on `$pdo`. PostgreSQL has no last insert id: PDO reads it with
-     * `lastval()`, which raises for a write that touched no sequence, and the raise aborts the transaction
-     * (25P02 on the next statement). It reports 0 there, as the other languages do.
-     */
-    public static function of(\PDO $pdo, \PDOStatement $stmt): self
-    {
-        $insertId = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'pgsql' ? 0 : (int) $pdo->lastInsertId();
-        return new self($stmt->rowCount(), $insertId);
-    }
 }
 
 /**
- * The per-`\PDO` prepared-statement cache — the ONE place this runtime calls `\PDO::prepare()` (#257).
+ * The prepared statements of ONE `\PDO`: the one place this runtime prepares a statement, passes it its
+ * values, and takes its rows. It lives on {@see PdoDriver}, which owns the `\PDO`, because a statement
+ * belongs to the connection that prepared it; a transaction's handle shares it.
  *
- * Without it every seam call re-prepared its SQL, so the server re-parsed and re-planned the same
- * statement on every iteration while the PHP *SDK* bench cell cached its `\PDOStatement` by SQL text
- * (`php/orm_bench_sdk/main.php:83-85`) and its own comment claimed to be "matching the native
- * runtime's prepared-statement cache". It was not: this was the same native-vs-SDK asymmetry #138
- * found and fixed in rust/sqlite, left standing in PHP on all three dialects, and it made the
- * published php native÷sdk ratio worse than the runtime actually is.
+ *  - **The cursor.** A statement is reused, so it must not be left with rows pending: reads exhaust it, and a
+ *    write that returned rows, or a statement that failed, is closed.
+ *  - **The size.** The key is the SQL text, and IN-lists and multi-row VALUES are expanded by count, so the
+ *    set of distinct statements is not bounded. Past {@see MAX} entries the map is dropped whole.
+ *  - **The values.** `PDOStatement::execute()` sends `false` as an empty string (and `true` as `1`), which no
+ *    boolean or integer column accepts, so `false` is sent as `0`.
  *
- * It lives on {@see PdoDriver} — which owns the single `\PDO` and is the sole constructor of both
- * connection classes — because a `\PDOStatement`'s lifetime is its CONNECTION's. {@see
- * PdoDriver::beginTx()} hands out a FRESH {@see PdoTxConnection} per transaction, so a cache held by
- * the tx handle would be thrown away on every tx and cache nothing.
- *
- * Two things this has to get right, both with a finite failure mode:
- *
- *  - **The cursor.** A reused `\PDOStatement` must not be re-executed with rows still pending. `all`
- *    exhausts via `fetchAll`, but `run` reads only `rowCount()` — so a RETURNING write (PG) leaves its
- *    rows unfetched and the NEXT execute of that same statement would fail. {@see for()} closes the
- *    cursor on every hand-out, which is a no-op on a statement that has none.
- *  - **The size.** The key is the SQL TEXT, and this runtime expands IN-lists and multi-row VALUES by
- *    COUNT (driver-side, by design), so the set of distinct statements is NOT bounded by the declared
- *    endpoints — a long-lived connection would grow one entry per distinct list length. Past
- *    {@see MAX} entries the map is dropped whole rather than grown (the same 128 bound rust's
- *    `prepare_cached` uses; the hot set is the ~19 declared endpoints, far under it).
- *
- * The key is the SQL as the caller passes it, NOT as `prepare()` receives it: the LiveDb `\PDO`
- * subclasses rewrite placeholders / RETURNING at prepare time, and that rewrite is deterministic, so
- * caching on the input text hands back the statement built from the identical rewrite.
+ * @internal
  */
 final class PreparedStatements
 {
-    /** The bound on distinct cached statements (rust `prepare_cached` capacity, #138 案A). */
     private const MAX = 128;
 
-    /** @var array<string, \PDOStatement> keyed by the SQL text as handed to {@see for()}. */
+    /** @var array<string, \PDOStatement|MysqlReturningStatement> keyed by the SQL text as the caller passes it. */
     private array $stmts = [];
+
+    /**
+     * PostgreSQL has no last insert id: PDO reads it with `lastval()`, which raises for a write that touched
+     * no sequence, and the raise aborts the transaction. It reports 0 there, as the other languages do.
+     */
+    private ?bool $hasInsertId = null;
 
     public function __construct(private readonly \PDO $pdo)
     {
     }
 
-    /** The prepared statement for `$sql` on this connection, ready to execute. */
-    public function for(string $sql): \PDOStatement
+    /**
+     * Every row of a statement, in the given PDO fetch mode.
+     *
+     * @param array<mixed> $params
+     * @return list<mixed>
+     */
+    public function rows(string $sql, array $params, int $mode): array
     {
-        $stmt = $this->stmts[$sql] ?? null;
-        if ($stmt !== null) {
-            // Pending rows from the previous execute (a `run` on a RETURNING write never fetched them)
-            // would make this execute fail; closing is a no-op when there is no open cursor.
-            $stmt->closeCursor();
-            return $stmt;
+        $stmt = $this->executed($sql, $params);
+        try {
+            $rows = $stmt->fetchAll($mode);
+            if ($stmt instanceof \PDOStatement && $stmt->errorCode() !== '00000') {
+                throw self::stopped($stmt);
+            }
+            return $rows;
+        } catch (\Throwable $e) {
+            self::close($stmt);
+            throw $e;
         }
+    }
+
+    /**
+     * Every row by position, and the position of each column name. The first row is read by name: PostgreSQL
+     * answers `getColumnMeta()` with a query of its own per column.
+     *
+     * @param array<mixed> $params
+     * @param array<string, int>|null $at
+     * @return list<list<mixed>>
+     */
+    public function namedRows(string $sql, array $params, ?array &$at): array
+    {
+        $at = [];
+        $stmt = $this->executed($sql, $params);
+        try {
+            $first = $stmt->fetch(\PDO::FETCH_ASSOC);
+            if ($first === false) {
+                return [];
+            }
+            $rows = $stmt->fetchAll(\PDO::FETCH_NUM);
+            if ($stmt instanceof \PDOStatement && $stmt->errorCode() !== '00000') {
+                throw self::stopped($stmt);
+            }
+            $names = array_keys($first);
+            $width = $stmt->columnCount();
+            if (count($names) !== $width) {
+                // A name occurs twice: the row read by name holds the last value of it, which is the one read.
+                $names = [];
+                for ($i = 0; $i < $width; $i++) {
+                    $names[] = $stmt->getColumnMeta($i)['name'];
+                }
+                $first = array_map(static fn (string $name): mixed => $first[$name], $names);
+            }
+        } catch (\Throwable $e) {
+            self::close($stmt);
+            throw $e;
+        }
+        $at = array_flip($names);
+        array_unshift($rows, array_values($first));
+        return $rows;
+    }
+
+    /** @param array<mixed> $params */
+    public function affect(string $sql, array $params): RunInfo
+    {
+        $stmt = $this->executed($sql, $params);
+        $this->hasInsertId ??= $this->pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) !== 'pgsql';
+        $info = new RunInfo($stmt->rowCount(), $this->hasInsertId ? (int) $this->pdo->lastInsertId() : 0);
+        if ($stmt->columnCount() > 0) {
+            self::close($stmt);
+        }
+        return $info;
+    }
+
+    /** @param array<mixed> $params */
+    private function executed(string $sql, array $params): \PDOStatement|MysqlReturningStatement
+    {
+        $stmt = $this->stmts[$sql] ?? $this->prepare($sql);
+        $params = \array_values($params);
+        if (\in_array(false, $params, true)) {
+            foreach ($params as $i => $value) {
+                if ($value === false) {
+                    $params[$i] = 0;
+                }
+            }
+        }
+        try {
+            $stmt->execute($params);
+        } catch (\Throwable $e) {
+            self::close($stmt);
+            throw $e;
+        }
+        return $stmt;
+    }
+
+    private function prepare(string $sql): \PDOStatement|MysqlReturningStatement
+    {
         if (count($this->stmts) >= self::MAX) {
             $this->stmts = [];
         }
         return $this->stmts[$sql] = $this->pdo->prepare($sql);
     }
+
+    /**
+     * What stopped a read before its end: `fetchAll()` ends without an error when SQLite fails past the first
+     * row, which it computes one by one, and leaves it on the statement.
+     */
+    private static function stopped(\PDOStatement $stmt): \PDOException
+    {
+        [$state, $code, $message] = $stmt->errorInfo();
+        $e = new \PDOException("SQLSTATE[{$state}]: {$code} {$message}");
+        $e->errorInfo = [$state, $code, $message];
+        return $e;
+    }
+
+    /** Close a statement's cursor; on a dead connection that fails too, and the caller has its own error. */
+    private static function close(\PDOStatement|MysqlReturningStatement $stmt): void
+    {
+        try {
+            $stmt->closeCursor();
+        } catch (\Throwable) {
+        }
+    }
 }
 
 /**
- * Adapt a raw `\PDO` to the {@see Connection} seam (the ONE driver contact for the non-tx path).
- * `execute`/`run` issue the SAME statement the runtime used directly before the seam — reused from
- * {@see PreparedStatements} rather than re-prepared (#257) — so a ctx built via
- * {@see Context::forPdo()} sends byte-identical SQL to the old raw-`\PDO` path (the backward-compat
- * wrapper, §6). It is the ONE place a statement is issued on the non-tx path.
+ * Adapt a raw `\PDO` to the {@see Connection} seam (the ONE driver contact for the non-tx path). Its
+ * statements are the driver's {@see PreparedStatements}.
  */
-final class PdoConnection implements Connection
+final class PdoConnection implements PositionalConnection
 {
     public function __construct(private readonly \PDO $pdo, private readonly PreparedStatements $stmts)
     {
@@ -206,17 +315,22 @@ final class PdoConnection implements Connection
 
     public function execute(string $sql, array $params): array
     {
-        $stmt = $this->stmts->for($sql);
-        $stmt->execute(array_values($params));
-        $rows = $stmt->fetchAll(\PDO::FETCH_OBJ);
-        return is_array($rows) ? array_values($rows) : [];
+        return $this->stmts->rows($sql, $params, \PDO::FETCH_OBJ);
+    }
+
+    public function rows(string $sql, array $params, array $columns): array
+    {
+        return $this->stmts->rows($sql, $params, \PDO::FETCH_NUM);
+    }
+
+    public function namedRows(string $sql, array $params, ?array &$at): array
+    {
+        return $this->stmts->namedRows($sql, $params, $at);
     }
 
     public function run(string $sql, array $params): RunInfo
     {
-        $stmt = $this->stmts->for($sql);
-        $stmt->execute(array_values($params));
-        return RunInfo::of($this->pdo, $stmt);
+        return $this->stmts->affect($sql, $params);
     }
 
     public function control(string $sql): void
@@ -233,7 +347,7 @@ final class PdoConnection implements Connection
  * its `BEGIN` on — so a statement mis-routed to a DIFFERENT (autocommit) connection would escape the
  * transaction (the mutation the atomicity "teeth" test exploits).
  */
-final class TxConnectionAdapter implements Connection
+final class TxConnectionAdapter implements PositionalConnection
 {
     public function __construct(private readonly PdoTxConnection $tx)
     {
@@ -242,6 +356,16 @@ final class TxConnectionAdapter implements Connection
     public function execute(string $sql, array $params): array
     {
         return $this->tx->all($sql, $params);
+    }
+
+    public function rows(string $sql, array $params, array $columns): array
+    {
+        return $this->tx->statements()->rows($sql, $params, \PDO::FETCH_NUM);
+    }
+
+    public function namedRows(string $sql, array $params, ?array &$at): array
+    {
+        return $this->tx->statements()->namedRows($sql, $params, $at);
     }
 
     public function run(string $sql, array $params): RunInfo
@@ -394,15 +518,24 @@ final class PdoTxConnection
     }
 
     /**
+     * The connection's prepared statements, for as long as the transaction is open: a statement issued
+     * through a ctx kept after the transaction ended would run outside any transaction.
+     */
+    public function statements(): PreparedStatements
+    {
+        if ($this->released) {
+            throw new TransactionClosedError();
+        }
+        return $this->stmts;
+    }
+
+    /**
      * @param list<mixed> $params
      * @return list<\stdClass>
      */
     public function all(string $sql, array $params): array
     {
-        $stmt = $this->stmts->for($sql);
-        $stmt->execute(array_values($params));
-        $rows = $stmt->fetchAll(\PDO::FETCH_OBJ);
-        return is_array($rows) ? array_values($rows) : [];
+        return $this->statements()->rows($sql, $params, \PDO::FETCH_OBJ);
     }
 
     /**
@@ -410,9 +543,7 @@ final class PdoTxConnection
      */
     public function run(string $sql, array $params): RunInfo
     {
-        $stmt = $this->stmts->for($sql);
-        $stmt->execute(array_values($params));
-        return RunInfo::of($this->pdo, $stmt);
+        return $this->statements()->affect($sql, $params);
     }
 
     /**
@@ -425,6 +556,7 @@ final class PdoTxConnection
      */
     public function control(string $sql): void
     {
+        $this->statements(); // the transaction is open
         $this->pdo->exec($sql);
     }
 
@@ -488,8 +620,9 @@ final class MiddlewareChain
      * @param list<callable(string, list<mixed>, callable):mixed>|callable():list<callable(string, list<mixed>, callable):mixed> $stackOrSource
      *        a FIXED stack (Phase A / a constant source) or a {@see MiddlewareStackSource} closure
      *        resolved at each `wrap` (Phase D — the ambient/per-scope registry).
+     * @param bool $ambient the source is the ambient registry ({@see Context::ambientChain()}).
      */
-    public function __construct(array|callable $stackOrSource = [])
+    public function __construct(array|callable $stackOrSource = [], private readonly bool $ambient = false)
     {
         if (is_array($stackOrSource)) {
             $fixed = array_values($stackOrSource);
@@ -502,7 +635,13 @@ final class MiddlewareChain
     /** Is the chain empty RIGHT NOW (⇒ this `wrap` is a guaranteed passthrough)? */
     public function isEmpty(): bool
     {
-        return count(($this->source)()) === 0;
+        if ($this->ambient) {
+            $registry = MiddlewareRegistryHolder::$scoped ?? MiddlewareRegistryHolder::$global;
+            if ($registry === null || $registry->all() === []) {
+                return true;
+            }
+        }
+        return ($this->source)() === [];
     }
 
     /**
@@ -620,6 +759,15 @@ class ExecutionContext
     }
 
     /**
+     * The pool a transaction of this ctx checks its connection out of ({@see withTransactionConnection()}), or
+     * `null` when it has none: one `\PDO`, with no session config.
+     */
+    public function transactionPool(): ?PdoPool
+    {
+        return null;
+    }
+
+    /**
      * Resolve WHICH connection a statement runs on (§3): the tx-owned (pinned) connection, for every
      * statement of the tx's own database (a statement naming a DIFFERENT database is rejected); else the primary driver's connection. The reader/writer split and the named-DB registry live on the ROUTED
      * ctx ({@see RoutingExecutionContext}), so a statement that NAMES a database has nowhere to go here —
@@ -637,7 +785,9 @@ class ExecutionContext
             assertTxDbAgrees($intent->db, null);
             return $this->pinned;
         }
-        assertRoutableNamedDb($intent->db, 'a single-connection (non-routed) execution context');
+        if ($intent->db !== null) {
+            assertRoutableNamedDb($intent->db, 'a single-connection (non-routed) execution context');
+        }
         return $this->driver->connection();
     }
 
@@ -665,6 +815,9 @@ class ExecutionContext
  */
 final class StatementIntent
 {
+    private static ?self $readIntent = null;
+    private static ?self $writeIntent = null;
+
     /**
      * @param bool $write   the statement mutates (⇒ writer / tx-owned connection, never a read replica).
      * @param string|null $db named-DB routing key (multi-DB, Phase B); null ⇒ the primary DB.
@@ -685,13 +838,13 @@ final class StatementIntent
     /** A read intent (write=false, primary DB). */
     public static function read(): StatementIntent
     {
-        return new StatementIntent(false);
+        return self::$readIntent ??= new StatementIntent(false);
     }
 
     /** A write intent (write=true, primary DB). */
     public static function write(): StatementIntent
     {
-        return new StatementIntent(true);
+        return self::$writeIntent ??= new StatementIntent(true);
     }
 
     /** A tx-CONTROL intent (write=true so it resolves the tx-owned connection; `control` tagged). */
@@ -719,6 +872,79 @@ function execute(ExecutionContext $ctx, string $sql, array $params, ?StatementIn
 }
 
 /**
+ * {@see execute()} with the rows by position ({@see PositionalConnection}) — the form a generated module
+ * reads. `$columns` names the statement's columns in order.
+ *
+ * @param list<mixed> $params
+ * @param list<string> $columns
+ * @return list<list<mixed>>
+ */
+function executeRows(ExecutionContext $ctx, string $sql, array $params, array $columns, StatementIntent $intent): array
+{
+    $conn = $ctx->connectionFor($intent);
+    if ($conn instanceof PositionalConnection && $ctx->middleware->isEmpty()) {
+        return $conn->rows($sql, $params, $columns);
+    }
+    /** @var list<\stdClass> $rows */
+    $rows = $ctx->middleware->wrap($sql, $params, static fn (string $s, array $p): array => $conn->execute($s, $p));
+    return positionalRows($rows, $columns);
+}
+
+/**
+ * {@see executeRows()} for a statement whose columns are known only from its result
+ * ({@see PositionalConnection::namedRows()}).
+ *
+ * @param list<mixed> $params
+ * @param array<string, int>|null $at
+ * @return list<list<mixed>>
+ */
+function executeNamedRows(ExecutionContext $ctx, string $sql, array $params, ?array &$at, StatementIntent $intent): array
+{
+    $conn = $ctx->connectionFor($intent);
+    if ($conn instanceof PositionalConnection && $ctx->middleware->isEmpty()) {
+        return $conn->namedRows($sql, $params, $at);
+    }
+    /** @var list<\stdClass> $rows */
+    $rows = $ctx->middleware->wrap($sql, $params, static fn (string $s, array $p): array => $conn->execute($s, $p));
+    return positionalNamedRows($rows, $at);
+}
+
+/**
+ * `\stdClass` rows in the order of `$columns`. A row without one of them gets {@see AbsentColumn} there,
+ * which the field read ({@see Field}) reports as a missing field.
+ *
+ * @param list<\stdClass> $rows
+ * @param list<string> $columns
+ * @return list<list<mixed>>
+ */
+function positionalRows(array $rows, array $columns): array
+{
+    $out = [];
+    foreach ($rows as $row) {
+        $values = [];
+        foreach ($columns as $column) {
+            $values[] = $row->{$column} ?? (property_exists($row, $column) ? null : AbsentColumn::Value);
+        }
+        $out[] = $values;
+    }
+    return $out;
+}
+
+/**
+ * {@see positionalRows()} with the columns the first row has.
+ *
+ * @param list<\stdClass> $rows
+ * @param array<string, int>|null $at
+ * @return list<list<mixed>>
+ */
+function positionalNamedRows(array $rows, ?array &$at): array
+{
+    $columns = $rows === [] ? [] : array_keys(get_object_vars($rows[0]));
+    $at = array_flip($columns);
+    return positionalRows($rows, $columns);
+}
+
+/**
  * Central WRITE seam: ① middleware chain, ② resolve the connection, ③ run. Every data-mutating write
  * funnels through here. Runtime tx-control (BEGIN/COMMIT/ROLLBACK/isolation-SET) funnels through the
  * sibling {@see runControl()} seam (its terminal is `exec()`, not a prepared statement) — both are
@@ -730,6 +956,9 @@ function run(ExecutionContext $ctx, string $sql, array $params, ?StatementIntent
 {
     $intent ??= StatementIntent::write();
     $conn = $ctx->connectionFor($intent);
+    if ($ctx->middleware->isEmpty()) {
+        return $conn->run($sql, $params);
+    }
     /** @var RunInfo */
     return $ctx->middleware->wrap($sql, $params, static fn (string $s, array $p): RunInfo => $conn->run($s, $p));
 }
@@ -781,6 +1010,7 @@ final class Context
     {
         return self::$ambientChain ??= new MiddlewareChain(
             static fn (): array => activeSqlMiddlewares(),
+            ambient: true,
         );
     }
 
@@ -880,7 +1110,47 @@ function rollbackWith(mixed $value): TxDecision
  * @param list<string> $before isolation statements run BEFORE `BEGIN` (MySQL SET)
  * @param list<string> $after  isolation statements run AFTER `BEGIN` (PG SET)
  */
-function withTransactionDecided(ExecutionContext $ctx, callable $body, array $before = [], array $after = [], int $checkAttempts = 0): mixed
+function withTransactionDecided(ExecutionContext $ctx, callable $body, array $before = [], array $after = []): mixed
+{
+    return withTransactionConnection($ctx, static fn (): mixed => transactionAttempt($ctx, $body, $before, $after, 0));
+}
+
+/**
+ * Run `$transaction` with the connection it opens on checked out of `$ctx`'s pool, once: the pool applies its
+ * session config before the transaction and resets it after, whatever number of attempts it makes. A nested
+ * transaction runs on the outer's connection, and a ctx without a pool has no session config, so both run as
+ * they are.
+ *
+ * @internal
+ * @param callable(): mixed $transaction
+ */
+function withTransactionConnection(ExecutionContext $ctx, callable $transaction): mixed
+{
+    $pool = outerTransaction($ctx) === null ? $ctx->transactionPool() : null;
+    if ($pool === null) {
+        return $transaction();
+    }
+    $conn = $pool->acquire();
+    try {
+        $result = $transaction();
+    } catch (\Throwable $e) {
+        $pool->release($conn, true);
+        throw $e;
+    }
+    $pool->release($conn, false);
+    return $result;
+}
+
+/**
+ * One attempt of {@see withTransactionDecided()}, on the connection {@see withTransactionConnection()} checked
+ * out. `$checkAttempts` is {@see PdoDriver::beginTx()}'s.
+ *
+ * @internal
+ * @param callable(ExecutionContext):TxDecision $body
+ * @param list<string> $before
+ * @param list<string> $after
+ */
+function transactionAttempt(ExecutionContext $ctx, callable $body, array $before, array $after, int $checkAttempts): mixed
 {
     // NESTED-TX JOIN (mirror the TS withTransactionAsync / v1 :2794): already inside a tx on this ctx's
     // owner ⇒ join the outer. No new connection, no BEGIN/COMMIT, and the decision is the outer's.
@@ -967,8 +1237,8 @@ function withTransactionDecided(ExecutionContext $ctx, callable $body, array $be
  */
 final class TxAmbient
 {
-    /** @var array<int, ExecutionContext> the pinned ctx per owner, keyed by the owner's object id. */
-    private static array $pins = [];
+    /** @var array<int, ExecutionContext> the pinned ctx per owner, keyed by the owner's object id. @internal */
+    public static array $pins = [];
 
     /** Pin `$ctx` under its owner; return ALL the PRIOR pins (for symmetric restore). */
     public static function set(ExecutionContext $ctx): array
@@ -1154,7 +1424,19 @@ function transaction(
     // Validate + build the isolation prelude BEFORE acquiring a connection (fail-closed: SQLite + a
     // level is a hard error; an unsupported isolation must not open a tx it can't honor).
     [$before, $after] = isolationPrelude($dialectName, $opts->isolation);
+    return withTransactionConnection($ctx, static fn (): mixed => transactionAttempts($ctx, $fn, $opts, $before, $after));
+}
 
+/**
+ * The retry loop of {@see transaction()}.
+ *
+ * @internal
+ * @param callable():mixed $fn
+ * @param list<string> $before
+ * @param list<string> $after
+ */
+function transactionAttempts(ExecutionContext $ctx, callable $fn, TransactionOptions $opts, array $before, array $after): mixed
+{
     // A retry re-runs the body on a FRESH connection, which only a transaction this call opens has. A
     // call nested in a transaction already open on this ctx's owner JOINS it (withTransactionDecided):
     // its failure is the outer transaction's, so it is not re-run inside that failed transaction.
@@ -1170,7 +1452,7 @@ function transaction(
     while (true) {
         $attempt++;
         // ONE attempt on a FRESH owned connection. `$fn` reads the pinned tx ctx from the ambient
-        // holder (TxAmbient::set inside withTransactionDecided), so every op JOINs this one connection.
+        // holder (TxAmbient::set inside transactionAttempt), so every op JOINs this one connection.
         $bodyReturned = false;
         $body = static function (ExecutionContext $txCtx) use ($fn, $opts, &$bodyReturned): TxDecision {
             $value = $fn();
@@ -1180,18 +1462,13 @@ function transaction(
         };
 
         try {
-            return withTransactionDecided($ctx, $body, $before, $after, $checkAttempts);
+            return transactionAttempt($ctx, $body, $before, $after, $checkAttempts);
         } catch (WriteOutsideTransactionError | WriteInReadOnlyContextError $e) {
             // A guard rejection is a programming error, never retryable — re-throw immediately.
             throw $e;
         } catch (\Throwable $error) {
-            // PARITY (go `mapSqliteError` → `SqlFailure.Unwrap()` classified by `IsRetryableTxError` /
-            // rust / py): map a RAW \PDOException into the `SqlFailure` envelope so the retry classifier
-            // reads the TYPED SQLSTATE/errno THROUGH `$wrapped`/getPrevious() — the SAME envelope
-            // go/rust/py classify through. A live PG 40001 / MySQL 1213 (raised at COMMIT as a raw
-            // \PDOException) thus flows through `SqlFailure::fromPdo` here, making the wrapped chain
-            // genuinely load-bearing on the live retry path (neuter it → this classification goes RED).
-            // An already-mapped `SqlFailure` (e.g. surfaced by the guarded write seam) is left as-is.
+            // A \PDOException is mapped to a SqlFailure that keeps it, so the retry decision reads its code. A
+            // SqlFailure is left as it is.
             $failure = $error;
             if (!($failure instanceof SqlFailure) && $error instanceof \PDOException) {
                 $failure = SqlFailure::fromPdo($error);

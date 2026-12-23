@@ -331,9 +331,10 @@ final class Registry
  */
 final class MiddlewareRegistryHolder
 {
-    private static ?Registry $global = null;
-    /** The per-scope override (present ⇒ registration/reads target THIS scope's copy). */
-    private static ?Registry $scoped = null;
+    /** @internal */
+    public static ?Registry $global = null;
+    /** The per-scope override (present ⇒ registration/reads target THIS scope's copy). @internal */
+    public static ?Registry $scoped = null;
 
     /**
      * The process-global default registry (app-startup `registerMiddleware` with no explicit scope).

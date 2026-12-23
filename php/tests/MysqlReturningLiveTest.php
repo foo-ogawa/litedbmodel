@@ -6,7 +6,6 @@ namespace LiteDbModel\Runtime\Tests;
 
 use LiteDbModel\Runtime\LiveDb;
 use LiteDbModel\Runtime\MysqlLivePdo;
-use LiteDbModel\Runtime\MysqlReturningStatement;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -49,19 +48,14 @@ final class MysqlReturningLiveTest extends TestCase
         );
     }
 
-    /** The shipped RETURNING-emulating PDO, opened WITH `CLIENT_FOUND_ROWS` (what mysql2 / sqlx always do). */
-    private static function mysqlFoundRows(): \PDO
+    /** The RETURNING-emulating PDO opened WITHOUT `CLIENT_FOUND_ROWS`: a connection a caller made itself. */
+    private static function mysqlChangedRows(): \PDO
     {
         $dsn = sprintf('mysql:host=%s;port=%d;dbname=%s', getenv('TEST_MYSQL_HOST') ?: '127.0.0.1', (int) (getenv('TEST_MYSQL_PORT') ?: '3307'), getenv('TEST_MYSQL_DB') ?: 'testdb');
-        $pdo = new MysqlLivePdo($dsn, getenv('TEST_MYSQL_USER') ?: 'testuser', getenv('TEST_MYSQL_PASSWORD') ?: 'testpass', [
+        return new MysqlLivePdo($dsn, getenv('TEST_MYSQL_USER') ?: 'testuser', getenv('TEST_MYSQL_PASSWORD') ?: 'testpass', [
             \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
             \PDO::ATTR_EMULATE_PREPARES => false,
-            // PHP 8.4+ names it Pdo\Mysql::ATTR_FOUND_ROWS (the PDO:: form is deprecated there); 8.1–8.3 have only
-            // PDO::MYSQL_ATTR_FOUND_ROWS. A class constant resolves only on the branch that runs.
-            (\PHP_VERSION_ID >= 80400 ? \Pdo\Mysql::ATTR_FOUND_ROWS : \PDO::MYSQL_ATTR_FOUND_ROWS) => true,
         ]);
-        $pdo->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [MysqlReturningStatement::class, [$pdo]]);
-        return $pdo;
     }
 
     private function table(string $ddl, string ...$seed): void
@@ -123,8 +117,8 @@ final class MysqlReturningLiveTest extends TestCase
         $uniqueVictim = "INSERT INTO {$t} (id, email, owner) VALUES ('u-1', 'a@x', 'victim')";
         $ignoreUnique = "INSERT INTO {$t} (email, id, owner) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE email = email RETURNING id, email, owner /*scp:pk=id;ai=;conflict=email;action=ignore*/";
         $default = $this->db;
-        $foundRows = self::mysqlFoundRows();
-        foreach (['default' => $default, 'foundRows' => $foundRows] as $name => $conn) {
+        $changedRows = self::mysqlChangedRows();
+        foreach (['default' => $default, 'changedRows' => $changedRows] as $name => $conn) {
             $this->db = $conn;
             $this->table($clientDdl, $victim);
             self::assertSame([['code' => 'X2', 'owner' => 'mine']], $this->rows($ignoreClient, ['X2', 'mine']), "{$name}: client insert");
