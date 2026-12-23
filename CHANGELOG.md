@@ -230,6 +230,10 @@ let users = blocking::run(&ctx, findUsers())?;                   // 新（同期
 - 失敗の文の先頭に付いていた `non-SQLite driver error:` を外した。PostgreSQL・MySQL の失敗では、driver の文がそのまま届く（Rust は、SQLite の番号の分からない失敗だけに付いていた）。
   Python は、先頭の `[23505]` などの番号も付かない。`[SQLITE_…]` は変わらない。文で判定している場合は、`kind`・`constraint` に替える。
 - Rust: 64 bit の整数に収まらない MySQL の `BIGINT UNSIGNED` の値を読んだ時の失敗の `code` が、`OP_FAILED` から `TYPE_MISMATCH` に変わる（生成し直した後）。
+- Rust: PostgreSQL・MySQL の列の型が宣言と違う時の失敗の `code` が、`OP_FAILED` から `TYPE_MISMATCH` に変わる（生成し直した後）。`OP_FAILED` で分けている所に、`TYPE_MISMATCH` を足す。
+- Python: UTF-8 でない `bytea`・`VARBINARY` の値を文字列として読んだ時の失敗の `code` が、`OP_FAILED` から `TYPE_MISMATCH` に変わる（生成し直した後）。直し方は同じ。
+- Rust: PostgreSQL の失敗の文に、DB の文と SQLSTATE が入る（前: `… : db error`、新: `… : ERROR: relation "users" does not exist (SQLSTATE 42P01)`）。
+- Python・PHP・Rust: 接続の文脈の外で生成したコードを呼んだ時の失敗の文が変わる。Python・PHP は `scp leaf: a statement ran with no bound execution context` で始まり、削除した関数の名前（`execute_sql` など）が入らない。
 - トランザクションの再試行も DB の番号で判定する。Go・Python・PHP で、やり直しても成功しない失敗までやり直す場合があった。
 - TypeScript: mysql2 の例外の `sql` に、値の入った SQL でなく、placeholder のままの SQL が入る。`DBModel` が列の値を変換できない時の
   エラーの文は、値でなく列の名前を示す。
