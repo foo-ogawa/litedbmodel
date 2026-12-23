@@ -53,15 +53,15 @@ func tcpDialer(c ResolvedConnectionConfig) *net.Dialer {
 	return &net.Dialer{KeepAlive: keepAlive}
 }
 
-// pgDSN builds a pgx-stdlib DSN from a resolved config (postgres://user:pass@host:port/db?sslmode=disable).
+// pgDSN builds a pgx-stdlib DSN from a resolved config (postgres://user:pass@host:port/db). It names no sslmode:
+// pgx takes it from PGSSLMODE, or its default (prefer).
 // Each value is escaped, so a character a URL gives a meaning to (`/ # ? % @ :`) stays part of it.
 func pgDSN(c ResolvedConnectionConfig) string {
 	u := url.URL{
-		Scheme:   "postgres",
-		User:     url.UserPassword(c.User, c.Password),
-		Host:     net.JoinHostPort(c.Host, strconv.Itoa(c.Port)),
-		Path:     "/" + c.Database,
-		RawQuery: "sslmode=disable",
+		Scheme: "postgres",
+		User:   url.UserPassword(c.User, c.Password),
+		Host:   net.JoinHostPort(c.Host, strconv.Itoa(c.Port)),
+		Path:   "/" + c.Database,
 	}
 	return u.String()
 }

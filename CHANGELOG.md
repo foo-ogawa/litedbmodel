@@ -29,6 +29,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - Go: MySQL の接続を pool から取り出す時に、接続が切断されていないかを確認するようにした。切断されていれば接続し直す（以上 #454）。
 - PHP: 接続の設定（`searchPath`・`queryTimeout`・`charset`）を、SQL の実行が失敗した後も元に戻すようにした。
   `keepAlive` を使う場合の永続の接続は、これらの設定が同じ接続だけで共有する（設定の種類ごとに 1 本になる）。
+- Go: `PgPoolFactory` が、環境変数 `PGSSLMODE` に従うようにした。`PGSSLMODE` を指定している利用者は、更新で指定どおりに暗号化される。
+  指定が無い時は `prefer` になり、サーバーが TLS に対応していれば暗号化する（今までは常に暗号化しなかった）。
 - PHP: トランザクションの再試行で接続し直した時も、接続の設定（`searchPath`・`queryTimeout`・`charset`）を付けるようにした。
 
 ### Added
