@@ -27,6 +27,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - Go: MySQL で `RETURNING` を使う書き込みが取り消された場合も、トランザクションを必ず終えるようにした。終えられない接続は捨て、次の処理に渡さない。
 - Go: MySQL の接続を pool から取り出す時に、接続が切断されていないかを確認するようにした。切断されていれば接続し直す（以上 #454）。
+- PHP: 接続の設定（`searchPath`・`queryTimeout`・`charset`）を、SQL の実行が失敗した後も元に戻すようにした。
+  `keepAlive` を使う場合の永続の接続は、これらの設定が同じ接続だけで共有する（設定の種類ごとに 1 本になる）。
 
 ### Added
 

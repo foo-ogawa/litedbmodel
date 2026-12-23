@@ -54,7 +54,8 @@ namespace LiteDbModel\Runtime;
  *     closeAllPools** — REAL. Independent of pool sizing.
  *   - **keepAlive** — REAL where meaningful: {@see PDO::ATTR_PERSISTENT} (a keep-open persistent
  *     connection) is the PHP analogue of a warm pooled connection; the {@see PdoPoolFactory} maps
- *     `keepAlive` → `ATTR_PERSISTENT`. There is no per-probe TCP keepalive delay in `\PDO`, so
+ *     `keepAlive` → `ATTR_PERSISTENT`, one persistent connection per session config (queryTimeout /
+ *     searchPath / charset). There is no per-probe TCP keepalive delay in `\PDO`, so
  *     `keepAliveInitialDelayMillis` has **no meaning in PHP and is IGNORED** (documented N/A).
  *   - **minPool / maxPool** — **N/A in PHP** (documented, not faked). PHP has no in-process
  *     concurrent connection pool to cap: one process holds ONE active `\PDO`, so there is no
@@ -276,9 +277,7 @@ function sessionResetStatements(ResolvedConnectionConfig $config): array
  * concurrent connection pool (see the file docblock). So a "pool" here is a holder over ONE `\PDO`:
  * `acquire()` returns the {@see Connection} view (applying the session statements when the connection
  * is realized within this request), and `release()` runs the RESET statements so a reused (persistent)
- * `\PDO` does not leak this config's session state. The routing ctx calls `acquire()` per statement; a
- * poisoned (timed-out) connection is dropped (`release(destroy: true)`), matching the TS
- * `configuredPool` release semantics.
+ * `\PDO` does not leak this config's session state. The routing ctx calls `acquire()` per statement.
  */
 interface PdoPool
 {
@@ -289,9 +288,9 @@ interface PdoPool
     public function acquire(): Connection;
 
     /**
-     * Return a connection. `$destroy` ⇒ the connection is poisoned (e.g. a fired statement timeout
-     * aborted it) and the reset is SKIPPED; otherwise the config's {@see sessionResetStatements()} run
-     * so the connection's session state does not leak to the next caller (persistent-PDO reuse).
+     * Return a connection. The config's {@see sessionResetStatements()} run, also after a failed statement
+     * (`$destroy`), so the connection's session state does not leak to the next caller. After a failure a
+     * reset that fails too is not thrown: the caller throws the statement's own error.
      */
     public function release(Connection $conn, bool $destroy = false): void;
 
@@ -317,10 +316,10 @@ interface PdoPool
  * reused persistent `\PDO` never leaks this config's state. An all-default config ⇒ ZERO extra
  * statements ⇒ a transparent passthrough (byte-identical to the Phase A/B path).
  *
- * If a session statement itself fails (e.g. an invalid search_path), the checkout throws and the
- * connection is left unconfigured (the config never partially applied). On release, a poisoned
- * connection (`$destroy = true`) SKIPS the reset (a reset on an aborted-by-timeout connection would
- * itself fail); a clean connection is reset. This mirrors the TS {@see configuredPool} exactly.
+ * If a session statement itself fails (e.g. an invalid search_path), the ones applied before it are reset
+ * and the checkout throws. A release resets after a failed statement too: a statement that failed, or that
+ * its timeout aborted, leaves the connection usable. A persistent connection is shared only between equal
+ * session configs ({@see PdoPoolFactory}).
  */
 final class ConfiguredPdoPool implements PdoPool
 {
@@ -340,23 +339,28 @@ final class ConfiguredPdoPool implements PdoPool
     public function acquire(): Connection
     {
         $pdo = $this->backing->pdo();
-        foreach ($this->session as $stmt) {
-            // A failed session setup leaves the connection unconfigured; the throw propagates so a
-            // mis-configured connection is never used with a half-applied config.
-            $pdo->exec($stmt);
+        try {
+            foreach ($this->session as $stmt) {
+                $pdo->exec($stmt);
+            }
+        } catch (\Throwable $e) {
+            $this->release($this->backing->connection(), true);
+            throw $e;
         }
         return $this->backing->connection();
     }
 
     public function release(Connection $conn, bool $destroy = false): void
     {
-        if ($destroy) {
-            // A poisoned/aborted connection: skip the reset (it would itself fail on an aborted conn).
-            return;
-        }
         $pdo = $this->backing->pdo();
-        foreach ($this->reset as $stmt) {
-            $pdo->exec($stmt);
+        try {
+            foreach ($this->reset as $stmt) {
+                $pdo->exec($stmt);
+            }
+        } catch (\Throwable $e) {
+            if (!$destroy) {
+                throw $e;
+            }
         }
     }
 
@@ -928,9 +932,8 @@ final class RoutingExecutionContext extends ExecutionContext
  * A {@see Connection} view over a resolved {@see PdoPool}: each `execute`/`run` `acquire()`s a
  * connection from the pool (applying the config's session statements), runs the statement, and
  * `release()`s it (running the reset statements so a persistent-PDO reuse does not leak session state).
- * On a statement error the connection is released DESTROYED (poisoned — e.g. a fired statement timeout
- * aborted it), skipping the reset. This is the PHP analogue of the TS
- * `PooledAsyncContext.connectionFor` per-statement acquire/run/release wrapper.
+ * A statement error releases it as `$destroy`, so a reset that fails too does not replace the error. This is
+ * the PHP analogue of the TS `PooledAsyncContext.connectionFor` per-statement acquire/run/release wrapper.
  */
 final class RoutedConnection implements Connection
 {
@@ -944,7 +947,7 @@ final class RoutedConnection implements Connection
         try {
             $rows = $conn->execute($sql, $params);
         } catch (\Throwable $e) {
-            $this->pool->release($conn, true); // poisoned (e.g. aborted-by-timeout) — skip reset, drop it
+            $this->pool->release($conn, true);
             throw $e;
         }
         $this->pool->release($conn, false);
@@ -1086,7 +1089,8 @@ final class PdoPoolFactory implements PoolFactory
         $opts = [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION];
         // keepAlive → a persistent connection (the PHP analogue of a warm pooled connection).
         if ($config->keepAlive) {
-            $opts[\PDO::ATTR_PERSISTENT] = true;
+            // A string is the key PHP shares the persistent connection by (besides the DSN and the user).
+            $opts[\PDO::ATTR_PERSISTENT] = implode('; ', sessionStatements($config)) ?: true;
         }
         $connectTimeoutSeconds = (int) ceil($config->connectTimeoutMillis / 1000);
         switch ($config->driver) {
@@ -1308,7 +1312,7 @@ function routedTransaction(
     // The tx's connection is CHECKED OUT of the writer pool, as every routed statement's is
     // ({@see RoutedConnection}): `acquire()` applies the config's session statements (queryTimeout /
     // searchPath / charset) on the `\PDO` the tx then BEGINs on, and `release()` resets them after it —
-    // DESTROYED (reset skipped) when the tx failed, the same rule a failed routed statement follows.
+    // as `$destroy` when the tx failed, the same rule a failed routed statement follows.
     $conn = $writerPool->acquire();
     try {
         $result = transaction($txCtx, $fn, $opts, $dialectName);
