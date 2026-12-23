@@ -119,7 +119,7 @@ middleware と振り分け）の表を `.generated-livedb/matrix/table.md` に�
 | ファイル | 役割 |
 |---|---|
 | `model.ts` | 手順と期待値の書き方 |
-| `declare.ts`・`values.ts` | モデル・入口・DDL と、型ごとの境界の値 |
+| `declare.ts`・`values.ts` | モデル・入口・DDL と、型ごとの境界の値（値の表の正本は `ssot/instances/value-type.yaml` で、`values.ts` は読むだけ） |
 | `cases.ts`・`vectors.ts` | 手順と期待値（`vectors.ts` は、`vectors/exec.json` を SQLite でも 5 言語で流す） |
 | `route-cases.ts`・`routes.ts` | 文の行き先（読み書きの振り分け・名前付きの DB・手で書いた `@behavior`）、middleware、利用者が開いた接続 |
 | `coverage.ts` | 項目ごとの細目と、対象外にする理由 |
