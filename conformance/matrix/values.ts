@@ -44,7 +44,7 @@ interface Instance {
 
 const FAMILIES: ReadonlyArray<readonly [() => PropertyDecorator, readonly string[]]> = [
   [() => column.bigint() as PropertyDecorator, ['TINYINT', 'SMALLINT', 'MEDIUMINT', 'INT', 'INTEGER', 'BIGINT']],
-  [() => column.number() as PropertyDecorator, ['REAL', 'DOUBLE']],
+  [() => column.number() as PropertyDecorator, ['REAL', 'FLOAT', 'DOUBLE']],
   [() => column.decimal() as PropertyDecorator, ['DECIMAL', 'NUMERIC']],
   [() => column.text() as PropertyDecorator, ['TEXT', 'VARCHAR', 'CHAR']],
   [() => column.boolean() as PropertyDecorator, ['BOOLEAN']],
