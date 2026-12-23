@@ -108,7 +108,7 @@ func (r *Row) end() error {
 		}
 	}
 	if r.limit != nil {
-		return checkHardLimit(r.limit.Limit, r.count, LimitContextRelation, r.limit.Model, r.limit.Relation)
+		return checkHardLimit(int(r.limit.Limit), r.count, LimitContextRelation, r.limit.Model, r.limit.Relation)
 	}
 	return nil
 }

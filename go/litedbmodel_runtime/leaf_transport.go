@@ -187,7 +187,7 @@ func portRelationGuard(opts wire.WireRow) (*RelationCap, error) {
 	if n.Kind != wireProbeGot {
 		return nil, portErr("guard.limit", "int", n.Kind, n.ActualWireType)
 	}
-	limit := int(n.Got)
+	limit := n.Got
 	rel := row.ProbeString("relation")
 	if rel.Kind != wireProbeGot {
 		return nil, portErr("guard.relation", "string", rel.Kind, rel.ActualWireType)
@@ -399,7 +399,7 @@ func ExecuteSQL(ctx context.Context, payload wire.WireRow) (wire.WireValue, erro
 	// The comparison + error assembly are the shared [checkHardLimit] SSoT, so this path cannot drift
 	// from the TS reference.
 	if opts.Limit != nil {
-		if err := checkHardLimit(opts.Limit.Limit, len(rows), LimitContextRelation, opts.Limit.Model, opts.Limit.Relation); err != nil {
+		if err := checkHardLimit(int(opts.Limit.Limit), len(rows), LimitContextRelation, opts.Limit.Model, opts.Limit.Relation); err != nil {
 			return wire.WireNull(), err
 		}
 	}

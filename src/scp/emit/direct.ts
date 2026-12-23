@@ -77,8 +77,9 @@ interface Language {
   /** The function that reads a nullable one. */
   optional(reader: string): string;
   /**
-   * The call of a statement: every field of bc's declaration but the readers. `undefined` where the runtime
-   * cannot be told what the statement asks; bc then refuses to generate the endpoint for this language.
+   * The call of a statement: every field of bc's declaration but the readers. `values` are the ports of its values;
+   * a statement with optional predicates has the ones of {@link whereValues} besides. `undefined` where the
+   * runtime cannot be told what the statement asks; bc then refuses to generate the endpoint for this language.
    */
   target(statement: Statement, count: RowCount | undefined, ports: readonly Port[], dialect: DialectName): string | undefined;
 }
@@ -86,8 +87,14 @@ interface Language {
 type Port = BoundValue & { readonly name: string };
 
 const quoted = (names: readonly string[]): string => names.map((n) => `'${n}'`).join(', ');
-const isList = (port: Port): boolean => port.type.endsWith('[]');
+const isList = (port: BoundValue): boolean => /\[\]( \| null)?$/.test(port.type);
 const isRecords = (port: Port): boolean => /^\w+\[\]$/.test(port.type) && !/^(Int|Float|string|boolean|WireValue)\[/.test(port.type);
+const names = (ports: readonly Port[]): string[] => ports.map((p) => p.name);
+
+/** What writes a field of a record as JSON in Go, by the bc type of the column. */
+const GO_WRITERS = `writers: { string: 'Text', int: 'Int', float: 'Float', bool: 'Bool' }, optionalWriters: { string: 'OptText', int: 'OptInt', float: 'OptFloat', bool: 'OptBool' }`;
+/** The same of Rust. */
+const RUST_WRITERS = `writers: { string: 'text', int: 'int', float: 'float', bool: 'bool' }, optionalWriters: { string: 'opt_text', int: 'opt_int', float: 'opt_float', bool: 'opt_bool' }`;
 
 /** The list ports as the one text each language's driver takes: JSON, or an array of PostgreSQL's. */
 function encoded(ports: readonly Port[], dialect: DialectName, json: string, array: string | undefined): string {
@@ -99,7 +106,45 @@ function encoded(ports: readonly Port[], dialect: DialectName, json: string, arr
   return names.length === 0 ? '' : `transforms: { ${names.join(', ')} }, `;
 }
 
-const LANGUAGES: Readonly<Record<'typescript' | 'go' | 'python' | 'php', Language>> = {
+/** Python's and PHP's reads with optional predicates finish the text and the values with a function first. `encoder` is of the lists among them. */
+function assembled(callee: string, ports: readonly string[], encoder: string | undefined): string {
+  const lists = encoder === undefined ? '' : `, listTransform: '${encoder}'`;
+  return `arguments: [], assemble: { callee: '${callee}', arguments: [${quoted(ports)}], tupleFields: ['skipped', 'sql', 'params']${lists} }`;
+}
+
+/** Whether a read with optional predicates binds a list. */
+function whereBindsList({ values, where }: Statement): boolean {
+  return [...values, ...(where?.frags.flatMap((f) => f.values) ?? []), ...(where?.tailValues ?? [])].some(isList);
+}
+
+/** Go's `*Options` of a statement, and the struct of each part of it. A read of the default database has none. */
+function goOptions({ db, guard, where, write }: Statement): (Port & { readonly records: readonly string[] }) | undefined {
+  const parts = [
+    ...(db !== undefined ? [{ expr: `DB: ${JSON.stringify(db)}`, type: 'DB: string', records: [] }] : []),
+    ...(write?.returning === true ? [{ expr: 'Write: true', type: 'Write: boolean', records: [] }] : []),
+    ...(guard !== undefined
+      ? [{
+          expr: `Limit: { Limit: ${guard.limit} as Int, Model: ${JSON.stringify(guard.model)}, Relation: ${JSON.stringify(guard.relation)} }`,
+          type: 'Limit: GoLimit', records: [`'options.Limit': 'RelationCap'`],
+        }]
+      : []),
+    ...(where !== undefined
+      ? [{
+          expr:
+            `Where: { Predicates: [${where.frags.map((f) => `{ Skip: ${f.param} === null, SQL: ${JSON.stringify(f.sql)}, Args: ${list(f.values)} }`).join(', ')}], ` +
+            `Lead: ${JSON.stringify(where.lead)}, Tail: ${JSON.stringify(where.tail)}, TailArgs: ${list(where.tailValues)} }`,
+          type: 'Where: GoWhere', records: [`'options.Where': 'DynamicWhere'`, `'options.Where.Predicates': 'Predicate'`],
+        }]
+      : []),
+  ];
+  if (parts.length === 0) return undefined;
+  return {
+    name: 'options', expr: `{ ${parts.map((p) => p.expr).join(', ')} }`, type: `{ ${parts.map((p) => p.type).join('; ')} }`,
+    records: [`options: 'Options'`, ...parts.flatMap((p) => p.records)],
+  };
+}
+
+const LANGUAGES: Readonly<Record<'typescript' | 'go' | 'python' | 'php' | 'rust', Language>> = {
   typescript: {
     readers: () => ['stringField', 'intField', 'int64Field', 'floatField', 'boolField', 'intBoolField', 'numericTextField', 'stringListField', 'intListField', 'floatListField', 'boolListField'],
     optional: (reader) => `opt${reader[0].toUpperCase()}${reader.slice(1, -'Field'.length)}`,
@@ -107,7 +152,7 @@ const LANGUAGES: Readonly<Record<'typescript' | 'go' | 'python' | 'php', Languag
       const callee = statement.where !== undefined ? 'queryWhere' : count === undefined ? 'run' : 'query';
       return (
         `module: 'litedbmodel/scp', receiver: 'SqlRuntime', asyncReceiver: 'AsyncSqlRuntime', callee: '${callee}', ` +
-        `prepare: { callee: 'statement', port: 'text' }, arguments: [${quoted(ports.map((p) => p.name))}], pack: ${statement.where === undefined}, ` +
+        `prepare: { callee: 'statement', port: 'text' }, arguments: [${quoted(statement.where === undefined ? names(ports) : ['params', 'where'])}], pack: ${statement.where === undefined}, ` +
         `counts: { one: 'exactlyOneRow', optional: 'atMostOneRow' }`
       );
     },
@@ -116,23 +161,25 @@ const LANGUAGES: Readonly<Record<'typescript' | 'go' | 'python' | 'php', Languag
     readers: () => ['Text', 'Int', 'Int', 'Float', 'Bool', 'BoolFromInt', 'NumberText', 'TextList', 'IntList', 'FloatList', 'BoolList'],
     optional: (reader) => `Opt${reader}`,
     target(statement, count, ports) {
-      const { db, guard, where, write } = statement;
-      if (db !== undefined || guard !== undefined || where !== undefined || write?.returning === true || ports.some(isRecords)) return undefined;
       const callee = count === undefined ? 'Exec' : { one: 'QueryOne', optional: 'QueryRow', many: 'Query' }[count];
-      const args = [`{ role: 'context' }`, 'null', `'text'`, ...(count === undefined ? [] : [`{ role: 'fields' }`]), ...ports.map((p) => `'${p.name}'`)];
-      return `module: '${GO_RUNTIME}', callee: '${callee}', arguments: [${args.join(', ')}]`;
+      const options = goOptions(statement);
+      const args = [`{ role: 'context' }`, options === undefined ? 'null' : `'options'`, `'text'`, ...(count === undefined ? [] : [`{ role: 'fields' }`]), ...ports.map((p) => `'${p.name}'`)];
+      const records = ports.filter(isRecords).map((p) => `${p.name}: { callee: 'JSONRows', writerType: 'JSONRow', ${GO_WRITERS} }`);
+      return (
+        `module: '${GO_RUNTIME}', callee: '${callee}', ${records.length === 0 ? '' : `transforms: { ${records.join(', ')} }, `}arguments: [${args.join(', ')}]` +
+        (options === undefined ? '' : `, records: { ${options.records.join(', ')} }`)
+      );
     },
   },
   python: {
     readers: () => ['to_string', 'to_int', 'to_int', 'to_float', 'to_bool', 'to_flag', 'to_decimal', 'to_string_list', 'to_int_list', 'to_float_list', 'to_bool_list'],
     optional: (reader) => reader,
     target(statement, count, ports, dialect) {
-      const { db, guard, where } = statement;
-      if (where !== undefined || (guard !== undefined && db !== undefined)) return undefined;
+      const { guard, where } = statement;
       const counts = [`one: 'exactly_one'`, `optional: 'one_or_none'`, ...(guard !== undefined ? [`many: 'check_limit'`] : [])];
       return (
         `module: 'litedbmodel_runtime.rt', callee: '${count === undefined ? 'execute' : 'query'}', pack: true, ` +
-        `${encoded(ports, dialect, 'json_array', undefined)}arguments: [${quoted(['text', ...ports.map((p) => p.name)])}], counts: { ${counts.join(', ')} }`
+        `${where === undefined ? `${encoded(ports, dialect, 'json_array', undefined)}arguments: [${quoted(['text', ...names(ports)])}]` : assembled('dynamic_where', ['text', 'params', 'frags', 'lead', 'tail', 'tailParams'], whereBindsList(statement) && dialect !== 'postgres' ? 'json_array' : undefined)}, counts: { ${counts.join(', ')} }`
       );
     },
   },
@@ -140,11 +187,25 @@ const LANGUAGES: Readonly<Record<'typescript' | 'go' | 'python' | 'php', Languag
     readers: (dialect) => ['string', 'int', 'int', dialect === 'postgres' ? 'pgFloat' : 'float', 'bool', 'flag', 'numeric', 'stringList', 'intList', 'floatList', 'boolList'],
     optional: (reader) => `opt${reader[0].toUpperCase()}${reader.slice(1)}`,
     target(statement, count, ports, dialect) {
-      if (statement.where !== undefined) return undefined;
       const callee = count === undefined ? 'exec' : statement.guard !== undefined ? 'queryRelation' : { one: 'queryOne', optional: 'queryOptional', many: 'query' }[count];
       return (
         `module: 'LiteDbModel\\\\Runtime', receiver: 'Rt', readerReceiver: 'Field', callee: '${callee}', pack: true, ` +
-        `${encoded(ports, dialect, 'jsonArray', 'pgArray')}arguments: [${quoted(['text', ...ports.map((p) => p.name)])}]`
+        `${statement.where === undefined ? `${encoded(ports, dialect, 'jsonArray', 'pgArray')}arguments: [${quoted(['text', ...names(ports)])}]` : assembled('where', ['text', 'params', 'lead', 'frags', 'tail', 'tailParams'], whereBindsList(statement) ? (dialect === 'postgres' ? 'pgArray' : 'jsonArray') : undefined)}`
+      );
+    },
+  },
+  rust: {
+    readers: () => ['string', 'int', 'int', 'float', 'bool', 'bool_from_int', 'number_text', 'string_list', 'int_list', 'float_list', 'bool_list'],
+    optional: (reader) => `opt_${reader}`,
+    target(statement, count, ports) {
+      const { guard, where, write } = statement;
+      const callee = count === undefined ? 'run' : guard !== undefined ? 'query_relation' : { one: 'query_one', optional: 'query_opt', many: 'query' }[count];
+      const records = ports.filter(isRecords).map((p) => `${p.name}: { callee: 'json_rows', ${RUST_WRITERS} }`);
+      return (
+        `module: 'litedbmodel_runtime::rt', callee: '${callee}', pack: true, optionType: 'Options', optionSymbol: '${write === undefined ? 'READ' : 'WRITE'}', ` +
+        `${guard === undefined ? '' : 'optionalArguments: [1], '}` +
+        `${records.length === 0 ? '' : `transforms: { ${records.join(', ')} }, `}` +
+        (where === undefined ? `arguments: [${quoted(['text', ...names(ports)])}]` : assembled('dynamic_where', ['text', 'params', 'frags', 'lead', 'tail', 'tailParams'], undefined))
       );
     },
   },
@@ -174,7 +235,14 @@ export class DirectLeaves {
       `const TAKE_KEYS = ${roles('takeKeys')};`,
       `const attach = { role: 'attach', parent: 'parents', child: 'children', key: 'key', foreign: 'foreign', field: 'field', single: 'single' };`,
       `const ATTACH = ${roles('attach')};`,
+      ...ARGUMENT_TYPES.filter((type) => this.uses(/^interface (\w+)/.exec(type)![1])),
     ];
+  }
+
+  /** Whether a leaf, or a type a leaf uses, names the type. */
+  private uses(type: string): boolean {
+    const name = new RegExp(`\\b${type}\\b`);
+    return this.leaves.some((leaf) => name.test(leaf)) || ARGUMENT_TYPES.some((t) => { const [, user] = /^interface (\w+)/.exec(t)!; return user !== type && name.test(t) && this.uses(user); });
   }
 
   /** The class the leaves live in. */
@@ -193,21 +261,23 @@ export class DirectLeaves {
 
   /** Declare the leaf of a write that gives its summary, and return its call. */
   summary(base: string, statement: Statement, type: string): { call: string; site: string } {
-    return this.statement(base, statement, type, undefined, []);
+    return this.statement(base, statement, type, undefined, ['fields: { lastInsertRowid: { source: \'last_insert_rowid\' } }']);
   }
 
   private statement(base: string, statement: Statement, type: string, count: RowCount | undefined, site: readonly string[]): { call: string; site: string } {
     const { where } = statement;
-    const ports = where !== undefined ? whereValues(statement.values, where) : statement.values.map((v, i) => ({ ...v, name: `value${i}` }));
+    const values = statement.values.map((v, i) => ({ ...v, name: `value${i}` }));
+    const options = goOptions(statement);
+    const ports = [...values, ...(where === undefined ? [] : whereValues(statement.values, where)), ...(options === undefined ? [] : [options])];
     const targets = Object.entries(LANGUAGES).flatMap(([name, language]) => {
-      const target = language.target(statement, count, ports, this.dialect);
+      const target = language.target(statement, count, values, this.dialect);
       if (target === undefined) return [];
       const result = count === undefined ? `result: 'complete'` : `result: 'rows', readers: ${name}Readers, optionalReaders: ${name}OptionalReaders`;
       return [`    ${name}: { ${target}, ${result} },`];
     });
-    const name = this.declare(base, `{\n${targets.join('\n')}\n  }`, [`text: string`, ...ports.map((p) => `${p.name}: ${p.type}`)], type);
+    const name = this.declare(base, `{\n${targets.join('\n')}\n  }`, [`text: string`, ...ports.map((p) => `${p.name}: ${p.type}`)], `Promise<${type}>`, 'async ');
     return {
-      call: `Statements.${name}(${[JSON.stringify(statement.sql), ...ports.map((p) => p.expr)].join(', ')})`,
+      call: `await Statements.${name}(${[JSON.stringify(statement.sql), ...ports.map((p) => p.expr)].join(', ')})`,
       site: `{ ${[...site, ...asked(statement, count)].join(', ')} }`,
     };
   }
@@ -225,18 +295,18 @@ export class DirectLeaves {
     return `Statements.${name}(${[a.parents.expr, a.children.expr, JSON.stringify(a.key), JSON.stringify(a.foreign), JSON.stringify(a.field), String(a.single)].join(', ')})`;
   }
 
-  private declare(base: string, native: string, ports: readonly string[], type: string): string {
+  private declare(base: string, native: string, ports: readonly string[], type: string, modifier = ''): string {
     let name = base;
     for (let i = 2; this.names.has(name); i++) name = `${base}${i}`;
     this.names.add(name);
-    this.leaves.push(`  @leaf({ native: ${native} })\n  static ${name}(${ports.join(', ')}): ${type} { throw new Error('read by bc generate, never run'); }`);
+    this.leaves.push(`  @leaf({ native: ${native} })\n  static ${modifier}${name}(${ports.join(', ')}): ${type} { throw new Error('read by bc generate, never run'); }`);
     return name;
   }
 }
 
 /**
  * What a statement asks besides its values: `prepare` is TypeScript's options of the prepared statement, and
- * `arguments` what Python and PHP pass after them — the limit of a relation, whether a query writes, the database.
+ * `arguments` the limit of a relation, and `keywords` whether a query writes and the database, for the other languages.
  */
 function asked({ write, db, guard }: Statement, count: RowCount | undefined): string[] {
   const options = [
@@ -244,23 +314,39 @@ function asked({ write, db, guard }: Statement, count: RowCount | undefined): st
     ...(db !== undefined ? [`db: ${JSON.stringify(db)}`] : []),
     ...(guard !== undefined ? [`guard: ${JSON.stringify(guard)}`] : []),
   ];
-  const last = db === undefined ? [] : [db];
-  const args = guard !== undefined ? [guard.limit, guard.model, guard.relation, ...last] : count !== undefined && (write !== undefined || db !== undefined) ? [write !== undefined, ...last] : last;
+  const args = guard === undefined ? [] : [guard.limit, guard.model, guard.relation];
+  const keywords = [...(count !== undefined && write !== undefined ? ['write: true'] : []), ...(db !== undefined ? [`db: ${JSON.stringify(db)}`] : [])];
   return [
     ...(options.length > 0 ? [`prepare: { arguments: [{ ${options.join(', ')} }] }`] : []),
     ...(args.length > 0 ? [`arguments: [${args.map((a) => JSON.stringify(a)).join(', ')}]`] : []),
+    ...(keywords.length > 0 ? [`keywords: { ${keywords.join(', ')} }`] : []),
   ];
 }
 
-/** The arguments of a statement with optional predicates: its own values, and the plan that finishes it. */
+const list = (bound: readonly BoundValue[]): string => `[${bound.map((v) => v.expr).join(', ')}]`;
+
+/** The arguments that finish a statement with optional predicates: TypeScript's as one plan, the others' apart. */
 function whereValues(values: readonly BoundValue[], where: OptionalWhere): Port[] {
-  const list = (bound: readonly BoundValue[]): string => `[${bound.map((v) => v.expr).join(', ')}]`;
-  const frags = where.frags.map((f) => `{ skipped: ${f.param} === null, sql: ${JSON.stringify(f.sql)}, params: ${list(f.values)} }`);
+  const frags = `[${where.frags.map((f) => `{ skipped: ${f.param} === null, sql: ${JSON.stringify(f.sql)}, params: ${list(f.values)} }`).join(', ')}]`;
+  const [lead, tail, tailParams] = [JSON.stringify(where.lead), JSON.stringify(where.tail), list(where.tailValues)];
   return [
-    { name: 'values', expr: list(values), type: '(WireValue | null)[]' },
-    { name: 'where', expr: `{ frags: [${frags.join(', ')}], lead: ${JSON.stringify(where.lead)}, tail: ${JSON.stringify(where.tail)}, tailParams: ${list(where.tailValues)} }`, type: 'DynamicWherePlan' },
+    { name: 'params', expr: list(values), type: 'WireValue[]' },
+    { name: 'where', expr: `{ frags: ${frags}, lead: ${lead}, tail: ${tail}, tailParams: ${tailParams} }`, type: 'Where' },
+    { name: 'frags', expr: frags, type: 'Fragment[]' },
+    { name: 'lead', expr: lead, type: 'string' },
+    { name: 'tail', expr: tail, type: 'string' },
+    { name: 'tailParams', expr: tailParams, type: 'WireValue[]' },
   ];
 }
+
+/** The types of the arguments above and of {@link goOptions}, for the module that uses them. */
+const ARGUMENT_TYPES: readonly string[] = [
+  'interface Fragment { skipped: boolean; sql: string; params: WireValue[] }',
+  'interface Where { frags: Fragment[]; lead: string; tail: string; tailParams: WireValue[] }',
+  'interface GoPredicate { Skip: boolean; SQL: string; Args: WireValue[] }',
+  'interface GoWhere { Predicates: GoPredicate[]; Lead: string; Tail: string; TailArgs: WireValue[] }',
+  'interface GoLimit { Limit: Int; Model: string; Relation: string }',
+];
 
 function propertyName(name: string): string {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : JSON.stringify(name);

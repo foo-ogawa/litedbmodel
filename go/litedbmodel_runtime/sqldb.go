@@ -273,6 +273,14 @@ func appendJSONList[E any](b []byte, list []E) (_ []byte, err error) {
 	return append(b, ']'), nil
 }
 
+// appendJSONFloat appends a whole float as an integer.
+func appendJSONFloat(b []byte, f float64) []byte {
+	if n, ok := wholeInt64(f); ok {
+		return strconv.AppendInt(b, n, 10)
+	}
+	return strconv.AppendFloat(b, f, 'g', -1, 64)
+}
+
 // appendJSONArg appends a list's element in the form [appendJSON] gives its wire value.
 func appendJSONArg(b []byte, v any) ([]byte, error) {
 	switch t := v.(type) {
@@ -283,10 +291,7 @@ func appendJSONArg(b []byte, v any) ([]byte, error) {
 	case int64:
 		return strconv.AppendInt(b, t, 10), nil
 	case float64:
-		if n, ok := wholeInt64(t); ok {
-			return strconv.AppendInt(b, n, 10), nil
-		}
-		return strconv.AppendFloat(b, t, 'g', -1, 64), nil
+		return appendJSONFloat(b, t), nil
 	case bool:
 		return strconv.AppendBool(b, t), nil
 	case []int64:

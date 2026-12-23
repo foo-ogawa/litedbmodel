@@ -136,6 +136,18 @@ export class NamedUser {
   declare static id: ColumnsOf<NamedUser>['id'];
   @column.number() id?: number;
   @column.text() name?: string;
+
+  @hasMany(() => [NamedUser.id, NamedNote.user_id])
+  declare notes: Promise<NamedNote[]>;
+}
+
+/** A child in the named database. */
+@model('keyed_named', { connection: NAMED_DB })
+export class NamedNote {
+  declare static id: ColumnsOf<NamedNote>['id'];
+  declare static user_id: ColumnsOf<NamedNote>['user_id'];
+  @column.number() id?: number;
+  @column.number() user_id?: number;
 }
 
 @model('scp217_posts')
@@ -174,7 +186,7 @@ export const NAMED_DB_ENDPOINTS: EndpointSet = {
   },
 };
 
-const REGISTRY: Record<string, unknown> = { User, Post, Comment, TenantUser, TenantPost, Keyed, KeyedChild, NamedUser, NamedPost };
+const REGISTRY: Record<string, unknown> = { User, Post, Comment, TenantUser, TenantPost, Keyed, KeyedChild, NamedUser, NamedPost, NamedNote };
 
 /** Model NAME → class, as `relationDeclOf` resolves a relation's target. */
 export const emitModels = (name: string): ModelClassLike => REGISTRY[name] as ModelClassLike;

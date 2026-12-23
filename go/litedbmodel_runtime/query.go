@@ -30,7 +30,7 @@ type Options struct {
 
 // RelationCap is the number of rows a relation's child fetch may return, and the names its failure reports.
 type RelationCap struct {
-	Limit           int
+	Limit           int64
 	Model, Relation string
 }
 
