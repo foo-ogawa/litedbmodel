@@ -1571,6 +1571,11 @@ start one with `transaction()`, or on better-sqlite3 with the driver's own `db.t
 database or another context does not count. The error is `WriteOutsideTransactionError`, and nothing is sent. SQL you run
 yourself (`execute()`, `query()`) is not checked.
 
+A middleware of generated code (`createMiddleware` of `litedbmodel/scp`) sees every statement, `BEGIN`, `COMMIT` and `ROLLBACK`
+included, and need not call `next`. A transaction whose `COMMIT` is not passed on is not committed: it is rolled back, although
+`transaction()` returns the value of its function. It sees no statement of `DBModel`, whose own middleware (`DBModel.use()`) is not shown these
+three.
+
 Inside one transaction, use either `DBModel` or generated code, not both. They run on connections of their own, also when both
 are given the same database, so one transaction cannot hold the writes of both. A generated write inside
 `DBModel.transaction()` fails with `WriteOutsideTransactionError`, and so does `User.create()` inside the `transaction()` of

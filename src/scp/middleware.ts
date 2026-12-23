@@ -301,7 +301,10 @@ export interface MiddlewareConfig<S extends object = Record<string, never>> {
    * `this` bound to that per-scope state object.
    */
   readonly state?: S;
-  /** SQL-level hook, v1 form `execute(next, sql, params)` (adapted to the seam's `(sql, params, next)`). */
+  /**
+   * SQL-level hook, v1 form `execute(next, sql, params)` (adapted to the seam's `(sql, params, next)`). A transaction
+   * whose `COMMIT` it does not pass on is not committed, although `transaction()` returns: it is rolled back.
+   */
   readonly execute?: (this: S, next: SqlNext, sql: string, params: readonly unknown[]) => unknown;
   readonly find?: MethodHookFn<S>;
   readonly findOne?: MethodHookFn<S>;

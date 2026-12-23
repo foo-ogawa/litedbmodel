@@ -658,8 +658,9 @@ export type TxOptions = TransactionOptions;
  *   4. run `fn(txCtx)` → `COMMIT` (or `ROLLBACK` if `rollbackOnly`, still returning the body result);
  *   5. on a body/commit error `ROLLBACK` and either RETRY (retryable error + attempts remain, with
  *      exponential backoff `retryDuration·2^(k-1)`) or re-raise;
- *   6. release the connection back to the pool (DESTROYED if the ROLLBACK itself failed, or the whole
- *      tx errored non-cleanly — a poisoned connection must not re-enter the pool).
+ *   6. `ROLLBACK` on the connection itself when a middleware did not pass on the statement that ends the transaction;
+ *   7. release the connection back to the pool (DESTROYED if that ROLLBACK failed, or the whole tx errored — a
+ *      poisoned connection must not re-enter the pool).
  *
  * **Nested**: if a tx-owned connection is ALREADY pinned in the ALS (an outer `withTransactionAsync`
  * on this async chain), the inner call JOINS the outer — it runs `fn` directly on the outer's ctx
@@ -719,7 +720,8 @@ export async function withTransactionAsync<R>(
       // One attempt: BEGIN…body…COMMIT/ROLLBACK on the pinned conn. Returns `{ ok, value }` on success
       // or `{ ok:false, error }` on failure — so the release + retry decision happens OUTSIDE the ALS
       // run and the connection is released EXACTLY once per attempt.
-      let poisoned = false;
+      // Has the statement that ends the transaction run? A middleware may answer it without passing it on.
+      let over = false;
       // The body sees the connection only through this pin; it is CLOSED when the body settles, so a
       // statement started in the body but reaching the connection later (or after the connection was
       // returned to the pool) is rejected instead of being sent. BEGIN/COMMIT/ROLLBACK go through the
@@ -731,25 +733,29 @@ export async function withTransactionAsync<R>(
       };
       const pin: PinnedTx = { conn: pinned, db: connection ?? null, opened: conn };
       const txCtx = ctx.pinnedTo(pin);
-      const control = (sql: string): Promise<RunInfo> =>
-        ctx.middleware.wrap<Promise<RunInfo>>(sql, [], (s, p) => conn.run(s, p));
+      const control = (sql: string, ends: boolean): Promise<RunInfo> =>
+        ctx.middleware.wrap<Promise<RunInfo>>(sql, [], async (s, p) => {
+          const answer = await conn.run(s, p);
+          over = ends;
+          return answer;
+        });
       attemptResult = await runWithPinnedAsyncConnection(ctx, pin, async (): Promise<{ ok: true; value: R } | { ok: false; error: unknown }> => {
         try {
-          for (const begin of begins) await control(begin);
+          for (const begin of begins) await control(begin, false);
           const r = await guard.settle(() => fn(txCtx));
           // rollbackOnly (dry-run): ROLLBACK but still return the body result — no committed change.
           if (!resolved.rollbackOnly) {
             guard.assertOpen();
             committing = true;
           }
-          const answer = await control(resolved.rollbackOnly ? 'ROLLBACK' : 'COMMIT');
+          const answer = await control(resolved.rollbackOnly ? 'ROLLBACK' : 'COMMIT', true);
           if (!resolved.rollbackOnly) assertCommitted(answer, guard.failure());
           return { ok: true, value: r };
         } catch (error) {
           try {
-            await control('ROLLBACK');
+            await control('ROLLBACK', true);
           } catch {
-            poisoned = true; // ROLLBACK failed ⇒ the connection is in an unknown state; drop it.
+            // ROLLBACK failed: the connection is dropped, as after every failure
           }
           return { ok: false, error };
         }
@@ -757,7 +763,15 @@ export async function withTransactionAsync<R>(
 
       // An errored attempt saw a failed statement — destroy the (possibly poisoned) conn so a retry
       // reconnects on a fresh one; a clean success returns the conn to the pool.
-      if (opts.connection === undefined) await pool.release(conn, poisoned || !attemptResult.ok);
+      let destroy = !attemptResult.ok;
+      if (!over) {
+        try {
+          await conn.run('ROLLBACK', []); // else whoever has the connection next goes on in this transaction
+        } catch {
+          destroy = true;
+        }
+      }
+      if (opts.connection === undefined) await pool.release(conn, destroy);
     }
 
     if (attemptResult.ok) {
