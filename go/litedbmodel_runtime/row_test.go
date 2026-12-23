@@ -165,6 +165,11 @@ func TestBindArgs(t *testing.T) {
 		{[]float64{2, 1.5}, []any{int64(2), 1.5}, "[2,1.5]"},
 		{[]any{int64(1), "x", nil}, []any{int64(1), "x", nil}, `[1,"x",null]`},
 		{[][]any{{int64(1), "x"}, {2.5, true}}, `[[1,"x"],[2.5,true]]`, `[[1,"x"],[2.5,true]]`},
+		{[][]int64{{1, 9007199254740993}, {2, 77}}, `[[1,9007199254740993],[2,77]]`, `[[1,9007199254740993],[2,77]]`},
+		{[][]string{{"a", "\"x"}}, `[["a","\"x"]]`, `[["a","\"x"]]`},
+		{[][]float64{{2, 2.5}}, `[[2,2.5]]`, `[[2,2.5]]`},
+		{[][]bool{{true, false}}, `[[true,false]]`, `[[true,false]]`},
+		{[][]int64(nil), `[]`, `[]`},
 	} {
 		for dialect, want := range map[string]any{"postgres": c.postgres, "mysql": c.other, "sqlite": c.other} {
 			args := []any{c.in}

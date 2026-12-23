@@ -218,6 +218,14 @@ func bindArgs(args []any, dialect string) (arrays bool, err error) {
 			args[i], err = bindList(list, dialect)
 		case []any:
 			args[i], err = bindList(t, dialect)
+		case [][]int64:
+			args[i], err = jsonList(t)
+		case [][]string:
+			args[i], err = jsonList(t)
+		case [][]float64:
+			args[i], err = jsonList(t)
+		case [][]bool:
+			args[i], err = jsonList(t)
 		case [][]any:
 			args[i], err = jsonList(t)
 		}
@@ -281,6 +289,14 @@ func appendJSONArg(b []byte, v any) ([]byte, error) {
 		return strconv.AppendFloat(b, t, 'g', -1, 64), nil
 	case bool:
 		return strconv.AppendBool(b, t), nil
+	case []int64:
+		return appendJSONList(b, t)
+	case []string:
+		return appendJSONList(b, t)
+	case []float64:
+		return appendJSONList(b, t)
+	case []bool:
+		return appendJSONList(b, t)
 	case []any:
 		return appendJSONList(b, t)
 	}
