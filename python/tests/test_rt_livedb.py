@@ -606,6 +606,34 @@ def test_values(db, via):
     assert wrong == []
 
 
+@pytest.mark.parametrize("db", [pytest.param("mysql", marks=needs_db)], indirect=True)
+@pytest.mark.parametrize("via", ["driver", "pool factory", "middleware"])
+def test_an_unsigned_integer_beyond_64_bits_is_a_mismatch(db, via):
+    """Such a cell is not an ``int`` by class, so the generated module calls ``to_int``. Hand-written SQL reads the number."""
+    db.ddl(f"CREATE TABLE {T} (id INT, v BIGINT UNSIGNED, w BIGINT UNSIGNED)",
+           f"INSERT INTO {T} VALUES (1, {2**63 - 1}, NULL), (2, {2**63}, 7), (3, {2**64 - 1}, 7)")
+    ctx, close = _routed(db) if via == "pool factory" else (db.ctx, lambda: None)
+
+    def body():
+        if via == "middleware":
+            use(create_middleware(execute=lambda st, next_, sql, params: next_(sql, params)))
+        first, *beyond = db.bound(lambda: rt.query(f"SELECT id, v, w FROM {T} ORDER BY id", (), ("id", "v", "w")), ctx)
+        assert first == (1, 2**63 - 1, None) and type(first[1]) is int
+        assert len(beyond) == 2
+        for (id_, v, w), number in zip(beyond, (2**63, 2**64 - 1)):
+            assert (type(id_), type(w)) == (int, int) and type(v) is not int
+            with pytest.raises(rt.BehaviorError) as e:
+                rt.to_int(v, "Row", "v", "opt(int)")
+            assert (e.value.code, e.value.detail["actualWireType"], e.value.detail["rawValue"]) == ("TYPE_MISMATCH", "int", str(number))
+            assert rt.to_float(v, "Row", "v", "float") == float(number)
+            assert raw_query(ctx, f"SELECT v FROM {T} WHERE v = ?", [v]) == [{"v": number}]
+
+    try:
+        with_middleware_scope(body)
+    finally:
+        close()
+
+
 @servers
 def test_the_dict_path_reads_the_same_text(db):
     """``execute`` — the seam the older leaves and ``raw_query`` run on — hands over the same values."""

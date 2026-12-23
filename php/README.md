@@ -81,9 +81,10 @@ try {
 `unique`, `foreign_key`, `not_null` or `check`; `wrapped` is the `\PDOException`. A write that was not sent has the kind
 `write_outside_transaction` or `write_in_read_only_context` (inside `withWriter()`).
 
-> **Check the type of external values before passing them.** Argument types are not checked at run time. A
-> value of another type than the column can match rows you did not intend. Validate values taken from a request
-> body or a similar source first.
+> **Check the type of external values before passing them.** A parameter of a generated function has its declared type,
+> which PHP checks, or converts to, by the `strict_types` of the calling file. The elements of a list and the values of
+> hand-written SQL are not checked: a value of another type than the column can match rows you did not intend. Validate
+> values taken from a request body or a similar source first.
 
 The package has no behavior-contracts dependency.
 

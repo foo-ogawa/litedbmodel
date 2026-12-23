@@ -33,7 +33,7 @@ final class Field
 
     public static function optInt(mixed $v, string $model, string $field): ?int
     {
-        return $v === null || \is_int($v) ? $v : self::integral($v) ?? throw self::failure($v, $model, $field, 'opt(int)');
+        return $v === null || \is_int($v) ? $v : self::integral($v) ?? self::orAbsent($v, $model, $field, 'opt(int)');
     }
 
     public static function float(mixed $v, string $model, string $field): float
@@ -43,7 +43,7 @@ final class Field
 
     public static function optFloat(mixed $v, string $model, string $field): ?float
     {
-        return $v === null || \is_float($v) ? $v : (\is_int($v) ? (float) $v : throw self::failure($v, $model, $field, 'opt(float)'));
+        return $v === null || \is_float($v) ? $v : (\is_int($v) ? (float) $v : self::orAbsent($v, $model, $field, 'opt(float)'));
     }
 
     /** A PostgreSQL float: PDO_pgsql answers it as text before PHP 8.4. */
@@ -54,7 +54,7 @@ final class Field
 
     public static function optPgFloat(mixed $v, string $model, string $field): ?float
     {
-        return $v === null || \is_float($v) ? $v : self::pgNumber($v) ?? throw self::failure($v, $model, $field, 'opt(float)');
+        return $v === null || \is_float($v) ? $v : self::pgNumber($v) ?? self::orAbsent($v, $model, $field, 'opt(float)');
     }
 
     public static function string(mixed $v, string $model, string $field): string
@@ -64,7 +64,7 @@ final class Field
 
     public static function optString(mixed $v, string $model, string $field): ?string
     {
-        return $v === null || \is_string($v) ? $v : throw self::failure($v, $model, $field, 'opt(string)');
+        return $v === null || \is_string($v) ? $v : self::orAbsent($v, $model, $field, 'opt(string)');
     }
 
     /** A SQLite column that holds a number as a number though it is declared as text (a decimal, a JSON value). */
@@ -75,7 +75,7 @@ final class Field
 
     public static function optNumeric(mixed $v, string $model, string $field): ?string
     {
-        return $v === null || \is_string($v) ? $v : self::numberText($v) ?? throw self::failure($v, $model, $field, 'opt(string)');
+        return $v === null || \is_string($v) ? $v : self::numberText($v) ?? self::orAbsent($v, $model, $field, 'opt(string)');
     }
 
     public static function bool(mixed $v, string $model, string $field): bool
@@ -85,7 +85,7 @@ final class Field
 
     public static function optBool(mixed $v, string $model, string $field): ?bool
     {
-        return $v === null || \is_bool($v) ? $v : throw self::failure($v, $model, $field, 'opt(bool)');
+        return $v === null || \is_bool($v) ? $v : self::orAbsent($v, $model, $field, 'opt(bool)');
     }
 
     /** A MySQL or SQLite boolean, which the column holds as an integer: 0 is false, any other is true. */
@@ -96,7 +96,7 @@ final class Field
 
     public static function optFlag(mixed $v, string $model, string $field): ?bool
     {
-        return \is_int($v) ? $v !== 0 : ($v === null || \is_bool($v) ? $v : throw self::failure($v, $model, $field, 'opt(bool)'));
+        return \is_int($v) ? $v !== 0 : ($v === null || \is_bool($v) ? $v : self::orAbsent($v, $model, $field, 'opt(bool)'));
     }
 
     /**
@@ -113,7 +113,7 @@ final class Field
     /** @return list<string>|null */
     public static function optStringList(mixed $v, string $model, string $field): ?array
     {
-        return $v === null ? null : self::elements($v, 'string', $model, $field) ?? throw self::failure($v, $model, $field, 'opt(arr(string))');
+        return $v === null ? null : self::elements($v, 'string', $model, $field) ?? self::orAbsent($v, $model, $field, 'opt(arr(string))');
     }
 
     /** @return list<int> */
@@ -125,7 +125,7 @@ final class Field
     /** @return list<int>|null */
     public static function optIntList(mixed $v, string $model, string $field): ?array
     {
-        return $v === null ? null : self::elements($v, 'int', $model, $field) ?? throw self::failure($v, $model, $field, 'opt(arr(int))');
+        return $v === null ? null : self::elements($v, 'int', $model, $field) ?? self::orAbsent($v, $model, $field, 'opt(arr(int))');
     }
 
     /** @return list<float> */
@@ -137,7 +137,7 @@ final class Field
     /** @return list<float>|null */
     public static function optFloatList(mixed $v, string $model, string $field): ?array
     {
-        return $v === null ? null : self::elements($v, 'float', $model, $field) ?? throw self::failure($v, $model, $field, 'opt(arr(float))');
+        return $v === null ? null : self::elements($v, 'float', $model, $field) ?? self::orAbsent($v, $model, $field, 'opt(arr(float))');
     }
 
     /** @return list<bool> */
@@ -149,7 +149,7 @@ final class Field
     /** @return list<bool>|null */
     public static function optBoolList(mixed $v, string $model, string $field): ?array
     {
-        return $v === null ? null : self::elements($v, 'bool', $model, $field) ?? throw self::failure($v, $model, $field, 'opt(arr(bool))');
+        return $v === null ? null : self::elements($v, 'bool', $model, $field) ?? self::orAbsent($v, $model, $field, 'opt(arr(bool))');
     }
 
     /** A float that is an integer in the 64-bit range is that integer. */
@@ -223,7 +223,9 @@ final class Field
         if ($text === '{}') {
             return [];
         }
-        \preg_match_all('/"((?:[^"\\\\]++|\\\\.)*+)"|[^,"{}]++/s', $text, $found, \PREG_SET_ORDER);
+        if (\preg_match_all('/"((?:[^"\\\\]++|\\\\.)*+)"|[^,"{}]++/s', $text, $found, \PREG_SET_ORDER) === false) {
+            return null;
+        }
         $out = [];
         foreach ($found as $one) {
             // A quoted element is text whatever it spells; an unquoted NULL is a null.
@@ -240,6 +242,12 @@ final class Field
             } ?? throw self::failure($item, $model, $field, $element);
         }
         return $out;
+    }
+
+    /** What a nullable column reads as when it is of no declared type: NULL when the row does not have it, else a failure. */
+    private static function orAbsent(mixed $v, string $model, string $field, string $expected): mixed
+    {
+        return $v === AbsentColumn::Value ? null : throw self::failure($v, $model, $field, $expected);
     }
 
     private static function failure(mixed $v, string $model, string $field, string $expected): \Throwable

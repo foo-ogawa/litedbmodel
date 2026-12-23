@@ -1393,18 +1393,49 @@ def _connect_postgres(**kwargs: Any) -> Any:
     return psycopg.connect(autocommit=True, context=_pg_adapters(), **kwargs)
 
 
+_INT64_MIN, _INT64_MAX = -(2**63), 2**63 - 1
+
+
+class _BeyondInt64(int):
+    """The cell of a ``BIGINT UNSIGNED`` column that has no 64-bit form. It is that integer; not being an ``int`` by
+    class, the generated code reads it with ``rt.to_int``, which refuses it."""
+
+    __slots__ = ()
+
+
 @lru_cache(maxsize=None)
 def _mysql_conversions() -> Any:
     """PyMySQL's conversions without the decoders that turn a DECIMAL or a date/time cell into a Python
     object: the cell stays the server's text, as :data:`_PG_TEXT_TYPES`."""
     from pymysql.constants import FIELD_TYPE
-    from pymysql.converters import conversions
+    from pymysql.converters import conversions, escape_int
 
     text = {
         FIELD_TYPE.DECIMAL, FIELD_TYPE.NEWDECIMAL,
         FIELD_TYPE.DATE, FIELD_TYPE.TIME, FIELD_TYPE.DATETIME, FIELD_TYPE.TIMESTAMP,
     }
-    return {key: convert for key, convert in conversions.items() if key not in text}
+    return {**{key: convert for key, convert in conversions.items() if key not in text}, _BeyondInt64: escape_int}
+
+
+@lru_cache(maxsize=None)
+def _mysql_cursor() -> Any:
+    """PyMySQL's cursor, whose ``BIGINT UNSIGNED`` cells above the 64-bit range are :class:`_BeyondInt64`."""
+    from pymysql.constants import FIELD_TYPE, FLAG
+    from pymysql.cursors import Cursor
+
+    class UnsignedCursor(Cursor):
+        def fetchall(self) -> Any:
+            rows = super().fetchall()
+            for i, field in enumerate(self._result.fields if self.description else ()):
+                if field.type_code == FIELD_TYPE.LONGLONG and field.flags & FLAG.UNSIGNED:
+                    if any(row[i] is not None and row[i] > _INT64_MAX for row in rows):
+                        rows = [
+                            row if row[i] is None or row[i] <= _INT64_MAX else (*row[:i], _BeyondInt64(row[i]), *row[i + 1 :])
+                            for row in rows
+                        ]
+            return rows
+
+    return UnsignedCursor
 
 
 def _connect_mysql(**kwargs: Any) -> Any:
@@ -1413,7 +1444,9 @@ def _connect_mysql(**kwargs: Any) -> Any:
     import pymysql
     from pymysql.constants import CLIENT
 
-    return pymysql.connect(autocommit=True, conv=_mysql_conversions(), client_flag=CLIENT.FOUND_ROWS, **kwargs)
+    return pymysql.connect(
+        autocommit=True, conv=_mysql_conversions(), cursorclass=_mysql_cursor(), client_flag=CLIENT.FOUND_ROWS, **kwargs
+    )
 
 
 class PostgresDriver(_PooledDriver):

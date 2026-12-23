@@ -38,6 +38,8 @@ const user = await repo.findById({ id });       // 新（行か null）
 
 #### 生成の手順（#455）
 
+**前の版で生成したコードは 2.4.0 では動かない。必ず生成し直す。**
+
 生成したコードが、ランタイムの関数を直接呼ぶ形になった。behavior-contracts 0.14.0 で、次のとおりに直してから生成し直す。
 
 宣言を TypeScript に変換する所から、`leafImport` を外す。渡したままだと、
@@ -56,6 +58,8 @@ bc generate --from repo.ts --behavior Repo --out repo.gen.ts --lang typescript-t
 ```
 
 TypeScript は、生成したモジュールの結び方も変わる。Go・Python・PHP の結び方と呼び方は変わらない。Rust は、関数が `async fn` になる（下の「Rust のランタイムを非同期にした」）。
+PHP は、生成した関数の引数に宣言の型が付く（`posts(int $authorId)`）。型の違う値は、呼ぶ側のファイルが `strict_types=1` なら
+`TypeError` になる（`posts("1")` など。`strict_types` でなければ PHP が変換する）。`null` は、NULL を渡せる引数でなければ、常に `TypeError` になる。
 
 ```ts
 const repo = bindTypedAsync(leafHandlersAsync({ execAsync: ctx, dialect: 'postgres' }));  // 前
@@ -225,6 +229,7 @@ let users = blocking::run(&ctx, findUsers())?;                   // 新（同期
 - `driver_error` で分けていた所に、新しい種類を足す。文面で判定していた所は `constraint` に替える（README の「Database Failures」）。
 - 失敗の文の先頭に付いていた `non-SQLite driver error:` を外した。PostgreSQL・MySQL の失敗では、driver の文がそのまま届く（Rust は、SQLite の番号の分からない失敗だけに付いていた）。
   Python は、先頭の `[23505]` などの番号も付かない。`[SQLITE_…]` は変わらない。文で判定している場合は、`kind`・`constraint` に替える。
+- Rust: 64 bit の整数に収まらない MySQL の `BIGINT UNSIGNED` の値を読んだ時の失敗の `code` が、`OP_FAILED` から `TYPE_MISMATCH` に変わる（生成し直した後）。
 - トランザクションの再試行も DB の番号で判定する。Go・Python・PHP で、やり直しても成功しない失敗までやり直す場合があった。
 - TypeScript: mysql2 の例外の `sql` に、値の入った SQL でなく、placeholder のままの SQL が入る。`DBModel` が列の値を変換できない時の
   エラーの文は、値でなく列の名前を示す。
@@ -346,9 +351,9 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 ### Fixed
 
 - TypeScript（生成したコード）・Python・PHP・Rust（2.2.0〜2.3.12）: PostgreSQL で、複合キーの関連を読み取る時、親または途中の段の行が 0 行だとエラーになっていた。
-  空の結果を返すよう修正した。生成コードの再生成は不要（#449）。
+  空の結果を返すよう修正した（#449）。
 - TypeScript（生成したコード）・Go・Rust・Python・PHP（2.0.1〜2.3.12）: PostgreSQL で、列の型が決まっていない `= ANY(?)` に渡す値が 0 個だと、文字列以外の列でエラーになっていた。
-  空の結果を返すよう修正した。生成コードの再生成は不要。
+  空の結果を返すよう修正した。
   `@behavior` のメソッドを自身で記述し、関連や `IN` の検索を行っている場合が対象で、型を宣言したモデルから生成したコードは影響しない（#450）。
 - 生成（2.2.0〜2.3.12）: `select` に関連のキー列が無いと、`with` で指定した関連がエラーにならず空で返っていた。生成の時にエラーにするよう修正した。
   エラーになった場合は、表示されたキー列を `select` に加えて生成し直す（#448）。
@@ -378,12 +383,12 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 
 - PostgreSQL で、列の型を渡さずに使った上限付きの関連と `tupleIn` が、値が 0 個の時にエラーになっていた。空の結果を返すよう修正した（#451）。
 - PHP: 普通の `\PDO`（`new \PDO('pgsql:…')`）を `Leaves::withTransport` に渡すと、PostgreSQL で SQL の引数が渡らなかった。
-  普通の `\PDO` でも引数が渡るよう修正した。生成コードの再生成は不要（#455）。
+  普通の `\PDO` でも引数が渡るよう修正した（#455）。
   当たる条件は、2.3.12 までの版で、普通の `\PDO` と PostgreSQL を組み合わせて使う場合。読み取りは 0 件になり、追加・更新は値が
   NULL になり、エラーにならなかった。該当する場合は、書き込んだ値を確認する。`LiveDb::postgres()` と接続の設定（`setConfig`）で開いた接続、MySQL・SQLite は影響しない。
 - Python: 既定の設定で開いた `sqlite3` の接続を `SqliteDriver` に渡すと、トランザクションの外の書き込みが確定されなかった。
   生成したコードの書き込みは、`transaction()` の中で実行すると確定される（外ではエラーになる。「Changed」を参照）。
-  自分で書いた SQL（`raw_execute`）は、外では文ごとに確定するよう修正した。生成コードの再生成は不要（#455）。
+  自分で書いた SQL（`raw_execute`）は、外では文ごとに確定するよう修正した（#455）。
   当たる条件は、2.3.12 までの版で、`isolation_level=None`（または `autocommit=True`）を指定せずに開いた接続を渡し、自分で `commit()` を呼んでいない場合。
   書き込みは成功として返るが、ほかの接続から見えず、接続を閉じると失われていた。該当する場合は、保存されているはずの行があるかを確認する。
   - 書き込みが失敗した時に、トランザクションを開いたまま残していたのも修正した。

@@ -63,6 +63,21 @@ def test_a_cell_of_another_class_is_converted(read, value, result):
     assert got == result and type(got) is type(result)
 
 
+@pytest.mark.parametrize(
+    "read, values",
+    [
+        (rt.to_int, [0, -1, 2**63 - 1, -(2**63)]),
+        (rt.to_float, [1.1, 0.0, -0.0, float("inf"), 5e-324]),
+        (rt.to_string, ["", "0", "あ"]),
+        (rt.to_bool, [True, False]),
+        (rt.to_decimal, ["500.00", "", "n/a"]),
+    ],
+)
+def test_a_cell_of_the_declared_class_comes_back_as_it_is(read, values):
+    """The generated module leaves out the call for such a cell."""
+    assert [read(v, "Row", "v", "x") is v for v in values] == [True] * len(values)
+
+
 # @verifies FR-404
 @pytest.mark.parametrize(
     "read, value, expected, wire, raw",
@@ -130,7 +145,7 @@ def test_a_statement_outside_a_binding_is_loud():
 
 
 def test_a_list_as_the_json_text_a_statement_expands():
-    assert [rt.json_array(v) for v in ([1, "あ"], [[1, "a"]], [])] == ['[1,"あ"]', '[[1,"a"]]', "[]"]
+    assert [rt.json_array(v) for v in ([1, "あ"], [[1, "a"]], [], None)] == ['[1,"あ"]', '[[1,"a"]]', "[]", "[]"]
 
 
 # @verifies FR-708

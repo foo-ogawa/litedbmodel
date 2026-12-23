@@ -4,7 +4,7 @@
 It runs the SAME 19 ORM ops over the SAME canonical fixture and the SAME in-memory sqlite storage the
 native cell uses (``sqlite3.connect(":memory:")`` ↔ the native's ``SqliteDriver.in_memory``), but every
 op is HAND-WRITTEN SQL issued straight at the ``sqlite3`` driver connection. ``litedbmodel_runtime`` and
-the bc-generated ``behaviors_generated`` module are NOT imported and NOT in the path.
+the bc-generated ``behaviors_<dialect>`` modules are NOT imported and NOT in the path.
 
 Fairness (a strawman SDK invalidates the comparison):
   - SAME storage: in-memory sqlite (no file → no fsync/WAL the native in-memory cell never pays).

@@ -8,7 +8,7 @@ declare(strict_types=1);
  *
  * Runs the SAME 19 ORM ops over the SAME canonical fixture and the SAME in-memory sqlite storage the
  * native cell uses (`new PDO('sqlite::memory:')`), but every op is HAND-WRITTEN SQL issued straight at
- * PDO. The vendored `litedbmodel_runtime` and the bc-generated `behaviors_generated.php` are NOT loaded
+ * PDO. The vendored `litedbmodel_runtime` and the bc-generated `behaviors_<dialect>.php` are NOT loaded
  * and NOT in the path — this file is a self-contained raw-PDO cell (no composer autoload).
  *
  * Fairness (a strawman SDK invalidates the comparison):

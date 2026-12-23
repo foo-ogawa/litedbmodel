@@ -527,7 +527,7 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
 ### 10.4 欄を読む関数
 
 欄は、宣言の型と方言で決まる 1 つの関数で読む。値が宣言の型なら、そのまま返す。driver が別の形で返す値（MySQL の
-真偽の `1` など）は宣言の型に直し、直せない値は `TYPE_MISMATCH`、列が無い時は `MISSING_PROP` にする。NULL を許す列は、
+真偽の `1` など）は宣言の型に直し、直せない値は `TYPE_MISMATCH`、列が無い時は `MISSING_PROP`（NULL を許す列なら null）にする。NULL を許す列は、
 `opt` の付いた関数で読む（Python は、引数 `expected` の `opt(…)` で分ける）。
 
 | 宣言 | 方言 | TypeScript | Go | Python | PHP | Rust |
@@ -544,8 +544,10 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
 
 定義は `` `stringField` (`src/scp/fields.ts`) ``・`` `OptInt` (`go/litedbmodel_runtime/row.go`) ``・
 `` `to_int` (`python/litedbmodel_runtime/rt.py`) ``・`` `Field` (`php/src/Field.php`) ``・
-`` `Row` (`rust/litedbmodel_runtime/src/rt.rs`) ``。Python は、生成コードが型を
-その場で確かめ、合わない時だけ関数を呼ぶ（配列は、NULL のほかは必ず呼ぶ）。返す値の形は README の「Values in generated code」に書く。
+`` `Row` (`rust/litedbmodel_runtime/src/rt.rs`) ``。Python と PHP は、生成コードが型を
+その場で確かめ、合わない時だけ関数を呼ぶ（配列は、NULL のほかは必ず呼ぶ）。MySQL の `BIGINT UNSIGNED` で 64 bit の整数に収まらない値は、
+部品の PyMySQL の cursor が `` `_BeyondInt64` (`python/litedbmodel_runtime/driver.py`) `` にするので、`to_int` が失敗にする。
+返す値の形は README の「Values in generated code」に書く。
 
 Rust は、PostgreSQL と MySQL の値を 2 進の形で受け取り、文字列で返す値は server と同じ文字列に組み立てる
 （`` `Zone` (`rust/litedbmodel_runtime/src/temporal.rs`) ``・`` `pg_text` (`rust/litedbmodel_runtime/src/livedb.rs`) ``）。`timestamptz` の offset は、server が知らせるセッションの

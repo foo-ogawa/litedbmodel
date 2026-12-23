@@ -215,9 +215,35 @@ final class FieldLiveTest extends TestCase
         self::assertFailure(static fn () => Field::string(1, 'M', 'a'), 'TYPE_MISMATCH', 'a', 'string', 'int', '1');
         self::assertFailure(static fn () => Field::optString(true, 'M', 'a'), 'TYPE_MISMATCH', 'a', 'opt(string)', 'bool', 'true');
 
-        $e = self::errorOf(static fn () => Field::optString(AbsentColumn::Value, 'M', 'a'));
+        $e = self::errorOf(static fn () => Field::string(AbsentColumn::Value, 'M', 'a'));
         self::assertSame(['MISSING_PROP', "node 'M': a: required field is absent"], [$e->failureCode, $e->getMessage()]);
-        self::assertSame(['kind' => 'missingField', 'model' => 'M', 'field' => 'a', 'expectedType' => 'opt(string)'], $e->detail);
+        self::assertSame(['kind' => 'missingField', 'model' => 'M', 'field' => 'a', 'expectedType' => 'string'], $e->detail);
+    }
+
+    /** A middleware may answer rows without a column. */
+    public function testANullableColumnTheRowDoesNotHaveIsNull(): void
+    {
+        foreach (get_class_methods(Field::class) as $function) {
+            $read = static fn (): mixed => Field::$function(AbsentColumn::Value, 'M', 'a');
+            if (str_starts_with($function, 'opt')) {
+                self::assertNull($read(), $function);
+            } else {
+                self::assertSame('MISSING_PROP', self::errorOf($read)->failureCode, $function);
+            }
+        }
+    }
+
+    public function testAnArrayPcreGivesUpOnIsAFailure(): void
+    {
+        $limit = ini_set('pcre.backtrack_limit', '100');
+        try {
+            foreach (['stringList' => 'arr(string)', 'optStringList' => 'opt(arr(string))'] as $function => $expected) {
+                $text = '{"' . str_repeat('a\\"', 1000) . '"}';
+                self::assertFailure(static fn () => Field::$function($text, 'M', 'a'), 'TYPE_MISMATCH', 'a', $expected, 'string', $text);
+            }
+        } finally {
+            ini_set('pcre.backtrack_limit', $limit);
+        }
     }
 
     private static function assertFailure(callable $fn, string $code, string $field, string $expected, string $wire, string $raw): void

@@ -26,7 +26,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import exec_context
 from .dialect import to_dollar_placeholders
-from .driver import _scalar
+from .driver import _INT64_MAX, _INT64_MIN, _scalar
 from .errors import LimitExceededError, RowCountError
 from .exec_context import ABSENT, READ_INTENT, WRITE_INTENT, StatementIntent, check_write_allowed, current_scope
 from .leaves import bound_scope, dynamic_where, json_array
@@ -161,9 +161,6 @@ class BehaviorError(Exception):
         self.detail = detail
 
 
-_INT64_MIN, _INT64_MAX = -(2**63), 2**63 - 1
-
-
 def to_int(value: Any, model: str, field: str, expected: str) -> Optional[int]:
     """An integer column's cell. An integral float or Decimal is the same value in another class; an integer
     beyond 64 bits is a mismatch."""
@@ -184,7 +181,7 @@ def to_int(value: Any, model: str, field: str, expected: str) -> Optional[int]:
 
 def to_float(value: Any, model: str, field: str, expected: str) -> Optional[float]:
     """A float column's cell; an integer is widened."""
-    if type(value) is int:
+    if isinstance(value, int) and type(value) is not bool:
         return float(value)
     if _is_absent(value, model, field, expected):
         return None
@@ -209,6 +206,8 @@ def to_string(value: Any, model: str, field: str, expected: str) -> Optional[str
 
 def to_bool(value: Any, model: str, field: str, expected: str) -> Optional[bool]:
     """A boolean column's cell where the database has a boolean type (PostgreSQL)."""
+    if type(value) is bool:
+        return value
     if _is_absent(value, model, field, expected):
         return None
     raise _mismatch(value, model, field, expected)
@@ -231,6 +230,8 @@ def to_decimal(value: Any, model: str, field: str, expected: str) -> Optional[st
         return _number_text(value, text)
     if type(value) is int:
         return str(value)
+    if type(value) is str:
+        return value
     if _is_absent(value, model, field, expected):
         return None
     raise _mismatch(value, model, field, expected)
