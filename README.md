@@ -1617,6 +1617,8 @@ sql`SELECT * FROM users WHERE id = ${userId}`
 sql.raw(userInput) // NEVER do this
 ```
 
+> **Check the type of external values before passing them.** litedbmodel does not check argument types at run time in TypeScript, Python or PHP. A value of another type than the column can match rows you did not intend. Validate values taken from a request body or a similar source first.
+
 For vulnerability reporting, see [SECURITY.md](./SECURITY.md).
 
 ---

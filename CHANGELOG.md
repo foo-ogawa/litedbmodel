@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.13] - 2026-12-24
+
+### Fixed
+
+- TypeScript（生成したコード）・Python・PHP・Rust（2.2.0〜2.3.12）: PostgreSQL で、複合キーの関連を読み取る時、親または途中の段の行が 0 行だとエラーになっていた。
+  空の結果を返すよう修正した。生成コードの再生成は不要（#449）。
+- 生成（2.2.0〜2.3.12）: `select` に関連のキー列が無いと、`with` で指定した関連がエラーにならず空で返っていた。生成の時にエラーにするよう修正した。
+  エラーになった場合は、表示されたキー列を `select` に加えて生成し直す（#448）。
+
+### Documentation
+
+- 外から受け取った値は、渡す前に型を確かめることを README に記載した（TypeScript・Python・PHP）。
+
 ## [2.3.12] - 2026-12-23
 
 **Go・Rust・Python・PHP の runtime が誤った結果を返す不具合を 3 件修正した。該当する言語を使用している場合は、2.3.12 に更新する。生成コードの再生成は不要。**

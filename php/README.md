@@ -31,6 +31,10 @@ $rows = Leaves::withTransport($pdoOrCtx, 'postgres', static fn () => $repo::find
 statement). A statement failure surfaces as `\BehaviorContractsNative\BehaviorError` (`OP_FAILED`)
 with the `SqlFailure` / `LimitExceededError` as its previous exception.
 
+> **Check the type of external values before passing them.** Argument types are not checked at run time. A
+> value of another type than the column can match rows you did not intend. Validate values taken from a request
+> body or a similar source first.
+
 The package has no behavior-contracts dependency.
 
 ## Layout

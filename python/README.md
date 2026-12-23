@@ -31,6 +31,10 @@ per statement). The binding is a `ContextVar`, so it follows the call into the w
 parallel stage. A statement failure surfaces as the module's `BehaviorError` (`OP_FAILED`) with the
 `SqlFailure` / `LimitExceededError` as its cause.
 
+> **Check the type of external values before passing them.** Argument types are not checked at run time. A
+> value of another type than the column can match rows you did not intend. Validate values taken from a request
+> body or a similar source first.
+
 The package has no behavior-contracts dependency.
 
 ## Layout
