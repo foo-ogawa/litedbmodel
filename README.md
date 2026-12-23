@@ -329,6 +329,9 @@ either decorator protocol. Nothing is inferred from the TypeScript type annotati
 | `BYTEA` / `BLOB` / a vendor type | `@column.passthrough()` | `unknown` | the driver's value, uncast |
 | anything else | `@column.custom(cast, serialize?)` | whatever `cast` returns | whatever `cast` returns |
 
+Declare an array column as an array. The text a PostgreSQL array has when the column is declared as another type is not the
+same in every language.
+
 ```typescript
 @model('users')
 class UserModel extends DBModel {
@@ -396,6 +399,8 @@ A SQL `NULL` is `null` (`nil`, `None`). A value of another type than the declare
 - **MySQL `FLOAT` with more than 6 digits.** MySQL writes a `FLOAT` as text with 6 digits, so TypeScript,
   Python and PHP read `16777216` as `16777200`. Go and Rust read `16777216`. Declare the column `DOUBLE` or `DECIMAL`
   when you need the digits.
+- **MySQL `DECIMAL` with 36 digits or more before the point.** A list of values (`in`) does not find such a value, and no
+  error is raised. Look for it with `=`, one value at a time.
 - **A whole float in a MySQL expression you write yourself.** TypeScript, Go and PHP send `2.0` as `2`, so
   `? / 3` is a decimal division (`0.6667`); Python and Rust send a float (`0.6666666666666666`). Write the constant as a
   float, `? / 3E0`, to get the same result everywhere. A value written to a column is the same in every language.
@@ -408,6 +413,8 @@ A SQL `NULL` is `null` (`nil`, `None`). A value of another type than the declare
   `CAST(SUM(x) AS SIGNED)`.
 - **A `NULL` inside a PostgreSQL array** fails with `TYPE_MISMATCH`: a declared type has no nullable element. An
   array column that is itself `NULL` is `null`.
+- **Very large and very small floats on SQLite in TypeScript.** With better-sqlite3 11 (SQLite 3.49), a batch write can change
+  the last digit of a number of about 1e118 or more, or of about 1e-83 or less.
 - **SQLite dates in Go.** The driver parses the text of a column declared `DATE`, `DATETIME` or `TIMESTAMP`, so
   `2026-06-01T04:30:00Z` reads as `2026-06-01 04:30:00` (UTC, with no trailing zeros in the fraction).
 
@@ -1774,6 +1781,12 @@ the database's own code (SQLSTATE, error number, SQLite code).
 | Python | `sql_failure_of(e)` | `None` | `cause` |
 | PHP | `SqlFailure::of($e)` | `null` | `wrapped` |
 | Rust | `sql_failure_of(&e)` | `None` | `source()` |
+
+A failure may hold values of the row: MySQL names them in the message (`Duplicate entry 'a@b.c' for key …`), PostgreSQL in the
+detail (`Key (email)=(a@b.c) already exists.`), which Python and PHP show in the message and the drivers of TypeScript and Go
+keep in the error's `detail` / `Detail`. Log `kind` and `constraint` where such values must not appear. In TypeScript the
+`DBModel` drivers also write a failure to `console.error` by default, the SQL and the driver's whole error. Pass a logger of your
+own to change that: `DBModel.setConfig(config, { logger })`, with the functions `debug`, `info`, `warn` and `error`.
 
 ```typescript
 import { sqlFailureOf } from 'litedbmodel';

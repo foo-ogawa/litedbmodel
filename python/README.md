@@ -77,8 +77,9 @@ except repo.BehaviorError as e:
 
 `kind` is `constraint_violation`, `foreign_key_violation`, `retryable` (a deadlock, a serialization failure, a lock
 wait timeout) or `driver_error`; `constraint` is `unique` (a primary key included), `foreign_key`, `not_null`,
-`check` or `None`; `cause` is the driver's error. Its message is the driver's and may quote the values of the
-statement.
+`check` or `None`; `cause` is the driver's error. The message of a failure comes from the database and may hold values of
+the row (PostgreSQL: `Key (email)=(a@b.c) already exists.`; MySQL: `Duplicate entry 'a@b.c' for key …`). Log `kind` and
+`constraint` where such values must not appear.
 
 ## Values
 

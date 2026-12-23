@@ -60,6 +60,11 @@ attributes are not changed. What depends on how you opened it:
 - `\PDO::ATTR_STRINGIFY_FETCHES` turns numbers and booleans into strings, which fail as `TYPE_MISMATCH`.
   `\PDO::ATTR_ORACLE_NULLS` changes empty strings and `NULL` before the runtime sees them.
 
+On MySQL, do not write a `BIT` column one row at a time with an integer or a boolean. PDO sends it as text, and the column
+stores the bytes of the digits: writing `5` succeeds and saves 53. A `BIT(1)` column fails instead. Write it with a generated
+`createMany` or `updateMany`, or with `CAST(? AS UNSIGNED)` in SQL of your own. In a condition compare it with
+`CAST(? AS UNSIGNED)` too.
+
 In the SQL of a statement every `?` outside a string, a quoted name or a comment is a parameter. For the PostgreSQL
 operators `?`, `?|` and `?&` use the functions `jsonb_exists`, `jsonb_exists_any` and `jsonb_exists_all`.
 
@@ -80,6 +85,10 @@ try {
 `kind` is `constraint_violation`, `foreign_key_violation`, `retryable` or `driver_error`; `constraint` is
 `unique`, `foreign_key`, `not_null` or `check`; `wrapped` is the `\PDOException`. A write that was not sent has the kind
 `write_outside_transaction` or `write_in_read_only_context` (inside `withWriter()`).
+
+The message of a failure comes from the database and may hold values of the row (PostgreSQL:
+`Key (email)=(a@b.c) already exists.`; MySQL: `Duplicate entry 'a@b.c' for key …`). Log `kind` and `constraint` where such
+values must not appear.
 
 > **Check the type of external values before passing them.** A parameter of a generated function has its declared type,
 > which PHP checks, or converts to, by the `strict_types` of the calling file. The elements of a list and the values of
