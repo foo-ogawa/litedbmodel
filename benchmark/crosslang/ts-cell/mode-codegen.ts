@@ -1,20 +1,16 @@
 // The CODEGEN mode of the TypeScript cell — the TS twin of the go/rust/python/php native cells.
 //
-// `bc generate --lang typescript-native` (gen-native.sh) emits `behaviors_<dialect>.ts` from the SAME
-// authored `@behavior` source every other language's module is generated from. TypeScript is
-// type-erased, so the transport cannot be baked into the call the way `--leaf-transport-import` bakes
-// it for go/rust; the emitted module takes it as `bindTyped(handlers)`. The handlers are litedbmodel's
-// own `leafHandlers` (src/scp/leaves.ts) — the ONE op-agnostic transport, the same one the conformance
-// harness wires (conformance/harness.ts). The cell writes no SQL and no node handler of its own.
+// `gen-native.sh` generates `behaviors_<dialect>.ts` from the declarations every other language's module is
+// generated from (`native-model.ts`). The module calls litedbmodel's runtime functions directly: the cell binds it
+// to a runtime over its own pool (`bindAsync(new AsyncSqlRuntime(…))`), and writes no SQL of its own.
 
 import { Pool as PgPool, types as pgTypes } from 'pg';
 import mysql from 'mysql2/promise';
 import {
+  AsyncSqlRuntime,
   clearMiddlewares,
   configurePgDeboxTypeParsers,
   createMiddleware,
-  leafHandlers,
-  leafHandlersAsync,
   mysqlConnectionPool,
   mysqlDeboxPoolOptions,
   pgConnectionPool,
@@ -26,14 +22,7 @@ import {
 import { ORM_WRITE_OP_IDS } from '../contract.js';
 import type { Cell, Dialect } from './cell.js';
 import { MYSQL_CONFIG, PG_CONFIG, resolveInput, setupFor, tallyRows } from './cell.js';
-
-/** The generated module's public surface, as much of it as the cell touches. */
-interface GeneratedModule {
-  bindTyped(handlers: ReturnType<typeof leafHandlers>): Record<string, (input?: Record<string, unknown>) => unknown>;
-  bindTypedAsync(
-    handlers: ReturnType<typeof leafHandlersAsync>,
-  ): Record<string, (input?: Record<string, unknown>) => Promise<unknown>>;
-}
+import { mysqlOps, postgresOps, type Ops } from './ops.js';
 
 export async function openCodegen(dialect: Dialect): Promise<Cell> {
   const setup = setupFor(dialect);
@@ -52,7 +41,6 @@ export async function openCodegen(dialect: Dialect): Promise<Cell> {
       },
     }),
   );
-  const mod = (await import(`./behaviors_${dialect}.js`)) as unknown as GeneratedModule;
 
   // SQLite has NO codegen path in TypeScript. `buildContextFromConfig` throws for it —
   // "the sqlite dialect is not routed through the async SCP runtime (runtime in-proc path)" — so a TS
@@ -80,7 +68,11 @@ export async function openCodegen(dialect: Dialect): Promise<Cell> {
     dialect === 'postgres' ? (driverPool as PgPool).query(sql) : (driverPool as mysql.Pool).query(sql);
   for (const stmt of setup.schema) await rawQuery(stmt);
   const ctx = new PooledAsyncContext(pool);
-  const facade = mod.bindTypedAsync(leafHandlersAsync({ execAsync: ctx, dialect }));
+  const runtime = new AsyncSqlRuntime({ execAsync: ctx, dialect });
+  const ops: Ops =
+    dialect === 'postgres'
+      ? postgresOps((await import('./behaviors_postgres.js')).bindAsync(runtime))
+      : mysqlOps((await import('./behaviors_mysql.js')).bindAsync(runtime));
   return {
     dialect,
     sync: false,
@@ -90,10 +82,10 @@ export async function openCodegen(dialect: Dialect): Promise<Cell> {
     run: async (op, it) => {
       const input = resolveInput(setup.inputs, op, it);
       if (!ORM_WRITE_OP_IDS.has(op)) {
-        await facade[op](input);
+        await ops[op](input);
         return;
       }
-      await transaction(ctx, () => facade[op](input) as Promise<unknown>, {}, dialect);
+      await transaction(ctx, () => ops[op](input), {}, dialect);
     },
     close: async () => {
       clearMiddlewares();
@@ -105,5 +97,6 @@ export async function openCodegen(dialect: Dialect): Promise<Cell> {
       count = 0;
       rows = 0;
     },
+    stopCounting: clearMiddlewares,
   };
 }

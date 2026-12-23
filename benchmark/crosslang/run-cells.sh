@@ -183,6 +183,7 @@ prove() { # <name> <working-dir> <command…>
 }
 
 echo "── verify: every cell issues the same statements and moves the same rows ($DIALECT)"
+# The generated modules import `litedbmodel/scp`, which benchmark/ depends on (`file:..`): (cd benchmark && npm ci)
 npx tsc -p "$HERE/ts-cell/tsconfig.json" || exit 1
 TS_MAIN="$ROOT/benchmark/crosslang-build/ts-cell/main.js"
 [ "$DIALECT" = "sqlite" ] || prove typescript.native "$ROOT" "$NODE" "$TS_MAIN" safety codegen "$DIALECT"

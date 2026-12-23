@@ -2,8 +2,8 @@
 
 Proves the litedbmodel python runtime runs the full covered surface (reads, single writes, batch
 writes, RETURNING-chained transactions) through the bc-GENERATED native module
-(``orm_bench.behaviors_sqlite``, verbatim ``bc generate --lang python-native``), whose entries call the
-op-agnostic leaf transports directly inside the binding the caller opens (``with_leaf_transport``).
+(``orm_bench.behaviors_sqlite``, verbatim ``bc generate --lang python-native``), whose functions call
+``litedbmodel_runtime.rt`` directly inside the binding the caller opens (``with_leaf_transport``).
 Pins: every op executes; batched relations are N+1-free; every write runs through the runtime tx boundary; batch writes are ONE statement in it; the
 RETURNING-chained transactions run through the runtime tx boundary (BEGIN + 2 body + COMMIT = 4
 statements) and are ATOMIC (a mid-tx error commits nothing). Schema/seed/harness/safety-counter are
@@ -62,8 +62,8 @@ def test_find_ops_return_expected_rows(harness):
     unique = run_op(fns, driver, "sqlite", "findUnique", 0)
     # The declared input for this op (benchmark/crosslang/contract.ts) — the row the fixture is built
     # to answer and the row the ORM-vs-ORM column reads.
-    assert len(unique) == 1 and unique[0]["email"] == "user500@example.com"
-    assert len(run_op(fns, driver, "sqlite", "findFirst", 0)) == 1
+    assert unique["email"] == "user500@example.com"
+    assert run_op(fns, driver, "sqlite", "findFirst", 0)["id"] == 1
 
 
 def test_nested_relations_hydrate_children(harness):
@@ -94,14 +94,14 @@ def test_composite_relations_group_by_full_tuple(harness):
     assert comments and [c["comment_id"] for c in comments] == list(range(1, len(comments) + 1))
 
 
-# ── single writes (executeSQL write path: summary for INSERT, RETURNING rows for upsert) ────────────
+# ── single writes ────────────
 
 
 def test_single_writes_persist(harness):
     driver, fns = harness
-    # create: INSERT (write, no returning) → one-row summary; the row persists.
+    # create: INSERT (write, no returning) → its summary; the row persists.
     summary = run_op(fns, driver, "sqlite", "create", 7)
-    assert summary[0]["changes"] == 1
+    assert summary["changes"] == 1
     assert any(r["email"] == "new7@bench.com" for r in _users(driver))
     # update: SET name WHERE id=1 → summary; the row is updated.
     run_op(fns, driver, "sqlite", "update", 0)

@@ -80,6 +80,11 @@ abstract class Db {
   }
   protected abstract run(sql: string, params: readonly unknown[]): Promise<WriteResult>;
   abstract close(): Promise<void>;
+  /** From here {@link query} and {@link exec} are the driver call alone. */
+  stopCounting(): void {
+    this.query = (sql, params = []) => this.fetch(sql, params);
+    this.exec = (sql, params = []) => this.run(sql, params);
+  }
 
   /**
    * A write that hands back the id of the row it wrote. `sql` is the captured statement, which already
@@ -485,5 +490,6 @@ export async function openSdk(dialect: Dialect): Promise<Cell> {
       db.count = 0;
       db.rows = 0;
     },
+    stopCounting: () => db.stopCounting(),
   };
 }

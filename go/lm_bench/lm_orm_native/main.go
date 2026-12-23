@@ -1,14 +1,14 @@
 // Command lm_orm_native — the NATIVE-codegen ORM-bench cell (#141), Go twin of rust/orm_bench.
 //
 // A litedbmodel-CONSUMER: it opens this build's target DB, seeds the canonical fixture (generated_setup STATEMENTS +
-// SEED, both from the orm-domain SSoT), BINDS the op-agnostic leaf transport to that connection, and
-// drives the bc-GENERATED covered readers directly by their signatures — the per-dialect package is
-// selected at BUILD TIME by `-tags bench_<dialect>` (target_<dialect>.go). Every SQL node
-// funnels through litedbmodel_runtime.ExecuteSQL; PluckKeys/GroupChildren shape relations over the
-// shared grouping CORE. The consumer holds NO SQL, NO hand-written exec seam, NO node handlers.
+// SEED, both from the orm-domain SSoT), BINDS that connection to a context (BindLeafTransport), and
+// calls the bc-GENERATED functions directly by their signatures — the per-dialect package is
+// selected at BUILD TIME by `-tags bench_<dialect>` (target_<dialect>.go). The generated functions run their
+// statements with litedbmodel_runtime's Query / QueryOne / Exec and scan the rows into their own types.
+// The consumer holds NO SQL and NO hand-written exec seam.
 //
 // The ops that WRITE run THROUGH the runtime tx boundary (WithAmbientTransaction:
-// BEGIN → the body statements via the leaf → COMMIT on ok / ROLLBACK on error) — the
+// BEGIN → the body statements → COMMIT on ok / ROLLBACK on error) — the
 // consumer's tx-boundary responsibility (NOT a bc feature, NOT emitted into the generated runner).
 //
 // Modes:
@@ -18,9 +18,7 @@
 //	lm_orm_native bench      — additionally time each op over reps iterations and print a flat CSV.
 //	lm_orm_native sql        — capture the SQL each op issues at the runtime seam and merge it into
 //	                           .setup/<dialect>.json as `ops`. The SDK baselines execute THOSE
-//	                           statements, so the two surfaces cannot issue different SQL (#172). The
-//	                           final text is only knowable here: PostgreSQL's relation predicates carry
-//	                           a cast token the runtime resolves from the key param's element type.
+//	                           statements, so the two surfaces cannot issue different SQL (#172).
 package main
 
 import (
@@ -52,8 +50,7 @@ var dollarPlaceholder = regexp.MustCompile(`\$\d+`)
 // one-pass over the fixed SQL (it cannot happen earlier: a SKIP fragment changes the shape, so the
 // numbering is only knowable once the statement is assembled), and the seam sits after it. The artifact
 // must carry the canonical form so each cell renders for its own driver — psycopg binds `%s`, PDO binds
-// `?`, pg and pgx bind `$N`. The runtime's OTHER finalizations are kept: the resolved
-// `@@PG_ARRAY_CAST@@` is genuinely only knowable at execution, from the key param's element type.
+// `?`, pg and pgx bind `$N`.
 func canonicalPlaceholders(sql string) string {
 	if benchDialect != "postgres" {
 		return sql
@@ -116,34 +113,12 @@ func reseed(db *sql.DB, doc setup.Doc) error {
 	return nil
 }
 
-// newUsers / userPatches map the DECLARED batch records (.setup/<dialect>.json `inputs`, from the axis
-// SSoT) onto the record types the generated signatures take. This mapping is the only thing the go
-// harness contributes: the values themselves come from the artifact every cell reads, so the go native
-// cell and its SDK twin write the same ten records.
-func newUsers(in setup.Values) []NewUser {
-	records := in.Records("rows")
-	rows := make([]NewUser, len(records))
-	for i, r := range records {
-		rows[i] = NewUser{Email: r.Str("email"), Name: r.Str("name")}
-	}
-	return rows
-}
-
-func userPatches(in setup.Values) []UserPatch {
-	records := in.Records("rows")
-	rows := make([]UserPatch, len(records))
-	for i, r := range records {
-		rows[i] = UserPatch{Id: r.Int("id"), Name: r.Str("name")}
-	}
-	return rows
-}
-
 // op runs ONE covered op for iteration it. Rows are NOT reported here: the row count is taken at the
 // runtime seam (every row of every statement), which is the only place a relation's true 11,100-row
 // traversal is visible. Fixed inputs mirror the SCP ops SSoT; mutating ops vary their
 // UNIQUE column by it so a timed loop does not collide. An op that writes runs THROUGH the runtime tx
-// boundary (WithAmbientTransaction on the BOUND ctx, the body calling the runner with the tx-bound ctx it is
-// handed); the generated runner emits no BEGIN/COMMIT.
+// boundary (WithAmbientTransaction on the BOUND ctx, the body calling the generated functions with the tx-bound
+// ctx it is handed); the generated functions send no BEGIN/COMMIT.
 func op(ctx context.Context, doc setup.Doc, name string, it int) error {
 	if writeOps[name] {
 		return rt.WithAmbientTransaction(ctx, func(txCtx context.Context) error { return call(txCtx, doc, name, it) })
@@ -182,41 +157,64 @@ func call(ctx context.Context, doc setup.Doc, name string, it int) error {
 		_, err := compositeRelations(ctx)
 		return err
 	case "create":
-		_, err := create(ctx, in.Str("email"), in.Str("name"))
+		email, userName := in.Str("email"), in.Str("name")
+		_, err := create(ctx, &email, &userName)
 		return err
 	case "update":
-		_, err := update(ctx, in.Int("id"), in.Str("name"))
+		userName := in.Str("name")
+		_, err := update(ctx, &userName, in.Int("id"))
 		return err
 	case "upsert":
-		_, err := upsert(ctx, in.Str("email"), in.Str("name"))
+		email, userName := in.Str("email"), in.Str("name")
+		_, err := upsert(ctx, &email, &userName)
 		return err
 	case "createMany":
 		// 10 fresh rows — email is UNIQUE NOT NULL, so the declared email varies by iteration.
-		_, err := createMany(ctx, newUsers(in))
+		_, err := createMany(ctx, in.Records("rows"))
 		return err
 	case "upsertMany":
 		// 10 rows keyed on email (ON CONFLICT DO UPDATE) — idempotent across iterations.
-		_, err := upsertMany(ctx, newUsers(in))
+		_, err := upsertMany(ctx, in.Records("rows"))
 		return err
 	case "updateMany":
 		// 10 rows keyed on id (1..10) — updates the seeded users.
-		_, err := updateMany(ctx, userPatches(in))
+		_, err := updateMany(ctx, in.Records("rows"))
 		return err
 	case "nestedCreate":
 		// Fresh user per iteration (email is UNIQUE) → INSERT user RETURNING id → INSERT post (author_id).
-		_, err := nestedCreate(ctx, in.Str("email"), in.Str("name"), in.Str("title"))
+		email, userName, title := in.Str("email"), in.Str("name"), in.Str("title")
+		user, err := createUser(ctx, &email, &userName)
+		if err != nil {
+			return err
+		}
+		_, err = createPost(ctx, &user.Id, &title)
 		return err
 	case "nestedUpsert":
 		// Existing email (ON CONFLICT DO UPDATE) → INSERT post keyed on the upserted user's id.
-		_, err := nestedUpsert(ctx, in.Str("email"), in.Str("name"), in.Str("title"))
+		email, userName, title := in.Str("email"), in.Str("name"), in.Str("title")
+		user, err := upsertUser(ctx, &email, &userName)
+		if err != nil {
+			return err
+		}
+		_, err = createPost(ctx, &user.Id, &title)
 		return err
 	case "nestedUpdate":
 		// UPDATE the seeded user RETURNING id → UPDATE that user's posts.
-		_, err := nestedUpdate(ctx, in.Int("id"), in.Str("name"), in.Str("title"))
+		userName, title := in.Str("name"), in.Str("title")
+		user, err := updateUser(ctx, &userName, in.Int("id"))
+		if err != nil || user == nil {
+			return err
+		}
+		_, err = retitlePosts(ctx, &title, user.Id)
 		return err
 	case "delete":
 		// Create-then-delete: INSERT a fresh user RETURNING id → DELETE the exact created row by id.
-		_, err := delete(ctx, in.Str("email"), in.Str("name"))
+		email, userName := in.Str("email"), in.Str("name")
+		user, err := createUser(ctx, &email, &userName)
+		if err != nil {
+			return err
+		}
+		_, err = removeUser(ctx, user.Id)
 		return err
 	default:
 		return fmt.Errorf("unknown op %q", name)
@@ -232,8 +230,7 @@ var ops = []string{
 }
 
 // expectedStatements is the per-op statement count observed at the runtime seam (every read / write /
-// tx-control BEGIN/COMMIT funnels through Execute/Run → middleware; Pluck/Group are in-memory and do
-// NOT count). Relations prove 1 parent + 1 batched child per level (N+1-free) regardless of parent
+// tx-control BEGIN/COMMIT reaches the middleware). Relations prove 1 parent + 1 batched child per level (N+1-free) regardless of parent
 // fan-out; a write adds the BEGIN and COMMIT of its transaction, and a batch write is ONE statement.
 var expectedStatements = map[string]int{
 	"findAll": 1, "filterPaginateSort": 1, "findFirst": 1, "findUnique": 1,
@@ -267,7 +264,8 @@ func main() {
 
 	// The N+1-avoidance / atomic-tx safety proof: a seam middleware counts EVERY statement that funnels
 	// through Execute/Run (reads + writes + tx-control BEGIN/COMMIT) — the SAME lens the python/php cells
-	// use. The bound leaf ctx resolves the process-global registry, so a global registration is seen.
+	// use. It is removed before anything is timed: with no middleware, a statement takes a shorter path.
+	// The bound leaf ctx resolves the process-global registry, so a global registration is seen.
 	var stmtCount int64
 	var rowCount int64
 	var seenSQL []string
@@ -289,8 +287,6 @@ func main() {
 		},
 	})
 	unregister := rt.RegisterMiddleware(context.Background(), counter.Descriptor())
-	defer unregister()
-
 	fmt.Println("op                    statements  rows")
 	// The rows each op moves, measured in the proof pass below (iteration 0, off the timed loop) — the
 	// report's per-row denominator (#170).
@@ -346,6 +342,7 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  ✓ %s — ops captured for %d op(s)\n", path, len(opSQL))
 	}
 
+	unregister()
 	if doBench {
 		reps := 200
 		warmup := 30

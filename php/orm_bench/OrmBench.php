@@ -18,22 +18,20 @@ use function LiteDbModel\Runtime\withTransaction;
  *
  * Self-measures the covered ORM ops through the litedbmodel-GENERATED native module
  * (`behaviors_<dialect>.php`, verbatim `bc generate --lang php-native`), which calls the runtime's
- * op-agnostic leaf transports ({@see Leaves}) directly, and prints a flat CSV
+ * `Rt` directly, and prints a flat CSV
  * (`cell,dialect,op,iter,us,rows`) the TS collector aggregates.
  *
- * This cell is a litedbmodel-CONSUMER: it binds the leaf transport to the target's execution context
- * ({@see Leaves::withTransport()}) around each call and calls the generated entry of the op (a static
- * method of the anonymous class the module's `require` returns) with the op's input as its named
- * arguments. It holds NO hand-written exec seam and NO hand-written BEGIN/COMMIT:
+ * This cell is a litedbmodel-CONSUMER: it binds the target's execution context ({@see Leaves::withTransport()})
+ * around each call and calls the generated function of the op (a static method of the anonymous class the module's
+ * `require` returns) with the op's input ({@see operations()}). It holds NO hand-written exec seam and NO
+ * hand-written BEGIN/COMMIT:
  *
- *   - reads/single-writes/batches call the generated entry directly; the leaf funnels every DB access
- *     through the runtime central execute/run seam. Relations are N+1-free: parents → pluck →
- *     executeSQL(WHERE fk IN …) → group = 1 batched child query per level (nestedFindAll=2,
- *     nestedRelations=3, composite=3). Batch writes are ONE json_each statement.
- *   - RETURNING-chained TRANSACTIONS run THROUGH the runtime tx boundary {@see withTransaction()}
- *     (BEGIN → body → COMMIT on ok / ROLLBACK on error) — the consumer's tx-boundary responsibility.
- *     The generated `.map` runner emits its 2 body statements via the leaf; `withTransaction` pins the
- *     tx-owned connection (the leaf resolves it via `currentContext($ctx)`) and brackets BEGIN/COMMIT.
+ *   - reads call the generated function directly; every DB access goes through the runtime central execute/run
+ *     seam. Relations are N+1-free: 1 batched child query per level (nestedFindAll=2, nestedRelations=3,
+ *     composite=3). Batch writes are ONE json_each/JSON_TABLE/UNNEST statement.
+ *   - writes run THROUGH the runtime tx boundary {@see withTransaction()} (BEGIN → body → COMMIT on ok / ROLLBACK on
+ *     error) — the consumer's tx-boundary responsibility. The four ops that write twice call two functions in it,
+ *     the second with the id the first returned.
  */
 final class OrmBench
 {
@@ -56,7 +54,7 @@ final class OrmBench
     }
 
     /**
-     * All 19 covered ops in generated declaration order (COMPONENT_NAMES_NATIVE).
+     * All 19 covered ops.
      *
      * @var list<string>
      */
@@ -68,7 +66,7 @@ final class OrmBench
     ];
 
     /**
-     * The ops that write — run THROUGH the runtime tx boundary. The generated runner emits no BEGIN/COMMIT; the
+     * The ops that write — run THROUGH the runtime tx boundary. The generated module emits no BEGIN/COMMIT; the
      * boundary is the consumer's.
      *
      * @var list<string>
@@ -138,8 +136,8 @@ final class OrmBench
     }
 
     /**
-     * The per-op callables of THIS dialect's generated module: each binds the leaf transport to the
-     * driver's execution context and calls the op's generated entry with the input as named arguments.
+     * The per-op callables of THIS dialect's generated module, each on the driver's execution context and with the
+     * op's input as named arguments.
      *
      * @return array<string,callable>
      */
@@ -153,11 +151,36 @@ final class OrmBench
         $mod = require __DIR__ . "/behaviors_{$dialect}.php";
         $ctx = Context::of($driver);
         $fns = [];
-        foreach (self::OPS as $op) {
-            $entry = [$mod, $op];
+        foreach (self::operations($mod, $dialect) as $op => $entry) {
             $fns[$op] = static fn (array $inp): mixed => Leaves::withTransport($ctx, $dialect, static fn (): mixed => $entry(...$inp));
         }
         return $fns;
+    }
+
+    /**
+     * The 19 ops on the generated functions (`benchmark/crosslang/native-model.ts`). 15 are one function of the same
+     * name; an op that writes twice is two. PostgreSQL takes a batch as one list per column.
+     *
+     * @return array<string,callable>
+     */
+    private static function operations(object $mod, string $dialect): array
+    {
+        $batch = static fn (callable $entry, string ...$columns): callable => $dialect !== 'postgres'
+            ? $entry
+            : static fn (array $rows): \stdClass => $entry(...array_map(static fn (string $c): array => array_column($rows, $c), $columns));
+        $ops = [
+            'createMany' => $batch([$mod, 'createMany'], 'email', 'name'),
+            'upsertMany' => $batch([$mod, 'upsertMany'], 'email', 'name'),
+            'updateMany' => $batch([$mod, 'updateMany'], 'id', 'name'),
+            'nestedCreate' => static fn (string $email, string $name, string $title): \stdClass => $mod::createPost($mod::createUser($email, $name)->id, $title),
+            'nestedUpsert' => static fn (string $email, string $name, string $title): \stdClass => $mod::createPost($mod::upsertUser($email, $name)->id, $title),
+            'nestedUpdate' => static fn (int $id, string $name, string $title): \stdClass => $mod::retitlePosts($title, $mod::updateUser($name, $id)->id),
+            'delete' => static fn (string $email, string $name): \stdClass => $mod::removeUser($mod::createUser($email, $name)->id),
+        ];
+        foreach (self::OPS as $op) {
+            $ops[$op] ??= [$mod, $op];
+        }
+        return $ops;
     }
 
     /**
@@ -170,9 +193,7 @@ final class OrmBench
     {
         require_once __DIR__ . '/../lm_bench_setup.php';
         $inp = \lm_bench_op_input(self::setup($dialect), $op, $it);
-        // A batch row must be a RECORD, not a map: the php value model is a `\stdClass` record and a PHP
-        // list array, so a row decoded from JSON as an associative array cannot answer `->email` — which is
-        // what the generated module reads for the PostgreSQL UNNEST transpose.
+        // A batch row is a RECORD, not a map: the php value model is a `\stdClass` record and a PHP list array.
         if (isset($inp['rows']) && is_array($inp['rows'])) {
             $inp['rows'] = array_map(static fn (array $r) => (object) $r, $inp['rows']);
         }
@@ -182,7 +203,7 @@ final class OrmBench
     /**
      * Run ONE covered op through its generated callable. A writing op runs THROUGH the runtime tx boundary
      * ({@see withTransaction()} over the driver ctx) so BEGIN/COMMIT bracket its statements on the tx-owned
-     * connection; a read calls its entry directly.
+     * connection; a read is called directly.
      *
      * @param array<string,callable> $fns
      */
@@ -201,8 +222,8 @@ final class OrmBench
      * execute/run/control → MiddlewareChain::wrap; the read seam hands the row list back, so the same
      * hook totals both). The seed runs on the PDO directly (off-seam), so it is never counted.
      *
-     * The middleware is registered for the probe ONLY: an op's rows are the report's per-row denominator
-     * (#170), and the published latencies must not pay for observing them.
+     * Only the safety mode calls it, never a process that times ({@see rowsMoved()}), so the published latencies do not
+     * pay for the observation (#170).
      *
      * @param array<string,callable> $fns
      * @return array{stmts:int,rows:int}
@@ -235,21 +256,40 @@ final class OrmBench
         return ['stmts' => $tally->stmts, 'rows' => $tally->rows];
     }
 
+    /**
+     * The rows each op moves — the report's per-row denominator (#170) — from a safety run in a process of its own: a
+     * middleware counts them, and with one registered a statement takes a longer path than the one to be timed.
+     *
+     * @return array<string,int>
+     */
+    private static function rowsMoved(string $dialect): array
+    {
+        $command = [PHP_BINARY, __DIR__ . '/main.php', 'safety', $dialect];
+        $process = proc_open($command, [1 => ['pipe', 'w']], $pipes);
+        $out = stream_get_contents($pipes[1]);
+        if (proc_close($process) !== 0) {
+            throw new \RuntimeException("orm_bench: the safety run of {$dialect} failed: {$out}");
+        }
+        preg_match_all('/^proof,native,\w+,(\w+),\d+,(\d+)$/m', $out, $found);
+        return array_combine($found[1], array_map(intval(...), $found[2]));
+    }
+
     /** The measurement loop: for each op, re-seed then time `$reps` runs; print `cell,dialect,op,iter,us,rows`. */
     public static function measure(string $dialect, int $reps, int $warmup): void
     {
+        $moved = self::rowsMoved($dialect);
         $driver = self::openDriver($dialect);
         $fns = self::boundOps($driver, $dialect);
         echo "cell,dialect,op,iter,us,rows\n";
         foreach (self::OPS as $op) {
-            // One UN-TIMED probe measures the rows this op moves (it re-seeds too) — the per-row
-            // denominator (#170); the counting middleware is gone before the timed loop starts.
-            $rows = self::probe($driver, $fns, $dialect, $op)['rows'];
+            $rows = $moved[$op];
+            self::seed($driver, $dialect);
+            self::runOp($fns, $driver, $op, 0, $dialect);
             for ($it = 0; $it < $warmup; $it++) {
                 self::runOp($fns, $driver, $op, $it + 1, $dialect);
             }
             for ($it = 0; $it < $reps; $it++) {
-                // Unique iteration id: the probe took 0, so warmup/timed start at 1 (a UNIQUE-email op
+                // Unique iteration id: the first run took 0, so warmup/timed start at 1 (a UNIQUE-email op
                 // must never see an id twice).
                 $g = $it + $warmup + 1;
                 $t = hrtime(true);

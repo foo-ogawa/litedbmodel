@@ -93,28 +93,12 @@ final class Db
         return $this->stmts[$sql] ??= $this->pdo->prepare($sql);
     }
 
-    /**
-     * Bind by VALUE TYPE, not as text. PDO's default is a string bind, which PostgreSQL refuses to
-     * compare against an integer column (`operator does not exist: integer = text`); sqlite and MySQL
-     * coerce, so the sqlite pilot never saw it. One place, so every op binds the same way.
-     *
-     * @param list<mixed> $params
-     */
-    private function bindAll(\PDOStatement $stmt, array $params): void
-    {
-        foreach ($params as $i => $v) {
-            $type = is_int($v) ? \PDO::PARAM_INT : (is_bool($v) ? \PDO::PARAM_BOOL : (is_null($v) ? \PDO::PARAM_NULL : \PDO::PARAM_STR));
-            $stmt->bindValue($i + 1, $v, $type);
-        }
-    }
-
     /** @param list<mixed> $params @return list<array<int,mixed>> */
     public function query(string $sql, array $params = []): array
     {
         $this->count++;
         $stmt = $this->prep($sql);
-        $this->bindAll($stmt, $params);
-        $stmt->execute();
+        $stmt->execute($params);
         $out = $stmt->fetchAll(\PDO::FETCH_NUM);
         $this->rows += count($out);
         return $out;
@@ -133,8 +117,7 @@ final class Db
     {
         $this->count++;
         $stmt = $this->prep($sql);
-        $this->bindAll($stmt, $params);
-        $stmt->execute();
+        $stmt->execute($params);
         $insertId = $this->dialect === 'postgres' ? null : (int) $this->pdo->lastInsertId();
         return ['insertId' => $insertId, 'affected' => $stmt->rowCount()];
     }
@@ -209,8 +192,7 @@ final class Db
     private function fetchRows(string $sql, array $params): array
     {
         $stmt = $this->prep($sql);
-        $this->bindAll($stmt, $params);
-        $stmt->execute();
+        $stmt->execute($params);
         return $stmt->fetchAll(\PDO::FETCH_NUM);
     }
 }
@@ -251,26 +233,15 @@ function seed(Db $db): void
 }
 
 /**
- * One relation level's key set as the ONE param the captured SQL expects. The generated module binds a
- * batched child read's key set as a single JSON array (json_each(?) / JSON_TABLE(?) / UNNEST(?::t[])),
- * never as N placeholders — so the baseline binds it the same way, or it is running different SQL. A
- * composite key is an array of tuples, a single key an array of scalars.
+ * One relation level's key set as the ONE param the captured SQL expects — never N placeholders, or the baseline would
+ * run different SQL. The statement says which encoding it wants: a PostgreSQL array (`= ANY(?::bigint[])`), or JSON,
+ * where a composite key is a pair.
  *
- * @param list<list<int>> $tuples
+ * @param list<int>|list<array{0:int,1:int}> $keys
  */
-function keyParam(array $tuples, string $sql): string
+function keyParam(array $keys, string $sql): string
 {
-    $keys = array_map(static fn (array $t) => count($t) === 1 ? $t[0] : $t, $tuples);
-    // The statement says which encoding it wants: an ARRAY cast (`$1::int[]`, PostgreSQL's single-key
-    // predicate) takes a PostgreSQL array literal; a `::json` cast and MySQL/SQLite's json_each /
-    // JSON_TABLE take JSON. Reading it off the SQL keeps the encoding tied to the statement.
-    return pgArrayCast($sql) ? pgArrayLiteral($keys) : json_encode($keys, JSON_THROW_ON_ERROR);
-}
-
-/** True when the statement casts its param to a PostgreSQL array (`::int[]` / `::text[]`). */
-function pgArrayCast(string $sql): bool
-{
-    return preg_match('/::\w+\[\]/', $sql) === 1;
+    return str_contains($sql, '[])') ? '{' . implode(',', $keys) . '}' : json_encode($keys, JSON_THROW_ON_ERROR);
 }
 
 /**
@@ -357,182 +328,184 @@ function batchParams(Db $db, array $records, string $sql, array $columns): array
     return $out;
 }
 
-// ── nested materialization (fair vs the native cell) ─────────────────────────────────────────────────
-// The native ORM assembles a nested TYPED object graph: each parent record with its child list nested
-// under the relation key (the runtime group_children builds it; the generated de-box holds it). The SDK
-// mirrors that — decode every selected column into a plain typed object and ATTACH the grouped children
-// into their parent BY MOVE (assign the grouped array into $parent->children; PHP objects are by-handle,
-// so no child is cloned). The fully-assembled list-of-parents is held in $GLOBALS['benchSink'] so the
-// interpreter keeps it. Payload fields (email/name/title/body) are decoded-then-held (the same decode the
-// native pays) but never read downstream — only the key columns drive the grouping.
-/**
- * `filterPaginateSort`'s row — the FULL projection the native module declares as `PostFullRow`. A read is
- * only usable as data once its columns are in typed properties, so the baseline materializes this exactly
- * as the native cell de-boxes into its own row type; stopping at PDO's numeric array would compare a
- * decode against no decode.
- */
-final class SdkPostFull
+// ── the rows a read answers (the same as the native cell's) ──────────────────────────────────────────
+// The generated module checks each cell for its declared type and answers `\stdClass` rows, the children of a relation
+// under its name. The baseline does both in the plainest way: one pass over the rows of each statement, one check per
+// cell, no other copy. The last result is held in $GLOBALS['benchSink'] so the interpreter keeps it.
+
+function wrong(string $field, string $expected, mixed $value): \UnexpectedValueException
 {
-    public function __construct(
-        public int $id,
-        public mixed $title,
-        public mixed $content,
-        public int $published,
-        public int $authorId,
-        public mixed $createdAt,
-    ) {
-    }
+    return new \UnexpectedValueException("{$field}: expected {$expected}, got " . get_debug_type($value));
 }
 
-final class SdkUser
+/** @return list<\stdClass> */
+function users(array $rows): array
 {
-    /** @var list<SdkPost> */
-    public array $posts = [];
-
-    public function __construct(public int $id, public mixed $email, public mixed $name)
-    {
+    $out = [];
+    foreach ($rows as [$id, $email, $name]) {
+        if (!is_int($id)) {
+            throw wrong('User.id', 'int', $id);
+        }
+        if ($email !== null && !is_string($email)) {
+            throw wrong('User.email', 'string', $email);
+        }
+        if ($name !== null && !is_string($name)) {
+            throw wrong('User.name', 'string', $name);
+        }
+        $out[] = (object) ['email' => $email, 'id' => $id, 'name' => $name];
     }
-}
-final class SdkPost
-{
-    /** @var list<SdkComment> */
-    public array $comments = [];
-
-    public function __construct(public int $id, public mixed $title, public int $authorId)
-    {
-    }
-}
-final class SdkComment
-{
-    public function __construct(public int $id, public mixed $body, public int $postId)
-    {
-    }
-}
-final class SdkTenantUser
-{
-    /** @var list<SdkTenantPost> */
-    public array $posts = [];
-
-    public function __construct(public int $tenantId, public int $userId, public mixed $name)
-    {
-    }
-}
-final class SdkTenantPost
-{
-    /** @var list<SdkTenantComment> */
-    public array $comments = [];
-
-    public function __construct(public int $tenantId, public int $postId, public int $userId, public mixed $title)
-    {
-    }
-}
-final class SdkTenantComment
-{
-    public function __construct(public int $tenantId, public int $commentId, public int $postId, public mixed $body)
-    {
-    }
+    return $out;
 }
 
-/** @param list<array<int,mixed>> $userRows @return list<SdkUser> */
-function materializeUsersPosts(Db $db, array $userRows, string $childSql): array
+/** `filterPaginateSort`'s rows, every column of a post. @return list<\stdClass> */
+function postsFull(array $rows): array
 {
-    $users = [];
-    foreach ($userRows as $r) {
-        $users[] = new SdkUser((int) $r[0], $r[1], $r[2]);
+    $out = [];
+    foreach ($rows as [$id, $title, $content, $flag, $authorId, $createdAt]) {
+        if (!is_int($id)) {
+            throw wrong('Post.id', 'int', $id);
+        }
+        if ($title !== null && !is_string($title)) {
+            throw wrong('Post.title', 'string', $title);
+        }
+        if ($content !== null && !is_string($content)) {
+            throw wrong('Post.content', 'string', $content);
+        }
+        if ($flag !== null && !is_int($flag)) {
+            throw wrong('Post.published', 'int', $flag);
+        }
+        if ($authorId !== null && !is_int($authorId)) {
+            throw wrong('Post.author_id', 'int', $authorId);
+        }
+        if ($createdAt !== null && !is_string($createdAt)) {
+            throw wrong('Post.created_at', 'string', $createdAt);
+        }
+        $out[] = (object) ['author_id' => $authorId, 'content' => $content, 'created_at' => $createdAt, 'id' => $id, 'published' => $flag, 'title' => $title];
     }
+    return $out;
+}
+
+function withPosts(Db $db, array $users, string $sql): array
+{
     if ($users === []) {
         return $users;
     }
-    $keys = keyParam(array_map(static fn (SdkUser $u): array => [$u->id], $users), $childSql);
-    $byAuthor = [];
-    foreach ($db->query($childSql, [$keys]) as $r) {
-        $p = new SdkPost((int) $r[0], $r[1], (int) $r[2]);
-        $byAuthor[$p->authorId][] = $p;
+    $byId = [];
+    foreach ($users as $user) {
+        $user->posts = [];
+        $byId[$user->id] = $user;
     }
-    foreach ($users as $u) {
-        $u->posts = $byAuthor[$u->id] ?? []; // MOVE the grouped array into the parent
+    foreach ($db->query($sql, [keyParam(array_keys($byId), $sql)]) as [$id, $title, $authorId]) {
+        if (!is_int($id)) {
+            throw wrong('Post.id', 'int', $id);
+        }
+        if ($title !== null && !is_string($title)) {
+            throw wrong('Post.title', 'string', $title);
+        }
+        if (!is_int($authorId)) {
+            throw wrong('Post.author_id', 'int', $authorId);
+        }
+        $byId[$authorId]->posts[] = (object) ['author_id' => $authorId, 'id' => $id, 'title' => $title];
     }
     return $users;
 }
 
-/** @param list<array<int,mixed>> $userRows @return list<SdkUser> */
-function materializeUsersPostsComments(Db $db, array $userRows, string $postSql, string $commentSql): array
+function withPostsAndComments(Db $db, array $users, string $postSql, string $commentSql): array
 {
-    $users = [];
-    foreach ($userRows as $r) {
-        $users[] = new SdkUser((int) $r[0], $r[1], $r[2]);
-    }
     if ($users === []) {
         return $users;
     }
-    $ukeys = keyParam(array_map(static fn (SdkUser $u): array => [$u->id], $users), $postSql);
-    /** @var list<SdkPost> $posts */
-    $posts = [];
-    foreach ($db->query($postSql, [$ukeys]) as $r) {
-        $posts[] = new SdkPost((int) $r[0], $r[1], (int) $r[2]);
+    $byUser = $byPost = [];
+    foreach ($users as $user) {
+        $user->posts = [];
+        $byUser[$user->id] = $user;
     }
-    if ($posts !== []) {
-        $pkeys = keyParam(array_map(static fn (SdkPost $p): array => [$p->id], $posts), $commentSql);
-        $byPost = [];
-        foreach ($db->query($commentSql, [$pkeys]) as $r) {
-            $c = new SdkComment((int) $r[0], $r[1], (int) $r[2]);
-            $byPost[$c->postId][] = $c;
+    foreach ($db->query($postSql, [keyParam(array_keys($byUser), $postSql)]) as [$id, $title, $authorId]) {
+        if (!is_int($id)) {
+            throw wrong('Post.id', 'int', $id);
         }
-        foreach ($posts as $p) {
-            $p->comments = $byPost[$p->id] ?? [];
+        if ($title !== null && !is_string($title)) {
+            throw wrong('Post.title', 'string', $title);
         }
+        if (!is_int($authorId)) {
+            throw wrong('Post.author_id', 'int', $authorId);
+        }
+        $byUser[$authorId]->posts[] = $byPost[$id] = (object) ['author_id' => $authorId, 'comments' => [], 'id' => $id, 'title' => $title];
     }
-    $byAuthor = [];
-    foreach ($posts as $p) {
-        $byAuthor[$p->authorId][] = $p;
-    }
-    foreach ($users as $u) {
-        $u->posts = $byAuthor[$u->id] ?? [];
+    if ($byPost !== []) {
+        foreach ($db->query($commentSql, [keyParam(array_keys($byPost), $commentSql)]) as [$id, $body, $postId]) {
+            if (!is_int($id)) {
+                throw wrong('Comment.id', 'int', $id);
+            }
+            if ($body !== null && !is_string($body)) {
+                throw wrong('Comment.body', 'string', $body);
+            }
+            if (!is_int($postId)) {
+                throw wrong('Comment.post_id', 'int', $postId);
+            }
+            $byPost[$postId]->comments[] = (object) ['body' => $body, 'id' => $id, 'post_id' => $postId];
+        }
     }
     return $users;
 }
 
-/** @return list<SdkTenantUser> */
-function materializeComposite(Db $db, array $sqlList): array
+/** `compositeRelations`: both relations are keyed by a pair of columns. @param list<string> $sql */
+function tenantUsers(Db $db, array $sql): array
 {
-    $tusers = [];
-    foreach ($db->query($sqlList[0]) as $r) {
-        $tusers[] = new SdkTenantUser((int) $r[0], (int) $r[1], $r[2]);
-    }
-    if ($tusers === []) {
-        return $tusers;
-    }
-    $ukeys = keyParam(array_map(static fn (SdkTenantUser $u): array => [$u->tenantId, $u->userId], $tusers), $sqlList[1]);
-    /** @var list<SdkTenantPost> $tposts */
-    $tposts = [];
-    foreach ($db->query($sqlList[1], [$ukeys]) as $r) {
-        $tposts[] = new SdkTenantPost((int) $r[0], (int) $r[1], (int) $r[2], $r[3]);
-    }
-    if ($tposts !== []) {
-        $pkeys = keyParam(array_map(static fn (SdkTenantPost $p): array => [$p->tenantId, $p->postId], $tposts), $sqlList[2]);
-        $byPost = [];
-        foreach ($db->query($sqlList[2], [$pkeys]) as $r) {
-            $c = new SdkTenantComment((int) $r[0], (int) $r[1], (int) $r[2], $r[3]);
-            $byPost[$c->tenantId . ':' . $c->postId][] = $c; // composite (tenant_id,post_id) key
+    $users = $keys = $byUser = [];
+    foreach ($db->query($sql[0]) as [$tenantId, $userId, $name]) {
+        if (!is_int($tenantId)) {
+            throw wrong('TenantUser.tenant_id', 'int', $tenantId);
         }
-        foreach ($tposts as $p) {
-            $p->comments = $byPost[$p->tenantId . ':' . $p->postId] ?? [];
+        if (!is_int($userId)) {
+            throw wrong('TenantUser.user_id', 'int', $userId);
+        }
+        if ($name !== null && !is_string($name)) {
+            throw wrong('TenantUser.name', 'string', $name);
+        }
+        $keys[] = [$tenantId, $userId];
+        $users[] = $byUser[$tenantId][$userId] = (object) ['name' => $name, 'posts' => [], 'tenant_id' => $tenantId, 'user_id' => $userId];
+    }
+    if ($users === []) {
+        return $users;
+    }
+    $postKeys = $byPost = [];
+    foreach ($db->query($sql[1], [keyParam($keys, $sql[1])]) as [$tenantId, $postId, $userId, $title]) {
+        if (!is_int($tenantId)) {
+            throw wrong('TenantPost.tenant_id', 'int', $tenantId);
+        }
+        if (!is_int($postId)) {
+            throw wrong('TenantPost.post_id', 'int', $postId);
+        }
+        if (!is_int($userId)) {
+            throw wrong('TenantPost.user_id', 'int', $userId);
+        }
+        if ($title !== null && !is_string($title)) {
+            throw wrong('TenantPost.title', 'string', $title);
+        }
+        $postKeys[] = [$tenantId, $postId];
+        $byUser[$tenantId][$userId]->posts[] = $byPost[$tenantId][$postId] = (object) ['comments' => [], 'post_id' => $postId, 'tenant_id' => $tenantId, 'title' => $title, 'user_id' => $userId];
+    }
+    if ($postKeys !== []) {
+        foreach ($db->query($sql[2], [keyParam($postKeys, $sql[2])]) as [$tenantId, $commentId, $postId, $body]) {
+            if (!is_int($tenantId)) {
+                throw wrong('TenantComment.tenant_id', 'int', $tenantId);
+            }
+            if (!is_int($commentId)) {
+                throw wrong('TenantComment.comment_id', 'int', $commentId);
+            }
+            if (!is_int($postId)) {
+                throw wrong('TenantComment.post_id', 'int', $postId);
+            }
+            if ($body !== null && !is_string($body)) {
+                throw wrong('TenantComment.body', 'string', $body);
+            }
+            $byPost[$tenantId][$postId]->comments[] = (object) ['body' => $body, 'comment_id' => $commentId, 'post_id' => $postId, 'tenant_id' => $tenantId];
         }
     }
-    $byUser = [];
-    foreach ($tposts as $p) {
-        $byUser[$p->tenantId . ':' . $p->userId][] = $p; // composite (tenant_id,user_id) key
-    }
-    foreach ($tusers as $u) {
-        $u->posts = $byUser[$u->tenantId . ':' . $u->userId] ?? [];
-    }
-    return $tusers;
+    return $users;
 }
 
-/**
- * The 19 ops (native-cell order). Fixed inputs mirror the php native cell; mutating ops vary their
- * UNIQUE column by $it. Read LIMIT/ORDER shapes match the ops SSoT (== the native generated SQL).
- */
 /**
  * Run ONE op, issuing the statements the GENERATED module issues for this dialect ($sqlList =
  * $setup['ops'][$op], captured at the runtime seam). The baseline hand-writes no SQL: the report divides
@@ -561,43 +534,31 @@ function runBody(Db $db, array $doc, string $op, int $it): void
     $rec = static fn (int $i): ?array => \lm_bench_recovery($doc, $op, $i);
     switch ($op) {
         case 'findAll':
-            $GLOBALS['benchSink'] = array_map(
-                static fn (array $r) => new SdkUser((int) $r[0], $r[1], $r[2]),
-                $db->query($sqlList[0]),
-            );
+            $GLOBALS['benchSink'] = users($db->query($sqlList[0]));
             break;
         case 'filterPaginateSort':
-            $GLOBALS['benchSink'] = array_map(
-                static fn (array $r) => new SdkPostFull((int) $r[0], $r[1], $r[2], (int) $r[3], (int) $r[4], $r[5]),
-                $db->query($sqlList[0], [$inp['published']]),
-            );
+            $GLOBALS['benchSink'] = postsFull($db->query($sqlList[0], [$inp['published']]));
             break;
         case 'findFirst':
-            $GLOBALS['benchSink'] = array_map(
-                static fn (array $r) => new SdkUser((int) $r[0], $r[1], $r[2]),
-                $db->query($sqlList[0], [$inp['name']]),
-            );
+            $GLOBALS['benchSink'] = users($db->query($sqlList[0], [$inp['name']]))[0] ?? null;
             break;
         case 'findUnique':
-            $GLOBALS['benchSink'] = array_map(
-                static fn (array $r) => new SdkUser((int) $r[0], $r[1], $r[2]),
-                $db->query($sqlList[0], [$inp['email']]),
-            );
+            $GLOBALS['benchSink'] = users($db->query($sqlList[0], [$inp['email']]))[0] ?? null;
             break;
         case 'nestedFindAll':
-            $GLOBALS['benchSink'] = materializeUsersPosts($db, $db->query($sqlList[0]), $sqlList[1]);
+            $GLOBALS['benchSink'] = withPosts($db, users($db->query($sqlList[0])), $sqlList[1]);
             break;
         case 'nestedFindFirst':
-            $GLOBALS['benchSink'] = materializeUsersPosts($db, $db->query($sqlList[0], [$inp['name']]), $sqlList[1]);
+            $GLOBALS['benchSink'] = withPosts($db, users($db->query($sqlList[0], [$inp['name']])), $sqlList[1])[0] ?? null;
             break;
         case 'nestedFindUnique':
-            $GLOBALS['benchSink'] = materializeUsersPosts($db, $db->query($sqlList[0], [$inp['email']]), $sqlList[1]);
+            $GLOBALS['benchSink'] = withPosts($db, users($db->query($sqlList[0], [$inp['email']])), $sqlList[1])[0] ?? null;
             break;
         case 'nestedRelations':
-            $GLOBALS['benchSink'] = materializeUsersPostsComments($db, $db->query($sqlList[0]), $sqlList[1], $sqlList[2]);
+            $GLOBALS['benchSink'] = withPostsAndComments($db, users($db->query($sqlList[0])), $sqlList[1], $sqlList[2]);
             break;
         case 'compositeRelations':
-            $GLOBALS['benchSink'] = materializeComposite($db, $sqlList);
+            $GLOBALS['benchSink'] = tenantUsers($db, $sqlList);
             break;
         case 'create':
             $db->exec($sqlList[0], [$inp['email'], $inp['name']]);

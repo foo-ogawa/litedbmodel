@@ -1,21 +1,17 @@
 """NATIVE-codegen ORM-bench cell (python leg, epic #123) — self-measure the covered ORM ops through
 the litedbmodel-GENERATED native module (``behaviors_<dialect>.py``, verbatim ``bc generate --lang
-python-native``), which calls ``litedbmodel_runtime``'s op-agnostic leaf transports directly, and print a
-flat CSV (``cell,dialect,op,iter,us``) the TS collector aggregates.
+python-native``), which calls ``litedbmodel_runtime.rt`` directly, and print a flat CSV (``cell,dialect,op,iter,us``) the TS collector aggregates.
 
-This cell is a litedbmodel-CONSUMER: it binds the leaf transport to the target's execution context
-(``with_leaf_transport``) around each call and calls the generated entry of the op (the authored method,
-snake_case) with the op's input as its keyword arguments. It holds NO hand-written exec seam and NO
-hand-written BEGIN/COMMIT:
+This cell is a litedbmodel-CONSUMER: it binds the target's execution context (``with_leaf_transport``) around
+each call and calls the generated function of the op with the op's input (:func:`_operations`). It holds NO
+hand-written exec seam and NO hand-written BEGIN/COMMIT:
 
-  - reads/single-writes/batches call the generated entry directly; the leaf funnels every DB access
-    through the runtime central execute/run seam. Relations are N+1-free: ``parents → pluck →
-    executeSQL(WHERE fk IN …) → group`` = 1 batched child query per level (nestedFindAll=2,
-    nestedRelations=3, composite=3). Batch writes are ONE ``json_each``/``JSON_TABLE`` statement.
-  - RETURNING-chained TRANSACTIONS run THROUGH the runtime tx boundary ``with_transaction`` (BEGIN →
-    body → COMMIT on ok / ROLLBACK on error) — the consumer's tx-boundary responsibility. The
-    generated ``.map`` runner emits its 2 body statements via the leaf; ``with_transaction`` pins the
-    tx-owned connection (the leaf resolves it via ``current_context()``) and brackets BEGIN/COMMIT.
+  - reads call the generated function directly; every DB access goes through the runtime central execute/run seam.
+    Relations are N+1-free: 1 batched child query per level (nestedFindAll=2, nestedRelations=3, composite=3).
+    Batch writes are ONE ``json_each``/``JSON_TABLE``/``UNNEST`` statement.
+  - writes run THROUGH the runtime tx boundary ``with_transaction`` (BEGIN → body → COMMIT on ok / ROLLBACK on
+    error) — the consumer's tx-boundary responsibility. The four ops that write twice call two functions in it,
+    the second with the id the first returned.
 
 Usage: ``python -m orm_bench.main <dialect> [reps] [warmup]`` or
 ``python -m orm_bench.main safety <dialect>``.
@@ -25,6 +21,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import sys
 import time
 from contextlib import contextmanager
@@ -72,7 +69,7 @@ _SETUP = setup_for("sqlite")
 SCHEMA: List[str] = _SETUP["schema"]  # the sqlite default (in-memory cell); a live target loads its own
 SEED: List[str] = _SETUP["delete"] + _SETUP["insert"]  # empty + the canonical 110-user fixture, per op
 
-# All 19 covered ops in generated declaration order (COMPONENT_NAMES_NATIVE).
+# All 19 covered ops.
 OPS: List[str] = [
     "findAll", "filterPaginateSort", "findFirst", "findUnique",
     "nestedFindAll", "nestedFindFirst", "nestedFindUnique", "nestedRelations", "compositeRelations",
@@ -80,7 +77,7 @@ OPS: List[str] = [
     "nestedCreate", "nestedUpsert", "nestedUpdate", "delete",
 ]
 
-# The ops that write — run THROUGH the runtime tx boundary (with_transaction). The generated runner emits no
+# The ops that write — run THROUGH the runtime tx boundary (with_transaction). The generated module emits no
 # BEGIN/COMMIT; the boundary is the consumer's.
 WRITE_OPS = frozenset(OPS[OPS.index("create"):])
 
@@ -147,28 +144,48 @@ def seed(driver: Any, dialect: str = "sqlite") -> None:
 
 @dataclass(frozen=True)
 class BoundOps:
-    """The generated entries of THIS dialect's module (op name → entry) and the execution context the leaf
-    transport is bound to around each call."""
+    """The ops on THIS dialect's generated module (op name → a call that takes the op's input) and the execution
+    context they are bound to."""
 
     ctx: Any
     dialect: str
     entries: Dict[str, Callable[..., Any]]
 
 
+def _operations(module: Any, dialect: str) -> Dict[str, Callable[..., Any]]:
+    """The 19 ops on the generated functions (``benchmark/crosslang/native-model.ts``). 15 are one function of the same
+    name, in snake_case; an op that writes twice is two. PostgreSQL takes a batch as one list per column."""
+
+    def batch(entry: Callable[..., Any], *columns: str) -> Callable[..., Any]:
+        if dialect != "postgres":
+            return entry
+        return lambda rows: entry(*[[r[c] for r in rows] for c in columns])
+
+    m = module
+    own: Dict[str, Callable[..., Any]] = {
+        "createMany": batch(m.create_many, "email", "name"),
+        "upsertMany": batch(m.upsert_many, "email", "name"),
+        "updateMany": batch(m.update_many, "id", "name"),
+        "nestedCreate": lambda email, name, title: m.create_post(m.create_user(email, name)["id"], title),
+        "nestedUpsert": lambda email, name, title: m.create_post(m.upsert_user(email, name)["id"], title),
+        "nestedUpdate": lambda id, name, title: m.retitle_posts(title, m.update_user(name, id)["id"]),
+        "delete": lambda email, name: m.remove_user(m.create_user(email, name)["id"]),
+    }
+    snake = lambda op: re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", op).lower()  # noqa: E731
+    return {op: own.get(op) or getattr(m, snake(op)) for op in OPS}
+
+
 def bound_ops(driver: Any, dialect: str) -> BoundOps:
-    """The generated entry of every op in THIS dialect's module — python-native names an entry after the
-    authored method in snake_case."""
+    """The ops of THIS dialect's module, on ``driver``."""
     module = _GENERATED.get(dialect)
     if module is None:
         raise SystemExit(f"orm_bench: no generated module for dialect {dialect!r} (sqlite|postgres|mysql)")
-    entries = {op: getattr(module, re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", op).lower()) for op in OPS}
-    return BoundOps(as_context(driver), dialect, entries)
+    return BoundOps(as_context(driver), dialect, _operations(module, dialect))
 
 
 def run_op(fns: BoundOps, driver: Any, dialect: str, op: str, it: int) -> Any:
-    """Run ONE covered op through its generated entry, with the leaf transport bound to the target's
-    execution context. A writing op runs THROUGH the runtime tx boundary (with_transaction over that ctx) so
-    BEGIN/COMMIT bracket its statements on the tx-owned connection; a read calls the entry directly."""
+    """Run ONE covered op on the target's execution context. A writing op runs THROUGH the runtime tx boundary (with_transaction over that ctx) so
+    BEGIN/COMMIT bracket its statements on the tx-owned connection; a read is called directly."""
     inp = op_input(dialect, op, it)
     entry = fns.entries[op]
     if op in WRITE_OPS:
@@ -176,18 +193,28 @@ def run_op(fns: BoundOps, driver: Any, dialect: str, op: str, it: int) -> Any:
     return with_leaf_transport(fns.ctx, dialect, lambda: entry(**inp))
 
 
+def _rows_moved(dialect: str) -> Dict[str, int]:
+    """The rows each op moves — the report's per-row denominator (#170) — from a safety run in a process of its own: a
+    middleware counts them, and with one registered a statement takes a longer path than the one to be timed."""
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    ran = subprocess.run([sys.executable, "-m", "orm_bench.main", "safety", dialect], cwd=here, check=True, capture_output=True, text=True)
+    proofs = [line.split(",") for line in ran.stdout.splitlines() if line.startswith("proof,")]
+    return {op: int(rows) for _, _, _, op, _, rows in proofs}
+
+
 def _measure(dialect: str, reps: int, warmup: int) -> None:
+    moved = _rows_moved(dialect)
     driver = open_driver(dialect)
     fns = bound_ops(driver, dialect)
     print("cell,dialect,op,iter,us,rows")
     for op in OPS:
-        # One UN-TIMED probe measures the rows this op moves (it re-seeds too) — the report's per-row
-        # denominator (#170). The counting middleware is unregistered before the timed loop.
-        rows = probe(driver, fns, dialect, op)["rows"]
+        rows = moved[op]
+        seed(driver, dialect)
+        run_op(fns, driver, dialect, op, 0)
         for it in range(warmup):
             run_op(fns, driver, dialect, op, it + 1)
         for it in range(reps):
-            # Unique iteration id: the probe took 0, so warmup/timed start at 1 (a UNIQUE-email op must
+            # Unique iteration id: the first run took 0, so warmup/timed start at 1 (a UNIQUE-email op must
             # never see an id twice).
             g = it + warmup + 1
             t = time.perf_counter_ns()
@@ -203,8 +230,8 @@ def _counters() -> Any:
     middleware.wrap; the read seam hands the row list back, so the same hook totals both. The seed runs
     on the driver directly (off-seam) and is never counted.
 
-    Scoped rather than process-wide on purpose: an op's rows are measured by an UN-TIMED probe, so the
-    published latencies never pay for the observation (#170).
+    Only the safety mode registers it, never a process that times (:func:`_rows_moved`), so the published latencies
+    do not pay for the observation (#170).
     """
     tally = {"stmts": 0, "rows": 0}
 

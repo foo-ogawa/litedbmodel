@@ -47,11 +47,11 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $author_id, $title, $status, $created_at]) {
                 $item = (object) [
-                    "author_id" => Field::optInt($author_id, "PostsRow", "author_id"),
-                    "created_at" => Field::optString($created_at, "PostsRow", "created_at"),
-                    "id" => Field::optInt($id, "PostsRow", "id"),
-                    "status" => Field::optString($status, "PostsRow", "status"),
-                    "title" => Field::optString($title, "PostsRow", "title"),
+                    "author_id" => $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "PostsRow", "author_id"),
+                    "created_at" => $created_at === null || is_string($created_at) ? $created_at : Field::optString($created_at, "PostsRow", "created_at"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "PostsRow", "id"),
+                    "status" => $status === null || is_string($status) ? $status : Field::optString($status, "PostsRow", "status"),
+                    "title" => $title === null || is_string($title) ? $title : Field::optString($title, "PostsRow", "title"),
                 ];
                 $result[] = $item;
             }
@@ -68,11 +68,11 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $author_id, $title, $status, $created_at]) {
                 $item = (object) [
-                    "author_id" => Field::optInt($author_id, "PostsTopRow", "author_id"),
-                    "created_at" => Field::optString($created_at, "PostsTopRow", "created_at"),
-                    "id" => Field::optInt($id, "PostsTopRow", "id"),
-                    "status" => Field::optString($status, "PostsTopRow", "status"),
-                    "title" => Field::optString($title, "PostsTopRow", "title"),
+                    "author_id" => $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "PostsTopRow", "author_id"),
+                    "created_at" => $created_at === null || is_string($created_at) ? $created_at : Field::optString($created_at, "PostsTopRow", "created_at"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "PostsTopRow", "id"),
+                    "status" => $status === null || is_string($status) ? $status : Field::optString($status, "PostsTopRow", "status"),
+                    "title" => $title === null || is_string($title) ? $title : Field::optString($title, "PostsTopRow", "title"),
                 ];
                 $result[] = $item;
             }
@@ -89,8 +89,8 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $title]) {
                 $item = (object) [
-                    "id" => Field::optInt($id, "PageRow", "id"),
-                    "title" => Field::optString($title, "PageRow", "title"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "PageRow", "id"),
+                    "title" => $title === null || is_string($title) ? $title : Field::optString($title, "PageRow", "title"),
                 ];
                 $result[] = $item;
             }
@@ -107,8 +107,8 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $title]) {
                 $item = (object) [
-                    "id" => Field::optInt($id, "PostsByIdsRow", "id"),
-                    "title" => Field::optString($title, "PostsByIdsRow", "title"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "PostsByIdsRow", "id"),
+                    "title" => $title === null || is_string($title) ? $title : Field::optString($title, "PostsByIdsRow", "title"),
                 ];
                 $result[] = $item;
             }
@@ -127,10 +127,10 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $author_id, $title, $status2]) {
                 $item = (object) [
-                    "author_id" => Field::optInt($author_id, "FeedRow", "author_id"),
-                    "id" => Field::optInt($id, "FeedRow", "id"),
-                    "status" => Field::optString($status2, "FeedRow", "status"),
-                    "title" => Field::optString($title, "FeedRow", "title"),
+                    "author_id" => $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "FeedRow", "author_id"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "FeedRow", "id"),
+                    "status" => $status2 === null || is_string($status2) ? $status2 : Field::optString($status2, "FeedRow", "status"),
+                    "title" => $title === null || is_string($title) ? $title : Field::optString($title, "FeedRow", "title"),
                 ];
                 $result[] = $item;
             }
@@ -149,10 +149,10 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $author_id, $title, $status2]) {
                 $item = (object) [
-                    "author_id" => Field::optInt($author_id, "PagedFeedRow", "author_id"),
-                    "id" => Field::optInt($id, "PagedFeedRow", "id"),
-                    "status" => Field::optString($status2, "PagedFeedRow", "status"),
-                    "title" => Field::optString($title, "PagedFeedRow", "title"),
+                    "author_id" => $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "PagedFeedRow", "author_id"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "PagedFeedRow", "id"),
+                    "status" => $status2 === null || is_string($status2) ? $status2 : Field::optString($status2, "PagedFeedRow", "status"),
+                    "title" => $title === null || is_string($title) ? $title : Field::optString($title, "PagedFeedRow", "title"),
                 ];
                 $result[] = $item;
             }
@@ -171,9 +171,9 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $author_id, $status2]) {
                 $item = (object) [
-                    "author_id" => Field::optInt($author_id, "OptionalOnlyFeedRow", "author_id"),
-                    "id" => Field::optInt($id, "OptionalOnlyFeedRow", "id"),
-                    "status" => Field::optString($status2, "OptionalOnlyFeedRow", "status"),
+                    "author_id" => $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "OptionalOnlyFeedRow", "author_id"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "OptionalOnlyFeedRow", "id"),
+                    "status" => $status2 === null || is_string($status2) ? $status2 : Field::optString($status2, "OptionalOnlyFeedRow", "status"),
                 ];
                 $result[] = $item;
             }
@@ -192,10 +192,10 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $author_id, $status, $title]) {
                 $item = (object) [
-                    "author_id" => Field::optInt($author_id, "QuotedOrderFeedRow", "author_id"),
-                    "id" => Field::optInt($id, "QuotedOrderFeedRow", "id"),
-                    "status" => Field::optString($status, "QuotedOrderFeedRow", "status"),
-                    "title" => Field::optString($title, "QuotedOrderFeedRow", "title"),
+                    "author_id" => $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "QuotedOrderFeedRow", "author_id"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "QuotedOrderFeedRow", "id"),
+                    "status" => $status === null || is_string($status) ? $status : Field::optString($status, "QuotedOrderFeedRow", "status"),
+                    "title" => $title === null || is_string($title) ? $title : Field::optString($title, "QuotedOrderFeedRow", "title"),
                 ];
                 $result[] = $item;
             }
@@ -214,9 +214,9 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $status2, $title]) {
                 $item = (object) [
-                    "id" => Field::optInt($id, "QuotedWhereOrderFeedRow", "id"),
-                    "status" => Field::optString($status2, "QuotedWhereOrderFeedRow", "status"),
-                    "title" => Field::optString($title, "QuotedWhereOrderFeedRow", "title"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "QuotedWhereOrderFeedRow", "id"),
+                    "status" => $status2 === null || is_string($status2) ? $status2 : Field::optString($status2, "QuotedWhereOrderFeedRow", "status"),
+                    "title" => $title === null || is_string($title) ? $title : Field::optString($title, "QuotedWhereOrderFeedRow", "title"),
                 ];
                 $result[] = $item;
             }
@@ -235,10 +235,10 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $author_id, $status2, $title]) {
                 $item = (object) [
-                    "author_id" => Field::optInt($author_id, "ViewFeedRow", "author_id"),
-                    "id" => Field::optInt($id, "ViewFeedRow", "id"),
-                    "status" => Field::optString($status2, "ViewFeedRow", "status"),
-                    "title" => Field::optString($title, "ViewFeedRow", "title"),
+                    "author_id" => $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "ViewFeedRow", "author_id"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "ViewFeedRow", "id"),
+                    "status" => $status2 === null || is_string($status2) ? $status2 : Field::optString($status2, "ViewFeedRow", "status"),
+                    "title" => $title === null || is_string($title) ? $title : Field::optString($title, "ViewFeedRow", "title"),
                 ];
                 $result[] = $item;
             }
@@ -256,8 +256,8 @@ namespace {
             $conf_usersByKey = [];
             foreach ($rows as [$id, $name]) {
                 $item = (object) [
-                    "id" => $id = Field::optInt($id, "UsersWithPostsRow", "id"),
-                    "name" => Field::optString($name, "UsersWithPostsRow", "name"),
+                    "id" => $id = $id === null || is_int($id) ? $id : Field::optInt($id, "UsersWithPostsRow", "id"),
+                    "name" => $name === null || is_string($name) ? $name : Field::optString($name, "UsersWithPostsRow", "name"),
                     "posts" => [],
                 ];
                 $conf_users[] = $item;
@@ -282,11 +282,11 @@ namespace {
             }
             $postsByKey = [];
             foreach ($rows as [$id, $author_id, $title, $status, $created_at]) {
-                $author_id = Field::optInt($author_id, "UsersWithPostsRow_posts", "author_id");
-                $created_at = Field::optString($created_at, "UsersWithPostsRow_posts", "created_at");
-                $id = Field::optInt($id, "UsersWithPostsRow_posts", "id");
-                $status = Field::optString($status, "UsersWithPostsRow_posts", "status");
-                $title = Field::optString($title, "UsersWithPostsRow_posts", "title");
+                $author_id = $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "UsersWithPostsRow_posts", "author_id");
+                $created_at = $created_at === null || is_string($created_at) ? $created_at : Field::optString($created_at, "UsersWithPostsRow_posts", "created_at");
+                $id = $id === null || is_int($id) ? $id : Field::optInt($id, "UsersWithPostsRow_posts", "id");
+                $status = $status === null || is_string($status) ? $status : Field::optString($status, "UsersWithPostsRow_posts", "status");
+                $title = $title === null || is_string($title) ? $title : Field::optString($title, "UsersWithPostsRow_posts", "title");
                 if ($author_id === null) {
                     continue;
                 }
@@ -302,9 +302,23 @@ namespace {
                     "title" => $title,
                     "tags" => [],
                 ];
-                $last = is_array($found) ? count($found) - 1 : 0;
-                for ($i = 0; $i <= $last; $i++) {
-                    $owner = $last ? $found[$i] : $found;
+                if (!is_array($found)) {
+                    $owner = $found;
+                    $owner->posts[] = $item;
+                    if ($id === null) {
+                        continue;
+                    }
+                    if (!isset($postsByKey[$id])) {
+                        $postsByKey[$id] = $item;
+                    } elseif (is_array($postsByKey[$id])) {
+                        $postsByKey[$id][] = $item;
+                    } else {
+                        $postsByKey[$id] = [$postsByKey[$id], $item];
+                    }
+                    continue;
+                }
+                $last = count($found) - 1;
+                foreach ($found as $i => $owner) {
                     $child = $i === $last ? $item : clone $item;
                     $owner->posts[] = $child;
                     if ($id === null) {
@@ -328,9 +342,9 @@ namespace {
                 throw self::opFailed("n4", "fail", $e);
             }
             foreach ($rows as [$id, $post_id, $label]) {
-                $id = Field::optInt($id, "UsersWithPostsRow_posts_tags", "id");
-                $label = Field::optString($label, "UsersWithPostsRow_posts_tags", "label");
-                $post_id = Field::optInt($post_id, "UsersWithPostsRow_posts_tags", "post_id");
+                $id = $id === null || is_int($id) ? $id : Field::optInt($id, "UsersWithPostsRow_posts_tags", "id");
+                $label = $label === null || is_string($label) ? $label : Field::optString($label, "UsersWithPostsRow_posts_tags", "label");
+                $post_id = $post_id === null || is_int($post_id) ? $post_id : Field::optInt($post_id, "UsersWithPostsRow_posts_tags", "post_id");
                 if ($post_id === null) {
                     continue;
                 }
@@ -343,9 +357,13 @@ namespace {
                     "label" => $label,
                     "post_id" => $post_id,
                 ];
-                $last = is_array($found) ? count($found) - 1 : 0;
-                for ($i = 0; $i <= $last; $i++) {
-                    $owner = $last ? $found[$i] : $found;
+                if (!is_array($found)) {
+                    $owner = $found;
+                    $owner->tags[] = $item;
+                    continue;
+                }
+                $last = count($found) - 1;
+                foreach ($found as $i => $owner) {
                     $child = $i === $last ? $item : clone $item;
                     $owner->tags[] = $child;
                 }
@@ -365,8 +383,8 @@ namespace {
             $conf_racksKeys = [];
             foreach ($rows as [$site_id, $rack_no]) {
                 $item = (object) [
-                    "rack_no" => $rack_no = Field::optInt($rack_no, "RacksWithBinsRow", "rack_no"),
-                    "site_id" => $site_id = Field::optInt($site_id, "RacksWithBinsRow", "site_id"),
+                    "rack_no" => $rack_no = $rack_no === null || is_int($rack_no) ? $rack_no : Field::optInt($rack_no, "RacksWithBinsRow", "rack_no"),
+                    "site_id" => $site_id = $site_id === null || is_int($site_id) ? $site_id : Field::optInt($site_id, "RacksWithBinsRow", "site_id"),
                     "bins" => [],
                 ];
                 $conf_racks[] = $item;
@@ -393,9 +411,9 @@ namespace {
             $binsByKey = [];
             $binsKeys = [];
             foreach ($rows as [$site_id, $bin_no, $rack_no]) {
-                $bin_no = Field::optInt($bin_no, "RacksWithBinsRow_bins", "bin_no");
-                $rack_no = Field::optInt($rack_no, "RacksWithBinsRow_bins", "rack_no");
-                $site_id = Field::optInt($site_id, "RacksWithBinsRow_bins", "site_id");
+                $bin_no = $bin_no === null || is_int($bin_no) ? $bin_no : Field::optInt($bin_no, "RacksWithBinsRow_bins", "bin_no");
+                $rack_no = $rack_no === null || is_int($rack_no) ? $rack_no : Field::optInt($rack_no, "RacksWithBinsRow_bins", "rack_no");
+                $site_id = $site_id === null || is_int($site_id) ? $site_id : Field::optInt($site_id, "RacksWithBinsRow_bins", "site_id");
                 if ($site_id === null || $rack_no === null) {
                     continue;
                 }
@@ -409,9 +427,24 @@ namespace {
                     "site_id" => $site_id,
                     "items" => [],
                 ];
-                $last = is_array($found) ? count($found) - 1 : 0;
-                for ($i = 0; $i <= $last; $i++) {
-                    $owner = $last ? $found[$i] : $found;
+                if (!is_array($found)) {
+                    $owner = $found;
+                    $owner->bins[] = $item;
+                    if ($site_id === null || $bin_no === null) {
+                        continue;
+                    }
+                    if (!isset($binsByKey[$site_id][$bin_no])) {
+                        $binsByKey[$site_id][$bin_no] = $item;
+                        $binsKeys[] = [$site_id, $bin_no];
+                    } elseif (is_array($binsByKey[$site_id][$bin_no])) {
+                        $binsByKey[$site_id][$bin_no][] = $item;
+                    } else {
+                        $binsByKey[$site_id][$bin_no] = [$binsByKey[$site_id][$bin_no], $item];
+                    }
+                    continue;
+                }
+                $last = count($found) - 1;
+                foreach ($found as $i => $owner) {
                     $child = $i === $last ? $item : clone $item;
                     $owner->bins[] = $child;
                     if ($site_id === null || $bin_no === null) {
@@ -436,9 +469,9 @@ namespace {
                 throw self::opFailed("n4", "fail", $e);
             }
             foreach ($rows as [$site_id, $item_no, $bin_no]) {
-                $bin_no = Field::optInt($bin_no, "RacksWithBinsRow_bins_items", "bin_no");
-                $item_no = Field::optInt($item_no, "RacksWithBinsRow_bins_items", "item_no");
-                $site_id = Field::optInt($site_id, "RacksWithBinsRow_bins_items", "site_id");
+                $bin_no = $bin_no === null || is_int($bin_no) ? $bin_no : Field::optInt($bin_no, "RacksWithBinsRow_bins_items", "bin_no");
+                $item_no = $item_no === null || is_int($item_no) ? $item_no : Field::optInt($item_no, "RacksWithBinsRow_bins_items", "item_no");
+                $site_id = $site_id === null || is_int($site_id) ? $site_id : Field::optInt($site_id, "RacksWithBinsRow_bins_items", "site_id");
                 if ($site_id === null || $bin_no === null) {
                     continue;
                 }
@@ -451,9 +484,13 @@ namespace {
                     "item_no" => $item_no,
                     "site_id" => $site_id,
                 ];
-                $last = is_array($found) ? count($found) - 1 : 0;
-                for ($i = 0; $i <= $last; $i++) {
-                    $owner = $last ? $found[$i] : $found;
+                if (!is_array($found)) {
+                    $owner = $found;
+                    $owner->items[] = $item;
+                    continue;
+                }
+                $last = count($found) - 1;
+                foreach ($found as $i => $owner) {
                     $child = $i === $last ? $item : clone $item;
                     $owner->items[] = $child;
                 }
@@ -472,11 +509,11 @@ namespace {
             $conf_postsByKey = [];
             foreach ($rows as [$id, $author_id, $title, $status, $created_at]) {
                 $item = (object) [
-                    "author_id" => $author_id = Field::optInt($author_id, "PostsWithAuthorRow", "author_id"),
-                    "created_at" => Field::optString($created_at, "PostsWithAuthorRow", "created_at"),
-                    "id" => Field::optInt($id, "PostsWithAuthorRow", "id"),
-                    "status" => Field::optString($status, "PostsWithAuthorRow", "status"),
-                    "title" => Field::optString($title, "PostsWithAuthorRow", "title"),
+                    "author_id" => $author_id = $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "PostsWithAuthorRow", "author_id"),
+                    "created_at" => $created_at === null || is_string($created_at) ? $created_at : Field::optString($created_at, "PostsWithAuthorRow", "created_at"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "PostsWithAuthorRow", "id"),
+                    "status" => $status === null || is_string($status) ? $status : Field::optString($status, "PostsWithAuthorRow", "status"),
+                    "title" => $title === null || is_string($title) ? $title : Field::optString($title, "PostsWithAuthorRow", "title"),
                     "author" => null,
                 ];
                 $conf_posts[] = $item;
@@ -500,9 +537,9 @@ namespace {
                 throw self::opFailed("n2", "fail", $e);
             }
             foreach ($rows as [$id, $name, $post_count]) {
-                $id = Field::optInt($id, "PostsWithAuthorRow_author", "id");
-                $name = Field::optString($name, "PostsWithAuthorRow_author", "name");
-                $post_count = Field::optInt($post_count, "PostsWithAuthorRow_author", "post_count");
+                $id = $id === null || is_int($id) ? $id : Field::optInt($id, "PostsWithAuthorRow_author", "id");
+                $name = $name === null || is_string($name) ? $name : Field::optString($name, "PostsWithAuthorRow_author", "name");
+                $post_count = $post_count === null || is_int($post_count) ? $post_count : Field::optInt($post_count, "PostsWithAuthorRow_author", "post_count");
                 if ($id === null) {
                     continue;
                 }
@@ -515,9 +552,16 @@ namespace {
                     "name" => $name,
                     "post_count" => $post_count,
                 ];
-                $last = is_array($found) ? count($found) - 1 : 0;
-                for ($i = 0; $i <= $last; $i++) {
-                    $owner = $last ? $found[$i] : $found;
+                if (!is_array($found)) {
+                    $owner = $found;
+                    if ($owner->author !== null) {
+                        continue;
+                    }
+                    $owner->author = $item;
+                    continue;
+                }
+                $last = count($found) - 1;
+                foreach ($found as $i => $owner) {
                     if ($owner->author !== null) {
                         continue;
                     }
@@ -538,10 +582,10 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $author_id, $body, $archived]) {
                 $item = (object) [
-                    "archived" => Field::optInt($archived, "NotesRow", "archived"),
-                    "author_id" => Field::optInt($author_id, "NotesRow", "author_id"),
-                    "body" => Field::optString($body, "NotesRow", "body"),
-                    "id" => Field::optInt($id, "NotesRow", "id"),
+                    "archived" => $archived === null || is_int($archived) ? $archived : Field::optInt($archived, "NotesRow", "archived"),
+                    "author_id" => $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "NotesRow", "author_id"),
+                    "body" => $body === null || is_string($body) ? $body : Field::optString($body, "NotesRow", "body"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "NotesRow", "id"),
                 ];
                 $result[] = $item;
             }
@@ -558,10 +602,10 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $author_id, $body, $archived]) {
                 $item = (object) [
-                    "archived" => Field::optInt($archived, "NotesByAuthorRow", "archived"),
-                    "author_id" => Field::optInt($author_id, "NotesByAuthorRow", "author_id"),
-                    "body" => Field::optString($body, "NotesByAuthorRow", "body"),
-                    "id" => Field::optInt($id, "NotesByAuthorRow", "id"),
+                    "archived" => $archived === null || is_int($archived) ? $archived : Field::optInt($archived, "NotesByAuthorRow", "archived"),
+                    "author_id" => $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "NotesByAuthorRow", "author_id"),
+                    "body" => $body === null || is_string($body) ? $body : Field::optString($body, "NotesByAuthorRow", "body"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "NotesByAuthorRow", "id"),
                 ];
                 $result[] = $item;
             }
@@ -579,8 +623,8 @@ namespace {
             $conf_usersByKey = [];
             foreach ($rows as [$id, $name]) {
                 $item = (object) [
-                    "id" => $id = Field::optInt($id, "UsersWithFilteredRelationsRow", "id"),
-                    "name" => Field::optString($name, "UsersWithFilteredRelationsRow", "name"),
+                    "id" => $id = $id === null || is_int($id) ? $id : Field::optInt($id, "UsersWithFilteredRelationsRow", "id"),
+                    "name" => $name === null || is_string($name) ? $name : Field::optString($name, "UsersWithFilteredRelationsRow", "name"),
                     "livePosts" => [],
                     "notes" => [],
                     "latestNote" => [],
@@ -607,11 +651,11 @@ namespace {
                 throw self::opFailed("n2", "fail", $e);
             }
             foreach ($rows as [$id, $author_id, $title, $status, $created_at]) {
-                $author_id = Field::optInt($author_id, "UsersWithFilteredRelationsRow_livePosts", "author_id");
-                $created_at = Field::optString($created_at, "UsersWithFilteredRelationsRow_livePosts", "created_at");
-                $id = Field::optInt($id, "UsersWithFilteredRelationsRow_livePosts", "id");
-                $status = Field::optString($status, "UsersWithFilteredRelationsRow_livePosts", "status");
-                $title = Field::optString($title, "UsersWithFilteredRelationsRow_livePosts", "title");
+                $author_id = $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "UsersWithFilteredRelationsRow_livePosts", "author_id");
+                $created_at = $created_at === null || is_string($created_at) ? $created_at : Field::optString($created_at, "UsersWithFilteredRelationsRow_livePosts", "created_at");
+                $id = $id === null || is_int($id) ? $id : Field::optInt($id, "UsersWithFilteredRelationsRow_livePosts", "id");
+                $status = $status === null || is_string($status) ? $status : Field::optString($status, "UsersWithFilteredRelationsRow_livePosts", "status");
+                $title = $title === null || is_string($title) ? $title : Field::optString($title, "UsersWithFilteredRelationsRow_livePosts", "title");
                 if ($author_id === null) {
                     continue;
                 }
@@ -626,9 +670,13 @@ namespace {
                     "status" => $status,
                     "title" => $title,
                 ];
-                $last = is_array($found) ? count($found) - 1 : 0;
-                for ($i = 0; $i <= $last; $i++) {
-                    $owner = $last ? $found[$i] : $found;
+                if (!is_array($found)) {
+                    $owner = $found;
+                    $owner->livePosts[] = $item;
+                    continue;
+                }
+                $last = count($found) - 1;
+                foreach ($found as $i => $owner) {
                     $child = $i === $last ? $item : clone $item;
                     $owner->livePosts[] = $child;
                 }
@@ -639,10 +687,10 @@ namespace {
                 throw self::opFailed("n5", "fail", $e);
             }
             foreach ($rows as [$id, $author_id, $body, $archived]) {
-                $archived = Field::optInt($archived, "UsersWithFilteredRelationsRow_notes", "archived");
-                $author_id = Field::optInt($author_id, "UsersWithFilteredRelationsRow_notes", "author_id");
-                $body = Field::optString($body, "UsersWithFilteredRelationsRow_notes", "body");
-                $id = Field::optInt($id, "UsersWithFilteredRelationsRow_notes", "id");
+                $archived = $archived === null || is_int($archived) ? $archived : Field::optInt($archived, "UsersWithFilteredRelationsRow_notes", "archived");
+                $author_id = $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "UsersWithFilteredRelationsRow_notes", "author_id");
+                $body = $body === null || is_string($body) ? $body : Field::optString($body, "UsersWithFilteredRelationsRow_notes", "body");
+                $id = $id === null || is_int($id) ? $id : Field::optInt($id, "UsersWithFilteredRelationsRow_notes", "id");
                 if ($author_id === null) {
                     continue;
                 }
@@ -656,9 +704,13 @@ namespace {
                     "body" => $body,
                     "id" => $id,
                 ];
-                $last = is_array($found) ? count($found) - 1 : 0;
-                for ($i = 0; $i <= $last; $i++) {
-                    $owner = $last ? $found[$i] : $found;
+                if (!is_array($found)) {
+                    $owner = $found;
+                    $owner->notes[] = $item;
+                    continue;
+                }
+                $last = count($found) - 1;
+                foreach ($found as $i => $owner) {
                     $child = $i === $last ? $item : clone $item;
                     $owner->notes[] = $child;
                 }
@@ -669,10 +721,10 @@ namespace {
                 throw self::opFailed("n8", "fail", $e);
             }
             foreach ($rows as [$id, $author_id, $body, $archived]) {
-                $archived = Field::optInt($archived, "UsersWithFilteredRelationsRow_latestNote", "archived");
-                $author_id = Field::optInt($author_id, "UsersWithFilteredRelationsRow_latestNote", "author_id");
-                $body = Field::optString($body, "UsersWithFilteredRelationsRow_latestNote", "body");
-                $id = Field::optInt($id, "UsersWithFilteredRelationsRow_latestNote", "id");
+                $archived = $archived === null || is_int($archived) ? $archived : Field::optInt($archived, "UsersWithFilteredRelationsRow_latestNote", "archived");
+                $author_id = $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "UsersWithFilteredRelationsRow_latestNote", "author_id");
+                $body = $body === null || is_string($body) ? $body : Field::optString($body, "UsersWithFilteredRelationsRow_latestNote", "body");
+                $id = $id === null || is_int($id) ? $id : Field::optInt($id, "UsersWithFilteredRelationsRow_latestNote", "id");
                 if ($author_id === null) {
                     continue;
                 }
@@ -686,9 +738,13 @@ namespace {
                     "body" => $body,
                     "id" => $id,
                 ];
-                $last = is_array($found) ? count($found) - 1 : 0;
-                for ($i = 0; $i <= $last; $i++) {
-                    $owner = $last ? $found[$i] : $found;
+                if (!is_array($found)) {
+                    $owner = $found;
+                    $owner->latestNote[] = $item;
+                    continue;
+                }
+                $last = count($found) - 1;
+                foreach ($found as $i => $owner) {
                     $child = $i === $last ? $item : clone $item;
                     $owner->latestNote[] = $child;
                 }
@@ -707,8 +763,8 @@ namespace {
             $conf_usersByKey = [];
             foreach ($rows as [$id, $name]) {
                 $item = (object) [
-                    "id" => $id = Field::optInt($id, "UsersWithCappedPostsRow", "id"),
-                    "name" => Field::optString($name, "UsersWithCappedPostsRow", "name"),
+                    "id" => $id = $id === null || is_int($id) ? $id : Field::optInt($id, "UsersWithCappedPostsRow", "id"),
+                    "name" => $name === null || is_string($name) ? $name : Field::optString($name, "UsersWithCappedPostsRow", "name"),
                     "cappedPosts" => [],
                 ];
                 $conf_users[] = $item;
@@ -732,11 +788,11 @@ namespace {
                 throw self::opFailed("n2", "fail", $e);
             }
             foreach ($rows as [$id, $author_id, $title, $status, $created_at]) {
-                $author_id = Field::optInt($author_id, "UsersWithCappedPostsRow_cappedPosts", "author_id");
-                $created_at = Field::optString($created_at, "UsersWithCappedPostsRow_cappedPosts", "created_at");
-                $id = Field::optInt($id, "UsersWithCappedPostsRow_cappedPosts", "id");
-                $status = Field::optString($status, "UsersWithCappedPostsRow_cappedPosts", "status");
-                $title = Field::optString($title, "UsersWithCappedPostsRow_cappedPosts", "title");
+                $author_id = $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "UsersWithCappedPostsRow_cappedPosts", "author_id");
+                $created_at = $created_at === null || is_string($created_at) ? $created_at : Field::optString($created_at, "UsersWithCappedPostsRow_cappedPosts", "created_at");
+                $id = $id === null || is_int($id) ? $id : Field::optInt($id, "UsersWithCappedPostsRow_cappedPosts", "id");
+                $status = $status === null || is_string($status) ? $status : Field::optString($status, "UsersWithCappedPostsRow_cappedPosts", "status");
+                $title = $title === null || is_string($title) ? $title : Field::optString($title, "UsersWithCappedPostsRow_cappedPosts", "title");
                 if ($author_id === null) {
                     continue;
                 }
@@ -751,9 +807,13 @@ namespace {
                     "status" => $status,
                     "title" => $title,
                 ];
-                $last = is_array($found) ? count($found) - 1 : 0;
-                for ($i = 0; $i <= $last; $i++) {
-                    $owner = $last ? $found[$i] : $found;
+                if (!is_array($found)) {
+                    $owner = $found;
+                    $owner->cappedPosts[] = $item;
+                    continue;
+                }
+                $last = count($found) - 1;
+                foreach ($found as $i => $owner) {
                     $child = $i === $last ? $item : clone $item;
                     $owner->cappedPosts[] = $child;
                 }
@@ -772,8 +832,8 @@ namespace {
             $conf_usersByKey = [];
             foreach ($rows as [$id, $name]) {
                 $item = (object) [
-                    "id" => $id = Field::optInt($id, "UsersWithUncappedPostsRow", "id"),
-                    "name" => Field::optString($name, "UsersWithUncappedPostsRow", "name"),
+                    "id" => $id = $id === null || is_int($id) ? $id : Field::optInt($id, "UsersWithUncappedPostsRow", "id"),
+                    "name" => $name === null || is_string($name) ? $name : Field::optString($name, "UsersWithUncappedPostsRow", "name"),
                     "uncappedPosts" => [],
                 ];
                 $conf_users[] = $item;
@@ -797,11 +857,11 @@ namespace {
                 throw self::opFailed("n2", "fail", $e);
             }
             foreach ($rows as [$id, $author_id, $title, $status, $created_at]) {
-                $author_id = Field::optInt($author_id, "UsersWithUncappedPostsRow_uncappedPosts", "author_id");
-                $created_at = Field::optString($created_at, "UsersWithUncappedPostsRow_uncappedPosts", "created_at");
-                $id = Field::optInt($id, "UsersWithUncappedPostsRow_uncappedPosts", "id");
-                $status = Field::optString($status, "UsersWithUncappedPostsRow_uncappedPosts", "status");
-                $title = Field::optString($title, "UsersWithUncappedPostsRow_uncappedPosts", "title");
+                $author_id = $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "UsersWithUncappedPostsRow_uncappedPosts", "author_id");
+                $created_at = $created_at === null || is_string($created_at) ? $created_at : Field::optString($created_at, "UsersWithUncappedPostsRow_uncappedPosts", "created_at");
+                $id = $id === null || is_int($id) ? $id : Field::optInt($id, "UsersWithUncappedPostsRow_uncappedPosts", "id");
+                $status = $status === null || is_string($status) ? $status : Field::optString($status, "UsersWithUncappedPostsRow_uncappedPosts", "status");
+                $title = $title === null || is_string($title) ? $title : Field::optString($title, "UsersWithUncappedPostsRow_uncappedPosts", "title");
                 if ($author_id === null) {
                     continue;
                 }
@@ -816,9 +876,13 @@ namespace {
                     "status" => $status,
                     "title" => $title,
                 ];
-                $last = is_array($found) ? count($found) - 1 : 0;
-                for ($i = 0; $i <= $last; $i++) {
-                    $owner = $last ? $found[$i] : $found;
+                if (!is_array($found)) {
+                    $owner = $found;
+                    $owner->uncappedPosts[] = $item;
+                    continue;
+                }
+                $last = count($found) - 1;
+                foreach ($found as $i => $owner) {
                     $child = $i === $last ? $item : clone $item;
                     $owner->uncappedPosts[] = $child;
                 }
@@ -837,8 +901,8 @@ namespace {
             $conf_usersByKey = [];
             foreach ($rows as [$id, $name]) {
                 $item = (object) [
-                    "id" => $id = Field::optInt($id, "UsersWithTopPostsRow", "id"),
-                    "name" => Field::optString($name, "UsersWithTopPostsRow", "name"),
+                    "id" => $id = $id === null || is_int($id) ? $id : Field::optInt($id, "UsersWithTopPostsRow", "id"),
+                    "name" => $name === null || is_string($name) ? $name : Field::optString($name, "UsersWithTopPostsRow", "name"),
                     "topPosts" => [],
                 ];
                 $conf_users[] = $item;
@@ -862,11 +926,11 @@ namespace {
                 throw self::opFailed("n2", "fail", $e);
             }
             foreach ($rows as [$id, $author_id, $title, $status, $created_at]) {
-                $author_id = Field::optInt($author_id, "UsersWithTopPostsRow_topPosts", "author_id");
-                $created_at = Field::optString($created_at, "UsersWithTopPostsRow_topPosts", "created_at");
-                $id = Field::optInt($id, "UsersWithTopPostsRow_topPosts", "id");
-                $status = Field::optString($status, "UsersWithTopPostsRow_topPosts", "status");
-                $title = Field::optString($title, "UsersWithTopPostsRow_topPosts", "title");
+                $author_id = $author_id === null || is_int($author_id) ? $author_id : Field::optInt($author_id, "UsersWithTopPostsRow_topPosts", "author_id");
+                $created_at = $created_at === null || is_string($created_at) ? $created_at : Field::optString($created_at, "UsersWithTopPostsRow_topPosts", "created_at");
+                $id = $id === null || is_int($id) ? $id : Field::optInt($id, "UsersWithTopPostsRow_topPosts", "id");
+                $status = $status === null || is_string($status) ? $status : Field::optString($status, "UsersWithTopPostsRow_topPosts", "status");
+                $title = $title === null || is_string($title) ? $title : Field::optString($title, "UsersWithTopPostsRow_topPosts", "title");
                 if ($author_id === null) {
                     continue;
                 }
@@ -881,9 +945,13 @@ namespace {
                     "status" => $status,
                     "title" => $title,
                 ];
-                $last = is_array($found) ? count($found) - 1 : 0;
-                for ($i = 0; $i <= $last; $i++) {
-                    $owner = $last ? $found[$i] : $found;
+                if (!is_array($found)) {
+                    $owner = $found;
+                    $owner->topPosts[] = $item;
+                    continue;
+                }
+                $last = count($found) - 1;
+                foreach ($found as $i => $owner) {
                     $child = $i === $last ? $item : clone $item;
                     $owner->topPosts[] = $child;
                 }
@@ -927,8 +995,8 @@ namespace {
             }
             [$id2, $title2] = $row;
             return (object) [
-                "id" => Field::optInt($id2, "CreatePostReturningRow", "id"),
-                "title" => Field::optString($title2, "CreatePostReturningRow", "title"),
+                "id" => $id2 === null || is_int($id2) ? $id2 : Field::optInt($id2, "CreatePostReturningRow", "id"),
+                "title" => $title2 === null || is_string($title2) ? $title2 : Field::optString($title2, "CreatePostReturningRow", "title"),
             ];
         }
 
@@ -944,8 +1012,8 @@ namespace {
             }
             [$id2, $title2] = $row;
             return (object) [
-                "id" => Field::optInt($id2, "RenamePostReturningRow", "id"),
-                "title" => Field::optString($title2, "RenamePostReturningRow", "title"),
+                "id" => $id2 === null || is_int($id2) ? $id2 : Field::optInt($id2, "RenamePostReturningRow", "id"),
+                "title" => $title2 === null || is_string($title2) ? $title2 : Field::optString($title2, "RenamePostReturningRow", "title"),
             ];
         }
 
@@ -961,8 +1029,8 @@ namespace {
             }
             [$id2, $title] = $row;
             return (object) [
-                "id" => Field::optInt($id2, "RemovePostReturningRow", "id"),
-                "title" => Field::optString($title, "RemovePostReturningRow", "title"),
+                "id" => $id2 === null || is_int($id2) ? $id2 : Field::optInt($id2, "RemovePostReturningRow", "id"),
+                "title" => $title === null || is_string($title) ? $title : Field::optString($title, "RemovePostReturningRow", "title"),
             ];
         }
 
@@ -976,8 +1044,8 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $status2]) {
                 $item = (object) [
-                    "id" => Field::optInt($id, "RestatusPostsReturningRow", "id"),
-                    "status" => Field::optString($status2, "RestatusPostsReturningRow", "status"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "RestatusPostsReturningRow", "id"),
+                    "status" => $status2 === null || is_string($status2) ? $status2 : Field::optString($status2, "RestatusPostsReturningRow", "status"),
                 ];
                 $result[] = $item;
             }
@@ -994,8 +1062,8 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $title]) {
                 $item = (object) [
-                    "id" => Field::optInt($id, "RemovePostsByAuthorReturningRow", "id"),
-                    "title" => Field::optString($title, "RemovePostsByAuthorReturningRow", "title"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "RemovePostsByAuthorReturningRow", "id"),
+                    "title" => $title === null || is_string($title) ? $title : Field::optString($title, "RemovePostsByAuthorReturningRow", "title"),
                 ];
                 $result[] = $item;
             }
@@ -1012,10 +1080,10 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $ts, $flag, $label]) {
                 $item = (object) [
-                    "flag" => Field::optInt($flag, "TypedRowsRow", "flag"),
-                    "id" => Field::optInt($id, "TypedRowsRow", "id"),
-                    "label" => Field::optString($label, "TypedRowsRow", "label"),
-                    "ts" => Field::optString($ts, "TypedRowsRow", "ts"),
+                    "flag" => $flag === null || is_int($flag) ? $flag : Field::optInt($flag, "TypedRowsRow", "flag"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "TypedRowsRow", "id"),
+                    "label" => $label === null || is_string($label) ? $label : Field::optString($label, "TypedRowsRow", "label"),
+                    "ts" => $ts === null || is_string($ts) ? $ts : Field::optString($ts, "TypedRowsRow", "ts"),
                 ];
                 $result[] = $item;
             }
@@ -1049,8 +1117,8 @@ namespace {
             }
             [$doc_id, $title2] = $row;
             return (object) [
-                "doc_id" => Field::optString($doc_id, "CreateDocRow", "doc_id"),
-                "title" => Field::optString($title2, "CreateDocRow", "title"),
+                "doc_id" => $doc_id === null || is_string($doc_id) ? $doc_id : Field::optString($doc_id, "CreateDocRow", "doc_id"),
+                "title" => $title2 === null || is_string($title2) ? $title2 : Field::optString($title2, "CreateDocRow", "title"),
             ];
         }
 
@@ -1063,9 +1131,9 @@ namespace {
             }
             [$order_id, $line_no, $sku2] = $row;
             return (object) [
-                "line_no" => Field::optInt($line_no, "CreateLineRow", "line_no"),
-                "order_id" => Field::optInt($order_id, "CreateLineRow", "order_id"),
-                "sku" => Field::optString($sku2, "CreateLineRow", "sku"),
+                "line_no" => $line_no === null || is_int($line_no) ? $line_no : Field::optInt($line_no, "CreateLineRow", "line_no"),
+                "order_id" => $order_id === null || is_int($order_id) ? $order_id : Field::optInt($order_id, "CreateLineRow", "order_id"),
+                "sku" => $sku2 === null || is_string($sku2) ? $sku2 : Field::optString($sku2, "CreateLineRow", "sku"),
             ];
         }
 
@@ -1079,8 +1147,8 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $label]) {
                 $item = (object) [
-                    "id" => Field::optInt($id, "CreateTagsReturningRow", "id"),
-                    "label" => Field::optString($label, "CreateTagsReturningRow", "label"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "CreateTagsReturningRow", "id"),
+                    "label" => $label === null || is_string($label) ? $label : Field::optString($label, "CreateTagsReturningRow", "label"),
                 ];
                 $result[] = $item;
             }
@@ -1097,8 +1165,8 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $label]) {
                 $item = (object) [
-                    "id" => Field::optInt($id, "RelabelTagsReturningRow", "id"),
-                    "label" => Field::optString($label, "RelabelTagsReturningRow", "label"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "RelabelTagsReturningRow", "id"),
+                    "label" => $label === null || is_string($label) ? $label : Field::optString($label, "RelabelTagsReturningRow", "label"),
                 ];
                 $result[] = $item;
             }
@@ -1115,8 +1183,8 @@ namespace {
             $result = [];
             foreach ($rows as [$id, $label]) {
                 $item = (object) [
-                    "id" => Field::optInt($id, "RemoveTagsReturningRow", "id"),
-                    "label" => Field::optString($label, "RemoveTagsReturningRow", "label"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "RemoveTagsReturningRow", "id"),
+                    "label" => $label === null || is_string($label) ? $label : Field::optString($label, "RemoveTagsReturningRow", "label"),
                 ];
                 $result[] = $item;
             }
@@ -1187,7 +1255,7 @@ namespace {
             $result = [];
             foreach ($rows as [$id]) {
                 $item = (object) [
-                    "id" => Field::optInt($id, "StampsAtRow", "id"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "StampsAtRow", "id"),
                 ];
                 $result[] = $item;
             }
@@ -1204,7 +1272,7 @@ namespace {
             $result = [];
             foreach ($rows as [$id]) {
                 $item = (object) [
-                    "id" => Field::optInt($id, "StampsInRow", "id"),
+                    "id" => $id === null || is_int($id) ? $id : Field::optInt($id, "StampsInRow", "id"),
                 ];
                 $result[] = $item;
             }

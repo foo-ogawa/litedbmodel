@@ -15,8 +15,8 @@ use function LiteDbModel\Runtime\withTransaction;
  *
  * Proves the litedbmodel php runtime runs the full covered surface (reads, single writes, batch writes,
  * RETURNING-chained transactions) through the bc-GENERATED native module
- * (`orm_bench/behaviors_<dialect>.php`, verbatim `bc generate --lang php-native`) calling the op-agnostic
- * leaf transport ({@see \LiteDbModel\Runtime\Leaves::withTransport()}). Pins: every op executes; batched
+ * (`orm_bench/behaviors_<dialect>.php`, verbatim `bc generate --lang php-native`), whose functions call
+ * {@see \LiteDbModel\Runtime\Rt} directly. Pins: every op executes; batched
  * relations are N+1-free; batch writes are ONE statement; the RETURNING-chained transactions run through the runtime tx boundary
  * (BEGIN + 2 body + COMMIT = 4 statements) and are ATOMIC (a mid-tx error commits nothing).
  * Schema/seed/harness/safety-counter are the SAME {@see OrmBench} the CSV cell measures (no duplicated
@@ -65,11 +65,10 @@ final class OrmBenchNativeTest extends TestCase
     {
         $this->assertCount(100, $this->op('findAll')); // the op's LIMIT 100 over the seed SSoT
         $unique = $this->op('findUnique');
-        $this->assertCount(1, $unique);
         // The declared input for this op (benchmark/crosslang/contract.ts) — the row the fixture is
         // built to answer and the row the ORM-vs-ORM column reads.
-        $this->assertSame('user500@example.com', $unique[0]->email);
-        $this->assertCount(1, $this->op('findFirst'));
+        $this->assertSame('user500@example.com', $unique->email);
+        $this->assertSame(1, $this->op('findFirst')->id);
     }
 
     public function testNestedRelationsHydrateChildren(): void
@@ -110,13 +109,13 @@ final class OrmBenchNativeTest extends TestCase
         $this->assertSame(range(1, count($comments)), array_map(static fn ($c) => $c->comment_id, $comments));
     }
 
-    // ── single writes (executeSQL write path: summary for INSERT, RETURNING rows for upsert) ────────
+    // ── single writes ───────────────────────────────────────────────────────────────────────────────
 
     public function testSingleWritesPersist(): void
     {
-        // create: INSERT (write, no returning) → one-row summary; the row persists.
+        // create: INSERT (write, no returning) → its summary; the row persists.
         $summary = $this->op('create', 7);
-        $this->assertSame(1, $summary[0]->changes);
+        $this->assertSame(1, $summary->changes);
         $this->assertTrue($this->anyEmail('new7@bench.com'));
         // update: SET name WHERE id=1 → summary; the row is updated.
         $this->op('update');

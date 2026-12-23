@@ -53,17 +53,18 @@ const WARMUP_ITERATIONS = 5;
 // ============================================
 
 import { DBModel, model, column, ColumnsOf, closeAllPools, hasMany, belongsTo } from 'litedbmodel';
-// The CODEGEN execution mode of litedbmodel v2 (the same authored @behavior source in
+// The CODEGEN execution mode of litedbmodel v2 (the endpoints declared in
 // benchmark/crosslang/native-model.ts, run through `bc generate` → behaviors_postgres.ts): the TS twin
 // of the go/rust/python/php native cells, and the path litedbmodel v2 ships. The `litedbmodel (codegen)`
 // row measures THIS; the `litedbmodel (runtime)` row measures the imperative DBModel path that builds its
 // SQL per call. Both are litedbmodel 2.1.0 — two execution modes, not two versions. Inputs come from the
 // ONE shared per-op input SSoT (crosslang/contract.ts), except where the other columns here use a different
 // row (CODEGEN_INPUT below), so every column of a row does the same logical work.
-import { leafHandlersAsync, pgConnectionPool, PooledAsyncContext, transaction, configurePgDeboxTypeParsers } from 'litedbmodel/scp';
+import { AsyncSqlRuntime, pgConnectionPool, PooledAsyncContext, transaction, configurePgDeboxTypeParsers } from 'litedbmodel/scp';
 import { ORM_OP_INPUT, ORM_WRITE_OP_IDS } from './crosslang/contract.js';
 import { resolveInput } from './crosslang/ts-cell/cell.js';
-import { bindTypedAsync } from './crosslang/ts-cell/behaviors_postgres.js';
+import { bindAsync } from './crosslang/ts-cell/behaviors_postgres.js';
+import { postgresOps } from './crosslang/ts-cell/ops.js';
 // Per-op DB reset (setup.ts is the seed SSoT). Every op is measured on the SAME clean general graph —
 // the crosslang cells reset per op too; without it, a write op's mutations to seed rows leak into later
 // ops in the same round (they were only partially cleaned by a DELETE of inserted ids).
@@ -605,7 +606,7 @@ async function main() {
     types: { getTypeParser: (oid: number, fmt?: unknown) => codegenDeboxParsers.get(oid) ?? pg.types.getTypeParser(oid, fmt as never) },
   } as never);
   const codegenCtx = new PooledAsyncContext(pgConnectionPool(codegenPool as never));
-  const codegenFacade = bindTypedAsync(leafHandlersAsync({ execAsync: codegenCtx, dialect: 'postgres' })) as unknown as Record<string, (input?: Record<string, unknown>) => Promise<unknown>>;
+  const codegenOps = postgresOps(bindAsync(new AsyncSqlRuntime({ execAsync: codegenCtx, dialect: 'postgres' })));
   let codegenWriteCounter = 1_000_000; // distinct email/id namespace from the runtime cell's counters
   // The rows the other columns read and write: a user with 5 posts, and a new email per upsert.
   const CODEGEN_INPUT: typeof ORM_OP_INPUT = {
@@ -618,8 +619,8 @@ async function main() {
   const codegenFn = (op: string) => async (): Promise<unknown> => {
     const input = resolveInput(CODEGEN_INPUT, op, codegenWriteCounter++);
     const result = ORM_WRITE_OP_IDS.has(op)
-      ? await transaction(codegenCtx, () => codegenFacade[op](input) as Promise<unknown>, {}, 'postgres')
-      : await codegenFacade[op](input);
+      ? await transaction(codegenCtx, () => codegenOps[op](input), {}, 'postgres')
+      : await codegenOps[op](input);
     if (op === 'nestedRelations' || op === 'compositeRelations') {
       let c = 0;
       for (const u of result as Array<{ posts: Array<{ comments: unknown[] }> }>) for (const p of u.posts) c += p.comments.length;

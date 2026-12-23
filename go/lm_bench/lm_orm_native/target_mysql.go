@@ -11,8 +11,10 @@ import g "github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/lm_orm_native/gen/benc
 const benchDialect = "mysql"
 
 type (
-	NewUser   = g.NewUser
-	UserPatch = g.UserPatch
+	WriteSummary     = g.WriteSummary
+	CreateManyRecord = g.CreateManyRecord
+	UpsertManyRecord = g.UpsertManyRecord
+	UpdateManyRecord = g.UpdateManyRecord
 )
 
 var (
@@ -28,11 +30,13 @@ var (
 	create             = g.Create
 	update             = g.Update
 	upsert             = g.Upsert
-	createMany         = g.CreateMany
-	upsertMany         = g.UpsertMany
-	updateMany         = g.UpdateMany
-	nestedCreate       = g.NestedCreate
-	nestedUpsert       = g.NestedUpsert
-	nestedUpdate       = g.NestedUpdate
-	delete             = g.Delete
+	createUser         = g.CreateUser
+	upsertUser         = g.UpsertUser
+	createPost         = g.CreatePost
+	updateUser         = g.UpdateUser
+	retitlePosts       = g.RetitlePosts
+	removeUser         = g.RemoveUser
+	createRecords      = g.CreateMany
+	upsertRecords      = g.UpsertMany
+	updateRecords      = g.UpdateMany
 )

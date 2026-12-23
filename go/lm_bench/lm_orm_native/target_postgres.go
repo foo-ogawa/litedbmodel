@@ -6,14 +6,14 @@
 // direct function values: the call in `op()` resolves statically, with no lookup at run time.
 package main
 
-import g "github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/lm_orm_native/gen/benchpostgres"
+import (
+	"context"
+
+	g "github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/lm_orm_native/gen/benchpostgres"
+	"github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/setup"
+)
 
 const benchDialect = "postgres"
-
-type (
-	NewUser   = g.NewUser
-	UserPatch = g.UserPatch
-)
 
 var (
 	findAll            = g.FindAll
@@ -28,11 +28,42 @@ var (
 	create             = g.Create
 	update             = g.Update
 	upsert             = g.Upsert
-	createMany         = g.CreateMany
-	upsertMany         = g.UpsertMany
-	updateMany         = g.UpdateMany
-	nestedCreate       = g.NestedCreate
-	nestedUpsert       = g.NestedUpsert
-	nestedUpdate       = g.NestedUpdate
-	delete             = g.Delete
+	createUser         = g.CreateUser
+	upsertUser         = g.UpsertUser
+	createPost         = g.CreatePost
+	updateUser         = g.UpdateUser
+	retitlePosts       = g.RetitlePosts
+	removeUser         = g.RemoveUser
 )
+
+// PostgreSQL's batch writes take one list per column.
+
+func columns(rows []setup.Values, names ...string) [][]*string {
+	out := make([][]*string, len(names))
+	for c, name := range names {
+		out[c] = make([]*string, len(rows))
+		for i, r := range rows {
+			v := r.Str(name)
+			out[c][i] = &v
+		}
+	}
+	return out
+}
+
+func createMany(ctx context.Context, rows []setup.Values) (g.WriteSummary, error) {
+	cols := columns(rows, "email", "name")
+	return g.CreateMany(ctx, cols[0], cols[1])
+}
+
+func upsertMany(ctx context.Context, rows []setup.Values) (g.WriteSummary, error) {
+	cols := columns(rows, "email", "name")
+	return g.UpsertMany(ctx, cols[0], cols[1])
+}
+
+func updateMany(ctx context.Context, rows []setup.Values) (g.WriteSummary, error) {
+	ids := make([]int64, len(rows))
+	for i, r := range rows {
+		ids[i] = r.Int("id")
+	}
+	return g.UpdateMany(ctx, ids, columns(rows, "name")[0])
+}

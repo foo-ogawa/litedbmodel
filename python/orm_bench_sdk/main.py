@@ -30,6 +30,7 @@ import re
 import sqlite3
 import sys
 import time
+from functools import lru_cache
 from typing import Any, Dict, List, Optional
 
 # The shared seed-SSoT loader lives at the python/ root (one dir above this package) — anchor its import
@@ -52,12 +53,19 @@ OPS: List[str] = [
 # The ops that write, which run in a transaction.
 WRITE_OPS = frozenset(OPS[OPS.index("create"):])
 
+@lru_cache(maxsize=None)
+def _percent(sql: str) -> str:
+    """``sql`` with the placeholder psycopg and PyMySQL bind, as one would have written it for them. A literal ``%`` is
+    doubled for both."""
+    return sql.replace("%", "%%").replace("?", "%s")
+
+
 # ── the ONE exec seam. All DB access rides these methods, so the statement counter (safety proof) lives
 #    in one place. Prepared-statement reuse is the sqlite3 connection's own statement cache. ──────────
 class Db:
     """The ONE exec seam. All DB access rides these methods, so the statement counter (the safety proof)
-    lives in one place, and the DIALECT lives here too: `sql()` renders this connection's placeholder
-    style, so every op below writes `?` once and the seam adapts it. Prepared-statement reuse is the
+    lives in one place, and the DIALECT lives here too: every op below writes `?`, which psycopg and PyMySQL
+    take as `%s` (``_percent``). Prepared-statement reuse is the
     driver's own statement cache (sqlite3 by SQL text; psycopg / PyMySQL server-side)."""
 
     def __init__(self, conn: Any, dialect: str = "sqlite") -> None:
@@ -69,19 +77,12 @@ class Db:
         # would post a flattering ratio).
         self.rows = 0
 
-    def sql(self, sql: str) -> str:
-        """`?` → the driver's placeholder. psycopg and PyMySQL both bind `%s` positionally; sqlite3 takes
-        `?` as written. A literal `%` is doubled for the two `%s` drivers."""
-        if self.dialect == "sqlite":
-            return sql
-        return sql.replace("%", "%%").replace("?", "%s")
-
     def _cursor(self, sql: str, params: tuple):
         # sqlite3's Connection.execute RETURNS the cursor; psycopg / PyMySQL execute ON one.
         if self.dialect == "sqlite":
-            return self.conn.execute(sql, tuple(params))
+            return self.conn.execute(sql, params)
         cur = self.conn.cursor()
-        cur.execute(self.sql(sql), tuple(params))
+        cur.execute(_percent(sql), params)
         return cur
 
     def query(self, sql: str, params: tuple = ()) -> List[tuple]:
@@ -89,7 +90,7 @@ class Db:
         cur = self._cursor(sql, params)
         rows = cur.fetchall()
         self.rows += len(rows)
-        return [tuple(r) for r in rows]
+        return rows
 
     def exec(self, sql: str, params: tuple = ()) -> Dict[str, Any]:
         """Run a write and report what the driver says about it: the last insert id (sqlite3's
@@ -185,6 +186,7 @@ def open_db(dialect: str = "sqlite") -> Db:
         conn = sqlite3.connect(":memory:", isolation_level=None, cached_statements=64)
     elif dialect == "postgres":
         import psycopg  # lazy: the sqlite pilot never needs it
+        from psycopg.types.string import TextLoader
 
         conn = psycopg.connect(
             host=os.environ.get("TEST_DB_HOST", "localhost"),
@@ -194,8 +196,12 @@ def open_db(dialect: str = "sqlite") -> Db:
             dbname=os.environ.get("TEST_DB_NAME", "testdb"),
             autocommit=True,
         )
+        # A timestamp as the server's text, as the native cell answers it.
+        conn.adapters.register_loader("timestamp", TextLoader)
     elif dialect == "mysql":
         import pymysql  # lazy
+        from pymysql.constants import FIELD_TYPE
+        from pymysql.converters import conversions
 
         conn = pymysql.connect(
             host=os.environ.get("TEST_MYSQL_HOST", "127.0.0.1"),
@@ -204,6 +210,8 @@ def open_db(dialect: str = "sqlite") -> Db:
             password=os.environ.get("TEST_MYSQL_PASSWORD", "testpass"),
             database=os.environ.get("TEST_MYSQL_DB", "testdb"),
             autocommit=True,
+            # A timestamp as the server's text, as the native cell answers it.
+            conv={k: v for k, v in conversions.items() if k not in (FIELD_TYPE.TIMESTAMP, FIELD_TYPE.DATETIME)},
         )
     else:
         raise SystemExit(f"orm_bench_sdk: unknown target {dialect!r} (sqlite|postgres|mysql)")
@@ -224,120 +232,17 @@ def seed(db: Db) -> None:
             db.conn.cursor().execute(stmt)
 
 
-# ── nested materialization (fair vs the native cell) ───────────────────────────────────────────────
-# The native ORM assembles a nested TYPED object graph: each parent record with its child list nested
-# under the relation key (the runtime group_children builds it; the generated de-box holds it). The SDK
-# mirrors that — decode every selected column into a plain typed record (a __slots__ class) and ATTACH the
-# grouped children into their parent BY MOVE (drain the group map into ``parent.children``, no per-parent
-# copy). The fully-assembled list-of-parents is held in ``_SINK`` so it isn't dropped before timing ends.
-#
-# The payload fields (email/name/title/body) are decoded-then-held (the same decode the native pays) but
-# never read downstream — only the key columns drive the grouping.
-class User:
-    __slots__ = ("id", "email", "name", "posts")
-
-    def __init__(self, id: Any, email: Any, name: Any) -> None:
-        self.id = id
-        self.email = email
-        self.name = name
-        self.posts: list = []
+@lru_cache(maxsize=None)
+def _takes_an_array(sql: str) -> bool:
+    """Does the statement cast its param to a PostgreSQL array (``= ANY(?::bigint[])``)? The statement says which
+    encoding it wants, so the encoding stays tied to it."""
+    return re.search(r"::\w+\[\]", sql) is not None
 
 
-class Post:
-    __slots__ = ("id", "title", "author_id", "comments")
-
-    def __init__(self, id: Any, title: Any, author_id: Any) -> None:
-        self.id = id
-        self.title = title
-        self.author_id = author_id
-        self.comments: list = []
-
-
-class PostFull:
-    """`filterPaginateSort`'s row — the FULL projection the native module declares as ``PostFullRow``. A read
-    is only usable as data once its columns are in typed fields, so the baseline materializes this exactly as
-    the native cell de-boxes into its own row type; stopping at the driver's tuple would compare a decode
-    against no decode."""
-
-    __slots__ = ("id", "title", "content", "published", "author_id", "created_at")
-
-    def __init__(self, id: Any, title: Any, content: Any, published: Any, author_id: Any, created_at: Any) -> None:
-        self.id = id
-        self.title = title
-        self.content = content
-        self.published = published
-        self.author_id = author_id
-        self.created_at = created_at
-
-
-class Comment:
-    __slots__ = ("id", "body", "post_id")
-
-    def __init__(self, id: Any, body: Any, post_id: Any) -> None:
-        self.id = id
-        self.body = body
-        self.post_id = post_id
-
-
-class TenantUser:
-    __slots__ = ("tenant_id", "user_id", "name", "posts")
-
-    def __init__(self, tenant_id: Any, user_id: Any, name: Any) -> None:
-        self.tenant_id = tenant_id
-        self.user_id = user_id
-        self.name = name
-        self.posts: list = []
-
-
-class TenantPost:
-    __slots__ = ("tenant_id", "post_id", "user_id", "title", "comments")
-
-    def __init__(self, tenant_id: Any, post_id: Any, user_id: Any, title: Any) -> None:
-        self.tenant_id = tenant_id
-        self.post_id = post_id
-        self.user_id = user_id
-        self.title = title
-        self.comments: list = []
-
-
-class TenantComment:
-    __slots__ = ("tenant_id", "comment_id", "post_id", "body")
-
-    def __init__(self, tenant_id: Any, comment_id: Any, post_id: Any, body: Any) -> None:
-        self.tenant_id = tenant_id
-        self.comment_id = comment_id
-        self.post_id = post_id
-        self.body = body
-
-
-# Holds the last materialized graph so it isn't dropped before the timed op ends (the python analogue of
-# the rust cell's black_box(&roots)).
-_SINK: list = [None]
-
-
-_PG_ARRAY_CAST = re.compile(r"::\w+\[\]")
-
-
-def _pg_array_literal(values: list) -> str:
-    """A PostgreSQL array literal (``{1,2,3}``), bound as TEXT and cast by the statement's own ``::int[]`` /
-    ``::text[]`` — so it needs no driver-specific array support."""
-    def one(v):
-        if isinstance(v, (int, float)) and not isinstance(v, bool):
-            return str(v)
-        return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
-    return "{" + ",".join(one(v) for v in values) + "}"
-
-
-def _key_param(tuples: List[tuple], sql: str) -> str:
-    """One relation level's key set as the ONE param the captured SQL expects. The generated module binds a
-    batched child read's key set as a single param, never as N placeholders — so the baseline binds it the
-    same way, or it is running different SQL.
-
-    The statement says which encoding it wants: an ARRAY cast (``$1::int[]``, PostgreSQL's single-key
-    predicate) takes a PostgreSQL array literal; a ``::json`` cast and MySQL/SQLite's ``json_each`` /
-    ``JSON_TABLE`` take JSON. Reading it off the SQL keeps the encoding tied to the statement."""
-    keys = [t[0] if len(t) == 1 else list(t) for t in tuples]
-    return _pg_array_literal(keys) if _PG_ARRAY_CAST.search(sql) else json.dumps(keys)
+def _key_param(keys: list, sql: str) -> Any:
+    """One relation level's key set as the ONE param the captured SQL expects — never N placeholders, or the baseline
+    would run different SQL: the list itself where the statement takes a PostgreSQL array, else its JSON."""
+    return keys if _takes_an_array(sql) else json.dumps(keys)
 
 
 def _batch_params(db: Db, records: List[dict], sql: str, columns: List[str]) -> tuple:
@@ -349,66 +254,144 @@ def _batch_params(db: Db, records: List[dict], sql: str, columns: List[str]) -> 
     PostgreSQL's ``UNNEST(?::int[], ?::text[]) AS v(id, name)`` binds the Nth array to the Nth alias, so
     the order is the statement's to choose; sorting the record's keys agreed with it only by accident."""
     if db.dialect == "postgres":
-        one = [_pg_array_literal([r[c] for r in records]) for c in columns]
+        one = [[r[c] for r in records] for c in columns]
     else:
         one = [json.dumps(records)]
     reps = max(1, round(sql.count("?") / len(one)))
     return tuple(one * reps)
 
 
-def _materialize_users_posts(db: Db, user_rows: List[tuple], child_sql: str) -> List[User]:
-    users = [User(r[0], r[1], r[2]) for r in user_rows]
+# ── the rows a read answers (the same as the native cell's) ─────────────────────────────────────────
+# The generated module checks each cell for its declared type and answers dicts, the children of a relation under its
+# name. The baseline does both in the plainest way: one pass over the rows of each statement, one check per cell, no
+# other copy. The last result is held in ``_SINK`` so it is not dropped before the timing ends.
+_SINK: list = [None]
+
+
+def _wrong(model, field, expected, value):
+    return TypeError(f"{model}.{field}: expected {expected}, got {type(value).__name__}")
+
+
+def _users(rows):
+    out = []
+    for id, email, name in rows:
+        if type(id) is not int:
+            raise _wrong("User", "id", "int", id)
+        if type(email) is not str and email is not None:
+            raise _wrong("User", "email", "string", email)
+        if type(name) is not str and name is not None:
+            raise _wrong("User", "name", "string", name)
+        out.append({"email": email, "id": id, "name": name})
+    return out
+
+
+def _one(rows):
+    """The row of a read by a unique key or with LIMIT 1, or None."""
+    return rows[0] if rows else None
+
+
+def _posts_full(rows) -> List[dict]:
+    """``filterPaginateSort``'s rows, every column of a post."""
+    out = []
+    for id, title, content, published, author_id, created_at in rows:
+        if type(id) is not int:
+            raise _wrong("Post", "id", "int", id)
+        if type(title) is not str and title is not None:
+            raise _wrong("Post", "title", "string", title)
+        if type(content) is not str and content is not None:
+            raise _wrong("Post", "content", "string", content)
+        if type(published) is not int and published is not None:
+            raise _wrong("Post", "published", "int", published)
+        if type(author_id) is not int and author_id is not None:
+            raise _wrong("Post", "author_id", "int", author_id)
+        if type(created_at) is not str and created_at is not None:
+            raise _wrong("Post", "created_at", "string", created_at)
+        out.append({"author_id": author_id, "content": content, "created_at": created_at, "id": id, "published": published, "title": title})
+    return out
+
+
+def _with_posts(db: Db, users: List[dict], sql: str) -> List[dict]:
     if not users:
         return users
-    posts = [Post(r[0], r[1], r[2]) for r in db.query(child_sql, (_key_param([(u.id,) for u in users], child_sql),))]
-    by_author: dict = {}
-    for p in posts:
-        by_author.setdefault(p.author_id, []).append(p)
-    for u in users:
-        u.posts = by_author.pop(u.id, [])  # MOVE the grouped list into the parent
+    by_id = {}
+    for user in users:
+        by_id[user["id"]] = user["posts"] = []
+    for id, title, author_id in db.query(sql, (_key_param(list(by_id), sql),)):
+        if type(id) is not int:
+            raise _wrong("Post", "id", "int", id)
+        if type(title) is not str and title is not None:
+            raise _wrong("Post", "title", "string", title)
+        if type(author_id) is not int:
+            raise _wrong("Post", "author_id", "int", author_id)
+        by_id[author_id].append({"author_id": author_id, "id": id, "title": title})
     return users
 
 
-def _materialize_users_posts_comments(db: Db, user_rows: List[tuple], post_sql: str, comment_sql: str) -> List[User]:
-    users = [User(r[0], r[1], r[2]) for r in user_rows]
+def _with_posts_and_comments(db: Db, users: List[dict], post_sql: str, comment_sql: str) -> List[dict]:
     if not users:
         return users
-    posts = [Post(r[0], r[1], r[2]) for r in db.query(post_sql, (_key_param([(u.id,) for u in users], post_sql),))]
-    if posts:
-        comments = [Comment(r[0], r[1], r[2]) for r in db.query(comment_sql, (_key_param([(p.id,) for p in posts], comment_sql),))]
-        by_post: dict = {}
-        for c in comments:
-            by_post.setdefault(c.post_id, []).append(c)
-        for p in posts:
-            p.comments = by_post.pop(p.id, [])
-    by_author: dict = {}
-    for p in posts:
-        by_author.setdefault(p.author_id, []).append(p)
-    for u in users:
-        u.posts = by_author.pop(u.id, [])
+    by_user, by_post = {}, {}
+    for user in users:
+        by_user[user["id"]] = user["posts"] = []
+    for id, title, author_id in db.query(post_sql, (_key_param(list(by_user), post_sql),)):
+        if type(id) is not int:
+            raise _wrong("Post", "id", "int", id)
+        if type(title) is not str and title is not None:
+            raise _wrong("Post", "title", "string", title)
+        if type(author_id) is not int:
+            raise _wrong("Post", "author_id", "int", author_id)
+        comments = by_post[id] = []
+        by_user[author_id].append({"author_id": author_id, "comments": comments, "id": id, "title": title})
+    if by_post:
+        for id, body, post_id in db.query(comment_sql, (_key_param(list(by_post), comment_sql),)):
+            if type(id) is not int:
+                raise _wrong("Comment", "id", "int", id)
+            if type(body) is not str and body is not None:
+                raise _wrong("Comment", "body", "string", body)
+            if type(post_id) is not int:
+                raise _wrong("Comment", "post_id", "int", post_id)
+            by_post[post_id].append({"body": body, "id": id, "post_id": post_id})
     return users
 
 
-def _materialize_composite(db: Db, sql: List[str]) -> List[TenantUser]:
-    tusers = [TenantUser(r[0], r[1], r[2]) for r in db.query(sql[0])]
-    if not tusers:
-        return tusers
-    ukeys = _key_param([(u.tenant_id, u.user_id) for u in tusers], sql[1])
-    tposts = [TenantPost(r[0], r[1], r[2], r[3]) for r in db.query(sql[1], (ukeys,))]
-    if tposts:
-        pkeys = _key_param([(p.tenant_id, p.post_id) for p in tposts], sql[2])
-        tcomments = [TenantComment(r[0], r[1], r[2], r[3]) for r in db.query(sql[2], (pkeys,))]
-        by_post: dict = {}
-        for c in tcomments:
-            by_post.setdefault((c.tenant_id, c.post_id), []).append(c)
-        for p in tposts:
-            p.comments = by_post.pop((p.tenant_id, p.post_id), [])
-    by_user: dict = {}
-    for p in tposts:
-        by_user.setdefault((p.tenant_id, p.user_id), []).append(p)
-    for u in tusers:
-        u.posts = by_user.pop((u.tenant_id, u.user_id), [])
-    return tusers
+def _tenant_users(db: Db, sql: List[str]) -> List[dict]:
+    """``compositeRelations``: both relations are keyed by a pair of columns."""
+    users, by_user = [], {}
+    for tenant_id, user_id, name in db.query(sql[0]):
+        if type(tenant_id) is not int:
+            raise _wrong("TenantUser", "tenant_id", "int", tenant_id)
+        if type(user_id) is not int:
+            raise _wrong("TenantUser", "user_id", "int", user_id)
+        if type(name) is not str and name is not None:
+            raise _wrong("TenantUser", "name", "string", name)
+        posts = by_user[tenant_id, user_id] = []
+        users.append({"name": name, "posts": posts, "tenant_id": tenant_id, "user_id": user_id})
+    if not users:
+        return users
+    by_post = {}
+    for tenant_id, post_id, user_id, title in db.query(sql[1], (_key_param(list(by_user), sql[1]),)):
+        if type(tenant_id) is not int:
+            raise _wrong("TenantPost", "tenant_id", "int", tenant_id)
+        if type(post_id) is not int:
+            raise _wrong("TenantPost", "post_id", "int", post_id)
+        if type(user_id) is not int:
+            raise _wrong("TenantPost", "user_id", "int", user_id)
+        if type(title) is not str and title is not None:
+            raise _wrong("TenantPost", "title", "string", title)
+        comments = by_post[tenant_id, post_id] = []
+        by_user[tenant_id, user_id].append({"comments": comments, "post_id": post_id, "tenant_id": tenant_id, "title": title, "user_id": user_id})
+    if by_post:
+        for tenant_id, comment_id, post_id, body in db.query(sql[2], (_key_param(list(by_post), sql[2]),)):
+            if type(tenant_id) is not int:
+                raise _wrong("TenantComment", "tenant_id", "int", tenant_id)
+            if type(comment_id) is not int:
+                raise _wrong("TenantComment", "comment_id", "int", comment_id)
+            if type(post_id) is not int:
+                raise _wrong("TenantComment", "post_id", "int", post_id)
+            if type(body) is not str and body is not None:
+                raise _wrong("TenantComment", "body", "string", body)
+            by_post[tenant_id, post_id].append({"body": body, "comment_id": comment_id, "post_id": post_id, "tenant_id": tenant_id})
+    return users
 
 
 # ── the 19 ops (native-cell order). Fixed inputs mirror the python native cell; mutating ops vary their
@@ -433,23 +416,23 @@ def _run_body(db: Db, doc: Dict[str, Any], op: str, it: int) -> None:
     inp = lm_bench_setup.op_input(doc, op, it)
     rec = lambda i: lm_bench_setup.recovery(doc, op, i)  # noqa: E731
     if op == "findAll":
-        _SINK[0] = [User(r[0], r[1], r[2]) for r in db.query(sql[0])]
+        _SINK[0] = _users(db.query(sql[0]))
     elif op == "filterPaginateSort":
-        _SINK[0] = [PostFull(*r) for r in db.query(sql[0], (inp["published"],))]
+        _SINK[0] = _posts_full(db.query(sql[0], (inp["published"],)))
     elif op == "findFirst":
-        _SINK[0] = [User(r[0], r[1], r[2]) for r in db.query(sql[0], (inp["name"],))]
+        _SINK[0] = _one(_users(db.query(sql[0], (inp["name"],))))
     elif op == "findUnique":
-        _SINK[0] = [User(r[0], r[1], r[2]) for r in db.query(sql[0], (inp["email"],))]
+        _SINK[0] = _one(_users(db.query(sql[0], (inp["email"],))))
     elif op == "nestedFindAll":
-        _SINK[0] = _materialize_users_posts(db, db.query(sql[0]), sql[1])
+        _SINK[0] = _with_posts(db, _users(db.query(sql[0])), sql[1])
     elif op == "nestedFindFirst":
-        _SINK[0] = _materialize_users_posts(db, db.query(sql[0], (inp["name"],)), sql[1])
+        _SINK[0] = _one(_with_posts(db, _users(db.query(sql[0], (inp["name"],))), sql[1]))
     elif op == "nestedFindUnique":
-        _SINK[0] = _materialize_users_posts(db, db.query(sql[0], (inp["email"],)), sql[1])
+        _SINK[0] = _one(_with_posts(db, _users(db.query(sql[0], (inp["email"],))), sql[1]))
     elif op == "nestedRelations":
-        _SINK[0] = _materialize_users_posts_comments(db, db.query(sql[0]), sql[1], sql[2])
+        _SINK[0] = _with_posts_and_comments(db, _users(db.query(sql[0])), sql[1], sql[2])
     elif op == "compositeRelations":
-        _SINK[0] = _materialize_composite(db, sql)
+        _SINK[0] = _tenant_users(db, sql)
     elif op == "create":
         db.exec(sql[0], (inp["email"], inp["name"]))
     elif op == "update":

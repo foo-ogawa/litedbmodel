@@ -626,8 +626,7 @@ pub async fn upsertMany(rows: Vec<UpsertManyRecord>) -> Result<WriteSummary, Beh
 #[rustfmt::skip]
 pub async fn updateMany(rows: Vec<UpdateManyRecord>) -> Result<WriteSummary, BehaviorError> {
     let encoded_n0_value0 = rt::json_rows(&rows, |w, r| { w.int("id", r.id); w.opt_text("name", r.name.as_deref()); });
-    let encoded_n0_value1 = rt::json_rows(&rows, |w, r| { w.int("id", r.id); w.opt_text("name", r.name.as_deref()); });
-    let written = rt::run("UPDATE benchmark_users SET name = (SELECT json_extract(je.value, '$.name') FROM json_each(?) je WHERE json_extract(je.value, '$.id') = benchmark_users.id LIMIT 1) WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?))", &rt::WRITE, &[&encoded_n0_value0, &encoded_n0_value1]).await.map_err(|e| op_failed("n0", "fail", e))?;
+    let written = rt::run("UPDATE benchmark_users SET name = (SELECT json_extract(je.value, '$.name') FROM json_each(?) je WHERE json_extract(je.value, '$.id') = benchmark_users.id LIMIT 1) WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?))", &rt::WRITE, &[&encoded_n0_value0, &encoded_n0_value0]).await.map_err(|e| op_failed("n0", "fail", e))?;
     Ok(WriteSummary { changes: written.changes, lastInsertRowid: written.last_insert_rowid })
 }
 

@@ -77,19 +77,23 @@ async function measure(mode: Mode, dialect: Dialect, reps: number, warmup: numbe
   const cell = await open(mode, dialect);
   const label = CSV_CELL[mode];
   try {
-    console.log('cell,dialect,op,iter,us,rows');
+    // One UN-TIMED run per op measures the rows it moves — the report's per-row denominator (#170). The counting
+    // ends before anything is timed.
+    const rowsOf = new Map<string, number | ''>();
     for (const op of OPS) {
       if (cell.unsupported?.[op]) {
         console.error(`  skipping ${op}: ${cell.unsupported[op]}`);
         continue;
       }
-      await cell.seed(); // clean fixture per op (as every other cell does)
-      // One UN-TIMED probe per op measures the rows it moves — the report's per-row denominator (#170).
-      // Off the timed seam by construction, so observing it costs the published latency nothing. It is
-      // iteration 0, and warmup/timed start at 1: an op with a UNIQUE column must never see an id twice.
+      await cell.seed();
       cell.resetCounters();
       await step(cell, op, 0);
-      const rows = cell.rows() ?? '';
+      rowsOf.set(op, cell.rows() ?? '');
+    }
+    cell.stopCounting();
+    console.log('cell,dialect,op,iter,us,rows');
+    for (const [op, rows] of rowsOf) {
+      await cell.seed(); // clean fixture per op (as every other cell does)
       for (let it = 0; it < warmup; it++) await step(cell, op, it + 1);
       for (let it = 0; it < reps; it++) {
         const g = it + warmup + 1;

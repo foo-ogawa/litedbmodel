@@ -126,19 +126,15 @@ export async function openRuntime(dialect: Dialect): Promise<Cell> {
   // …and at the runtime driver's logger as well: SQLite is NOT routed to the SCP runtime (it keeps the runtime
   // in-proc path), so on that dialect the middleware never fires. runtime has two execution paths and the
   // count is whichever one DBModel picked; a statement can only travel one of them, so summing is exact.
-  DBModel.setConfig(
-    { ...config, max: 4 },
-    {
-      logger: {
-        debug: (message: string) => {
-          if (message.startsWith('SQL: ')) count++;
-        },
-        info: () => {},
-        warn: () => {},
-        error: () => {},
-      },
+  const logger = {
+    debug: (message: string) => {
+      if (message.startsWith('SQL: ')) count++;
     },
-  );
+    info: () => {},
+    warn: () => {},
+    error: () => {},
+  };
+  DBModel.setConfig({ ...config, max: 4 }, { logger });
 
   const raw = async (sql: string): Promise<void> => {
     await DBModel.execute(sql);
@@ -355,6 +351,10 @@ export async function openRuntime(dialect: Dialect): Promise<Cell> {
     resetCounters: () => {
       count = 0;
       rows = 0;
+    },
+    stopCounting: () => {
+      clearMiddlewares();
+      logger.debug = () => {};
     },
   };
 }

@@ -13,6 +13,9 @@ dist/
 # demand (run-cells.sh checks that the emitted scale is the one the run claims to measure).
 benchmark/crosslang/.setup/
 
+# What the bench's declarations lower to, and bc generates its modules from (rebuilt by gen-native.sh).
+benchmark/crosslang/.generated/
+
 # The conformance harness's emitted + bc-generated modules (rebuilt from the declarations on demand)
 conformance/.generated/
 # The live-DB leg's emitted SCP TS (bc reads it to generate the language modules; regenerated on demand)

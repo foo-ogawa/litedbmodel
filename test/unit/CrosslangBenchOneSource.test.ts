@@ -33,7 +33,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (p: string): string => readFileSync(join(ROOT, p), 'utf8');
 
 /**
- * The nine cells whose numbers the report divides (native ÷ sdk). Every one of them must take its
+ * The cells whose numbers the report divides (native ÷ sdk). Every one of them must take its
  * statements and its values from `.setup/<dialect>.json`.
  */
 const CELLS = [
@@ -47,6 +47,7 @@ const CELLS = [
   'php/orm_bench_sdk/main.php',
   'benchmark/crosslang/ts-cell/mode-sdk.ts',
   'benchmark/crosslang/ts-cell/mode-codegen.ts',
+  'benchmark/crosslang/ts-cell/ops.ts',
 ];
 
 /**
@@ -125,11 +126,14 @@ describe('cross-lang bench: one source for every statement and every value (#172
   });
 });
 
+/** A statement a generated TypeScript module prepares. */
+const STATEMENT = /rt\.statement\("((?:[^"\\]|\\.)*)"/g;
+
 describe('cross-lang bench: the MySQL RETURNING recovery is derived, never copied (#172)', () => {
   /** Every distinct statement the committed MySQL module issues — the derivation's real input. */
   function mysqlStatements(): string[] {
     const text = read('benchmark/crosslang/ts-cell/behaviors_mysql.ts');
-    const found = [...text.matchAll(/"sql": "((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`) as string);
+    const found = [...text.matchAll(STATEMENT)].map((m) => JSON.parse(`"${m[1]}"`) as string);
     return [...new Set(found)];
   }
 
@@ -172,7 +176,7 @@ describe('cross-lang bench: the MySQL RETURNING recovery is derived, never copie
   it('derives no recovery for the dialects that execute RETURNING themselves', () => {
     for (const dialect of ['postgres', 'sqlite'] as const) {
       const text = read(`benchmark/crosslang/ts-cell/behaviors_${dialect}.ts`);
-      const statements = [...new Set([...text.matchAll(/"sql": "((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`) as string))];
+      const statements = [...new Set([...text.matchAll(STATEMENT)].map((m) => JSON.parse(`"${m[1]}"`) as string))];
       expect(Object.keys(derive({ all: statements }, dialect).recover), dialect).toEqual([]);
     }
   });
@@ -181,7 +185,7 @@ describe('cross-lang bench: the MySQL RETURNING recovery is derived, never copie
     // PostgreSQL binds one array PER COLUMN, so the order is the statement's; go used to sort its record
     // keys and rust to pin a tuple position, and both agreed with `AS v(id, name)` only by coincidence.
     const pg = read('benchmark/crosslang/ts-cell/behaviors_postgres.ts');
-    const updateMany = [...pg.matchAll(/"sql": "((?:[^"\\]|\\.)*)"/g)]
+    const updateMany = [...pg.matchAll(STATEMENT)]
       .map((m) => JSON.parse(`"${m[1]}"`) as string)
       .filter((s) => s.includes('UNNEST') && s.startsWith('UPDATE'));
     expect(updateMany.length).toBeGreaterThan(0);

@@ -1,7 +1,7 @@
 // What every TypeScript bench mode presents to the runner, and the ONE seed-SSoT reader.
 //
 // The cell has three modes (#162) because TypeScript is the only language with three real execution
-// paths: `codegen` (the bc-generated module over litedbmodel's leaf transport — the twin of the other
+// paths: `codegen` (the bc-generated module over litedbmodel's runtime — the twin of the other
 // languages' native cells), `runtime` (the imperative DBModel path, which builds its SQL at run time), and
 // `sdk` (raw better-sqlite3 / pg / mysql2 — the baseline). One `Cell` shape lets the runner time all
 // three identically.
@@ -42,8 +42,10 @@ export interface Cell {
    * zero, which would read as "moved no rows".
    */
   rows(): number | null;
-  /** Zero both counters (called off the timed seam, before each measured iteration). */
+  /** Zero both counters (called before each counted run). */
   resetCounters(): void;
+  /** Stop counting, before anything is timed: from here a statement takes the path it takes with nothing listening. */
+  stopCounting(): void;
   /**
    * Ops this mode cannot express, with why. The runtime imperative API has no upsert, so its cell declares
    * that rather than reaching for hand-written SQL — which would make it an SDK cell wearing a runtime
@@ -144,11 +146,8 @@ export function keyedSelectSql(recovery: Recovery, rows: number): string {
  * One op's inputs with `{it}` resolved — the ONE substitution the artifact carries, so an op with a
  * UNIQUE column stays insertable across a timed loop.
  *
- * A batch record's INTEGER column comes back as a JS `bigint`: the authored model declares those
- * columns `Int`, and bc's `int` value model on the TypeScript plane is a BigInt — a JS number is
- * classified as a FLOAT and the op fails its outType check (`expected int, got float`). Top-level
- * scalars stay numbers, which is what the typed ports take. The other four languages pass a native
- * int64 already.
+ * An integer comes back as a `bigint`, which is what the generated entries declare. The other four
+ * languages pass a native int64 already.
  */
 export function resolveInput(
   inputs: Record<string, Record<string, InputValue>>,
@@ -161,7 +160,7 @@ export function resolveInput(
   return Object.fromEntries(
     Object.entries(declared).map(([name, value]) => {
       if (typeof value === 'string') return [name, text(value)];
-      if (typeof value === 'number') return [name, value];
+      if (typeof value === 'number') return [name, BigInt(value)];
       return [
         name,
         value.map((record) =>

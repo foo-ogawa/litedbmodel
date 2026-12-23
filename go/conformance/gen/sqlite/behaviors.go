@@ -2230,7 +2230,8 @@ func CreateTagsReturning(ctx context.Context, rows []CreateTagsReturningRecord) 
 func RelabelTagsReturning(ctx context.Context, rows []RelabelTagsReturningRecord) ([]RelabelTagsReturningRow, error) {
 	result := []RelabelTagsReturningRow{}
 	var mismatch error
-	for row, err := range rt.Query(ctx, &rt.Options{Write: true}, "UPDATE conf_tags SET label = (SELECT json_extract(je.value, '$.label') FROM json_each(?) je WHERE json_extract(je.value, '$.id') = conf_tags.id LIMIT 1) WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?)) RETURNING id, label", columnsRelabelTagsReturning_n0, rt.JSONRows(rows, func(w *rt.JSONRow, r *RelabelTagsReturningRecord) { w.OptInt("id", r.Id); w.OptText("label", r.Label) }), rt.JSONRows(rows, func(w *rt.JSONRow, r *RelabelTagsReturningRecord) { w.OptInt("id", r.Id); w.OptText("label", r.Label) })) {
+	_argn0_4 := rt.JSONRows(rows, func(w *rt.JSONRow, r *RelabelTagsReturningRecord) { w.OptInt("id", r.Id); w.OptText("label", r.Label) })
+	for row, err := range rt.Query(ctx, &rt.Options{Write: true}, "UPDATE conf_tags SET label = (SELECT json_extract(je.value, '$.label') FROM json_each(?) je WHERE json_extract(je.value, '$.id') = conf_tags.id LIMIT 1) WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?)) RETURNING id, label", columnsRelabelTagsReturning_n0, _argn0_4, _argn0_4) {
 		if err != nil {
 			return nil, opFailed("n0", "fail", err)
 		}
@@ -2308,7 +2309,8 @@ func RemoveNotes(ctx context.Context, ids []int64) (WriteSummary, error) {
 }
 
 func RenameNotes(ctx context.Context, rows []RenameNotesRecord) (WriteSummary, error) {
-	row, err := rt.Exec(ctx, nil, "UPDATE conf_notes SET body = (SELECT json_extract(je.value, '$.body') FROM json_each(?) je WHERE json_extract(je.value, '$.id') = conf_notes.id LIMIT 1) WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?)) AND (archived = ?)", rt.JSONRows(rows, func(w *rt.JSONRow, r *RenameNotesRecord) { w.OptInt("id", r.Id); w.OptText("body", r.Body) }), rt.JSONRows(rows, func(w *rt.JSONRow, r *RenameNotesRecord) { w.OptInt("id", r.Id); w.OptText("body", r.Body) }), int64(0))
+	_argn0_3 := rt.JSONRows(rows, func(w *rt.JSONRow, r *RenameNotesRecord) { w.OptInt("id", r.Id); w.OptText("body", r.Body) })
+	row, err := rt.Exec(ctx, nil, "UPDATE conf_notes SET body = (SELECT json_extract(je.value, '$.body') FROM json_each(?) je WHERE json_extract(je.value, '$.id') = conf_notes.id LIMIT 1) WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?)) AND (archived = ?)", _argn0_3, _argn0_3, int64(0))
 	if err != nil {
 		return WriteSummary{}, opFailed("n0", "fail", err)
 	}
@@ -2324,7 +2326,8 @@ func CreateStamps(ctx context.Context, rows []CreateStampsRecord) (WriteSummary,
 }
 
 func MoveStamps(ctx context.Context, rows []MoveStampsRecord) (WriteSummary, error) {
-	row, err := rt.Exec(ctx, nil, "UPDATE conf_stamps SET at = (SELECT json_extract(je.value, '$.at') FROM json_each(?) je WHERE json_extract(je.value, '$.id') = conf_stamps.id LIMIT 1) WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?))", rt.JSONRows(rows, func(w *rt.JSONRow, r *MoveStampsRecord) { w.OptInt("id", r.Id); w.OptText("at", r.At) }), rt.JSONRows(rows, func(w *rt.JSONRow, r *MoveStampsRecord) { w.OptInt("id", r.Id); w.OptText("at", r.At) }))
+	_argn0_3 := rt.JSONRows(rows, func(w *rt.JSONRow, r *MoveStampsRecord) { w.OptInt("id", r.Id); w.OptText("at", r.At) })
+	row, err := rt.Exec(ctx, nil, "UPDATE conf_stamps SET at = (SELECT json_extract(je.value, '$.at') FROM json_each(?) je WHERE json_extract(je.value, '$.id') = conf_stamps.id LIMIT 1) WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?))", _argn0_3, _argn0_3)
 	if err != nil {
 		return WriteSummary{}, opFailed("n0", "fail", err)
 	}

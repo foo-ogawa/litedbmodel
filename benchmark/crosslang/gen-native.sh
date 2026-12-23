@@ -6,21 +6,19 @@
 #   ./gen-native.sh check    [dialect...]   # tsc + bc check → drift gate (exit 1 on drift)
 #
 # `dialect` is sqlite | postgres | mysql; with none given ALL THREE are generated/checked (#156). Each
-# dialect has its OWN authored class (`BenchSqlite` / `BenchPostgres` / `BenchMysql`), and bc names the
+# dialect has its OWN emitted class (`BenchSqlite` / `BenchPostgres` / `BenchMysql`), and bc names the
 # generated namespace after the declaring class (bc#216) — so the three modules coexist without
 # colliding: go gets `package benchsqlite|benchpostgres|benchmysql`, rust three modules, python three
 # modules and php three files whose `require` returns their own class. The bench cell selects one at run time by target DB; there
 # is no dialect fallback (a cell asked for postgres runs the postgres module or fails loudly).
 #
-# There is NO litedbmodel code in the generation OR verification path. `native-model.ts` only DECLARES
-# the ops on bc's TS authoring surface; bc's own `bc generate --from` type-extracts and lowers that
-# source (it is read, never executed), and the drift gate is `tsc --noEmit` over that source plus bc's
-# own `bc check --from` — all over the SAME authored source + the SAME flags (defined once, below). No
-# IR is dumped, staged, or re-read: the authored TS is the single source of truth.
+# `native-model.ts` declares the models and the endpoints; litedbmodel's emitter lowers them to one source per
+# dialect (`emit-native.ts` → `.generated/`, gitignored), and everything after that is bc's own CLI:
+# `bc generate --from` writes the modules, and the drift gate is `tsc --noEmit` over the same sources plus
+# `bc check --from` with the SAME flags (defined once, below).
 #
-# The SAME source feeds EVERY leg (language-agnostic). Each leg has its own emitter (`--lang`), --out
-# module, --shared-types-out wire module + import specifiers, and leaf-transport symbol map; the flag
-# sets are otherwise identical in shape, so `generate` and `check` share them per-leg.
+# The SAME source feeds EVERY leg. Each leg has its own emitter (`--lang`), --out module and import
+# specifiers (go and rust also --shared-types-out), so `generate` and `check` share them per-leg.
 # ════════════════════════════════════════════════════════════════════════════
 set -euo pipefail
 MODE="${1:-generate}"
@@ -29,11 +27,12 @@ DIALECTS=("$@")
 [ ${#DIALECTS[@]} -eq 0 ] && DIALECTS=(sqlite postgres mysql)
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
-SRC="$HERE/native-model.ts"
+SRC_DIR="$HERE/.generated"
 BC="$ROOT/node_modules/.bin/bc"
 TSC="$ROOT/node_modules/.bin/tsc"
+TSX="$ROOT/node_modules/.bin/tsx"
 
-# The authored class per dialect — the ONE varying parameter across the three generations. bc names the
+# The emitted class per dialect — the ONE varying parameter across the three generations. bc names the
 # generated namespace after it (bc#216), which is what lets the three modules coexist per language.
 behavior_of() {
   case "$1" in
@@ -58,19 +57,17 @@ GO_RT="$GO_MODULE/litedbmodel_runtime"
 GO_WIRE_PKG="$GO_RT/wire"
 GO_WIRE="$ROOT/go/litedbmodel_runtime/wire/wire.go"
 
-# One dialect's five legs. Every leg reads the SAME authored source and differs only in the emitter and
-# the output path; the leaf-transport symbol map is the ONE op-agnostic transport per language, so it is
-# dialect-invariant too. `$1` = dialect, `$2` = generate|check.
+# One dialect's five legs. Every leg reads the SAME source and differs only in the emitter, the output path
+# and the import paths. `$1` = dialect, `$2` = generate|check.
 run_dialect() {
   local d="$1" mode="$2" behavior
   behavior="$(behavior_of "$d")"
-  local from=(--from "$SRC" --behavior "$behavior")
+  local from=(--from "$SRC_DIR/$d.source.ts" --behavior "$behavior")
 
   # rust — one module per dialect under `gen/`, the shared wire crate module emitted once (sqlite run).
   local rust_out="$ROOT/rust/orm_bench/src/gen/$d.rs"
   local rust_flags=(--lang rust-typed-native --out "$rust_out"
-    --runtime-import litedbmodel_runtime --shared-types-import litedbmodel_runtime
-    --leaf-transport executeSQL=execute_sql pluck=pluck_keys group=group_children)
+    --runtime-import litedbmodel_runtime --shared-types-import litedbmodel_runtime)
   [ "$d" = sqlite ] && rust_flags+=(--shared-types-out "$RUST_WIRE")
 
   # go — one PACKAGE per dialect (bc#216 names it after the declaring class: benchsqlite/…), so the
@@ -78,29 +75,19 @@ run_dialect() {
   local go_pkg="bench$d"
   local go_out="$ROOT/go/lm_bench/lm_orm_native/gen/$go_pkg/behaviors.go"
   local go_flags=(--lang go-typed-native --out "$go_out"
-    --runtime-import "$GO_RT" --shared-types-import "$GO_WIRE_PKG"
-    --leaf-transport executeSQL=ExecuteSQL pluck=PluckKeys group=GroupChildren
-    --leaf-transport-import "$GO_RT")
+    --runtime-import "$GO_RT" --shared-types-import "$GO_WIRE_PKG")
   [ "$d" = sqlite ] && go_flags+=(--shared-types-out "$GO_WIRE")
 
-  # typescript — the NATIVE emitter's TS target. TS is type-erased, so the transport cannot be baked
-  # into the call the way go/rust bake it; the module exposes `bindTyped(handlers)` and the cell hands
-  # it litedbmodel's own `leafHandlers` (src/scp/leaves.ts). One file per dialect.
+  # typescript — one file per dialect; the cell binds it to a runtime (`bindAsync(new AsyncSqlRuntime(…))`).
   local ts_out="$ROOT/benchmark/crosslang/ts-cell/behaviors_$d.ts"
-  local ts_flags=(--lang typescript-native --out "$ts_out")
+  local ts_flags=(--lang typescript-typed --out "$ts_out" --runtime-import behavior-contracts/runtime)
 
-  # python / php — the NATIVE emitters, one file per dialect. The transports are the python runtime's
-  # leaf module functions / the php runtime's Leaves static methods (the SAME symbol map as the
-  # conformance leg). A python module is its own namespace and a php module is the anonymous class its
-  # `require` returns, so the three import side by side.
+  # python / php — the NATIVE emitters, one file per dialect. A python module is its own namespace and a php
+  # module is the anonymous class its `require` returns, so the three import side by side.
   local py_out="$ROOT/python/orm_bench/behaviors_$d.py"
-  local py_flags=(--lang python-native --out "$py_out"
-    --leaf-transport executeSQL=execute_sql pluck=pluck_keys group=group_children
-    --leaf-transport-import litedbmodel_runtime.leaves)
+  local py_flags=(--lang python-native --out "$py_out")
   local php_out="$ROOT/php/orm_bench/behaviors_$d.php"
-  local php_flags=(--lang php-native --out "$php_out"
-    --leaf-transport executeSQL=executeSQL pluck=pluckKeys group=groupChildren
-    --leaf-transport-import 'LiteDbModel\Runtime\Leaves')
+  local php_flags=(--lang php-native --out "$php_out")
 
   if [ "$mode" = generate ]; then
     mkdir -p "$(dirname "$rust_out")" "$(dirname "$go_out")" "$(dirname "$ts_out")"
@@ -118,11 +105,13 @@ run_dialect() {
   fi
 }
 
-# The authored source must be ORDINARY TypeScript — bc's authoring requirement, and what keeps the
-# de-box points honest: bc reads the ANNOTATION, so a binding whose declared row type does not typecheck
-# against the leaf's `WireValue[]` is a declaration bc would lower differently than it reads. `tsc` over
-# the SAME `$SRC` the generators consume is part of the drift gate, ahead of the output byte-diff.
-[ "$MODE" = check ] && "$TSC" --noEmit --strict --target es2022 --module esnext --moduleResolution bundler "$SRC"
+# Lower the declarations. bc's authoring requirement is ORDINARY strict TypeScript, so `tsc` over the SAME
+# sources the generators consume is part of the drift gate, ahead of the output byte-diff.
+legs=() sources=()
+for d in "${DIALECTS[@]}"; do legs+=("$d:$(behavior_of "$d")"); sources+=("$SRC_DIR/$d.source.ts"); done
+# behavior-contracts is an ES module only, and `src` is CommonJS to tsx: `--conditions` lets its require find it.
+"$TSX" --tsconfig "$ROOT/benchmark/tsconfig.json" --conditions=import "$HERE/emit-native.ts" "${legs[@]}"
+[ "$MODE" = check ] && "$TSC" --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --experimentalDecorators "${sources[@]}"
 
 case "$MODE" in
   generate|check) for d in "${DIALECTS[@]}"; do run_dialect "$d" "$MODE"; done ;;
