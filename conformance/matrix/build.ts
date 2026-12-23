@@ -6,13 +6,15 @@
  * 生成コードは、宣言から毎回作る（リポジトリには入れない）。Go・Rust は入口を名前で引けないので、手順の
  * 呼び出しを 1 つずつ書き出す。
  */
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { emitBehaviorModule } from '../../src/scp/index';
 import { CASES } from './cases';
 import { ddl, drop, RESET, specFor } from './declare';
 import { DIALECTS, exceptOf, LANGS, type Dialect, type Step, type Value } from './model';
+import { handWritten, SQLITE_SITE, withHandWritten } from './routes';
 
 const ROOT = process.cwd();
 const OUT = resolve(process.argv[2]);
@@ -42,7 +44,8 @@ function strip(steps: readonly Step[], calls: Call[], complete: Complete): unkno
   };
   return steps.map((s) => {
     if (s.do === 'sql' || s.do === 'query') return { do: s.do, sql: s.sql };
-    if (s.do === 'tx') return { do: 'tx', end: s.end, steps: strip(s.steps, calls, complete) };
+    if (s.do === 'tx') return { do: 'tx', end: s.end, connection: s.connection ?? null, steps: strip(s.steps, calls, complete) };
+    if (s.do === 'watch') return { do: 'watch', refuse: s.refuse ?? null, steps: strip(s.steps, calls, complete) };
     if (s.do === 'together') return { do: 'together', calls: s.calls.map((c) => one(c.entry, c.input)) };
     const called = { do: s.do, ...(one(s.entry, s.input) as object) };
     if (s.do !== 'share') return called;
@@ -98,8 +101,10 @@ function rustValue(v: Value, t: string, mod: string, e: Emitted): string {
 /** 手順 `share` は、書き換えてから 2 行目を読む。型が要るので、ここで書き出す。 */
 const rustCall = (c: Call, called: string): string => (c.share === undefined ? `done(${called})` : `${called}.map(|mut r| { r[0].${c.share.field}.as_mut().unwrap().${c.share.column} = Some("changed".to_string()); r[1].${c.share.field}.as_ref().unwrap().${c.share.column}.show() })`);
 
+/** 生成コードは 15 本あり、互いに独立しているので、同時に作る。 */
+const running: Promise<unknown>[] = [];
 function bc(source: string, behavior: string, lang: string, out: string, flags: readonly string[]): void {
-  execFileSync(join(ROOT, 'node_modules/.bin/bc'), ['generate', '--lang', lang, '--from', source, '--behavior', behavior, '--out', out, ...flags], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
+  running.push(promisify(execFile)(join(ROOT, 'node_modules/.bin/bc'), ['generate', '--lang', lang, '--from', source, '--behavior', behavior, '--out', out, ...flags], { cwd: ROOT }));
 }
 
 rmSync(OUT, { recursive: true, force: true });
@@ -110,9 +115,10 @@ let go = `package main\n\nimport (\n\t"context"\n\n${DIALECTS.map((d) => `\t"mat
 let rust = '';
 let goNames = '';
 const rustTable: string[] = [];
-for (const dialect of DIALECTS) {
+const made = DIALECTS.map((dialect) => {
   const spec = specFor(dialect, join(ROOT, 'src/scp/leaf-transport.js'));
-  const emitted = emitBehaviorModule(spec);
+  const endpoints = emitBehaviorModule(spec);
+  const emitted = { source: withHandWritten(endpoints.source, dialect), endpoints: [...endpoints.endpoints, ...handWritten(dialect)] };
   const source = join(OUT, `${dialect}.ts`);
   writeFileSync(source, emitted.source);
   mkdirSync(join(OUT, 'go', dialect), { recursive: true });
@@ -122,6 +128,10 @@ for (const dialect of DIALECTS) {
   bc(source, spec.behavior, 'go-typed-native', join(OUT, 'go', dialect, 'behaviors.go'), ['--runtime-import', GO_RT, '--shared-types-import', `${GO_RT}/wire`, '--leaf-transport', 'executeSQL=ExecuteSQL', 'pluck=PluckKeys', 'group=GroupChildren', '--leaf-transport-import', GO_RT]);
   bc(source, spec.behavior, 'rust-typed-native', join(OUT, 'rust/src', `${dialect}.rs`), ['--runtime-import', 'litedbmodel_runtime', '--shared-types-import', 'litedbmodel_runtime', '--leaf-transport', 'executeSQL=execute_sql', 'pluck=pluck_keys', 'group=group_children']);
 
+  return { dialect, spec, emitted };
+});
+await Promise.all(running);
+for (const { dialect, spec, emitted } of made) {
   const types = readTypes(emitted.source, emitted.endpoints);
   const calls: Call[] = [];
   const paramsOf = (entry: string): readonly { name: string; type: string }[] => {
@@ -137,8 +147,8 @@ for (const dialect of DIALECTS) {
     }));
   };
   const cases = CASES.map((c, i) => ({ c, i })).filter(({ c }) => (c.on ?? DIALECTS).includes(dialect))
-    .map(({ c, i }) => ({ n: i, except: LANGS.filter((l) => exceptOf(c.except, l, dialect) !== undefined), maxPool: c.maxPool ?? null, steps: strip(c.steps(dialect), calls, complete) }));
-  plan[dialect] = { ddl: ddl(dialect), drop: drop(dialect), reset: RESET, cases };
+    .map(({ c, i }) => ({ n: i, except: LANGS.filter((l) => exceptOf(c.except, l, dialect) !== undefined), maxPool: c.maxPool ?? null, routes: c.routes === true, plain: c.plain === true, steps: strip(c.steps(dialect), calls, complete) }));
+  plan[dialect] = { ddl: ddl(dialect), drop: drop(dialect), reset: RESET, site: SQLITE_SITE, cases };
 
   const args = (c: Call, one: (v: Value, t: string) => string): string[] => paramsOf(c.entry).map((p) => one(c.input[p.name], p.type));
   const goPkg = spec.behavior.toLowerCase();
@@ -149,7 +159,7 @@ for (const dialect of DIALECTS) {
   }
   const generated = readFileSync(join(OUT, 'rust/src', `${dialect}.rs`), 'utf8');
   for (const [, name, body] of generated.matchAll(/^pub struct (\w+) \{\n([\s\S]*?)^\}/gm)) {
-    if (!/Row(_|$)|^WriteSummary$/.test(name)) continue; // 入口が返す型だけ
+    if (!/Row(_|$)|^(Write|Hand)Summary$/.test(name)) continue; // 入口が返す型だけ
     rust += `impl Show for ${dialect}::${name} { fn show(&self) -> Json { object(vec![${[...body.matchAll(/^\s+pub (\w+): .*?\/\/ "(.*)"$/gm)].map(([, f, wireName]) => `(${JSON.stringify(wireName)}, self.${f}.show())`).join(', ')}]) } }\n`;
   }
   rust += `fn call_${dialect}(n: usize) -> Outcome {\n    match n {\n${calls.map((c) => `        ${c.n} => ${rustCall(c, `${dialect}::${c.entry}(${args(c, (v, t) => rustValue(v, t, dialect, types)).join(', ')})`)},\n`).join('')}        _ => unreachable!(),\n    }\n}\n`;

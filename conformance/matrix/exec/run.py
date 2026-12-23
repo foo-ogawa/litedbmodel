@@ -5,6 +5,7 @@ import os
 import platform
 import sqlite3
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import version
 
@@ -17,6 +18,7 @@ import matrix_sqlite  # noqa: E402
 import litedbmodel_runtime as rt  # noqa: E402
 from litedbmodel_runtime import connection_routing as routing  # noqa: E402
 from litedbmodel_runtime import exec_context as ec  # noqa: E402
+from litedbmodel_runtime import middleware as mw  # noqa: E402
 from litedbmodel_runtime.errors import sql_failure_of  # noqa: E402
 
 MODULES = {"sqlite": matrix_sqlite, "postgres": matrix_postgres, "mysql": matrix_mysql}
@@ -70,6 +72,20 @@ def attempt(f):
         return failure(e)
 
 
+def watching(refuse):
+    """手順 `watch`: 通った文の最初の語を書き留める middleware。"""
+    sees = []
+
+    def execute(_state, following, sql, params):
+        word = sql.split()[0].upper()
+        sees.append(word)
+        if word == refuse:
+            raise RuntimeError("refused")
+        return following(sql, params)
+
+    return sees, rt.register_middleware(rt.create_middleware(execute=execute))
+
+
 class Rollback(Exception):
     pass
 
@@ -113,6 +129,12 @@ class Db:
                     got.append(list(pool.map(lambda job: job[0].run(attempt, lambda: self.call(job[1])), [(contextvars.copy_context(), c) for c in s["calls"]])))
             elif do == "after":
                 got.append(self.late.run(attempt, lambda: self.call(s)))
+            elif do == "watch":
+                sees, stop = watching(s["refuse"])
+                try:
+                    got.append({"steps": self.steps(s["steps"], False), "sees": sees})
+                finally:
+                    stop()
             elif do == "tx":
                 got.append(self.tx(s))
             else:
@@ -144,7 +166,7 @@ class Db:
                 raise Rollback()
 
         try:
-            ec.transaction(self.ctx, body, None, self.dialect)
+            ec.transaction(self.ctx, body, None, self.dialect, s["connection"])
         except Rollback:
             pass
         except Exception as e:  # noqa: BLE001
@@ -161,11 +183,72 @@ def sqlite(ddl):
     return rt.SqliteDriver(conn)
 
 
-def server(dialect, max_pool):
-    config = routing.ConnectionConfig(driver=dialect, **SERVER[dialect], **({} if max_pool is None else {"max_pool": max_pool}))
+def routed(dialect, registry, sticky):
+    route = routing.RoutingConfig(registry, sticky)
+    return Db(dialect, ec.ExecutionContext(None, ec.MiddlewareChain(mw.active_sql_middlewares), routing=route))
+
+
+def built(dialect, max_pool, **at):
+    """runtime が作る pool。`at` は、つなぐ先を替える欄。"""
+    config = routing.ConnectionConfig(driver=dialect, **{**SERVER[dialect], **at}, **({} if max_pool is None else {"max_pool": max_pool}))
     factory = routing.pg_pool_factory() if dialect == "postgres" else routing.mysql_pool_factory()
-    route, close = routing.build_routing_config([routing.ConnectionSetup(pool_factory=factory, config=config)])
-    return Db(dialect, ec.ExecutionContext(None, ec.MiddlewareChain(), routing=route)), close
+    return routing.build_routing_config([routing.ConnectionSetup(pool_factory=factory, config=config)])
+
+
+def server(dialect, max_pool):
+    route, close = built(dialect, max_pool)
+    return routed(dialect, route.registry, route.sticky), close
+
+
+class OneConnection(routing.ConnectionPool):
+    """SQLite の 1 つの DB。"""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def acquire(self):
+        return self._conn
+
+    def release(self, conn, destroy=False):
+        pass
+
+
+def routes(dialect):
+    """4 つの DB を、既定と main の、読み取り用と書き込み用にする。"""
+    sites = ("dr", "dw", "mr", "mw")
+    if dialect == "sqlite":
+        folder = tempfile.TemporaryDirectory()
+        conns = [sqlite3.connect(os.path.join(folder.name, s), isolation_level=None) for s in sites]
+        for conn in conns:
+            conn.execute(PLAN[dialect]["site"])
+        for conn in conns:
+            for s in sites:
+                conn.execute(f"ATTACH '{os.path.join(folder.name, s)}' AS confm_{s}")
+        dr, dw, mr, mw_ = [OneConnection(c) for c in conns]
+
+        def close():
+            for conn in conns:
+                conn.close()
+            folder.cleanup()
+    else:
+        made = [built(dialect, None, **({"search_path": f"confm_{s}"} if dialect == "postgres" else {"database": f"scp_confm_{s}"})) for s in sites]
+        dr, dw, mr, mw_ = [route.registry.pair_for(None).writer for route, _ in made]
+
+        def close():
+            for _, shut in made:
+                shut()
+
+    registry = routing.ConnectionRegistry.from_default(routing.ReaderWriterPools(dr, dw)).add("main", routing.ReaderWriterPools(mr, mw_)).build()
+    return routed(dialect, registry, routing.WriterStickyClock()), close
+
+
+def plain(ddl):
+    """利用者が普通に開いた接続（SQLite だけ。ほかの DB は、渡す公開の口が無い）。"""
+    conn = sqlite3.connect(":memory:")
+    for s in ddl:
+        conn.execute(s)
+    conn.commit()
+    return Db("sqlite", rt.as_context(rt.SqliteDriver(conn))), conn.close
 
 
 def main():
@@ -181,9 +264,14 @@ def main():
         for c in plan["cases"]:
             if "py" in c["except"]:
                 continue
+            if c["plain"]:
+                own, own_close = plain(plan["ddl"])
+            elif c["routes"]:
+                own, own_close = routes(dialect)
+            else:
+                own, own_close = (db, None) if c["maxPool"] is None else server(dialect, c["maxPool"])
             for s in plan["reset"]:
-                ec.run(db.ctx, s, [])
-            own, own_close = (db, None) if c["maxPool"] is None else server(dialect, c["maxPool"])
+                ec.run((own if c["plain"] else db).ctx, s, [])
             write({"dialect": dialect, "case": c["n"], "got": own.steps(c["steps"], False)})
             if own_close is not None:
                 own_close()

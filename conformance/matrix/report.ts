@@ -72,6 +72,10 @@ function compare(steps: readonly Step[], got: readonly Got[], lang: Lang, path =
     if (s.do === 'together') return s.calls.flatMap((c, j) => at(c.entry, check(c.expect, (got[i] as readonly Outcome[])[j], lang)));
     const g = got[i] as Outcome;
     if (s.do === 'tx') return [...compare(s.steps, g.steps ?? [], lang, `${path}${i + 1}.`), ...at('トランザクション', check(s.expect ?? { value: null }, g, lang))];
+    if (s.do === 'watch') {
+      const seen = JSON.stringify((g as { sees?: string[] }).sees ?? []);
+      return [...compare(s.steps, g.steps ?? [], lang, `${path}${i + 1}.`), ...at('middleware', seen === JSON.stringify(s.sees) ? undefined : `期待 ${s.sees.join(' ')}、実際 ${seen}`)];
+    }
     if (s.do === 'sql') return at(s.sql, check(s.expect ?? { value: null }, g, lang));
     return at(s.do === 'query' ? s.sql : s.entry, check(s.expect, g, lang));
   });

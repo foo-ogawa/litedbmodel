@@ -10,6 +10,7 @@ export interface Detail {
   readonly except?: Except;
 }
 const SERVERS: readonly Dialect[] = ['postgres', 'mysql'];
+const ONE_SQLITE: Except = { 'ts/sqlite': '渡した 1 つの接続だけを使う', 'rust/sqlite': 'pool に入れられない' };
 
 /** 宣言できる全部の型（`src/scp/coltype.ts`）。型ごとに、読み・書き・検索が成功しなければ ○ にしない。 */
 const TYPE_NAMES: Readonly<Record<Dialect, readonly string[]>> = {
@@ -40,11 +41,14 @@ const DETAILS: Readonly<Record<Item, readonly Detail[]>> = {
     { name: '終わった後の文', except: { rust: '本体の外に持ち出せない', 'ts/sqlite': '同期の入口に、ライブラリのトランザクションの口が無い' } },
   ],
   5: [
+    { name: '普通の接続', except: { rust: 'runtime が開いた接続だけを使う', 'py/postgres': '渡す公開の口が無い', 'py/mysql': '渡す公開の口が無い' } },
     { name: '上限 1', on: SERVERS, why: '接続は 1 本', except: { php: 'pool が無い' } },
     { name: '取り消しの後の文', on: SERVERS, why: 'server が無い' },
     { name: '切断の後の復帰', on: SERVERS, why: '切れる接続が無い' },
   ],
-  6: [{ name: 'middleware' }, { name: '読み書きの振り分け' }, { name: '名前付きの DB' }],
+  6: [
+    { name: 'middleware' }, { name: '読み書きの振り分け', except: ONE_SQLITE }, { name: '名前付きの DB', except: ONE_SQLITE }, { name: '手で書いた入口の行き先', except: ONE_SQLITE },
+  ],
 };
 
 /** その DB の、項目の細目。 */

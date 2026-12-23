@@ -7,10 +7,12 @@ mod postgres;
 mod sqlite;
 
 use litedbmodel_runtime::{
-    build_routing_config, for_driver, for_routing, mysql_pool_factory, pg_pool_factory,
-    seam_execute, seam_run, transaction, with_ambient_context, BehaviorError, ConfigDialect,
-    ConnectionConfig, ConnectionSetup, ExecutionContext, SqlFailure, SqliteDriver, StatementIntent,
-    StickyOptions, TransactionOptions, TxDialect, WireValue,
+    build_routing_config, clear_middlewares, for_driver, for_routing, mysql_pool_factory,
+    pg_pool_factory, register_middleware, seam_execute, seam_run, transaction_on,
+    with_ambient_context, BehaviorError, ConfigDialect, ConnectionConfig, ConnectionRegistry,
+    ConnectionSetup, ExecutionContext, MiddlewareDescriptor, ReaderWriterPools, RoutingConfig,
+    RoutingHandle, SqlFailure, SqlHookFn, SqlNext, SqliteDriver, StatementIntent, StickyOptions,
+    TransactionOptions, TxDialect, Value, WireValue, WriterStickyClock,
 };
 use serde_json::{json, Map, Value as Json};
 
@@ -110,6 +112,7 @@ fn steps(
                 Err(e) => sql_failure(&e),
             }),
             "tx" => got.push(tx(dialect, ctx, s)),
+            "watch" => got.push(watch(dialect, ctx, s)),
             _ => {
                 let r = with_ambient_context(ctx, || {
                     call(dialect, s["call"].as_u64().unwrap() as usize)
@@ -125,6 +128,39 @@ fn steps(
     (got, None)
 }
 
+/// 通った文の最初の語を書き留める middleware を付けて流す。
+fn watch(dialect: &str, ctx: &ExecutionContext, s: &Json) -> Json {
+    let sees = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let (seen, refuse) = (sees.clone(), s["refuse"].as_str().map(str::to_string));
+    register_middleware(MiddlewareDescriptor::sql_only(Box::new(SqlHookFn(
+        move |sql: &str, params: &[Value], next: &SqlNext| {
+            let word = sql
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_uppercase();
+            seen.lock().unwrap().push(word.clone());
+            if refuse.as_deref() == Some(word.as_str()) {
+                return Err(stop("refused"));
+            }
+            next(sql, params)
+        },
+    ))));
+    let (got, _) = steps(dialect, ctx, s["steps"].as_array().unwrap(), false);
+    clear_middlewares();
+    let sees = sees.lock().unwrap().clone();
+    json!({ "steps": got, "sees": sees })
+}
+
+fn stop(message: &str) -> SqlFailure {
+    SqlFailure {
+        kind: "driver_error".into(),
+        policy: "fail".into(),
+        sqlite_code: None,
+        message: message.into(),
+    }
+}
+
 fn tx(dialect: &str, ctx: &ExecutionContext, s: &Json) -> Json {
     let kind = match dialect {
         "postgres" => TxDialect::Postgres,
@@ -133,22 +169,22 @@ fn tx(dialect: &str, ctx: &ExecutionContext, s: &Json) -> Json {
     };
     let inner = std::cell::RefCell::new((Vec::new(), None));
     let rollback = s["end"] == "rollback";
-    let stop = |message: &str| SqlFailure {
-        kind: "driver_error".into(),
-        policy: "fail".into(),
-        sqlite_code: None,
-        message: message.into(),
-    };
-    let r = transaction(ctx, kind, &TransactionOptions::default(), |t| {
-        let out = steps(dialect, t, s["steps"].as_array().unwrap(), true);
-        let failed = out.1.clone();
-        *inner.borrow_mut() = out;
-        match failed {
-            Some(e) => Err(stop(&e.message)),
-            None if rollback => Err(stop("rollback")),
-            None => Ok(()),
-        }
-    });
+    let r = transaction_on(
+        ctx,
+        s["connection"].as_str(),
+        kind,
+        &TransactionOptions::default(),
+        |t| {
+            let out = steps(dialect, t, s["steps"].as_array().unwrap(), true);
+            let failed = out.1.clone();
+            *inner.borrow_mut() = out;
+            match failed {
+                Some(e) => Err(stop(&e.message)),
+                None if rollback => Err(stop("rollback")),
+                None => Ok(()),
+            }
+        },
+    );
     let (got, failed) = inner.into_inner();
     let mut out = match (r, failed) {
         (Ok(()), _) => json!({ "v": null }),
@@ -166,7 +202,8 @@ fn env(k: &str, d: &str) -> String {
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| d.to_string())
 }
-fn server<R>(dialect: &str, max_pool: Option<usize>, f: impl FnOnce(&ExecutionContext) -> R) -> R {
+/// runtime が作る pool。`change` は、つなぐ先を替える。
+fn built(dialect: &str, change: impl FnOnce(&mut ConnectionConfig)) -> RoutingHandle {
     let my = dialect == "mysql";
     let at =
         |pg: &str, mysql: &str, dp: &str, dm: &str| if my { env(mysql, dm) } else { env(pg, dp) };
@@ -202,9 +239,7 @@ fn server<R>(dialect: &str, max_pool: Option<usize>, f: impl FnOnce(&ExecutionCo
         database: Some(at("TEST_DB_NAME", "TEST_MYSQL_DB", "testdb", "testdb")),
         ..Default::default()
     };
-    if let Some(n) = max_pool {
-        config.max_pool = Some(n.try_into().unwrap());
-    }
+    change(&mut config);
     let (pg, mysql) = (pg_pool_factory(), mysql_pool_factory());
     let setup = ConnectionSetup {
         name: None,
@@ -212,8 +247,47 @@ fn server<R>(dialect: &str, max_pool: Option<usize>, f: impl FnOnce(&ExecutionCo
         pool_factory: if my { &mysql } else { &pg },
         separate_writer: false,
     };
-    let handle = build_routing_config(vec![setup], StickyOptions::default()).expect("接続");
+    build_routing_config(vec![setup], StickyOptions::default()).expect("接続")
+}
+fn server<R>(dialect: &str, max_pool: Option<u32>, f: impl FnOnce(&ExecutionContext) -> R) -> R {
+    let handle = built(dialect, |c| {
+        if max_pool.is_some() {
+            c.max_pool = max_pool;
+        }
+    });
     f(&for_routing(handle.routing()).expect("接続"))
+}
+
+/// 4 つの DB を、既定と main の、読み取り用と書き込み用にする。
+fn routes<R>(dialect: &str, f: impl FnOnce(&ExecutionContext) -> R) -> R {
+    let made = ["dr", "dw", "mr", "mw"].map(|site| {
+        built(dialect, |c| {
+            if dialect == "mysql" {
+                c.database = Some(format!("scp_confm_{site}"));
+            } else {
+                c.search_path = Some(format!("confm_{site}"));
+            }
+        })
+    });
+    let pool = |i: usize| {
+        made[i]
+            .routing()
+            .registry
+            .pair_for(None)
+            .expect("接続")
+            .writer
+            .clone()
+    };
+    let registry = ConnectionRegistry::from_default(ReaderWriterPools::split(pool(0), pool(1)))
+        .add("main", ReaderWriterPools::split(pool(2), pool(3)))
+        .build()
+        .expect("接続");
+    let routing = RoutingConfig {
+        registry,
+        sticky: WriterStickyClock::new(StickyOptions::default()),
+    };
+    let r = f(&for_routing(&routing).expect("接続"));
+    r
 }
 
 /// `Cargo.lock` の版。
@@ -263,7 +337,10 @@ fn main() {
                 }
                 let list = c["steps"].as_array().unwrap();
                 let got = match c["maxPool"].as_u64() {
-                    Some(n) if dialect != "sqlite" => server(dialect, Some(n as usize), |own| {
+                    _ if c["routes"] == true => {
+                        routes(dialect, |own| steps(dialect, own, list, false).0)
+                    }
+                    Some(n) if dialect != "sqlite" => server(dialect, Some(n as u32), |own| {
                         steps(dialect, own, list, false).0
                     }),
                     _ => steps(dialect, ctx, list, false).0,

@@ -11,12 +11,13 @@ import Database from 'better-sqlite3';
 import mysql from 'mysql2/promise';
 import pg from 'pg';
 import {
-  buildRoutingConfig, connectionForDriver, contextForConnection, executeAsync, executeSafe, leafHandlers, leafHandlersAsync,
-  mysqlPoolFactory, pgPoolFactory, PooledAsyncContext, runAsync, sqlFailureOf, transaction,
+  buildRoutingConfig, connectionForDriver, ConnectionRegistry, contextForConnection, createMiddleware, executeAsync, executeSafe, leafHandlers,
+  leafHandlersAsync, mysqlConnectionPool, mysqlPoolFactory, pgConnectionPool, pgPoolFactory, PooledAsyncContext, runAsync, sqlFailureOf, transaction, use, WriterStickyClock,
 } from '../../../src/scp/index';
+import { Middleware } from '../../../src/Middleware';
 import { run } from '../../../src/scp/exec-context';
 
-type Step = { field?: string; column?: string; do: string; sql?: string; entry?: string; input?: Record<string, unknown>; end?: string; steps?: Step[]; calls?: Step[] };
+type Step = { field?: string; column?: string; do: string; sql?: string; entry?: string; input?: Record<string, unknown>; end?: string; connection?: string | null; refuse?: string | null; steps?: Step[]; calls?: Step[] };
 type Facade = Record<string, (input: Record<string, unknown>) => unknown>;
 /** 手順 `share`: 1 行目の子を書き換えて、2 行目の子を読む。 */
 function share(rows: unknown, s: Step): unknown {
@@ -24,19 +25,31 @@ function share(rows: unknown, s: Step): unknown {
   a[s.field!][s.column!] = 'changed';
   return b[s.field!][s.column!];
 }
+/** 手順 `watch`: 通った文の最初の語を書き留める middleware。 */
+function watching(refuse: string | null | undefined): { sees: string[]; stop: () => void } {
+  const sees: string[] = [];
+  const stop = use(createMiddleware({ execute(next: (sql: string, params?: readonly unknown[]) => unknown, sql: string, params: readonly unknown[]) {
+    const word = sql.trim().split(/\s+/)[0].toUpperCase();
+    sees.push(word);
+    if (word === refuse) throw new Error('refused');
+    return next(sql, params);
+  } }));
+  return { sees, stop };
+}
 interface Db {
   facade: Facade;
   sql(text: string): unknown;
   query(text: string): unknown;
-  tx(body: () => unknown): unknown;
+  tx(body: () => unknown, connection?: string): unknown;
   /** 終わったトランザクションの本体に渡された ctx で呼ぶ。 */
   late?: (call: () => unknown) => unknown;
   close(): unknown;
 }
 
+type PlanCase = { n: number; except: string[]; maxPool: number | null; routes: boolean; plain: boolean; steps: Step[] };
 const out = process.argv[2];
 const modules = process.argv[3];
-const plan = JSON.parse(readFileSync(join(out, 'plan.json'), 'utf8')) as Record<string, { ddl: string[]; drop: string[]; reset: string[]; cases: { n: number; except: string[]; maxPool: number | null; steps: Step[] }[] }>;
+const plan = JSON.parse(readFileSync(join(out, 'plan.json'), 'utf8')) as Record<string, { ddl: string[]; drop: string[]; reset: string[]; cases: PlanCase[] }>;
 const env = (k: string, d: string): string => process.env[k] ?? d;
 const PG = { host: env('TEST_DB_HOST', 'localhost'), port: Number(env('TEST_DB_PORT', '5433')), user: env('TEST_DB_USER', 'testuser'), password: env('TEST_DB_PASSWORD', 'testpass'), database: env('TEST_DB_NAME', 'testdb') };
 const MY = { host: env('TEST_MYSQL_HOST', '127.0.0.1'), port: Number(env('TEST_MYSQL_PORT', '3307')), user: env('TEST_MYSQL_USER', 'testuser'), password: env('TEST_MYSQL_PASSWORD', 'testpass'), database: env('TEST_MYSQL_DB', 'testdb') };
@@ -78,6 +91,10 @@ async function steps(db: Db, list: readonly Step[], inTx: boolean): Promise<unkn
     else if (s.do === 'together') got.push(await Promise.all(s.calls!.map((c) => attempt(() => db.facade[c.entry!](input(c))))));
     else if (s.do === 'after') got.push(await attempt(() => db.late!(() => db.facade[s.entry!](input(s)))));
     else if (s.do === 'tx') got.push(await transactionStep(db, s));
+    else if (s.do === 'watch') {
+      const { sees, stop } = watching(s.refuse);
+      try { got.push({ steps: await steps(db, s.steps!, false), sees }); } finally { stop(); }
+    }
     else {
       let failed: unknown;
       got.push(await attempt(async () => { try { return await db.facade[s.entry!](input(s)); } catch (e) { failed = e; throw e; } }));
@@ -94,7 +111,7 @@ async function transactionStep(db: Db, s: Step): Promise<unknown> {
     await db.tx(async () => {
       try { inner = await steps(db, s.steps!, true); } catch (e) { if (!(e instanceof Escaped)) throw e; inner = e.got; throw e.failed; }
       if (s.end === 'rollback') throw new Rollback('rollback');
-    });
+    }, s.connection ?? undefined);
   } catch (e) {
     if (!(e instanceof Rollback)) return { steps: inner, ...(failure(e) as object) };
   }
@@ -111,6 +128,10 @@ function syncSteps(db: Db, list: readonly Step[], inTx: boolean): unknown[] {
     else if (s.do === 'query') got.push(tryIt(() => db.query(s.sql!)));
     else if (s.do === 'share') got.push(tryIt(() => share(db.facade[s.entry!](input(s)), s)));
     else if (s.do === 'together') got.push(s.calls!.map((c) => tryIt(() => db.facade[c.entry!](input(c)))));
+    else if (s.do === 'watch') {
+      const { sees, stop } = watching(s.refuse);
+      try { got.push({ steps: syncSteps(db, s.steps!, false), sees }); } finally { stop(); }
+    }
     else if (s.do === 'tx') {
       let inner: unknown[] = [];
       try {
@@ -134,21 +155,38 @@ function syncSteps(db: Db, list: readonly Step[], inTx: boolean): unknown[] {
 interface Module { bindTyped(h: unknown): Facade; bindTypedAsync(h: unknown): Facade }
 const load = async (dialect: string): Promise<Module> => (await import(join(modules, `${dialect}.mjs`))) as Module;
 
-async function openServer(dialect: 'postgres' | 'mysql', maxPool: number | null): Promise<Db> {
+type Server = 'postgres' | 'mysql';
+async function onServer(dialect: Server, ctx: PooledAsyncContext, close: () => unknown): Promise<Db> {
   const mod = await load(dialect);
-  const built = buildRoutingConfig([{
-    config: { driver: dialect, ...(dialect === 'postgres' ? PG : MY), ...(maxPool === null ? {} : { maxPool }) },
-    poolFactory: dialect === 'postgres' ? pgPoolFactory(pg as never) : mysqlPoolFactory(mysql as never),
-  }] as never);
-  const ctx = new PooledAsyncContext(built.routing);
   const db: Db = {
     facade: mod.bindTypedAsync(leafHandlersAsync({ execAsync: ctx, dialect })),
     sql: (t) => runAsync(ctx, t, []),
     query: (t) => executeAsync(ctx, t, []),
-    tx: (body) => transaction(ctx, async () => { db.late = AsyncResource.bind((call: () => unknown) => call()); await body(); }, {}, dialect),
-    close: () => built.close(),
+    tx: (body, connection) => transaction(ctx, async () => { db.late = AsyncResource.bind((call: () => unknown) => call()); await body(); }, {}, dialect, undefined, connection),
+    close,
   };
   return db;
+}
+/** runtime が作る pool。`at` は、つなぐ先を替える欄。 */
+const routing = (dialect: Server, maxPool: number | null, at: object = {}) => buildRoutingConfig([{
+  config: { driver: dialect, ...(dialect === 'postgres' ? PG : MY), ...(maxPool === null ? {} : { maxPool }), ...at },
+  poolFactory: dialect === 'postgres' ? pgPoolFactory(pg as never) : mysqlPoolFactory(mysql as never),
+}] as never);
+function openServer(dialect: Server, maxPool: number | null): Promise<Db> {
+  const built = routing(dialect, maxPool);
+  return onServer(dialect, new PooledAsyncContext(built.routing), () => built.close());
+}
+/** 4 つの DB を、既定と main の、読み取り用と書き込み用にする。 */
+function openRoutes(dialect: Server): Promise<Db> {
+  const [dr, dw, mr, mw] = ['dr', 'dw', 'mr', 'mw'].map((s) => routing(dialect, null, dialect === 'postgres' ? { searchPath: `confm_${s}` } : { database: `scp_confm_${s}` }));
+  const pool = (b: typeof dr) => b.routing.registry.pairFor(undefined).writer;
+  const registry = ConnectionRegistry.fromDefault({ reader: pool(dr), writer: pool(dw) }).add('main', { reader: pool(mr), writer: pool(mw) }).build();
+  return onServer(dialect, new PooledAsyncContext({ registry, sticky: new WriterStickyClock({}) }), () => Promise.all([dr, dw, mr, mw].map((b) => b.close())));
+}
+/** 利用者が driver の普通の作り方で開いた pool。 */
+function openPlain(dialect: Server): Promise<Db> {
+  const pool = dialect === 'postgres' ? new pg.Pool(PG) : mysql.createPool(MY);
+  return onServer(dialect, new PooledAsyncContext(dialect === 'postgres' ? pgConnectionPool(pool as never) : mysqlConnectionPool(pool as never)), () => pool.end());
 }
 async function openSqlite(): Promise<Db> {
   const mod = await load('sqlite');
@@ -190,14 +228,24 @@ if (mode === 'create' || mode === 'drop') {
   process.exit(0);
 }
 for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
+  const runCase = async (db: Db, c: PlanCase, reset: Db): Promise<void> => {
+    for (const s of plan[dialect].reset) await reset.sql(s);
+    // 1 つの手順を、1 つのリクエストとして流す（書き込んだ直後の読み取りの行き先は、リクエストごとに決まる）。
+    write({ dialect, case: c.n, got: dialect === 'sqlite' ? syncSteps(db, c.steps, false) : await Middleware.run(() => steps(db, c.steps, false)) });
+  };
+  const cases = plan[dialect].cases.filter((c) => !c.except.includes('ts'));
+  // 普通の接続を先に流す。runtime が pool を作ると、pg の型の変換の設定が、処理全体で変わるため。
+  if (dialect !== 'sqlite') {
+    const plain = await openPlain(dialect);
+    for (const c of cases.filter((x) => x.plain)) await runCase(plain, c, plain);
+    await plain.close();
+  }
   const main = dialect === 'sqlite' ? await openSqlite() : await openServer(dialect, null);
   const [{ v }] = (await main.query(dialect === 'sqlite' ? 'SELECT sqlite_version() AS v' : 'SELECT version() AS v')) as { v: string }[];
   write({ dialect, driver: `${DRIVER[dialect]} ${version(DRIVER[dialect])}`, db: v, runtime: `node ${process.version}` });
-  for (const c of plan[dialect].cases) {
-    if (c.except.includes('ts')) continue;
-    for (const s of plan[dialect].reset) await main.sql(s);
-    const db = c.maxPool === null || dialect === 'sqlite' ? main : await openServer(dialect, c.maxPool);
-    write({ dialect, case: c.n, got: dialect === 'sqlite' ? syncSteps(db, c.steps, false) : await steps(db, c.steps, false) });
+  for (const c of cases.filter((x) => dialect === 'sqlite' || !x.plain)) {
+    const db = dialect === 'sqlite' || (c.maxPool === null && !c.routes) ? main : c.routes ? await openRoutes(dialect) : await openServer(dialect, c.maxPool);
+    await runCase(db, c, main);
     if (db !== main) await db.close();
   }
   await main.close();

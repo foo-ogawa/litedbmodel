@@ -23,25 +23,30 @@ import (
 )
 
 type step struct {
-	Do     string `json:"do"`
-	SQL    string `json:"sql"`
-	Call   int    `json:"call"`
-	End    string `json:"end"`
-	Steps  []step `json:"steps"`
-	Calls  []step `json:"calls"`
-	Field  string `json:"field"`
-	Column string `json:"column"`
+	Do         string `json:"do"`
+	SQL        string `json:"sql"`
+	Call       int    `json:"call"`
+	End        string `json:"end"`
+	Connection string `json:"connection"`
+	Refuse     string `json:"refuse"`
+	Steps      []step `json:"steps"`
+	Calls      []step `json:"calls"`
+	Field      string `json:"field"`
+	Column     string `json:"column"`
 }
 type scenario struct {
 	N       int      `json:"n"`
 	Except  []string `json:"except"`
 	MaxPool *int     `json:"maxPool"`
+	Routes  bool     `json:"routes"`
+	Plain   bool     `json:"plain"`
 	Steps   []step   `json:"steps"`
 }
 type dialectPlan struct {
 	DDL   []string   `json:"ddl"`
 	Reset []string   `json:"reset"`
 	Cases []scenario `json:"cases"`
+	Site  string     `json:"site"`
 }
 type object = map[string]any
 
@@ -153,10 +158,6 @@ type db struct {
 	exec    *rt.ExecutionContext
 	late    context.Context
 }
-type escaped struct {
-	got    []any
-	failed error
-}
 
 var errRollback = errors.New("rollback")
 
@@ -199,6 +200,19 @@ func (d *db) steps(ctx context.Context, exec *rt.ExecutionContext, list []step, 
 			got = append(got, out)
 		case "after":
 			got = append(got, attempt(func() (any, error) { return table[s.Call](d.late) }))
+		case "watch":
+			sees := []string{}
+			stop := rt.RegisterMiddleware(context.Background(), rt.NewMiddleware(rt.MiddlewareConfig{Execute: func(_ any, next rt.ExecNext, sql string, args []any) (any, error) {
+				word := strings.ToUpper(strings.Fields(sql)[0])
+				sees = append(sees, word)
+				if word == s.Refuse {
+					return nil, errors.New("refused")
+				}
+				return next(sql, args)
+			}}).Descriptor())
+			inner, _ := d.steps(ctx, exec, s.Steps, false)
+			stop()
+			got = append(got, object{"steps": inner, "sees": sees})
 		case "tx":
 			got = append(got, d.tx(exec, s))
 		default:
@@ -214,6 +228,9 @@ func (d *db) steps(ctx context.Context, exec *rt.ExecutionContext, list []step, 
 
 func (d *db) tx(exec *rt.ExecutionContext, s step) object {
 	var inner []any
+	if s.Connection != "" {
+		exec = exec.WithConnectionName(s.Connection)
+	}
 	_, err := rt.Transaction(exec, d.dialect, rt.DefaultTransactionOptions(), func(tx *rt.ExecutionContext) (any, error) {
 		ctx := rt.BindLeafTransport(tx, d.dialect)
 		d.late = ctx
@@ -240,34 +257,108 @@ func config(dialect string, maxPool *int) (rt.ConnectionConfig, rt.PoolFactory) 
 	port, _ := strconv.Atoi(env("TEST_MYSQL_PORT", "3307"))
 	return rt.ConnectionConfig{Driver: dialect, Host: env("TEST_MYSQL_HOST", "127.0.0.1"), Port: port, User: env("TEST_MYSQL_USER", "testuser"), Password: env("TEST_MYSQL_PASSWORD", "testpass"), Database: env("TEST_MYSQL_DB", "testdb"), MaxPool: maxPool}, rt.MysqlPoolFactory()
 }
-func server(dialect string, maxPool *int) (*db, func()) {
-	cfg, factory := config(dialect, maxPool)
-	built, err := rt.BuildRoutingConfig([]rt.ConnectionSetup{{Config: cfg, PoolFactory: factory}}, rt.StickyOptions{})
+func built(cfg rt.ConnectionConfig, factory rt.PoolFactory) rt.BuiltRouting {
+	b, err := rt.BuildRoutingConfig([]rt.ConnectionSetup{{Config: cfg, PoolFactory: factory}}, rt.StickyOptions{})
 	must(err)
-	return &db{dialect: dialect, exec: rt.ContextForRouting(built.Routing, nil)}, func() { _ = built.Close() }
+	return b
+}
+func server(dialect string, maxPool *int) (*db, func()) {
+	b := built(config(dialect, maxPool))
+	return &db{dialect: dialect, exec: rt.ContextForRouting(b.Routing, nil)}, func() { _ = b.Close() }
+}
+
+// routes は、4 つの DB を、既定と main の、読み取り用と書き込み用にする。
+func routes(dialect string, site string) (*db, func()) {
+	sites := []string{"dr", "dw", "mr", "mw"}
+	pools := make([]rt.Pool, len(sites))
+	closers := []func(){}
+	if dialect == "sqlite" {
+		folder, err := os.MkdirTemp("", "confm")
+		must(err)
+		closers = append(closers, func() { _ = os.RemoveAll(folder) })
+		for i, s := range sites {
+			raw, err := sql.Open("sqlite", folder+"/"+s)
+			must(err)
+			raw.SetMaxOpenConns(1)
+			_, err = raw.Exec(site)
+			must(err)
+			for _, other := range sites {
+				_, err = raw.Exec("ATTACH '" + folder + "/" + other + "' AS confm_" + other)
+				must(err)
+			}
+			pools[i] = rt.NewSQLDBPool(raw, 0)
+			closers = append(closers, func() { _ = raw.Close() })
+		}
+	} else {
+		for i, s := range sites {
+			cfg, factory := config(dialect, nil)
+			if dialect == "postgres" {
+				cfg.SearchPath = "confm_" + s
+			} else {
+				cfg.Database = "scp_confm_" + s
+			}
+			b := built(cfg, factory)
+			pair, err := b.Routing.Registry.PairFor("")
+			must(err)
+			pools[i] = pair.Writer
+			closers = append(closers, func() { _ = b.Close() })
+		}
+	}
+	registry, err := rt.RegistryFromDefault(rt.ReaderWriterPools{Reader: pools[0], Writer: pools[1]}).Add("main", rt.ReaderWriterPools{Reader: pools[2], Writer: pools[3]}).Build()
+	must(err)
+	return &db{dialect: dialect, exec: rt.ContextForRouting(rt.RoutingConfig{Registry: registry, Sticky: rt.NewWriterStickyClock(rt.StickyOptions{})}, nil)}, func() {
+		slices.Reverse(closers)
+		for _, c := range closers {
+			c()
+		}
+	}
+}
+
+func dsn(dialect string) string {
+	cfg, _ := config(dialect, nil)
+	if dialect == "postgres" {
+		return fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", cfg.User, cfg.Password, cfg.Host, cfg.Port, cfg.Database)
+	}
+	return fmt.Sprintf("%s:%s@tcp(%s:%d)/%s", cfg.User, cfg.Password, cfg.Host, cfg.Port, cfg.Database)
+}
+
+// plain は、利用者が普通に開いた *sql.DB。
+func plain(dialect string, ddl []string) (*db, func()) {
+	name, at := map[string]string{"sqlite": "sqlite", "postgres": "pgx", "mysql": "mysql"}[dialect], ":memory:"
+	if dialect != "sqlite" {
+		at = dsn(dialect)
+	}
+	raw, err := sql.Open(name, at)
+	must(err)
+	if dialect == "sqlite" {
+		raw.SetMaxOpenConns(1)
+		fill(raw, ddl)
+	}
+	return &db{dialect: dialect, exec: rt.ContextForDB(raw)}, func() { _ = raw.Close() }
+}
+func fill(raw *sql.DB, ddl []string) {
+	for _, s := range ddl {
+		if _, err := raw.Exec(s); err != nil {
+			must(fmt.Errorf("%s: %w", s, err))
+		}
+	}
 }
 
 // open は、DB を開く。SQLite の時だけ、ここで表を作る。
 func open(dialect string, ddl []string) *sql.DB {
 	var raw *sql.DB
 	var err error
-	cfg, _ := config(dialect, nil)
 	switch dialect {
 	case "sqlite":
 		raw, err = rt.OpenSqlite("file::memory:", rt.SqliteOptions{MaxOpenConns: 1})
 	case "postgres":
-		raw, err = rt.OpenPostgres(fmt.Sprintf("postgres://%s:%s@%s:%d/%s?sslmode=disable", cfg.User, cfg.Password, cfg.Host, cfg.Port, cfg.Database))
+		raw, err = rt.OpenPostgres(dsn(dialect))
 	default:
-		raw, err = rt.OpenMysql(fmt.Sprintf("%s:%s@tcp(%s:%d)/%s", cfg.User, cfg.Password, cfg.Host, cfg.Port, cfg.Database))
+		raw, err = rt.OpenMysql(dsn(dialect))
 	}
 	must(err)
-	if dialect != "sqlite" {
-		return raw
-	}
-	for _, s := range ddl {
-		if _, err := raw.Exec(s); err != nil {
-			must(fmt.Errorf("%s: %w", s, err))
-		}
+	if dialect == "sqlite" {
+		fill(raw, ddl)
 	}
 	return raw
 }
@@ -306,13 +397,22 @@ func main() {
 			if slices.Contains(c.Except, "go") {
 				continue
 			}
-			for _, s := range p.Reset {
-				_, err := rt.Run(main.exec, s, nil, rt.StatementIntent{Write: true})
-				must(err)
-			}
 			own, closeOwn := main, func() {}
-			if c.MaxPool != nil && dialect != "sqlite" {
+			switch {
+			case c.Plain:
+				own, closeOwn = plain(dialect, p.DDL)
+			case c.Routes:
+				own, closeOwn = routes(dialect, p.Site)
+			case c.MaxPool != nil && dialect != "sqlite":
 				own, closeOwn = server(dialect, c.MaxPool)
+			}
+			reset := main.exec
+			if c.Plain {
+				reset = own.exec
+			}
+			for _, s := range p.Reset {
+				_, err := rt.Run(reset, s, nil, rt.StatementIntent{Write: true})
+				must(err)
 			}
 			got, _ := own.steps(rt.BindLeafTransport(own.exec, dialect), own.exec, c.Steps, false)
 			write(object{"dialect": dialect, "case": c.N, "got": got})

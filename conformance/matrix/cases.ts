@@ -1,4 +1,5 @@
 /** 表の手順と期待値。型ごとの値は `values.ts` から作る。 */
+import { CONNECTIONS } from './route-cases';
 import { textOf, typesOf, KEY_TYPES } from './values';
 import { VECTORS } from './vectors';
 import {
@@ -169,5 +170,5 @@ const TIMEZONES: readonly Case[] = [
 
 /** 全部の手順。 */
 export const CASES: readonly Case[] = [
-  ...SHAPES, ...SHARED, ...WRITES, ...DIALECTS.flatMap((d) => [...valueCases(d), ...keyCases(d)]), ...TIMEZONES, ...COUNTS, ...FAILURES, ...TRANSACTIONS, ...POOL, ...VECTORS,
+  ...SHAPES, ...SHARED, ...WRITES, ...DIALECTS.flatMap((d) => [...valueCases(d), ...keyCases(d)]), ...TIMEZONES, ...COUNTS, ...FAILURES, ...TRANSACTIONS, ...POOL, ...CONNECTIONS, ...VECTORS,
 ];

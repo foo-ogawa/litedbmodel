@@ -6,6 +6,7 @@ import type { Column } from '../../src/Column';
 import { belongsTo, column, hasMany, model } from '../../src/decorators';
 import type { DeriveColumnsOptions, DialectName, EmitSpec, Endpoint, EndpointSet, ModelClassLike } from '../../src/scp/index';
 import { emitSpecFor } from '../harness';
+import { createSites, dropSites } from './routes';
 import { KEY_TYPES, typesOf, type TypeRow } from './values';
 
 /** 部品。名前は一意、数量は NOT NULL と CHECK。 */
@@ -78,6 +79,18 @@ class MxLoose {
 class MxDropped {
   @column.number({ primaryKey: true }) id?: number;
   @column.text() label?: string;
+}
+
+/** 文の行き先を見る表。既定の DB と、名前付きの DB（main）。 */
+@model('confm_routes')
+class MxRoute {
+  @column.number({ primaryKey: true }) id?: number;
+  @column.text() name?: string;
+}
+@model('confm_routes', { connection: 'main' })
+class MxNamed {
+  @column.number({ primaryKey: true }) id?: number;
+  @column.text() name?: string;
 }
 
 /** 列の型を違えて宣言したモデル。`name` は文字列の列。 */
@@ -175,6 +188,15 @@ const COMMON: EndpointSet = {
   removeItem: { kind: 'delete', model: MxItem, where: [eq('id')] },
   removeItemBack: { kind: 'delete', model: MxItem, where: [eq('id')], returning: ['id', 'name'] },
   removeGrpBack: { kind: 'delete', model: MxItem, where: [eq('grp')], returning: ['id', 'name'] },
+  // ── 行き先 ──
+  routeById: { kind: 'read', model: MxRoute, where: [eq('id')] },
+  createRoute: { kind: 'create', model: MxRoute, values: values('id', 'name') },
+  createRouteBack: { kind: 'create', model: MxRoute, values: values('id', 'name'), returning: ['id', 'name'] },
+  namedById: { kind: 'read', model: MxNamed, where: [eq('id')] },
+  createNamed: { kind: 'create', model: MxNamed, values: values('id', 'name') },
+  createNamedBack: { kind: 'create', model: MxNamed, values: values('id', 'name'), returning: ['id', 'name'] },
+  renameNamedBack: { kind: 'update', model: MxNamed, set: values('name'), where: [eq('id')], returning: ['id', 'name'] },
+  removeNamedBack: { kind: 'delete', model: MxNamed, where: [eq('id')], returning: ['id', 'name'] },
   // ── 失敗 ──
   /** 並びの書き方を誤った文。 */
   brokenOrder: { kind: 'read', model: MxItem, order: 'id ASC ASC' },
@@ -186,7 +208,7 @@ export function specFor(dialect: DialectName, leafImport: string): EmitSpec {
   const types = typesOf(dialect);
   const Value = valuesModel(types);
   const endpoints: Record<string, Endpoint> = { ...COMMON };
-  const models: Record<string, unknown> = { MxItem, MxPart, MxTag, MxPair, MxAuto, MxLoose, MxDropped };
+  const models: Record<string, unknown> = { MxItem, MxPart, MxTag, MxPair, MxAuto, MxLoose, MxDropped, MxRoute, MxNamed };
   const columnTypes: Record<string, string> = { wrong: 'BIGINT' };
   for (const t of types) {
     columnTypes[t.name] = t.declared;
@@ -217,7 +239,7 @@ export function specFor(dialect: DialectName, leafImport: string): EmitSpec {
 /** 表を消す文と、作る文。どの表も `confm_` で始まる。 */
 export function drop(dialect: DialectName): string[] {
   const names = ['confm_tags', 'confm_parts', 'confm_items', 'confm_pairs', 'confm_autos', 'confm_loose', 'confm_dropped', 'confm_values', ...KEY_TYPES[dialect].flatMap((k) => [`confm_kc_${k}`, `confm_kp_${k}`])];
-  return [...names.map((t) => `DROP TABLE IF EXISTS ${t}`), ...(dialect === 'postgres' ? ['DROP FUNCTION IF EXISTS confm_drop_row'] : [])];
+  return [...names.map((t) => `DROP TABLE IF EXISTS ${t}`), ...(dialect === 'postgres' ? ['DROP FUNCTION IF EXISTS confm_drop_row'] : []), ...dropSites(dialect)];
 }
 
 export function ddl(dialect: DialectName): string[] {
@@ -229,6 +251,7 @@ export function ddl(dialect: DialectName): string[] {
 
   return [
     ...drop(dialect),
+    ...createSites(dialect),
     'CREATE TABLE confm_items (id INT PRIMARY KEY, grp INT NOT NULL, name VARCHAR(40) UNIQUE, qty INT NOT NULL, CONSTRAINT confm_qty CHECK (qty >= 0))',
     'CREATE TABLE confm_parts (id INT PRIMARY KEY, item_id INT NOT NULL, label VARCHAR(40), FOREIGN KEY (item_id) REFERENCES confm_items (id))',
     'CREATE TABLE confm_tags (id INT PRIMARY KEY, part_id INT NOT NULL, word VARCHAR(40))',

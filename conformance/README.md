@@ -121,6 +121,7 @@ middleware と振り分け）の表を `.generated-livedb/matrix/table.md` に�
 | `model.ts` | 手順と期待値の書き方 |
 | `declare.ts`・`values.ts` | モデル・入口・DDL と、型ごとの境界の値 |
 | `cases.ts`・`vectors.ts` | 手順と期待値（`vectors.ts` は、`vectors/exec.json` を SQLite でも 5 言語で流す） |
+| `route-cases.ts`・`routes.ts` | 文の行き先（読み書きの振り分け・名前付きの DB・手で書いた `@behavior`）、middleware、利用者が開いた接続 |
 | `coverage.ts` | 項目ごとの細目と、対象外にする理由 |
 | `build.ts` | 5 言語の生成コードと、手順の書き出し |
 | `exec/` | 言語ごとの実行役。手順を流して、起きた事を書き出すだけ（期待値を持たない） |

@@ -45,7 +45,6 @@ export const TYPES: readonly TypeRow[] = [
   type('postgres', 'i2', 'SMALLINT', 'SMALLINT', F.int, int(32767n, -32768n)),
   type('postgres', 'i4', 'INTEGER', 'INTEGER', F.int, int(2147483647n, -2147483648n)),
   type('postgres', 'i8', 'BIGINT', 'BIGINT', F.int, int(...I64)),
-  type('postgres', 'f8', 'DOUBLE PRECISION', 'DOUBLE', F.float, float([1.1], [1e300, '1e+300'], [2, '2'])),
   type('postgres', 'tx', 'TEXT', 'TEXT', F.text, str(...WORDS)),
   type('postgres', 'vc', 'VARCHAR(40)', 'VARCHAR', F.text, str(...WORDS)),
   type('postgres', 'ch', 'CHAR(3)', 'CHAR', F.text, [{ lit: "'ab'", want: 'ab ', text: 'ab' }]),

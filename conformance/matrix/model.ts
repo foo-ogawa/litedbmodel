@@ -38,8 +38,10 @@ export type Step =
   | { readonly do: 'sql'; readonly sql: string; readonly expect?: Expect }
   /** DB の状態を、文字列にして読む。 */
   | { readonly do: 'query'; readonly sql: string; readonly expect: Expect }
-  /** トランザクション。`end` が `rollback` なら、最後に例外を投げて取り消す。 */
-  | { readonly do: 'tx'; readonly steps: readonly Step[]; readonly end: 'commit' | 'rollback'; readonly expect?: Expect }
+  /** トランザクション。`end` が `rollback` なら、最後に例外を投げて取り消す。`connection` は、名前付きの DB で開く時。 */
+  | { readonly do: 'tx'; readonly steps: readonly Step[]; readonly end: 'commit' | 'rollback'; readonly connection?: string; readonly expect?: Expect }
+  /** middleware を登録して手順を流す。通った文の最初の語を、順に `sees` と照らす。`refuse` の語で始まる文は、middleware が断る。 */
+  | { readonly do: 'watch'; readonly steps: readonly Step[]; readonly sees: readonly string[]; readonly refuse?: string }
   /** 直前に終わったトランザクションの本体に渡された ctx で、入口を呼ぶ。 */
   | { readonly do: 'after'; readonly entry: string; readonly input: Input; readonly expect: Expect }
   /** 一覧の 1 行目の親子の子（`field`）の `column` を書き換え、2 行目の同じ列を返す。同じ子を 2 つの親が持つ時、値が別かが分かる。 */
@@ -64,6 +66,10 @@ export interface Case {
   readonly on?: readonly Dialect[];
   /** その driver に無い機能。 */
   readonly except?: Except;
+  /** 読み取り用・書き込み用と、名前付きの DB（main）の読み取り用・書き込み用を、別々の DB につなぐ（`routes.ts`）。 */
+  readonly routes?: true;
+  /** 利用者が、driver の普通の作り方で開いた接続を渡す。 */
+  readonly plain?: true;
   /** 接続の上限。書くと、この手順だけの pool を作る。 */
   readonly maxPool?: number;
   readonly steps: (dialect: Dialect) => readonly Step[];
@@ -74,7 +80,7 @@ export const fails = (f: Failure): Expect => ({ fails: f });
 export const call = (entry: string, input: Input, expect: Expect): Step => ({ do: 'call', entry, input, expect });
 export const sql = (text: string): Step => ({ do: 'sql', sql: text });
 export const query = (text: string, rows: Value): Step => ({ do: 'query', sql: text, expect: value(rows) });
-export const tx = (steps: readonly Step[], end: 'commit' | 'rollback' = 'commit', expect?: Expect): Step => ({ do: 'tx', steps, end, ...(expect === undefined ? {} : { expect }) });
+export const tx = (steps: readonly Step[], end: 'commit' | 'rollback' = 'commit', expect?: Expect, connection?: string): Step => ({ do: 'tx', steps, end, ...(expect === undefined ? {} : { expect }), ...(connection === undefined ? {} : { connection }) });
 
 /** まとめて書く入口の引数。PostgreSQL は列ごとの配列、MySQL・SQLite は行の配列。 */
 export function batch(dialect: Dialect, rows: readonly { readonly [column: string]: Value }[]): Input {
