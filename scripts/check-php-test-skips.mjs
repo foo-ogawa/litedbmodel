@@ -114,6 +114,7 @@ const SKIP_BUDGET = 0;
  */
 const PROVIDERS = [
   'LiteDbModel\\Runtime\\Tests\\ConnRetryLiveTest::dialects',
+  'LiteDbModel\\Runtime\\Tests\\ConnRetryLiveTest::withSettings',
   'LiteDbModel\\Runtime\\Tests\\FieldLiveTest::dialects',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::liveDrivers',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareTest::rawExecuteRoutingCases',
@@ -148,6 +149,9 @@ const LIVE_TESTS = [
   'LiteDbModel\\Runtime\\Tests\\ConformanceCorpusTest::testCorpusIsTheSupportedVersion',
   'LiteDbModel\\Runtime\\Tests\\ConformanceCorpusTest::testEveryVectorNamesAnEndpointTheGeneratedModuleExposes',
   'LiteDbModel\\Runtime\\Tests\\ConformanceCorpusTest::testLiveDbConformanceAllVectorsPass',
+  'LiteDbModel\\Runtime\\Tests\\ConnRetryLiveTest::testARefusedSettingIsNotALostConnection',
+  'LiteDbModel\\Runtime\\Tests\\ConnRetryLiveTest::testATransactionOnALostConnectionOfTheApplication',
+  'LiteDbModel\\Runtime\\Tests\\ConnRetryLiveTest::testATransactionReplacesALostConnection',
   'LiteDbModel\\Runtime\\Tests\\ConnRetryLiveTest::testTransactionRetryAfterAdminShutdownCommitsOnce',
   'LiteDbModel\\Runtime\\Tests\\ConnRetryLiveTest::testTransactionRetryAfterTheConnectionWasKilledCommitsOnce',
   'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testActiveTxPinTakesPrecedenceOverRouting',

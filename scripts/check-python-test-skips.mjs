@@ -457,6 +457,8 @@ const OFFLINE_CHECKS = [
   'test_conformance_corpus.py::test_corpus_covers_both_live_dialects_with_the_same_cases',
   'test_conformance_corpus.py::test_corpus_is_the_supported_version',
   'test_conformance_corpus.py::test_every_vector_names_an_endpoint_the_generated_module_exposes',
+  // SQLite alone, in a file whose other tests need the servers.
+  'test_rt_livedb.py::test_an_in_memory_sqlite_connection_enforces_foreign_keys',
 ];
 const nodeId = (l) => `tests/${l}`;
 if (problems.length === 0) {
