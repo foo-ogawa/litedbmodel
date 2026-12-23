@@ -84,7 +84,7 @@ export function mysqlKeyRead(sqlType: string | undefined): { type: string; text:
  * How MySQL reads a JSON element for a column of the DECLARED SQL type `sqlType`: the `JSON_TABLE`
  * column type, and whether the read is the element's unquoted text. The ONE rule every MySQL
  * single-JSON-param form types a column by when the schema is known — the keys ({@link mysqlKeyRead})
- * and the booleans of the batch write rows (`json-batch.ts` `mysqlJsonTableColumn`):
+ * and the integers and booleans of the batch write rows (`json-batch.ts` `mysqlJsonTableColumn`):
  * integer / boolean / DECIMAL / NUMERIC → `DECIMAL(65,30)`, FLOAT / DOUBLE → `DOUBLE`, everything else
  * → `JSON` read as text. An unknown SQL type is a hard error ({@link sqlTypeToBcScalar}).
  */
@@ -241,8 +241,8 @@ function integersJson(values: readonly unknown[]): string | undefined {
 const BIGINT_SENTINEL = '\u0000int:';
 
 /** The signed 64-bit range — bc's `int`, and the integers MySQL's JSON `DECIMAL` read takes as numbers (#383). */
-const INT64_MIN = -(2n ** 63n);
-const INT64_MAX = 2n ** 63n - 1n;
+export const INT64_MIN = -(2n ** 63n);
+export const INT64_MAX = 2n ** 63n - 1n;
 
 /**
  * The ONE JSON-param serializer every single-JSON-param form goes through — the array/tuple sets here and

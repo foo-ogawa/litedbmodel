@@ -84,18 +84,18 @@ describe('values', () => {
     expect(await inTx(onMysql, () => onMysql.query(insert, [1, '"s"']))).toEqual([{ id: 1n, j: '"s"' }]);
   });
 
-  it('mysql: a batch write saves a boolean the driver writes as `true`, and every digit of a decimal', async () => {
+  it('mysql: a batch write saves a boolean the driver writes as `true`, an integer in a BIT column, and every digit of a decimal', async () => {
     const T2 = `${T}_b`;
     const [WIDE, OTHER] = ['1'.repeat(50), '2'.repeat(60)];
-    const columnTypes = { id: 'INTEGER', ok: 'BOOLEAN', d: 'DECIMAL(65,0)', f: 'DOUBLE' };
-    const insert = mysqlInsertJson({ tableName: T2, columns: ['id', 'ok', 'd', 'f'], records: [], columnTypes }).sql;
-    const update = mysqlUpdateManyJson({ tableName: T2, keyColumns: ['id'], updateColumns: ['ok', 'd', 'f'], records: [], columnTypes }).sql;
-    const saved = async (): Promise<unknown> => (await myPool.query(`SELECT ok, CAST(d AS CHAR) AS d, f FROM ${T2} ORDER BY id`))[0];
-    await myPool.query(`CREATE TABLE ${T2} (id INT PRIMARY KEY, ok BOOLEAN, d DECIMAL(65,0), f DOUBLE)`);
-    await myPool.query(insert, [`[{"id":1,"ok":true,"d":"${WIDE}","f":0.1},{"id":2,"ok":null,"d":null,"f":null}]`]);
-    expect(await saved()).toEqual([{ ok: 1n, d: WIDE, f: 0.1 }, { ok: null, d: null, f: null }]);
-    await myPool.query(update, [`[{"id":1,"ok":false,"d":"${OTHER}","f":1e-7},{"id":2,"ok":true,"d":"3","f":2}]`]);
-    expect(await saved()).toEqual([{ ok: 0n, d: OTHER, f: 1e-7 }, { ok: 1n, d: '3', f: 2 }]);
+    const columnTypes = { id: 'INTEGER', ok: 'BOOLEAN', d: 'DECIMAL(65,0)', f: 'DOUBLE', bits: 'INTEGER' };
+    const insert = mysqlInsertJson({ tableName: T2, columns: ['id', 'ok', 'd', 'f', 'bits'], records: [], columnTypes }).sql;
+    const update = mysqlUpdateManyJson({ tableName: T2, keyColumns: ['id'], updateColumns: ['ok', 'd', 'f', 'bits'], records: [], columnTypes }).sql;
+    const saved = async (): Promise<unknown> => (await myPool.query(`SELECT ok, CAST(d AS CHAR) AS d, f, bits + 0 AS bits FROM ${T2} ORDER BY id`))[0];
+    await myPool.query(`CREATE TABLE ${T2} (id INT PRIMARY KEY, ok BOOLEAN, d DECIMAL(65,0), f DOUBLE, bits BIT(8))`);
+    await myPool.query(insert, [`[{"id":1,"ok":true,"d":"${WIDE}","f":0.1,"bits":5},{"id":2,"ok":null,"d":null,"f":null,"bits":null}]`]);
+    expect(await saved()).toEqual([{ ok: 1n, d: WIDE, f: 0.1, bits: 5n }, { ok: null, d: null, f: null, bits: null }]);
+    await myPool.query(update, [`[{"id":1,"ok":false,"d":"${OTHER}","f":1e-7,"bits":255},{"id":2,"ok":true,"d":"3","f":2,"bits":0}]`]);
+    expect(await saved()).toEqual([{ ok: 0n, d: OTHER, f: 1e-7, bits: 255n }, { ok: 1n, d: '3', f: 2, bits: 0n }]);
   });
 
   it('postgres arrays: every element in the form of its declared type', async () => {

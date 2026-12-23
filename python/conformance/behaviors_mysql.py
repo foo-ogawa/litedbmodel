@@ -900,7 +900,7 @@ def typed_rows():
 
 def create_tags(rows):
     try:
-        return rt.execute("INSERT INTO conf_tags (id, label, post_id) SELECT JSON_UNQUOTE(jt.id), JSON_UNQUOTE(jt.label), JSON_UNQUOTE(jt.post_id) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', label JSON PATH '$.label', post_id JSON PATH '$.post_id')) jt", (rt.json_array(rows),))
+        return rt.execute("INSERT INTO conf_tags (id, label, post_id) SELECT jt.id, JSON_UNQUOTE(jt.label), jt.post_id FROM JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', label JSON PATH '$.label', post_id DECIMAL(65,30) PATH '$.post_id')) jt", (rt.json_array(rows),))
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
 
@@ -942,7 +942,7 @@ def create_line(orderId=None, lineNo=None, sku=None):
 
 def create_tags_returning(rows):
     try:
-        rows = rt.query("INSERT INTO conf_tags (id, label, post_id) SELECT JSON_UNQUOTE(jt.id), JSON_UNQUOTE(jt.label), JSON_UNQUOTE(jt.post_id) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', label JSON PATH '$.label', post_id JSON PATH '$.post_id')) jt RETURNING id, label /*scp:pk=id;ai=*/", (rt.json_array(rows),), ("id", "label"), write=True)
+        rows = rt.query("INSERT INTO conf_tags (id, label, post_id) SELECT jt.id, JSON_UNQUOTE(jt.label), jt.post_id FROM JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', label JSON PATH '$.label', post_id DECIMAL(65,30) PATH '$.post_id')) jt RETURNING id, label /*scp:pk=id;ai=*/", (rt.json_array(rows),), ("id", "label"), write=True)
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
     result = []
@@ -1018,7 +1018,7 @@ def rename_notes(rows):
 
 def create_stamps(rows):
     try:
-        return rt.execute("INSERT INTO conf_stamps (at, id) SELECT JSON_UNQUOTE(jt.at), JSON_UNQUOTE(jt.id) FROM JSON_TABLE(?, '$[*]' COLUMNS(at JSON PATH '$.at', id JSON PATH '$.id')) jt", (rt.json_array(rows),))
+        return rt.execute("INSERT INTO conf_stamps (at, id) SELECT JSON_UNQUOTE(jt.at), jt.id FROM JSON_TABLE(?, '$[*]' COLUMNS(at JSON PATH '$.at', id DECIMAL(65,30) PATH '$.id')) jt", (rt.json_array(rows),))
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
 

@@ -1093,7 +1093,7 @@ namespace {
         public static function createTags(array $rows): \stdClass
         {
             try {
-                return (object) Rt::exec("INSERT INTO conf_tags (id, label, post_id) SELECT JSON_UNQUOTE(jt.id), JSON_UNQUOTE(jt.label), JSON_UNQUOTE(jt.post_id) FROM JSON_TABLE(?, '\$[*]' COLUMNS(id JSON PATH '\$.id', label JSON PATH '\$.label', post_id JSON PATH '\$.post_id')) jt", [Rt::jsonArray($rows)]);
+                return (object) Rt::exec("INSERT INTO conf_tags (id, label, post_id) SELECT jt.id, JSON_UNQUOTE(jt.label), jt.post_id FROM JSON_TABLE(?, '\$[*]' COLUMNS(id DECIMAL(65,30) PATH '\$.id', label JSON PATH '\$.label', post_id DECIMAL(65,30) PATH '\$.post_id')) jt", [Rt::jsonArray($rows)]);
             } catch (\Exception $e) {
                 throw self::opFailed("n0", "fail", $e);
             }
@@ -1140,7 +1140,7 @@ namespace {
         public static function createTagsReturning(array $rows): array
         {
             try {
-                $rows = Rt::query("INSERT INTO conf_tags (id, label, post_id) SELECT JSON_UNQUOTE(jt.id), JSON_UNQUOTE(jt.label), JSON_UNQUOTE(jt.post_id) FROM JSON_TABLE(?, '\$[*]' COLUMNS(id JSON PATH '\$.id', label JSON PATH '\$.label', post_id JSON PATH '\$.post_id')) jt RETURNING id, label /*scp:pk=id;ai=*/", [Rt::jsonArray($rows)], ["id", "label"], write: true);
+                $rows = Rt::query("INSERT INTO conf_tags (id, label, post_id) SELECT jt.id, JSON_UNQUOTE(jt.label), jt.post_id FROM JSON_TABLE(?, '\$[*]' COLUMNS(id DECIMAL(65,30) PATH '\$.id', label JSON PATH '\$.label', post_id DECIMAL(65,30) PATH '\$.post_id')) jt RETURNING id, label /*scp:pk=id;ai=*/", [Rt::jsonArray($rows)], ["id", "label"], write: true);
             } catch (\Exception $e) {
                 throw self::opFailed("n0", "fail", $e);
             }
@@ -1230,7 +1230,7 @@ namespace {
         public static function createStamps(array $rows): \stdClass
         {
             try {
-                return (object) Rt::exec("INSERT INTO conf_stamps (at, id) SELECT JSON_UNQUOTE(jt.at), JSON_UNQUOTE(jt.id) FROM JSON_TABLE(?, '\$[*]' COLUMNS(at JSON PATH '\$.at', id JSON PATH '\$.id')) jt", [Rt::jsonArray($rows)]);
+                return (object) Rt::exec("INSERT INTO conf_stamps (at, id) SELECT JSON_UNQUOTE(jt.at), jt.id FROM JSON_TABLE(?, '\$[*]' COLUMNS(at JSON PATH '\$.at', id DECIMAL(65,30) PATH '\$.id')) jt", [Rt::jsonArray($rows)]);
             } catch (\Exception $e) {
                 throw self::opFailed("n0", "fail", $e);
             }

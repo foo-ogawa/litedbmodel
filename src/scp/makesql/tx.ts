@@ -85,6 +85,8 @@ export function literalize(value: unknown): TxExpr {
   // and no value inference. MUST be before the `typeof === 'object'` branch would ever see it (a bigint
   // is a primitive, so it would fall through to the bare `return value`).
   if (typeof value === 'bigint') return { int: value.toString() };
+  // An integral number of more than 53 bits is a float (`1e19` in a DOUBLE column): as a bare node it would be an int the evaluator rejects.
+  if (Number.isInteger(value) && !Number.isSafeInteger(value)) return { float: value };
   if (typeof value === 'object') {
     const obj: Record<string, TxExpr> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) obj[k] = literalize(v);

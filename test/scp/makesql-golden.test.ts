@@ -351,12 +351,13 @@ function renderComponents(components: MakeSQL[], dialect: Dialect): Rendered[] {
 // RESULT PARITY with v1's multi-VALUES is proven on real DBs in json-array-parity.test.ts.
 // ---------------------------------------------------------------------------
 
-/** Infer the MySQL JSON_TABLE COLUMNS type + SELECT expr for a column from EVERY value (golden mirror, #378). */
+/** The MySQL JSON_TABLE COLUMNS type + SELECT expr for a column, from EVERY value (golden mirror, #378). */
 function jtColType(col: string, rows: Record<string, unknown>[]): { t: string; sel: (r: string) => string } {
   const values = rows.map((r) => r[col]).filter((v) => v !== null && v !== undefined);
-  const isInt = (v: unknown) => typeof v === 'boolean' || typeof v === 'bigint' || (typeof v === 'number' && Number.isInteger(v));
+  const isInt = (v: unknown) => typeof v === 'boolean' || ((typeof v === 'bigint' || Number.isInteger(v)) && BigInt.asIntN(64, BigInt(v as number)) === BigInt(v as number));
   if (values.length > 0 && values.every(isInt)) return { t: 'BIGINT', sel: (r) => r };
-  if (values.length > 0 && values.every((v) => isInt(v) || typeof v === 'number')) return { t: 'DECIMAL(65,30)', sel: (r) => r };
+  const short = (v: unknown) => isInt(v) || (typeof v === 'number' && Math.abs(v) >= 1e-13 && Math.abs(v) < 1e35);
+  if (values.length > 0 && values.every(short)) return { t: 'DECIMAL(65,30)', sel: (r) => r };
   if (values.length > 0 && values.every((v) => typeof v === 'object')) return { t: 'JSON', sel: (r) => r };
   return { t: 'JSON', sel: (r) => `JSON_UNQUOTE(${r})` };
 }

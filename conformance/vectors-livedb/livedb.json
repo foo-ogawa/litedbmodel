@@ -3397,7 +3397,7 @@
       },
       "expectedStatements": [
         {
-          "sql": "INSERT INTO conf_tags (id, label, post_id) SELECT JSON_UNQUOTE(jt.id), JSON_UNQUOTE(jt.label), JSON_UNQUOTE(jt.post_id) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', label JSON PATH '$.label', post_id JSON PATH '$.post_id')) jt",
+          "sql": "INSERT INTO conf_tags (id, label, post_id) SELECT jt.id, JSON_UNQUOTE(jt.label), jt.post_id FROM JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', label JSON PATH '$.label', post_id DECIMAL(65,30) PATH '$.post_id')) jt",
           "params": [
             "[{\"id\":103,\"post_id\":11,\"label\":\"x\"},{\"id\":104,\"post_id\":11,\"label\":\"y\"}]"
           ]
@@ -3677,7 +3677,7 @@
       },
       "expectedStatements": [
         {
-          "sql": "INSERT INTO conf_tags (id, label, post_id) SELECT JSON_UNQUOTE(jt.id), JSON_UNQUOTE(jt.label), JSON_UNQUOTE(jt.post_id) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', label JSON PATH '$.label', post_id JSON PATH '$.post_id')) jt RETURNING id, label /*scp:pk=id;ai=*/",
+          "sql": "INSERT INTO conf_tags (id, label, post_id) SELECT jt.id, JSON_UNQUOTE(jt.label), jt.post_id FROM JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', label JSON PATH '$.label', post_id DECIMAL(65,30) PATH '$.post_id')) jt RETURNING id, label /*scp:pk=id;ai=*/",
           "params": [
             "[{\"id\":105,\"post_id\":11,\"label\":\"p\"},{\"id\":106,\"post_id\":12,\"label\":\"q\"}]"
           ]
@@ -5813,7 +5813,7 @@
       },
       "expectedStatements": [
         {
-          "sql": "INSERT INTO conf_stamps (at, id) SELECT JSON_UNQUOTE(jt.at), JSON_UNQUOTE(jt.id) FROM JSON_TABLE(?, '$[*]' COLUMNS(at JSON PATH '$.at', id JSON PATH '$.id')) jt",
+          "sql": "INSERT INTO conf_stamps (at, id) SELECT JSON_UNQUOTE(jt.at), jt.id FROM JSON_TABLE(?, '$[*]' COLUMNS(at JSON PATH '$.at', id DECIMAL(65,30) PATH '$.id')) jt",
           "params": [
             "[{\"id\":4,\"at\":\"2026-06-01 04:30:00\"},{\"id\":5,\"at\":\"2026-06-03 00:00:00\"}]"
           ]
