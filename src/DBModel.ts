@@ -28,11 +28,9 @@ import { LazyRelationContext, type RelationType, type RelationConfig } from './L
 // sqlite + an uninitialized handler keep the v1 in-proc path. Every statement — a v1-built SELECT as
 // much as a compiled write bundle — reaches the DB through this ONE ctx seam.
 import {
-  buildContextFromConfig,
   executeWriteAsync,
   compileCreateBundle,
   renderRawSql,
-  scpRuntimeGeneration,
   type RuntimeContext,
   type DeriveColumnsOptions,
   type ModelClassLike as ModelLike,
@@ -47,10 +45,10 @@ import {
   type PinnedTx,
 } from './scp/exec-context';
 import { rawExecuteAsync, isReadOnlyStatement, type RawResult } from './scp/middleware';
+import { withWriter as scpWithWriter } from './scp/connection-routing';
 // The row-lock tail SSoT (` FOR UPDATE` / ` FOR SHARE`) — shared with the SCP `compileSelect`, so the
 // imperative builder and the compiled statement render byte-identical locking clauses.
 import { lockTail, pageCountText } from './scp/makesql/compile-select';
-import { WriterStickyClock, withWriter as scpWithWriter } from './scp/connection-routing';
 import type { Scope } from 'behavior-contracts/runtime';
 
 // Transaction context stored in AsyncLocalStorage
@@ -58,7 +56,8 @@ interface TransactionContext {
   connection: DBConnection;
   /** The connection the transaction was opened on, when it was given (`connection` is what func sees) */
   opened?: DBConnection;
-  handler?: DBHandler;
+  /** The handler the transaction was opened on, over `connection`: what its statements run on. */
+  handler: DBHandler;
 }
 
 // SCP-route connections returned by `acquireConnection()` → the SCP pool connection they stand for
@@ -255,23 +254,6 @@ export abstract class DBModel {
   /** Configuration options for reader/writer separation */
   protected static _configOptions: DBConfigOptions = this._defaultOptions;
 
-  /** Writer-sticky clock of the v1 execution path (the SCP runtime carries its own in its routing). */
-  protected static _writerSticky: WriterStickyClock = new WriterStickyClock();
-
-  /**
-   * The Phase A-E SCP runtime context (built lazily from `_dbConfig` for the live pg/mysql dialects).
-   * `null` when not yet built; `false` when the config is sqlite / uninitialized (⇒ v1 in-proc path,
-   * the backward-compat fallback). Rebuilt on `setConfig`. Phase F-2 (#105). @internal
-   */
-  protected static _scpRuntime: RuntimeContext | null | false = null;
-
-  /**
-   * The `scpRuntimeGeneration()` a cached `_scpRuntime` was built at. `closeAllPools()` bumps that
-   * generation and closes the pools; a cache from an older generation therefore points at a CLOSED pool
-   * and must be rebuilt on next use (#182). `-1` = never built. @internal
-   */
-  protected static _scpRuntimeGen: number = -1;
-
   /**
    * The class whose database config this class uses: the nearest one, from this class upwards, that has its
    * own `_dbConfig` (`DBModel`, a `createDBBase()` base, or a class `setConfig()` was called on). The SCP
@@ -284,69 +266,11 @@ export abstract class DBModel {
   }
 
   /**
-   * Get the SCP runtime context for this model's config (Phase F-2 / #105), lazily built from
-   * `_dbConfig`. Returns `null` when the model should use the v1 in-proc path (sqlite, or no live
-   * config, or the pg/mysql peer dep is unavailable) — the backward-compat fallback (empty middleware
-   * / single-DB / sqlite behavior unchanged). The routed reader/writer pools, writer-sticky, and the
-   * ctx seam (middleware + tx-pinning) all come from here. @internal
+   * What runs this model's statements: the runtime of its handler, on the handler's own pools. `null` when they run on
+   * the handler itself: SQLite, and a program that started with `initDBHandler()` and no `setConfig()`. @internal
    */
   protected static _getScpRuntime(): RuntimeContext | null {
-    const owner = this._configOwner();
-    if (owner._scpRuntime === false) return null;
-    // A cached runtime is reusable only while its pools are still open — i.e. its generation still matches.
-    // After a `closeAllPools()` bumped the generation, the cache points at a closed pool; fall through to
-    // rebuild rather than hand back a runtime whose `acquire()` throws "pool after end" (#182).
-    if (owner._scpRuntime !== null && owner._scpRuntimeGen === scpRuntimeGeneration()) return owner._scpRuntime;
-    const config = owner._dbConfig;
-    const driver = config?.driver ?? (config ? 'postgres' : undefined);
-    if (config === null || driver === 'sqlite' || driver === undefined) {
-      owner._scpRuntime = false;
-      return null;
-    }
-    try {
-      const rt = buildContextFromConfig(
-        {
-          ...(config.host !== undefined ? { host: config.host } : {}),
-          ...(config.port !== undefined ? { port: config.port } : {}),
-          ...(config.database !== undefined ? { database: config.database } : {}),
-          ...(config.user !== undefined ? { user: config.user } : {}),
-          ...(config.password !== undefined ? { password: config.password } : {}),
-          ...(config.max !== undefined ? { max: config.max } : {}),
-          ...(config.timeout !== undefined ? { timeout: config.timeout } : {}),
-          ...(config.queryTimeout !== undefined ? { queryTimeout: config.queryTimeout } : {}),
-          ...(config.idleTimeoutMillis !== undefined ? { idleTimeoutMillis: config.idleTimeoutMillis } : {}),
-          ...(config.keepAlive !== undefined ? { keepAlive: config.keepAlive } : {}),
-          ...(config.keepAliveInitialDelayMillis !== undefined ? { keepAliveInitialDelayMillis: config.keepAliveInitialDelayMillis } : {}),
-          ...(config.preparedStatements !== undefined ? { preparedStatements: config.preparedStatements } : {}),
-          ...(config.mysql2 !== undefined ? { mysql2: config.mysql2 } : {}),
-          driver: driver as 'postgres' | 'mysql',
-        },
-        {
-          ...(owner._configOptions.writerConfig !== undefined ? { writerConfig: owner._configOptions.writerConfig as never } : {}),
-          ...(owner._configOptions.useWriterAfterTransaction !== undefined ? { useWriterAfterTransaction: owner._configOptions.useWriterAfterTransaction } : {}),
-          ...(owner._configOptions.writerStickyDuration !== undefined ? { writerStickyDuration: owner._configOptions.writerStickyDuration } : {}),
-        },
-      );
-      owner._scpRuntime = rt;
-      owner._scpRuntimeGen = scpRuntimeGeneration();
-      return rt;
-    } catch {
-      // The pg/mysql peer dep is unavailable (or pool construction failed) — fall back to the v1 path.
-      owner._scpRuntime = false;
-      return null;
-    }
-  }
-
-  /**
-   * Reset the cached SCP runtime (called on `setConfig`). This clears the CACHE only; it does not close
-   * the displaced runtime's pools, because `setConfig` is synchronous and closing is not.
-   *
-   * It used to say the caller closed them. It did not — `setConfig` only called this — so every
-   * reconfigure leaked a routed pool set with no handle left to reach it. The displaced runtime stays in
-   * `dbmodel-runtime`'s own registry and is closed by `closeAllPools()`. @internal
-   */
-  protected static _resetScpRuntime(): void {
-    this._scpRuntime = null;
+    return this._configOwner()._dbConfig === null ? null : this.getHandler().runtime;
   }
 
   /** Cached §4.1 column-type overrides for the SCP read/write bundle (per class). @internal */
@@ -460,15 +384,6 @@ export abstract class DBModel {
       ...DBModel._defaultOptions, // and not the options of an earlier call
       ...options,
     };
-    this._writerSticky = new WriterStickyClock({
-      useWriterAfterTransaction: this._configOptions.useWriterAfterTransaction,
-      writerStickyDuration: this._configOptions.writerStickyDuration,
-    });
-    // Phase F-2 (#105): drop the cached SCP runtime so the next op rebuilds it from the new config
-    // (new reader/writer pools + routing). The v1 DBHandler above still owns its own pools (used by
-    // the v1 fallback path + tx-context bridging); the SCP runtime owns the routed pools for the
-    // SCP execution path. Rebuilt lazily on first use.
-    this._resetScpRuntime();
   }
 
   /**
@@ -565,15 +480,12 @@ export abstract class DBModel {
   }
 
   /**
-   * Get a DBHandler instance for this model: the transaction's handler inside a transaction, else the
+   * Get a DBHandler instance for this model: inside a transaction the one it was opened on, else the
    * handler of its config (whose reads `execute()` sends to the writer inside `withWriter()` or while
    * writer-sticky).
    */
   protected static getHandler(): DBHandler {
-    const handler = this._handler ?? getDBHandler();
-    const txContext = this._getTransactionContext().getStore();
-    if (!txContext) return handler;
-    return txContext.handler ??= handler.withConnection(txContext.connection);
+    return this._getTransactionContext().getStore()?.handler ?? this._handler ?? getDBHandler();
   }
 
   /**
@@ -581,7 +493,7 @@ export abstract class DBModel {
    * `writerStickyDuration` (read-your-writes for the request that wrote).
    */
   protected static _shouldUseWriterSticky(): boolean {
-    return this._writerSticky.isSticky();
+    return this.getHandler().writerSticky.isSticky();
   }
 
   /**
@@ -3122,6 +3034,7 @@ export abstract class DBModel {
     // read / a v1-fallback `execute()` via the SCP seam (the ALS pin resolves the tx connection). We
     // ALSO set the v1 `transactionContext` marker (a sentinel connection) so v1 code that checks
     // `inTransaction()` / `_checkWriteAllowed` / `getCurrentConnection()` still sees an active tx.
+    const handler = this.getHandler();
     const rt = this._getScpRuntime();
     if (rt !== null && this._scpUsable()) {
       // A given connection runs on the SCP pool's connection it was acquired as
@@ -3142,15 +3055,12 @@ export abstract class DBModel {
             query: this._scpPinnedQuery(pin, rt),
             release: () => undefined,
           };
-          return txContext.run({ connection: txConnection, opened: options.connection }, func);
+          return txContext.run({ connection: txConnection, opened: options.connection, handler: handler.withConnection(txConnection) }, func);
         },
         { ...options, connection: given },
         rt.dialect,
       );
     }
-
-    // Get handler
-    const handler = this.getHandler();
 
     const retryOnError = options.retryOnError ?? true;
     const retryLimit = options.retryLimit ?? 3;
@@ -3189,7 +3099,7 @@ export abstract class DBModel {
         await conn.query('BEGIN');
         begun = true;
 
-        const context: TransactionContext = { connection: guarded, opened: conn };
+        const context: TransactionContext = { connection: guarded, opened: conn, handler: handler.withConnection(guarded) };
         const result = await guard.settle(() => txContext.run(context, func));
 
         if (rollbackOnly) {
@@ -3198,7 +3108,7 @@ export abstract class DBModel {
         } else {
           committing = true;
           await conn.query('COMMIT');
-          if (useWriterAfterTransaction) this._writerSticky.mark();
+          if (useWriterAfterTransaction) handler.writerSticky.mark();
         }
         return result;
       } catch (error) {

@@ -11,7 +11,7 @@ import { vi, type Mock } from 'vitest';
 type QueryMock = Mock<(...args: never[]) => unknown>;
 
 /** A pg `Pool` stand-in: `query(config | text, values)` and `connect()` → a client on the same mock. */
-export function fakePgPool(query: QueryMock): { query: QueryMock; connect: () => Promise<unknown>; destroyed: () => number } {
+export function fakePgPool(query: QueryMock): { query: QueryMock; connect: () => Promise<unknown>; destroyed: () => number; end: () => Promise<void> } {
   let destroyed = 0;
   return {
     query,
@@ -20,11 +20,12 @@ export function fakePgPool(query: QueryMock): { query: QueryMock; connect: () =>
       release: (destroy?: unknown) => { if (destroy) destroyed++; },
     }),
     destroyed: () => destroyed,
+    end: async () => undefined,
   };
 }
 
 /** A mysql2 `Pool` stand-in: `query(sql, values)` and `getConnection()` → a connection on the same mock. */
-export function fakeMysqlPool(query: QueryMock): { query: QueryMock; getConnection: () => Promise<unknown>; destroyed: () => number } {
+export function fakeMysqlPool(query: QueryMock): { query: QueryMock; getConnection: () => Promise<unknown>; destroyed: () => number; end: () => Promise<void> } {
   let destroyed = 0;
   return {
     query,
@@ -34,6 +35,7 @@ export function fakeMysqlPool(query: QueryMock): { query: QueryMock; getConnecti
       destroy: () => { destroyed++; },
     }),
     destroyed: () => destroyed,
+    end: async () => undefined,
   };
 }
 

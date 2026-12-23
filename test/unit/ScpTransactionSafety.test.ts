@@ -26,6 +26,7 @@ import {
 } from '../../src/scp';
 import { pgConnectionPool, pgPoolFactory } from '../../src/scp/makesql/pool-executor';
 import { DBModel } from '../../src/DBModel';
+import { closeAllPools } from '../../src/DBHandler';
 import { defaultLogger } from '../../src/drivers/types';
 import { TransactionClosedError } from '../../src/types';
 
@@ -104,8 +105,8 @@ describe('DBModel.transaction (SCP route)', () => {
       protected static _getScpRuntime() {
         return { ctx, dialect: 'postgres', close: async () => {} } as never;
       }
-      protected static getHandler(): never {
-        throw new Error('the v1 handler must not be used on the SCP route');
+      protected static getHandler() {
+        return { withConnection: () => ({}), getConnection: () => { throw new Error('the handler must not run the SCP route'); } } as never;
       }
     }
     return { ScpModel, ctx };
@@ -374,12 +375,12 @@ describe('queryTimeout reaches the scp connection (DBModel → pg Pool statement
       };
     };
     const Base = DBModel.createDBBase({ host: 'tx-safety-timeout-host', port: 5432, database: 'tx_safety_db', user: 'u', password: 'p', ...config } as never);
-    const rt = (Base as unknown as { _getScpRuntime(): { ctx: PooledAsyncContext; close(): Promise<void> } | null })._getScpRuntime();
+    const rt = (Base as unknown as { _getScpRuntime(): { ctx: PooledAsyncContext } | null })._getScpRuntime();
     expect(rt).not.toBeNull(); // the SCP runtime (not the v1 driver) was built
     const pool = rt!.ctx.connectionPoolFor();
     const conn = await pool.acquire();
     await pool.release(conn);
-    await rt!.close();
+    await closeAllPools();
     return { poolStatementTimeout, sent };
   }
 
@@ -395,12 +396,12 @@ describe('queryTimeout reaches the scp connection (DBModel → pg Pool statement
       end: async () => undefined,
     });
     const Base = DBModel.createDBBase({ driver: 'mysql', host: 'tx-safety-timeout-host', port: 3306, database: 'tx_safety_db', user: 'u', password: 'p', ...config } as never);
-    const rt = (Base as unknown as { _getScpRuntime(): { ctx: PooledAsyncContext; close(): Promise<void> } | null })._getScpRuntime();
+    const rt = (Base as unknown as { _getScpRuntime(): { ctx: PooledAsyncContext } | null })._getScpRuntime();
     expect(rt).not.toBeNull();
     const pool = rt!.ctx.connectionPoolFor();
     const conn = await pool.acquire();
     await pool.release(conn);
-    await rt!.close();
+    await closeAllPools();
     return sent;
   }
 
@@ -418,7 +419,7 @@ describe('queryTimeout reaches the scp connection (DBModel → pg Pool statement
   it('mysql via DBModel: unspecified/0 queryTimeout sends no max_execution_time; an explicit value is applied', async () => {
     expect(await viaDbModelMysql({})).toEqual([]);
     expect(await viaDbModelMysql({ queryTimeout: 0 })).toEqual([]);
-    expect(await viaDbModelMysql({ queryTimeout: 7 })).toEqual(['SET SESSION max_execution_time = 7000', 'SET SESSION max_execution_time = DEFAULT']);
+    expect(await viaDbModelMysql({ queryTimeout: 7 })).toEqual(['SET SESSION max_execution_time = 7000']);
   });
 
   it('direct scp use: the default queryTimeout is 0 (no timeout) for every driver', () => {

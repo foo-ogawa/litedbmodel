@@ -6,7 +6,7 @@
 function initDBHandler(config: DBConfig, options?: DBHandlerOptions): DBHandler;
 ```
 
-Defined in: [DBHandler.ts:289](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L289)
+Defined in: [DBHandler.ts:297](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L297)
 
 Initialize global handler with config
 

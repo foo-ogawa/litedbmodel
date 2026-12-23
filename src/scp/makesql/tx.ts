@@ -772,7 +772,7 @@ async function execStatementAsync(
 
   // A SELECT/RETURNING reads rows; a bare write returns the `[{changes,…}]` summary.
   const hasReturn = /\bselect\b/i.test(sql.slice(0, 8)) || /\breturning\b/i.test(sql);
-  const out = await executeSQLAsync({ sql, params, write: { returning: hasReturn } }, { execAsync: ctx, dialect } satisfies AsyncLeafContext);
+  const out = await executeSQLAsync({ sql, params, write: { returning: hasReturn } }, { execAsync: ctx, dialect } satisfies AsyncLeafContext, undefined, true); // the plan was checked at its entry
   return hasReturn ? { rows: out, changes: out.length } : { rows: [], changes: Number(out[0]?.changes ?? 0) };
 }
 

@@ -166,8 +166,12 @@ DBModel.setConfig({
 ### PostgreSQL prepared statements
 
 A PostgreSQL statement that repeats can run as a prepared statement, which PostgreSQL parses once per
-connection. The model API does this by default. Generated code does it when you turn it on, with
-`preparedStatements: true` in the config or on a pool of your own:
+connection.
+
+| | By default | To change it |
+|---|---|---|
+| `DBModel` | prepares a statement from its second time | `preparedStatements: false` in the config |
+| Generated code | does not prepare | `preparedStatements: true` in the config, or on a pool of your own |
 
 ```typescript
 const execAsync = new PooledAsyncContext(pgConnectionPool(pool, { preparedStatements: true }));
@@ -177,6 +181,8 @@ Set `preparedStatements: false` when:
 
 - a pooler does not allow prepared statements, such as PgBouncer in transaction mode without
   `max_prepared_statements`.
+- you connect through Amazon RDS Proxy. A prepared statement pins the client to one database connection, so the
+  proxy shares fewer of them.
 - the application keeps running while you change a table. A statement prepared before `ALTER TABLE` fails with
   `cached plan must not change result type` until its connection closes.
 - a statement takes lists of very different sizes. PostgreSQL may keep one plan for all of them.
@@ -1529,6 +1535,22 @@ DBModel.setConfig(
 );
 ```
 
+### Connections
+
+A config has one pool, and a second one for the writer when it has a `writerConfig`. Models, transactions and
+`getDBHandler()` all use them.
+
+- **How many**: each pool opens up to `max` connections (default 10). A class with its own config has its own pools, so the
+  most a process opens is `max` × the classes with a config, for the reader and again for the writer.
+- **`writerConfig`**: what it leaves out is that of the main config, `user` and `password` included.
+- **The pool itself**: `getDBHandler().getPool()` is the reader's pool. The writer's is `getWriterPool()` of the driver:
+  `(getDBHandler().getDriver() as PostgresDriver).getWriterPool()`, `null` without a `writerConfig`. Listeners you add and
+  options you change, such as a new password, count for every statement of the config. Change both pools when there are two.
+- **`setConfig()` and `closeAllPools()`** lead to new pools. Add your listeners and options again.
+- **A second connection**: inside `DBModel.transaction()`, `getDBHandler()` takes another connection of the same pool. When
+  transactions hold all `max` of them, it fails after `timeout` seconds (default 30) and the transaction is undone. Use the
+  models or `DBModel.execute()`, which run on the connection of the transaction.
+
 ### Connection Routing Rules
 
 | Context | Connection | Write Allowed |
@@ -1659,7 +1681,7 @@ const article = await CmsDB.withWriter(async () => {
 
 | Resource | Scope | Description |
 |----------|-------|-------------|
-| Connection Handler | Per DBBase | Each base class has its own connection pool |
+| Connection Handler | Per DBBase | Each base class has its own connection pools ([Connections](#connections)) |
 | Transaction Context | Per DBBase | `AsyncLocalStorage` isolated per base class |
 | Writer Context | Per DBBase | `withWriter()` isolated per base class |
 | Sticky Timer | Per DBBase, per request | Only the request (`Middleware.run` scope) that committed reads from the writer; concurrent requests keep reading from the reader |

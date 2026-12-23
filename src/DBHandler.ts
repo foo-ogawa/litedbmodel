@@ -24,7 +24,9 @@ import { defaultTypeCast, setTypeCastImpl, type TypeCastFunctions } from './Type
 import { PostgresDriver, closeAllPools as closeAllPostgresPools } from './drivers/postgres';
 import { SqliteDriver } from './drivers/sqlite';
 import { MysqlDriver, closeAllMysqlPools } from './drivers/mysql';
-import { closeAllScpRuntimes } from './scp/dbmodel-runtime';
+import { closeDrivers, PooledDriver } from './drivers/pooled';
+import { closeEach, WriterStickyClock } from './scp/connection-routing';
+import { createRuntime, type RuntimeContext } from './scp/dbmodel-runtime';
 import * as PostgresHelper from './drivers/PostgresHelper';
 import * as SqliteHelper from './drivers/SqliteHelper';
 import * as MysqlHelper from './drivers/MysqlHelper';
@@ -148,16 +150,25 @@ export interface DBHandlerOptions {
 export class DBHandler {
   private driver: DBDriver;
   private connection: DBConnection | null = null;
-  private logger: Logger;
   private driverType: 'postgres' | 'sqlite' | 'mysql';
+  /**
+   * What runs the statements of `DBModel`, on the pools of the driver. `null` for SQLite. @internal
+   */
+  readonly runtime: RuntimeContext | null;
+  /** Which requests read from the writer because they committed a transaction. @internal */
+  readonly writerSticky: WriterStickyClock;
 
   constructor(config: DBConfig, options?: DBHandlerOptions) {
-    this.logger = options?.logger || defaultLogger;
     this.connection = options?.connection || null;
     this.driverType = config.driver || 'postgres';
 
     // Create driver
     this.driver = createDriver(config, options);
+
+    this.writerSticky = new WriterStickyClock(options);
+    this.runtime = this.driver instanceof PooledDriver
+      ? createRuntime(this.driver.connectionPools(), this.driver.name, this.writerSticky)
+      : null;
 
     // Set type cast implementation for this driver
     const typeCast = getTypeCastForDriver(this.driverType);
@@ -231,11 +242,8 @@ export class DBHandler {
    * Create handler with specific connection (for transaction)
    */
   withConnection(connection: DBConnection): DBHandler {
-    const handler = Object.create(DBHandler.prototype) as DBHandler;
-    handler.driver = this.driver;
+    const handler = Object.create(this) as DBHandler;
     handler.connection = connection;
-    handler.logger = this.logger;
-    handler.driverType = this.driverType;
     return handler;
   }
 
@@ -250,7 +258,6 @@ export class DBHandler {
    * Set logger
    */
   setLogger(logger: Logger): void {
-    this.logger = logger;
     this.driver.setLogger(logger);
   }
 
@@ -273,13 +280,14 @@ export class DBHandler {
 let globalHandler: DBHandler | null = null;
 let globalConfig: DBConfig | null = null;
 
-/** Every handler a database config was given: `DBModel`'s and those of the classes with their own config. */
-const configured = new Set<DBHandler>();
+/** The open SQLite databases of the configs: `DBModel`'s and those of the classes with their own. */
+const openDatabases = new Set<SqliteDriver>();
 
 /** Create the handler of a database config. `closeAllPools()` closes it. @internal */
 export function createConfiguredHandler(config: DBConfig, options?: DBHandlerOptions): DBHandler {
   const handler = new DBHandler(config, options);
-  configured.add(handler);
+  const driver = handler.getDriver();
+  if (driver instanceof SqliteDriver) driver.openIn = openDatabases;
   return handler;
 }
 
@@ -322,20 +330,10 @@ export function createHandlerWithConnection(connection: DBConnection): DBHandler
 }
 
 /**
- * Close all connection pools
+ * Close all connection pools. A handler opens its database again when it is next used.
  */
 export async function closeAllPools(): Promise<void> {
-  globalHandler = null;
-  // A class with its own config keeps its handler, which may open its database again: it stays in the set.
-  for (const handler of configured) await handler.close();
-  // Also close any remaining pools from all drivers
-  await closeAllPostgresPools();
-  await closeAllMysqlPools();
-  // …and the ROUTED pools the SCP execution path builds (`buildContextFromConfig`). Those live in their
-  // own registry, not in the per-driver caches above, so this call is what makes `closeAllPools` mean
-  // what its name says: without it the function resolved in 0ms with the SCP sockets still open, and a
-  // consumer's process could not exit.
-  await closeAllScpRuntimes();
+  await closeEach([closeAllPostgresPools, closeAllMysqlPools, () => closeDrivers(openDatabases)]);
 }
 
 // Backward compatibility alias

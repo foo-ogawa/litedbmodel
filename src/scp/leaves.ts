@@ -170,9 +170,12 @@ export function executeSQL(p: ExecuteSqlPorts, ctx: LeafContext): Array<Record<s
   return rows;
 }
 
-/** The ASYNC (live PG / MySQL) `executeSQL` body — the twin of {@link executeSQL}. `decoding` is how a read gives its rows. */
-export async function executeSQLAsync(p: ExecuteSqlPorts, ctx: AsyncLeafContext, decoding?: RowDecoding): Promise<Array<Record<string, unknown>>> {
-  if (p.write !== null) checkWriteAllowed(ctx.execAsync, 'write');
+/**
+ * The ASYNC (live PG / MySQL) `executeSQL` body — the twin of {@link executeSQL}. `decoding` is how a read gives its rows;
+ * `decided`: the caller has decided that the write may run.
+ */
+export async function executeSQLAsync(p: ExecuteSqlPorts, ctx: AsyncLeafContext, decoding?: RowDecoding, decided = false): Promise<Array<Record<string, unknown>>> {
+  if (p.write !== null && !decided) checkWriteAllowed(ctx.execAsync, 'write');
   const prepared = prepareSql(effectiveStatement(p), ctx.dialect);
   if (p.write !== null && !p.write.returning) return [writeSummary(await seamRunAsync(ctx.execAsync, prepared.sql, prepared.bound, prepared.intent))];
   const rows = (await seamExecuteAsync(ctx.execAsync, prepared.sql, prepared.bound, prepared.intent, decoding)) as Array<Record<string, unknown>>;

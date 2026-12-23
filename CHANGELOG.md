@@ -183,6 +183,38 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 - 自分で始めたトランザクションは、`*sql.Tx` を `ContextForDB` に渡すと数えられる。`db.Exec("BEGIN")` で始めた物は数えられない。
 - 自分で書いた SQL（`Run`・`Execute`・`RawExecute`）は、今までどおり、トランザクションの外でも動く。
 
+#### `DBModel` の接続（TypeScript、#455）
+
+- TypeScript の `DBModel`（PostgreSQL・MySQL）: 1 つの接続の設定で使う接続を、1 組の pool にまとめた。今までは、普段の文と、`getDBHandler()`・`getPool()`・middleware を登録している時の文で、
+  別の pool を使っていた。
+  - 普段の文にも効くようになった物: `getDBHandler().getPool()` に付けた受け口（`connect`・`error`）、差し替えた設定（パスワードなど）、`getPool().end()`。
+  - 接続の数: 1 つの設定で、reader と writer のそれぞれで `max` まで。両方の使い方をしていた場合は、合計が減る。
+  - `setConfig` の後に `initDBHandler` を呼ぶと、`DBModel` の普段の文も新しい設定に替わる。
+  - `closeAllPools()` の後は、`DBModel` も `getDBHandler()` も、次に使う時に接続し直す。今までは、`setConfig` をやり直すまで `create` などと `getDBHandler()` がエラーになっていた。
+  - `createPostgresDriver`・`createMysqlDriver` は、呼ぶたびに別の pool を持つ。今までは、同じ設定なら共有していた。
+- TypeScript: 接続の設定の値の扱いを、`DBModel` の普段の文と `getDBHandler()` でそろえた。
+  - `writerConfig` に書いていない値は、主の設定の値になる（`user`・`password` を含む）。`getDBHandler()` と、middleware を登録している時の文では、今までは既定値だった。
+  - `max: 0` は 10、`timeout: 0` は 30 秒になる。普段の文では、今までは 0 をそのまま使っていた（MySQL では上限なし）。
+  - MySQL の `keepAlive` は、指定しなければ mysql2 の既定（有効）になる。普段の文では、今までは無効だった。
+  - MySQL で、空いている接続を待つ時間に、`getDBHandler()` でも上限（`timeout`、既定 30 秒）が付く。
+- TypeScript: `litedbmodel/scp` の `withReadOnly()`・`withWriter()` の中で、`DBModel` のトランザクションの `create` が通るようになった。`update`・`delete` は、今までも通っていた。生成したコードの書き込みは、今までどおりエラーになる。
+
+**利用者が対応する事**
+
+- 次に当たる場合は、更新の前に、接続の設定に `preparedStatements: false` を指定する（「Fixed」の準備済みの文の項目）。
+  1. PgBouncer を transaction の形で使い、`max_prepared_statements` を設定していない。
+  2. Amazon RDS Proxy を使っていて、接続が 1 つの client に固定されるのを避けたい。
+  3. アプリケーションを動かしたまま、表の定義を変える。
+- `DBModel.transaction` の中で `getDBHandler()` を使っている場合は、`DBModel.execute` かモデルに替える。同じ pool から 2 本目の接続を取るため、同時のトランザクションが `max` に届くと、`timeout`（既定 30 秒）の後にエラーになる。
+- `getPool()` に受け口を付けている場合は、その処理が普段の文の接続でも動いてよいかを確認する（例: `connect` で `SET search_path` を実行している）。
+- `getPool()` で設定を差し替えている場合、`writerConfig` があれば writer の pool も差し替える。`closeAllPools()` と `setConfig` のやり直しの後は、受け口も設定も付け直す。
+
+1.x から更新する場合:
+
+- `writerConfig` に書いていない値は、既定値でなく主の設定の値になる。`user`・`password` も含む。既定値で動かしたい時は、明示して書く。
+- 接続の合計の上限は「`max` × 設定を持つクラスの数」。`writerConfig` がある時は、reader と writer のそれぞれに掛かる。1.x では、host・port・database が同じクラスは 1 組を共有していた。
+- `DBModel` と生成したコードの両方でトランザクションを開くと、別々に確定する。片方の取り消しは、もう片方に及ばない。
+
 #### そのほか（#455）
 
 - TypeScript・PHP: 終わったトランザクションの ctx で文を実行すると、トランザクションの外で実行されずに、エラーになる。
@@ -261,12 +293,18 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 - TypeScript: middleware を登録している時も、接続の設定の `queryTimeout` を使うようにした。
   MySQL で、接続の切断として扱う失敗に漏れがあったのを修正した（以上 #455）。
 
+- TypeScript（PostgreSQL）: `DBModel` の普段の文は、2.2.0 から、準備済みの文を既定で使わなくなっていた。1.x と同じに、既定で使うよう戻した。同じ SQL の 2 回目から使う。
+  生成したコードの既定は変わらない（指定した時だけ使う）。
+- TypeScript（MySQL）: `writerConfig` に書いた `queryTimeout` が使われず、主の設定の値になっていた。書いた値を使うよう修正した。
+- TypeScript: `createDBBase` の基底クラスなど、別の設定の `withWriter()` の中で、`create` が PostgreSQL・MySQL では `WriteInReadOnlyContextError` になっていた。`withWriter()` が断るのは、同じ設定の書き込みだけにした。
+- TypeScript: 1 つの pool を閉じる時に失敗すると、`closeAllPools()` がほかの pool を開いたままにしていた。残りも閉じてから、失敗を返すよう修正した。`getPool().end()` で先に閉じた pool は飛ばす。
+
 ### Added
 
 - TypeScript・Go・Python・PHP: DB の失敗の種類と制約、driver の元の失敗を取り出す関数を追加した（#455）。
   `sqlFailureOf`（TypeScript）・`SqlFailureOf`（Go）・`sql_failure_of`（Python）・`SqlFailure::of`（PHP）。Go の生成コードの失敗から取り出すには、生成し直す。
 - TypeScript: 接続の設定に `preparedStatements` を追加した。PostgreSQL で、同じ SQL を 2 回目から準備済みの文として実行するかどうかを選べる（#452）。
-  指定しなければ、今までと同じ動作になる（`DBModel` は使う、生成したコードは使わない）。
+  指定しなければ、`DBModel` は使い、生成したコードは使わない（2.2.0〜2.3.12 の `DBModel` は、普段の文では使っていなかった。「Fixed」を見る）。
   - 生成したコードで使う: 接続の設定か、`pgConnectionPool(pool, { preparedStatements: true })` で指定する。データベースが毎回 SQL を解析しなくなる。
   - `DBModel` で使わない: `preparedStatements: false` を指定する。準備済みの文を許さない接続の場合や、アプリケーションを動かしたまま表の定義を変える場合に必要になる。
     使ったままだと、表の定義を変える前に準備した文が、接続が閉じるまで `cached plan must not change result type` で失敗することがある（README の「PostgreSQL prepared statements」）。
@@ -274,6 +312,9 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 ### Performance
 
 - Go: SQLite の driver（modernc.org/sqlite）を 1.50.0 に上げた。同じ SQL を実行するたびに準備し直していたのを、準備済みの文を再利用するようにした（#411）。
+
+- TypeScript（MySQL）: `queryTimeout` を指定した `DBModel` の文で、接続を借りるたびの `SET` と、返すたびの戻しを無くした。接続ごとに 1 回だけ設定する。同じ機械の DB で、主キーで 1 件を読む時間が半分以下になった。
+- TypeScript（PostgreSQL）: `DBModel` の普段の文は、準備済みの文を使う形に戻したので、主キーで 1 件を読む時間が 15〜20% 短くなった（同じ機械の DB）。
 
 ### Documentation
 

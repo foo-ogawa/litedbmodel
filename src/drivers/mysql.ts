@@ -10,16 +10,19 @@ import { defaultLogger } from './types';
 import { isConnectionError, acquireCheckedConnection } from '../connection-errors';
 import { isResendableStatement } from '../scp/middleware';
 import { resolveTxOptions } from '../scp/tx-options';
-import { mysqlConnectionOptions, runMysqlStatement, type MysqlQueryLike } from '../scp/makesql/pool-executor';
+import { mysqlConnectionOptions, mysqlConnectionPool, runMysqlStatement, takeMysqlConnection, type MysqlQueryLike } from '../scp/makesql/pool-executor';
 import { buildMysqlReselect } from '../scp/makesql/mysql-returning';
 import { resolveConnectionConfig, sessionStatements } from '../scp/connection-routing';
-import { toConnectionConfig } from '../scp/dbmodel-runtime';
+import { PooledDriver, closeDrivers } from './pooled';
+import type { AsyncConnectionPool } from '../scp/exec-context';
 
 // mysql2 types (loaded dynamically)
 interface Mysql2Pool {
   getConnection(): Promise<Mysql2PoolConnection>;
   query(sql: string, values?: unknown[]): Promise<[unknown[], unknown]>;
   end(): Promise<void>;
+  /** The pool behind the promise API. */
+  readonly pool?: { readonly _closed?: boolean };
 }
 
 interface Mysql2PoolConnection {
@@ -38,7 +41,8 @@ interface Mysql2Module {
 // Connection Pool Management
 // ============================================
 
-const pools: Map<string, Mysql2Pool> = new Map();
+/** The MySQL drivers whose pools are open. */
+const open: Set<PooledDriver<Mysql2Pool>> = new Set();
 let mysql2Module: Mysql2Module | null = null;
 
 /**
@@ -58,8 +62,13 @@ function getMysql2Module(): Mysql2Module {
   return mysql2Module;
 }
 
+/** How long getting a connection may take. */
+function connectTimeoutMillis(config: DBConfig): number {
+  return (config.timeout || 30) * 1000;
+}
+
 /**
- * The options a pool is constructed from — the ONE derivation both the pool and its cache key read.
+ * The options a pool is constructed from.
  */
 function poolOptions(config: DBConfig): Record<string, unknown> {
   return {
@@ -67,55 +76,19 @@ function poolOptions(config: DBConfig): Record<string, unknown> {
     ...mysqlConnectionOptions(config),
     waitForConnections: true,
     connectionLimit: config.max || 10,
-    connectTimeout: (config.timeout || 30) * 1000,
+    connectTimeout: connectTimeoutMillis(config),
     idleTimeout: config.idleTimeoutMillis ?? 10000,
+    // mysql2 keeps connections alive unless it is told otherwise
+    ...(config.keepAlive !== undefined ? { enableKeepAlive: config.keepAlive } : {}),
+    ...(config.keepAliveInitialDelayMillis !== undefined ? { keepAliveInitialDelay: config.keepAliveInitialDelayMillis } : {}),
   };
-}
-
-/**
- * Get pool cache key from config: every option the pool is built from (the credentials included) and the
- * settings of its sessions, so two configs share a pool only when they would build the same one.
- */
-function getPoolKey(config: DBConfig, session: readonly string[]): string {
-  return JSON.stringify([poolOptions(config), session]);
-}
-
-/**
- * Get or create a connection pool
- */
-function getPool(config: DBConfig, session: readonly string[]): Mysql2Pool {
-  const key = getPoolKey(config, session);
-
-  let pool = pools.get(key);
-  if (!pool) {
-    const mysql2 = getMysql2Module();
-    pool = mysql2.createPool(poolOptions(config));
-    pools.set(key, pool);
-  }
-
-  return pool;
-}
-
-/**
- * Close a specific pool
- */
-async function closePool(config: DBConfig, session: readonly string[]): Promise<void> {
-  const key = getPoolKey(config, session);
-  const pool = pools.get(key);
-  if (pool) {
-    await pool.end();
-    pools.delete(key);
-  }
 }
 
 /**
  * Close all connection pools
  */
 export async function closeAllMysqlPools(): Promise<void> {
-  for (const pool of pools.values()) {
-    await pool.end();
-  }
-  pools.clear();
+  await closeDrivers(open);
 }
 
 // ============================================
@@ -181,14 +154,22 @@ async function runMysql(conn: MysqlQueryLike, sql: string, params: unknown[]): P
 /** The server connections whose session carries the settings of their pool. */
 const configured = new WeakSet<object>();
 
-/** Take a connection of `pool`, whose session carries `session` (set once per server connection). */
-async function takeConnection(pool: Mysql2Pool, session: readonly string[]): Promise<Mysql2PoolConnection> {
-  const conn = await pool.getConnection();
+/** The likely reason that no connection of a pool becomes free. */
+const SECOND_CONNECTION = 'A transaction may be waiting for a second connection of the same pool.';
+
+/** Take a connection of `pool`, whose session carries the settings of `config`. */
+function takeConnection(pool: Mysql2Pool, config: DBConfig): Promise<Mysql2PoolConnection> {
+  const taken = takeMysqlConnection(pool, connectTimeoutMillis(config), SECOND_CONNECTION);
+  return config.queryTimeout ? taken.then((conn) => limitStatements(conn, config.queryTimeout! * 1000)) : taken;
+}
+
+/** Give the session of a connection its statement limit, once per server connection. */
+async function limitStatements(conn: Mysql2PoolConnection, queryTimeout: number): Promise<Mysql2PoolConnection> {
   // mysql2 wraps the server connection anew each time it is taken
   const server = conn.connection ?? conn;
-  if (session.length === 0 || configured.has(server)) return conn;
+  if (configured.has(server)) return conn;
   try {
-    for (const statement of session) await conn.query(statement);
+    for (const statement of sessionStatements(resolveConnectionConfig({ driver: 'mysql', queryTimeout }))) await conn.query(statement);
   } catch (error) {
     conn.destroy();
     throw error;
@@ -228,24 +209,26 @@ class MysqlConnection implements DBConnection {
 /**
  * MySQL database driver
  */
-export class MysqlDriver implements DBDriver {
+export class MysqlDriver extends PooledDriver<Mysql2Pool> implements DBDriver {
   readonly name = 'mysql';
 
-  private pool: Mysql2Pool;
-  private writerPool: Mysql2Pool | null;
-  private config: DBConfig;
-  private writerConfig: DBConfig | null;
   private logger: Logger;
-  /** The statements that give a session the settings of the config: the ones the SCP pools run. */
-  private readonly session: readonly string[];
 
   constructor(options: DBDriverOptions) {
-    this.config = options.config;
-    this.writerConfig = options.writerConfig || null;
-    this.session = sessionStatements(resolveConnectionConfig({ ...toConnectionConfig(options.config), driver: 'mysql' }));
-    this.pool = getPool(options.config, this.session);
-    this.writerPool = options.writerConfig ? getPool(options.writerConfig, this.session) : null;
+    super(options, open);
     this.logger = options.logger || defaultLogger;
+  }
+
+  protected createPool(config: DBConfig): Mysql2Pool {
+    return getMysql2Module().createPool(poolOptions(config));
+  }
+
+  protected isEnded(pool: Mysql2Pool): boolean {
+    return pool.pool?._closed === true;
+  }
+
+  protected connectionsOf(pool: () => Mysql2Pool, config: DBConfig): AsyncConnectionPool {
+    return mysqlConnectionPool({ getConnection: () => takeConnection(pool(), config) });
   }
 
   /**
@@ -255,7 +238,7 @@ export class MysqlDriver implements DBDriver {
    * thrown.
    */
   async execute(sql: string, params: unknown[] = [], onWriter = false): Promise<QueryResult> {
-    const pool = onWriter ? (this.writerPool || this.pool) : this.pool;
+    const pool = onWriter ? this.writer() : this.getPool();
     // Handle MySQL-specific conversions
     const convertedSql = convertOnConflictToMysql(sql);
     const convertedParams = convertParams(params);
@@ -291,7 +274,7 @@ export class MysqlDriver implements DBDriver {
    * Execute a write query (uses writer pool if available)
    */
   async executeWrite(sql: string, params: unknown[] = []): Promise<QueryResult> {
-    const pool = this.writerPool || this.pool;
+    const pool = this.writer();
     // Handle MySQL-specific conversions
     const convertedSql = convertOnConflictToMysql(sql);
     const convertedParams = convertParams(params);
@@ -312,7 +295,7 @@ export class MysqlDriver implements DBDriver {
    * Run one statement on a connection of `pool` and give it back.
    */
   private async runOnPool(pool: Mysql2Pool, sql: string, params: unknown[]): Promise<QueryResult> {
-    const conn = await takeConnection(pool, this.session);
+    const conn = await takeConnection(pool, this.configOf(pool));
     try {
       return await runMysql(conn, sql, params);
     } finally {
@@ -325,7 +308,7 @@ export class MysqlDriver implements DBDriver {
    */
   async getConnection(checkAttempts?: number): Promise<DBConnection> {
     // Transactions always use writer pool for consistency
-    return this.connect(this.writerPool || this.pool, checkAttempts);
+    return this.connect(this.writer(), checkAttempts);
   }
 
   /**
@@ -334,19 +317,9 @@ export class MysqlDriver implements DBDriver {
    * probed and a dead one destroyed and replaced, at most that many ({@link acquireCheckedConnection}).
    */
   private async connect(pool: Mysql2Pool, checkAttempts?: number): Promise<MysqlConnection> {
-    const take = async (): Promise<MysqlConnection> => new MysqlConnection(await takeConnection(pool, this.session), this.logger);
+    const take = async (): Promise<MysqlConnection> => new MysqlConnection(await takeConnection(pool, this.configOf(pool)), this.logger);
     if (checkAttempts === undefined) return take();
     return acquireCheckedConnection(take, (conn, probe) => conn.query(probe), (conn) => conn.release(true), checkAttempts);
-  }
-
-  /**
-   * Close all connections
-   */
-  async close(): Promise<void> {
-    await closePool(this.config, this.session);
-    if (this.writerConfig) {
-      await closePool(this.writerConfig, this.session);
-    }
   }
 
   /**
@@ -354,20 +327,6 @@ export class MysqlDriver implements DBDriver {
    */
   setLogger(logger: Logger): void {
     this.logger = logger;
-  }
-
-  /**
-   * Get the underlying pool (for advanced use)
-   */
-  getPool(): Mysql2Pool {
-    return this.pool;
-  }
-
-  /**
-   * Get the underlying writer pool
-   */
-  getWriterPool(): Mysql2Pool | null {
-    return this.writerPool;
   }
 }
 
@@ -377,4 +336,3 @@ export class MysqlDriver implements DBDriver {
 export function createMysqlDriver(options: DBDriverOptions): MysqlDriver {
   return new MysqlDriver(options);
 }
-
