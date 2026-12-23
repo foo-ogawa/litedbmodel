@@ -1388,13 +1388,13 @@ pub async fn renameNotes(rows_id: Vec<Option<i64>>, rows_body: Vec<Option<String
 
 #[rustfmt::skip]
 pub async fn createStamps(rows_id: Vec<Option<i64>>, rows_at: Vec<Option<String>>) -> Result<WriteSummary, BehaviorError> {
-    let written = rt::run("INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE(?, ARRAY[(NULL::\"conf_stamps\").at]), ?::bigint[]) AS v(at, id)", &rt::WRITE, &[&rows_at, &rows_id]).await.map_err(|e| op_failed("n0", "fail", e))?;
+    let written = rt::run("INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"conf_stamps\").at])[1:0]), ?::bigint[]) AS v(at, id)", &rt::WRITE, &[&rows_at, &rows_id]).await.map_err(|e| op_failed("n0", "fail", e))?;
     Ok(WriteSummary { changes: written.changes, lastInsertRowid: written.last_insert_rowid })
 }
 
 #[rustfmt::skip]
 pub async fn moveStamps(rows_id: Vec<Option<i64>>, rows_at: Vec<Option<String>>) -> Result<WriteSummary, BehaviorError> {
-    let written = rt::run("UPDATE conf_stamps AS t SET at = v.at FROM UNNEST(?::bigint[], COALESCE(?, ARRAY[(NULL::\"conf_stamps\").at])) AS v(id, at) WHERE t.id = v.id", &rt::WRITE, &[&rows_id, &rows_at]).await.map_err(|e| op_failed("n0", "fail", e))?;
+    let written = rt::run("UPDATE conf_stamps AS t SET at = v.at FROM UNNEST(?::bigint[], COALESCE(?, (ARRAY[(NULL::\"conf_stamps\").at])[1:0])) AS v(id, at) WHERE t.id = v.id", &rt::WRITE, &[&rows_id, &rows_at]).await.map_err(|e| op_failed("n0", "fail", e))?;
     Ok(WriteSummary { changes: written.changes, lastInsertRowid: written.last_insert_rowid })
 }
 

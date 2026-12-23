@@ -2284,7 +2284,7 @@ func RenameNotes(ctx context.Context, rows_id []*int64, rows_body []*string) (Wr
 }
 
 func CreateStamps(ctx context.Context, rows_id []*int64, rows_at []*string) (WriteSummary, error) {
-	row, err := rt.Exec(ctx, nil, "INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE(?, ARRAY[(NULL::\"conf_stamps\").at]), ?::bigint[]) AS v(at, id)", rows_at, rows_id)
+	row, err := rt.Exec(ctx, nil, "INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"conf_stamps\").at])[1:0]), ?::bigint[]) AS v(at, id)", rows_at, rows_id)
 	if err != nil {
 		return WriteSummary{}, opFailed("n0", "fail", err)
 	}
@@ -2292,7 +2292,7 @@ func CreateStamps(ctx context.Context, rows_id []*int64, rows_at []*string) (Wri
 }
 
 func MoveStamps(ctx context.Context, rows_id []*int64, rows_at []*string) (WriteSummary, error) {
-	row, err := rt.Exec(ctx, nil, "UPDATE conf_stamps AS t SET at = v.at FROM UNNEST(?::bigint[], COALESCE(?, ARRAY[(NULL::\"conf_stamps\").at])) AS v(id, at) WHERE t.id = v.id", rows_id, rows_at)
+	row, err := rt.Exec(ctx, nil, "UPDATE conf_stamps AS t SET at = v.at FROM UNNEST(?::bigint[], COALESCE(?, (ARRAY[(NULL::\"conf_stamps\").at])[1:0])) AS v(id, at) WHERE t.id = v.id", rows_id, rows_at)
 	if err != nil {
 		return WriteSummary{}, opFailed("n0", "fail", err)
 	}

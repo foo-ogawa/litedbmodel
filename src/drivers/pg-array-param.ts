@@ -64,10 +64,10 @@ export function pgAnyOf(ref: string, arrayType: string): string {
 
 /**
  * An array parameter that has the type of `specimen`, an expression of the element type. `COALESCE` gives the
- * untyped parameter the type of its other argument; the parameter is never NULL.
+ * untyped parameter the type of its other argument, an empty array: a parameter that is NULL holds no rows, as with a cast.
  */
 function arrayTypedAs(specimen: string): string {
-  return `COALESCE(?, ARRAY[${specimen}])`;
+  return `COALESCE(?, (ARRAY[${specimen}])[1:0])`;
 }
 
 /**

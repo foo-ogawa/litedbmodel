@@ -1018,14 +1018,14 @@ def rename_notes(rows_id, rows_body):
 
 def create_stamps(rows_id, rows_at):
     try:
-        return rt.execute("INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE(?, ARRAY[(NULL::\"conf_stamps\").at]), ?::bigint[]) AS v(at, id)", (rows_at, rows_id))
+        return rt.execute("INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"conf_stamps\").at])[1:0]), ?::bigint[]) AS v(at, id)", (rows_at, rows_id))
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
 
 
 def move_stamps(rows_id, rows_at):
     try:
-        return rt.execute("UPDATE conf_stamps AS t SET at = v.at FROM UNNEST(?::bigint[], COALESCE(?, ARRAY[(NULL::\"conf_stamps\").at])) AS v(id, at) WHERE t.id = v.id", (rows_id, rows_at))
+        return rt.execute("UPDATE conf_stamps AS t SET at = v.at FROM UNNEST(?::bigint[], COALESCE(?, (ARRAY[(NULL::\"conf_stamps\").at])[1:0])) AS v(id, at) WHERE t.id = v.id", (rows_id, rows_at))
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
 

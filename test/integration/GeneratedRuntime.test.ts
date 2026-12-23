@@ -8,12 +8,14 @@ import Database from 'better-sqlite3';
 import mysql from 'mysql2/promise';
 import pg from 'pg';
 import { DBModel, Middleware, TransactionClosedError, closeAllPools, column, model, sqlFailureOf as sqlFailureOfRoot } from '../../src';
+import { pgUnnestArray } from '../../src/drivers/pg-array-param';
 import { mysqlConfig, pgConfig } from '../helpers/setup';
 import {
   AsyncSqlRuntime, PooledAsyncContext, SqlRuntime, configurePgDeboxTypeParsers, contextForDriver, executeAsync,
   stringListField, intListField, floatListField, boolListField, optIntList, LimitExceededError, mapSqliteError, mysqlConnectionPool, mysqlDeboxPoolOptions, numericTextField, optIntBool, optNumericText, boolField, intBoolField,
   pgConnectionPool, sqlFailureOf, stringField, transaction, withTransactionAsync,
 } from '../../src/scp';
+import { mysqlInsertJson, mysqlUpdateManyJson } from '../../src/scp/makesql';
 
 const step = { node: 'n0', path: 'result' };
 /** Unique per run: other sessions share the databases. */
@@ -47,7 +49,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const t of ['_c', '_p', '_a', '_m']) {
+  for (const t of ['_c', '_p', '_a', '_m', '_b']) {
     await pgPool?.query(`DROP TABLE IF EXISTS ${T}${t}`);
     await myPool?.query(`DROP TABLE IF EXISTS ${T}${t}`);
   }
@@ -80,6 +82,20 @@ describe('values', () => {
     await myPool.query(`CREATE TABLE IF NOT EXISTS ${T}_m (id INT PRIMARY KEY, j JSON)`);
     const insert = onMysql.statement(`INSERT INTO ${T}_m (id, j) VALUES (?, ?) RETURNING id, j /*scp:pk=id;ai=*/`, { write: true });
     expect(await inTx(onMysql, () => onMysql.query(insert, [1, '"s"']))).toEqual([{ id: 1n, j: '"s"' }]);
+  });
+
+  it('mysql: a batch write saves a boolean the driver writes as `true`, and every digit of a decimal', async () => {
+    const T2 = `${T}_b`;
+    const [WIDE, OTHER] = ['1'.repeat(50), '2'.repeat(60)];
+    const columnTypes = { id: 'INTEGER', ok: 'BOOLEAN', d: 'DECIMAL(65,0)', f: 'DOUBLE' };
+    const insert = mysqlInsertJson({ tableName: T2, columns: ['id', 'ok', 'd', 'f'], records: [], columnTypes }).sql;
+    const update = mysqlUpdateManyJson({ tableName: T2, keyColumns: ['id'], updateColumns: ['ok', 'd', 'f'], records: [], columnTypes }).sql;
+    const saved = async (): Promise<unknown> => (await myPool.query(`SELECT ok, CAST(d AS CHAR) AS d, f FROM ${T2} ORDER BY id`))[0];
+    await myPool.query(`CREATE TABLE ${T2} (id INT PRIMARY KEY, ok BOOLEAN, d DECIMAL(65,0), f DOUBLE)`);
+    await myPool.query(insert, [`[{"id":1,"ok":true,"d":"${WIDE}","f":0.1},{"id":2,"ok":null,"d":null,"f":null}]`]);
+    expect(await saved()).toEqual([{ ok: 1, d: WIDE, f: 0.1 }, { ok: null, d: null, f: null }]);
+    await myPool.query(update, [`[{"id":1,"ok":false,"d":"${OTHER}","f":1e-7},{"id":2,"ok":true,"d":"3","f":2}]`]);
+    expect(await saved()).toEqual([{ ok: 0, d: OTHER, f: 1e-7 }, { ok: 1, d: '3', f: 2 }]);
   });
 
   it('postgres arrays: every element in the form of its declared type', async () => {
@@ -210,6 +226,12 @@ describe('lists', () => {
       [[[]], '[[]]'],
     ];
     for (const [list, text] of lists) expect(rt.query(rt.statement('SELECT ? AS v'), [list])).toEqual([{ v: text }]);
+  });
+
+  it('a list that is NULL holds no rows, also one typed by its column', async () => {
+    const rows = onPg.statement(`SELECT v FROM UNNEST(${pgUnnestArray(undefined, `${T}_c`, 'email')}) AS u(v)`);
+    expect(await onPg.query(rows, [null])).toEqual([]);
+    expect(await onPg.query(rows, [['a', null]])).toEqual([{ v: 'a' }, { v: null }]);
   });
 
   it('an array cast left to the values is resolved on a prepared statement too', async () => {

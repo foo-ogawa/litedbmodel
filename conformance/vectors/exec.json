@@ -9207,7 +9207,7 @@
       "case": "createStamps: batch INSERT of a datetime column",
       "expectedStatements": [
         {
-          "sql": "INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE($1, ARRAY[(NULL::\"conf_stamps\").at]), $2::bigint[]) AS v(at, id)",
+          "sql": "INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE($1, (ARRAY[(NULL::\"conf_stamps\").at])[1:0]), $2::bigint[]) AS v(at, id)",
           "params": [
             [
               "2026-06-01 04:30:00",
@@ -9367,7 +9367,7 @@
       "case": "moveStamps: batch UPDATE of a datetime column",
       "expectedStatements": [
         {
-          "sql": "UPDATE conf_stamps AS t SET at = v.at FROM UNNEST($1::bigint[], COALESCE($2, ARRAY[(NULL::\"conf_stamps\").at])) AS v(id, at) WHERE t.id = v.id",
+          "sql": "UPDATE conf_stamps AS t SET at = v.at FROM UNNEST($1::bigint[], COALESCE($2, (ARRAY[(NULL::\"conf_stamps\").at])[1:0])) AS v(id, at) WHERE t.id = v.id",
           "params": [
             [
               1,

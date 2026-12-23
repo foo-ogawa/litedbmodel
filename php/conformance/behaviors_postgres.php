@@ -1230,7 +1230,7 @@ namespace {
         public static function createStamps(array $rows_id, array $rows_at): \stdClass
         {
             try {
-                return (object) Rt::exec("INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE(?, ARRAY[(NULL::\"conf_stamps\").at]), ?::bigint[]) AS v(at, id)", [Rt::pgArray($rows_at), Rt::pgArray($rows_id)]);
+                return (object) Rt::exec("INSERT INTO conf_stamps (at, id) SELECT v.at, v.id FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"conf_stamps\").at])[1:0]), ?::bigint[]) AS v(at, id)", [Rt::pgArray($rows_at), Rt::pgArray($rows_id)]);
             } catch (\Exception $e) {
                 throw self::opFailed("n0", "fail", $e);
             }
@@ -1239,7 +1239,7 @@ namespace {
         public static function moveStamps(array $rows_id, array $rows_at): \stdClass
         {
             try {
-                return (object) Rt::exec("UPDATE conf_stamps AS t SET at = v.at FROM UNNEST(?::bigint[], COALESCE(?, ARRAY[(NULL::\"conf_stamps\").at])) AS v(id, at) WHERE t.id = v.id", [Rt::pgArray($rows_id), Rt::pgArray($rows_at)]);
+                return (object) Rt::exec("UPDATE conf_stamps AS t SET at = v.at FROM UNNEST(?::bigint[], COALESCE(?, (ARRAY[(NULL::\"conf_stamps\").at])[1:0])) AS v(id, at) WHERE t.id = v.id", [Rt::pgArray($rows_id), Rt::pgArray($rows_at)]);
             } catch (\Exception $e) {
                 throw self::opFailed("n0", "fail", $e);
             }

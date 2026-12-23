@@ -64,7 +64,7 @@ def dynamic_where(
 def json_array(values: Sequence[Any]) -> str:
     """A list param as the ONE JSON text a statement expands (``json_each`` / ``JSON_TABLE`` /
     ``json_array_elements``)."""
-    return json.dumps(values, separators=(",", ":"), ensure_ascii=False)
+    return json.dumps(() if values is None else values, separators=(",", ":"), ensure_ascii=False)
 
 
 def render_placeholders(sql: str, dialect_name: str) -> str:
