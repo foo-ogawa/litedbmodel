@@ -10,7 +10,8 @@ pub type Cause = Arc<dyn Error + Send + Sync>;
 #[derive(Debug, Clone)]
 pub struct SqlFailure {
     /// `constraint_violation`, `foreign_key_violation`, `retryable`, `driver_error`,
-    /// `write_outside_transaction`, `write_in_read_only_context`, `middleware_error`.
+    /// `write_outside_transaction`, `write_in_read_only_context`, `transaction_closed`, `transaction_rolled_back`,
+    /// `middleware_error`.
     pub kind: String,
     /// The constraint a write violated; `None` when the failure is not one, or names none.
     pub constraint: Option<ConstraintKind>,
@@ -100,6 +101,19 @@ pub(crate) fn chain<'a>(
     error: &'a (dyn Error + 'static),
 ) -> impl Iterator<Item = &'a (dyn Error + 'static)> {
     std::iter::successors(Some(error), |e| <dyn Error + 'static>::source(*e))
+}
+/// The part of `error`'s chain that comes from the database. What is around it is the application's own, and so is an error
+/// without such a part, even when its text or its cause looks like that of a broken connection.
+pub(crate) fn database_part<'a>(
+    error: &'a (dyn Error + 'static),
+) -> impl Iterator<Item = &'a (dyn Error + 'static)> {
+    chain(error).skip_while(|e| {
+        #[cfg(feature = "livedb")]
+        if e.is::<tokio_postgres::Error>() || e.is::<sqlx::Error>() {
+            return false;
+        }
+        !(e.is::<SqlFailure>() || e.is::<rusqlite::Error>())
+    })
 }
 /// The driver's text. tokio-postgres says only "db error"; the server's message is behind it. Its DETAIL holds the values of the
 /// row, and stays in the `cause`.

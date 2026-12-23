@@ -74,6 +74,12 @@ let id = transaction(&ctx, TxDialect::Postgres, &TransactionOptions::default(), 
   own: `|tx| async move { raw_execute(&tx, sql, &params, true).await }`.
 - A context of the same database takes part in the open transaction, also when it is the original `ctx`: a `transaction`
   inside another one joins it, and is committed or rolled back with it.
+  A context with the name of another connection (`with_connection_name`) begins one of its own there.
+- **Let a failed statement leave the transaction.** PostgreSQL undoes the whole transaction for any failed statement,
+  unless that ran in a savepoint; MySQL for a deadlock, SQLite for `ON CONFLICT ROLLBACK`. When the function catches such a
+  failure and returns `Ok`, nothing is saved, and `transaction` returns an error: `transaction_rolled_back`, or
+  `retryable` after a deadlock, which runs the function again. On MySQL and SQLite a violated constraint undoes its
+  statement alone, and may be caught.
 - To commit something by itself, use another driver, or another task (`tokio::spawn`).
 - The error may be `BehaviorError`, `SqlFailure`, `anyhow::Error`, `Box<dyn Error + Send + Sync>` or a type of your own:
   see `TxError` for the three conversions it needs. Its `source()` has to lead to the original error, or the transaction
@@ -143,6 +149,8 @@ the other languages.
 - **A dropped future.** When a timeout or a disconnected client drops a call, its connection is closed, and an open
   transaction is rolled back. The database still finishes the statement it is running, and keeps its locks until then.
   Whether a write outside a transaction or a `COMMIT` took effect is not known when it was dropped before the answer.
+  When one statement alone is dropped inside a transaction (a `timeout` around it), PostgreSQL goes on, and the statement
+  may have taken effect. On MySQL the transaction is lost: the next statement and the `COMMIT` fail.
   `query_timeout` limits the time of a statement: of every statement on PostgreSQL, only of reads on MySQL.
 - **`tokio::task::unconstrained`.** Inside a task wrapped in it, `blocking` cannot tell that it is in an async task, and
   tokio panics for PostgreSQL and MySQL.
@@ -168,7 +176,8 @@ impl SqlHook for Slow {
 use_middleware(&create_middleware(Some(Slow), None::<fn()>));
 ```
 
-`next` can be called again, or not at all. `with_middleware_scope(async { … })` limits a registration to a block.
+`next` can be called again, or not at all. A transaction whose `COMMIT` is not passed on is not committed: it is rolled
+back, although `transaction` returns `Ok`. `with_middleware_scope(async { … })` limits a registration to a block.
 
 ## Tests
 

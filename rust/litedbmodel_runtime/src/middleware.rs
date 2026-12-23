@@ -3,7 +3,7 @@
 
 use crate::driver::BoxFuture;
 use crate::errors::SqlFailure;
-use crate::exec_context::{self, ExecutionContext, SeamResult, StatementIntent};
+use crate::exec_context::{self, Call, ExecutionContext, SeamResult, StatementIntent};
 use crate::wire::WireValue;
 use behavior_contracts::Value;
 use std::any::Any;
@@ -56,12 +56,13 @@ impl<H: SqlHook> ErasedHook for H {
 type Hook = Arc<dyn ErasedHook>;
 
 /// What a hook wraps: the hooks registered after it, then the database. It may be run more than once, or not at all.
+/// A transaction whose COMMIT is not run is rolled back, although it returns `Ok`.
 #[derive(Clone, Copy)]
 pub struct Next<'a> {
     pub(crate) hooks: &'a [Hook],
     pub(crate) ctx: &'a ExecutionContext,
     pub(crate) intent: &'a StatementIntent,
-    pub(crate) rows: bool,
+    pub(crate) call: Call,
 }
 impl Next<'_> {
     pub async fn run(&self, sql: &str, params: &[Value]) -> Result<SeamResult, SqlFailure> {
@@ -78,7 +79,7 @@ impl Next<'_> {
                 .await
             }
             None => {
-                exec_context::on_connection(self.ctx, sql, params, self.intent, self.rows).await
+                exec_context::on_connection(self.ctx, sql, params, self.intent, self.call).await
             }
         }
     }

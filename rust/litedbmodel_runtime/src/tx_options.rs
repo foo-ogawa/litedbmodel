@@ -13,7 +13,7 @@
 //! ownership. It mirrors v1 `litedbmodel.rs` `transaction_with_options` (`handler.rs:216`) + the v1
 //! `TransactionOptions` (`types.rs:299`) + the write=tx guard (`model.rs:1045`) but on the SCP seam.
 
-use crate::errors::{chain, driver_code, DriverCode, SqlFailure};
+use crate::errors::{database_part, driver_code, DriverCode, SqlFailure};
 use std::error::Error;
 
 // ── Isolation level (the portable enum + per-dialect SQL) ─────────────────────
@@ -224,7 +224,7 @@ pub fn is_connection_error(error: &(dyn Error + 'static)) -> bool {
     match driver_code(error) {
         Some(code) => code == DriverCode::Postgres(ADMIN_SHUTDOWN.into()), // any other code came over a connection that works
         None => {
-            chain(error).any(|e| e.is::<std::io::Error>())
+            database_part(error).any(|e| e.is::<std::io::Error>())
                 || says(
                     error,
                     &[
@@ -247,9 +247,9 @@ pub fn is_connection_error(error: &(dyn Error + 'static)) -> bool {
 /// flight with it.
 const ADMIN_SHUTDOWN: &str = "57P01";
 
-/// Whether an error of the chain says one of `phrases`. The outermost need not repeat what it wraps.
+/// Whether one of the database's errors says one of `phrases`. The outermost need not repeat what it wraps.
 fn says(error: &(dyn Error + 'static), phrases: &[&str]) -> bool {
-    chain(error).any(|e| {
+    database_part(error).any(|e| {
         let text = e.to_string();
         phrases.iter().any(|p| text.contains(p))
     })

@@ -182,8 +182,9 @@ pub async fn run(sql: &str, opts: &Options, params: &[&dyn Param]) -> Result<Run
     }
     let mut conn = ctx.checkout(&opts.intent()).await?;
     let lease = conn.lease()?;
+    lease.still_open()?;
     let info = match lease.sqlite() {
-        Some(c) => sqlite_run(c, sql, params).map_err(|e| SqlFailure::from_driver("", e))?,
+        Some(c) => sqlite_run(c, sql, params).map_err(|e| lease.sqlite_failed(e))?,
         None => {
             lease
                 .run(
@@ -352,9 +353,10 @@ async fn select<const NAMED: bool, const N: usize>(
     } else {
         let mut conn = ctx.checkout(&opts.intent()).await?;
         let lease = conn.lease()?;
+        lease.still_open()?;
         if let Some(c) = lease.sqlite() {
             return Ok(sqlite_rows::<NAMED, N>(c, sql, columns, params, on_row)
-                .map_err(|e| SqlFailure::from_driver("", e))?);
+                .map_err(|e| lease.sqlite_failed(e))?);
         }
         let rows = lease
             .rows(

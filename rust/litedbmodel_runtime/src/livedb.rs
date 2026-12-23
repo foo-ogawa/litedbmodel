@@ -1038,6 +1038,14 @@ impl MyConn {
             .await;
         done.map(|_| ()).map_err(|e| self.fail("control", sql, e))
     }
+    /// Whether a lock wait that timed out rolls back the whole transaction, and not the statement alone.
+    pub(crate) async fn rolls_back_on_timeout(&mut self) -> bool {
+        let setting = "SELECT CAST(@@innodb_rollback_on_timeout AS SIGNED)";
+        let on = sqlx::query_scalar::<_, i64>(setting)
+            .fetch_one(&mut self.raw)
+            .await;
+        on.is_ok_and(|on| on == 1)
+    }
     async fn receive(&mut self, sql: &str, params: &[&dyn Param]) -> Result<MyRows, SqlFailure> {
         let text = my_statement(sql, params);
         let receive = async {

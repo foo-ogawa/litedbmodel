@@ -7,7 +7,7 @@
 use crate::connection_routing::{
     session_reset_statements, session_statements, ResolvedConnectionConfig,
 };
-use crate::errors::SqlFailure;
+use crate::errors::{driver_code, Cause, DriverCode, SqlFailure};
 #[cfg(feature = "livedb")]
 use crate::livedb::{LiveRows, MyObject, MysqlDriver, PgObject, PostgresDriver};
 use crate::rt::Param;
@@ -86,10 +86,19 @@ enum Conn {
 /// A future can be dropped at any `.await`. A connection dropped while a statement runs (`busy`), inside a transaction
 /// (`pinned`), or before its session settings are put back (`session`) is closed: nobody else gets it in that state,
 /// and the server rolls back what was open on it.
+///
+/// Inside a transaction a statement alone can be dropped too, or fail without the body passing that on. `Ok` must then not
+/// hide that nothing was kept, so that the lease remembers it until COMMIT.
 pub(crate) struct Lease {
     conn: Option<Conn>, // None only while it is dropped
     busy: bool,
     pinned: bool,
+    /// PostgreSQL: one failed statement fails the whole transaction, and its COMMIT is answered like any other.
+    fails_whole: bool,
+    /// The last failure in the transaction.
+    cause: Option<Box<SqlFailure>>,
+    /// The database has rolled the transaction back by itself: a further statement would be committed alone.
+    gone: bool,
     session: Option<Arc<Session>>,
 }
 
@@ -136,6 +145,9 @@ impl Lease {
             conn: Some(conn),
             busy: false,
             pinned: false,
+            fails_whole: driver.dialect() == "postgres",
+            cause: None,
+            gone: false,
             session: session.cloned(),
         };
         for sql in session.iter().flat_map(|s| &s.setup) {
@@ -144,9 +156,13 @@ impl Lease {
         Ok(lease)
     }
 
-    /// Marks the connection as inside a transaction, or, once COMMIT or ROLLBACK has succeeded, as outside again.
-    pub(crate) fn pin(&mut self, pinned: bool) {
-        self.pinned = pinned;
+    /// Marks the connection as inside a transaction: only [`Lease::end`] lets it go back.
+    pub(crate) fn pin(&mut self) {
+        self.pinned = true;
+    }
+    /// Whether the transaction is over, so that the connection may go back.
+    pub(crate) fn is_free(&self) -> bool {
+        !self.pinned
     }
 
     /// Gives the connection back after its last statement has succeeded.
@@ -179,6 +195,106 @@ impl Lease {
         }
     }
 
+    /// Ends the transaction. When the connection cannot go back afterwards it stays pinned, and dropping it closes it.
+    pub(crate) async fn end(&mut self, sql: &str, commit: bool) -> Result<(), SqlFailure> {
+        if self.is_lost_track_of() {
+            self.cause = Some(Box::new(given_up()));
+            return if commit { Err(self.lost()) } else { Ok(()) }; // closing the connection rolls back
+        }
+        if std::mem::take(&mut self.gone) {
+            self.pinned = false; // there is nothing to end, and SQLite refuses a ROLLBACK then
+            return if commit { Err(self.lost()) } else { Ok(()) };
+        }
+        // PostgreSQL answers the COMMIT of a failed transaction with a ROLLBACK, which its client does not tell apart.
+        let doubtful = commit && self.fails_whole && (self.busy || self.cause.is_some());
+        let aborted = doubtful && Box::pin(self.rows("SELECT 1", &[], false)).await.is_err();
+        self.control(sql).await?;
+        self.pinned = false;
+        if aborted {
+            return Err(self.lost());
+        }
+        Ok(())
+    }
+
+    /// Whether a statement was dropped, and what comes next on the connection is not known. tokio-postgres itself takes the
+    /// rest of an answer off the connection. sqlx loses its place when the statement was still being prepared: the next
+    /// one would read an answer that is not its own, or wait for ever. A driver of your own may do either.
+    fn is_lost_track_of(&self) -> bool {
+        #[cfg(feature = "livedb")]
+        if let Some(Conn::Postgres(_)) = &self.conn {
+            return false;
+        }
+        self.busy
+    }
+    /// Before a statement is sent. `busy` is still set when the one before it was dropped.
+    fn ready(&mut self) -> Result<(), SqlFailure> {
+        if self.busy {
+            self.cause = Some(Box::new(given_up()));
+        }
+        if self.gone || self.is_lost_track_of() {
+            return Err(self.lost());
+        }
+        self.busy = true;
+        Ok(())
+    }
+    /// For a statement that runs on [`Lease::sqlite`] itself: fails when the database has rolled the transaction back.
+    pub(crate) fn still_open(&self) -> Result<(), SqlFailure> {
+        match self.gone {
+            true => Err(self.lost()),
+            false => Ok(()),
+        }
+    }
+    /// The failure of such a statement.
+    pub(crate) fn sqlite_failed(&mut self, e: rusqlite::Error) -> SqlFailure {
+        let e = SqlFailure::from_driver("", e);
+        self.note(&e);
+        e
+    }
+    /// A statement has failed. In a transaction that may be the end of all of it, which has to be known before the next
+    /// statement is sent: it would be committed by itself.
+    async fn failed(&mut self, e: &SqlFailure) {
+        self.note(e);
+        #[cfg(feature = "livedb")]
+        if let (true, Some(Conn::Mysql(c))) = (self.pinned, &mut self.conn) {
+            if driver_code(e) == Some(DriverCode::Mysql(1205)) {
+                self.gone = c.rolls_back_on_timeout().await;
+            }
+        }
+    }
+    fn note(&mut self, e: &SqlFailure) {
+        if !self.pinned {
+            return;
+        }
+        let code = driver_code(e);
+        // 25P02 only says that an earlier statement has failed.
+        if self.cause.is_none() || code != Some(DriverCode::Postgres("25P02".into())) {
+            self.cause = Some(Box::new(e.clone()));
+        }
+        self.gone = match self.sqlite() {
+            Some(c) => c.is_autocommit(),
+            None => code == Some(DriverCode::Mysql(1213)),
+        };
+    }
+    /// The failure of a transaction of which nothing is saved. It is of the kind of its cause when trying again may help, and the
+    /// body runs again when it would for the cause.
+    fn lost(&self) -> SqlFailure {
+        let cause = self.cause.as_deref();
+        let (kind, policy) = match cause {
+            Some(cause) if cause.kind == "retryable" => ("retryable", "retry"),
+            _ => ("transaction_rolled_back", "fail"),
+        };
+        let way_out = match self.fails_whole {
+            true => "Let that error leave the transaction, or run the statement in a savepoint.",
+            false => "Let that error leave the transaction.",
+        };
+        SqlFailure {
+            kind: kind.into(),
+            policy: policy.into(),
+            cause: cause.map(|e| Arc::new(e.clone()) as Cause),
+            ..SqlFailure::new(format!("The transaction was rolled back: a statement in it failed, and nothing was saved. {way_out}"))
+        }
+    }
+
     #[cfg_attr(not(feature = "livedb"), allow(unused_variables))]
     /// Runs a statement that returns rows. The placeholders of a `generated` one are `?` on every database.
     pub(crate) async fn rows(
@@ -187,7 +303,7 @@ impl Lease {
         params: &[&dyn Param],
         generated: bool,
     ) -> Result<Rows, SqlFailure> {
-        self.busy = true;
+        self.ready()?;
         let rows = match self.conn.as_mut() {
             // On SQLite and MySQL `?` is the native form.
             Some(Conn::Sqlite(c)) => sqlite_all(c, sql, params)
@@ -200,6 +316,9 @@ impl Lease {
             Some(Conn::Custom(c)) => c.execute(sql, &values(params)).await.map(Rows::Wire),
             None => Err(SqlFailure::new("the connection has been released")),
         };
+        if let Err(e) = &rows {
+            Box::pin(self.failed(e)).await;
+        }
         self.busy = false; // the whole answer has arrived; after an error the connection takes the next statement too
         rows
     }
@@ -212,7 +331,7 @@ impl Lease {
         params: &[&dyn Param],
         generated: bool,
     ) -> Result<RunInfo, SqlFailure> {
-        self.busy = true;
+        self.ready()?;
         let info = match self.conn.as_mut() {
             Some(Conn::Sqlite(c)) => {
                 sqlite_run(c, sql, params).map_err(|e| SqlFailure::from_driver("", e))
@@ -224,6 +343,9 @@ impl Lease {
             Some(Conn::Custom(c)) => c.run(sql, &values(params)).await,
             None => Err(SqlFailure::new("the connection has been released")),
         };
+        if let Err(e) = &info {
+            Box::pin(self.failed(e)).await;
+        }
         self.busy = false;
         info
     }
@@ -243,6 +365,11 @@ impl Drop for Lease {
             other => drop(other),
         }
     }
+}
+
+/// What is known of a statement whose future was dropped.
+fn given_up() -> SqlFailure {
+    SqlFailure::new("a statement was dropped before its answer came")
 }
 
 pub(crate) fn values(params: &[&dyn Param]) -> Vec<Value> {

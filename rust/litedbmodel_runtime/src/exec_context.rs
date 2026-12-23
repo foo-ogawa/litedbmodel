@@ -71,6 +71,38 @@ impl TxSlot {
             Err(_) => self.lease.lock().await,
         }
     }
+    /// Runs the COMMIT or the ROLLBACK on the connection that is held. A statement that waits for it is refused then, not run
+    /// after the end.
+    async fn end(
+        &self,
+        held: &mut Option<Lease>,
+        sql: &str,
+        commit: bool,
+    ) -> Result<(), SqlFailure> {
+        self.ended.store(true, Ordering::SeqCst);
+        match held {
+            Some(lease) => lease.end(sql, commit).await,
+            None => Err(over()),
+        }
+    }
+}
+
+/// The connection of a transaction, for one statement.
+pub(crate) struct Held<'a> {
+    slot: &'a TxSlot,
+    lease: Option<MutexGuard<'a, Option<Lease>>>, // None only while it is dropped
+}
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.lease = None;
+        // The transaction was given up while this statement ran: nobody else is left to close its connection. This is looked at
+        // after the lock is released, and `Scope` tries the lock after it has set `ended`, so that one of the two does it.
+        if self.slot.ended.load(Ordering::SeqCst) {
+            if let Ok(mut lease) = self.slot.lease.try_lock() {
+                drop(lease.take_if(|lease| !lease.is_free()));
+            }
+        }
+    }
 }
 
 /// A context on one driver.
@@ -166,7 +198,7 @@ impl ExecutionContext {
     /// a function that holds a context of its own takes part in the transaction of its caller.
     fn joined(&self, connection: Option<&str>) -> ExecutionContext {
         let here = |open: &&Arc<TxSlot>| {
-            effective_connection(connection) == effective_connection(open.connection.as_deref())
+            self.names(connection, open)
                 && self
                     .writer(connection)
                     .is_ok_and(|driver| std::ptr::addr_eq(&**driver, &*open.driver))
@@ -184,6 +216,25 @@ impl ExecutionContext {
             tx: self.tx.clone().or_else(open),
         }
     }
+    /// This context where a transaction of it begins. The transaction that the context comes with is the one it joins, except
+    /// that a context of another name belongs to another database.
+    fn where_it_begins(&self) -> ExecutionContext {
+        let connection = self.inner.connection.as_deref();
+        match &self.tx {
+            Some(tx) if !self.names(connection, tx) => ExecutionContext {
+                inner: self.inner.clone(),
+                tx: None,
+            }
+            .joined(connection),
+            _ => self.joined(connection),
+        }
+    }
+    /// Whether `connection` is the name of the database `open` runs on. On a single driver every name is that of the one
+    /// database.
+    fn names(&self, connection: Option<&str>, open: &TxSlot) -> bool {
+        self.inner.routing.is_none()
+            || effective_connection(connection) == effective_connection(open.connection.as_deref())
+    }
     /// The dialect of the database a statement goes to.
     pub(crate) fn dialect(&self, intent: &StatementIntent) -> &'static str {
         match &self.tx {
@@ -200,11 +251,14 @@ impl ExecutionContext {
             return Ok(Checkout::Own(Lease::open(self.pool(intent)?).await?));
         };
         assert_tx_db_agrees(intent.db.as_deref(), tx.connection.as_deref())?;
-        let lease = tx.lock().await;
+        let held = Held {
+            slot: tx,
+            lease: Some(tx.lock().await),
+        };
         if tx.ended.load(Ordering::Acquire) {
             return Err(over());
         }
-        Ok(Checkout::Tx(lease))
+        Ok(Checkout::Tx(held))
     }
 }
 fn over() -> SqlFailure {
@@ -213,13 +267,26 @@ fn over() -> SqlFailure {
 
 pub(crate) enum Checkout<'a> {
     Own(Lease),
-    Tx(MutexGuard<'a, Option<Lease>>),
+    Tx(Held<'a>),
 }
 impl Checkout<'_> {
     pub(crate) fn lease(&mut self) -> Result<&mut Lease, SqlFailure> {
         match self {
             Checkout::Own(lease) => Ok(lease),
-            Checkout::Tx(slot) => slot.as_mut().ok_or_else(over),
+            Checkout::Tx(held) => held
+                .lease
+                .as_mut()
+                .and_then(|lease| lease.as_mut())
+                .ok_or_else(over),
+        }
+    }
+    async fn end(&mut self, sql: &str, commit: bool) -> Result<(), SqlFailure> {
+        match self {
+            Checkout::Tx(Held {
+                slot,
+                lease: Some(lease),
+            }) => slot.end(lease, sql, commit).await,
+            _ => Err(over()),
         }
     }
     /// Gives the connection back after the statement has succeeded; the one of a transaction stays with it.
@@ -239,6 +306,17 @@ pub enum SeamResult {
     Run(RunInfo),
 }
 
+/// What a statement is run for.
+#[derive(Clone, Copy)]
+pub(crate) enum Call {
+    Rows,
+    Run,
+    /// The COMMIT, or the ROLLBACK, of the transaction.
+    End {
+        commit: bool,
+    },
+}
+
 /// Runs a statement that returns rows.
 pub async fn execute(
     ctx: &ExecutionContext,
@@ -246,7 +324,7 @@ pub async fn execute(
     params: &[Value],
     intent: &StatementIntent,
 ) -> Result<Vec<WireValue>, SqlFailure> {
-    match through_middleware(ctx, sql, params, intent, true).await? {
+    match through_middleware(ctx, sql, params, intent, Call::Rows).await? {
         SeamResult::Rows(rows) => Ok(rows),
         SeamResult::Run(_) => Err(wrong_result("rows")),
     }
@@ -258,7 +336,7 @@ pub async fn run(
     params: &[Value],
     intent: &StatementIntent,
 ) -> Result<RunInfo, SqlFailure> {
-    match through_middleware(ctx, sql, params, intent, false).await? {
+    match through_middleware(ctx, sql, params, intent, Call::Run).await? {
         SeamResult::Run(info) => Ok(info),
         SeamResult::Rows(_) => Err(wrong_result("a run summary")),
     }
@@ -268,7 +346,7 @@ async fn through_middleware(
     sql: &str,
     params: &[Value],
     intent: &StatementIntent,
-    rows: bool,
+    call: Call,
 ) -> Result<SeamResult, SqlFailure> {
     let ctx = &ctx.joined(intent.db.as_deref());
     let hooks = middleware::active_sql_hooks();
@@ -276,7 +354,7 @@ async fn through_middleware(
         hooks: &hooks,
         ctx,
         intent,
-        rows,
+        call,
     }
     .run(sql, params)
     .await
@@ -287,13 +365,20 @@ pub(crate) async fn on_connection(
     sql: &str,
     params: &[Value],
     intent: &StatementIntent,
-    rows: bool,
+    call: Call,
 ) -> Result<SeamResult, SqlFailure> {
     let params: Vec<&dyn Param> = params.iter().map(|p| p as &dyn Param).collect();
     let mut conn = ctx.checkout(intent).await?;
-    let out = match rows {
-        true => SeamResult::Rows(conn.lease()?.rows(sql, &params, false).await?.into_wire()?),
-        false => SeamResult::Run(conn.lease()?.run(sql, &params, false).await?),
+    let out = match call {
+        Call::Rows => SeamResult::Rows(conn.lease()?.rows(sql, &params, false).await?.into_wire()?),
+        Call::Run => SeamResult::Run(conn.lease()?.run(sql, &params, false).await?),
+        Call::End { commit } => {
+            conn.end(sql, commit).await?;
+            SeamResult::Run(RunInfo {
+                changes: 0,
+                last_insert_rowid: 0,
+            })
+        }
     };
     conn.finish().await?;
     Ok(out)
@@ -424,7 +509,7 @@ pub async fn transaction_decided<R, E: TxError, Fut: Future<Output = Result<TxDe
     options: &TransactionOptions,
     body: impl Fn(ExecutionContext) -> Fut,
 ) -> Result<R, E> {
-    let ctx = &ctx.joined(ctx.inner.connection.as_deref());
+    let ctx = &ctx.where_it_begins();
     if ctx.in_transaction() {
         let (TxDecision::Commit(r) | TxDecision::Rollback(r)) =
             with_ambient_context(ctx, body(ctx.clone())).await?;
@@ -470,10 +555,10 @@ async fn pause(millis: u64) {
 struct Scope(Arc<TxSlot>);
 impl Drop for Scope {
     fn drop(&mut self) {
-        self.0.ended.store(true, Ordering::Release);
+        self.0.ended.store(true, Ordering::SeqCst);
         if let Ok(mut lease) = self.0.lease.try_lock() {
             lease.take();
-        } // else a statement of the body still holds it, on another task: its lease is pinned, and closes when dropped
+        } // else a statement on another task still runs: it closes the connection when it is over ([`Held`])
     }
 }
 
@@ -487,7 +572,7 @@ async fn attempt_once<R, E: TxError, Fut: Future<Output = Result<TxDecision<R>, 
 ) -> Result<R, E> {
     let driver = ctx.writer(ctx.inner.connection.as_deref())?;
     let mut lease = open_probed(&**driver, probes).await?;
-    lease.pin(true);
+    lease.pin();
     let begin = || {
         let before = before_begin.iter().map(String::as_str);
         before
@@ -534,29 +619,30 @@ async fn attempt_once<R, E: TxError, Fut: Future<Output = Result<TxDecision<R>, 
     let mut ended = Ok(());
     let watched = middleware::any_sql_hook();
     if watched {
-        ended = run(&tx, sql, &[], &StatementIntent::write())
+        let call = Call::End {
+            commit: *committing,
+        };
+        ended = through_middleware(&tx, sql, &[], &StatementIntent::write(), call)
             .await
             .map(|_| ());
     }
-    let mut held = scope.0.lock().await;
+    let slot = &scope.0;
+    let mut held = slot.lock().await;
     if !watched {
-        ended = match held.as_mut() {
-            Some(lease) => lease.control(sql).await,
-            None => Err(over()),
-        };
+        ended = slot.end(&mut held, sql, *committing).await;
     }
-    if ended.is_ok() {
-        // Only a connection whose transaction is known to be over goes back. A failure to put its session settings
-        // back closes it; the transaction itself has succeeded.
-        if let Some(mut lease) = held.take() {
-            lease.pin(false);
-            let _ = lease.finish().await;
-        }
-        if *committing && options.use_writer_after_transaction {
-            ctx.mark_sticky();
-        }
-    }
+    // Also when a middleware did not run the statement.
+    slot.ended.store(true, Ordering::SeqCst);
+    // Only a connection whose transaction is known to be over goes back; else the server ends it with the connection. A
+    // failure to put its session settings back closes it, and changes nothing about the transaction.
+    let lease = held.take().filter(Lease::is_free);
     drop(held);
+    if let Some(lease) = lease {
+        let _ = lease.finish().await;
+    }
+    if ended.is_ok() && *committing && options.use_writer_after_transaction {
+        ctx.mark_sticky();
+    }
     let out = out?; // the failure of the body comes before the one of its ROLLBACK
     ended?;
     Ok(out)
@@ -569,7 +655,7 @@ async fn open_probed(driver: &dyn Driver, probes: u32) -> Result<Lease, SqlFailu
         if probes == 0 {
             return Ok(lease);
         }
-        lease.pin(true); // one that does not answer is closed
+        lease.pin(); // one that does not answer is closed
         match lease.rows("SELECT 1", &[], false).await {
             Ok(_) => return Ok(lease),
             Err(e) if tried >= probes => return Err(e),
