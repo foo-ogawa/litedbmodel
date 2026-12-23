@@ -3,9 +3,9 @@
 Each language runs the SAME 19 ORM-comparison ops through TWO surfaces against the same database:
 **native** = the litedbmodel-generated module over the shipped runtime; **sdk** = the same logical
 operation hand-written against the raw driver, litedbmodel not in the path. Both bind params for reads
-and writes alike, and every SDK cell reuses its prepared statements — so does every native runtime
-EXCEPT php, which prepares each statement afresh. Read the php native column knowing it pays a parse
-its own SDK column does not.
+and writes alike, and every SDK cell reuses its prepared statements — so does every native runtime EXCEPT
+typescript on PostgreSQL and MySQL, which sends each statement unprepared. Read those native columns knowing
+they pay a parse their own SDK columns do not.
 
 What the codegen buys is **cross-language**: ONE TypeScript model declaration generates the native module
 for go, rust, python and php too — that is the differentiator this table exists to measure. Within
