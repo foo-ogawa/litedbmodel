@@ -16,6 +16,7 @@ use LiteDbModel\Runtime\TransactionOptions;
 use PHPUnit\Framework\TestCase;
 
 use function LiteDbModel\Runtime\currentContext;
+use function LiteDbModel\Runtime\execute;
 use function LiteDbModel\Runtime\rawExecute;
 use function LiteDbModel\Runtime\rawQuery;
 use function LiteDbModel\Runtime\run;
@@ -259,6 +260,27 @@ final class PlainPdoLiveTest extends TestCase
             self::assertSame($state, $e->errorInfo[0], $sql);
         }
         self::assertSame([['x2', 1], ['b', 2], ['c', 3]], self::rowsOf($db, $t));
+    }
+
+    /**
+     * A transaction of the application that has failed answers no statement: transaction() fails as PostgreSQL does.
+     *
+     * @dataProvider postgresConnections
+     * @param array<int, mixed> $options
+     */
+    public function testAFailedTransactionOfTheApplicationIsLeftAlone(string $dialect, array $options): void
+    {
+        [$db, $t] = self::people($dialect, $options);
+        $ctx = Context::forPdo($db);
+        $db->beginTransaction();
+        $db->exec("UPDATE {$t} SET name = 'mine' WHERE id = 1");
+        self::errorOf(static fn () => execute($ctx, 'SELECT 1 / 0 AS v', []));
+        $e = self::errorOf(static fn () => transaction($ctx, static fn () => self::fail('the body ran'), null, $dialect));
+        self::assertSame('25P02', SqlFailure::of($e)?->wrapped->errorInfo[0]);
+        self::assertTrue($db->inTransaction());
+        self::assertSame('25P02', SqlFailure::of(self::errorOf(static fn () => execute($ctx, 'SELECT 1 AS v', [])))?->wrapped->errorInfo[0]);
+        $db->rollBack();
+        self::assertSame(['a', 1], self::rowsOf($db, $t)[0]);
     }
 
     /**

@@ -6,7 +6,10 @@ namespace LiteDbModel\Runtime\Tests;
 
 use LiteDbModel\Runtime\ConnectionConfig;
 use LiteDbModel\Runtime\ConnectionSetup;
+use LiteDbModel\Runtime\Context;
+use LiteDbModel\Runtime\ExecutionContext;
 use LiteDbModel\Runtime\PdoPoolFactory;
+use LiteDbModel\Runtime\SqlFailure;
 use LiteDbModel\Runtime\StatementIntent;
 use LiteDbModel\Runtime\TransactionOptions;
 use PHPUnit\Framework\TestCase;
@@ -17,6 +20,7 @@ use function LiteDbModel\Runtime\routedTransaction;
 use function LiteDbModel\Runtime\routingContext;
 use function LiteDbModel\Runtime\runGuarded;
 use function LiteDbModel\Runtime\setConfig;
+use function LiteDbModel\Runtime\transaction;
 
 /**
  * LIVE-DB: a transaction retry after a connection error runs only on a connection that passed a `SELECT 1`
@@ -182,5 +186,60 @@ final class ConnRetryLiveTest extends TestCase
         } finally {
             $admin->exec("DROP TABLE IF EXISTS $tbl");
         }
+    }
+
+    /** Kill the connection of `$ctx` inside a transaction, which fails. */
+    private static function loseItsConnection(ExecutionContext $ctx, string $driver, \PDO $admin, string $idSql, string $killSql): void
+    {
+        try {
+            transaction($ctx, static function () use ($ctx, $admin, $idSql, $killSql): void {
+                $admin->query(sprintf($killSql, (int) execute(currentContext($ctx), $idSql, [])[0]->id))->closeCursor();
+                usleep(50000);
+                execute(currentContext($ctx), 'SELECT 1 AS one', []);
+            }, new TransactionOptions(retryOnError: false), $driver);
+        } catch (\Throwable) {
+            return;
+        }
+        self::fail('expected the connection to be lost');
+    }
+
+    /** The next transaction() on a connection that was lost says so: PDO still reports a transaction on it. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('dialects')]
+    public function testATransactionOnALostConnectionOfTheApplication(string $driver, string $host, int $port, string $database, string $user, string $password, string $idSql, string $killSql): void
+    {
+        $dsn = ($driver === 'postgres' ? 'pgsql' : 'mysql') . ":host=$host;port=$port;dbname=$database";
+        $admin = new \PDO($dsn, $user, $password);
+        $ctx = Context::forPdo($db = new \PDO($dsn, $user, $password));
+        self::loseItsConnection($ctx, $driver, $admin, $idSql, $killSql);
+        $this->assertTrue($db->inTransaction());
+        for ($i = 0; $i < 2; $i++) {
+            try {
+                transaction($ctx, static fn () => self::fail('the body ran'), new TransactionOptions(retryDurationMs: 1), $driver);
+                $this->fail('expected a failure');
+            } catch (SqlFailure $e) {
+                $this->assertStringContainsString($driver === 'postgres' ? 'no connection to the server' : 'gone away', $e->getMessage());
+            }
+        }
+    }
+
+    /** A connection of setConfig() is replaced by the next transaction(). */
+    #[\PHPUnit\Framework\Attributes\DataProvider('reconnecting')]
+    public function testATransactionReplacesALostConnection(string $driver, string $host, int $port, string $database, string $user, string $password, string $idSql, string $killSql): void
+    {
+        $admin = new \PDO(($driver === 'postgres' ? 'pgsql' : 'mysql') . ":host=$host;port=$port;dbname=$database", $user, $password);
+        $built = setConfig([new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(driver: $driver, host: $host, port: $port, database: $database, user: $user, password: $password))]);
+        $ctx = routingContext($built->routing);
+        self::loseItsConnection($ctx, $driver, $admin, $idSql, $killSql);
+        for ($i = 0; $i < 2; $i++) {
+            $rows = transaction($ctx, static fn (): array => execute(currentContext($ctx), 'SELECT 7 AS seven', []), new TransactionOptions(retryDurationMs: 1), $driver);
+            $this->assertSame(7, $rows[0]->seven);
+        }
+        $built->closeAllPools();
+    }
+
+    /** @return array<string, array<int, mixed>> */
+    public static function reconnecting(): array
+    {
+        return ['mysql' => self::dialects()['mysql']];
     }
 }

@@ -1115,7 +1115,7 @@ function withTransactionConnection(ExecutionContext $ctx, callable $transaction)
     if (outerTransaction($ctx) !== null) {
         return $transaction();
     }
-    if ($ctx->driver()->pdo()->inTransaction()) {
+    if ($ctx->driver()->pdo()->inTransaction() && answers($ctx->driver()->connection())) {
         throw new \LogicException('transaction(): the connection already has a transaction open, which transaction() did not start');
     }
     $pool = $ctx->transactionPool();
@@ -1131,6 +1131,22 @@ function withTransactionConnection(ExecutionContext $ctx, callable $transaction)
     }
     $pool->release($conn, false);
     return $result;
+}
+
+/**
+ * Does the connection answer? PDO goes on reporting the transaction that was open on a connection that is lost, and on
+ * PostgreSQL one that never was.
+ *
+ * @internal
+ */
+function answers(PdoConnection $conn): bool
+{
+    try {
+        $conn->execute('SELECT 1', []);
+        return true;
+    } catch (\Throwable) {
+        return false;
+    }
 }
 
 /**
