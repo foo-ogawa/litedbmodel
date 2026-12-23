@@ -31,6 +31,19 @@ $rows = Leaves::withTransport($pdoOrCtx, 'postgres', static fn () => $repo::find
 statement). A statement failure surfaces as `\BehaviorContractsNative\BehaviorError` (`OP_FAILED`)
 with the driver's own `\PDOException`, or the `LimitExceededError`, as its previous exception.
 
+A raw `\PDO` may have any error mode, fetch mode and prepare mode: a failure is thrown in each of them, and its
+attributes are not changed. What depends on how you opened it:
+
+- MySQL: a write with `RETURNING` needs a connection of `LiveDb::mysql()` or `setConfig()`; on another one it fails
+  with a syntax error, and writes nothing. A `LIMIT ?` needs `\PDO::ATTR_EMULATE_PREPARES => false` (PDO's default
+  is `true`), and fails with a syntax error without it. The `changes` of an `UPDATE` count the rows it matched only
+  with `\PDO::MYSQL_ATTR_FOUND_ROWS => true` (`\Pdo\Mysql::ATTR_FOUND_ROWS` from PHP 8.4), else the rows it changed.
+- `\PDO::ATTR_STRINGIFY_FETCHES` turns numbers and booleans into strings, which fail as `TYPE_MISMATCH`.
+  `\PDO::ATTR_ORACLE_NULLS` changes empty strings and `NULL` before the runtime sees them.
+
+In the SQL of a statement every `?` outside a string, a quoted name or a comment is a parameter. For the PostgreSQL
+operators `?`, `?|` and `?&` use the functions `jsonb_exists`, `jsonb_exists_any` and `jsonb_exists_all`.
+
 `SqlFailure::of()` classifies a failure the same way on PostgreSQL, MySQL and SQLite, whether it came from a
 generated module, a statement, or `transaction()`. It answers `null` for an error that is not the database's:
 

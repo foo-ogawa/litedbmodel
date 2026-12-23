@@ -114,10 +114,18 @@ const SKIP_BUDGET = 0;
  */
 const PROVIDERS = [
   'LiteDbModel\\Runtime\\Tests\\ConnRetryLiveTest::dialects',
+  'LiteDbModel\\Runtime\\Tests\\FieldLiveTest::dialects',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::liveDrivers',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareTest::rawExecuteRoutingCases',
+  'LiteDbModel\\Runtime\\Tests\\PlainPdoLiveTest::connections',
+  'LiteDbModel\\Runtime\\Tests\\PlainPdoLiveTest::dialects',
+  'LiteDbModel\\Runtime\\Tests\\PlainPdoLiveTest::postgresConnections',
   'LiteDbModel\\Runtime\\Tests\\RenderTest::orderByNullsCases',
   'LiteDbModel\\Runtime\\Tests\\RenderTest::placeholderVectors',
+  'LiteDbModel\\Runtime\\Tests\\RtLiveTest::dialects',
+  'LiteDbModel\\Runtime\\Tests\\RtLiveTest::routed',
+  'LiteDbModel\\Runtime\\Tests\\SqlFailureLiveTest::dialects',
+  'LiteDbModel\\Runtime\\Tests\\SqlFailureLiveTest::servers',
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::dialects',
 ];
 

@@ -55,6 +55,32 @@ final class RenderTest extends TestCase
         $this->assertSame('"a$1" = ? AND b$1 = ?', StaticBundle::positionalPlaceholders('"a$1" = $1 AND b$1 = $12'));
     }
 
+    /** A text PDO would misread is spelled so that the server reads the same one. */
+    public function testTheTextPdoIsGiven(): void
+    {
+        $before84 = \PHP_VERSION_ID < 80400;
+        $cases = [
+            'SELECT $1, $$a?$$' => $before84 ? 'SELECT ?, $$a??$$' : 'SELECT ?, $$a?$$',
+            'SELECT $q$a??$q$, $1' => 'SELECT $q$a????$q$, ?',
+            "a LIKE $1 ESCAPE '\\' AND b = 'x?'" => $before84 ? "a LIKE ? ESCAPE E'\\\\' AND b = 'x?'" : "a LIKE ? ESCAPE '\\' AND b = 'x?'",
+            "a = 'b\\''\\c?' AND b = $1" => $before84 ? "a = E'b\\\\''\\\\c?' AND b = ?" : "a = 'b\\''\\c?' AND b = ?",
+        ];
+        $asIs = ["a = '\\\\' AND b = ", "a = 'b\\c' AND b = ", "a = E'\\'?' AND b = ", "a = U&'\\0041?' AND b = ", "a = 'open \\ AND b = "];
+        foreach ($asIs as $sql) {
+            $cases["{$sql}\$1"] = "{$sql}?";
+        }
+        foreach ($cases as $sql => $given) {
+            $this->assertSame($given, StaticBundle::positionalPlaceholders($sql));
+        }
+    }
+
+    public function testHowManyValuesASqliteStatementTakes(): void
+    {
+        foreach (["a = '?'" => 0, 'a = ? AND b = ?' => 2, 'a = ?1 OR b = ?1' => 1, 'a = ?3 AND b = ?' => 4, 'a = :a' => 0] as $sql => $count) {
+            $this->assertSame($count, StaticBundle::sqliteParameterCount($sql));
+        }
+    }
+
     /**
      * One vector per line: the text, a tab, its PostgreSQL render. U+2424 stands for a newline.
      *

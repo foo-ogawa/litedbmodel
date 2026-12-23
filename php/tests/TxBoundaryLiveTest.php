@@ -527,7 +527,7 @@ final class TxBoundaryLiveTest extends TestCase
  * boundary emits through `exec()`, delegating everything else to the wrapped live PDO. Used ONLY by
  * the isolation-SQL-emission proof to assert the ACTUAL per-dialect SET statements. It extends \PDO so
  * the runtime's type hints accept it, but never opens its own connection — every call forwards to the
- * real driver (preserving the LiveDb placeholder/RETURNING adaptation, since prepare() forwards too).
+ * real driver (preserving the LiveDb RETURNING adaptation, since prepare() forwards too).
  */
 final class CapturingPdoProxy extends \PDO
 {
@@ -565,5 +565,10 @@ final class CapturingPdoProxy extends \PDO
     public function lastInsertId(?string $name = null): string|false
     {
         return $this->inner->lastInsertId($name);
+    }
+
+    public function getAttribute(int $attribute): mixed
+    {
+        return $this->inner->getAttribute($attribute);
     }
 }

@@ -11,6 +11,7 @@ paramstyle the bundle's dialect emits (`$N` for Postgres, `?`/`%s` for MySQL) �
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import sqlite3
@@ -198,6 +199,10 @@ class _SqliteStatements(_Statements):
         return RunInfo(cur.rowcount or 0, cur.lastrowid or 0)
 
 
+# A statement that opens a transaction, behind the comments it may start with.
+_OPENS_TRANSACTION = re.compile(r"(?:\s|--[^\n]*(?:\n|$)|/\*.*?\*/)*(?:BEGIN|SAVEPOINT)\b", re.IGNORECASE | re.DOTALL)
+
+
 class SqliteDriver(_SqliteStatements):
     """An in-process stdlib ``sqlite3`` driver implementing the :class:`Driver` seam.
 
@@ -206,9 +211,51 @@ class SqliteDriver(_SqliteStatements):
     SQLite-tagged bundles (the §10 promise: same IR + input → same RESULT regardless of dialect
     text). PG/MySQL SQL-text conformance is proven on the render axis; live PG/MySQL execution is
     the coordinated docker pass.
+
+    The connection may be the application's, as it opened it. Outside a transaction every write is committed, also
+    where ``sqlite3`` puts it in a transaction of its own (its default ``isolation_level``); inside one the
+    application or :meth:`begin_tx` opened, it is that transaction's.
     """
 
     __slots__ = ()
+
+    def fetch(
+        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
+    ) -> Sequence[Tuple[Any, ...]]:
+        if self.conn.in_transaction:
+            return _SqliteStatements.fetch(self, sql, params, columns, names)
+        try:
+            rows = _SqliteStatements.fetch(self, sql, params, columns, names)
+            if self.conn.in_transaction:
+                self._commit_implicit(sql)
+            return rows
+        except BaseException:
+            self._undo_implicit()
+            raise
+
+    def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
+        if self.conn.in_transaction:
+            return _SqliteStatements.run(self, sql, params)
+        try:
+            info = _SqliteStatements.run(self, sql, params)
+            if self.conn.in_transaction:
+                self._commit_implicit(sql)
+            return info
+        except BaseException:
+            self._undo_implicit()
+            raise
+
+    def _commit_implicit(self, sql: str) -> None:
+        """Commit the transaction ``sqlite3`` opened by itself for this write, as it does on a connection with
+        its default ``isolation_level``: no one else knows of it. One the statement itself opens is its author's."""
+        if _OPENS_TRANSACTION.match(sql) is None:
+            self.conn.commit()
+
+    def _undo_implicit(self) -> None:
+        """End the transaction a failed write (or its commit) left open; the caller has its error."""
+        with contextlib.suppress(sqlite3.Error):
+            if self.conn.in_transaction:
+                self.conn.rollback()
 
     @classmethod
     def in_memory(cls, schema: Sequence[str]) -> "SqliteDriver":

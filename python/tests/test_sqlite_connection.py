@@ -1,0 +1,236 @@
+"""A ``sqlite3`` connection the application opened, handed to :class:`SqliteDriver` as it is: what a write leaves
+in the database is read through ANOTHER connection."""
+
+import sqlite3
+import sys
+
+import pytest
+
+from litedbmodel_runtime import (
+    SqliteDriver,
+    TransactionOptions,
+    context_for_driver,
+    rt,
+    sql_failure_of,
+    transaction,
+    with_leaf_transport,
+)
+
+needs_312 = pytest.mark.skipif(sys.version_info < (3, 12), reason="sqlite3 has no autocommit attribute before 3.12")
+OPENED = {
+    "default": {},
+    "immediate": {"isolation_level": "IMMEDIATE"},
+    "isolation_level=None": {"isolation_level": None},
+    "autocommit=True": {"autocommit": True},
+}
+COMMITTING = [pytest.param(o, id=n, marks=needs_312 if "autocommit" in o else ()) for n, o in OPENED.items()]
+
+BEFORE = [(1, "a"), (2, "b")]
+WRITES = {
+    "insert": ("INSERT INTO t (id, name) VALUES (?, ?)", (3, "c"), [(1, "a"), (2, "b"), (3, "c")]),
+    "update": ("UPDATE t SET name = ? WHERE id = ?", ("x", 1), [(1, "x"), (2, "b")]),
+    "delete": ("DELETE FROM t WHERE id = ?", (1,), [(2, "b")]),
+    "replace": ("REPLACE INTO t (id, name) VALUES (?, ?)", (2, "z"), [(1, "a"), (2, "z")]),
+    "with": ("WITH n(v) AS (SELECT ?) UPDATE t SET name = (SELECT v FROM n) WHERE id = 1", ("w",), [(1, "w"), (2, "b")]),
+}
+every_write = pytest.mark.parametrize("sql, params, after", WRITES.values(), ids=WRITES)
+
+
+class Db:
+    def __init__(self, path, opened):
+        self.path = path
+        self._other("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT UNIQUE)", "INSERT INTO t VALUES (1, 'a'), (2, 'b')")
+        self.conn = sqlite3.connect(path, **opened)
+        self.driver = SqliteDriver(self.conn)
+        self.ctx = context_for_driver(self.driver)
+
+    def _other(self, *statements):
+        other = sqlite3.connect(self.path, timeout=0)
+        try:
+            rows = [other.execute(s).fetchall() for s in statements][-1]
+            other.commit()
+            return rows
+        finally:
+            other.close()
+
+    def saved(self):
+        return self._other("SELECT id, name FROM t ORDER BY id")
+
+    def bound(self, fn):
+        return with_leaf_transport(self.ctx, "sqlite", fn)
+
+    def execute(self, sql, params=()):
+        return self.bound(lambda: rt.execute(sql, params))["changes"]
+
+    def query(self, sql, params=(), write=False):
+        return self.bound(lambda: rt.query(sql, params, ("id", "name"), write))
+
+
+@pytest.fixture
+def open_db(tmp_path):
+    opened = []
+
+    def open_(options):
+        opened.append(Db(str(tmp_path / f"{len(opened)}.db"), options))
+        return opened[-1]
+
+    yield open_
+    for db in opened:
+        db.conn.close()
+
+
+@pytest.mark.parametrize("options", COMMITTING)
+@every_write
+def test_a_write_outside_a_transaction_is_saved(open_db, options, sql, params, after):
+    db = open_db(options)
+    settings = db.conn.isolation_level, getattr(db.conn, "autocommit", None)
+    changes = db.execute(sql, params)
+    assert changes == 1 or sql.startswith("WITH")  # sqlite3 counts no rows for a statement that starts with WITH
+    assert (db.saved(), db.conn.in_transaction) == (after, False)
+    assert (db.conn.isolation_level, getattr(db.conn, "autocommit", None)) == settings
+
+
+@pytest.mark.parametrize("options", COMMITTING)
+@pytest.mark.parametrize("write", [True, False])
+def test_a_write_that_returns_its_rows_is_saved(open_db, options, write):
+    db = open_db(options)
+    rows = db.query("INSERT INTO t (id, name) VALUES (?, ?), (?, ?) RETURNING id, name", (3, "c", 4, "d"), write)
+    assert rows == [(3, "c"), (4, "d")]
+    assert (db.saved(), db.conn.in_transaction) == ([*BEFORE, (3, "c"), (4, "d")], False)
+    # A write whose rows nobody asks for.
+    assert db.driver.run("UPDATE t SET name = 'e' WHERE id = 4 RETURNING id", ()) is not None
+    assert (db.saved()[-1], db.conn.in_transaction) == ((4, "e"), False)
+
+
+@pytest.mark.parametrize("options", COMMITTING)
+def test_a_read_and_a_ddl(open_db, options):
+    db = open_db(options)
+    seen = []
+    db.conn.set_trace_callback(seen.append)
+    assert db.query("SELECT id, name FROM t WHERE id = ?", (1,)) == [(1, "a")]
+    assert (len(seen), db.conn.in_transaction) == (1, False)
+    db.conn.set_trace_callback(None)
+    db.execute("CREATE TABLE other (id INTEGER)")
+    assert (db._other("SELECT * FROM other"), db.conn.in_transaction) == ([], False)
+
+
+@pytest.mark.parametrize("options", COMMITTING)
+def test_a_failed_write_leaves_no_transaction_open(open_db, options):
+    db = open_db(options)
+    for fail in (
+        lambda: db.execute("INSERT INTO t (id, name) VALUES (?, ?)", (3, "a")),
+        lambda: db.query("INSERT INTO t (id, name) VALUES (?, ?), (?, ?) RETURNING id, name", (3, "c", 4, "a"), True),
+        lambda: db.execute("INSERT INTO t (id, name) VALUES (?, ?)", (3,)),
+    ):
+        with pytest.raises(sqlite3.Error):
+            fail()
+        assert (db.saved(), db.conn.in_transaction) == (BEFORE, False)
+    assert db.execute("UPDATE t SET name = ? WHERE id = ?", ("x", 1)) == 1
+    assert db.saved() == [(1, "x"), (2, "b")]
+
+
+@pytest.mark.parametrize("options", COMMITTING)
+def test_a_write_whose_commit_fails(open_db, options):
+    db = open_db(options)
+    db.conn.execute("PRAGMA foreign_keys = ON")
+    db.execute("CREATE TABLE child (id INTEGER REFERENCES t (id) DEFERRABLE INITIALLY DEFERRED)")
+    with pytest.raises(sqlite3.IntegrityError) as e:
+        db.execute("INSERT INTO child VALUES (?)", (9,))
+    assert sql_failure_of(e.value).kind == "foreign_key_violation"
+    assert (db._other("SELECT * FROM child"), db.conn.in_transaction) == ([], False)
+
+
+@pytest.mark.parametrize("options", COMMITTING)
+@pytest.mark.parametrize("returning", [False, True])
+def test_a_write_the_database_is_too_busy_to_commit(open_db, options, returning):
+    db = open_db({**options, "timeout": 0})
+    reader = sqlite3.connect(db.path, isolation_level=None)
+    reader.execute("BEGIN")
+    reader.execute("SELECT * FROM t").fetchall()  # holds the read lock a commit has to wait for
+    with pytest.raises(sqlite3.OperationalError) as e:
+        if returning:
+            db.query("UPDATE t SET name = 'x' WHERE id = 1 RETURNING id, name", (), True)
+        else:
+            db.execute("UPDATE t SET name = 'x' WHERE id = 1")
+    assert sql_failure_of(e.value).kind == "retryable"
+    assert not db.conn.in_transaction
+    reader.execute("COMMIT")
+    reader.close()
+    assert db.saved() == BEFORE
+    assert db.execute("UPDATE t SET name = 'y' WHERE id = 1") == 1
+    assert db.saved() == [(1, "y"), (2, "b")]
+
+
+@pytest.mark.parametrize("options", COMMITTING)
+def test_the_connection_as_a_context_manager_opens_no_transaction(open_db, options):
+    db = open_db(options)
+    with pytest.raises(ValueError):
+        with db.conn:
+            db.execute("UPDATE t SET name = 'x' WHERE id = 1")
+            raise ValueError("the write before it is saved: transaction() undoes several together")
+    assert db.saved() == [(1, "x"), (2, "b")]
+
+
+@pytest.mark.parametrize("options", COMMITTING)
+@every_write
+def test_a_transaction_of_the_application_stays_its_own(open_db, options, sql, params, after):
+    db = open_db(options)
+    db.conn.execute("BEGIN")
+    db.execute(sql, params)
+    with pytest.raises(sqlite3.IntegrityError):
+        db.execute("INSERT INTO t (id, name) VALUES (8, 'b'), (9, 'b')")
+    assert (db.saved(), db.conn.in_transaction) == (BEFORE, True)
+    db.conn.execute("ROLLBACK")
+    assert db.saved() == BEFORE
+    # … also when it is opened through the runtime.
+    for start, end in (("BEGIN", "COMMIT"), (" -- mine\n/* 1 */ savepoint s", "RELEASE s")):
+        db.execute(start)
+        assert db.conn.in_transaction
+        db.execute("DELETE FROM t WHERE id = 2")
+        assert (2, "b") in db.saved() or start != "BEGIN"
+        db.execute(end)
+        assert not db.conn.in_transaction
+    assert db.saved() == [(1, "a")]
+
+
+@pytest.mark.parametrize("options", COMMITTING)
+@every_write
+def test_a_transaction_of_the_runtime(open_db, options, sql, params, after):
+    db = open_db(options)
+
+    def write(fail=False):
+        def body():
+            db.execute(sql, params)
+            assert (db.saved(), db.conn.in_transaction) == (BEFORE, True)
+            db.execute("SAVEPOINT s")
+            db.query("INSERT INTO t (id, name) VALUES (?, ?) RETURNING id, name", (9, "s"), True)
+            db.execute("ROLLBACK TO s")
+            db.execute("RELEASE s")
+            assert (db.saved(), db.conn.in_transaction) == (BEFORE, True)
+            if fail:
+                raise ValueError("undo")
+
+        return body
+
+    with pytest.raises(ValueError):
+        transaction(db.ctx, write(fail=True))
+    assert (db.saved(), db.conn.in_transaction) == (BEFORE, False)
+    transaction(db.ctx, write(), TransactionOptions(rollback_only=True))
+    assert (db.saved(), db.conn.in_transaction) == (BEFORE, False)
+    transaction(db.ctx, write())
+    assert (db.saved(), db.conn.in_transaction) == (after, False)
+
+
+@needs_312
+@every_write
+def test_autocommit_false_leaves_the_commit_to_the_application(open_db, sql, params, after):
+    db = open_db({"autocommit": False})
+    db.execute(sql, params)
+    assert (db.saved(), db.conn.in_transaction) == (BEFORE, True)
+    db.conn.commit()
+    assert db.saved() == after
+    db.query("UPDATE t SET name = 'q' WHERE id = 2 RETURNING id, name", (), True)
+    db.conn.rollback()
+    assert db.saved() == after
+    with pytest.raises(sqlite3.OperationalError):  # it already has a transaction open
+        transaction(db.ctx, lambda: None)

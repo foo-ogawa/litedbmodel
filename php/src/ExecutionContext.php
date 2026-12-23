@@ -153,6 +153,11 @@ final class RunInfo
  *    set of distinct statements is not bounded. Past {@see MAX} entries the map is dropped whole.
  *  - **The values.** `PDOStatement::execute()` sends `false` as an empty string (and `true` as `1`), which no
  *    boolean or integer column accepts, so `false` is sent as `0`.
+ *  - **The placeholders.** A PostgreSQL statement arrives with `$1…$N`, the text a middleware sees; PDO binds `?`
+ *    and sends no value for `$1`, so it is prepared with `?` ({@see StaticBundle::positionalPlaceholders()}).
+ *  - **The failures.** The `\PDO` may be the application's, with an error mode that does not throw: a failure it
+ *    only answers is thrown here, and so is a value missing on SQLite, which reads it as NULL and says nothing.
+ *    The attributes of the `\PDO` are read, never set.
  */
 final class PdoConnection implements PositionalConnection
 {
@@ -161,17 +166,16 @@ final class PdoConnection implements PositionalConnection
     /** @var array<string, \PDOStatement|MysqlReturningStatement> keyed by the SQL text as the caller passes it. */
     private array $stmts = [];
 
-    /**
-     * PostgreSQL has no last insert id: PDO reads it with `lastval()`, which raises for a write that touched
-     * no sequence, and the raise aborts the transaction. It reports 0 there, as the other languages do.
-     */
-    private ?bool $hasInsertId = null;
+    /** @var array<string, int> on SQLite, how many values each of {@see $stmts} takes. */
+    private array $wanted = [];
+
+    private ?string $driver = null;
 
     public function __construct(private readonly \PDO $pdo)
     {
     }
 
-    /** The raw PDO (LiveDb PDO subclasses adapt placeholder/RETURNING at prepare/execute time). */
+    /** The raw PDO. */
     public function pdo(): \PDO
     {
         return $this->pdo;
@@ -189,7 +193,7 @@ final class PdoConnection implements PositionalConnection
         try {
             $rows = $stmt->fetchAll($mode);
             if ($stmt->errorCode() !== '00000') {
-                throw self::stopped($stmt);
+                throw self::failure($stmt);
             }
             return $rows;
         } catch (\Throwable $e) {
@@ -210,7 +214,7 @@ final class PdoConnection implements PositionalConnection
             }
             $rows = $stmt->fetchAll(\PDO::FETCH_NUM);
             if ($stmt->errorCode() !== '00000') {
-                throw self::stopped($stmt);
+                throw self::failure($stmt);
             }
             $names = array_keys($first);
             $width = $stmt->columnCount();
@@ -234,8 +238,9 @@ final class PdoConnection implements PositionalConnection
     public function run(string $sql, array $params): RunInfo
     {
         $stmt = $this->executed($sql, $params);
-        $this->hasInsertId ??= $this->pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) !== 'pgsql';
-        $info = new RunInfo($stmt->rowCount(), $this->hasInsertId ? (int) $this->pdo->lastInsertId() : 0);
+        // PostgreSQL has no last insert id: PDO reads it with `lastval()`, which raises for a write that touched no
+        // sequence, and the raise aborts the transaction. It reports 0 there, as the other languages do.
+        $info = new RunInfo($stmt->rowCount(), $this->driver() === 'pgsql' ? 0 : (int) $this->pdo->lastInsertId());
         if ($stmt->columnCount() > 0) {
             self::close($stmt);
         }
@@ -245,7 +250,14 @@ final class PdoConnection implements PositionalConnection
     public function control(string $sql): void
     {
         // exec() (NOT prepare) — byte-identical to the Phase A `$pdo->exec('BEGIN'/'COMMIT'/...)`.
-        $this->pdo->exec($sql);
+        if ($this->pdo->exec($sql) === false) {
+            throw self::failure($this->pdo);
+        }
+    }
+
+    private function driver(): string
+    {
+        return $this->driver ??= $this->pdo->getAttribute(\PDO::ATTR_DRIVER_NAME);
     }
 
     /** @param array<mixed> $params */
@@ -260,8 +272,13 @@ final class PdoConnection implements PositionalConnection
                 }
             }
         }
+        if ($this->wanted !== [] && \count($params) < $this->wanted[$sql]) {
+            throw self::failed('HY093', null, 'the statement takes ' . $this->wanted[$sql] . ' values, got ' . \count($params));
+        }
         try {
-            $stmt->execute($params);
+            if (!$stmt->execute($params)) {
+                throw self::failure($stmt);
+            }
         } catch (\Throwable $e) {
             self::close($stmt);
             throw $e;
@@ -272,18 +289,31 @@ final class PdoConnection implements PositionalConnection
     private function prepare(string $sql): \PDOStatement|MysqlReturningStatement
     {
         if (count($this->stmts) >= self::MAX) {
-            $this->stmts = [];
+            $this->stmts = $this->wanted = [];
         }
-        return $this->stmts[$sql] = $this->pdo->prepare($sql);
+        $driver = $this->driver();
+        $stmt = $this->pdo->prepare($driver === 'pgsql' ? StaticBundle::positionalPlaceholders($sql) : $sql);
+        if ($stmt === false) {
+            throw self::failure($this->pdo);
+        }
+        if ($driver === 'sqlite') {
+            $this->wanted[$sql] = StaticBundle::sqliteParameterCount($sql);
+        }
+        return $this->stmts[$sql] = $stmt;
     }
 
     /**
-     * What stopped a read before its end: `fetchAll()` ends without an error when SQLite fails past the first
-     * row, which it computes one by one, and leaves it on the statement.
+     * The failure `$failed` holds and did not throw: that of a connection which only answers `false`, or what stopped
+     * a read before its end — `fetchAll()` ends without an error when SQLite, which computes the rows one by one,
+     * fails past the first.
      */
-    private static function stopped(\PDOStatement $stmt): \PDOException
+    private static function failure(\PDO|\PDOStatement $failed): \PDOException
     {
-        [$state, $code, $message] = $stmt->errorInfo();
+        return self::failed(...$failed->errorInfo());
+    }
+
+    private static function failed(string $state, int|string|null $code, ?string $message): \PDOException
+    {
         $e = new \PDOException("SQLSTATE[{$state}]: {$code} {$message}");
         $e->errorInfo = [$state, $code, $message];
         return $e;

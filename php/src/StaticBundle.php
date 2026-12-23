@@ -54,8 +54,13 @@ final class StaticBundle
     }
 
     /**
-     * The inverse of the PostgreSQL render: each numbered placeholder `$N` of $sql → `?`. A `$1` inside a
-     * text ({@see textEnd()}) or an identifier is not one.
+     * The inverse of the PostgreSQL render, in the form PDO binds: each numbered placeholder `$N` of $sql → `?`. A
+     * `$1` inside a text ({@see textEnd()}) or an identifier is not one.
+     *
+     * PDO looks for `?` with a reading of its own, so a text it would misread is spelled another way. In a
+     * dollar-quoted string it passes `??` on as `?`, and before PHP 8.4 takes a `?` for a placeholder: each is
+     * doubled. Before PHP 8.4 it takes the `\` of `'\'` for an escape of the quote: that string becomes an escape
+     * string.
      */
     public static function positionalPlaceholders(string $sql): string
     {
@@ -64,14 +69,58 @@ final class StaticBundle
         $len = strlen($sql);
         for ($i = 0; ($i += strcspn($sql, '\'"`-/$', $i)) < $len;) {
             $digits = $sql[$i] === '$' && !self::isWordAt($sql, $i - 1) ? strspn($sql, '0123456789', $i + 1) : 0;
-            if ($digits === 0) {
-                $i = self::textEnd($sql, $i);
-                continue;
+            if ($digits > 0) {
+                $end = $i + 1 + $digits;
+                $text = '?';
+            } else {
+                $end = self::textEnd($sql, $i);
+                $text = null;
+                if ($sql[$i] === '$' && $end > $i + 1) {
+                    $quoted = substr($sql, $i, $end - $i);
+                    $text = \PHP_VERSION_ID < 80400 || str_contains($quoted, '??') ? str_replace('?', '??', $quoted) : null;
+                } elseif ($sql[$i] === "'" && \PHP_VERSION_ID < 80400) {
+                    $text = self::escapeString($sql, $i, $end);
+                }
             }
-            $out .= substr($sql, $start, $i - $start) . '?';
-            $start = $i += 1 + $digits;
+            if ($text !== null) {
+                $out .= substr($sql, $start, $i - $start) . $text;
+                $start = $end;
+            }
+            $i = $end;
         }
         return $out . substr($sql, $start);
+    }
+
+    /** How many values $sql takes on SQLite, whose `?` is the parameter after the highest so far, and `?N` the Nth. */
+    public static function sqliteParameterCount(string $sql): int
+    {
+        $count = 0;
+        for ($i = 0; ($at = self::nextPlaceholder($sql, $i)) !== null; $i = $at + 1 + $digits) {
+            $digits = strspn($sql, '0123456789', $at + 1);
+            $count = $digits === 0 ? $count + 1 : max($count, (int) substr($sql, $at + 1, $digits));
+        }
+        return $count;
+    }
+
+    /**
+     * The string at $i as an escape string, when a `\` stands before one of its quotes; $end becomes the end of the
+     * whole string, past its `''`. Null for any other string, and for one with a prefix (`E'…'`, `U&'…'`).
+     */
+    private static function escapeString(string $sql, int $i, int &$end): ?string
+    {
+        if (self::isWordAt($sql, $i - 1) || ($i > 0 && $sql[$i - 1] === '&') || $end === $i + 1) {
+            return null;
+        }
+        $close = $end;
+        while (($sql[$close] ?? '') === "'" && ($next = self::endAfter($sql, $close + 1, "'")) !== null) {
+            $close = $next;
+        }
+        $text = substr($sql, $i, $close - $i);
+        if (preg_match("/(?<!\\\\)(?:\\\\\\\\)*\\\\'/", $text) !== 1) {
+            return null;
+        }
+        $end = $close;
+        return 'E' . str_replace('\\', '\\\\', $text);
     }
 
     /**

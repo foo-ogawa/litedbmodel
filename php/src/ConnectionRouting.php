@@ -1053,8 +1053,7 @@ final class PoolCloser
  * {@see ResolvedConnectionConfig} connection params, applying `keepAlive` → {@see PDO::ATTR_PERSISTENT}
  * (the PHP analogue of a warm pooled connection) and `connectTimeoutMillis` → {@see PDO::ATTR_TIMEOUT}
  * AT CONSTRUCTION. Wraps it in a {@see PdoDriver} and a {@see ConfiguredPdoPool} so the SESSION knobs (queryTimeout/searchPath/charset) apply on checkout.
- * For PG it returns a {@see PgLivePdo} (`$N`→`?` placeholder rewrite); for MySQL a {@see MysqlLivePdo}
- * (RETURNING emulation) — so the routed pools carry the SAME dialect adaptation the LiveDb path does.
+ * For MySQL it returns a {@see MysqlLivePdo} (RETURNING emulation), as {@see LiveDb::mysql()} does.
  *
  * Pool sizing (`minPool`/`maxPool`), `idleTimeoutMillis` + `keepAliveInitialDelayMillis` are N/A in PHP
  * and are NOT read here (documented; see the file docblock) — no in-process pool to cap or to hold idle
@@ -1108,8 +1107,8 @@ final class PdoPoolFactory implements PoolFactory
     /**
      * Construct a `\PDO` from the config's connection params, applying `keepAlive` →
      * {@see PDO::ATTR_PERSISTENT} and, for the server dialects, `connectTimeoutMillis` →
-     * {@see PDO::ATTR_TIMEOUT} (whole seconds, rounded up) at construction. PG → {@see PgLivePdo},
-     * MySQL → {@see MysqlLivePdo} (the dialect-adapting subclasses), SQLite → a plain `\PDO` with foreign keys
+     * {@see PDO::ATTR_TIMEOUT} (whole seconds, rounded up) at construction. PG → a plain `\PDO`,
+     * MySQL → {@see MysqlLivePdo}, SQLite → a plain `\PDO` with foreign keys
      * enforced, as the other runtimes open it (`ATTR_TIMEOUT` is the busy-lock wait there, not a connect bound,
      * so it is not set).
      */
@@ -1128,7 +1127,7 @@ final class PdoPoolFactory implements PoolFactory
             case 'postgres':
                 $dsn = "pgsql:host={$config->host};port={$config->port};dbname={$config->database}";
                 $opts[\PDO::ATTR_TIMEOUT] = $connectTimeoutSeconds;
-                return new PgLivePdo($dsn, (string) $config->user, (string) $config->password, $opts);
+                return new \PDO($dsn, (string) $config->user, (string) $config->password, $opts);
             case 'mysql':
                 $dsn = "mysql:host={$config->host};port={$config->port};dbname={$config->database}";
                 $opts[\PDO::ATTR_TIMEOUT] = $connectTimeoutSeconds;

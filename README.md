@@ -405,7 +405,16 @@ A SQL `NULL` is `null` (`nil`, `None`). A value of another type than the declare
   `2026-06-01T04:30:00Z` reads as `2026-06-01 04:30:00` (UTC, with no trailing zeros in the fraction).
 
 A connection you create yourself and pass to a runtime converts values as you configured it. The functions that
-open a connection for you apply the settings the table needs.
+open a connection for you apply the settings the table needs. For your own connection:
+
+| Language | Connection | What to know |
+|---|---|---|
+| TypeScript | a `pg` pool | Call `configurePgDeboxTypeParsers(pg.types)` (from `litedbmodel/scp`) once before you create it. Without it a `BIGINT` or a date fails with `TYPE_MISMATCH`. |
+| TypeScript | a `mysql2/promise` pool | Create it with the options `mysqlDeboxPoolOptions` (from `litedbmodel/scp`). Without them a date is a `Date` and fails with `TYPE_MISMATCH`. |
+| Go | a `*sql.DB` of `sql.Open("mysql", …)` | A write with `RETURNING` fails; `OpenMysql` opens a connection that supports it. The rows affected by an `UPDATE` do not include the ones that already had the values, unless the DSN has `clientFoundRows=true`. |
+| Go | a `*sql.DB` of `sql.Open("pgx", …)` | A `TIMESTAMPTZ` is returned in UTC, not in the session's time zone. `OpenPostgres` returns the server's text. |
+| Python | a `sqlite3` connection | Each write outside a transaction is committed by itself. See [python/README.md](./python/README.md). |
+| PHP | a `\PDO` | See [php/README.md](./php/README.md) for the attributes that matter, mostly on MySQL. |
 
 ### Column Options
 

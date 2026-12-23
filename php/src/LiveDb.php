@@ -7,15 +7,10 @@ namespace LiteDbModel\Runtime;
 /**
  * litedbmodel v2 SCP — LIVE PostgreSQL / MySQL PDO drivers (WS7g, #36).
  *
- * The PHP leg of the coordinated cross-language live-DB validation pass. The leaf transport
- * binding ({@see Leaves::withTransport()}) already takes ANY `\PDO`; this file supplies two live `\PDO`
- * SUBCLASSES that adapt the two dialect divergences a raw PDO can't absorb, so the runtime stays
- * UNCHANGED:
+ * The leaf transport binding ({@see Leaves::withTransport()}) takes ANY `\PDO`; this file opens one for each of
+ * the two servers, and supplies the `\PDO` SUBCLASS that adapts what a raw one can't absorb:
  *
- *   - Postgres ({@see PgLivePdo}): the `postgres`-tagged bundle renders `$N` placeholders (the
- *     Render final-pass), but PDO_pgsql binds `?` positionally (it does NOT translate `$N`). This
- *     subclass rewrites `$N`→`?` in `prepare()`/`exec()` before handing SQL to the real driver.
- *     RETURNING is native on PG, so a RETURNING row comes back through the normal fetch.
+ *   - Postgres: a plain `\PDO`. RETURNING is native, and {@see PdoConnection} gives PDO its `?` placeholders.
  *
  *   - MySQL ({@see MysqlLivePdo} + {@see MysqlReturningStatement}): the `mysql`-tagged bundle
  *     renders `?` (native to PDO_mysql — no rewrite), but MySQL 8.0 has NO `RETURNING`. The
@@ -27,11 +22,11 @@ namespace LiteDbModel\Runtime;
  */
 final class LiveDb
 {
-    /** Connect to a live Postgres, returning a placeholder-adapting `\PDO`. */
+    /** Connect to a live Postgres. */
     public static function postgres(string $host, int $port, string $user, string $password, string $dbname): \PDO
     {
         $dsn = "pgsql:host={$host};port={$port};dbname={$dbname}";
-        return new PgLivePdo($dsn, $user, $password, [
+        return new \PDO($dsn, $user, $password, [
             \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
         ]);
     }
@@ -42,25 +37,6 @@ final class LiveDb
         // 127.0.0.1 (not "localhost") forces a TCP connection to the published container port.
         $dsn = "mysql:host={$host};port={$port};dbname={$dbname}";
         return new MysqlLivePdo($dsn, $user, $password, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION] + MysqlLivePdo::options());
-    }
-}
-
-/**
- * A `\PDO` that rewrites Postgres `$N` placeholders to `?` before the real driver sees them.
- * Render numbers `$1..$N` left-to-right, so a plain positional `?` swap preserves bind order.
- */
-final class PgLivePdo extends \PDO
-{
-    #[\ReturnTypeWillChange]
-    public function prepare(string $query, array $options = []): \PDOStatement|false
-    {
-        return parent::prepare(StaticBundle::positionalPlaceholders($query), $options);
-    }
-
-    #[\ReturnTypeWillChange]
-    public function exec(string $statement): int|false
-    {
-        return parent::exec(StaticBundle::positionalPlaceholders($statement));
     }
 }
 
@@ -605,9 +581,8 @@ final class MysqlLivePdo extends \PDO
     public function prepare(string $query, array $options = []): \PDOStatement|MysqlReturningStatement|false
     {
         $returning = MysqlReturning::build($query);
-        return $returning === null
-            ? parent::prepare($query, $options)
-            : new MysqlReturningStatement($this, $returning, parent::prepare($returning->writeSql, $options));
+        $stmt = parent::prepare($returning === null ? $query : $returning->writeSql, $options);
+        return $returning === null || $stmt === false ? $stmt : new MysqlReturningStatement($this, $returning, $stmt);
     }
 }
 
@@ -635,12 +610,23 @@ final class MysqlReturningStatement
     ) {
     }
 
-    /** @param array<mixed>|null $params */
+    /**
+     * Every step's failure has to stop the ones after it, so for this call it is thrown whatever error mode the
+     * connection has, which is set back.
+     *
+     * @param array<mixed>|null $params
+     */
     public function execute(?array $params = null): bool
     {
         $bound = array_values($params ?? []);
         $this->closeCursor();
-        $this->rows = $this->atomically(fn (): array => $this->returningSteps($bound));
+        $mode = $this->pdo->getAttribute(\PDO::ATTR_ERRMODE);
+        $this->pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        try {
+            $this->rows = $this->atomically(fn (): array => $this->returningSteps($bound));
+        } finally {
+            $this->pdo->setAttribute(\PDO::ATTR_ERRMODE, $mode);
+        }
         return true;
     }
 

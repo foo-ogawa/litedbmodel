@@ -30,6 +30,14 @@ rows = with_leaf_transport(driver_or_ctx, "postgres", lambda: repo.find_by_email
 routed context resolves its connection per statement). The binding is a `ContextVar`, so it follows the call
 into the worker threads of a parallel stage. Open it once per request rather than once per call.
 
+`SqliteDriver(conn)` takes a `sqlite3` connection as you opened it, and does not change its settings:
+
+- Each write outside a transaction is committed by itself, and undone when it fails. `with conn:` therefore does not
+  undo the writes of a generated module. To undo several together, use `transaction()`.
+- In a transaction you started with `conn.execute("BEGIN")`, nothing is committed or rolled back for you.
+- With `autocommit=False` (Python 3.12) `sqlite3` keeps a transaction open all the time: commit yourself with
+  `conn.commit()`. `transaction()` fails on such a connection.
+
 A statement failure surfaces as the module's `BehaviorError` (`OP_FAILED`). Its `__cause__` is the driver's own
 error (`sqlite3.IntegrityError`, `psycopg.errors.UniqueViolation`, `pymysql.err.IntegrityError`, …), or
 `LimitExceededError` for a relation past its cap. `sql_failure_of()` tells what failed the same way on every

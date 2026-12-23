@@ -339,7 +339,7 @@ final class ConnectionRoutingLiveTest extends TestCase
 
         // MUTATION (RED proof): if named routing IGNORED intent.db and always used the default (DB A =
         // PG), the "B"-tagged MySQL query `... WHERE id=?` (a `?` placeholder) sent to the PG pool would
-        // be REWRITTEN `$N`→`?` by PgLivePdo… so instead we assert the ROUTING is what carries it to
+        // run there too (PDO binds `?`)… so instead we assert the ROUTING is what carries it to
         // MySQL: force the query onto the default (A=PG) pool with a MySQL-only construct (`SELECT 7 AS n`
         // works on both, so use ON DUPLICATE KEY — MySQL-only — which PG REJECTS). Routing to A ⇒ throws.
         $threw = false;

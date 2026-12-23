@@ -133,7 +133,8 @@ PHP:
 - Go: MySQL で、引数の無い文も準備済みの文として実行する。接続ごとに、初めての文だけ往復が 1 回増える。
 - PHP: 接続の設定（`setConfig`）で開く SQLite の接続で、外部キーが有効になる。違反する書き込みはエラーになる。
 - PHP: MySQL の接続の `prepare()` は、`RETURNING` のある文では `\PDOStatement` でない `MysqlReturningStatement` を返す。
-- PHP: 内部の `PreparedStatements`・`RetryClassifierFlags`・`disableRetryStringFallback()` を削除した。
+- PHP: `LiveDb::postgres()` は、普通の `\PDO` を返す。この `\PDO` で `$1` の形の SQL を直接実行している場合は、`?` に直す。
+- PHP: 内部の `PreparedStatements`・`PgLivePdo`・`RetryClassifierFlags`・`disableRetryStringFallback()` を削除した。
 - 上限付きの関連（`limit`）は、宣言した列と、関連のキーの列だけを返す（前は表の全部の列）。ほかの列を使う場合は `select` に加える。
   `compileRelationOp` などを列の型を渡さずに使い、列に入らない値（INT の列に 3000000000 や 1.5）を渡すと、
   PostgreSQL では、空の結果でなくエラーになる（#451）。
@@ -165,6 +166,20 @@ PHP:
 - PHP: トランザクションの再試行で接続し直した時も、接続の設定（`searchPath`・`queryTimeout`・`charset`）を付けるようにした。
 
 - PostgreSQL で、列の型を渡さずに使った上限付きの関連と `tupleIn` が、値が 0 個の時にエラーになっていた。空の結果を返すよう修正した（#451）。
+- PHP: 普通の `\PDO`（`new \PDO('pgsql:…')`）を `Leaves::withTransport` に渡すと、PostgreSQL で SQL の引数が渡らなかった。
+  普通の `\PDO` でも引数が渡るよう修正した。生成コードの再生成は不要（#455）。
+  当たる条件は、2.3.12 までの版で、普通の `\PDO` と PostgreSQL を組み合わせて使う場合。読み取りは 0 件になり、追加・更新は値が
+  NULL になり、エラーにならなかった。該当する場合は、書き込んだ値を確認する。`LiveDb::postgres()` と接続の設定（`setConfig`）で開いた接続、MySQL・SQLite は影響しない。
+- Python: 既定の設定で開いた `sqlite3` の接続を `SqliteDriver` に渡すと、トランザクションの外の書き込みが確定されなかった。
+  文ごとに確定するよう修正した。生成コードの再生成は不要（#455）。
+  当たる条件は、2.3.12 までの版で、`isolation_level=None`（または `autocommit=True`）を指定せずに開いた接続を渡し、自分で `commit()` を呼んでいない場合。
+  書き込みは成功として返るが、ほかの接続から見えず、接続を閉じると失われていた。該当する場合は、保存されているはずの行があるかを確認する。
+  - 書き込みが失敗した時に、トランザクションを開いたまま残していたのも修正した。
+  - `with conn:` の中の書き込みを、最後の例外でまとめて取り消す使い方はできなくなる。まとめて取り消す場合は、`transaction()` を使う。
+  - 自分で `BEGIN` を実行したトランザクションの中と、`autocommit=False` の接続では、今までどおり、自分で確定する。
+- PHP: エラーを例外にしない設定（`\PDO::ATTR_ERRMODE`）の接続で、書き込みとトランザクションの失敗を知らせていなかった。例外を投げるよう修正した（#455）。
+- PHP: SQLite で、SQL の引数より少ない値を渡すと、足りない値を NULL として実行していた。エラーにするよう修正した（#455）。
+- PHP: PostgreSQL で、`$$…$$` の中や、`'\'` の後の文字列にある `?` を、引数の場所と取り違える場合があった（PHP 8.3 以前）。取り違えないよう修正した（#455）。
 - PHP: SQLite の読み取りが途中で失敗した時に、それまでに読んだ行だけを返していた。エラーを返すよう修正した（#456）。
 - PHP: MySQL の接続で `keepAlive` を使うと、接続できなかった。使えるよう修正した（#455）。
 - Go: トランザクションの中で、文を並行に実行するとエラーになる場合があった。1 つずつ順に実行するよう修正した（#455）。
