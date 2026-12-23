@@ -238,4 +238,19 @@ final class OrmBenchNativeTest extends TestCase
         $stmt->execute([$id]);
         return (string) $stmt->fetchAll(\PDO::FETCH_OBJ)[0]->name;
     }
+
+    /** A failed statement keeps the exception behind it. */
+    public function testAFailedStatementKeepsTheExceptionBehindIt(): void
+    {
+        $this->driver->exec('ALTER TABLE benchmark_users RENAME TO gone');
+        try {
+            $this->op('findUnique');
+            self::fail('expected the failure of the statement');
+        } catch (\BehaviorContractsNative\BehaviorError $e) {
+            self::assertSame('OP_FAILED', $e->failureCode);
+            for ($cause = $e->getPrevious(); $cause !== null && !$cause instanceof \PDOException; $cause = $cause->getPrevious());
+            self::assertInstanceOf(\PDOException::class, $cause);
+            self::assertStringContainsString('no such table', $cause->getMessage());
+        }
+    }
 }

@@ -12,9 +12,12 @@ duplicated setup)."""
 
 from __future__ import annotations
 
+import sqlite3
+
 import pytest
 
 from litedbmodel_runtime import as_context, with_leaf_transport, with_transaction
+from orm_bench import behaviors_sqlite as behaviors
 from orm_bench.main import (
     BATCH_QUERY_COUNTS,
     OPS,
@@ -181,3 +184,18 @@ def test_probe_reports_the_rows_a_relation_op_moves(harness):
     # both child levels under it, so its row total is far greater than its 3 statements — the property the
     # 110-user fixture hid by making it 700 rows against the ORM bench's 11,100.
     assert probe(driver, fns, "sqlite", "nestedRelations")["rows"] > probe(driver, fns, "sqlite", "findAll")["rows"]
+
+
+# ── a failure keeps the exception behind it ─────────────────────────────────────
+
+
+@pytest.mark.parametrize("behind", [sqlite3.OperationalError("no such table: t"), TypeError("a mistake")])
+def test_a_failed_statement_keeps_the_exception_behind_it(behind):
+    class Failing:
+        def prepare(self, sql):
+            raise behind
+
+    with pytest.raises(behaviors.BehaviorError) as raised:
+        with_leaf_transport(Failing(), "sqlite", lambda: behaviors.find_unique(email="a@b.c"))
+    assert raised.value.code == "OP_FAILED"
+    assert raised.value.__cause__ is behind
