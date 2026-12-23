@@ -270,10 +270,12 @@ fn savepoints(driver: Arc<dyn Driver>, dialect: TxDialect, tbl: &str) {
 fn savepoints_pg() {
     common::require_live_db(GATE);
     let driver = common::pg(&common::pg_conn_string());
-    let tbl = format!("{PG_SCHEMA}.savepoints");
+    // Its own schema: PostgreSQL fails one of two sessions that create the same one at once.
+    let schema = "savepoints_rust";
+    let tbl = format!("{schema}.savepoints");
     driver
         .ddl(&[
-            format!("CREATE SCHEMA IF NOT EXISTS {PG_SCHEMA}"),
+            format!("CREATE SCHEMA IF NOT EXISTS {schema}"),
             format!("DROP TABLE IF EXISTS {tbl}"),
             format!("CREATE TABLE {tbl} (id INT PRIMARY KEY, val INT NOT NULL)"),
         ])
