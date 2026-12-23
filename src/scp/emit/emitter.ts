@@ -448,6 +448,7 @@ class EmitContext {
    * How many rows a read gives: none or one when it is limited to one, or when a predicate that is always
    * applied fixes every column of the model's primary key. A view's rows need not be unique by that key.
    */
+  // @implements FR-101, FR-102, FR-103
   private readCount(endpoint: ReadEndpoint): RowCount {
     if (endpoint.limit === 1) return 'optional';
     return endpoint.view === undefined && this.fixesPrimaryKey(endpoint.model, endpoint.where ?? []) ? 'optional' : 'many';
@@ -479,6 +480,7 @@ class EmitContext {
    * recurses FIRST, so a grandchild level is grouped into its own parent before that parent is grouped into
    * ours (one query per depth — never one per parent).
    */
+  // @implements CR-002
   private relations(level: RelationLevel): { obj: Record<string, PortableType>; expr: string; type: string } {
     const { model, selections, lines, sites, fresh, at } = level;
     let parents = level.parents;

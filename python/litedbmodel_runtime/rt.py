@@ -58,6 +58,7 @@ __all__ = [
 # ── Statements ────────────────────────────────────────────────────────────────
 
 
+# @implements FR-103, CR-001
 def query(
     sql: str, params: Sequence[Any], columns: Sequence[str], write: bool = False, db: Optional[str] = None
 ) -> Sequence[Tuple[Any, ...]]:
@@ -123,6 +124,7 @@ def _fetch(
     return exec_context.fetch(scope.ctx, sql, params, columns, names, intent)
 
 
+# @implements FR-101, FR-104
 def one_or_none(rows: Sequence[Tuple[Any, ...]]) -> Optional[Tuple[Any, ...]]:
     """The row of a statement declared to return at most one, or ``None``."""
     if len(rows) > 1:
@@ -130,6 +132,7 @@ def one_or_none(rows: Sequence[Tuple[Any, ...]]) -> Optional[Tuple[Any, ...]]:
     return rows[0] if rows else None
 
 
+# @implements FR-102, FR-104
 def exactly_one(rows: Sequence[Tuple[Any, ...]]) -> Tuple[Any, ...]:
     """The row of a statement declared to return one."""
     if len(rows) != 1:

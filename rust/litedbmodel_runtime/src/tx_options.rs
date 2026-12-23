@@ -196,6 +196,7 @@ impl Default for TransactionOptions {
 /// Whether re-running the whole transaction can succeed: a deadlock, a serialization failure, a lock wait that timed
 /// out, or a broken connection. An error the database answered is told apart by its code alone
 /// (`docs/architecture.md` §10.6); an error without one, by its text.
+// @implements FR-405
 pub fn is_retryable_tx_error(error: &(dyn Error + 'static)) -> bool {
     match driver_code(error) {
         Some(DriverCode::Postgres(state)) => {

@@ -175,6 +175,7 @@ export function resolveTxOptions(opts: TransactionOptions = {}): ResolvedTxOptio
  *   - **connection errors** (either dialect): via {@link isConnectionError} — a dropped/reset/refused
  *     connection is retryable (reconnect on the next attempt).
  */
+// @implements FR-405
 export function isRetryableTxError(error: unknown, isConnectionError: (e: Error) => boolean): boolean {
   if (!(error instanceof Error)) return false;
   if (isConnectionError(error)) return true;

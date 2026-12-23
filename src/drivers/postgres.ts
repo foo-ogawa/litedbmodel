@@ -126,6 +126,7 @@ class PostgresConnection implements DBConnection {
     };
   }
 
+  // @implements FR-503
   release(error?: Error | boolean): void {
     this.client.release(this.settle(error));
   }

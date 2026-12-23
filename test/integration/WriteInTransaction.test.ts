@@ -186,6 +186,7 @@ describe('a write outside a transaction', () => {
       expect((await e.stored()).join(' ')).toBe(stored);
     }));
 
+  // @verifies FR-308
   it("another context's transaction does not hold it", () =>
     forEachEngine(async (e) => {
       for (const [, write] of WRITES) expect(await outcome(() => e.tx(() => write(e), e.other))).toBeInstanceOf(WriteOutsideTransactionError);
@@ -208,6 +209,7 @@ describe('a write outside a transaction', () => {
       expect(await e.stored()).toEqual(['1=10']);
     }));
 
+  // @verifies FR-306
   it('a read-only scope refuses it, inside a transaction too', () =>
     forEachEngine(async (e) => {
       for (const [what, write] of WRITES) {
@@ -299,6 +301,7 @@ describe('where it goes with a replica (postgres)', () => {
   beforeAll(async () => { places = await postgresPlaces(2); });
   afterAll(() => places.drop());
 
+  // @verifies FR-307
   it('a transaction is all on the writer; a read outside is on the reader, but for a while after a commit', async () => {
     const [writer, reader] = places.all;
     const pools = [writer, reader].map(({ config: { host, port, database, user, password } }) => new pg.Pool({ host, port, database, user, password, max: 2 }));

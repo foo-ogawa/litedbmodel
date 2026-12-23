@@ -162,6 +162,7 @@ def test_guard_outside_boundary_rejects_write():
     assert _read_rows(driver) == []
 
 
+# @verifies FR-306
 def test_guard_read_only_inside_boundary_rejects_write():
     sink = _fresh_sink()
     driver = _make_driver(sink)
@@ -417,6 +418,7 @@ def _recording_pool():
     return _ConnectionPool(_Conn, 2), closed
 
 
+# @verifies FR-503
 def test_errored_connection_outside_a_tx_is_discarded_not_returned_to_the_pool():
     from litedbmodel_runtime.driver import _PooledDriver
 

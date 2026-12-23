@@ -72,6 +72,7 @@ class SqlFailure(Exception):
         return self.wrapped
 
 
+# @implements FR-404
 class RowCountError(Exception):
     """A statement whose declaration fixes its row count returned another number of rows."""
 
@@ -342,6 +343,7 @@ def _is_driver_error(e: BaseException) -> bool:
     return False
 
 
+# @implements FR-401, FR-402
 def sql_failure_of(e: BaseException) -> Optional[SqlFailure]:
     """The SQL failure under a caught exception — a generated module's ``BehaviorError``, a driver error, or
     anything raised from one — with its ``kind``, ``constraint`` and ``cause`` (the driver's error)::

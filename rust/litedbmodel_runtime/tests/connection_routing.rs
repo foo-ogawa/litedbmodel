@@ -238,6 +238,7 @@ fn c1_reader_writer_split() {
 
 /// Writer-sticky: after a committed tx, a read within the window routes to the WRITER (read-your-
 /// writes), then back to the READER after it elapses — deterministic via the injectable ManualClock.
+// @verifies FR-307
 fn c1_writer_sticky() {
     let l = log();
     let clock = Arc::new(ManualClock::new(1_000_000));
@@ -1273,6 +1274,7 @@ fn c3_max_pool_sole_cap() {
 /// Proven against live PG: a configured pool (search_path = the rust schema, maxPool=1 so the SAME
 /// underlying connection is reused) resolves an unqualified table name to the rust schema DURING a
 /// statement, and after release a RAW (unconfigured) query on the SAME pool does NOT see the search_path.
+// @verifies FR-501
 fn c3_session_reset_on_release() {
     reset_pg();
     // Seed a row into the rust-schema table so the search_path resolution is observable.

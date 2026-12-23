@@ -193,6 +193,7 @@ class MysqlConnection implements DBConnection {
     return runMysql(this.connection, convertedSql, convertParams(params || []));
   }
 
+  // @implements FR-503
   release(error?: Error | boolean): void {
     if (error) {
       this.connection.destroy();

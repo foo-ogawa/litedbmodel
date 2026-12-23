@@ -58,6 +58,7 @@ type Predicate struct {
 // The rows are received as the loop goes on, so the statement holds its connection until the loop ends. Inside a
 // transaction that is the only connection: a statement of the same transaction started from the loop body waits for
 // the loop, which waits for it. Collect the rows first, or use [Execute], which returns once it has received them all.
+// @implements FR-103, CR-001
 func Query(ctx context.Context, opts *Options, sql string, cols []string, args ...any) iter.Seq2[*Row, error] {
 	return func(yield func(*Row, error) bool) {
 		row, err := open(ctx, opts, sql, cols, args)
@@ -78,6 +79,7 @@ func Query(ctx context.Context, opts *Options, sql string, cols []string, args .
 }
 
 // QueryRow runs a statement that is declared to yield at most one row; nil is none.
+// @implements FR-101, FR-104
 func QueryRow(ctx context.Context, opts *Options, sql string, cols []string, args ...any) (*Row, error) {
 	row, err := only(ctx, opts, sql, cols, args)
 	if err != nil || row.count == 0 {
@@ -90,6 +92,7 @@ func QueryRow(ctx context.Context, opts *Options, sql string, cols []string, arg
 }
 
 // QueryOne runs a statement that is declared to yield exactly one row.
+// @implements FR-102, FR-104
 func QueryOne(ctx context.Context, opts *Options, sql string, cols []string, args ...any) (*Row, error) {
 	row, err := only(ctx, opts, sql, cols, args)
 	if err != nil {

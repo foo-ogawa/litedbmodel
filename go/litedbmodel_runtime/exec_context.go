@@ -975,6 +975,7 @@ func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLev
 // and closes the *sql.Conn with it — there is nothing left to Close. The ONE release for both
 // checkouts: the primary db's tx connection ([ExecutionContext.acquireTxConnection]) and a routed
 // [SQLDBPool.Release].
+// @implements FR-503
 func releaseSQLConn(conn *sql.Conn, destroy bool) error {
 	if destroy {
 		_ = conn.Raw(func(any) error { return driver.ErrBadConn }) // returns the ErrBadConn it was handed

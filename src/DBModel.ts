@@ -356,6 +356,7 @@ export abstract class DBModel {
    * );
    * ```
    */
+  // @implements FR-308, FR-309
   static setConfig(
     config: DBConfig,
     options?: DBConfigOptions

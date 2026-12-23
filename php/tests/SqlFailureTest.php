@@ -48,6 +48,7 @@ final class SqlFailureTest extends TestCase
         }
     }
 
+    // @verifies FR-402
     public function testBusyMapsToRetryable(): void
     {
         // Direct code mapping (the boundary re-map path from a wrapped OP_FAILED message).

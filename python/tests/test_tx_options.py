@@ -126,6 +126,7 @@ def test_the_number_is_read_through_a_mapped_failure():
     assert not is_retryable_tx_error(map_sqlite_error(_FakePgError("23505", "duplicate key value")))
 
 
+# @verifies FR-405
 def test_the_message_does_not_classify():
     """A message quotes the caller's values, so it is no evidence of a deadlock or a lost connection."""
     assert not is_retryable_tx_error(RuntimeError("ERROR: could not serialize access due to concurrent update"))

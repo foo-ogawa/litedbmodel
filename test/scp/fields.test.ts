@@ -41,6 +41,7 @@ describe('a column of a declared type', () => {
     for (const read of required) expect(failureOf(() => read(step, null, 'c')).code).toBe('TYPE_MISMATCH');
   });
 
+  // @verifies FR-404
   it('names the step, the row and the column in a failure, never the value', () => {
     const rows = [{ id: 1n }, { id: 'secret' }];
     const wrong = failureOf(() => intField(step, rows[1].id, 'id', rows, rows[1]));

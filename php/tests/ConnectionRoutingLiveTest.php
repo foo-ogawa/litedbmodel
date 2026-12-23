@@ -181,6 +181,7 @@ final class ConnectionRoutingLiveTest extends TestCase
         $this->assertSame(['solo', 'solo'], $mlog, 'RED: read no longer distinguishable from write ⇒ the split was load-bearing');
     }
 
+    // @verifies FR-307
     public function testWriterStickyAfterCommit(): void
     {
         $db = $this->connectOrFail([self::class, 'pg'], 'postgres');
@@ -471,6 +472,7 @@ final class ConnectionRoutingLiveTest extends TestCase
         $this->assertGreaterThan(0, (int) $okRows[0]->n, 'RED: uncapped ⇒ completes');
     }
 
+    // @verifies FR-501
     public function testSearchPathAppliedAndResetOnPg(): void
     {
         $db = $this->connectOrFail([self::class, 'pg'], 'postgres');

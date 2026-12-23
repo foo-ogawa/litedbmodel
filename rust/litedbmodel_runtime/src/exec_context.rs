@@ -406,6 +406,7 @@ pub enum TxDecision<R> {
 /// A deadlock, a serialization failure or a broken connection runs
 /// `body` again from the start, on a fresh connection. When the future is dropped before it is done, or `body`
 /// panics, the connection is closed, and the server rolls back.
+// @implements FR-304
 pub async fn transaction<R, E: TxError, Fut: Future<Output = Result<R, E>>>(
     ctx: &ExecutionContext,
     dialect: Dialect,
@@ -420,6 +421,7 @@ pub async fn transaction<R, E: TxError, Fut: Future<Output = Result<R, E>>>(
 }
 
 /// [`transaction`], whose body also decides whether an `Ok` commits.
+// @implements FR-303, FR-405
 pub async fn transaction_decided<R, E: TxError, Fut: Future<Output = Result<TxDecision<R>, E>>>(
     ctx: &ExecutionContext,
     dialect: Dialect,

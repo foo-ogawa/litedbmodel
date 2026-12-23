@@ -71,6 +71,7 @@ impl From<SqlFailure> for Failure {
 type Outcome<T> = Result<Result<T, BehaviorError>, Failure>;
 
 /// Calls `on_row` for each row. `columns` are the columns in the order the SQL selects them.
+// @implements FR-103, CR-001
 pub async fn query(
     sql: &str,
     opts: &Options,
@@ -300,6 +301,7 @@ struct Received {
     read: Result<(), BehaviorError>,
 }
 impl Received {
+    // @implements FR-101, FR-104
     fn at_most_one<T>(self, found: Option<T>) -> Outcome<Option<T>> {
         if self.count > 1 {
             return Err(Failure::RowCount(RowCountError(
@@ -308,6 +310,7 @@ impl Received {
         }
         Ok(self.read.map(|()| found))
     }
+    // @implements FR-102, FR-104
     fn exactly_one<T>(self, found: Option<T>) -> Outcome<T> {
         match (self.count, self.read, found) {
             (0, ..) => Err(Failure::RowCount(RowCountError(

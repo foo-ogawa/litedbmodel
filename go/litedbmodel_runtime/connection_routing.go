@@ -214,6 +214,7 @@ func SessionStatements(config ResolvedConnectionConfig) []string {
 // state when a *sql.Conn is closed back to the pool. RESET / SET … DEFAULT restores the server
 // default. Only the knobs config actually set are reset (an all-default config ⇒ nothing to reset).
 // Mirrors the TS sessionResetStatements.
+// @implements FR-501
 func SessionResetStatements(config ResolvedConnectionConfig) []string {
 	out := []string{}
 	dialect := config.Driver
@@ -681,6 +682,7 @@ type RoutingConfig struct {
 //  4. otherwise a READ ⇒ the reader pool.
 //
 // Single-pool (Reader == Writer) ⇒ every branch returns the same pool (backward-compat).
+// @implements FR-307
 func resolvePool(intent StatementIntent, writerScope bool, sticky *StickyScope, routing RoutingConfig) (Pool, error) {
 	pair, err := routing.Registry.PairFor(intent.DB)
 	if err != nil {

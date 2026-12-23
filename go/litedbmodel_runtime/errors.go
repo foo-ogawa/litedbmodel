@@ -93,6 +93,7 @@ type LimitExceededError struct {
 	Relation string // relation context only ("" ⇒ absent)
 }
 
+// @implements FR-404
 func (e *LimitExceededError) Error() string {
 	var where string
 	var countPhrase string
@@ -153,6 +154,7 @@ func (e *SqlFailure) Unwrap() error { return e.wrapped }
 // driverCode is the stable code of the database error in err's chain — "pg 23505" (SQLSTATE), "mysql 1062" (errno),
 // "sqlite 2067" (the extended result code, or the primary one when it says no more) — or "" when there is none. A failure is told apart by its code only:
 // its text may hold any value a statement was given.
+// @implements FR-401
 func driverCode(err error) string {
 	var pg *pgconn.PgError
 	var my *gomysql.MySQLError
@@ -207,6 +209,7 @@ func init() {
 
 // SqlFailureOf is the SQL failure in err's chain: what kind it is, which constraint it violated, and — through
 // errors.As — the driver's own error (*pgconn.PgError, *mysql.MySQLError, *sqlite.Error). nil when err is not one.
+// @implements FR-402
 func SqlFailureOf(err error) *SqlFailure {
 	var f *SqlFailure
 	if errors.As(err, &f) {

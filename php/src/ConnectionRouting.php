@@ -248,6 +248,7 @@ function sessionStatements(ResolvedConnectionConfig $config): array
  *
  * @return list<string>
  */
+// @implements FR-501
 function sessionResetStatements(ResolvedConnectionConfig $config): array
 {
     $out = [];
@@ -761,6 +762,7 @@ final class RoutingConfig
  *
  * Single-pool (reader === writer) ⇒ every branch returns the same pool (backward-compat).
  */
+// @implements FR-307
 function resolvePool(StatementIntent $intent, RoutingConfig $routing): PdoPool
 {
     $pair = $routing->registry->pairFor($intent->db);

@@ -171,6 +171,7 @@ pub fn session_statements(config: &ResolvedConnectionConfig) -> Vec<String> {
 /// pooled connection (the pools do NOT auto-reset session state on release). Only the knobs `config`
 /// actually set are reset (an all-default config ⇒ nothing to reset). Mirrors the TS
 /// `sessionResetStatements`.
+// @implements FR-501
 pub fn session_reset_statements(config: &ResolvedConnectionConfig) -> Vec<String> {
     let mut out = Vec::new();
     let dialect = config.driver;
@@ -522,6 +523,7 @@ impl RoutingConfig {
 }
 
 /// The database of a statement outside a transaction (the module's steps 2 to 4).
+// @implements FR-307
 pub fn resolve_pool<'r>(
     intent: &StatementIntent,
     routing: &'r RoutingConfig,

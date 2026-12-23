@@ -104,6 +104,7 @@ def test_a_missing_column_is_null_or_a_failure(read):
     assert caught.value.code == "MISSING_PROP"
 
 
+# @verifies FR-101, FR-102, FR-104
 def test_row_counts():
     assert rt.one_or_none([]) is None and rt.one_or_none([(1,)]) == (1,) == rt.exactly_one([(1,)])
     with pytest.raises(RowCountError, match=r"^expected at most 1 row, got more$"):
@@ -158,6 +159,7 @@ def test_a_failure_raised_while_handling_a_sql_failure_is_not_one():
     assert sql_failure_of(ValueError(1062, "no driver raised this")) is None
 
 
+# @verifies FR-404
 def test_a_port_failure_names_the_type_and_not_the_value():
     from litedbmodel_runtime.leaves import execute_sql
 

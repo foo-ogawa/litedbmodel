@@ -288,6 +288,7 @@ def session_statements(config: ResolvedConnectionConfig) -> List[str]:
     return out
 
 
+# @implements FR-501
 def session_reset_statements(config: ResolvedConnectionConfig) -> List[str]:
     """The RESET statements that undo :func:`session_statements` on release (per dialect), so a session
     knob (``statement_timeout`` / ``search_path`` / ``client_encoding`` / ``max_execution_time``)
@@ -707,6 +708,7 @@ class RoutingConfig:
         self.sticky = sticky
 
 
+# @implements FR-307
 def resolve_pool(intent: StatementIntent, routing: RoutingConfig) -> ConnectionPool:
     """Resolve WHICH pool serves a statement given its ``intent`` and the routing config — the
     completion of ``connection_for``'s steps 2-4 (step 1, the tx-pin, is handled by the ctx BEFORE

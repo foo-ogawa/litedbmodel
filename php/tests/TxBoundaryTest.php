@@ -474,6 +474,7 @@ final class TxBoundaryTest extends TestCase
         $this->assertStringContainsString('server closed the connection', $error->getMessage());
     }
 
+    // @verifies FR-405
     public function testCommitSerializationFailureIsStillRetried(): void
     {
         [$runs, $error] = self::runWithCommitFailure(

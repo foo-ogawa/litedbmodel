@@ -139,6 +139,7 @@ final class WriteTransactionLiveTest extends TestCase
     // ── What refuses a write ──────────────────────────────────────────────────
 
     /** @dataProvider dialects */
+    // @verifies FR-305
     public function testAWriteOutsideATransactionIsRefused(string $dialect): void
     {
         [$db, $t] = self::people($dialect);
@@ -167,6 +168,7 @@ final class WriteTransactionLiveTest extends TestCase
     }
 
     /** @dataProvider dialects */
+    // @verifies FR-306
     public function testAWriteInAReadOnlyScopeIsRefused(string $dialect): void
     {
         [$db, $t] = self::people($dialect);

@@ -282,12 +282,14 @@ export class DirectLeaves {
   }
 
   /** The leaf that takes the keys of `rows` for the next statement. */
+  // @implements FR-105
   keys(base: string, rows: { expr: string; type: string }, columns: readonly string[], keyType: string): string {
     const name = this.declare(base, 'TAKE_KEYS', [`rows: ${rows.type}`, 'columns: string[]'], `${keyType}[]`);
     return `Statements.${name}(${rows.expr}, ${JSON.stringify(columns)})`;
   }
 
   /** The leaf that gives each parent its children. */
+  // @implements FR-106, CR-002
   attach(base: string, a: { parents: { expr: string; type: string }; children: { expr: string; type: string }; key: readonly string[]; foreign: readonly string[]; field: string; single: boolean; type: string }): string {
     const ports = [`parents: ${a.parents.type}`, `children: ${a.children.type}`, 'key: string[]', 'foreign: string[]', 'field: string', 'single: boolean'];
     const name = this.declare(base, 'ATTACH', ports, a.type);

@@ -89,6 +89,7 @@ type recordOps[R any] struct {
 // per-representation `keyFrag`, which gave a wide key DIFFERENT collapse semantics from a narrow one in
 // this same function — a bool and the string "true" were one key at three columns and two keys at two.
 // One rule, one place.
+// @implements FR-202
 func keyIdentityG[R any](ops recordOps[R], cells []R) keyID {
 	switch len(cells) {
 	case 1:
@@ -204,6 +205,7 @@ func groupByKeyG[R any](ops recordOps[R], children []R, fkCols []string) map[key
 // single==false (hasMany) → the child list ([] when none); single==true (belongsTo/hasOne) → the
 // single child (or the null value). Keyed by the parent's pkCols tuple identity (pkIdx resolved ONCE
 // by the caller — no per-parent index scan); a null/absent parent key matches nothing ([] / null).
+// @implements FR-106
 func attachG[R any](ops recordOps[R], parent R, pkCols []string, pkIdx []int, byKey map[keyID][]R, single bool) R {
 	var rows []R
 	if cells, ok := keyCells(ops, parent, pkCols, pkIdx); ok {

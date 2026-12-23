@@ -294,6 +294,7 @@ function sendAsync<T>(ctx: AsyncExecutionContext, call: ConnectionCall<T>, sql: 
  * @param operation what the write is called in the error
  * @param modelName the model or statement it is of, for the error
  */
+// @implements FR-305, FR-306
 export function checkWriteAllowed(ctx: ExecutionContext | AsyncExecutionContext, operation: string, modelName?: string): void {
   if (isReadOnly()) throw new WriteInReadOnlyContextError(operation, modelName);
   if (ctx.inTransaction?.() !== true) throw new WriteOutsideTransactionError(operation, modelName);

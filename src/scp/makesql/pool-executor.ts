@@ -549,6 +549,7 @@ export function mysqlConnectionOptions(
     ...(config.database !== undefined ? { database: config.database } : {}),
     ...(config.user !== undefined ? { user: config.user } : {}),
     ...(config.password !== undefined ? { password: config.password } : {}),
+    // @implements FR-502
     ...(ssl !== undefined ? { ssl: typeof ssl === 'string' ? ssl : { ...ssl } } : {}),
     ...(serverPublicKey !== undefined ? { serverPublicKey } : {}),
     ...(allowPublicKeyRetrieval !== undefined ? { allowPublicKeyRetrieval } : {}),

@@ -22,6 +22,7 @@
 const KEY_SEP = '\u0000';
 
 /** The stringified key identity for dedupe/grouping. Single scalar → `String(v)`; tuple → joined. */
+// @implements FR-202
 export function keyIdentity(values: readonly unknown[]): string {
   // A single-column key — every hasMany/belongsTo FK — needs no intermediate array: `.map().join()`
   // allocated one per row, per relation level. Two columns concatenate directly. The rendering itself is
@@ -73,6 +74,7 @@ export function groupByKey(
  * Keyed by the parent's `pkCols` tuple identity. `null`/`[]` is the declared cardinality's empty
  * representation, not an ad-hoc default.
  */
+// @implements FR-106
 export function attachToParent(
   parent: Record<string, unknown>,
   pkCols: readonly string[],

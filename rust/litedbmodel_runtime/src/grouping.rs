@@ -91,6 +91,7 @@ fn key_cell(value: &WireValue) -> KeyCell {
 }
 
 /// The key identity of a key-cell tuple.
+// @implements FR-202
 pub fn key_identity(values: &[&WireValue]) -> KeyIdentity {
     match values {
         [a] => KeyIdentity::One(key_cell(a)),
@@ -272,6 +273,7 @@ pub fn count_parent_keys(
 /// so a relation op copies no rows. `remaining` is decremented per claim, and an earlier claimant of a
 /// key several parents share takes a clone, so every such parent still gets the children (TS hands them
 /// all the same array by reference).
+// @implements FR-106
 pub fn attach_to_parent(
     parent: &WireValue,
     pk_cols: &[String],
