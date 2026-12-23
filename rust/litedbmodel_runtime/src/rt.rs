@@ -489,6 +489,7 @@ impl Options {
     }
     fn check(&self, ctx: &ExecutionContext) -> Result<(), SqlFailure> {
         if self.write {
+            ctx.check_not_over()?; // else it would be told to call transaction(), which it did
             check_write_allowed(ctx.in_transaction(), ctx.read_only())?;
         }
         Ok(())
@@ -1080,7 +1081,32 @@ pub(crate) fn json<T>(list: &[T], element: impl Fn(&T, &mut String)) -> String {
     out
 }
 
-/// A list of composite keys, `[[1,"a"],[2,"b"]]`.
+/// A list of composite keys whose columns are of one type, `[[1,2],[2,1]]`.
+impl<T: Key> Param for Vec<Vec<T>> {
+    #[cfg(feature = "livedb")]
+    fn postgres_format(&self, ty: &PgType) -> PgFormat {
+        livedb::text_format(ty)
+    }
+    #[cfg(feature = "livedb")]
+    fn postgres(&self, _: &PgType, out: &mut PgOut) -> PgWritten {
+        livedb::write_text(&json_lists(self), out)
+    }
+    #[cfg(feature = "livedb")]
+    fn mysql<'q>(&'q self, q: MyQuery<'q>) -> MyQuery<'q> {
+        q.bind(json_lists(self))
+    }
+    fn sqlite(&self) -> ToSqlOutput<'_> {
+        ToSqlOutput::Owned(SqliteValue::Text(json_lists(self)))
+    }
+    fn to_value(&self) -> Value {
+        Value::Str(json_lists(self))
+    }
+}
+fn json_lists<T: Key>(lists: &[Vec<T>]) -> String {
+    json(lists, |list, out| out.push_str(&json(list, Key::json)))
+}
+
+/// A list of composite keys whose columns are of several types, `[[1,"a"],[2,"b"]]`.
 macro_rules! composite {
     ($($t:ident $i:tt),+) => {
         impl<$($t: Key),+> Param for Vec<($($t,)+)> {
@@ -1220,6 +1246,20 @@ impl rusqlite::ToSql for Bound<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The same text, whether the columns of a key are of one type or of several.
+    #[test]
+    fn the_json_of_composite_keys() {
+        let text = |keys: &dyn Param| match keys.to_value() {
+            Value::Str(text) => text,
+            _ => panic!("a text"),
+        };
+        assert_eq!(text(&vec![vec![1, 2], vec![-2, 1]]), "[[1,2],[-2,1]]");
+        assert_eq!(text(&vec![(1, 2), (-2, 1)]), "[[1,2],[-2,1]]");
+        let names = vec![vec!["a\"b".to_string(), "é".to_string()]];
+        assert_eq!(text(&names), "[[\"a\\\"b\",\"é\"]]");
+        assert_eq!(text(&Vec::<Vec<i64>>::new()), "[]");
+    }
 
     /// The text of a batch, byte for byte: a statement compares and stores parts of it.
     #[test]

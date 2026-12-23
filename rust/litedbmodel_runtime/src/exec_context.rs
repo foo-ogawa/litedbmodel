@@ -148,6 +148,13 @@ impl ExecutionContext {
         let open = |tx: &Arc<TxSlot>| !tx.ended.load(Ordering::Acquire);
         self.tx.as_ref().is_some_and(open)
     }
+    /// Fails when the transaction of this context has ended.
+    pub(crate) fn check_not_over(&self) -> Result<(), SqlFailure> {
+        match &self.tx {
+            Some(tx) if tx.ended.load(Ordering::Acquire) => Err(over()),
+            _ => Ok(()),
+        }
+    }
     pub fn read_only(&self) -> bool {
         self.inner.read_only
     }
@@ -863,6 +870,17 @@ mod tests {
             .unwrap_err()
             .message
             .contains("after the transaction function settled"));
+        // The same for generated code, whatever the statement is.
+        for options in [rt::READ, rt::WRITE] {
+            for leaked in [leaked.clone(), leaked.with_read_only()] {
+                let query = rt::query("INSERT 1", &options, &["a"], &[], |_| Ok(()));
+                let e = with_ambient_context(&leaked, query).await.err().unwrap();
+                assert_eq!(
+                    crate::sql_failure_of(&e).unwrap().kind,
+                    "transaction_closed"
+                );
+            }
+        }
         assert!(!leaked.in_transaction());
         assert!(take(&log).is_empty());
     }
