@@ -54,6 +54,7 @@ final class Dialect
     }
 
     /** Postgres `?`→`$1,$2,…` one-pass (dialect.ts `toDollarPlaceholders`). */
+    // @implements FR-703
     public static function toDollarPlaceholders(string $sql): string
     {
         return StaticBundle::renderPlaceholders($sql, 'postgres');

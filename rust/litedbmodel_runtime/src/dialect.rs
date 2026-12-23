@@ -67,6 +67,7 @@ impl Dialect {
 ///
 /// It runs ONCE over the fully-assembled, param-flattened SQL text, so placeholder numbering is a plain
 /// running counter (the number-reassignment problem cannot reappear).
+// @implements FR-703
 pub fn to_dollar_placeholders(sql: &str) -> String {
     render_placeholders(sql, "postgres")
 }

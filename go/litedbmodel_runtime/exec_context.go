@@ -429,6 +429,7 @@ func (c *ExecutionContext) WithReadOnly() *ExecutionContext {
 // withWriter reads never mutate). Inside a transaction the tx-owned connection already wins in
 // ConnectionFor, so WithWriter there is a no-op on routing (matches v1 :2941). Shares the primary db +
 // middleware + Go context + pinned tx connection + routing.
+// @implements FR-507
 func (c *ExecutionContext) WithWriter() *ExecutionContext {
 	d := *c
 	d.readOnly = true
@@ -854,6 +855,7 @@ func WithTransactionDecidedIsolated[R any](ctx *ExecutionContext, isolation Isol
 // withTransactionAttempt is [WithTransactionDecidedIsolated] with the checkout's probe: checkAttempts > 0
 // is passed by the [TransactionDecided] retry after a connection error ([ExecutionContext.acquireTxConnection]).
 // @implements FR-303
+// @implements FR-310
 func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLevel, dialectName string, useWriterAfterTransaction bool, checkAttempts int, body func(txCtx *ExecutionContext) (R, TxDecision, error)) (R, error) {
 	var zero R
 	// Resolve the isolation-aware BEGIN SQL first (fail-closed: SQLite + a level is a hard error) BEFORE

@@ -350,6 +350,7 @@ final class TxBoundaryTest extends TestCase
 
     // ── (5) rollback_only (dry-run) ─────────────────────────────────────────────
 
+    // @verifies FR-310
     public function testRollbackOnlyReturnsValueButCommitsNothing(): void
     {
         $sink = new RecordingSink();

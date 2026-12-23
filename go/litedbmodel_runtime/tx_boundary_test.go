@@ -495,6 +495,7 @@ func TestTransactionPanickingBodyRollsBackBeforeTheConnectionIsReused(t *testing
 }
 
 // rollbackOnly: a successful body ROLLBACKs (dry-run) but still returns its value; no Commit.
+// @verifies FR-310
 func TestTransactionRollbackOnlyReturnsValueButDoesNotCommit(t *testing.T) {
 	db, sink := openRec(t, "file:txb3?mode=memory&cache=shared")
 	defer db.Close()

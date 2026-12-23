@@ -146,6 +146,7 @@ pub async fn query_one_named<T: Send, const N: usize>(
 }
 /// The children of a relation. More than `limit` rows are a failure.
 #[allow(clippy::too_many_arguments)]
+// @implements FR-803
 pub async fn query_relation(
     sql: &str,
     opts: &Options,
@@ -206,6 +207,7 @@ pub async fn run(sql: &str, opts: &Options, params: &[&dyn Param]) -> Result<Run
 /// let (sql, params) = rt::dynamic_where("SELECT id FROM users", &[], &[(name.is_none(), "name = ?", &[&name])], "WHERE", " ORDER BY id", &[]);
 /// rt::query(&sql, &rt::READ, &["id"], &params, |row| …).await
 /// ```
+// @implements FR-708
 pub fn dynamic_where<'a>(
     head: &str,
     params: &[&'a dyn Param],
@@ -500,6 +502,7 @@ impl Options {
 
 /// The current row. Generated code reads its columns by their position in `columns`; which reader it uses follows from
 /// the declared type and the database (`docs/architecture.md` §10.4).
+// @implements FR-204
 pub struct Row<'r> {
     cells: Cells<'r>,
     /// Where each column is in the result, when that was found by name.

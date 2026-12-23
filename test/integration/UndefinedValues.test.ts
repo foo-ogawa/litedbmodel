@@ -51,6 +51,7 @@ describe.each(['sqlite', 'postgres', 'mysql'] as const)('%s', (db) => {
   };
   const all = (value: unknown) => NAMES.map((n) => [m.Row[n], value]);
 
+  // @verifies FR-604
   it('create and createMany give the column its default', async () => {
     const { Base, Row } = m;
     await Base.transaction(async () => {
@@ -62,6 +63,7 @@ describe.each(['sqlite', 'postgres', 'mysql'] as const)('%s', (db) => {
     expect(await nulls(5)).toEqual(NAMES);
   });
 
+  // @verifies FR-604
   it('update and updateMany keep what the column holds', async () => {
     const { Base, Row } = m;
     await Base.transaction(async () => {
@@ -77,6 +79,7 @@ describe.each(['sqlite', 'postgres', 'mysql'] as const)('%s', (db) => {
     expect(await nulls(3)).toEqual(NAMES.filter((n) => n !== 'n'));
   });
 
+  // @verifies FR-605
   it('an updateMany row without its key is refused, whether undefined or SKIP', async () => {
     const { Base, Row } = m;
     for (const missing of [undefined, SKIP]) {

@@ -296,6 +296,7 @@ def test_a_nested_transaction_on_another_context_writes_and_commits_on_its_own_d
 # ── (4) rollback_only (dry-run) ────────────────────────────────────────────────
 
 
+# @verifies FR-310
 def test_rollback_only_returns_value_but_commits_nothing():
     sink = _fresh_sink()
     driver = _make_driver(sink)

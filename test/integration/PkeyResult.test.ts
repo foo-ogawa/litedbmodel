@@ -115,6 +115,7 @@ describe.skipIf(skipIntegrationTests)('PkeyResult - create/createMany', () => {
     });
   });
 
+  // @verifies FR-601
   it('create with returning: true should return PkeyResult', async () => {
     await DBModel.transaction(async () => {
       const result = await User.create([
@@ -321,6 +322,7 @@ describe.skipIf(skipIntegrationTests)('PkeyResult - delete', () => {
     expect(remaining[0].is_active).toBe(true);
   });
 
+  // @verifies FR-601
   it('delete with returning: true should return PkeyResult', async () => {
     await DBModel.transaction(async () => {
       const result = await User.delete(
@@ -383,6 +385,7 @@ describe.skipIf(skipIntegrationTests)('PkeyResult - findById', () => {
     expect(users).toHaveLength(3);
   });
 
+  // @verifies FR-603
   it('findById should work with PkeyResult from create', async () => {
     await DBModel.transaction(async () => {
       const createResult = await User.create([

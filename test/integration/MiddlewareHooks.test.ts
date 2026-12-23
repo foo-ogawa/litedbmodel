@@ -240,6 +240,7 @@ describe('Middleware Hook Verification', () => {
       expect(getCalls()).toEqual(['findOne', 'query', 'execute']);
     });
 
+    // @verifies FR-902
     it('findById: should call findById → execute', async () => {
       // First create a user to find
       await DBModel.transaction(async () => {

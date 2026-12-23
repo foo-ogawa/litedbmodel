@@ -165,6 +165,7 @@ describe('sql tagged template', () => {
       expect(frag.params).toEqual([true]);
     });
 
+    // @verifies FR-702
     it('should handle Date interpolation', () => {
       const date = new Date('2024-01-01');
       const frag = sql`SELECT * FROM users WHERE created_at > ${date}`;
@@ -280,6 +281,7 @@ describe('sql tagged template', () => {
   });
 
   describe('Array interpolation', () => {
+    // @verifies FR-702
     it('should expand array to comma-separated placeholders', () => {
       const frag = sql`SELECT * FROM users WHERE id IN (${[1, 2, 3]})`;
       expect(frag.sql).toBe('SELECT * FROM users WHERE id IN (?, ?, ?)');

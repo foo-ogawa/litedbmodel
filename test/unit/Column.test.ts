@@ -408,6 +408,7 @@ describe('condsToRecord', () => {
     expect(condsToRecord(conds)).toEqual({ id: 1, name: 'John' });
   });
 
+  // @verifies FR-701
   it('should skip conditions with SKIP value', () => {
     const conds = [[idCol, 1], [nameCol, SKIP]] as const;
     expect(condsToRecord(conds)).toEqual({ id: 1 });

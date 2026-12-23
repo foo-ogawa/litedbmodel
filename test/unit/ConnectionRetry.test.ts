@@ -129,6 +129,7 @@ describe.each([
     expect(pool.destroyed()).toBe(0);
   });
 
+  // @verifies FR-407
   it('destroys a connection that fails the probe and re-sends on the next one that passes', async () => {
     const mockRows = [{ id: 1 }];
     const query = vi.fn()
@@ -147,6 +148,7 @@ describe.each([
     expect(pool.destroyed()).toBe(1);
   });
 
+  // @verifies FR-407
   it('throws when every probed connection fails, after at most retryLimit connections', async () => {
     const query = vi.fn().mockRejectedValue(connectionError());
     const pool = fakePool(query);

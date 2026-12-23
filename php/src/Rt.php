@@ -113,6 +113,7 @@ final class Rt
      * @param list<string> $columns
      * @return list<list<mixed>>
      */
+    // @implements FR-803
     public static function queryRelation(string $sql, array $params, array $columns, int $limit, ?string $model, string $relation, ?string $db = null): array
     {
         $rows = self::query($sql, $params, $columns, false, $db);
@@ -144,6 +145,7 @@ final class Rt
      * @param list<array{0: bool, 1: string, 2: list<mixed>}> $frags `[skipped, sql, params]` in order
      * @param list<mixed> $tailParams
      */
+    // @implements FR-708
     public static function where(string $head, array &$params, string $lead, array $frags, string $tail = '', array $tailParams = []): string
     {
         $clause = '';

@@ -37,6 +37,7 @@ export function isConnectionError(error: Error): boolean {
  * only shows that the connection is usable — not whether the statement that failed ran on the server.
  * The v1 drivers' re-send and transaction retry, and the SCP transaction retry, all acquire through this.
  */
+// @implements FR-407
 export async function acquireCheckedConnection<C>(
   acquire: () => Promise<C>,
   query: (conn: C, sql: string) => Promise<unknown>,
@@ -129,6 +130,7 @@ export interface TransactionGuard {
 }
 
 // @implements FR-302
+// @implements FR-311
 export function createTransactionGuard(logger: { error(message: string, ...args: unknown[]): void }): TransactionGuard {
   let closed = false;
   const unfinished = new Set<Promise<unknown>>();

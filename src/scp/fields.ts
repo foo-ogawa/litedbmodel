@@ -28,6 +28,7 @@ function convert(step: Step, type: Scalar, value: unknown, name: string, rows?: 
   return conformScalar(step.node, value as Value, type, place, name) as Value;
 }
 
+// @implements FR-204
 export function stringField(step: Step, value: unknown, name: string, rows?: Rows, row?: object): string {
   return typeof value === 'string' ? value : (convert(step, 'string', value, name, rows, row) as string);
 }

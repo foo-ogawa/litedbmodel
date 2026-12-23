@@ -411,6 +411,7 @@ describe('queryTimeout reaches the scp connection (DBModel → pg Pool statement
     expect(sent.filter((s) => /statement_timeout/.test(s))).toEqual([]);
   });
 
+  // @verifies FR-510
   it('pg: unspecified (and 0) queryTimeout is 30 seconds like the v1 driver', async () => {
     expect((await viaDbModelPg({})).poolStatementTimeout).toBe(30000);
     expect((await viaDbModelPg({ queryTimeout: 0 })).poolStatementTimeout).toBe(30000);

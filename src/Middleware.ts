@@ -161,6 +161,7 @@ export abstract class Middleware {
    * and is released with it. `Middleware.run` opens a new request; `X.run` inside a request gives `X`
    * a fresh instance and keeps the rest of the enclosing request.
    */
+  // @implements FR-901
   static run<R>(fn: () => R): R {
     const enclosing = currentRequestScope();
     if (this === Middleware || enclosing === undefined) {

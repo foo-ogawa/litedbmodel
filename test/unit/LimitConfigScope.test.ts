@@ -56,6 +56,7 @@ afterEach(() => {
 });
 
 describe('hard limits configured on a createDBBase base apply to its models (#354)', () => {
+  // @verifies FR-803
   it('find() injects LIMIT cap+1 and throws past the base findHardLimit', async () => {
     await expect(Item.find([])).rejects.toBeInstanceOf(LimitExceededError);
     expect(sent).toEqual(['SELECT * FROM limit_scope_items LIMIT 3']);
@@ -75,6 +76,7 @@ describe('hard limits configured on a createDBBase base apply to its models (#35
     expect(sent).toEqual(['SELECT * FROM limit_scope_items LIMIT 11']);
   });
 
+  // @verifies FR-803
   it("one base's caps do not leak into another base's models", async () => {
     await expect(Other.find([])).resolves.toHaveLength(5);
     expect(sent).toEqual(['SELECT * FROM limit_scope_others']);

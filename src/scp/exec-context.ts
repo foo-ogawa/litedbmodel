@@ -173,6 +173,7 @@ export type MiddlewareStackSource = () => readonly Middleware<unknown>[];
  * still honored and per-execution-scope registries (concurrent isolation) resolve correctly. A chain
  * constructed with an explicit fixed stack (or none) still works — that stack is its constant source.
  */
+// @implements FR-902
 export class MiddlewareChain {
   /** Resolve the CURRENT registered SQL-level middlewares, outermost first, at `wrap` time. */
   private readonly source: MiddlewareStackSource;
@@ -647,6 +648,7 @@ export type TxOptions = TransactionOptions;
  * violates. This is the reference the native ports (#82-85) mirror.
  */
 // @implements FR-303, FR-304
+// @implements FR-310, FR-313
 export async function withTransactionAsync<R>(
   ctx: PooledAsyncContext,
   fn: (txCtx: AsyncExecutionContext) => Promise<R>,

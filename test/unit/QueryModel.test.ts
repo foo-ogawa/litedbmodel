@@ -42,6 +42,7 @@ describe('Query-Based Models', () => {
       expect(RegularModel.getUpdateTableName()).toBe('users');
     });
 
+    // @verifies FR-709
     it('should throw error on getUpdateTableName for query-based models', () => {
       @model('derived')
       class QueryModel extends DBModel {

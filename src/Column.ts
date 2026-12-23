@@ -819,6 +819,7 @@ export type SkipType = typeof SKIP;
  * Used internally by create/update methods.
  * @internal
  */
+// @implements FR-604
 export function pairsToRecord(
   pairs: readonly (readonly [Column<any, any>, unknown])[]
 ): Record<string, unknown> {
@@ -1058,6 +1059,7 @@ function sqlFragmentToKeyValue(
   return [frag.sql, [...frag.params]];
 }
 
+// @implements FR-701
 export function condsToRecord(
   conditions: Conds,
   typeCast?: DriverTypeCast,

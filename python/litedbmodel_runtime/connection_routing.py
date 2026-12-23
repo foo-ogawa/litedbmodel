@@ -619,6 +619,7 @@ def in_writer_scope() -> bool:
     return _writer_scope_var.get()
 
 
+# @implements FR-507
 def with_writer(fn: Callable[[], Any]) -> Any:
     """Run ``fn`` with reads pinned to the WRITER pool (mirror v1 ``DBModel.withWriter``): every read
     ``fn`` issues resolves the writer pool (read-your-writes without replication lag), and — because v1's writerContext

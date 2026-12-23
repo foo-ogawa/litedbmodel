@@ -415,6 +415,7 @@ func TestWriterStickyRoutesReadToWriter(t *testing.T) {
 
 // ── C1: withWriter (+ RED: outside-scope read hits reader) ─────────────────────
 
+// @verifies FR-507
 func TestWithWriterScope(t *testing.T) {
 	var log []string
 	reader := newRecordPool("reader", &log)

@@ -268,6 +268,7 @@ def _no_middlewares() -> Sequence[Middleware]:
     return ()
 
 
+# @implements FR-902
 class MiddlewareChain:
     """The ordered middleware chain a ctx carries (§4). :meth:`wrap` folds the middlewares around
     ``next`` (the connection-resolve + execute terminal). An EMPTY chain is a pure passthrough —
@@ -781,6 +782,7 @@ def _tx_control(ctx: ExecutionContext, tx: TxConnection, sql: str) -> None:
 
 
 # @implements FR-303, FR-405
+# @implements FR-310, FR-311
 def with_transaction_decided(
     ctx: ExecutionContext,
     body: Callable[["ExecutionContext"], TxDecision],

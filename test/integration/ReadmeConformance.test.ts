@@ -611,6 +611,7 @@ for (const d of dialects) {
     });
 
     // ---------------------------------------------------------------- Subqueries
+    // @verifies FR-705
     it('README §Subquery Conditions — inSubquery / composite / notIn / correlated parentRef / exists / notExists (+documented SQL)', async () => {
       const seen: string[] = [];
       const un = DBModel.use(recordingMiddleware(seen));
@@ -793,6 +794,7 @@ for (const d of dialects) {
       }
     });
 
+    // @verifies FR-801
     it('README §Transparent N+1 Prevention — user.posts inside a loop batch-loads (2 queries, not N+1)', async () => {
       const c = await DBModel.transaction(async () =>
         User.createMany(
@@ -876,6 +878,7 @@ for (const d of dialects) {
     });
 
     // ---------------------------------------------------------------- Transactions
+    // @verifies FR-310
     it('README §Transactions — basic / with-return-value / rollbackOnly / retry option', async () => {
       // Basic + a write inside
       await DBModel.transaction(async () => {
@@ -1050,6 +1053,7 @@ for (const d of dialects) {
     });
 
     // ---------------------------------------------------------------- Query-Based Models
+    // @verifies FR-709
     it('README §Query-Based Models — static QUERY becomes a CTE; find() applies extra conditions', async () => {
       const c = await DBModel.transaction(async () =>
         User.createMany(

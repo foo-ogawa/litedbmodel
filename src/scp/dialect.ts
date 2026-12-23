@@ -136,6 +136,7 @@ export interface Dialect {
  * cannot reappear (there is no per-fragment renumbering). Which `?` is a placeholder is
  * `replacePlaceholders`'s reading: one in a string, a quoted name or a comment is text.
  */
+// @implements FR-703
 export function toDollarPlaceholders(sql: string): string {
   let n = 0;
   return replacePlaceholders(sql, () => `$${++n}`);

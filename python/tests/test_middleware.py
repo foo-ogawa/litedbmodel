@@ -464,6 +464,7 @@ def _rel_db() -> sqlite3.Connection:
     return conn
 
 
+# @verifies FR-902
 def test_middleware_observes_relation_batch_sql_end_to_end(relation_through_leaves):
     """A registered middleware observes BOTH statements of a relation, on the path PRODUCTION takes.
 

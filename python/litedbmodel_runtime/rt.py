@@ -142,6 +142,7 @@ def exactly_one(rows: Sequence[Tuple[Any, ...]]) -> Tuple[Any, ...]:
     return rows[0]
 
 
+# @implements FR-803
 def check_limit(rows: Sequence[Tuple[Any, ...]], limit: int, model: Optional[str], relation: str) -> None:
     """The runaway cap of a relation's child fetch."""
     LimitExceededError.check(limit, len(rows), "relation", model, relation)
@@ -314,6 +315,7 @@ def _is_absent(value: Any, model: str, field: str, expected: str) -> bool:
     )
 
 
+# @implements FR-204
 def _mismatch(value: Any, model: str, field: str, expected: str) -> BehaviorError:
     wire, raw = _described(value)
     return BehaviorError(

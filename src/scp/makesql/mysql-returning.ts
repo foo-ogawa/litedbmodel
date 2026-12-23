@@ -460,6 +460,7 @@ export function writtenRowCount(written: WrittenRows | null, affected: number): 
  * The recovered rows, checked against the count the write wrote: a mismatch means the SELECT named rows
  * the write did not write (or missed ones it did) — FAIL CLOSED rather than return them.
  */
+// @implements FR-602
 export function checkRecovered<R>(rows: readonly R[], written: number | null, writeSql: string): readonly R[] {
   if (written !== null && rows.length !== written) {
     throw new Error(

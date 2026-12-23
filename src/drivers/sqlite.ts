@@ -125,6 +125,7 @@ class SqliteConnection implements DBConnection {
     return runStatement(this.db, sql, convertParams(params || []));
   }
 
+  // @implements FR-312
   release(_error?: Error | boolean): void {
     this.giveBack();
   }

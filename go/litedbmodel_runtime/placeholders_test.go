@@ -8,6 +8,7 @@ import (
 
 // TestPlaceholderVectors: which `?` of a SQL text is a placeholder, over the vectors every runtime agrees
 // on (one per line: the text, a tab, its PostgreSQL render; U+2424 stands for a newline).
+// @verifies FR-703
 func TestPlaceholderVectors(t *testing.T) {
 	raw, err := os.ReadFile("../../conformance/vectors/placeholders.tsv")
 	if err != nil {

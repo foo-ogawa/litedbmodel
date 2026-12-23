@@ -493,6 +493,7 @@ export abstract class DBModel {
    * Check if this async chain should read from the writer because it committed a transaction within
    * `writerStickyDuration` (read-your-writes for the request that wrote).
    */
+  // @implements FR-508
   protected static _shouldUseWriterSticky(): boolean {
     return this.getHandler().writerSticky.isSticky();
   }
@@ -910,6 +911,7 @@ export abstract class DBModel {
    * existing rows — find / findOne / count / findById / update / delete / updateMany / relation loads —
    * applies the filter through this and {@link _scopeFragment}. `qualifier` names the table's alias. @internal
    */
+  // @implements FR-706
   static _scopedConditions(conditions: ConditionObject | undefined, qualifier?: string): ConditionObject {
     return withDefaultFilter(conditions, this._findFilterConditions(qualifier));
   }
@@ -1063,6 +1065,7 @@ export abstract class DBModel {
    * Build INSERT SQL and execute with query middleware
    * @internal
    */
+  // @implements FR-606
   private static async _insert<T extends typeof DBModel>(
     this: T,
     values: Record<string, unknown> | Record<string, unknown>[],
@@ -1248,6 +1251,7 @@ export abstract class DBModel {
    * Build UPDATE SQL and execute with query middleware
    * @internal
    */
+  // @implements FR-707
   private static async _update<T extends typeof DBModel>(
     this: T,
     conditions: ConditionObject,
@@ -1321,6 +1325,7 @@ export abstract class DBModel {
    * Build DELETE SQL and execute with query middleware
    * @internal
    */
+  // @implements FR-707
   private static async _delete<T extends typeof DBModel>(
     this: T,
     conditions: ConditionObject,
@@ -1503,6 +1508,7 @@ export abstract class DBModel {
    * ]);
    * ```
    */
+  // @implements FR-705
   static inSubquery<T extends typeof DBModel, S>(
     this: T,
     keyPairs: KeyPair | CompositeKeyPairs,
@@ -1588,6 +1594,7 @@ export abstract class DBModel {
    * ]);
    * ```
    */
+  // @implements FR-705
   static exists<S>(
     conditions: Array<readonly [Column<any, S>, unknown]>
   ): readonly [string, DBExists] {
@@ -1825,6 +1832,7 @@ export abstract class DBModel {
    * Get table name for UPDATE/DELETE queries.
    * Query-based models cannot be updated/deleted directly.
    */
+  // @implements FR-709
   static getUpdateTableName(): string {
     if (this.QUERY) {
       throw new Error('Query-based models cannot be updated or deleted directly');
@@ -2229,6 +2237,7 @@ export abstract class DBModel {
    *
    * On SQLite the condition must name the escape character: [sql`${User.name} LIKE ? ESCAPE '\\'`, pattern]
    */
+  // @implements FR-704
   static makeLikeString(
     src: string,
     front: boolean = true,
@@ -2387,6 +2396,7 @@ export abstract class DBModel {
    * const users = await User.findById(result);
    * ```
    */
+  // @implements FR-603
   static findById<T extends typeof DBModel>(
     this: T,
     pkeyResult: Pick<PkeyResult, 'values'>,
@@ -2488,6 +2498,7 @@ export abstract class DBModel {
    * const [user] = await User.findById(result);
    * ```
    */
+  // @implements FR-601
   static create<
     T extends typeof DBModel,
     P extends readonly (readonly [Column<any, any>, any])[]
@@ -2628,6 +2639,7 @@ export abstract class DBModel {
    * const users = await User.findById(result);
    * ```
    */
+  // @implements FR-601
   static update<
     T extends typeof DBModel,
     V extends readonly (readonly [Column<any, any>, any])[]
@@ -2682,6 +2694,7 @@ export abstract class DBModel {
    * // result: { key: [User.id], values: [[4], [5]] }
    * ```
    */
+  // @implements FR-601
   static delete<T extends typeof DBModel>(
     this: T,
     conditions: CondsOf<T>,
@@ -2735,6 +2748,7 @@ export abstract class DBModel {
    * const users = await User.findById(result);
    * ```
    */
+  // @implements FR-605
   static updateMany<T extends typeof DBModel>(
     this: T,
     rows: readonly (readonly (readonly [Column<any, any>, any])[])[],
@@ -2916,6 +2930,7 @@ export abstract class DBModel {
 
       // The writer for any statement that is not certainly read-only (INSERT … RETURNING, SELECT … FOR
       // UPDATE included), inside withWriter, or while writer-sticky.
+      // @implements FR-506
       const readOnly = isReadOnlyStatement(s);
       const useWriter = !readOnly || this._getWriterContext().getStore() !== undefined || this._shouldUseWriterSticky();
       const result = useWriter
@@ -3164,6 +3179,7 @@ export abstract class DBModel {
    * `release(error)` destroys the connection instead of returning it to the pool. On the SCP route it is
    * the SCP writer pool's connection (`withTransactionAsync` runs on it); on the v1 branch the handler's.
    */
+  // @implements FR-313
   static async acquireConnection(): Promise<DBConnection> {
     const rt = this._getScpRuntime();
     let query: DBConnection['query'];
@@ -3251,6 +3267,7 @@ export abstract class DBModel {
    * });
    * ```
    */
+  // @implements FR-507
   static async withWriter<R>(func: () => Promise<R>): Promise<R> {
     // Check if already in a transaction (transaction takes precedence)
     if (this._getTransactionContext().getStore()) {

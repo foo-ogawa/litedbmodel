@@ -798,6 +798,7 @@ describe('SQLite Driver', () => {
       expect(allPosts.length).toBe(5);
     });
 
+    // @verifies FR-802
     it('should batch load with limit for multiple parents (single key)', async () => {
       // Create users and posts
       await DBModel.transaction(async () => {

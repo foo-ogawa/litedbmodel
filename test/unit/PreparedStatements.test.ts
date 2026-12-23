@@ -43,16 +43,19 @@ const v1 = (config: Prepare = {}, writerConfig?: Prepare): Run => {
   return (sql) => (writerConfig ? driver.executeWrite(sql, [1]) : driver.execute(sql, [1]));
 };
 
+// @verifies FR-511
 test.each([['a pool of the caller’s', onPool], ['a config', (o: Prepare = {}) => fromConfig(o)]] as const)('generated code on %s: prepares only when asked', async (_on, open) => {
   expect(await names(open())).toEqual(UNNAMED);
   expect(await names(open({ preparedStatements: true }))).toEqual(NAMED);
 });
 
+// @verifies FR-511
 test('the v1 driver prepares unless preparedStatements is false', async () => {
   expect(await names(v1())).toEqual(NAMED);
   expect(await names(v1({ preparedStatements: false }))).toEqual(UNNAMED);
 });
 
+// @verifies FR-509
 test('the v1 writer follows the main config unless its own config says', async () => {
   expect(await names(v1({ preparedStatements: false }, {}))).toEqual(UNNAMED);
   expect(await names(v1({ preparedStatements: false }, { preparedStatements: true }))).toEqual(NAMED);

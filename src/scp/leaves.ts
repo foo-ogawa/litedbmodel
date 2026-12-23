@@ -129,6 +129,7 @@ interface ExecuteSqlPorts {
  * carries no plan at all and never reaches this function, and one whose fragments are all skipped
  * leaves the emitted statement exactly as it was compiled (head + tail, no clause).
  */
+// @implements FR-708
 export function assembleDynamicWhere(p: { sql: string; params: unknown[]; whereDynamic: DynamicWherePlan }): { sql: string; params: unknown[] } {
   return continueWhere(p.sql, p.params, dynamicWherePlan(p.whereDynamic));
 }

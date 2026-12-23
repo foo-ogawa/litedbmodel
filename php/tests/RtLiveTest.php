@@ -123,6 +123,7 @@ final class RtLiveTest extends TestCase
     }
 
     /** @dataProvider dialects */
+    // @verifies FR-708
     public function testOptionalPredicatesAreAssembledPerCall(string $dialect): void
     {
         [$db, $t] = self::people($dialect);

@@ -204,6 +204,7 @@ export class LazyRelationContext {
    * - MySQL/SQLite: Traditional `IN (?, ?, ...)` clause
    *   - With limit: Uses ROW_NUMBER() OVER (PARTITION BY ...) window function
    */
+  // @implements FR-801
   private async batchLoadRelation(
     relationType: RelationType,
     config: RelationConfig

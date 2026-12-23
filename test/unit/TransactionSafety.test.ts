@@ -339,6 +339,7 @@ describe('DBModel.transaction (v1 branch)', () => {
       expect(connection.release).toHaveBeenCalledWith(true);
     });
 
+    // @verifies FR-311
     it('fails with TransactionClosedError (cause = the body error) and does not retry when a retryable body error leaves a query unfinished', async () => {
       const { connection, log, finishSlow } = makeSlowConnection();
       const { TxModel, assertV1Route } = makeModel(connection);

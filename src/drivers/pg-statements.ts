@@ -24,6 +24,7 @@ const MAX_NAMED_STATEMENTS = 1000;
 const MAX_UNNAMED_QUERIES = 1000;
 
 /** The statements of one SQL form. `prefix` keeps the names of two instances apart on a shared connection. */
+// @implements FR-511
 export class PgStatements {
   private counter = 0;
   private readonly named: Map<string, PgStatement> = new Map();

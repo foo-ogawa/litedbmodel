@@ -655,6 +655,7 @@ function inWriterScope(): bool
  *
  * @param callable():mixed $fn
  */
+// @implements FR-507
 function withWriter(callable $fn, ?ExecutionContext $ctx = null): mixed
 {
     if (inWriterScope()) {

@@ -282,6 +282,7 @@ export function sql<V, M>(
 /**
  * Multiple Columns / TABLE_NAME only → SqlFragment (for QUERY).
  */
+// @implements FR-702
 export function sql(
   strings: TemplateStringsArray,
   ...values: (Column<any, any> | { TABLE_NAME: string } | SqlRaw | SqlRef | DBParentRef)[]

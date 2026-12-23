@@ -607,6 +607,7 @@ final class PdoTxConnection implements PositionalConnection
  * is still seen, and the per-scope registry override ({@see withMiddlewareScope()}) is honored.
  * Empty source ⇒ still a byte-identical passthrough (the conformance/livedb runners register none).
  */
+// @implements FR-902
 final class MiddlewareChain
 {
     /**
@@ -1173,6 +1174,7 @@ function answers(PdoConnection $conn): bool
  * @param list<string> $after
  */
 // @implements FR-403, FR-405
+// @implements FR-310
 function transactionAttempt(ExecutionContext $ctx, callable $body, array $before, array $after, int $checkAttempts): mixed
 {
     // NESTED-TX JOIN (mirror the TS withTransactionAsync / v1 :2794): already inside a tx on this ctx's

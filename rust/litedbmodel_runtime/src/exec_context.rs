@@ -131,6 +131,7 @@ impl ExecutionContext {
         self.with(|c| c.read_only = true)
     }
     /// The same context, whose reads go to the writer, and in which generated writes fail.
+    // @implements FR-507
     pub fn with_writer(&self) -> Self {
         self.with(|c| (c.read_only, c.in_writer_scope) = (true, true))
     }

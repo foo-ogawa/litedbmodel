@@ -44,6 +44,7 @@ class AccountModel extends ScpBase {
 const Account = AccountModel.asModel();
 
 describe('DBModel.withWriter on the SCP route (#355)', () => {
+  // @verifies FR-507
   it('a find() inside withWriter is served by the writer', async () => {
     served.length = 0;
     const rows = await Account.withWriter(() => Account.find([[Account.id, 1]]));

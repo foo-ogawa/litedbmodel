@@ -128,6 +128,7 @@ func (e *LimitExceededError) Error() string {
 // re-implements the comparison or the error assembly (the message is rendered by `Error()`). The caller
 // supplies the resolved `limit` (the cap baked on the compiled artifact), the fetched `count`, and the
 // context/model/relation identity. nil when within the cap. Go twin of rust `LimitExceededError::check`.
+// @implements FR-803
 func checkHardLimit(limit, count int, context LimitExceededContext, model, relation string) error {
 	if count > limit {
 		return &LimitExceededError{Limit: limit, Count: count, Context: context, Model: model, Relation: relation}
