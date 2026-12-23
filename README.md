@@ -349,8 +349,8 @@ Writes accept the natural JS value: `[[User.created_at, new Date()]]` serializes
 `[[User.large_id, 9007199254740993n]]` a `bigint`. Dates read back as strings so a row compares
 without a timezone shift.
 
-SQLite is the exception to the decimal row: it stores no fixed-precision type, so its driver hands
-back a JS number whatever the column says, and the value is already rounded before litedbmodel sees it.
+SQLite is the exception to the decimal row: it stores no fixed-precision type, so the value is already rounded
+to a number before litedbmodel sees it, and `find()` returns the text of that number (`500.00` reads `"500"`).
 
 Parse a datetime when you need a `Date`: `new Date(user.created_at)`. PostgreSQL returns
 `2024-06-15 10:30:00+00` — a space, not a `T`; `new Date()` accepts that form as-is. Do not "repair"
@@ -359,6 +359,53 @@ it into `2024-06-15T10:30:00+00`, which is an `Invalid Date` (a `T` form needs `
 A string from a column with **no** timezone (`timestamp`, MySQL `datetime`) has no offset to parse, so
 `new Date()` reads it as LOCAL time. Declare the column `timestamptz` when the value is an instant —
 that is a schema decision no client-side conversion can substitute for.
+
+### Values in generated code
+
+`find()` returns the values of the table above. The code generated from declared endpoints returns the values
+below, in TypeScript, Go, Python and PHP. (For Rust, see
+[docs/architecture.md](./docs/architecture.md), §10 and §13.)
+
+| Declared type | Returned as | PostgreSQL | MySQL | SQLite |
+|---|---|---|---|---|
+| `INTEGER`, `BIGINT`, `SERIAL` … | an integer (`bigint` in TypeScript, `int64` in Go) | `9223372036854775807` | the same; a `BIGINT UNSIGNED` above that fails | the same |
+| `REAL`, `FLOAT`, `DOUBLE` | a float | `1.1` | `1.1`; see `FLOAT` below | `1.1` |
+| `NUMERIC`, `DECIMAL` | a string | `"500.00"` | `"500.00"` | the stored number: `500.00` reads `"500"`, `12.50` reads `"12.5"` |
+| `MONEY` | a string | `"$1,234.50"` | – | – |
+| `BOOLEAN`, MySQL `TINYINT(1)` declared as a boolean | a boolean | `true` | `true`; every number but 0 is `true` | the same as MySQL |
+| `TEXT`, `VARCHAR`, `UUID`, `ENUM` | a string | the text | the text | the text |
+| `CHAR(5)` | a string | padded: `"ab   "` | not padded: `"ab"` | the text |
+| `DATE` | a string | `"2026-06-01"`, `"infinity"`, `"0044-03-15 BC"` | `"2026-06-01"` | the stored text |
+| `TIMESTAMP`, MySQL `DATETIME` | a string without an offset | `"2026-06-01 04:30:00.5"` | the digits the column declares: `DATETIME(6)` → `"2026-06-01 04:30:00.500000"` | the stored text |
+| `TIMESTAMPTZ` | a string with the offset of the session's time zone | `"2026-06-01 04:30:00.5+00"`, or `"2026-06-01 13:30:00.5+09"` in a Tokyo session | – | the stored text |
+| `TIME` | a string | `"08:05:00.25"` | `"08:05:00"`, `"-01:00:00"`, `"100:05:00"` | the stored text |
+| `INTERVAL` | a string | `"1 day 02:00:00"`, `"1 mon"` | – | – |
+| `JSON`, `JSONB` | the JSON **text**, not a parsed value | `"{\"a\": 1}"`; a JSON `null` is `"null"` | the same | the stored text; a bare number reads as with `DECIMAL` |
+| `TEXT[]`, `INT[]` … | a list of the element's type | `["a", "b,c"]` | – | – |
+
+A SQL `NULL` is `null` (`nil`, `None`). A value of another type than the declared one fails with
+`TYPE_MISMATCH`. What differs in spite of the table:
+
+- **MySQL `FLOAT` with more than 6 digits.** MySQL writes a `FLOAT` as text with 6 digits, so TypeScript,
+  Python and PHP read `16777216` as `16777200`. Go reads `16777216`. Declare the column `DOUBLE` or `DECIMAL`
+  when you need the digits.
+- **A whole float in a MySQL expression you write yourself.** TypeScript, Go and PHP send `2.0` as `2`, so
+  `? / 3` is a decimal division (`0.6667`); Python sends a float (`0.6666666666666666`). Write the constant as a
+  float, `? / 3E0`, to get the same result everywhere. A value written to a column is the same in every language.
+- **Booleans in a list bound on MySQL.** The list is bound as JSON. TypeScript writes its booleans as `1` / `0`,
+  the others as `true` / `false`. Generated code declares the type of the elements, so its result is the same;
+  it matters only in SQL of your own that reads the elements without a type.
+- **`SUM` and `AVG`.** A database widens the result: `SUM` of a PostgreSQL `BIGINT`, a MySQL `SUM` of integers,
+  and `AVG` of integers on both are a `NUMERIC` / `DECIMAL`. Declare the result as a string (`"10"`); declared as
+  an integer or a float it fails with `TYPE_MISMATCH`. To get an integer, cast it in the SQL: `SUM(x)::bigint`,
+  `CAST(SUM(x) AS SIGNED)`.
+- **A `NULL` inside a PostgreSQL array** fails with `TYPE_MISMATCH`: a declared type has no nullable element. An
+  array column that is itself `NULL` is `null`.
+- **SQLite dates in Go.** The driver parses the text of a column declared `DATE`, `DATETIME` or `TIMESTAMP`, so
+  `2026-06-01T04:30:00Z` reads as `2026-06-01 04:30:00` (UTC, with no trailing zeros in the fraction).
+
+A connection you create yourself and pass to a runtime converts values as you configured it. The functions that
+open a connection for you apply the settings the table needs.
 
 ### Column Options
 
@@ -1621,6 +1668,70 @@ const article = await CmsDB.withWriter(async () => {
 | **Performance** | 🏆 Fastest overall ([benchmarks](./docs/BENCHMARK.md)) | Fast | Fast | Medium | Slow |
 
 > See [COMPARISON.md](./docs/COMPARISON.md) for detailed analysis and [BENCHMARK.md](./docs/BENCHMARK.md) for benchmarks.
+
+---
+
+## Database Failures
+
+A failed statement tells what went wrong in the same way on PostgreSQL, MySQL and SQLite. The classification uses
+the database's own code (SQLSTATE, error number, SQLite code).
+
+| `kind` | `constraint` | Meaning |
+|---|---|---|
+| `constraint_violation` | `unique` | a unique constraint or a primary key |
+| `constraint_violation` | `not_null` | a `NOT NULL` column without a value |
+| `constraint_violation` | `check` | a `CHECK` constraint |
+| `foreign_key_violation` | `foreign_key` | a foreign key |
+| `constraint_violation` | none | another constraint, such as an exclusion constraint |
+| `retryable` | none | a deadlock, a serialization failure, a MySQL lock wait timeout, or a busy SQLite database |
+| `driver_error` | none | any other error of the database |
+
+| Language | Function | Result when the database did not report a failure | The driver's own error |
+|---|---|---|---|
+| TypeScript | `sqlFailureOf(e)` | `undefined` | `cause`; the thrown error is the driver's own |
+| Go | `SqlFailureOf(err)` | `nil` | `errors.As(err, &pgErr)` |
+| Python | `sql_failure_of(e)` | `None` | `cause` |
+| PHP | `SqlFailure::of($e)` | `null` | `wrapped` |
+
+```typescript
+import { sqlFailureOf } from 'litedbmodel';
+
+try {
+  await DBModel.transaction(() => User.create([[User.email, email]]));
+} catch (e) {
+  if (sqlFailureOf(e)?.constraint === 'unique') return conflict();
+  throw e;
+}
+```
+
+```go
+if f := litedbmodel_runtime.SqlFailureOf(err); f != nil && f.Constraint == litedbmodel_runtime.ConstraintUnique {
+	return conflict()
+}
+```
+
+```python
+except repo.BehaviorError as e:
+    failure = sql_failure_of(e)
+    if failure is not None and failure.constraint == "unique":
+        return conflict()
+    raise
+```
+
+```php
+} catch (\BehaviorContractsNative\BehaviorError $e) {
+    if (SqlFailure::of($e)?->constraint === SqlFailure::UNIQUE) {
+        return conflict();
+    }
+    throw $e;
+}
+```
+
+In Rust, a failure of generated code carries only the driver's message.
+
+> **The message of a database failure can hold values of your data.** PostgreSQL writes the key into it
+> (`Key (email)=(a@b.c) already exists.`), and MySQL the duplicate entry. Do not return it to a client, and
+> treat a log that has it as you treat the data itself. Branch on `kind` and `constraint`, not on the text.
 
 ---
 

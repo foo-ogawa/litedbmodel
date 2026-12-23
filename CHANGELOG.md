@@ -7,6 +7,137 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [2.4.0] - 2026-12-24
 
+**生成コードの戻り値の形（全部の言語）と、値の形・失敗の種類（TypeScript・Go・Python・PHP）を変えた。更新の前に「Changed」を確認する。
+「生成し直した後」と書いた項目は、behavior-contracts 0.14.0 で `bc generate` を実行し直した後に変わる。ほかは更新だけで変わる。**
+
+### Changed
+
+#### 戻り値の形（生成し直した後。全部の言語、#455）
+
+宣言から件数が決まる操作は、配列でなく 1 件を返す。呼び出し側の `[0]` を外す。`DBModel` の `find` などの API は変わらない。
+
+| 宣言 | 前 | 新 |
+|---|---|---|
+| 行を返さない作成・更新・削除 | 要約 1 件の配列 | 要約 |
+| `create` で `returning` がある（`onConflictAction: 'ignore'` でない） | 1 件の配列 | 行 |
+| `create` で `returning` があり、`onConflictAction: 'ignore'` | 0 か 1 件の配列 | 行か null |
+| `read` で `limit: 1` | 0 か 1 件の配列 | 行か null |
+| `read` と、`returning` のある `update`・`delete` で、主キーの全部の列に、省けない「＝」の条件がある（view を除く） | 0 か 1 件の配列 | 行か null |
+| そのほか（`createMany`・`updateMany` の `returning`、`limit: { param }`、省ける条件など） | 配列 | 配列（変わらない） |
+
+```ts
+const user = (await repo.findById({ id }))[0];  // 前
+const user = await repo.findById({ id });       // 新（行か null）
+```
+
+- 件数が宣言と違う時は、`OP_FAILED` の失敗になる。
+- PostgreSQL の trigger が行の追加を取りやめた時、`returning` のある `create` は、空の配列でなく失敗になる。
+  件数だけが要る場合は `returning` を外す。
+- 親が 0 件の時（親のキーが全て NULL の時を含む）は、関連の SQL を実行しない。結果は同じで、middleware に届く文の数が減る。
+- 型の違う値を読んだら、残りの SQL を実行せずに失敗する。前は、全部の SQL を実行した後に失敗していた。
+
+#### 値の形（#455）
+
+新しい値の一覧は README の「Values in generated code」。日時・小数・JSON は、DB が返す文字列のままになる。
+文字列を自分で加工・比較している所を、新しい値に合わせる。
+
+TypeScript（生成コード。`DBModel` の値は変わらない）:
+
+| DB・列の型 | 前 | 新 |
+|---|---|---|
+| PostgreSQL JSON・JSONB、MySQL JSON のオブジェクト・配列 | 失敗 | `{"a": 1}`（文字列） |
+| 同じ列の JSON の `null`・`"s"` | `null`（NULL）・`s` | `"null"`・`"\"s\""`（JSON の文字列） |
+| PostgreSQL INTERVAL | 失敗 | `1 day 02:00:00` |
+| PostgreSQL BIGINT・NUMERIC・日時・JSONB の配列 | 失敗 | 要素の型の一覧 |
+| SQLite に渡す真偽の引数 | 失敗 | `1`・`0` として渡す |
+
+Go:
+
+| DB・列の型 | 前 | 新 |
+|---|---|---|
+| PostgreSQL REAL の 1.1 | `1.100000023841858` | `1.1` |
+| PostgreSQL TIMESTAMPTZ | `2026-06-01 04:30:00.5`（UTC） | `2026-06-01 04:30:00.5+00`、東京のセッションでは `2026-06-01 13:30:00.5+09` |
+| PostgreSQL の紀元前の日時 | `-0043-03-15` | `0044-03-15 BC` |
+| MySQL FLOAT | 失敗 | `1.1` |
+| MySQL BIGINT UNSIGNED（接続の設定を使う場合と、トランザクションの中の、引数の無い文） | 失敗 | `5` |
+| MySQL DECIMAL への書き込み（同じ SQL に、小数、長い 10 進の文字列の順に渡した時） | `12345678901234567000.0000000000` | `12345678901234567890.1234567890` |
+
+- TIMESTAMPTZ を UTC の日時として解析していた所は、offset を読む形に直す。
+- 前の版で丸まった DECIMAL の値は、元の値で書き直す。
+
+Python:
+
+| DB・列の型 | 前 | 新 |
+|---|---|---|
+| PostgreSQL NUMERIC・MySQL DECIMAL で、値が整数の物（500.00） | 失敗 | `500.00` |
+| 整数として宣言した `SUM`（PostgreSQL BIGINT・MySQL INT） | `10` | 失敗。文字列として宣言すると `10` |
+| PostgreSQL JSON・JSONB | `{'a': 1}`、`null` は NULL、`"s"` は `s` | `{"a": 1}`、`null`、`"s"`（JSON の文字列） |
+| PostgreSQL TIMESTAMP・TIME の小数の秒 | `.500000` | `.5` |
+| PostgreSQL TIMESTAMPTZ・TIMETZ | `+00:00`・`+09:00` | `+00`・`+09` |
+| PostgreSQL INTERVAL | `30 days, 0:00:00`、`1 day, 2:00:00` | `1 mon`、`1 day 02:00:00` |
+| PostgreSQL の `infinity`・紀元前・10000 年以降・`24:00:00` | 失敗 | DB の文字列 |
+| PostgreSQL の配列 | 失敗 | 要素の型の一覧 |
+| MySQL DATETIME(6) で小数の秒が 0、DATETIME(3) | 小数の秒なし、`.500000` | `.000000`、`.500` |
+| MySQL TIME | `8:05:00`、`-1 day, 23:00:00`、`4 days, 4:05:00` | `08:05:00`、`-01:00:00`、`100:05:00` |
+| PostgreSQL REAL の列を 1.1 で検索 | 0 行 | 一致する行 |
+
+- `SUM` は、文字列として宣言するか、SQL で整数に変換する（PostgreSQL `SUM(x)::bigint`、MySQL `CAST(SUM(x) AS SIGNED)`）。
+- PostgreSQL に渡す小数の引数は、型が決まらない式（`SELECT ?` など）では文字列になる。`?::float8` と書く。
+
+PHP:
+
+| DB・列の型 | 前 | 新 |
+|---|---|---|
+| `false` を真偽の列に書く（PostgreSQL・MySQL） | 失敗 | `false` |
+| `false` を書く（SQLite） | `''` | `0` |
+| `false` を文字列の列に書く（MySQL・SQLite） | `''` | `'0'` |
+
+- SQLite の真偽・整数の列に `''` が残っている場合は、次の SQL で直す: `UPDATE t SET b = 0 WHERE b = ''`
+
+生成し直した後に、全部の言語（Rust を除く）で変わる値:
+
+| DB・列の型 | 前 | 新 |
+|---|---|---|
+| MySQL・SQLite の真偽 | 失敗 | `true`・`false`（0 のほかは `true`） |
+| SQLite の DECIMAL・NUMERIC、数だけの JSON | 失敗 | `500`・`12.5`（保存されている数の文字列。500.00 は `500`） |
+| PostgreSQL の配列（Go・PHP） | 失敗 | 要素の型の一覧 |
+
+部品が開いた MySQL の接続では、`UPDATE` の件数（`changes`）は、Go・Python・PHP でも、値が変わったかによらず、条件に一致した行の数になる
+（値が変わらない行だけの時、`0` → `1`）。TypeScript・Rust と同じ数え方で、`0` は「一致する行が無い」と読める。
+
+#### 失敗の種類（TypeScript・Go・Python・PHP、#455）
+
+| DB の失敗 | 前の `kind` | 新しい `kind` と `constraint` |
+|---|---|---|
+| 一意制約・主キー（PostgreSQL・MySQL） | `driver_error` | `constraint_violation`・`unique` |
+| NOT NULL（同） | `driver_error` | `constraint_violation`・`not_null` |
+| CHECK（同） | `driver_error` | `constraint_violation`・`check` |
+| 外部キー（同） | `driver_error` | `foreign_key_violation`・`foreign_key` |
+| デッドロック・直列化の失敗・MySQL のロック待ちの時間切れ | `driver_error` | `retryable` |
+
+- `driver_error` で分けていた所に、新しい種類を足す。文面で判定していた所は `constraint` に替える（README の「Database Failures」）。
+- トランザクションの再試行も DB の番号で判定する。Go・Python・PHP で、やり直しても成功しない失敗までやり直す場合があった。
+- TypeScript: mysql2 の例外の `sql` に、値の入った SQL でなく、placeholder のままの SQL が入る。`DBModel` が列の値を変換できない時の
+  エラーの文は、値でなく列の名前を示す。
+
+#### そのほか（#455）
+
+- TypeScript・PHP: 終わったトランザクションの ctx で文を実行すると、トランザクションの外で実行されずに、エラーになる。
+  トランザクションの中の処理は、終わる前に全て待つ。
+- TypeScript: 自作の MySQL の接続（`mysqlConnectionPool` に渡す物）の `query` には、生成コードの読み取りで、SQL の文字列でなく
+  `{ sql, typeCast }` が届く。文字列だけを受ける物は、両方を受けるように直す。
+- Go: `context` の取り消しと期限が、トランザクションの外の文にも届く。取り消された書き込みはエラーになる。
+  要求が終わった後も続ける書き込みには、`context.WithoutCancel(ctx)` を渡す。
+- Go: `OpenPostgres` が返す `*sql.DB` の `conn.Raw` に渡る値は、`*stdlib.Conn` でなくなった。pgx の接続を直接使う場合は、
+  自身で `sql.Open("pgx", dsn)` を開く。
+- Go: MySQL で、引数の無い文も準備済みの文として実行する。接続ごとに、初めての文だけ往復が 1 回増える。
+- PHP: 接続の設定（`setConfig`）で開く SQLite の接続で、外部キーが有効になる。違反する書き込みはエラーになる。
+- PHP: MySQL の接続の `prepare()` は、`RETURNING` のある文では `\PDOStatement` でない `MysqlReturningStatement` を返す。
+- PHP: 内部の `PreparedStatements`・`RetryClassifierFlags`・`disableRetryStringFallback()` を削除した。
+- 上限付きの関連（`limit`）は、宣言した列と、関連のキーの列だけを返す（前は表の全部の列）。ほかの列を使う場合は `select` に加える。
+  `compileRelationOp` などを列の型を渡さずに使い、列に入らない値（INT の列に 3000000000 や 1.5）を渡すと、
+  PostgreSQL では、空の結果でなくエラーになる（#451）。
+
 ### Fixed
 
 - TypeScript（生成したコード）・Python・PHP・Rust（2.2.0〜2.3.12）: PostgreSQL で、複合キーの関連を読み取る時、親または途中の段の行が 0 行だとエラーになっていた。
@@ -33,8 +164,17 @@ project adheres to [Semantic Versioning](https://semver.org/).
   指定が無い時は `prefer` になり、サーバーが TLS に対応していれば暗号化する（今までは常に暗号化しなかった）。
 - PHP: トランザクションの再試行で接続し直した時も、接続の設定（`searchPath`・`queryTimeout`・`charset`）を付けるようにした。
 
+- PostgreSQL で、列の型を渡さずに使った上限付きの関連と `tupleIn` が、値が 0 個の時にエラーになっていた。空の結果を返すよう修正した（#451）。
+- PHP: SQLite の読み取りが途中で失敗した時に、それまでに読んだ行だけを返していた。エラーを返すよう修正した（#456）。
+- PHP: MySQL の接続で `keepAlive` を使うと、接続できなかった。使えるよう修正した（#455）。
+- Go: トランザクションの中で、文を並行に実行するとエラーになる場合があった。1 つずつ順に実行するよう修正した（#455）。
+- TypeScript: middleware を登録している時も、接続の設定の `queryTimeout` を使うようにした。
+  MySQL で、接続の切断として扱う失敗に漏れがあったのを修正した（以上 #455）。
+
 ### Added
 
+- TypeScript・Go・Python・PHP: DB の失敗の種類と制約、driver の元の失敗を取り出す関数を追加した（#455）。
+  `sqlFailureOf`（TypeScript）・`SqlFailureOf`（Go）・`sql_failure_of`（Python）・`SqlFailure::of`（PHP）。Go の生成コードの失敗から取り出すには、生成し直す。
 - TypeScript: 接続の設定に `preparedStatements` を追加した。PostgreSQL で、同じ SQL を 2 回目から準備済みの文として実行するかどうかを選べる（#452）。
   指定しなければ、今までと同じ動作になる（`DBModel` は使う、生成したコードは使わない）。
   - 生成したコードで使う: 接続の設定か、`pgConnectionPool(pool, { preparedStatements: true })` で指定する。データベースが毎回 SQL を解析しなくなる。
@@ -48,6 +188,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Documentation
 
 - 外から受け取った値は、渡す前に型を確かめることを README に記載した（TypeScript・Python・PHP）。
+- 生成コードが返す値の形（「Values in generated code」）と、DB の失敗の見分け方（「Database Failures」）を README に記載した（#455）。
 
 ## [2.3.12] - 2026-12-23
 

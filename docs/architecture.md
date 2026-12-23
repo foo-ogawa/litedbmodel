@@ -2,7 +2,7 @@
 
 litedbmodel v2 は **behavior-contracts（bc）の汎用 SCP レイヤを consume する SQL バックエンド** である。
 graphddb（DynamoDB バックエンド）と同型で、差分は **SQL 方言のコンパイルと実行の層だけ**。本書はその
-確定アーキテクチャの正式仕様であり、記述はすべて `07679b2` 時点の実装に対して裏取りされている（節ごとに
+確定アーキテクチャの正式仕様であり、記述はすべて実装に対して裏取りされている（節ごとに
 `` `symbol` (`file`) `` の形でコードを引用する）。コードが SoT であり、本書が食い違ったらコードを正とする。
 
 対象言語は **TypeScript + Rust + Python + Go + PHP の5言語 parity**。方言は **PostgreSQL / MySQL / SQLite**。
@@ -21,8 +21,9 @@ graphddb（DynamoDB バックエンド）と同型で、差分は **SQL 方言�
   を書き、`` `emitBehaviorModule` (`src/scp/emit/emitter.ts`) `` が **SCP 制限 TS**（`@behavior static`
   メソッドが唯一のリーフカタログ `Db` を呼ぶ形）へ lowering し、`bc generate --from` がそれを読んで
   go / rust / py / php / ts の native モジュールを生成する。リーフへの配線は bc が自動生成する。
-- **実行時のサーフェスは3本の op 非依存リーフだけ**: `` `Db.executeSQL` / `Db.pluck` / `Db.group`
-  (`src/scp/leaf-transport.ts`) ``。方言 SQL はこの3本が運ぶテキスト＋パラメータに閉じる。
+- **生成コードと DB の間にあるのは、各言語の部品（runtime）だけ**。部品は SQL と値を普通の引数で受け、接続の選択・
+  middleware・行の受け取り・driver の違いの吸収を担う（§10.1〜§10.6）。bc に宣言するリーフは
+  `` `Db.executeSQL` / `Db.pluck` / `Db.group` (`src/scp/leaf-transport.ts`) `` の3本（§9）。
 - 形が実行時にしか決まらない **真のアドホッククエリ**（`find({ where })`）は静的 SQL を持たないので、
   codegen 経路ではなく **v1 命令パス**で走る（§9）。
 - litedbmodel は **可搬 IR ドキュメントを emit しない**（§8）。方言は TS 側で一度だけ解決され、方言別の
@@ -44,8 +45,9 @@ graphddb と並ぶ SQL backend の consumer である。`` `src/scp/index.ts` ``
    モジュールの `bind(handlers)` / `bindAsync(handlers)` が consume する TS 実行シーム。
 3. **チューニング済み SQL** — `src/scp/makesql` サブツリー（方言別 SELECT / INSERT / UPDATE / DELETE /
    relation / batch ビルダ、v1 ビルダと byte 一致）と、その上の write bundle / transaction plan。
-4. **各言語ランタイム** — 実行コンテキスト（接続ルーティング・middleware・transaction）、relation grouping、
-   列型 de-box の SoT、typed-object 読み出しサーフェス。
+4. **各言語ランタイム** — 実行コンテキスト（接続ルーティング・middleware・transaction）と、driver の違いの吸収
+   （値の型・日時の形・エラーの番号・文の書き方・同期か非同期か）。生成した操作では、親子の組み分けと、行を宣言の型の
+   完成形にする処理は、生成コードが担う（§10.1）。`DBModel` の API では、ライブラリの中で行う。
 
 **配線は自動**。behavior は TS で宣言され bc がコンパイルし、言語別の手配線は「ハーネスが生成メソッドを
 リーフハンドラ付きで呼ぶ」部分だけ。**ランタイム IR も、プログラム的コンパイルも、ランタイム behavior
@@ -147,10 +149,11 @@ runs the v1 imperative path`）。複数文をまたぐ書込の原子性は利�
 
 `bc generate` が publish した native モジュールを、各言語の薄い runtime（bc runtime-core + litedbmodel
 SQL runtime）が読み、**同一 SQL・同一結果**を実行する。生成エントリは authored メソッドの 1:1 写像で、
-宣言クラスが名前空間・引数がその順の位置引数（シグネチャ直呼び）:
+宣言クラスが名前空間・引数がその順の位置引数（シグネチャ直呼び）。Go は先頭に、実行コンテキストを持つ
+`context.Context` を取る:
 
 ```go
-rows, _ := postQueries.Search(ctx, db, SearchInput{AuthorID: 7, Since: "2026-01-01"})
+rows, err := postqueries.CreatePost(ctx, 7, "title") // ctx = litedbmodel_runtime.BindLeafTransport(execCtx, "postgres")
 ```
 
 ---
@@ -164,7 +167,7 @@ SCP 制限 TS: @behavior static メソッド（方言 SQL は makesql で焼き�
    ↓  bc generate --from
 go / rust / py / php / ts native モジュール（リーフ配線は bc が自動生成）
    ↓  実行時
-薄い Runtime: 3本の op 非依存リーフ（executeSQL / pluck / group）— §8/§9
+薄い Runtime: 文の実行・接続・middleware・driver の違いの吸収 — §9/§10
 ```
 
 **汎用（behavior-contracts）と SQL backend（litedbmodel）の分界:**
@@ -173,7 +176,7 @@ go / rust / py / php / ts native モジュール（リーフ配線は bc が自�
 |---|---|
 | Component-graph IR 構造 / Execution Plan / Expression IR 評価 | 方言 SQL の Backend Compile（`src/scp/makesql`） |
 | `runBehavior` / `evaluateExpression` / `validateEnvelope` / codegen 基盤 | catalog leaf handler + 行→論理モデル assembly（`src/scp/makesql/handler.ts`） |
-| conformance runner 基盤（言語軸） | 方言別 SQL 生成（§13 の closeable convention 含む）・型 hydration・接続/プール/tx |
+| conformance runner 基盤（言語軸） | 方言別 SQL 生成（§13 の closeable convention 含む）・driver の値の違いの吸収・接続/プール/tx |
 
 ---
 
@@ -215,14 +218,15 @@ bc outType（可搬型）に加え、TS/driver の読み経路では `int`/`date
   **JS `bigint`**（checked i64）。bc の整数型は `int` 1 つなので幅で分けない（幅は列制約であって別の読み型
   ではない）。driver が返す `bigint`・整数の10進文字列・安全な整数の `number` を受け、2^53 を超える
   `number`（読み出しの前に精度が失われている）は throw する。
-- `date`（DATE / TIMESTAMP / TIMESTAMPTZ / DATETIME / TIME）→ **TZ 付き文字列**（`string` outType に整合。
-  全言語同一、TS も Date にしない）。
+- `date`（DATE / TIMESTAMP / TIMESTAMPTZ / DATETIME / TIME）→ **列自身の文字列**（`string` outType に整合。offset は
+  列が持つ時だけ付く。TS も Date にしない）。
 - `bool` → JS `boolean`。
 - `passthrough`（float / decimal→string / text / json / uuid / 配列列）→ 無変換。配列列は driver の配列
   typeCast が要素を宣言型どおりに解いた JS 配列をそのまま返す（要素の基底型は検証する）。
 
 読み出しは fail-closed の resolver（`` `failClosedMaterializeResolverFromColumnMap` (`src/scp/coltype.ts`) ``）
-で常時 de-box され、宣言されていない列は throw する（未型付き列を silent に box しない）。
+で常時 de-box され、宣言されていない列は throw する（未型付き列を silent に box しない）。生成コードの欄の読み方は
+§10.4 に書く。
 
 **脱 box は READ / WRITE 両方を覆う（codegen 面・§9）**
 
@@ -251,6 +255,8 @@ JOINs by default`）。v1 `LazyRelation` と同型の **staged batch query-compo
   と byte 一致（`= ANY(?::type[])`, `CROSS JOIN LATERAL`, `UNNEST`）、MySQL/SQLite は単一 JSON パラメータの
   サーバ側展開（`json_each` / `JSON_TABLE`）。dedup 済みキー配列は **ONE param・静的テキスト**で束ねる
   （プレースホルダ件数展開なし）ので `op.sql` は値非依存で固定。
+- 親ごとの上限（`limit`）がある関連は、宣言した列と、親子を結ぶキーの列だけを名指しして読む
+  （`` `outputColumns` (`src/scp/makesql/compile-relation.ts`) ``）。
 - **2つの読みサーフェスが同一 op を撃つ**（`` `runRelationOp` (`src/scp/relation.ts`) ``）:
   - **宣言 select**（`with: ['author']`）… ページ全体を batch 先読み。
   - **lazy**（`await post.author`）… prototype getter が兄弟集合に同一 op を撃つ
@@ -413,10 +419,14 @@ bc が自動生成する。実行時のサーフェスは **3本の op 非依存
 ```
 <!--@embedoc:end-->
 
-- **`executeSQL`** — 唯一の SQL 転送。`sql` + `params` に加えて任意の1制御 struct `ExecOptions`（どの DB で
+- **`executeSQL`** — SQL の実行。`sql` + `params` に加えて任意の1制御 struct `ExecOptions`（どの DB で
   走るか・read/write モード・SKIP plan・relation ガード）を運ぶ。plain read は `opts` を省略（native-clean）。
-- **`pluck`** — relation キー抽出（dedup・非 null のキー集合）。
-- **`group`** — relation 整形（子を親の `into` にネスト・N+1 なしにする in-memory grouping）。
+  接続・middleware・行の受け取り・失敗の変換は部品が担い、口の名前と引数は §10.3 に書く。
+- **`pluck`** — relation のキーの抽出（dedup・非 null のキー集合）。DB に触れない。
+- **`group`** — 子の行を親の `into` に入れる組み分け。DB に触れない。
+
+列の値は、宣言の型ごとに 1 つの形で返す。driver の違いは部品が吸収し（§10.4・§10.5）、宣言と違う値は
+`TYPE_MISMATCH` にする。
 
 **真のアドホッククエリ**（形が実行時にしか決まらない `find({ where })`）は静的 SQL を持たないので **v1
 命令パス**で走る（`src/scp/emit/endpoint.ts`）。SKIP は「動的だから v1」ではない — optional 述語は §8 の
@@ -430,7 +440,7 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
 
 ## 10. 多言語 Runtime と Conformance
 
-- 各言語 runtime = **litedbmodel SQL runtime**（driver + assembly + dialect + リーフ転送）。go / rust は bc の
+- 各言語 runtime = **litedbmodel SQL runtime**（driver + 実行コンテキスト + dialect + 生成コードが呼ぶ関数。§10.1〜§10.6）。go / rust は bc の
   値・plan primitives を共有し、python / php の runtime は bc に依存しない（生成モジュールが単体で完結する）。
 - Conformance（bc の golden 方式）: 同一エンドポイント + 同一入力 → **同一 SQL テキスト + 同一 assembly 結果**。
 - **分解**: 方言軸はコンパイル時に **TS 側で1回検証**（`src/scp/dialect.ts` の doc-comment: `方言軸は
@@ -438,6 +448,123 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
   同一結果」の機械検証。→ conformance 行列が **「方言 3 × 言語 5」から「3 + 5」に分解**する。
 - 実 DB conformance は dockerized PostgreSQL + MySQL（SQLite はインプロセス参照）で、5言語 runtime が同一
   ベクタを replay する。
+
+### 10.1 責務 — 生成コード / 部品（runtime）/ bc の emitter
+
+| 部品 | する事 | しない事 | 前提 | 保証 |
+|---|---|---|---|---|
+| 生成コード | 部品の関数を普通の引数で呼ぶ。行を進めながら欄の型を確かめ、宣言の型の完成形を作る。親と子を組み合わせる。失敗に段の名前を付ける | 接続を選ばない。middleware を見ない。driver の失敗の種類を判定しない | SQL・列の位置・方言・使う機能は生成の時に決まっている | 宣言した型の値だけを返す。違えば、段の名前の付いた失敗にする |
+| 部品（各言語の runtime） | 接続を選ぶ。middleware を通す。placeholder を付ける。文を実行し、行を受け取り、閉じる。driver の値・失敗の違いを吸収する | 行を組み合わせない。SQL を組み立てない（optional の述語の連結を除く。§8）。渡された引数の型を確かめない | 引数は、同じ版の生成コードが渡す | 成功・失敗・途中の中断のどれでも、行・文・接続を残さない |
+| bc の emitter | 部品を呼ぶ文と、行から完成形を作る文を出す | DB を知らない | 欄を読む関数は、宣言の型と方言から決まる | 5 言語で同じ順に実行し、同じ所で止まる。行を進めている間に別の文を実行しない |
+
+### 10.2 同期・非同期と、1 本の接続の順番
+
+| 言語 | 呼び方 | トランザクションの中の文の順番 | 行の渡し方 |
+|---|---|---|---|
+| TypeScript（PostgreSQL・MySQL） | 非同期（`Promise`） | driver が、出した順に 1 つずつ実行する。MySQL の `RETURNING` の代わりの処理は、終わるまで次の文を待たせる | 一覧 |
+| TypeScript（SQLite） | 同期 | 1 つずつ | 一覧 |
+| Go | 同期。goroutine で並行 | 1 つずつ。文は、行を閉じるまで接続を持つ。待つ間に `context` が終わると、その文だけが失敗する | `Query` は 1 行ずつ。`Execute` は一覧 |
+| Python | 同期。thread で並行 | ロックで 1 つずつ。行を全部受け取ってからロックを放す | 一覧（組） |
+| PHP | 同期 | 1 つずつ | 一覧（位置の配列） |
+| Rust | 同期 | 1 つずつ | 一覧 |
+
+- トランザクションが終わった後に、そのトランザクションの文脈で文を実行すると、接続に送らずに失敗にする。
+- Go の `Query` の繰り返しの中で、同じトランザクションの別の文を実行すると、互いに待ち合う。行を集めてから
+  実行するか、全部の行を受け取ってから返る `Execute` を使う。
+
+### 10.3 文を実行する関数
+
+どの言語も、SQL と値を普通の引数で受け、1 回の呼び出しで 1 つの文を実行する。
+
+| する事 | TypeScript | Go | Python | PHP |
+|---|---|---|---|---|
+| 行の一覧 | `query(statement, params)` | `Query(ctx, opts, sql, cols, args...)` | `query(sql, params, columns, write, db)` | `query($sql, $params, $columns, $write, $db)` |
+| 0 か 1 行 | `atMostOneRow(step, rows)` | `QueryRow`（引数は `Query` と同じ。無ければ `nil`） | `one_or_none(rows)` | `queryOptional`（引数は `query` と同じ。無ければ `null`） |
+| 必ず 1 行 | `exactlyOneRow(step, rows)` | `QueryOne` | `exactly_one(rows)` | `queryOne` |
+| 行を返さない書き込み | `run(statement, params)` | `Exec(ctx, opts, sql, args...)` | `execute(sql, params, db)` | `exec($sql, $params, $db)` |
+| 列の並びが実行の時に決まる文 | `query`（行は列の名前で持つ） | `Options.ByName` | `query_named` | `queryNamed` |
+| optional の述語（§8） | `` `assembleDynamicWhere` (`src/scp/leaves.ts`) `` | `Options.Where` | `dynamic_where` | `where` |
+| 関連の子の行数の上限 | `` `assertRelationHardLimit` (`src/scp/limit-config.ts`) `` | `Options.Limit` | `check_limit` | `queryRelation` |
+
+件数が宣言と違う時は、`OP_FAILED` の失敗にする。文は `expected at most 1 row, got more`・
+`expected 1 row, got more`・`expected 1 row, got none (the row may have been written)` の 3 つ。
+
+- **TypeScript** — `` `AsyncSqlRuntime` (`src/scp/runtime.ts`) ``（PostgreSQL・MySQL）と
+  `` `SqlRuntime` (`src/scp/runtime.ts`) ``（SQLite）。`statement(sql, { write, db })` が placeholder の付いた文を
+  1 回だけ用意し、`query`・`run` がそれを繰り返し使う。`limitConcurrency(limit)` は、同時に出す文の数を抑える。
+  トランザクション・`withWriter`・middleware の範囲は、1 つの非同期の文脈にまとめて持つ
+  （`` `ExecutionScope` (`src/scp/scope.ts`) ``）。
+- **Go** — `` `Query` (`go/litedbmodel_runtime/query.go`) `` ほか。`ctx` は
+  `` `BindLeafTransport` (`go/litedbmodel_runtime/leaf_transport.go`) `` が返す物で、取り消しと期限は文に届く。
+  `Options` は、名前付きの接続（`DB`）・行を返す書き込み（`Write`）と、上の表の 3 つを持つ。`nil` は、既定の接続の
+  読み取り。行（`` `Row` (`go/litedbmodel_runtime/row.go`) ``）は次の行で上書きされるので、欄はその場で読む。
+- **Python** — `` `query` (`python/litedbmodel_runtime/rt.py`) `` ほか。接続は、`with_leaf_transport` が開いた範囲
+  （`ContextVar`）から、文ごとに 1 回読む。driver の例外はそのまま投げ、生成コードが段の名前を付ける。
+- **PHP** — `` `Rt` (`php/src/Rt.php`) `` の静的メソッド。接続は `Leaves::withTransport` が束ねた文脈から読む。
+  一覧の引数は、生成コードが `Rt::jsonArray`・`Rt::pgArray` で 1 つの文字列にして渡す。driver の例外はそのまま投げ、
+  生成コードが段の名前を付ける。
+- **Rust** — 今の形は、`Db` の 3 本のリーフの実装 `` `execute_sql` (`rust/litedbmodel_runtime/src/leaves.rs`) ``・
+  `pluck_keys`・`group_children` で、引数と行を `WireRow`・`WireValue` で受け渡す。接続は `with_ambient_context` が
+  束ねた文脈から読む。
+
+### 10.4 欄を読む関数
+
+欄は、宣言の型と方言で決まる 1 つの関数で読む。値が宣言の型なら、そのまま返す。driver が別の形で返す値（MySQL の
+真偽の `1` など）は宣言の型に直し、直せない値は `TYPE_MISMATCH`、列が無い時は `MISSING_PROP` にする。NULL を許す列は、
+`opt` の付いた関数で読む（Python は、引数 `expected` の `opt(…)` で分ける）。
+
+| 宣言 | 方言 | TypeScript | Go | Python | PHP |
+|---|---|---|---|---|---|
+| `int` | PostgreSQL・SQLite | `intField` | `Int` | `to_int` | `int` |
+| `int` | MySQL | `int64Field` | `Int` | `to_int` | `int` |
+| `float` | PostgreSQL | `floatField` | `Float` | `to_float` | `pgFloat` |
+| `float` | MySQL・SQLite | `floatField` | `Float` | `to_float` | `float` |
+| `bool` | PostgreSQL | `boolField` | `Bool` | `to_bool` | `bool` |
+| `bool` | MySQL・SQLite | `intBoolField` | `BoolFromInt` | `to_flag` | `flag` |
+| `string` | 全部 | `stringField` | `Text` | `to_string` | `string` |
+| `string`（小数・JSON の列） | SQLite | `numericTextField` | `NumberText` | `to_decimal` | `numeric` |
+| 配列 | PostgreSQL | `listField` | `IntList`・`FloatList`・`TextList`・`BoolList` | 要素ごとに上の関数 | `pgArray` |
+
+定義は `` `stringField` (`src/scp/fields.ts`) ``・`` `OptInt` (`go/litedbmodel_runtime/row.go`) ``・
+`` `to_int` (`python/litedbmodel_runtime/rt.py`) ``・`` `Field` (`php/src/Field.php`) ``。Python は、生成コードが型を
+その場で確かめ、合わない時だけ関数を呼ぶ。返す値の形は README の「Values in generated code」に書く。
+
+Rust は、欄を読む関数を持たない。欄は `WireValue` から生成コードが取り出す。今の値は、次の点が README の表と違う。
+
+- 読めずに失敗する: MySQL・SQLite の真偽、SQLite の小数、PostgreSQL の NUMERIC・MONEY・JSON・TIME・INTERVAL・ENUM・
+  配列と、範囲外の日時（`infinity` など）、MySQL の JSON・TIME。
+- PostgreSQL の REAL と MySQL の FLOAT の `1.1` は `1.100000023841858` になる。
+- PostgreSQL の TIMESTAMPTZ は、UTC の日時の offset の無い文字列になる（§13）。
+- MySQL の DATETIME(6) は、小数の秒の末尾の `0` が落ちる。TINYINT(1) の 2 以上の値は `1` になる。
+
+### 10.5 driver の違いを吸収する場所
+
+| 種類 | 場所 |
+|---|---|
+| driver に頼めば済む物（日時・小数・JSON を文字列で受ける、整数を 64 ビットで受ける、MySQL の `UPDATE` の件数を一致した行の数にする、SQLite の外部キーを有効にする） | 接続を作る時に 1 回 |
+| 列の型で読み方が決まる物（Go の PostgreSQL。`` `pgReaders` (`go/litedbmodel_runtime/postgres.go`) ``） | 結果の列ごとに 1 回 |
+| 宣言の型が無いと決まらない物（MySQL・SQLite の真偽、SQLite の小数） | 欄を読む関数（§10.4） |
+| 引数（PHP の `false`、TypeScript の SQLite の真偽、Go の MySQL の引数の型ごとの準備） | 引数を渡す 1 か所 |
+| 失敗の番号（SQLSTATE・errno・SQLite の code） | 失敗を分類する 1 か所（§10.6） |
+
+TypeScript は、同じ接続を `DBModel` と生成コードが使い、JSON・interval・配列の要素の読み方だけが違う。生成コードの
+読み取りは、文ごとに `'server-text'`（`` `RowDecoding` (`src/scp/exec-context.ts`) ``）を付け、server の文字列のまま受ける。
+
+### 10.6 失敗の分類
+
+driver の失敗は、DB の番号だけで `kind`（`constraint_violation` / `foreign_key_violation` / `retryable` /
+`driver_error`）と `constraint`（`unique` / `foreign_key` / `not_null` / `check`）に分ける。文面では判定しない（文面には、
+行や引数の値が入るため）。例外は PHP の SQLite で、PDO が制約の種類の番号を返さないため、値を含まない driver の文から
+決める。トランザクションの再試行も同じ番号で決め、番号で決まらない失敗（接続の断など）だけを driver の文で判定する。
+
+| 言語 | 取り出す関数 |
+|---|---|
+| TypeScript | `` `sqlFailureOf` (`src/scp/errors.ts`) `` |
+| Go | `` `SqlFailureOf` (`go/litedbmodel_runtime/errors.go`) `` |
+| Python | `` `sql_failure_of` (`python/litedbmodel_runtime/errors.py`) `` |
+| PHP | `SqlFailure::of`（`php/src/SqlFailure.php`） |
+
+Rust は、今の形では、生成コードの失敗に driver の文だけが残る。
 
 ---
 
@@ -453,8 +580,10 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
 3. **Backend Compile**: 宣言エンドポイント → 方言 SQL + param 順（`src/scp/makesql` の `compile-*`）。
 4. **Error Mapping**: driver エラー → SCP Failure。`` `SqlFailure` (`src/scp/errors.ts`) `` は安定した `kind`
    （`constraint_violation` / `foreign_key_violation` / `retryable` / `driver_error`）と bc の `PolicyKind`
-   （fail / retry / continue）を運ぶ。未知コードは loud（silent catch-all にしない）。
-5. **各言語ランタイム**: 実行コンテキスト・接続ルーティング・relation grouping・列型 de-box・typed-object。
+   （fail / retry / continue）を運ぶ。未知コードは loud（silent catch-all にしない）。3 つの DB の番号から同じ `kind` と
+   制約の種類を決める（§10.6）。
+5. **各言語ランタイム**: 実行コンテキスト・接続ルーティング・driver の違いの吸収（§10）。`DBModel` の API（TS）では、
+   関連の組み分け・列の値の変換・typed-object も持つ。
    TS の MySQL の pool は、v1 driver・SCP の runtime とも `` `mysqlConnectionOptions` (`src/scp/makesql/pool-executor.ts`) ``
    が組み立てる接続先と `DBConfig.mysql2`（TLS・公開鍵。既定は mysql2 のまま）で開く。
 
@@ -490,15 +619,17 @@ SQL テキストが一致しても DB 挙動が一致するとは限らない（
   `NULLS FIRST/LAST`、MySQL は先頭に `<expr> IS NULL` ソートキーを足して等価に emulate する。
 - **照合（collation）・timezone・浮動小数の意味は明示的にスコープ外**（silent に既定へ潰さず、規約の外だと
   ドキュメントする）。
-- **`timestamptz` の値の形とセッションの時間帯は、言語間の保証に含めない**（決定）。DBModel API（TypeScript）は、
-  日時の値の型を列から取り、セッションの時間帯によらず同じ時刻を読み書きする（`` `pgUnnestArray`
-  (`src/drivers/pg-array-param.ts`) ``）。一方で、次の経路は時間帯の影響を受ける。
-  - Go・Rust のランタイムは、`timestamptz` を UTC の日時のオフセットの無い文字列で返す。TypeScript・Python・PHP は
-    セッションの時間帯のオフセットが付いた文字列を返す。
-  - 生成物の複合キーの relation は、キーを JSON で渡す。オフセットの無い文字列は、セッションの時間帯の日時として読まれる。
+- **`timestamptz` の値は、セッションの時間帯の offset が付いた server の文字列**（Go・Python・PHP・TypeScript の
+  生成コード）。値は同じ時刻を指すが、文字列はセッションの時間帯で変わる。DBModel API（TypeScript）は、日時の値の型を
+  列から取り、セッションの時間帯によらず同じ時刻を読み書きする（`` `pgUnnestArray` (`src/drivers/pg-array-param.ts`) ``）。
+  次の経路は時間帯の影響を受ける。
+  - offset の無い文字列を渡すと、セッションの時間帯の日時として読まれる。
   - `QUERY`（view）の endpoint の、日時を含む複合キーの IN は、`timestamp` として変換する。
+  - Rust のランタイムは、`timestamptz` を UTC の日時の offset の無い文字列で返し、offset の無い文字列を UTC の日時として
+    渡す。
 
-  生成物で `timestamptz` を扱う場合は、セッションの時間帯を UTC にする（`UTC` では全ての経路が同じ時刻になる）。
+  これらの経路で `timestamptz` を扱う場合は、セッションの時間帯を UTC にする（`UTC` では全ての経路が同じ時刻になる）。
+- **値の形で残る違い**は README の「Values in generated code」に書く（MySQL の FLOAT、MySQL の式の中の整数値の小数）。
 - プレースホルダ・INSERT conflict 節・guard INSERT など、SQL テキストの方言差はすべて `Dialect` 戦略
   （`src/scp/dialect.ts` の凍結レコード `SQLITE` / `POSTGRES` / `MYSQL`）に閉じ、エンジンコードに散在する
   `?:` を置かない。
