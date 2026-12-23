@@ -99,9 +99,13 @@ const SKIP_BUDGET = 0;
  * Removing a name is a decision about coverage, not a formality: say which test and why.
  */
 const LIVE_TESTS = [
+  'TestConcurrentStatementsOfOneTransactionLive',
   'TestConcurrentStatementsStayOffOtherTransactionsLive',
   'TestConcurrentTransactionsAreIsolatedLive',
   'TestConcurrentWriterStickyIsPerRequestLive',
+  'TestHostStatementsKeepTheDriversValuesLive',
+  'TestMysqlArgumentTypesDoNotStickLive',
+  'TestMysqlKeepsABoundedNumberOfStatementsLive',
   'TestMysqlReturningBigintKeyLive',
   'TestMysqlReturningBulkAutoIncLive',
   'TestMysqlReturningCompositeKeyLive',
@@ -122,12 +126,16 @@ const LIVE_TESTS = [
   'TestPhaseCRoutingWriterStickyLive',
   'TestPhaseDLiveTxControlVisiblePG',
   'TestPhaseDLiveTxControlVisibleRollbackPG',
+  'TestSqlFailureOfLive',
   'TestTimeCellTextRoundTripsLivePg',
+  'TestTimestamptzFollowsTheSessionLive',
   'TestTxBoundaryMysql',
   'TestTxBoundaryPostgres',
   'TestTxRetryAfterAdminShutdownLivePG',
   'TestTxRetryAfterKilledPoolLiveMySQL',
   'TestTxRetryAfterKilledPoolLivePG',
+  'TestUpdateCountsTheMatchedRowsLive',
+  'TestValuesLive',
 ];
 
 /** Every `*_test.go` under `go/`. Build constraints are deliberately NOT honoured: a test the build
