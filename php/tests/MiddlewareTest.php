@@ -62,6 +62,11 @@ final class MiddlewareTest extends TestCase
         clearMiddlewares();
     }
 
+    protected function tearDown(): void
+    {
+        clearMiddlewares();
+    }
+
     private static function freshDb(): \PDO
     {
         $db = new \PDO('sqlite::memory:');

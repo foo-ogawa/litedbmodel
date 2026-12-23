@@ -371,46 +371,6 @@ final class PdoConnection implements PositionalConnection
     }
 }
 
-/**
- * A {@see Connection} view over a tx's OWNED {@see PdoTxConnection} handle. The seam resolves this
- * (via `connectionFor`) for every statement inside a tx of the tx's own database — an unnamed one, or one naming that
- * database — so all of THOSE run on the SAME owned connection (a statement naming a DIFFERENT database is rejected instead). It funnels `execute`/`run` to the handle's PDO — the SAME single `\PDO` the tx issued
- * its `BEGIN` on — so a statement mis-routed to a DIFFERENT (autocommit) connection would escape the
- * transaction (the mutation the atomicity "teeth" test exploits).
- */
-final class TxConnectionAdapter implements PositionalConnection
-{
-    public function __construct(private readonly PdoTxConnection $tx)
-    {
-    }
-
-    public function execute(string $sql, array $params): array
-    {
-        return $this->tx->all($sql, $params);
-    }
-
-    public function rows(string $sql, array $params, array $columns): array
-    {
-        return $this->tx->open()->rows($sql, $params, $columns);
-    }
-
-    public function namedRows(string $sql, array $params, ?array &$at): array
-    {
-        return $this->tx->open()->namedRows($sql, $params, $at);
-    }
-
-    public function run(string $sql, array $params): RunInfo
-    {
-        return $this->tx->run($sql, $params);
-    }
-
-    public function control(string $sql): void
-    {
-        // The runtime BEGIN/COMMIT/ROLLBACK/isolation-SET on the SAME owned tx connection (Phase D #96).
-        $this->tx->control($sql);
-    }
-}
-
 // ── The SQL driver seam (§5) — prepare + beginTx over a \PDO ───────────────────
 
 /**
@@ -488,7 +448,7 @@ final class PdoDriver
                 return $tx;
             }
             try {
-                $tx->all('SELECT 1', []);
+                $tx->execute('SELECT 1', []);
                 return $tx;
             } catch (\Throwable $e) {
                 $tx->release(true);
@@ -515,7 +475,8 @@ final class PdoDriver
 /**
  * The OWNED tx handle over a `\PDO` (Phase A / #79) — the PHP analogue of v1 `PoolTransaction` /
  * go's `*sql.Tx` / python's `_SqliteTxConnection`. It holds ONE connection (PHP's single `\PDO`) for
- * the transaction's whole duration: every statement in the tx body of the tx's own database runs on it (`all` / `run`)
+ * the transaction's whole duration: every statement in the tx body of the tx's own database runs on it, as the
+ * {@see Connection} its ctx pins
  * — a statement naming a DIFFERENT database is rejected — the
  * tx ends by running {@see commit()} / {@see rollback()} on the SAME owned connection, and the
  * combinator then {@see release()}s it EXACTLY ONCE.
@@ -526,7 +487,7 @@ final class PdoDriver
  * commit/rollback that itself throws — the leak the #78 self-release model missed). {@see release()}
  * is idempotent (a second call is a no-op).
  */
-final class PdoTxConnection
+final class PdoTxConnection implements PositionalConnection
 {
     private bool $released = false;
     /** How many times {@see release()} actually ran its body (must be EXACTLY 1 over a tx lifetime). */
@@ -556,7 +517,7 @@ final class PdoTxConnection
      * The connection, for as long as the transaction is open: a statement issued through a ctx kept after the
      * transaction ended would run outside any transaction.
      */
-    public function open(): PdoConnection
+    private function open(): PdoConnection
     {
         if ($this->released) {
             throw new TransactionClosedError();
@@ -564,18 +525,21 @@ final class PdoTxConnection
         return $this->conn;
     }
 
-    /**
-     * @param list<mixed> $params
-     * @return list<\stdClass>
-     */
-    public function all(string $sql, array $params): array
+    public function execute(string $sql, array $params): array
     {
         return $this->open()->execute($sql, $params);
     }
 
-    /**
-     * @param list<mixed> $params
-     */
+    public function rows(string $sql, array $params, array $columns): array
+    {
+        return $this->open()->rows($sql, $params, $columns);
+    }
+
+    public function namedRows(string $sql, array $params, ?array &$at): array
+    {
+        return $this->open()->namedRows($sql, $params, $at);
+    }
+
     public function run(string $sql, array $params): RunInfo
     {
         return $this->open()->run($sql, $params);
@@ -903,13 +867,14 @@ final class StatementIntent
     /** A tx-CONTROL intent (write=true so it resolves the tx-owned connection; `control` tagged). */
     public static function control(): StatementIntent
     {
-        return new StatementIntent(true, null, true);
+        return CONTROL_INTENT;
     }
 }
 
-/** The intent of a read, and of a write, on the default database. */
+/** The intent of a read, of a write, and of tx-control, on the default database. */
 const READ_INTENT = new StatementIntent(false);
 const WRITE_INTENT = new StatementIntent(true);
+const CONTROL_INTENT = new StatementIntent(true, null, true);
 
 // ── The central seam (§2) — the ONLY place SQL meets a connection ─────────────
 
@@ -995,7 +960,11 @@ function run(ExecutionContext $ctx, string $sql, array $params, ?StatementIntent
  */
 function runControl(ExecutionContext $ctx, string $sql): void
 {
-    $conn = $ctx->connectionFor(StatementIntent::control());
+    $conn = $ctx->connectionFor(CONTROL_INTENT);
+    if ($ctx->middleware->isEmpty()) {
+        $conn->control($sql);
+        return;
+    }
     $ctx->middleware->wrap($sql, [], static function (string $s, array $p) use ($conn): RunInfo {
         $conn->control($s);
         // The chain terminal returns a uniform RunInfo (tx-control affects no reportable rows); the
@@ -1214,7 +1183,7 @@ function transactionAttempt(ExecutionContext $ctx, callable $body, array $before
     // Acquire the owned tx connection handle — NO SQL issued yet (Phase D #96): the prelude + BEGIN are
     // issued THROUGH the seam below, on the pinned connection, so a middleware observes them.
     $tx = $ctx->driver()->beginTx($checkAttempts);
-    $txCtx = $ctx->withConnection(new TxConnectionAdapter($tx), true);
+    $txCtx = $ctx->withConnection($tx, true);
 
     // `destroy` starts true: the connection is only proven clean once a COMMIT/ROLLBACK completes
     // without throwing. ANY failure below (body error, or a commit/rollback that itself throws)
@@ -1337,6 +1306,9 @@ function currentContext(ExecutionContext $ctx): ?ExecutionContext
  */
 function outerTransaction(ExecutionContext $ctx): ?ExecutionContext
 {
+    if (TxAmbient::$pins === []) {
+        return null;
+    }
     $pinned = currentContext($ctx);
     return $pinned !== null && $pinned->inTransaction() ? $pinned : null;
 }
@@ -1447,7 +1419,7 @@ function transaction(
     ?TransactionOptions $options = null,
     string $dialectName = 'postgres',
 ): mixed {
-    $opts = $options ?? new TransactionOptions();
+    $opts = $options ?? DEFAULT_TRANSACTION_OPTIONS;
 
     // Validate + build the isolation prelude BEFORE acquiring a connection (fail-closed: SQLite + a
     // level is a hard error; an unsupported isolation must not open a tx it can't honor).

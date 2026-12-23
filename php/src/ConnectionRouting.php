@@ -964,7 +964,7 @@ final class RoutedConnection implements PositionalConnection
     public function control(string $sql): void
     {
         // Phase D #96: a runtime tx-control statement. In a routed deployment tx-control is issued on
-        // the PINNED tx connection (a {@see TxConnectionAdapter}, which wins in `connectionFor`), so
+        // the PINNED tx connection (a {@see PdoTxConnection}, which wins in `connectionFor`), so
         // this non-tx routed path is not the tx-control terminal in practice; it is implemented
         // faithfully (acquire → control → release) to satisfy the {@see Connection} contract.
         $this->checkedOut(static function (Connection $conn) use ($sql): void {
@@ -1312,7 +1312,7 @@ function routedTransaction(
         return transaction($ctx, $fn, $options, $dialectName);
     }
 
-    $opts = $options ?? new TransactionOptions();
+    $opts = $options ?? DEFAULT_TRANSACTION_OPTIONS;
     // C2: the tx BEGINs on the target connection's WRITER pool's backing driver (named-DB pin). The whole
     // named-DB tx runs on ONE writer \PDO: every UNNAMED in-body statement resolves the pinned connection
     // (STEP 1), one naming THIS connection does too, and one naming a DIFFERENT database is REJECTED — a

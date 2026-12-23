@@ -181,6 +181,9 @@ final class TransactionOptions
     }
 }
 
+/** The options of a transaction opened with none. @internal */
+const DEFAULT_TRANSACTION_OPTIONS = new TransactionOptions();
+
 // ── Retryable-error classification (per dialect) ──────────────────────────────
 
 /**

@@ -229,7 +229,7 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 - PHP: 接続の設定（`setConfig`）で開く SQLite の接続で、外部キーが有効になる。違反する書き込みはエラーになる。
 - PHP: MySQL の接続の `prepare()` は、`RETURNING` のある文では `\PDOStatement` でない `MysqlReturningStatement` を返す。
 - PHP: `LiveDb::postgres()` は、普通の `\PDO` を返す。この `\PDO` で `$1` の形の SQL を直接実行している場合は、`?` に直す。
-- PHP: 内部の `PreparedStatements`・`PgLivePdo`・`RetryClassifierFlags`・`disableRetryStringFallback()` を削除した。
+- PHP: 内部の `PreparedStatements`・`PgLivePdo`・`TxConnectionAdapter`・`RetryClassifierFlags`・`disableRetryStringFallback()` を削除した。
 - 上限付きの関連（`limit`）は、宣言した列と、関連のキーの列だけを返す（前は表の全部の列）。ほかの列を使う場合は `select` に加える。
   `compileRelationOp` などを列の型を渡さずに使い、列に入らない値（INT の列に 3000000000 や 1.5）を渡すと、
   PostgreSQL では、空の結果でなくエラーになる（#451）。
@@ -319,6 +319,7 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 - TypeScript（PostgreSQL）: `DBModel` の普段の文は、準備済みの文を使う形に戻したので、主キーで 1 件を読む時間が 15〜20% 短くなった（同じ機械の DB）。
 - TypeScript（PostgreSQL）: `DBModel` の複合キーの関連で、結合に使う列を読まないようにした。親子孫を読む時間が、100 件・1,000 件・10,000 件の
   どれでも 15〜19% 短くなった（同じ機械の DB で計測）。単一キーの関連の SQL は変わらない（#455）。
+- Python・PHP: `transaction()` が、SQL のほかにする処理を減らした（SQLite で、1 回あたり Python は約 2 マイクロ秒、PHP は約 1 マイクロ秒。#455）。
 
 ### Documentation
 

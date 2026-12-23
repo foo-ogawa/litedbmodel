@@ -202,7 +202,7 @@ class _SqliteStatements(_Statements):
         changes = cur.rowcount
         if changes < 0:  # not a statement sqlite3 takes for a write, which one that starts with WITH may still be
             changes = 0
-            if cur.description is None and _STARTS_WITH.match(sql) is not None:
+            if cur.description is None and _starts_with_a_cte(sql):
                 counted = self.conn.cursor()
                 counted.row_factory = None
                 changes = counted.execute("SELECT changes()").fetchone()[0]
@@ -222,6 +222,11 @@ _STARTS_WITH = re.compile(_COMMENTS + r"WITH\b", re.IGNORECASE)
 def _opens_a_transaction(sql: str) -> bool:
     """Is this one of the four statements ``sqlite3`` opens a transaction for by itself?"""
     return _OPENS_IMPLICITLY.match(sql) is not None
+
+
+@lru_cache(maxsize=STATEMENT_TEXT_CACHE)
+def _starts_with_a_cte(sql: str) -> bool:
+    return _STARTS_WITH.match(sql) is not None
 
 
 class SqliteDriver(_SqliteStatements):
