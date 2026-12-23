@@ -38,6 +38,7 @@ import type { MakeSQL } from './makesql';
 import { compileSelect } from './compile-select';
 import type { Dialect } from './handler';
 import { inferPgType, pgAnyOf, pgUnnestArray } from '../../drivers/pg-array-param';
+import { selectOf } from '../../drivers/types';
 
 /**
  * Reproduce the ORIGINAL `LazyRelation.inferPgArrayType`: sqlCast wins (`<cast>[]`);
@@ -369,7 +370,7 @@ export function compileCompositeKeyUnlimited(
     return compileSelect({
       dialect: opts.dialect,
       tableName,
-      select: opts.select,
+      select: selectOf(tableName, opts.select ?? '*'),
       join: joinClause,
       joinParams: columnArrays,
       conditions: opts.conditions,

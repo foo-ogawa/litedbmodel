@@ -336,3 +336,12 @@ export function takeScope(scope: ScopeFragment | undefined, params: unknown[], q
   params.push(...fragment.params);
   return fragment.sql;
 }
+
+/**
+ * A SELECT list for a statement that joins `table` with rows of its own (the keys it looks for): `*` is the columns of
+ * `table` only.
+ * @internal
+ */
+export function selectOf(table: string, select: string): string {
+  return select.replace(/(^|,)(\s*)\*(?=\s*(?:,|$))/g, (_match, before: string, space: string) => `${before}${space}${table}.*`);
+}

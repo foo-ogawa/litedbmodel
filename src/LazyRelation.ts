@@ -389,6 +389,7 @@ export class LazyRelationContext {
           join: `JOIN ${unnestAlias} ON ${joinConditions}`,
         }
       : { join: `JOIN ${unnest} AS ${unnestAlias}(${columnAliases}) ON ${joinConditions}`, joinParams: keyParams };
+    options.select = TargetClass._selectOf(tableName);
     if (config.order) options.order = config.order;
     
     return await TargetClass._selectForRelation(config.conditions || {}, options, {
@@ -591,19 +592,23 @@ export class LazyRelationContext {
       cteParams
     );
     
-    // Build final query using cte option
-    const finalParams: unknown[] = [];
+    return this.selectRanked(TargetClass, cteSql, cteParams, limit);
+  }
+
+  /** The rows of `rankedSql` numbered `_rn` up to `limit`. The number is not a column of the model. */
+  private async selectRanked(TargetClass: typeof DBModel, rankedSql: string, rankedParams: unknown[], limit: number): Promise<DBModel[]> {
+    const params: unknown[] = [];
     const { sql } = TargetClass.buildSelectSQL(
       { __raw__: `_rn <= ${limit}` },
       {
         tableName: 'ranked',
-        cte: { name: 'ranked', sql: cteSql, params: cteParams },
+        cte: { name: 'ranked', sql: rankedSql, params: rankedParams },
       },
-      finalParams
+      params
     );
     
     // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
-    return await TargetClass._selectForRelation(sql, finalParams);
+    return await TargetClass._selectForRelation(sql, params, { without: '_rn' });
   }
 
   /**
@@ -641,19 +646,7 @@ export class LazyRelationContext {
       cteParams
     );
     
-    // Build final query using cte option
-    const finalParams: unknown[] = [];
-    const { sql } = TargetClass.buildSelectSQL(
-      { __raw__: `_rn <= ${limit}` },
-      {
-        tableName: 'ranked',
-        cte: { name: 'ranked', sql: cteSql, params: cteParams },
-      },
-      finalParams
-    );
-    
-    // Use raw SQL mode - limit is already applied at SQL level, so no hardLimit check needed
-    return await TargetClass._selectForRelation(sql, finalParams);
+    return this.selectRanked(TargetClass, cteSql, cteParams, limit);
   }
 
   /**

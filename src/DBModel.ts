@@ -16,7 +16,7 @@ import { serializeRecord, getColumnMeta, getPrimaryKey, getSqlCastMap, type KeyP
 import { getTypeCast, getSqlBuilder } from './drivers';
 import { castsWrittenValue } from './drivers/pg-array-param';
 import { getTypeCast as currentTypeCast, type TypeCastFunctions } from './TypeCast';
-import { defaultLogger, type DriverTypeCast } from './drivers/types';
+import { defaultLogger, selectOf, type DriverTypeCast } from './drivers/types';
 import { isConnectionError, isUnretriedConnectionError, assertNestedConnection, createTransactionGuard } from './connection-errors';
 import { isRetryableTxError } from './scp/tx-options';
 
@@ -898,6 +898,11 @@ export abstract class DBModel {
     return condsToRecord(this.FIND_FILTER, this._getConditionTypeCast(), qualifier) as ConditionObject;
   }
 
+  /** What this model selects in a statement that joins `table` with the keys it looks for. @internal */
+  static _selectOf(table: string): string {
+    return selectOf(table, this.SELECT_COLUMN);
+  }
+
   /**
    * The conditions a statement on this model's rows runs with: its OWN conditions AND the model's
    * default filter as one group after them (`withDefaultFilter`). Every read and write that addresses
@@ -955,6 +960,8 @@ export abstract class DBModel {
       hardLimit?: number | null;
       propertyKey?: string;
       sourceModelName?: string;
+      /** A column the statement adds for itself: the models do not have it (raw SQL). */
+      without?: string;
     }
   ): Promise<InstanceType<T>[]> {
     // Determine effective hardLimit
@@ -991,7 +998,8 @@ export abstract class DBModel {
       params = built.params;
     }
     
-    const results = await this.query(sql, params);
+    const query = this.query as (this: T, sql: string, params: unknown[], without?: string) => Promise<InstanceType<T>[]>;
+    const results = await query.call(this, sql, params, relationConfig?.without);
     
     // Check if hardLimit was exceeded
     if (shouldCheckLimit && results.length > effectiveHardLimit!) {
@@ -1347,10 +1355,12 @@ export abstract class DBModel {
    */
   protected static _createInstance<T extends typeof DBModel>(
     this: T,
-    row: Record<string, unknown>
+    row: Record<string, unknown>,
+    names?: readonly string[]
   ): InstanceType<T> {
     const instance = new (this as unknown as new () => InstanceType<T>)();
-    Object.assign(instance, row);
+    if (names === undefined) Object.assign(instance, row);
+    else for (const name of names) (instance as Record<string, unknown>)[name] = row[name];
     instance.typeCastFromDB();
     return instance;
   }
@@ -2946,13 +2956,21 @@ export abstract class DBModel {
     this: T,
     sql: string,
     params?: unknown[]
+  ): Promise<InstanceType<T>[]>;
+  // `without`: a column the statement adds for itself, which its instances do not have
+  static query<T extends typeof DBModel>(
+    this: T,
+    sql: string,
+    params?: unknown[],
+    without?: string
   ): Promise<InstanceType<T>[]> {
     const core = async (s: string, p?: unknown[]): Promise<InstanceType<T>[]> => {
       // Calls execute() to go through execute middleware
       const result = await this.execute(s, p);
       
       // Create model instances from raw rows
-      const instances = result.rows.map((row) => this._createInstance<T>(row));
+      const names = without === undefined || result.rows.length === 0 ? undefined : Object.keys(result.rows[0]).filter((name) => name !== without);
+      const instances = result.rows.map((row) => this._createInstance<T>(row, names));
       
       // Defer relation context setup — only materialized on first relation access
       if (instances.length > 1) {

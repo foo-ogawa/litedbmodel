@@ -298,6 +298,8 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 - TypeScript（MySQL）: `writerConfig` に書いた `queryTimeout` が使われず、主の設定の値になっていた。書いた値を使うよう修正した。
 - TypeScript: `createDBBase` の基底クラスなど、別の設定の `withWriter()` の中で、`create` が PostgreSQL・MySQL では `WriteInReadOnlyContextError` になっていた。`withWriter()` が断るのは、同じ設定の書き込みだけにした。
 - TypeScript: 1 つの pool を閉じる時に失敗すると、`closeAllPools()` がほかの pool を開いたままにしていた。残りも閉じてから、失敗を返すよう修正した。`getPool().end()` で先に閉じた pool は飛ばす。
+- TypeScript: `DBModel` の関連の結果に、SQL が内部で使う列が混ざっていたのを修正した。無くなる欄は、PostgreSQL の複合キーの
+  関連の `_unnest_<表>_<キー>` と、MySQL・SQLite の `limit` 付きの関連の `_rn`。この名前の欄を自身で読んでいなければ、コードの変更は不要（#455）。
 
 ### Added
 
@@ -315,6 +317,8 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 
 - TypeScript（MySQL）: `queryTimeout` を指定した `DBModel` の文で、接続を借りるたびの `SET` と、返すたびの戻しを無くした。接続ごとに 1 回だけ設定する。同じ機械の DB で、主キーで 1 件を読む時間が半分以下になった。
 - TypeScript（PostgreSQL）: `DBModel` の普段の文は、準備済みの文を使う形に戻したので、主キーで 1 件を読む時間が 15〜20% 短くなった（同じ機械の DB）。
+- TypeScript（PostgreSQL）: `DBModel` の複合キーの関連で、結合に使う列を読まないようにした。親子孫を読む時間が、100 件・1,000 件・10,000 件の
+  どれでも 15〜19% 短くなった（同じ機械の DB で計測）。単一キーの関連の SQL は変わらない（#455）。
 
 ### Documentation
 

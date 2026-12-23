@@ -13,7 +13,7 @@ import type {
   FindByPkeysOptions,
   SqlBuildResult,
 } from './types';
-import { takeScope } from './types';
+import { selectOf, takeScope } from './types';
 import { castToJson } from './MysqlHelper';
 import { DBToken } from '../DBValues';
 
@@ -280,7 +280,7 @@ export const mysqlSqlBuilder: SqlBuilder = {
 
     // Composite PK: JOIN (VALUES ROW(...)) AS v ON ...
     const join = keyTupleJoin(pkeyColumns, pkeyValues, params);
-    const selectCol = selectColumn === '*' ? 't.*' : selectColumn;
+    const selectCol = selectOf('t', selectColumn);
     const filter = takeScope(scope, params, 't');
     const sql = `SELECT ${selectCol} FROM ${tableName} AS t ${join}${filter === '' ? '' : ` WHERE ${filter}`}`;
     return { sql, params };
