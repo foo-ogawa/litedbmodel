@@ -531,16 +531,16 @@ const PAREN_KEYWORDS = new Set([
 /**
  * May `sql` be re-sent after a connection error? Only a read-only statement ({@link isReadOnlyStatement})
  * that calls no function: the server may have run the first send before the connection dropped, and a
- * function (a user function, `nextval`, …) can write. A function call is a name — bare, schema-qualified,
- * `"quoted"` or `` `backticked` `` — followed by `(`, other than a bare {@link PAREN_KEYWORDS} word. When
+ * function (a user function, `nextval`, …) can write. A word, a `"quoted"` or `` `backticked` `` name or a string right
+ * before a `(` counts as a call, other than a bare {@link PAREN_KEYWORDS} word: the ways to write a name are not listed. When
  * unsure the answer is "not resendable": a `(` after a name inside a string literal counts, and so does any comment
  * (it can stand between a name and its `(`, and MySQL runs some of them) and a second statement.
  */
 // @implements FR-406
 export function isResendableStatement(sql: string): boolean {
   if (!isReadOnlyStatement(sql) || /;\s*\S|\/\*|--|#/.test(sql)) return false;
-  for (const m of sql.matchAll(/(\.\s*)?("(?:[^"]|"")*"|`(?:[^`]|``)*`|[A-Za-z_\x80-\uffff][\w$\x80-\uffff]*)\s*\(/g)) {
-    if (m[1] !== undefined || /^["`]/.test(m[2]) || !PAREN_KEYWORDS.has(m[2].toLowerCase())) return false;
+  for (const m of sql.matchAll(/(\.\s*)?("(?:[^"]|"")*"|`(?:[^`]|``)*`|'|[\w$\x80-\uffff]+)\s*\(/g)) {
+    if (m[1] !== undefined || /^["`']/.test(m[2]) || !PAREN_KEYWORDS.has(m[2].toLowerCase())) return false;
   }
   return true;
 }
