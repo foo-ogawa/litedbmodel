@@ -16,6 +16,7 @@ use PHPUnit\Framework\TestCase;
 
 use function LiteDbModel\Runtime\currentContext;
 use function LiteDbModel\Runtime\execute;
+use function LiteDbModel\Runtime\isConnectionError;
 use function LiteDbModel\Runtime\routedTransaction;
 use function LiteDbModel\Runtime\routingContext;
 use function LiteDbModel\Runtime\runGuarded;
@@ -223,17 +224,69 @@ final class ConnRetryLiveTest extends TestCase
     }
 
     /** A connection of setConfig() is replaced by the next transaction(). */
-    #[\PHPUnit\Framework\Attributes\DataProvider('dialects')]
-    public function testATransactionReplacesALostConnection(string $driver, string $host, int $port, string $database, string $user, string $password, string $idSql, string $killSql): void
+    #[\PHPUnit\Framework\Attributes\DataProvider('withSettings')]
+    public function testATransactionReplacesALostConnection(array $settings, string $driver, string $host, int $port, string $database, string $user, string $password, string $idSql, string $killSql): void
     {
         $admin = new \PDO(($driver === 'postgres' ? 'pgsql' : 'mysql') . ":host=$host;port=$port;dbname=$database", $user, $password);
-        $built = setConfig([new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(driver: $driver, host: $host, port: $port, database: $database, user: $user, password: $password))]);
+        $built = setConfig([new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(...$settings, driver: $driver, host: $host, port: $port, database: $database, user: $user, password: $password))]);
         $ctx = routingContext($built->routing);
+        $id = static fn (): int => (int) transaction($ctx, static fn (): array => execute(currentContext($ctx), $idSql, []), new TransactionOptions(retryDurationMs: 1), $driver)[0]->id;
+        $first = $id();
+        // Lost inside a transaction, and between two.
         self::loseItsConnection($ctx, $driver, $admin, $idSql, $killSql);
+        $second = $id();
+        $this->assertSame($second, $id());
+        $admin->query(sprintf($killSql, $second))->closeCursor();
+        usleep(50000);
+        $third = $id();
+        $this->assertCount(3, array_unique([$first, $second, $third]));
+        if (isset($settings['queryTimeout'])) {
+            $timeout = $driver === 'postgres' ? "SELECT current_setting('statement_timeout') AS t" : 'SELECT @@max_execution_time AS t';
+            $read = static fn () => transaction($ctx, static fn (): array => execute(currentContext($ctx), $timeout, []), null, $driver)[0]->t;
+            $this->assertSame($driver === 'postgres' ? '5s' : 5000, $read());
+        }
+        // Without a retry the failure is the caller's.
+        $admin->query(sprintf($killSql, $third))->closeCursor();
+        usleep(50000);
+        $this->assertTrue(isConnectionError(self::failureOf(static fn () => transaction($ctx, static fn () => self::fail('the body ran'), new TransactionOptions(retryOnError: false), $driver))));
+        $built->closeAllPools();
+    }
+
+    /** @return array<string, array<int, mixed>> */
+    public static function withSettings(): array
+    {
+        $out = [];
+        foreach (self::dialects() as $driver => $dialect) {
+            foreach ([[], ['queryTimeout' => 5000], ['charset' => $driver === 'mysql' ? 'utf8mb4' : 'UTF8'], ...($driver === 'postgres' ? [['searchPath' => 'public']] : [])] as $settings) {
+                $out[$driver . ($settings === [] ? '' : ' with ' . key($settings))] = [$settings, ...$dialect];
+            }
+        }
+        return $out;
+    }
+
+    /** A session setting the server refuses is not a lost connection: it fails, on the connection it has. */
+    #[\PHPUnit\Framework\Attributes\DataProvider('dialects')]
+    public function testARefusedSettingIsNotALostConnection(string $driver, string $host, int $port, string $database, string $user, string $password): void
+    {
+        $built = setConfig([new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(driver: $driver, host: $host, port: $port, database: $database, user: $user, password: $password, charset: 'nonsense'))]);
+        $ctx = routingContext($built->routing);
+        $pdo = $ctx->driver()->pdo();
         for ($i = 0; $i < 2; $i++) {
-            $rows = transaction($ctx, static fn (): array => execute(currentContext($ctx), 'SELECT 7 AS seven', []), new TransactionOptions(retryDurationMs: 1), $driver);
-            $this->assertSame(7, $rows[0]->seven);
+            $e = self::failureOf(static fn () => transaction($ctx, static fn () => self::fail('the body ran'), new TransactionOptions(retryDurationMs: 1), $driver));
+            $this->assertInstanceOf(\PDOException::class, $e, $e->getMessage());
+            $this->assertFalse(isConnectionError($e), $e->getMessage());
+            $this->assertSame($pdo, $ctx->driver()->pdo());
         }
         $built->closeAllPools();
+    }
+
+    private static function failureOf(callable $fn): \Throwable
+    {
+        try {
+            $fn();
+        } catch (\Exception $e) {
+            return $e;
+        }
+        self::fail('expected a failure');
     }
 }

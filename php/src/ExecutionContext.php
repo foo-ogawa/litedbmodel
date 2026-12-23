@@ -488,12 +488,20 @@ final class PdoDriver
                 if ($attempt >= $checkAttempts) {
                     throw $e;
                 }
-                if ($this->connect !== null) {
-                    // Dropping the last reference to the dead \PDO closes it.
-                    $this->use(($this->connect)());
-                }
+                $this->reconnect();
             }
         }
+    }
+
+    /** Replace a connection that is lost; false for a caller's `\PDO`, whose parameters this driver does not have. */
+    public function reconnect(): bool
+    {
+        if ($this->connect === null) {
+            return false;
+        }
+        // Dropping the last reference to the dead \PDO closes it.
+        $this->use(($this->connect)());
+        return true;
     }
 }
 
@@ -1107,10 +1115,13 @@ function withTransactionDecided(ExecutionContext $ctx, callable $body, array $be
  * they are. A transaction the application opened on its own `\PDO` is not one to join: `BEGIN` would commit it on
  * MySQL, and the end of this one would end it on PostgreSQL.
  *
+ * With `$reconnect`, a connection that turns out to be lost when the pool applies its session config — nothing of the
+ * transaction was sent yet — is replaced once.
+ *
  * @internal
  * @param callable(): mixed $transaction
  */
-function withTransactionConnection(ExecutionContext $ctx, callable $transaction): mixed
+function withTransactionConnection(ExecutionContext $ctx, callable $transaction, bool $reconnect = false): mixed
 {
     if (outerTransaction($ctx) !== null) {
         return $transaction();
@@ -1122,7 +1133,14 @@ function withTransactionConnection(ExecutionContext $ctx, callable $transaction)
     if ($pool === null) {
         return $transaction();
     }
-    $conn = $pool->acquire();
+    try {
+        $conn = $pool->acquire();
+    } catch (\Throwable $e) {
+        if (!$reconnect || !isConnectionError($e) || !$pool->backingDriver()->reconnect()) {
+            throw $e;
+        }
+        $conn = $pool->acquire();
+    }
     try {
         $result = $transaction();
     } catch (\Throwable $e) {
@@ -1432,7 +1450,7 @@ function transaction(
     // Validate + build the isolation prelude BEFORE acquiring a connection (fail-closed: SQLite + a
     // level is a hard error; an unsupported isolation must not open a tx it can't honor).
     [$before, $after] = isolationPrelude($dialectName, $opts->isolation);
-    return withTransactionConnection($ctx, static fn (): mixed => transactionAttempts($ctx, $fn, $opts, $before, $after));
+    return withTransactionConnection($ctx, static fn (): mixed => transactionAttempts($ctx, $fn, $opts, $before, $after), $opts->retryOnError && $opts->retryLimit > 1);
 }
 
 /**
