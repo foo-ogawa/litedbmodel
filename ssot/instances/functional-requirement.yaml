@@ -1,0 +1,287 @@
+id: FR-101
+level: L1
+name: "件数が 0 か 1 の操作は行か null を返す"
+description: "宣言から結果が高々 1 件と決まる生成コードの操作は、配列でなく行か null を返す。"
+type: functional
+priority: must
+category: return-shape
+acceptanceCriteria:
+  - id: FR-101-01
+    description: "limit: 1 の read は、行が無ければ null を返し、あればその行を返す"
+    verificationMethod: test
+  - id: FR-101-02
+    description: "主キーの全部の列に省けない = の条件がある read と、returning のある update・delete は、行か null を返す（view を除く）"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-102
+level: L1
+name: "件数が必ず 1 の操作は 1 件を返す"
+description: "宣言から結果が必ず 1 件と決まる生成コードの操作は、配列でなく 1 件を返す。"
+type: functional
+priority: must
+category: return-shape
+acceptanceCriteria:
+  - id: FR-102-01
+    description: "行を返さない作成・更新・削除は、要約（changes）を返す"
+    verificationMethod: test
+  - id: FR-102-02
+    description: "returning のある create（onConflictAction が ignore でない）は、行を返す"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-103
+level: L1
+name: "件数が決まらない操作は配列を返す"
+description: "宣言から件数が決まらない操作は、該当が 0 件でも配列を返す。"
+type: functional
+priority: must
+category: return-shape
+acceptanceCriteria:
+  - id: FR-103-01
+    description: "createMany・updateMany の returning、limit をパラメータで受ける read、省ける条件だけの read は配列を返し、該当が無ければ空の配列を返す"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-104
+level: L1
+name: "件数が宣言と違う時は失敗する"
+description: "返る行の件数が宣言と違う時は、値を返さず OP_FAILED の失敗にする。"
+type: functional
+priority: must
+category: return-shape
+acceptanceCriteria:
+  - id: FR-104-01
+    description: "returning のある create で行が返らない時は OP_FAILED になる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-105
+level: L1
+name: "親が 0 件の時は関連の SQL を実行しない"
+description: "親の行が 0 件の時と、親のキーが全て NULL の時は、その関連の SQL を実行せず、関連は空になる。"
+type: functional
+priority: must
+category: return-shape
+acceptanceCriteria:
+  - id: FR-105-01
+    description: "親が 0 件の読み取りで、middleware に届く文は親の 1 文だけになる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-106
+level: L1
+name: "同じ子を持つ親には別々の値を返す"
+description: "1 つの子の行を複数の親が持つ時、親ごとの値は独立している。"
+type: functional
+priority: must
+category: return-shape
+acceptanceCriteria:
+  - id: FR-106-01
+    description: "片方の親の子を書き換えても、もう片方の親の子は変わらない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-201
+level: L1
+name: "列の型ごとの値は値の表のとおりに返す"
+description: "DB と列の型ごとに、読み取り・書き込み・検索の値は値の表のとおりで、言語で変わらない。値の表で言語ごとの値を定めた型だけを例外とする。"
+type: functional
+priority: must
+category: values
+acceptanceCriteria:
+  - id: FR-201-01
+    description: "値の表の全部の型と値を、5 言語 × 3 DB で読み、同じ値を返す"
+    verificationMethod: test
+  - id: FR-201-02
+    description: "値の表の値を書き込むと、DB の文字列表現と読み戻した値が表のとおりになる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-202
+level: L1
+name: "値の表の型の列で親子を結べる"
+description: "関連のキーに使う型では、親子の結び付けが言語と DB で同じになる。"
+type: functional
+priority: must
+category: values
+acceptanceCriteria:
+  - id: FR-202-01
+    description: "キーに使う型ごとに、親と子が正しく結ばれる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-301
+level: L1
+name: "同じトランザクションの文は 1 つずつ実行する"
+description: "同じトランザクションの中で同時に呼んでも、文は 1 つずつ実行され、全部の呼び出しが結果を返す。同時に呼べない言語・入口は対象外とする。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-301-01
+    description: "同じトランザクションの中の同時の呼び出しが、全部正しい結果を返し、その後の書き込みが確定する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-302
+level: L1
+name: "終わったトランザクションの後の文は断る"
+description: "トランザクションの本体に渡した ctx を終了後に使うと、文を実行せずに失敗する。ctx を本体の外に持ち出せない言語・入口は対象外とする。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-302-01
+    description: "終了後の ctx で書き込みを呼ぶと失敗し、DB は変わらない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-303
+level: L1
+name: "本体の失敗と取り消しは書き込みを残さない"
+description: "本体が例外で終わったトランザクションは取り消し、正常に終わったものは確定する。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-303-01
+    description: "正常に終わると書き込みが残る"
+    verificationMethod: test
+  - id: FR-303-02
+    description: "本体が例外を投げると、本体の書き込みは 1 件も残らない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-304
+level: L1
+name: "入れ子のトランザクションは外側に合流する"
+description: "トランザクションの中で始めたトランザクションは、外側と一緒に確定または取り消される。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-304-01
+    description: "内側の書き込みは、外側の取り消しで取り消される"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []

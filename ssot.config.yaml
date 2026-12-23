@@ -1,0 +1,6 @@
+# litedbmodel の仕様の正本（ssot-contracts の Instance）。検査は speckeeper ssot validate。
+contracts:
+  - node_modules/speckeeper/ssot/standard
+instances:
+  - files: [ssot/instances/functional-requirement.yaml]
+    contract: speckeeper.functional-requirement@1.0.0
