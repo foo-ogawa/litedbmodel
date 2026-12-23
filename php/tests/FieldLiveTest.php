@@ -22,7 +22,7 @@ final class FieldLiveTest extends TestCase
     /** The values of one row of `$select`. @return list<mixed> */
     private static function values(\PDO $db, string $dialect, string $select): array
     {
-        return self::on($db, $dialect, static fn (): array => Rt::queryNamed($select, [], $at, 'n0'))[0];
+        return self::on($db, $dialect, static fn (): array => Rt::queryNamed($select, [], $at))[0];
     }
 
     /** @dataProvider dialects */
@@ -99,7 +99,7 @@ final class FieldLiveTest extends TestCase
         // A JSON column that holds only a number, and one that holds an object.
         $db->exec("DELETE FROM {$t}");
         $db->exec("INSERT INTO {$t} (j, n) VALUES (5, NULL), ('{\"a\":1}', NULL)");
-        self::assertSame(['5', '{"a":1}'], array_map(static fn (array $r): string => Field::numeric($r[0], 'M', 'j'), self::on($db, 'sqlite', static fn (): array => Rt::query("SELECT j FROM {$t}", [], ['j'], 'n0'))));
+        self::assertSame(['5', '{"a":1}'], array_map(static fn (array $r): string => Field::numeric($r[0], 'M', 'j'), self::on($db, 'sqlite', static fn (): array => Rt::query("SELECT j FROM {$t}", [], ['j']))));
         self::assertNull(Field::optNumeric(null, 'M', 'n'));
         self::assertFailure(static fn () => Field::numeric(null, 'M', 'n'), 'TYPE_MISMATCH', 'n', 'string', 'null', 'null');
     }

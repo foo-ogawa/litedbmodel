@@ -176,6 +176,44 @@ final class Leaves
     }
 
     /**
+     * A statement and its params with each LIST param as the one value the statement expands. The statement is
+     * read for what it does not say in its text: which list is a composite key set, and the element type of a
+     * deferred `?::<T>[]` (#46), which comes from the bound list.
+     *
+     * @param list<mixed> $params
+     * @return array{0: string, 1: list<mixed>}
+     */
+    private static function bindLists(string $sql, array $params): array
+    {
+        $postgres = Rt::$dialect === 'postgres';
+        foreach ($params as $i => $param) {
+            if (!is_array($param)) {
+                continue;
+            }
+            if ($postgres) {
+                $sql = StaticBundle::resolvePgArrayCast($sql, $param);
+            }
+            $params[$i] = $postgres && !self::isKeySet($sql, $i, $param) ? Rt::pgArray($param) : Rt::jsonArray($param);
+        }
+        return [$sql, $params];
+    }
+
+    /**
+     * Is the list bound to placeholder `$i` a composite key set? No column class de-boxes to a nested list, so
+     * one whose first element is an array is. An EMPTY one has no element to tell, so the statement tells: a
+     * composite batch expands its param with `json_array_elements`, which rejects PostgreSQL's own empty array
+     * text `{}`.
+     *
+     * @param list<mixed> $list
+     */
+    private static function isKeySet(string $sql, int $i, array $list): bool
+    {
+        return $list === []
+            ? str_contains(StaticBundle::renderPlaceholders($sql, 'postgres'), 'json_array_elements($' . ($i + 1) . '::json)')
+            : is_array(reset($list));
+    }
+
+    /**
      * Run `$fn` — calls of a generated module's entries — with the transport bound to `$driverOrCtx` (a raw
      * `\PDO`, or an {@see ExecutionContext} whose routing / middleware / named-DB registry then resolve per
      * statement) and `$dialect`. The prior binding is restored on exit, so scopes nest.
@@ -186,7 +224,16 @@ final class Leaves
      */
     public static function withTransport(\PDO|ExecutionContext $driverOrCtx, string $dialect, callable $fn): mixed
     {
-        return Rt::bound(Context::of($driverOrCtx), $dialect, $fn);
+        $priorCtx = Rt::$ctx;
+        $priorDialect = Rt::$dialect;
+        Rt::$ctx = Context::of($driverOrCtx);
+        Rt::$dialect = $dialect;
+        try {
+            return $fn();
+        } finally {
+            Rt::$ctx = $priorCtx;
+            Rt::$dialect = $priorDialect;
+        }
     }
 
     /**
@@ -220,8 +267,8 @@ final class Leaves
         $db = $opts === null ? null : self::required($opts, 'db', self::RECORD, 'string|null');
         // The DYNAMIC (SKIP) WHERE is assembled FIRST: the final statement shape is only known
         // here, so the placeholder render must follow it (CLAUDE.md §2).
-        [$sql, $params] = self::effectiveStatement($ports, $plan);
-        Rt::finalize($sql, $params);
+        [$sql, $params] = self::bindLists(...self::effectiveStatement($ports, $plan));
+        $sql = StaticBundle::renderPlaceholders($sql, Rt::$dialect);
         // `write` is the statement's RUN MODE: null ⇒ a read; an object ⇒ a write carrying
         // its OWN `returning` (ONE field, three values — "returns rows but is not a write" is
         // not a state the ABI can hold, #206).

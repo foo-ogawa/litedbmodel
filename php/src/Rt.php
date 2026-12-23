@@ -7,19 +7,20 @@ namespace LiteDbModel\Runtime;
 /**
  * The statement functions a generated module calls. Each runs ONE statement on the context
  * {@see Leaves::withTransport()} bound — which connection it runs on, whether a transaction is open and whether
- * a middleware sees it are decided per statement — and answers rows as lists, in column order.
+ * a middleware sees it are decided per statement — and answers rows as lists, in column order. A failure is
+ * thrown as it is: the generated module wraps it with the name of its step.
  *
  *  - `$columns` names the statement's columns in order. A middleware answers `\stdClass` rows, whose
  *    properties may be in another order, so they are put back in this one.
- *  - `$step` is the node the statement belongs to: a failure is a `BehaviorError` that names it.
  *  - `$write` marks a write that answers rows (`… RETURNING`), which belongs on the writer connection.
  *  - `$db` is the named database of the model, or null for the default one.
  */
 final class Rt
 {
-    private static ?ExecutionContext $ctx = null;
-    private static string $dialect = '';
-    private static ?StatementIntent $read = null;
+    /** What {@see Leaves::withTransport()} bound. @internal */
+    public static ?ExecutionContext $ctx = null;
+    /** @internal */
+    public static string $dialect = '';
 
     /**
      * Every row of a statement.
@@ -28,15 +29,18 @@ final class Rt
      * @param list<string> $columns
      * @return list<list<mixed>>
      */
-    public static function query(string $sql, array $params, array $columns, string $step, bool $write = false, ?string $db = null): array
+    public static function query(string $sql, array $params, array $columns, bool $write = false, ?string $db = null): array
     {
-        try {
-            $ctx = TxAmbient::$pins === [] && self::$ctx !== null ? self::$ctx : self::context();
-            self::finalize($sql, $params);
-            return executeRows($ctx, $sql, $params, $columns, $write || $db !== null ? self::intent($write, $db) : self::$read ??= StatementIntent::read());
-        } catch (\Exception $e) {
-            throw self::failed($step, $e);
+        // context() and the placeholder render are looked at in place: a read of one row costs little else.
+        $ctx = TxAmbient::$pins === [] && self::$ctx !== null ? self::$ctx : self::context();
+        if (self::$dialect === 'postgres') {
+            $sql = StaticBundle::renderPlaceholders($sql, 'postgres');
         }
+        $intent = $db === null ? ($write ? WRITE_INTENT : READ_INTENT) : new StatementIntent($write, $db);
+        $conn = $ctx->connectionFor($intent);
+        return $conn instanceof PositionalConnection && $ctx->middleware->isEmpty()
+            ? $conn->rows($sql, $params, $columns)
+            : positionalRows(execute($ctx, $sql, $params, $intent), $columns);
     }
 
     /**
@@ -47,15 +51,15 @@ final class Rt
      * @param array<string, int>|null $at
      * @return list<list<mixed>>
      */
-    public static function queryNamed(string $sql, array $params, ?array &$at, string $step, bool $write = false, ?string $db = null): array
+    public static function queryNamed(string $sql, array $params, ?array &$at, bool $write = false, ?string $db = null): array
     {
-        try {
-            $ctx = TxAmbient::$pins === [] && self::$ctx !== null ? self::$ctx : self::context();
-            self::finalize($sql, $params);
-            return executeNamedRows($ctx, $sql, $params, $at, $write || $db !== null ? self::intent($write, $db) : self::$read ??= StatementIntent::read());
-        } catch (\Exception $e) {
-            throw self::failed($step, $e);
-        }
+        $ctx = self::context();
+        $sql = StaticBundle::renderPlaceholders($sql, self::$dialect);
+        $intent = $db === null ? ($write ? WRITE_INTENT : READ_INTENT) : new StatementIntent($write, $db);
+        $conn = $ctx->connectionFor($intent);
+        return $conn instanceof PositionalConnection && $ctx->middleware->isEmpty()
+            ? $conn->namedRows($sql, $params, $at)
+            : positionalNamedRows(execute($ctx, $sql, $params, $intent), $at);
     }
 
     /**
@@ -65,11 +69,11 @@ final class Rt
      * @param list<string> $columns
      * @return list<mixed>|null
      */
-    public static function queryOptional(string $sql, array $params, array $columns, string $step, bool $write = false, ?string $db = null): ?array
+    public static function queryOptional(string $sql, array $params, array $columns, bool $write = false, ?string $db = null): ?array
     {
-        $rows = self::query($sql, $params, $columns, $step, $write, $db);
+        $rows = self::query($sql, $params, $columns, $write, $db);
         if (isset($rows[1])) {
-            throw self::failed($step, new \UnexpectedValueException('expected at most 1 row, got more'));
+            throw new RowCountError('expected at most 1 row, got more');
         }
         return $rows[0] ?? null;
     }
@@ -81,13 +85,11 @@ final class Rt
      * @param list<string> $columns
      * @return list<mixed>
      */
-    public static function queryOne(string $sql, array $params, array $columns, string $step, bool $write = false, ?string $db = null): array
+    public static function queryOne(string $sql, array $params, array $columns, bool $write = false, ?string $db = null): array
     {
-        $rows = self::query($sql, $params, $columns, $step, $write, $db);
+        $rows = self::query($sql, $params, $columns, $write, $db);
         if (\count($rows) !== 1) {
-            throw self::failed($step, new \UnexpectedValueException(
-                $rows === [] ? 'expected 1 row, got none (the row may have been written)' : 'expected 1 row, got more',
-            ));
+            throw new RowCountError($rows === [] ? 'expected 1 row, got none (the row may have been written)' : 'expected 1 row, got more');
         }
         return $rows[0];
     }
@@ -99,14 +101,10 @@ final class Rt
      * @param list<string> $columns
      * @return list<list<mixed>>
      */
-    public static function queryRelation(string $sql, array $params, array $columns, string $step, int $limit, ?string $model, string $relation, ?string $db = null): array
+    public static function queryRelation(string $sql, array $params, array $columns, int $limit, ?string $model, string $relation, ?string $db = null): array
     {
-        $rows = self::query($sql, $params, $columns, $step, false, $db);
-        try {
-            LimitExceededError::check($limit, \count($rows), 'relation', $model, $relation);
-        } catch (LimitExceededError $e) {
-            throw self::failed($step, $e);
-        }
+        $rows = self::query($sql, $params, $columns, false, $db);
+        LimitExceededError::check($limit, \count($rows), 'relation', $model, $relation);
         return $rows;
     }
 
@@ -115,15 +113,11 @@ final class Rt
      *
      * @param list<mixed> $params
      */
-    public static function exec(string $sql, array $params, string $step, ?string $db = null): \stdClass
+    public static function exec(string $sql, array $params, ?string $db = null): \stdClass
     {
-        try {
-            $ctx = TxAmbient::$pins === [] && self::$ctx !== null ? self::$ctx : self::context();
-            self::finalize($sql, $params);
-            return self::summary(run($ctx, $sql, $params, self::intent(true, $db)));
-        } catch (\Exception $e) {
-            throw self::failed($step, $e);
-        }
+        $sql = StaticBundle::renderPlaceholders($sql, self::$dialect);
+        $ctx = self::context();
+        return self::summary(run($ctx, $sql, $params, $db === null ? WRITE_INTENT : new StatementIntent(true, $db)));
     }
 
     /**
@@ -149,28 +143,6 @@ final class Rt
     }
 
     /**
-     * Run `$fn` with `$ctx` and `$dialect` bound; the prior binding is restored on exit, so scopes nest.
-     *
-     * @internal {@see Leaves::withTransport()} is the public form.
-     * @template T
-     * @param callable(): T $fn
-     * @return T
-     */
-    public static function bound(ExecutionContext $ctx, string $dialect, callable $fn): mixed
-    {
-        $priorCtx = self::$ctx;
-        $priorDialect = self::$dialect;
-        self::$ctx = $ctx;
-        self::$dialect = $dialect;
-        try {
-            return $fn();
-        } finally {
-            self::$ctx = $priorCtx;
-            self::$dialect = $priorDialect;
-        }
-    }
-
-    /**
      * The context a statement runs on: the transaction open on the bound context's owner, else the bound context.
      * With none bound there is no connection to run on, and it is an error.
      *
@@ -188,68 +160,30 @@ final class Rt
     }
 
     /**
-     * Put a statement and its params in the bound dialect's final form: an array param is bound as one value, and
-     * `?` becomes the dialect's placeholder.
+     * A LIST param as the one JSON text a statement expands: `json_each` (SQLite), `JSON_TABLE` (MySQL), and on
+     * every dialect a composite key set, whose elements are the key tuples (`json_array_elements` on PostgreSQL).
+     * The statement functions take scalars, so the generated module calls this, or {@see pgArray()}, in place.
      *
-     * A COMPOSITE key set (an array whose elements are the key TUPLES) binds as ONE JSON array-of-tuples string
-     * on EVERY dialect (#159): PostgreSQL expands it server-side with `json_array_elements`. Any other array is a
-     * list of scalar cells: postgres binds it as the `{…}` array-literal TEXT (PDO binds scalars only) for
-     * `= ANY($1)`, sqlite/mysql JSON-encode it for `json_each` / `JSON_TABLE`.
-     *
-     * @internal
-     * @param list<mixed> $params
+     * @param list<mixed> $list
      */
-    public static function finalize(string &$sql, array &$params): void
+    public static function jsonArray(array $list): string
     {
-        $postgres = self::$dialect === 'postgres';
-        $arrays = [];
-        foreach ($params as $i => $param) {
-            if (\is_array($param)) {
-                $arrays[$i] = $param;
-            }
-        }
-        if ($postgres) {
-            foreach ($arrays as $array) {
-                // The DEFERRED `?::<T>[]` element type (#46) resolves from the REAL bound key set.
-                $sql = StaticBundle::resolvePgArrayCast($sql, $array);
-            }
-            $sql = StaticBundle::renderPlaceholders($sql, 'postgres');
-        }
-        foreach ($arrays as $i => $array) {
-            // No column class de-boxes to a nested list, so a list whose first element is an array is a key set.
-            // An EMPTY one has no element to tell, so the statement tells: a composite batch expands its param
-            // with `json_array_elements`, which rejects PostgreSQL's own empty array text `{}`.
-            $tuples = $array === []
-                ? str_contains($sql, 'json_array_elements($' . ($i + 1) . '::json)')
-                : \is_array(reset($array));
-            $params[$i] = $postgres && !$tuples
-                ? StaticBundle::pgArrayLiteral($array)
-                : (string) json_encode($array, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        }
+        return (string) json_encode($list, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
+     * A LIST param as the text of a PostgreSQL array, for `= ANY(?::<type>[])`.
+     *
+     * @param list<mixed> $list
+     */
+    public static function pgArray(array $list): string
+    {
+        return StaticBundle::pgArrayLiteral($list);
     }
 
     /** @internal */
     public static function summary(RunInfo $info): \stdClass
     {
         return (object) ['changes' => $info->changes, 'lastInsertRowid' => $info->lastInsertRowid];
-    }
-
-    private static function intent(bool $write, ?string $db): StatementIntent
-    {
-        if ($db !== null) {
-            return new StatementIntent($write, $db);
-        }
-        return StatementIntent::write();
-    }
-
-    private static function failed(string $step, \Exception $e): \BehaviorContractsNative\BehaviorError
-    {
-        $detail = property_exists($e, 'detail') && is_array($e->detail) ? $e->detail : null;
-        return new \BehaviorContractsNative\BehaviorError(
-            'OP_FAILED',
-            "operation '{$step}' failed under 'fail' policy: {$e->getMessage()}",
-            $detail,
-            $e,
-        );
     }
 }

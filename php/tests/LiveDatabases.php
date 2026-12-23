@@ -80,6 +80,22 @@ trait LiveDatabases
         self::fail('expected a failure');
     }
 
+    /**
+     * `$statements` as one step of a generated module: it wraps a failure with the name of the step.
+     *
+     * @template T
+     * @param callable(): T $statements
+     * @return T
+     */
+    private static function step(string $name, callable $statements): mixed
+    {
+        try {
+            return $statements();
+        } catch (\Exception $e) {
+            throw new \BehaviorContractsNative\BehaviorError('OP_FAILED', "operation '{$name}' failed under 'fail' policy: {$e->getMessage()}", null, $e);
+        }
+    }
+
     /** The class a generated module defines for its failures. */
     private static function defineBehaviorError(): void
     {

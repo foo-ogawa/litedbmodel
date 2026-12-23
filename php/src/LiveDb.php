@@ -644,6 +644,12 @@ final class MysqlReturningStatement
         return true;
     }
 
+    /** A failure is thrown by {@see execute()}, which reads every row. */
+    public function errorCode(): string
+    {
+        return '00000';
+    }
+
     /** The number of rows the write affected. */
     public function rowCount(): int
     {
