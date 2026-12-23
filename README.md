@@ -401,6 +401,11 @@ A SQL `NULL` is `null` (`nil`, `None`). A value of another type than the declare
   when you need the digits.
 - **MySQL `DECIMAL` with 36 digits or more before the point.** A list of values (`in`) does not find such a value, and no
   error is raised. Look for it with `=`, one value at a time.
+- **MySQL `BIT`, `YEAR` and `BINARY` columns.** Reading one fails in some languages: a `BIT` in all but PHP, a `YEAR` declared as
+  an integer in PHP, a `BINARY` declared as text in TypeScript and Rust. Convert it in SQL of your own, which reads the same in
+  every language: `CAST(flags AS UNSIGNED)`, `CAST(year AS UNSIGNED)`, and `CAST(code AS CHAR)` for a `BINARY` that holds text.
+- **Two batch writes on PostgreSQL that fail.** An integer of more than 64 bits in a column declared `BIGINT`, in TypeScript and
+  Python: declare the `NUMERIC` column as `NUMERIC`. A list of `MONEY` values in Go: write one row at a time.
 - **A whole float in a MySQL expression you write yourself.** TypeScript, Go and PHP send `2.0` as `2`, so
   `? / 3` is a decimal division (`0.6667`); Python and Rust send a float (`0.6666666666666666`). Write the constant as a
   float, `? / 3E0`, to get the same result everywhere. A value written to a column is the same in every language.
