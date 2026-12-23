@@ -523,11 +523,11 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
 | `bool` | MySQL・SQLite | `intBoolField` | `BoolFromInt` | `to_flag` | `flag` |
 | `string` | 全部 | `stringField` | `Text` | `to_string` | `string` |
 | `string`（小数・JSON の列） | SQLite | `numericTextField` | `NumberText` | `to_decimal` | `numeric` |
-| 配列 | PostgreSQL | `listField` | `IntList`・`FloatList`・`TextList`・`BoolList` | 要素ごとに上の関数 | `pgArray` |
+| 配列（要素の型ごと） | PostgreSQL | `stringListField` など | `TextList`・`IntList`・`FloatList`・`BoolList` | `to_string_list`・`to_int_list`・`to_float_list`・`to_bool_list` | `stringList`・`intList`・`floatList`・`boolList` |
 
 定義は `` `stringField` (`src/scp/fields.ts`) ``・`` `OptInt` (`go/litedbmodel_runtime/row.go`) ``・
 `` `to_int` (`python/litedbmodel_runtime/rt.py`) ``・`` `Field` (`php/src/Field.php`) ``。Python は、生成コードが型を
-その場で確かめ、合わない時だけ関数を呼ぶ。返す値の形は README の「Values in generated code」に書く。
+その場で確かめ、合わない時だけ関数を呼ぶ（配列は、NULL のほかは必ず呼ぶ）。返す値の形は README の「Values in generated code」に書く。
 
 Rust は、欄を読む関数を持たない。欄は `WireValue` から生成コードが取り出す。今の値は、次の点が README の表と違う。
 

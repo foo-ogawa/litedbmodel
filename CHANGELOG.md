@@ -178,6 +178,8 @@ PHP:
   - `with conn:` の最後の例外や、自分で呼ぶ `conn.rollback()` で、書き込みをまとめて取り消す使い方はできなくなる。まとめて取り消す場合は、`transaction()` を使う。
     1 件ずつ多くの行を書く処理も、確定の回数が増えて遅くなるので、`transaction()` でまとめる。
   - 自分で `BEGIN` を実行したトランザクションの中と、`autocommit=False` の接続では、今までどおり、自分で確定する。
+- Python: SQLite で、`WITH` で始まる追加・更新・削除の件数（`changes`）が `-1` になっていた。書き込んだ行の数を返すよう修正した。
+  表の作成など、行を書かない文の `changes` は `0` になる（#455）。
 - PHP: エラーを例外にしない設定（`\PDO::ATTR_ERRMODE`）の接続で、書き込みとトランザクションの失敗を知らせていなかった。例外を投げるよう修正した（#455）。
 - PHP: SQLite で、SQL の引数より少ない値を渡すと、足りない値を NULL として実行していた。エラーにするよう修正した（#455）。
 - PHP・Python: PostgreSQL で、自身で書いた SQL を `rawExecute`・`rawQuery`（Python は `raw_execute`・`raw_query`）で実行し、`$2`・`$1` のように番号が順でないと、

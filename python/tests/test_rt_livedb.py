@@ -705,6 +705,45 @@ def test_a_unique_violation_that_quotes_an_error_number_is_not_retried(db):
         assert len(runs) == 1, key
 
 
+# ── Array columns ─────────────────────────────────────────────────────────────
+
+
+_UUID = "3f1c2f0e-0000-4000-8000-000000000001"
+
+
+@pytest.mark.parametrize(
+    "type_, read, element, literal, want",
+    [
+        ("TEXT", rt.to_string_list, "string", '{a,"b,c","","NULL","q\\"\\\\q",あ}', ["a", "b,c", "", "NULL", 'q"\\q', "あ"]),
+        ("INT", rt.to_int_list, "int", "{1,-2147483648}", [1, -(2**31)]),
+        ("BIGINT", rt.to_int_list, "int", "{9223372036854775807,-9223372036854775808}", [2**63 - 1, -(2**63)]),
+        ("NUMERIC", rt.to_string_list, "string", "{500.00,1.5,NaN}", ["500.00", "1.5", "NaN"]),
+        ("REAL", rt.to_float_list, "float", "{1.1,16777216}", [1.1, 16777216.0]),
+        ("DOUBLE PRECISION", rt.to_float_list, "float", "{1.1,2,-Infinity}", [1.1, 2.0, float("-inf")]),
+        ("BOOLEAN", rt.to_bool_list, "bool", "{t,f}", [True, False]),
+        ("TIMESTAMP", rt.to_string_list, "string", '{"2026-06-01 04:30:00.5",infinity}', ["2026-06-01 04:30:00.5", "infinity"]),
+        ("TIMESTAMPTZ", rt.to_string_list, "string", '{"2026-06-01 04:30:00.5+00"}', ["2026-06-01 04:30:00.5+00"]),
+        ("DATE", rt.to_string_list, "string", "{2026-06-01}", ["2026-06-01"]),
+        ("UUID", rt.to_string_list, "string", f"{{{_UUID}}}", [_UUID]),
+        ("JSONB", rt.to_string_list, "string", '{"{\\"a\\": [1, null]}",5}', ['{"a": [1, null]}', "5"]),
+    ],
+)
+@pytest.mark.parametrize("db", [pytest.param("postgres", marks=needs_db)], indirect=True)
+def test_an_array_column(db, type_, read, element, literal, want):
+    db.ddl(f"CREATE TABLE {T} (id INT, v {type_}[])")
+    db.driver.run(f"INSERT INTO {T} VALUES (1, $1), (2, '{{}}'), (3, NULL), (4, ARRAY[NULL]::{type_}[]), (5, ARRAY[$2::{type_}[]])", (literal, literal))
+    full, empty, none, null, nested = [r[0] for r in db.bound(lambda: rt.query(f"SELECT v FROM {T} ORDER BY id", (), ("v",)))]
+    expected = f"opt(arr({element}))"
+    got = read(full, "M", "v", expected)
+    assert (got, [type(e) for e in got]) == (want, [type(e) for e in want])
+    assert got is not full
+    assert (read(empty, "M", "v", expected), none) == ([], None)
+    for cell, wants, wire in ((null, element, "null"), (nested, expected, "arr")):
+        with pytest.raises(rt.BehaviorError) as e:
+            read(cell, "M", "v", expected)
+        assert (e.value.code, e.value.message) == ("TYPE_MISMATCH", f"node 'M': v: expected {wants}, got {wire}")
+
+
 # ── A statement the application wrote ─────────────────────────────────────────
 
 

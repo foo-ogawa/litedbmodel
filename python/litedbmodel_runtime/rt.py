@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 from decimal import Decimal
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import exec_context
 from .dialect import to_dollar_placeholders
@@ -43,11 +43,15 @@ __all__ = [
     "query",
     "query_named",
     "to_bool",
+    "to_bool_list",
     "to_decimal",
     "to_flag",
     "to_float",
+    "to_float_list",
     "to_int",
+    "to_int_list",
     "to_string",
+    "to_string_list",
 ]
 
 
@@ -223,6 +227,50 @@ def to_decimal(value: Any, model: str, field: str, expected: str) -> Optional[st
     if _is_absent(value, model, field, expected):
         return None
     raise _mismatch(value, model, field, expected)
+
+
+def to_string_list(value: Any, model: str, field: str, expected: str) -> Optional[List[str]]:
+    """An array column's cell (PostgreSQL) whose elements are text: text, decimals, times, UUIDs, JSON. The
+    generated module calls the ``to_*_list`` functions for every cell but NULL; the list is a new one. An element
+    that is NULL is not one of the declared type."""
+    if not isinstance(value, list):
+        return _not_a_list(value, model, field, expected)
+    return [e if type(e) is str else _element(to_string, e, "string", value, model, field, expected) for e in value]
+
+
+def to_int_list(value: Any, model: str, field: str, expected: str) -> Optional[List[int]]:
+    """:func:`to_string_list` of integers."""
+    if not isinstance(value, list):
+        return _not_a_list(value, model, field, expected)
+    return [e if type(e) is int else _element(to_int, e, "int", value, model, field, expected) for e in value]
+
+
+def to_float_list(value: Any, model: str, field: str, expected: str) -> Optional[List[float]]:
+    """:func:`to_string_list` of floats."""
+    if not isinstance(value, list):
+        return _not_a_list(value, model, field, expected)
+    return [e if type(e) is float else _element(to_float, e, "float", value, model, field, expected) for e in value]
+
+
+def to_bool_list(value: Any, model: str, field: str, expected: str) -> Optional[List[bool]]:
+    """:func:`to_string_list` of booleans."""
+    if not isinstance(value, list):
+        return _not_a_list(value, model, field, expected)
+    return [e if type(e) is bool else _element(to_bool, e, "bool", value, model, field, expected) for e in value]
+
+
+def _element(
+    convert: Callable[[Any, str, str, str], Any], e: Any, element: str, value: Any, model: str, field: str, expected: str
+) -> Any:
+    """An array's element that is not of the declared class yet. An array of arrays is not a list of elements."""
+    if isinstance(e, list):
+        raise _mismatch(value, model, field, expected)
+    return convert(e, model, field, element)
+
+
+def _not_a_list(value: Any, model: str, field: str, expected: str) -> None:
+    if not _is_absent(value, model, field, expected):
+        raise _mismatch(value, model, field, expected)
 
 
 def _number_text(value: float, text: str) -> str:

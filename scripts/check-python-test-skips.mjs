@@ -179,6 +179,7 @@ const LIVE_TESTS = [
   'test_rt_livedb.py::test_a_unique_violation_that_quotes_an_error_number_is_not_retried',
   'test_rt_livedb.py::test_a_write_returning_rows',
   'test_rt_livedb.py::test_a_write_returns_its_summary',
+  'test_rt_livedb.py::test_an_array_column',
   'test_rt_livedb.py::test_an_in_memory_sqlite_connection_enforces_foreign_keys',
   'test_rt_livedb.py::test_an_update_counts_the_rows_it_matched',
   'test_rt_livedb.py::test_an_upsert_that_changes_nothing_returns_its_row',

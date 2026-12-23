@@ -18,7 +18,7 @@ namespace LiteDbModel\Runtime;
  *   | bool                | `bool`               | `flag`   | `flag`    |
  *   | string              | `string`             | `string` | `string`  |
  *   | string (a decimal or JSON column) | `string` | `string` | `numeric` |
- *   | an array            | `pgArray`            |          |           |
+ *   | an array            | `stringList` …       |          |           |
  */
 final class Field
 {
@@ -96,25 +96,56 @@ final class Field
     }
 
     /**
-     * A one-dimensional PostgreSQL array, which PDO answers as its `{…}` text.
+     * A one-dimensional PostgreSQL array, which PDO answers as its `{…}` text. The elements of a `stringList` are text:
+     * text, decimals, times, UUIDs, JSON. An element that is NULL is not one of the declared type.
      *
-     * @param 'int'|'float'|'string'|'bool' $element
-     * @return list<int>|list<float>|list<string>|list<bool>
+     * @return list<string>
      */
-    public static function pgArray(mixed $v, string $element, string $model, string $field): array
+    public static function stringList(mixed $v, string $model, string $field): array
     {
-        return self::elements($v, $element, $model, $field) ?? throw self::failure($v, $model, $field, "arr({$element})");
+        return self::elements($v, 'string', $model, $field) ?? throw self::failure($v, $model, $field, 'arr(string)');
     }
 
-    /**
-     * @param 'int'|'float'|'string'|'bool' $element
-     * @return list<int>|list<float>|list<string>|list<bool>|null
-     */
-    public static function optPgArray(mixed $v, string $element, string $model, string $field): ?array
+    /** @return list<string>|null */
+    public static function optStringList(mixed $v, string $model, string $field): ?array
     {
-        return $v === null
-            ? null
-            : self::elements($v, $element, $model, $field) ?? throw self::failure($v, $model, $field, "opt(arr({$element}))");
+        return $v === null ? null : self::elements($v, 'string', $model, $field) ?? throw self::failure($v, $model, $field, 'opt(arr(string))');
+    }
+
+    /** @return list<int> */
+    public static function intList(mixed $v, string $model, string $field): array
+    {
+        return self::elements($v, 'int', $model, $field) ?? throw self::failure($v, $model, $field, 'arr(int)');
+    }
+
+    /** @return list<int>|null */
+    public static function optIntList(mixed $v, string $model, string $field): ?array
+    {
+        return $v === null ? null : self::elements($v, 'int', $model, $field) ?? throw self::failure($v, $model, $field, 'opt(arr(int))');
+    }
+
+    /** @return list<float> */
+    public static function floatList(mixed $v, string $model, string $field): array
+    {
+        return self::elements($v, 'float', $model, $field) ?? throw self::failure($v, $model, $field, 'arr(float)');
+    }
+
+    /** @return list<float>|null */
+    public static function optFloatList(mixed $v, string $model, string $field): ?array
+    {
+        return $v === null ? null : self::elements($v, 'float', $model, $field) ?? throw self::failure($v, $model, $field, 'opt(arr(float))');
+    }
+
+    /** @return list<bool> */
+    public static function boolList(mixed $v, string $model, string $field): array
+    {
+        return self::elements($v, 'bool', $model, $field) ?? throw self::failure($v, $model, $field, 'arr(bool)');
+    }
+
+    /** @return list<bool>|null */
+    public static function optBoolList(mixed $v, string $model, string $field): ?array
+    {
+        return $v === null ? null : self::elements($v, 'bool', $model, $field) ?? throw self::failure($v, $model, $field, 'opt(arr(bool))');
     }
 
     /** A float that is an integer in the 64-bit range is that integer. */

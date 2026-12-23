@@ -40,6 +40,8 @@ into the worker threads of a parallel stage. Open it once per request rather tha
   `conn.commit()`. `transaction()` fails on such a connection.
 - Do not write from several threads at once on one connection. Open one per thread, or let one write at a time:
   `sqlite3` keeps one transaction for the connection, so one thread's write ends up in another's.
+- The connection's `row_factory` does not affect a generated module. A `text_factory` does: with one that returns neither
+  `str` nor `bytes`, a text column fails with `TYPE_MISMATCH`.
 
 A statement failure surfaces as the module's `BehaviorError` (`OP_FAILED`). Its `__cause__` is the driver's own
 error (`sqlite3.IntegrityError`, `psycopg.errors.UniqueViolation`, `pymysql.err.IntegrityError`, …), or

@@ -31,6 +31,16 @@ live PG/MySQL cross-language pass.
     whole-number test.
   - `runtime.go` — the package doc + the `Version` constant (the in-source version mirror).
 
+## Connections
+
+`OpenPostgres`, `OpenMysql` and `OpenSqlite` return a `*sql.DB` for `ContextForDB`. One you open yourself with
+`sql.Open` works too, with these differences:
+
+- `mysql`: MySQL has no `RETURNING`, which `OpenMysql` emulates. A write with `RETURNING` fails with a syntax error, and
+  writes nothing. The rows affected by an `UPDATE` do not include the ones that already had the values, unless the DSN
+  has `clientFoundRows=true`.
+- `pgx`: a `TIMESTAMPTZ` is returned in UTC, not in the session's time zone.
+
 ## bc runtime-core is CONSUMED, not reimplemented
 
 The generic Expression-IR evaluation AND the plan/map/wire/output orchestration live in the

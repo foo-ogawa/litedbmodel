@@ -18,6 +18,7 @@ from litedbmodel_runtime import (
     transaction,
     with_leaf_transport,
 )
+from litedbmodel_runtime.leaves import execute_sql
 
 needs_312 = pytest.mark.skipif(sys.version_info < (3, 12), reason="sqlite3 has no autocommit attribute before 3.12")
 OPENED = {
@@ -87,8 +88,7 @@ def open_db(tmp_path):
 def test_a_write_outside_a_transaction_is_saved(open_db, options, sql, params, after):
     db = open_db(options)
     settings = db.conn.isolation_level, getattr(db.conn, "autocommit", None)
-    changes = db.execute(sql, params)
-    assert changes == 1 or sql.startswith("WITH")  # sqlite3 counts no rows for a statement that starts with WITH
+    assert db.execute(sql, params) == 1
     assert (db.saved(), db.conn.in_transaction) == (after, False)
     assert (db.conn.isolation_level, getattr(db.conn, "autocommit", None)) == settings
 
@@ -115,6 +115,69 @@ def test_a_read_and_a_ddl(open_db, options):
     db.conn.set_trace_callback(None)
     db.execute("CREATE TABLE other (id INTEGER)")
     assert (db._other("SELECT * FROM other"), db.conn.in_transaction) == ([], False)
+
+
+@pytest.mark.parametrize("options", COMMITTING)
+def test_the_changes_of_a_write_that_starts_with_a_cte(open_db, options):
+    db = open_db(options)
+    db.conn.row_factory = sqlite3.Row
+    db.execute("CREATE TABLE log (id INTEGER)")
+    db.execute("CREATE TRIGGER g AFTER INSERT ON t BEGIN INSERT INTO log VALUES (1), (2); END")
+    summary = db.bound(lambda: rt.execute("WITH n(v) AS (SELECT 'c' UNION ALL SELECT 'd') INSERT INTO t (name) SELECT v FROM n", ()))
+    assert summary == {"changes": 2, "lastInsertRowid": 4}
+    assert db.execute(" -- all\n/* of */ with n AS (SELECT 1) UPDATE t SET name = name || '!'") == 4
+    assert db.execute("WITH n AS (SELECT 1) DELETE FROM t WHERE id = 99") == 0
+    assert db.execute("WITH n AS (SELECT 4 AS id) DELETE FROM t WHERE id IN (SELECT id FROM n)") == 1
+    assert db.saved() == [(1, "a!"), (2, "b!"), (3, "c!")]
+    # Not a write: the count is not that of the write before it.
+    assert (db.execute("CREATE TABLE other (id INTEGER)"), db.execute("PRAGMA user_version")) == (0, 0)
+
+
+def _dicts(cursor, row):
+    return {column[0]: value for column, value in zip(cursor.description, row)}
+
+
+class _Reversed(tuple):
+    """A row of the application's own class, which does not hold the cells in the order of the SELECT."""
+
+    def __new__(cls, _cursor, row):
+        return super().__new__(cls, row[::-1])
+
+
+@pytest.mark.parametrize("options", COMMITTING)
+@pytest.mark.parametrize("row_factory", [_dicts, sqlite3.Row, _Reversed])
+def test_the_rows_of_a_connection_with_a_row_factory(open_db, options, row_factory):
+    db = open_db(options)
+    db.conn.row_factory = row_factory
+    select = "SELECT id, name FROM t ORDER BY id"
+    write = {"write": {"returning": True}, "whereDynamic": None, "guard": None, "db": None}
+    leaf = lambda sql, params, **opts: db.bound(lambda: execute_sql({"sql": sql, "params": params, **opts}))
+
+    def statements():
+        assert db.query(select) == [*BEFORE]
+        assert db.bound(lambda: rt.query_named("SELECT * FROM t ORDER BY id", (), ("name", "id"))) == ([*BEFORE], (1, 0))
+        assert leaf(select, []) == [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}]
+        assert db.execute("UPDATE t SET name = ? WHERE id = ?", ("x", 1)) == 1
+        assert db.query("UPDATE t SET name = ? WHERE id = ? RETURNING id, name", ("y", 1), True) == [(1, "y")]
+        assert leaf("UPDATE t SET name = ? WHERE id = ? RETURNING id, name", ["a", 1], opts=write) == [{"id": 1, "name": "a"}]
+        assert db.execute("WITH n AS (SELECT 1) UPDATE t SET name = name") == 2
+
+    statements()
+    transaction(db.ctx, statements)
+    assert (db.saved(), db.conn.row_factory) == (BEFORE, row_factory)
+    assert not isinstance(db.conn.execute(select).fetchone(), tuple) or row_factory is _Reversed
+
+
+def test_the_text_of_a_connection_with_a_text_factory(open_db):
+    db = open_db({})
+    db.conn.text_factory = bytes
+    ((id, name),) = db.query("SELECT id, name FROM t WHERE name = ?", ("a",))
+    assert (id, name, rt.to_string(name, "M", "name", "string")) == (1, b"a", "a")
+    db.conn.text_factory = lambda text: text
+    db.conn.execute("CREATE TABLE raw AS SELECT CAST(x'ff' AS TEXT) AS v")
+    ((bad,),) = db.bound(lambda: rt.query("SELECT v FROM raw", (), ("v",)))
+    with pytest.raises(rt.BehaviorError, match="v: expected string, got obj"):
+        rt.to_string(bad, "M", "v", "string")
 
 
 @pytest.mark.parametrize("options", COMMITTING)
