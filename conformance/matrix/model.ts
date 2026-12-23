@@ -51,8 +51,6 @@ export type Step =
   /** 同時に呼ぶ。`expect` は 1 つずつ。 */
   | { readonly do: 'together'; readonly calls: readonly { readonly entry: string; readonly input: Input; readonly expect: Expect }[] };
 
-/** トランザクションの外の書き込みを断らない言語。 */
-export const NO_WRITE_CHECK: Except = { rust: 'トランザクションの外の書き込みも実行する' };
 
 /** その driver に無い機能と、その理由。言語か、言語と DB の組で書く。 */
 export type Except = Readonly<Partial<Record<Lang | `${Lang}/${Dialect}`, string>>>;
@@ -97,13 +95,13 @@ export function batch(dialect: Dialect, rows: readonly { readonly [column: strin
 
 // ── 戻り値の形 ──
 /** 行を返さない書き込みの要約。`lastInsertRowid` は DB ごとの値なので照らさない。 */
-export const wrote = (changes: number): Expect => value([{ changes: BigInt(changes) }]);
+export const wrote = (changes: number): Expect => value({ changes: BigInt(changes) });
 /** 「行か null」の入口が返す 1 行。 */
-export const one = (row: Value): Expect => value([row]);
+export const one = (row: Value): Expect => value(row);
 /** 「行か null」の入口に行が無い時。 */
-export const NONE: Expect = value([]);
+export const NONE: Expect = value(null);
 /** 必ず 1 行の入口が返す行。 */
-export const row = (r: Value): Expect => value([r]);
+export const row = (r: Value): Expect => value(r);
 /** 件数が決まらない入口が返す一覧。 */
 export const rows = (...r: readonly Value[]): Expect => value(r);
 export const anyOrder = (...r: readonly Value[]): Expect => ({ anyOrder: r });

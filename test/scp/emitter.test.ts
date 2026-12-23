@@ -8,8 +8,10 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { emitBehaviorModule, resetLimitConfig, setLimitConfig, type EndpointSet } from '../../src/scp';
+import type { Column } from '../../src/Column';
+import { column, hasMany, model } from '../../src/decorators';
 import type { ModelClassLike } from '../../src/scp/decorator-adapter';
 import { EMIT_COLUMN_OPTIONS, EMIT_ENDPOINTS, Keyed, NAMED_DB, NAMED_DB_ENDPOINTS, emitModels, Post, NamedUser, TenantUser, User } from './emit-models';
 
@@ -641,6 +643,49 @@ describe('emitter — what each leaf declares', () => {
   it('does not promise that the parents of a relation are unique by their primary key', () => {
     // A table may lack the key its model declares, and children would then go to one of the parents only.
     expect(site(direct('postgres', { it: { kind: 'read', model: Keyed, with: ['children'] } }))).not.toContain('unique');
+  });
+
+  it('says how the keys of a relation are compared, where their columns are declared with different types', () => {
+    const FAMILY = { INTEGER: column.number, BIGINT: column.bigint, DOUBLE: column.number, NUMERIC: column.decimal, TEXT: column.text, UUID: column.uuid, BOOLEAN: column.boolean } as const;
+    type SqlType = keyof typeof FAMILY;
+    let keys: string | undefined;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const warnings = (...link: Parameters<typeof compared>): unknown[] => { warn.mockClear(); compared(...link); return warn.mock.calls.flat(); };
+    const compared = (dialect: 'sqlite' | 'postgres' | 'mysql', ...links: [parent: SqlType, child: SqlType][]): string | undefined => {
+      class Child { declare static id: Column<number, Child> }
+      class Parent {}
+      const col = (model: object, name: string): Column<unknown, unknown> => (model as Record<string, Column<unknown, unknown>>)[name];
+      for (const c of [Child, Parent]) column.number({ primaryKey: true })(c.prototype, 'id');
+      links.forEach(([parent, child], i) => { FAMILY[parent]()(Parent.prototype, `p${i}`); FAMILY[child]()(Child.prototype, `c${i}`); });
+      hasMany((() => { const keys = links.map((_, i) => [col(Parent, `p${i}`), col(Child, `c${i}`)]); return keys.length === 1 ? keys[0] : keys; }) as never)(Parent.prototype, 'children');
+      model('compared_children')(Child);
+      model('compared_parents')(Parent);
+      const columnTypes = Object.fromEntries(links.flatMap(([parent, child], i) => [[`p${i}`, parent], [`c${i}`, child]]));
+      const { source } = emitBehaviorModule({ behavior: 'Compared', dialect, endpoints: { it: { kind: 'read', model: Parent as never, with: ['children'] } }, models: () => Child as never, columnOptions: { columnTypes } });
+      keys = /const childrenKeys: (\S+) =/.exec(source)?.[1];
+      return /childrenGraph: (\{[^}]*\})/.exec(site(source))?.[1];
+    };
+    for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
+      expect([compared(dialect, ['INTEGER', 'INTEGER']), compared(dialect, ['BIGINT', 'INTEGER']), compared(dialect, ['UUID', 'TEXT'])]).toEqual([undefined, undefined, undefined]);
+      expect(compared(dialect, ['INTEGER', 'DOUBLE'])).toBe('{ compare: ["number"] }');
+      expect(compared(dialect, ['BOOLEAN', 'INTEGER'])).toBe('{ compare: ["number"] }');
+      expect(compared(dialect, ['INTEGER', 'TEXT'])).toBe('{ compare: ["text"] }');
+      expect(compared(dialect, ['NUMERIC', 'INTEGER'])).toBe('{ compare: ["text"] }');
+      // A composite key names every column, in the order of the key.
+      expect(compared(dialect, ['INTEGER', 'INTEGER'], ['TEXT', 'BIGINT'])).toBe('{ compare: [null,"text"] }');
+      expect(keys).toBe('WireValue[][]'); // bc has no type for a tuple of different types
+      // PostgreSQL writes a boolean as true / false, the others keep it as 1 / 0.
+      expect(compared(dialect, ['BOOLEAN', 'TEXT'])).toBe(`{ compare: ["${dialect === 'postgres' ? 'text' : 'digits'}"] }`);
+      // A key that finds no row of a text column is warned of, once for a relation; one that does is not.
+      const about = (type: string, i = 0): string[] => [`Parent.children: the key p${i} (${type}) is matched against c${i}, a text column. Rows may not be found, or the read may fail. Declare both with the same type.`];
+      expect(warnings(dialect, ['BOOLEAN', 'TEXT'])).toEqual(about('BOOLEAN'));
+      expect(warnings(dialect, ['DOUBLE', 'TEXT'])).toEqual(about('DOUBLE'));
+      expect(warnings(dialect, ['INTEGER', 'TEXT'])).toEqual(dialect === 'mysql' ? [] : about('INTEGER'));
+      expect(warnings(dialect, ['INTEGER', 'INTEGER'], ['INTEGER', 'TEXT'])).toEqual(dialect === 'sqlite' ? about('INTEGER', 1) : []);
+      expect(warnings(dialect, ['INTEGER', 'INTEGER'], ['BOOLEAN', 'TEXT'])).toEqual(dialect === 'postgres' ? [] : about('BOOLEAN', 1));
+      for (const link of [['TEXT', 'INTEGER'], ['TEXT', 'DOUBLE'], ['TEXT', 'BOOLEAN'], ['INTEGER', 'DOUBLE'], ['INTEGER', 'NUMERIC'], ['UUID', 'TEXT']] as const) expect(warnings(dialect, [...link])).toEqual([]);
+    }
+    warn.mockRestore();
   });
 
   it('sends what a statement asks of its connection to its preparation', () => {

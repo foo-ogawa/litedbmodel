@@ -7,14 +7,16 @@ mod postgres;
 mod sqlite;
 
 use litedbmodel_runtime::{
-    build_routing_config, clear_middlewares, for_driver, for_routing, mysql_pool_factory,
-    pg_pool_factory, register_middleware, seam_execute, seam_run, transaction_on,
-    with_ambient_context, BehaviorError, ConfigDialect, ConnectionConfig, ConnectionRegistry,
-    ConnectionSetup, ExecutionContext, MiddlewareDescriptor, ReaderWriterPools, RoutingConfig,
-    RoutingHandle, SqlFailure, SqlHookFn, SqlNext, SqliteDriver, StatementIntent, StickyOptions,
-    TransactionOptions, TxDialect, Value, WireValue, WriterStickyClock,
+    build_routing_config, create_middleware, for_driver, for_routing, mysql_pool_factory,
+    pg_pool_factory, seam_execute, seam_run, sql_failure_of, transaction, use_middleware,
+    with_ambient_context, with_middleware_scope, BehaviorError, BoxFuture, ConfigDialect,
+    ConnectionConfig, ConnectionRegistry, ConnectionSetup, ConstraintKind, Driver,
+    ExecutionContext, Next, ReaderWriterPools, RoutingConfig, SeamResult, SqlFailure, SqlHook,
+    SqliteDriver, StatementIntent, StickyOptions, TransactionOptions, TxDialect, Value, WireValue,
+    WriterStickyClock,
 };
 use serde_json::{json, Map, Value as Json};
+use std::sync::{Arc, Mutex};
 
 type Outcome = Result<Json, BehaviorError>;
 
@@ -76,10 +78,24 @@ fn cell(v: &WireValue) -> Json {
     }
 }
 fn failure(e: &BehaviorError) -> Json {
-    json!({ "e": { "code": e.code, "name": "BehaviorError", "message": e.message } })
-}
-fn sql_failure(e: &SqlFailure) -> Json {
-    json!({ "e": { "code": "SqlFailure", "name": "SqlFailure", "kind": e.kind, "message": e.message } })
+    let code = if e.code == "SQL_FAILURE" {
+        "SqlFailure"
+    } else {
+        &e.code
+    };
+    let mut out = json!({ "code": code, "name": "BehaviorError", "message": e.message });
+    if let Some(f) = sql_failure_of(e) {
+        out["kind"] = json!(f.kind);
+        if let Some(constraint) = f.constraint {
+            out["constraint"] = json!(match constraint {
+                ConstraintKind::Unique => "unique",
+                ConstraintKind::ForeignKey => "foreign_key",
+                ConstraintKind::NotNull => "not_null",
+                ConstraintKind::Check => "check",
+            });
+        }
+    }
+    json!({ "e": out })
 }
 fn attempt(r: Outcome) -> Json {
     match r {
@@ -87,113 +103,142 @@ fn attempt(r: Outcome) -> Json {
         Err(e) => failure(&e),
     }
 }
-
 fn intent(write: bool) -> StatementIntent {
     StatementIntent { write, db: None }
 }
+async fn exec(ctx: &ExecutionContext, sql: &str) -> Result<(), SqlFailure> {
+    seam_run(ctx, sql, &[], &intent(true)).await.map(|_| ())
+}
+async fn rows(ctx: &ExecutionContext, sql: &str) -> Outcome {
+    let rows = seam_execute(ctx, sql, &[], &intent(false)).await?;
+    Ok(rows.iter().map(cell).collect())
+}
+fn list(s: &Json) -> &[Json] {
+    s.as_array().map(Vec::as_slice).unwrap_or_default()
+}
 
-/// 手順を流す。本体の最後の呼び出しの失敗は、本体の外へ出す（途中の失敗は、受け止めて続ける）。
-fn steps(
-    dialect: &str,
-    ctx: &ExecutionContext,
-    list: &[Json],
-    in_tx: bool,
-) -> (Vec<Json>, Option<BehaviorError>) {
-    let mut got = Vec::new();
-    for (i, s) in list.iter().enumerate() {
-        let sql = s["sql"].as_str().unwrap_or_default();
-        match s["do"].as_str().unwrap() {
-            "sql" => got.push(match seam_run(ctx, sql, &[], &intent(true)) {
-                Ok(_) => json!({ "v": null }),
-                Err(e) => sql_failure(&e),
-            }),
-            "query" => got.push(match seam_execute(ctx, sql, &[], &intent(false)) {
-                Ok(rows) => json!({ "v": rows.iter().map(cell).collect::<Vec<_>>() }),
-                Err(e) => sql_failure(&e),
-            }),
-            "tx" => got.push(tx(dialect, ctx, s)),
-            "watch" => got.push(watch(dialect, ctx, s)),
-            _ => {
-                let r = with_ambient_context(ctx, || {
-                    call(dialect, s["call"].as_u64().unwrap() as usize)
-                });
-                let failed = r.as_ref().err().cloned();
-                got.push(attempt(r));
-                if in_tx && failed.is_some() && i == list.len() - 1 {
-                    return (got, failed);
+struct Run {
+    dialect: &'static str,
+    /// 直前のトランザクションの本体に渡された ctx。
+    late: Mutex<Option<ExecutionContext>>,
+}
+impl Run {
+    fn call(&self, ctx: &ExecutionContext, s: &Json) -> BoxFuture<'static, Outcome> {
+        let n = s["call"].as_u64().unwrap() as usize;
+        Box::pin(with_ambient_context(ctx, call(self.dialect, n)))
+    }
+
+    /// 手順を流す。本体の最後の呼び出しの失敗は、本体の外へ出す（途中の失敗は、受け止めて続ける）。
+    fn steps<'a>(
+        &'a self,
+        ctx: &'a ExecutionContext,
+        steps: &'a [Json],
+        in_tx: bool,
+    ) -> BoxFuture<'a, (Vec<Json>, Option<BehaviorError>)> {
+        Box::pin(async move {
+            let mut got = Vec::new();
+            for (i, s) in steps.iter().enumerate() {
+                let sql = s["sql"].as_str().unwrap_or_default();
+                match s["do"].as_str().unwrap() {
+                    "sql" => got.push(attempt(
+                        exec(ctx, sql).await.map(|()| Json::Null).map_err(Into::into),
+                    )),
+                    "query" => got.push(attempt(rows(ctx, sql).await)),
+                    "tx" => got.push(self.tx(ctx, s).await),
+                    "watch" => got.push(self.watch(ctx, s).await),
+                    "together" => {
+                        let calls = list(&s["calls"]).iter();
+                        let running: Vec<_> =
+                            calls.map(|c| tokio::spawn(self.call(ctx, c))).collect();
+                        let mut out = Vec::new();
+                        for one in running {
+                            out.push(attempt(one.await.expect("task")));
+                        }
+                        got.push(Json::Array(out));
+                    }
+                    "after" => {
+                        let late = self.late.lock().unwrap().clone();
+                        got.push(attempt(
+                            self.call(&late.expect("終わったトランザクション"), s).await,
+                        ));
+                    }
+                    _ => {
+                        let r = self.call(ctx, s).await;
+                        let failed = r.as_ref().err().cloned();
+                        got.push(attempt(r));
+                        if in_tx && failed.is_some() && i == steps.len() - 1 {
+                            return (got, failed);
+                        }
+                    }
                 }
             }
-        }
+            (got, None)
+        })
     }
-    (got, None)
-}
 
-/// 通った文の最初の語を書き留める middleware を付けて流す。
-fn watch(dialect: &str, ctx: &ExecutionContext, s: &Json) -> Json {
-    let sees = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let (seen, refuse) = (sees.clone(), s["refuse"].as_str().map(str::to_string));
-    register_middleware(MiddlewareDescriptor::sql_only(Box::new(SqlHookFn(
-        move |sql: &str, params: &[Value], next: &SqlNext| {
-            let word = sql
-                .split_whitespace()
-                .next()
-                .unwrap_or_default()
-                .to_uppercase();
-            seen.lock().unwrap().push(word.clone());
-            if refuse.as_deref() == Some(word.as_str()) {
-                return Err(stop("refused"));
-            }
-            next(sql, params)
-        },
-    ))));
-    let (got, _) = steps(dialect, ctx, s["steps"].as_array().unwrap(), false);
-    clear_middlewares();
-    let sees = sees.lock().unwrap().clone();
-    json!({ "steps": got, "sees": sees })
-}
-
-fn stop(message: &str) -> SqlFailure {
-    SqlFailure {
-        kind: "driver_error".into(),
-        policy: "fail".into(),
-        sqlite_code: None,
-        message: message.into(),
+    /// 通った文の最初の語を書き留める middleware を付けて流す。
+    async fn watch(&self, ctx: &ExecutionContext, s: &Json) -> Json {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let watcher = Watcher {
+            seen: seen.clone(),
+            refuse: s["refuse"].as_str().map(str::to_string),
+        };
+        let (got, _) = with_middleware_scope(async {
+            use_middleware(&create_middleware(Some(watcher), None::<fn()>));
+            self.steps(ctx, list(&s["steps"]), false).await
+        })
+        .await;
+        let sees = seen.lock().unwrap().clone();
+        json!({ "steps": got, "sees": sees })
     }
-}
 
-fn tx(dialect: &str, ctx: &ExecutionContext, s: &Json) -> Json {
-    let kind = match dialect {
-        "postgres" => TxDialect::Postgres,
-        "mysql" => TxDialect::Mysql,
-        _ => TxDialect::Sqlite,
-    };
-    let inner = std::cell::RefCell::new((Vec::new(), None));
-    let rollback = s["end"] == "rollback";
-    let r = transaction_on(
-        ctx,
-        s["connection"].as_str(),
-        kind,
-        &TransactionOptions::default(),
-        |t| {
-            let out = steps(dialect, t, s["steps"].as_array().unwrap(), true);
-            let failed = out.1.clone();
-            *inner.borrow_mut() = out;
+    async fn tx(&self, ctx: &ExecutionContext, s: &Json) -> Json {
+        let dialect = TxDialect::parse(self.dialect).unwrap();
+        let steps = Mutex::new(Vec::new());
+        let ctx = match s["connection"].as_str() {
+            Some(name) => ctx.with_connection_name(Some(name)),
+            None => ctx.clone(),
+        };
+        let options = TransactionOptions::default();
+        let inner = &steps;
+        let r = transaction(&ctx, dialect, &options, |t| async move {
+            *self.late.lock().unwrap() = Some(t.clone());
+            let (got, failed) = self.steps(&t, list(&s["steps"]), true).await;
+            *inner.lock().unwrap() = got;
             match failed {
-                Some(e) => Err(stop(&e.message)),
-                None if rollback => Err(stop("rollback")),
+                Some(e) => Err(e),
+                None if s["end"] == "rollback" => Err(BehaviorError::new("ROLLBACK", "")),
                 None => Ok(()),
             }
-        },
-    );
-    let (got, failed) = inner.into_inner();
-    let mut out = match (r, failed) {
-        (Ok(()), _) => json!({ "v": null }),
-        (Err(_), Some(e)) => failure(&e),
-        (Err(e), None) if rollback && e.message == "rollback" => json!({ "v": null }),
-        (Err(e), None) => sql_failure(&e),
-    };
-    out["steps"] = Json::Array(got);
-    out
+        });
+        let mut out = match r.await {
+            Err(e) if e.code != "ROLLBACK" => failure(&e),
+            _ => json!({ "v": null }),
+        };
+        out["steps"] = Json::Array(steps.into_inner().unwrap());
+        out
+    }
+}
+
+struct Watcher {
+    seen: Arc<Mutex<Vec<String>>>,
+    refuse: Option<String>,
+}
+impl SqlHook for Watcher {
+    async fn wrap(
+        &self,
+        sql: &str,
+        params: &[Value],
+        next: Next<'_>,
+    ) -> Result<SeamResult, SqlFailure> {
+        let word = sql.split_whitespace().next().unwrap_or_default();
+        let word = word.to_uppercase();
+        self.seen.lock().unwrap().push(word.clone());
+        if self.refuse.as_ref() == Some(&word) {
+            return Err(SqlFailure::new("refused"));
+        }
+        next.run(sql, params).await
+    }
 }
 
 fn env(k: &str, d: &str) -> String {
@@ -203,7 +248,7 @@ fn env(k: &str, d: &str) -> String {
         .unwrap_or_else(|| d.to_string())
 }
 /// runtime が作る pool。`change` は、つなぐ先を替える。
-fn built(dialect: &str, change: impl FnOnce(&mut ConnectionConfig)) -> RoutingHandle {
+async fn built(dialect: &str, change: impl FnOnce(&mut ConnectionConfig)) -> Arc<RoutingConfig> {
     let my = dialect == "mysql";
     let at =
         |pg: &str, mysql: &str, dp: &str, dm: &str| if my { env(mysql, dm) } else { env(pg, dp) };
@@ -240,54 +285,67 @@ fn built(dialect: &str, change: impl FnOnce(&mut ConnectionConfig)) -> RoutingHa
         ..Default::default()
     };
     change(&mut config);
-    let (pg, mysql) = (pg_pool_factory(), mysql_pool_factory());
     let setup = ConnectionSetup {
         name: None,
         config,
-        pool_factory: if my { &mysql } else { &pg },
+        pool_factory: if my {
+            &mysql_pool_factory
+        } else {
+            &pg_pool_factory
+        },
         separate_writer: false,
     };
-    build_routing_config(vec![setup], StickyOptions::default()).expect("接続")
+    build_routing_config(vec![setup], StickyOptions::default())
+        .await
+        .expect("接続")
 }
-fn server<R>(dialect: &str, max_pool: Option<u32>, f: impl FnOnce(&ExecutionContext) -> R) -> R {
-    let handle = built(dialect, |c| {
+async fn server(dialect: &str, max_pool: Option<u32>) -> ExecutionContext {
+    let routing = built(dialect, |c| {
         if max_pool.is_some() {
             c.max_pool = max_pool;
         }
     });
-    f(&for_routing(handle.routing()).expect("接続"))
+    for_routing(routing.await).expect("接続")
 }
 
-/// 4 つの DB を、既定と main の、読み取り用と書き込み用にする。
-fn routes<R>(dialect: &str, f: impl FnOnce(&ExecutionContext) -> R) -> R {
-    let made = ["dr", "dw", "mr", "mw"].map(|site| {
-        built(dialect, |c| {
+const SITES: [&str; 4] = ["dr", "dw", "mr", "mw"];
+/// 4 つの DB の 1 つ。SQLite は 1 つずつ別のファイルで、互いに attach する。
+async fn site(dialect: &str, name: &str, folder: &str, table: &str) -> Arc<dyn Driver> {
+    if dialect != "sqlite" {
+        let routing = built(dialect, |c| {
             if dialect == "mysql" {
-                c.database = Some(format!("scp_confm_{site}"));
+                c.database = Some(format!("scp_confm_{name}"));
             } else {
-                c.search_path = Some(format!("confm_{site}"));
+                c.search_path = Some(format!("confm_{name}"));
             }
-        })
-    });
-    let pool = |i: usize| {
-        made[i]
-            .routing()
-            .registry
-            .pair_for(None)
-            .expect("接続")
-            .writer
-            .clone()
-    };
-    let registry = ConnectionRegistry::from_default(ReaderWriterPools::split(pool(0), pool(1)))
-        .add("main", ReaderWriterPools::split(pool(2), pool(3)))
+        });
+        let routing = routing.await;
+        return routing.registry.pair_for(None).expect("接続").writer.clone();
+    }
+    let driver = Arc::new(SqliteDriver::open(&format!("{folder}/{name}")).expect("接続"));
+    let ctx = for_driver(driver.clone());
+    let attach = SITES.map(|other| format!("ATTACH '{folder}/{other}' AS confm_{other}"));
+    for sql in [table.to_string()].iter().chain(&attach) {
+        exec(&ctx, sql).await.unwrap_or_else(|e| panic!("{sql}: {}", e.message));
+    }
+    driver
+}
+/// 4 つの DB を、既定と main の、読み取り用と書き込み用にする。
+async fn routes(dialect: &str, folder: &str, table: &str) -> ExecutionContext {
+    let mut pools = Vec::new();
+    for name in SITES {
+        pools.push(site(dialect, name, folder, table).await);
+    }
+    let pair = |r: usize, w: usize| ReaderWriterPools::split(pools[r].clone(), pools[w].clone());
+    let registry = ConnectionRegistry::from_default(pair(0, 1))
+        .add("main", pair(2, 3))
         .build()
         .expect("接続");
-    let routing = RoutingConfig {
+    for_routing(Arc::new(RoutingConfig {
         registry,
         sticky: WriterStickyClock::new(StickyOptions::default()),
-    };
-    let r = f(&for_routing(&routing).expect("接続"));
-    r
+    }))
+    .expect("接続")
 }
 
 /// `Cargo.lock` の版。
@@ -298,65 +356,77 @@ fn locked(name: &str) -> String {
 }
 
 fn main() {
+    let threads = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("tokio");
     let out = std::env::args().nth(1).unwrap();
+    // 手順は入れ子になるので、最初の task から worker の thread で流す。
+    threads
+        .block_on(threads.spawn(async move { run(&out).await }))
+        .expect("実行役");
+}
+
+async fn run(out: &str) {
     let plan: Json =
         serde_json::from_str(&std::fs::read_to_string(format!("{out}/plan.json")).unwrap())
             .unwrap();
     let texts = |v: &Json| {
-        v.as_array()
-            .unwrap()
+        list(v)
             .iter()
             .map(|s| s.as_str().unwrap().to_string())
             .collect::<Vec<_>>()
     };
     for dialect in ["sqlite", "postgres", "mysql"] {
         let p = &plan[dialect];
-        let run = |ctx: &ExecutionContext| {
-            let version = if dialect == "sqlite" {
-                "SELECT sqlite_version() AS v"
-            } else {
-                "SELECT version() AS v"
+        let ctx = if dialect == "sqlite" {
+            for_driver(Arc::new(
+                SqliteDriver::in_memory(&texts(&p["ddl"]))
+                    .unwrap_or_else(|e| panic!("{}", e.message)),
+            ))
+        } else {
+            server(dialect, None).await
+        };
+        let version = if dialect == "sqlite" {
+            "SELECT sqlite_version() AS v"
+        } else {
+            "SELECT version() AS v"
+        };
+        let v = rows(&ctx, version).await.unwrap_or_else(|e| panic!("{}", e.message));
+        let driver = locked(match dialect {
+            "sqlite" => "rusqlite",
+            "postgres" => "tokio-postgres",
+            _ => "sqlx-mysql",
+        });
+        println!(
+            "{}",
+            json!({ "dialect": dialect, "driver": driver, "db": v[0]["o"]["v"], "runtime": "rust" })
+        );
+        for c in list(&p["cases"]) {
+            if texts(&c["except"]).iter().any(|l| l == "rust") {
+                continue;
+            }
+            for s in texts(&p["reset"]) {
+                exec(&ctx, &s).await.unwrap_or_else(|e| panic!("{s}: {}", e.message));
+            }
+            let folder = format!("{out}/rust-sites-{}", c["n"]);
+            let own = match c["maxPool"].as_u64() {
+                _ if c["routes"] == true => {
+                    let _ = std::fs::remove_dir_all(&folder);
+                    std::fs::create_dir_all(&folder).unwrap();
+                    routes(dialect, &folder, p["site"].as_str().unwrap()).await
+                }
+                Some(n) if dialect != "sqlite" => server(dialect, Some(n as u32)).await,
+                _ => ctx.clone(),
             };
-            let v = seam_execute(ctx, version, &[], &intent(false)).unwrap();
-            let driver = locked(match dialect {
-                "sqlite" => "rusqlite",
-                "postgres" => "tokio-postgres",
-                _ => "sqlx-mysql",
-            });
+            let run = Run { dialect, late: Mutex::new(None) };
+            let (got, _) = run.steps(&own, list(&c["steps"]), false).await;
             println!(
                 "{}",
-                json!({ "dialect": dialect, "driver": driver, "db": cell(&v[0])["o"]["v"], "runtime": "rust" })
+                json!({ "dialect": dialect, "case": c["n"], "got": got })
             );
-            for c in p["cases"].as_array().unwrap() {
-                if texts(&c["except"]).iter().any(|l| l == "rust") {
-                    continue;
-                }
-                for s in texts(&p["reset"]) {
-                    seam_run(ctx, &s, &[], &intent(true))
-                        .unwrap_or_else(|e| panic!("{s}: {}", e.message));
-                }
-                let list = c["steps"].as_array().unwrap();
-                let got = match c["maxPool"].as_u64() {
-                    _ if c["routes"] == true => {
-                        routes(dialect, |own| steps(dialect, own, list, false).0)
-                    }
-                    Some(n) if dialect != "sqlite" => server(dialect, Some(n as u32), |own| {
-                        steps(dialect, own, list, false).0
-                    }),
-                    _ => steps(dialect, ctx, list, false).0,
-                };
-                println!(
-                    "{}",
-                    json!({ "dialect": dialect, "case": c["n"], "got": got })
-                );
-            }
-        };
-        if dialect == "sqlite" {
-            let driver = SqliteDriver::in_memory(&texts(&p["ddl"]))
-                .unwrap_or_else(|e| panic!("{}", e.message));
-            run(&for_driver(&driver));
-        } else {
-            server(dialect, None, run);
+            drop((run, own));
+            let _ = std::fs::remove_dir_all(&folder);
         }
     }
 }

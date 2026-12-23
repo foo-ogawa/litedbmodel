@@ -3,6 +3,7 @@
  *
  * 4 つの DB に同じ名前の表を置き、どこに行が入ったかを数える。名前の印（`dr` など）は、どこから読んだかを示す。
  */
+import { DirectLeaves } from '../../src/scp/emit/direct';
 import type { Dialect, Expect, Step, Value } from './model';
 import { query, sql, value } from './model';
 
@@ -29,18 +30,24 @@ export function landed(d: Dialect, rows: Partial<Record<Site, number>>, names: P
 }
 
 // ── 手で書いた入口 ──
-interface Hand { readonly write: boolean; readonly db: string | null; readonly name: string; readonly params: readonly { name: string; type: string }[]; readonly returnType: string; readonly body: string }
-/** `write` を書いた文は書き込み用へ、書かない文は読み取り用へ行く。`db` は、名前付きの DB。 */
-const options = (write: boolean | null, db: string | null): string =>
-  `{ db: ${JSON.stringify(db)}, write: ${write === null ? 'null' : `{ returning: ${write} }`}, whereDynamic: null, guard: null }`;
+interface Hand { readonly write: boolean; readonly db: string | null; readonly name: string; readonly params: readonly { name: string; type: string }[]; readonly returnType: string; readonly body: string; readonly site: string }
 const ID_NAME = [{ name: 'id', type: 'Int' }, { name: 'name', type: 'string' }];
 const ID_GRP = [{ name: 'id', type: 'Int' }, { name: 'grp', type: 'Int' }];
-const hand = (name: string, row: 'HandRow' | 'HandSummary', text: string, params: Hand['params'], order: readonly string[], write: boolean | null = null, db: string | null = null): Hand => ({
-  name, params, write: write !== null, db, returnType: `${row}[]`,
-  body: `const rows: ${row}[] = Db.executeSQL(${JSON.stringify(text)}, [${order.join(', ')}]${write === null && db === null ? '' : `, ${options(write, db)}`}) as ${row}[];\n    return rows;`,
-});
+const HAND_COLUMNS = [{ name: 'id', sqlType: 'INT NOT NULL' }, { name: 'name', sqlType: 'TEXT' }];
 
 export function handWritten(d: Dialect): readonly Hand[] {
+  return declared(d).entries;
+}
+/** 入口と、その文の宣言（生成器と同じ物を使う）。 */
+function declared(d: Dialect): { readonly entries: readonly Hand[]; readonly leaves: DirectLeaves } {
+  const leaves = new DirectLeaves(d);
+  /** `write` を書いた文は書き込み用へ、書かない文は読み取り用へ行く。`db` は、名前付きの DB。 */
+  const hand = (name: string, row: 'HandRow' | 'HandSummary', text: string, params: Hand['params'], order: readonly string[], write: boolean | null = null, db: string | null = null): Hand => {
+    const values = order.map((o) => ({ expr: o, type: params.find((p) => p.name === o)!.type }));
+    const statement = { sql: text, values, ...(db === null ? {} : { db }), ...(write === null ? {} : { write: { returning: write } }) };
+    const { call, site } = row === 'HandRow' ? leaves.rows(name, statement, { type: row, count: 'many', columns: HAND_COLUMNS }) : leaves.summary(name, statement, row);
+    return { name, params, write: write !== null, db, returnType: row === 'HandRow' ? `${row}[]` : row, body: `return ${call};`, site };
+  };
   // MySQL の RETURNING は、主キーを文の終わりの注記で伝える。
   const back = ` RETURNING id, name${d === 'mysql' ? ' /*scp:pk=id;ai=*/' : ''}`;
   const insert = `INSERT INTO ${TABLE} (id, name) VALUES (?, ?)`;
@@ -48,7 +55,7 @@ export function handWritten(d: Dialect): readonly Hand[] {
     ? `WITH picked AS (SELECT 0 AS id) UPDATE ${TABLE} JOIN picked ON ${TABLE}.id = picked.id SET ${TABLE}.name = ?`
     : `WITH given AS (SELECT ${d === 'postgres' ? 'CAST(? AS INT) AS id, CAST(? AS TEXT) AS name' : '? AS id, ? AS name'}) INSERT INTO ${TABLE} (id, name) SELECT id, name FROM given WHERE true`;
   const both = ['id', 'name'];
-  return [
+  const entries = [
     hand('handRead', 'HandRow', `SELECT id, name FROM ${TABLE} WHERE id = ?`, [ID_NAME[0]], ['id']),
     hand('handReadMain', 'HandRow', `SELECT id, name FROM ${TABLE} WHERE id = ?`, [ID_NAME[0]], ['id'], null, 'main'),
     hand('handInsert', 'HandSummary', insert, ID_NAME, both, false),
@@ -67,13 +74,16 @@ export function handWritten(d: Dialect): readonly Hand[] {
     ]),
     hand('handInsertUnmarked', 'HandRow', `${insert}${d === 'mysql' ? '' : ' RETURNING id, name'}`, ID_NAME, both),
   ];
+  return { entries, leaves };
 }
 /** 生成器が作った源に、手で書いた入口を足す。 */
 export function withHandWritten(source: string, d: Dialect): string {
+  const { entries, leaves } = declared(d);
   const at = source.lastIndexOf('}');
-  const methods = handWritten(d).map((h) => `  @behavior static ${h.name}(${h.params.map((p) => `${p.name}: ${p.type}`).join(', ')}): ${h.returnType} {\n    ${h.body}\n  }\n`).join('');
-  return `${source.slice(0, at)}${methods}}\ninterface HandRow { id: Int; name: string | null }\ninterface HandSummary { changes: Int; lastInsertRowid: Int }\n`;
+  const methods = entries.map((h) => `  @behavior({ nativeCalls: { return: ${h.site} } }) static async ${h.name}(${h.params.map((p) => `${p.name}: ${p.type}`).join(', ')}): Promise<${h.returnType}> {\n    ${h.body}\n  }\n`).join('');
+  return `${source.slice(0, at)}${methods}}\ninterface HandRow { id: Int; name: string | null }\ninterface HandSummary { changes: Int; lastInsertRowid: Int }\n`
+    .replace('class Statements {\n', () => `${leaves.render().replace(/\}$/, '')}\n`);
 }
 
-/** 手で書いた入口が返す物。件数で形が変わらず、いつも一覧。 */
-export const summary = (changes: number): Expect => value([{ changes: BigInt(changes) }]);
+/** 手で書いた、行を返さない入口が返す物。行を返す入口は、件数で形が変わらず、いつも一覧。 */
+export const summary = (changes: number): Expect => value({ changes: BigInt(changes) });

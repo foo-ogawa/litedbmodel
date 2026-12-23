@@ -1006,6 +1006,8 @@ class TenantPostModel extends DBModel {
 }
 ```
 
+Declare the two columns of a key with the same type. In the generated code a number or boolean key matched against a text column may find no rows, or fail; `emitBehaviorModule` warns of such a relation. Where a fractional number is matched against its text (`1.5` and `'1.5'`), this holds from 0.0001 up to 1e15 and up to 15 significant digits.
+
 ### Transparent N+1 Prevention
 
 When `find()` returns multiple records, batch loading is **automatic** — no eager loading specification needed:

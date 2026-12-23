@@ -3,9 +3,10 @@
  */
 import 'reflect-metadata';
 import type { Column } from '../../src/Column';
-import { belongsTo, column, hasMany, model } from '../../src/decorators';
+import { belongsTo, column, hasMany, hasOne, model } from '../../src/decorators';
 import type { DeriveColumnsOptions, DialectName, EmitSpec, Endpoint, EndpointSet, ModelClassLike } from '../../src/scp/index';
 import { emitSpecFor } from '../harness';
+import { linkDdl, linkDeclarations, linkTables } from './keys';
 import { createSites, dropSites, handWritten } from './routes';
 import { KEY_TYPES, typesOf, type TypeRow } from './values';
 
@@ -36,6 +37,10 @@ class MxPart {
 
   @belongsTo(() => [MxPart.item_id, MxItem.id])
   declare item: Promise<MxItem | null>;
+
+  /** 親の側のキーが重なる。並びの最初の 1 件が付く。 */
+  @belongsTo(() => [MxPart.item_id, MxLoose.code], { order: () => MxLoose.label.asc() })
+  declare owner: Promise<MxLoose | null>;
 }
 
 @model('confm_tags')
@@ -50,6 +55,9 @@ class MxTag {
 /** 2 列の主キー。 */
 @model('confm_pairs')
 class MxPair {
+  declare static a: Column<number, MxPair>;
+  declare static b: Column<number, MxPair>;
+  declare static label: Column<string, MxPair>;
   @column.number({ primaryKey: true }) a?: number;
   @column.number({ primaryKey: true }) b?: number;
   @column.text() label?: string;
@@ -66,12 +74,33 @@ class MxAuto {
 /** 主キーと宣言した列が、表では一意でない。 */
 @model('confm_loose')
 class MxLoose {
+  declare static label: Column<string, MxLoose>;
   declare static code: Column<number, MxLoose>;
   @column.number({ primaryKey: true }) code?: number;
   @column.text() label?: string;
 
   @hasMany(() => [MxLoose.code, MxPart.item_id], { order: () => MxPart.id.asc() })
   declare parts: Promise<MxPart[]>;
+
+  /** 1 件だけ付ける側。並びの最初が付く。 */
+  @hasOne(() => [MxLoose.code, MxPart.item_id], { order: () => MxPart.id.desc() })
+  declare last: Promise<MxPart | null>;
+}
+
+/** 2 列の主キーと宣言した列が、表では一意でない。 */
+@model('confm_loose_pairs')
+class MxLoosePair {
+  declare static a: Column<number, MxLoosePair>;
+  declare static b: Column<number, MxLoosePair>;
+  @column.number({ primaryKey: true }) a?: number;
+  @column.number({ primaryKey: true }) b?: number;
+  @column.text() label?: string;
+
+  @hasMany(() => [[MxLoosePair.a, MxPair.a], [MxLoosePair.b, MxPair.b]], { order: () => MxPair.label.asc() })
+  declare pairs: Promise<MxPair[]>;
+
+  @hasOne(() => [[MxLoosePair.a, MxPair.a], [MxLoosePair.b, MxPair.b]])
+  declare pair: Promise<MxPair | null>;
 }
 
 /** 行の追加を、trigger が取りやめる（MySQL は、別のキーで書く）。 */
@@ -155,6 +184,12 @@ const COMMON: EndpointSet = {
   partWithItem: { kind: 'read', model: MxPart, where: [eq('id')], with: ['item'] },
   partsWithItem: { kind: 'read', model: MxPart, where: [eq('item_id')], order: 'id ASC', with: ['item'] },
   looseWithParts: { kind: 'read', model: MxLoose, order: 'label ASC', with: ['parts'] },
+  // キーが重なる親: 孫の段、1 件だけ付ける側、2 列のキー、view、2 つの親が持つ同じ子の子
+  looseTree: { kind: 'read', model: MxLoose, order: 'label ASC', with: [{ name: 'parts', with: ['tags'] }, { name: 'last', with: ['tags'] }] },
+  loosePairs: { kind: 'read', model: MxLoosePair, order: 'label ASC', with: ['pairs', 'pair'] },
+  viewTwice: { kind: 'read', model: MxItem, select: ['id', 'name'], view: { query: 'SELECT id, name FROM confm_items UNION ALL SELECT id, name FROM confm_items' }, order: 'id ASC', with: [{ name: 'parts', with: ['tags'] }] },
+  partsWithSiblings: { kind: 'read', model: MxPart, order: 'id ASC', with: [{ name: 'item', with: ['parts'] }] },
+  partsWithOwner: { kind: 'read', model: MxPart, order: 'id ASC', with: ['owner'] },
   // ── 作成 ──
   createItem: { kind: 'create', model: MxItem, values: values('id', 'grp', 'name', 'qty') },
   createItemBack: { kind: 'create', model: MxItem, values: values('id', 'grp', 'name', 'qty'), returning: ['id', 'name'] },
@@ -204,11 +239,11 @@ const COMMON: EndpointSet = {
 };
 
 /** 型ごとの入口と、DB ごとの全部の宣言。 */
-export function specFor(dialect: DialectName, leafImport: string): EmitSpec {
+export function specFor(dialect: DialectName): EmitSpec {
   const types = typesOf(dialect);
   const Value = valuesModel(types);
   const endpoints: Record<string, Endpoint> = { ...COMMON };
-  const models: Record<string, unknown> = { MxItem, MxPart, MxTag, MxPair, MxAuto, MxLoose, MxDropped, MxRoute, MxNamed };
+  const models: Record<string, unknown> = { MxItem, MxPart, MxTag, MxPair, MxAuto, MxLoose, MxLoosePair, MxDropped, MxRoute, MxNamed };
   const columnTypes: Record<string, string> = { wrong: 'BIGINT' };
   for (const t of types) {
     columnTypes[t.name] = t.declared;
@@ -225,26 +260,30 @@ export function specFor(dialect: DialectName, leafImport: string): EmitSpec {
     models[(child as unknown as { name: string }).name] = child;
     endpoints[`tree_${name}`] = { kind: 'read', model: parent, order: 'id ASC', with: ['children'] };
   }
+  const links = linkDeclarations(dialect);
+  Object.assign(endpoints, links.endpoints);
+  Object.assign(models, links.models);
+  Object.assign(columnTypes, links.columnTypes);
   if (dialect === 'sqlite') {
     const vectors = emitSpecFor('sqlite');
     Object.assign(endpoints, vectors.endpoints);
     Object.assign(columnTypes, vectors.columnOptions?.columnTypes);
     const own = (n: string): ModelClassLike | undefined => models[n] as ModelClassLike | undefined;
-    return { behavior: 'MatrixSqlite', dialect, leafImport, endpoints, models: (n) => own(n) ?? vectors.models!(n), columnOptions: { columnTypes } };
+    return { behavior: 'MatrixSqlite', dialect, endpoints, models: (n) => own(n) ?? vectors.models!(n), columnOptions: { columnTypes } };
   }
   const columnOptions: DeriveColumnsOptions = { columnTypes };
-  return { behavior: `Matrix${dialect[0].toUpperCase()}${dialect.slice(1)}`, dialect, leafImport, endpoints, models: (n) => models[n] as ModelClassLike, columnOptions };
+  return { behavior: `Matrix${dialect[0].toUpperCase()}${dialect.slice(1)}`, dialect, endpoints, models: (n) => models[n] as ModelClassLike, columnOptions };
 }
 
 /** 書き込みの入口と、そのトランザクションを開く名前付きの DB。 */
 export function writesOf(dialect: DialectName): ReadonlyMap<string, string | undefined> {
-  const generated = Object.entries(specFor(dialect, '').endpoints).filter(([, e]) => e.kind !== 'read').map(([name, e]): [string, string | undefined] => [name, e.model === MxNamed ? 'main' : undefined]);
+  const generated = Object.entries(specFor(dialect).endpoints).filter(([, e]) => e.kind !== 'read').map(([name, e]): [string, string | undefined] => [name, e.model === MxNamed ? 'main' : undefined]);
   return new Map([...generated, ...handWritten(dialect).filter((h) => h.write).map((h): [string, string | undefined] => [h.name, h.db ?? undefined])]);
 }
 
 /** 表を消す文と、作る文。どの表も `confm_` で始まる。 */
 export function drop(dialect: DialectName): string[] {
-  const names = ['confm_tags', 'confm_parts', 'confm_items', 'confm_pairs', 'confm_autos', 'confm_loose', 'confm_dropped', 'confm_values', ...KEY_TYPES[dialect].flatMap((k) => [`confm_kc_${k}`, `confm_kp_${k}`])];
+  const names = ['confm_tags', 'confm_parts', 'confm_items', 'confm_pairs', 'confm_autos', 'confm_loose', 'confm_loose_pairs', 'confm_dropped', 'confm_values', ...KEY_TYPES[dialect].flatMap((k) => [`confm_kc_${k}`, `confm_kp_${k}`]), ...linkTables(dialect)];
   return [...names.map((t) => `DROP TABLE IF EXISTS ${t}`), ...(dialect === 'postgres' ? ['DROP FUNCTION IF EXISTS confm_drop_row'] : []), ...dropSites(dialect)];
 }
 
@@ -265,6 +304,8 @@ export function ddl(dialect: DialectName): string[] {
     `CREATE TABLE confm_autos (id ${auto}, name VARCHAR(40) UNIQUE, qty INT)`,
     'CREATE TABLE confm_loose (code INT, label VARCHAR(40))',
     "INSERT INTO confm_loose (code, label) VALUES (1, 'x'), (2, 'y'), (2, 'z')",
+    'CREATE TABLE confm_loose_pairs (a INT, b INT, label VARCHAR(40))',
+    "INSERT INTO confm_loose_pairs (a, b, label) VALUES (1, 2, 'x'), (1, 2, 'y'), (2, 1, 'z')",
     'CREATE TABLE confm_dropped (id INT PRIMARY KEY, label VARCHAR(40))',
     ...{
       postgres: ['CREATE FUNCTION confm_drop_row() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$', 'CREATE TRIGGER confm_drop_row BEFORE INSERT ON confm_dropped FOR EACH ROW EXECUTE FUNCTION confm_drop_row()'],
@@ -277,6 +318,7 @@ export function ddl(dialect: DialectName): string[] {
       const has = types.filter((t) => t.samples[i] !== undefined);
       return `INSERT INTO confm_values (id, k, ${has.map((t) => t.name).join(', ')}) VALUES (${i + 1}, ${i + 1}, ${has.map((t) => t.samples[i].lit).join(', ')})`;
     }),
+    ...linkDdl(dialect),
     ...keys.flatMap((k) => {
       const t = typeOf(k);
       return ['kp', 'kc'].flatMap((p) => [

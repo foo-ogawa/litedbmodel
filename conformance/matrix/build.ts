@@ -100,7 +100,7 @@ function rustValue(v: Value, t: string, mod: string, e: Emitted): string {
 }
 
 /** 手順 `share` は、書き換えてから 2 行目を読む。型が要るので、ここで書き出す。 */
-const rustCall = (c: Call, called: string): string => (c.share === undefined ? `done(${called})` : `${called}.map(|mut r| { r[0].${c.share.field}.as_mut().unwrap().${c.share.column} = Some("changed".to_string()); r[1].${c.share.field}.as_ref().unwrap().${c.share.column}.show() })`);
+const rustCall = (c: Call, called: string): string => (c.share === undefined ? `done(${called}.await)` : `${called}.await.map(|mut r| { r[0].${c.share.field}.as_mut().unwrap().${c.share.column} = Some("changed".to_string()); r[1].${c.share.field}.as_ref().unwrap().${c.share.column}.show() })`);
 
 /** 生成コードは 15 本あり、互いに独立しているので、同時に作る。 */
 const running: Promise<unknown>[] = [];
@@ -117,17 +117,17 @@ let rust = '';
 let goNames = '';
 const rustTable: string[] = [];
 const made = DIALECTS.map((dialect) => {
-  const spec = specFor(dialect, join(ROOT, 'src/scp/leaf-transport.js'));
+  const spec = specFor(dialect);
   const endpoints = emitBehaviorModule(spec);
   const emitted = { source: withHandWritten(endpoints.source, dialect), endpoints: [...endpoints.endpoints, ...handWritten(dialect)] };
   const source = join(OUT, `${dialect}.ts`);
   writeFileSync(source, emitted.source);
   mkdirSync(join(OUT, 'go', dialect), { recursive: true });
-  bc(source, spec.behavior, 'typescript-native', join(OUT, 'ts', `${dialect}.ts`), []);
-  bc(source, spec.behavior, 'python-native', join(OUT, 'py', `matrix_${dialect}.py`), ['--leaf-transport', 'executeSQL=execute_sql', 'pluck=pluck_keys', 'group=group_children', '--leaf-transport-import', 'litedbmodel_runtime.leaves']);
-  bc(source, spec.behavior, 'php-native', join(OUT, 'php', `${dialect}.php`), ['--leaf-transport', 'executeSQL=executeSQL', 'pluck=pluckKeys', 'group=groupChildren', '--leaf-transport-import', 'LiteDbModel\\Runtime\\Leaves']);
-  bc(source, spec.behavior, 'go-typed-native', join(OUT, 'go', dialect, 'behaviors.go'), ['--runtime-import', GO_RT, '--shared-types-import', `${GO_RT}/wire`, '--leaf-transport', 'executeSQL=ExecuteSQL', 'pluck=PluckKeys', 'group=GroupChildren', '--leaf-transport-import', GO_RT]);
-  bc(source, spec.behavior, 'rust-typed-native', join(OUT, 'rust/src', `${dialect}.rs`), ['--runtime-import', 'litedbmodel_runtime', '--shared-types-import', 'litedbmodel_runtime', '--leaf-transport', 'executeSQL=execute_sql', 'pluck=pluck_keys', 'group=group_children']);
+  bc(source, spec.behavior, 'typescript-typed', join(OUT, 'ts', `${dialect}.ts`), ['--runtime-import', 'behavior-contracts/runtime']);
+  bc(source, spec.behavior, 'python-native', join(OUT, 'py', `matrix_${dialect}.py`), []);
+  bc(source, spec.behavior, 'php-native', join(OUT, 'php', `${dialect}.php`), []);
+  bc(source, spec.behavior, 'go-typed-native', join(OUT, 'go', dialect, 'behaviors.go'), ['--runtime-import', GO_RT, '--shared-types-import', `${GO_RT}/wire`]);
+  bc(source, spec.behavior, 'rust-typed-native', join(OUT, 'rust/src', `${dialect}.rs`), ['--runtime-import', 'litedbmodel_runtime', '--shared-types-import', 'litedbmodel_runtime']);
 
   return { dialect, spec, emitted };
 });
@@ -163,7 +163,7 @@ for (const { dialect, spec, emitted } of made) {
     if (!/Row(_|$)|^(Write|Hand)Summary$/.test(name)) continue; // 入口が返す型だけ
     rust += `impl Show for ${dialect}::${name} { fn show(&self) -> Json { object(vec![${[...body.matchAll(/^\s+pub (\w+): .*?\/\/ "(.*)"$/gm)].map(([, f, wireName]) => `(${JSON.stringify(wireName)}, self.${f}.show())`).join(', ')}]) } }\n`;
   }
-  rust += `fn call_${dialect}(n: usize) -> Outcome {\n    match n {\n${calls.map((c) => `        ${c.n} => ${rustCall(c, `${dialect}::${c.entry}(${args(c, (v, t) => rustValue(v, t, dialect, types)).join(', ')})`)},\n`).join('')}        _ => unreachable!(),\n    }\n}\n`;
+  rust += `fn call_${dialect}(n: usize) -> BoxFuture<'static, Outcome> {\n    match n {\n${calls.map((c) => `        ${c.n} => Box::pin(async { ${rustCall(c, `${dialect}::${c.entry}(${args(c, (v, t) => rustValue(v, t, dialect, types)).join(', ')})`)} }),\n`).join('')}        _ => unreachable!(),\n    }\n}\n`;
   rustTable.push(`        "${dialect}" => call_${dialect}(n),`);
 }
 writeFileSync(join(OUT, 'plan.json'), JSON.stringify(plan));
@@ -177,9 +177,9 @@ for (const d of DIALECTS) go = go.replace(`\t"matrix/${d}"`, `\tmatrix${d} "matr
 writeFileSync(join(OUT, 'go', 'calls.go'), `${go}}\n\n// names は、構造体の欄の、宣言した列の名前。\nvar names = map[string]string{\n${goNames}}\n`);
 
 const dependency = (name: string): string => new RegExp(`^${name}\\s*=.*$`, 'm').exec(readFileSync(join(ROOT, 'rust/livedb_runner/Cargo.toml'), 'utf8'))![0];
-writeFileSync(join(OUT, 'rust', 'Cargo.toml'), `[workspace]\n\n[package]\nname = "matrix"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n\n[dependencies]\nlitedbmodel_runtime = { path = ${JSON.stringify(join(ROOT, 'rust/litedbmodel_runtime'))}, default-features = false, features = ["livedb"] }\n${dependency('behavior-contracts')}\n${dependency('serde_json')}\n`);
+writeFileSync(join(OUT, 'rust', 'Cargo.toml'), `[workspace]\n\n[package]\nname = "matrix"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n\n[dependencies]\nlitedbmodel_runtime = { path = ${JSON.stringify(join(ROOT, 'rust/litedbmodel_runtime'))}, default-features = false, features = ["livedb"] }\n${dependency('behavior-contracts')}\n${dependency('serde_json')}\n${dependency('tokio').replace(', optional = true', '')}\n`);
 copyFileSync(join(ROOT, 'rust', 'Cargo.lock'), join(OUT, 'rust', 'Cargo.lock'));
 copyFileSync(join(EXEC, 'main.rs'), join(OUT, 'rust/src', 'main.rs'));
-writeFileSync(join(OUT, 'rust/src', 'calls.rs'), `${rust}pub fn call(dialect: &str, n: usize) -> Outcome {\n    match dialect {\n${rustTable.join('\n')}\n        _ => unreachable!(),\n    }\n}\n`);
+writeFileSync(join(OUT, 'rust/src', 'calls.rs'), `${rust}pub fn call(dialect: &str, n: usize) -> BoxFuture<'static, Outcome> {\n    match dialect {\n${rustTable.join('\n')}\n        _ => unreachable!(),\n    }\n}\n`);
 const total = (d: Dialect): number => (plan[d] as { cases: unknown[] }).cases.length;
 console.log(`matrix: ${DIALECTS.map((d) => `${d} ${total(d)} 件`).join('・')}`);

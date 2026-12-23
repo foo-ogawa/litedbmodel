@@ -76,7 +76,7 @@ import { compileWhere, formatterFor } from '../makesql/compile';
 import { inListPredicate, tupleInPredicate } from '../makesql/json-array';
 import { compileWriteNode } from '../makesql/tx';
 import { deriveReadRow } from '../makesql/outtype';
-import { keyArrayElemScalar, sqlTypeIsNotNull, sqlTypeToBcScalar, type BcScalar, type ColumnTypeResolver } from '../coltype';
+import { keyArrayElemScalar, normalizeSqlTypeToken, sqlTypeIsNotNull, sqlTypeToBcScalar, type BcScalar, type ColumnTypeResolver } from '../coltype';
 import { compileRelationOp, parentKeyCols, relationGuard, targetKeyCols, type RelationDecl } from '../relation';
 import { resolveFindHardLimit } from '../limit-config';
 import {
@@ -207,6 +207,8 @@ class EmitContext {
   private readonly interfaces = new Map<string, string>();
   /** The per-endpoint call contracts, in emission order. */
   readonly contracts: EmittedEndpoint[] = [];
+  /** The relations already warned of. */
+  private readonly warned = new Set<string>();
   /** One leaf for each statement of the module. */
   private readonly direct: DirectLeaves;
 
@@ -352,7 +354,7 @@ class EmitContext {
     const cap = this.bakedFindCap(endpoint);
     const where = endpoint.where ?? [];
     // CLAUDE.md §2: the WHERE splits by ONE property — a BOUNDED predicate is lowered into the static
-    // statement below, only an ACTUALLY-optional one accumulates a plan the leaf assembles per call.
+    // statement below, only an ACTUALLY-optional one accumulates a plan the runtime assembles per call.
     const optional = where.filter(isOptional);
 
     const params: ParamDecl[] = [];
@@ -377,8 +379,8 @@ class EmitContext {
       ...(endpoint.lock === 'update' ? { forUpdate: true } : endpoint.lock === 'share' ? { forShare: true } : {}),
     } satisfies SelectDesc);
 
-    // A SKIP read hands the leaf the statement's HEAD (up to the end of its WHERE region) and puts the
-    // rest — the connector, the tail text and the tail's own bound values — in the plan, so the leaf
+    // A SKIP read hands the runtime the statement's HEAD (up to the end of its WHERE region) and puts the
+    // rest — the connector, the tail text and the tail's own bound values — in the plan, so the runtime
     // CONCATENATES instead of scanning the finished statement for the boundary (#198 / #202). The split
     // comes from the builder that created the boundary (`compileSelect`), never from re-reading its
     // output. A read with no optional predicate carries no plan and therefore the WHOLE statement.
@@ -535,16 +537,32 @@ class EmitContext {
       const type = resultType(this.declareInterface(last ? level.final : `${level.final}With${i + 1}`, obj), level.count);
       const foreign = targetKeyCols(op);
       lines.push(`const ${graphVar}: ${type} = ${this.direct.attach(`${level.base}_${sel.name}Graph`, { parents, children, key, foreign, field: sel.name, single, type })};`);
+      const compare = key.map((c, n) => keyComparison(this.sqlTypeOf(model, c), resolve(decl.targetTable, foreign[n]), this.spec.dialect));
+      if (compare.some((how) => how !== null)) sites[graphVar] = `{ compare: ${JSON.stringify(compare)} }`;
+      this.warnOfTextKey(model, sel.name, key, foreign, resolve, decl.targetTable);
       parents = { expr: graphVar, type };
     });
     return { obj, ...parents };
+  }
+
+  /** Warns, once for a relation, of a key that is bound as its own type and matched against a text column. */
+  private warnOfTextKey(model: ModelClassLike, relation: string, key: readonly string[], foreign: readonly string[], typeOf: ColumnTypeResolver, target: string): void {
+    const name = `${model.name}.${relation}`;
+    const n = key.findIndex((c, i) => missesText(this.sqlTypeOf(model, c), typeOf(target, foreign[i]), this.spec.dialect, key.length > 1));
+    if (n < 0 || this.warned.has(name)) return;
+    this.warned.add(name);
+    console.warn(
+      `${name}: the key ${key[n]} (${this.sqlTypeOf(model, key[n])}) is matched against ${foreign[n]}, a text column. ` +
+        `Rows may not be found, or the read may fail. Declare both with the same type.`,
+    );
   }
 
   /** The TS type of one key of a relation: the parent's column, or the tuple of its columns. */
   private keyTypeOf(model: ModelClassLike, columns: readonly string[]): string {
     const types = [...new Set(columns.map((c) => tsScalar(keyArrayElemScalar(this.sqlTypeOf(model, c)))))];
     if (columns.length === 1) return types[0];
-    return `${types.length === 1 ? types[0] : `(${types.join(' | ')})`}[]`;
+    // bc has no type for "one of several": a tuple of different types is one of opaque values.
+    return `${types.length === 1 ? types[0] : 'WireValue'}[]`;
   }
 
   /** The model's `@hasMany`/`@belongsTo`/`@hasOne` declaration for `name` (the decorator SoT). */
@@ -942,6 +960,29 @@ interface RelationLevel {
   /** The names of the leaves and interfaces are derived from these. */
   readonly base: string;
   readonly final: string;
+}
+
+/**
+ * How the two columns a relation links are compared when they are declared with different types; `null` when they are
+ * alike. A boolean the database keeps as a number is written `1` / `0` there, also when it is compared as text.
+ */
+function keyComparison(parent: string, child: string, dialect: DialectName): 'number' | 'text' | 'digits' | null {
+  const types = [sqlTypeToBcScalar(parent), sqlTypeToBcScalar(child)];
+  if (types[0] === types[1]) return null;
+  if (!types.includes('string')) return 'number';
+  return types.includes('bool') && dialect !== 'postgres' ? 'digits' : 'text';
+}
+
+/**
+ * Whether a key that is not text finds no row of a text column, or fails, in one of the languages. SQLite takes no number
+ * as equal to a text. PostgreSQL's drivers do not send a list of numbers as one of texts, but do send a composite key as
+ * JSON. The text of a float is the language's (`2` or `2.0`), and so is that of a boolean on MySQL.
+ */
+function missesText(key: string, column: string, dialect: DialectName, composite: boolean): boolean {
+  const scalar = sqlTypeToBcScalar(key);
+  if (scalar === 'string' || !['TEXT', 'VARCHAR', 'CHAR', 'CHARACTER', 'CHARACTER VARYING', 'CLOB'].includes(normalizeSqlTypeToken(column))) return false;
+  if (dialect === 'postgres') return !composite || scalar === 'float';
+  return dialect === 'sqlite' || scalar !== 'int';
 }
 
 /** The values a statement binds, each with the type of the parameter or the constant it is. */

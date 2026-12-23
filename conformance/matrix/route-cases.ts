@@ -1,9 +1,9 @@
 /** 文の行き先（読み書きの振り分け・名前付きの DB・手で書いた入口）、middleware、利用者が開いた接続。 */
-import { call, fails, NO_WRITE_CHECK, NONE, one, ownTx, query, row, rows, tx, wrote, type Case, type Dialect, type Except, type Step } from './model';
+import { call, fails, NONE, one, ownTx, query, row, rows, tx, wrote, type Case, type Dialect, type Except, type Step } from './model';
 import { landed, resetSites, summary } from './routes';
 
 /** SQLite で、文ごとに接続を選ぶ口が無い言語。 */
-const ONE_SQLITE: Except = { 'ts/sqlite': '同期の入口は、渡した 1 つの接続だけを使う', 'rust/sqlite': 'SQLite の driver は thread をまたげず、pool に入れられない' };
+const ONE_SQLITE: Except = { 'ts/sqlite': '同期の入口は、渡した 1 つの接続だけを使う' };
 const routed = (id: string, detail: string, steps: (d: Dialect) => readonly Step[], on?: readonly Dialect[], except: Except = {}): Case =>
   ({ id, item: 6, detail, routes: true, except: { ...ONE_SQLITE, ...except }, ...(on === undefined ? {} : { on }), steps: (d) => [...resetSites(d), ...steps(d)] });
 const at = (site: string) => ({ id: 0n, name: site });
@@ -20,7 +20,7 @@ const ROUTES: readonly Case[] = [
   ]),
   routed('トランザクションの外の書き込みは、どこにも残らない', '読み書きの振り分け', (d) => [
     outside('createRoute'), outside('createNamed'), outside('createNamedBack'), outside('handInsertMain'), call('routeById', { id: 0n }, one(at('dr'))), landed(d, {}),
-  ], undefined, NO_WRITE_CHECK),
+  ]),
   routed('名前付きの DB の読み取りと書き込み', '名前付きの DB', (d) => [
     call('namedById', { id: 0n }, one(at('mr'))), call('createNamed', { id: 1n, name: 'a' }, wrote(1)), call('createNamedBack', { id: 2n, name: 'b' }, row({ id: 2n, name: 'b' })), landed(d, { mw: 2 }),
   ]),

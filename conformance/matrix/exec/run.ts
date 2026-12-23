@@ -11,8 +11,8 @@ import Database from 'better-sqlite3';
 import mysql from 'mysql2/promise';
 import pg from 'pg';
 import {
-  buildRoutingConfig, connectionForDriver, ConnectionRegistry, contextForConnection, createMiddleware, executeAsync, executeSafe, leafHandlers,
-  leafHandlersAsync, mysqlConnectionPool, mysqlPoolFactory, pgConnectionPool, pgPoolFactory, PooledAsyncContext, runAsync, sqlFailureOf, transaction, use, WriterStickyClock,
+  buildRoutingConfig, connectionForDriver, ConnectionRegistry, contextForConnection, createMiddleware, executeAsync, executeSafe, AsyncSqlRuntime, SqlRuntime,
+  mysqlConnectionPool, mysqlPoolFactory, pgConnectionPool, pgPoolFactory, PooledAsyncContext, runAsync, sqlFailureOf, transaction, use, WriterStickyClock,
 } from '../../../src/scp/index';
 import { Middleware } from '../../../src/Middleware';
 import { run } from '../../../src/scp/exec-context';
@@ -67,7 +67,7 @@ function read(v: unknown): unknown {
 }
 function wire(v: unknown): unknown {
   if (typeof v === 'bigint') return { i: String(v) };
-  if (typeof v === 'number') return { f: String(v) };
+  if (typeof v === 'number') return { f: Object.is(v, -0) ? '-0' : String(v) };
   if (v === undefined) return { type: 'undefined' };
   if (Array.isArray(v)) return v.map(wire);
   if (v instanceof Date || Buffer.isBuffer(v)) return { type: v.constructor.name };
@@ -158,14 +158,14 @@ function syncSteps(db: Db, list: readonly Step[], inTx: boolean): unknown[] {
   return got;
 }
 
-interface Module { bindTyped(h: unknown): Facade; bindTypedAsync(h: unknown): Facade }
+interface Module { bind(runtime: SqlRuntime): Facade; bindAsync(runtime: AsyncSqlRuntime): Facade }
 const load = async (dialect: string): Promise<Module> => (await import(join(modules, `${dialect}.mjs`))) as Module;
 
 type Server = 'postgres' | 'mysql';
 async function onServer(dialect: Server, ctx: PooledAsyncContext, close: () => unknown): Promise<Db> {
   const mod = await load(dialect);
   const db: Db = {
-    facade: mod.bindTypedAsync(leafHandlersAsync({ execAsync: ctx, dialect })),
+    facade: mod.bindAsync(new AsyncSqlRuntime({ execAsync: ctx, dialect })),
     sql: (t) => runAsync(ctx, t, []),
     query: (t) => executeAsync(ctx, t, []),
     tx: (body, connection) => transaction(ctx, async () => { db.late = AsyncResource.bind((call: () => unknown) => call()); await body(); }, {}, dialect, undefined, connection),
@@ -199,7 +199,7 @@ async function openSqlite(): Promise<Db> {
   const raw = new Database(':memory:');
   for (const s of plan.sqlite.ddl) raw.exec(s);
   const ctx = contextForConnection(connectionForDriver(raw as never));
-  const facade = mod.bindTyped(leafHandlers({ exec: ctx, dialect: 'sqlite' }));
+  const facade = mod.bind(new SqlRuntime({ exec: ctx, dialect: 'sqlite' }));
   const db: Db = {
     facade,
     sql: (t) => run(ctx, t, []),

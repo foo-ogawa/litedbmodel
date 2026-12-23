@@ -22,6 +22,7 @@ const EXEC = join(HERE, 'exec');
 function bundle(entry: string, outfile: string): void {
   buildSync({
     entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'error', tsconfig: join(ROOT, 'conformance', 'tsconfig.json'),
+    alias: { 'litedbmodel/scp': join(ROOT, 'src', 'scp', 'index.ts') },
     external: ['better-sqlite3', 'pg', 'mysql2', 'mysql2/promise', 'behavior-contracts', 'typescript', 'libpg-query'],
     banner: { js: "import { createRequire as _createRequire } from 'node:module'; const require = _createRequire(import.meta.url);" },
   });

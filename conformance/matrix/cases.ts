@@ -1,10 +1,11 @@
 /** 表の手順と期待値。型ごとの値は `values.ts` から作る。 */
 import { CONNECTIONS } from './route-cases';
 import { writesOf } from './declare';
+import { LINK_CASES } from './keys';
 import { textOf, typesOf, KEY_TYPES } from './values';
 import { VECTORS } from './vectors';
 import {
-  anyOrder, batch, call, DIALECTS, fails, NO_WRITE_CHECK, NONE, one, query, row, rows, sql, tx, value, wrote,
+  anyOrder, batch, call, DIALECTS, fails, NONE, one, query, row, rows, sql, tx, value, wrote,
   type Case, type Dialect, type Expect, type Input, type Step, type Value,
 } from './model';
 
@@ -60,10 +61,26 @@ const SHAPES: readonly Case[] = [
 /** 同じ子を 2 つの親が持つ時（部品 11・12 の親は、同じ 1）。片方を書き換えて、もう片方を見る。 */
 const SHARED: readonly Case[] = [
   { id: '同じ子を 2 つの親が持つ', item: 1, detail: '同じ子の値', steps: () => [{ do: 'share', entry: 'partsWithItem', input: { item_id: 1n }, field: 'item', column: 'name', expect: value('one') }] },
-  { id: '同じキーの親が 2 件ある', item: 1, detail: '同じ子の値', steps: () => [call('looseWithParts', {}, rows(
+];
+
+const P = [11n, 12n, 21n].map((id) => ({ id, item_id: id / 10n, label: `p${id}` }));
+const TAGGED = P.map((p, i) => ({ ...p, tags: [[{ id: 111n, part_id: 11n, word: 't111' }], [], [{ id: 211n, part_id: 21n, word: 't211' }]][i] }));
+/** 同じキーの親が 2 件以上ある時も、子は全部の親に付く。1 件だけ付ける側は、並びの最初の 1 件。 */
+const DOUBLED: readonly Case[] = [
+  { id: '同じキーの親が 2 件ある', item: 1, detail: 'キーが重なる親', steps: () => [call('looseWithParts', {}, rows(
     { code: 1n, label: 'x', parts: [{ id: 11n, item_id: 1n, label: 'p11' }, { id: 12n, item_id: 1n, label: 'p12' }] },
     { code: 2n, label: 'y', parts: [{ id: 21n, item_id: 2n, label: 'p21' }] }, { code: 2n, label: 'z', parts: [{ id: 21n, item_id: 2n, label: 'p21' }] },
   ))] },
+  { id: '同じキーの親の、子と孫', item: 1, detail: 'キーが重なる親', steps: () => [call('looseTree', {}, rows(
+    { code: 1n, label: 'x', parts: [TAGGED[0], TAGGED[1]], last: TAGGED[1] }, { code: 2n, label: 'y', parts: [TAGGED[2]], last: TAGGED[2] }, { code: 2n, label: 'z', parts: [TAGGED[2]], last: TAGGED[2] },
+  ))] },
+  { id: '同じ 2 列のキーの親', item: 1, detail: 'キーが重なる親', steps: () => [call('loosePairs', {}, rows(...([[1n, 2n, 'x', 'ab'], [1n, 2n, 'y', 'ab'], [2n, 1n, 'z', 'ba']] as const).map(([a, b, label, to]) => {
+    const pair = { a, b, label: to };
+    return { a, b, label, pairs: [pair], pair };
+  })))] },
+  { id: '同じ行を 2 回返す view', item: 1, detail: 'キーが重なる親', steps: () => [call('viewTwice', {}, rows(TREE1, TREE1, TREE2, TREE2, TREE3, TREE3))] },
+  { id: '2 つの親が持つ同じ子の、その子', item: 1, detail: 'キーが重なる親', steps: () => [call('partsWithSiblings', {}, rows(...P.map((p) => ({ ...p, item: { ...(p.item_id === 1n ? ITEM1 : ITEM2), parts: P.filter((s) => s.item_id === p.item_id) } }))))] },
+  { id: '付ける先の候補が 2 件ある', item: 1, detail: 'キーが重なる親', steps: () => [call('partsWithOwner', {}, rows(...P.map((p) => ({ ...p, owner: { code: p.item_id, label: p.item_id === 1n ? 'x' : 'y' } }))))] },
 ];
 
 /** upsert とまとめての書き込み。 */
@@ -117,7 +134,6 @@ const FAILURES: readonly Case[] = [
 ];
 
 const NO_SYNC_TX = { 'ts/sqlite': '同期の入口に、ライブラリのトランザクションの口が無い' } as const;
-const NO_CTX = { rust: '本体に渡された ctx は、本体の外に持ち出せない（コンパイルできない）', ...NO_SYNC_TX };
 /** トランザクション。 */
 const TRANSACTIONS: readonly Case[] = [
   { id: '確定', item: 4, detail: '確定・取り消し', steps: (d) => [tx([call('createItem', NEW, wrote(1)), call('setQtyBack', { id: 9n, qty: 91n }, one({ id: 9n, qty: 91n }))]), items(d, ...I, '9:9:nine:91')] },
@@ -125,8 +141,8 @@ const TRANSACTIONS: readonly Case[] = [
   { id: '入れ子は外側に合流する', item: 4, detail: '入れ子', except: NO_SYNC_TX, steps: (d) => [tx([call('createItem', NEW, wrote(1)), tx([call('setQty', { id: 9n, qty: 91n }, wrote(1))])]), items(d, ...I, '9:9:nine:91'), tx([tx([call('setQty', { id: 9n, qty: 92n }, wrote(1))]), call('itemById', { id: 9n }, one({ ...NEW, qty: 92n }))], 'rollback'), items(d, ...I, '9:9:nine:91')] },
   { id: '本体の中の失敗を外に出すと取り消す', item: 4, detail: '確定・取り消し', steps: (d) => [{ do: 'tx', end: 'commit', steps: [call('createItem', NEW, wrote(1)), { do: 'call', entry: 'createItem', input: { ...NEW, id: 8n, name: 'one' }, expect: fails({}) }], expect: fails({}) }, items(d, ...I), ok] },
   { id: '型違いの読み取りの後に確定', item: 4, detail: '読みかけの後の確定', on: ['mysql', 'sqlite', 'postgres'], steps: (d) => [tx([call('createItem', NEW, wrote(1)), call('wrongType', {}, fails({ code: 'TYPE_MISMATCH' })), call('itemById', { id: 9n }, one(NEW))]), items(d, ...I, '9:9:nine:90')] },
-  { id: '同じトランザクションの中で同時に呼ぶ', item: 4, detail: '同時の文', except: { rust: '同じトランザクションを 2 つの thread から使えない（コンパイルできない）', php: '1 つの処理の中で同時に流せない', 'ts/sqlite': '同期なので、同時に流せない' }, steps: (d) => [tx([{ do: 'together', calls: [1n, 2n, 3n].map((id) => ({ entry: 'itemById', input: { id }, expect: one([ITEM1, ITEM2, ITEM3][Number(id) - 1]) })) }, call('createItem', NEW, wrote(1))]), items(d, ...I, '9:9:nine:90')] },
-  { id: '終わった後の文を断る', item: 4, detail: '終わった後の文', except: NO_CTX, steps: (d) => [tx([call('createItem', NEW, wrote(1))]), { do: 'after', entry: 'createItem', input: { ...NEW, id: 8n, name: 'eight' }, expect: fails({ message: 'settled' }) }, items(d, ...I, '9:9:nine:90')] },
+  { id: '同じトランザクションの中で同時に呼ぶ', item: 4, detail: '同時の文', except: { php: '1 つの処理の中で同時に流せない', 'ts/sqlite': '同期なので、同時に流せない' }, steps: (d) => [tx([{ do: 'together', calls: [1n, 2n, 3n].map((id) => ({ entry: 'itemById', input: { id }, expect: one([ITEM1, ITEM2, ITEM3][Number(id) - 1]) })) }, call('createItem', NEW, wrote(1))]), items(d, ...I, '9:9:nine:90')] },
+  { id: '終わった後の文を断る', item: 4, detail: '終わった後の文', except: NO_SYNC_TX, steps: (d) => [tx([call('createItem', NEW, wrote(1))]), { do: 'after', entry: 'createItem', input: { ...NEW, id: 8n, name: 'eight' }, expect: fails({ message: 'settled' }) }, items(d, ...I, '9:9:nine:90')] },
 ];
 
 /** 接続が 1 本の pool で、親子孫と、失敗の後の文が止まらずに動く。 */
@@ -173,13 +189,13 @@ const TIMEZONES: readonly Case[] = [
 const OUTSIDE_FAILURE = fails({ message: 'requires a transaction' });
 const outside = (entry: string, input: Input): Step => ({ do: 'call', entry, input, expect: OUTSIDE_FAILURE, outside: true });
 const OUTSIDE: readonly Case[] = [
-  { id: 'トランザクションの外の書き込みを断る', item: 4, detail: '外の書き込み', except: NO_WRITE_CHECK, steps: (d) => [{ do: 'watch', sees: [], steps: [
+  { id: 'トランザクションの外の書き込みを断る', item: 4, detail: '外の書き込み', steps: (d) => [{ do: 'watch', sees: [], steps: [
     outside('createItem', NEW), outside('createItemBack', NEW), outside('putItem', { ...ITEM1, qty: 99n }), outside('putItemBack', { ...ITEM1, qty: 99n }), outside('keepItem', NEW), outside('keepItemBack', NEW),
     outside('createItems', batch(d, [NEW])), outside('createItemsBack', batch(d, [NEW])), outside('putItems', batch(d, [{ ...ITEM1, qty: 99n }])), outside('updateItems', batch(d, [{ id: 1n, qty: 11n }])),
     outside('updateItemsBack', batch(d, [{ id: 1n, qty: 11n }])), outside('removeItems', { ids: [3n] }), outside('removeItemsBack', { ids: [3n] }), outside('setQty', { id: 1n, qty: 11n }), outside('setQtyBack', { id: 1n, qty: 11n }),
     outside('setGrpQtyBack', { grp: 1n, qty: 5n }), outside('removeItem', { id: 3n }), outside('removeItemBack', { id: 3n }), outside('removeGrpBack', { grp: 2n }),
   ] }, items(d, ...I)] },
-  { id: 'トランザクションの後の書き込みを断る', item: 4, detail: '外の書き込み', except: NO_WRITE_CHECK, steps: (d) => [tx([call('createItem', NEW, wrote(1))]), outside('setQty', { id: 9n, qty: 91n }), items(d, ...I, '9:9:nine:90')] },
+  { id: 'トランザクションの後の書き込みを断る', item: 4, detail: '外の書き込み', steps: (d) => [tx([call('createItem', NEW, wrote(1))]), outside('setQty', { id: 9n, qty: 91n }), items(d, ...I, '9:9:nine:90')] },
 ];
 
 /** 書き込みを、1 つずつトランザクションに入れる。 */
@@ -194,5 +210,5 @@ const WRITES_OF = Object.fromEntries(DIALECTS.map((d) => [d, writesOf(d)])) as R
 
 /** 全部の手順。 */
 export const CASES: readonly Case[] = ([
-  ...SHAPES, ...SHARED, ...WRITES, ...DIALECTS.flatMap((d) => [...valueCases(d), ...keyCases(d)]), ...TIMEZONES, ...COUNTS, ...FAILURES, ...TRANSACTIONS, ...OUTSIDE, ...POOL, ...CONNECTIONS, ...VECTORS,
+  ...SHAPES, ...SHARED, ...DOUBLED, ...LINK_CASES, ...WRITES, ...DIALECTS.flatMap((d) => [...valueCases(d), ...keyCases(d)]), ...TIMEZONES, ...COUNTS, ...FAILURES, ...TRANSACTIONS, ...OUTSIDE, ...POOL, ...CONNECTIONS, ...VECTORS,
 ] as readonly Case[]).map((c) => ({ ...c, steps: (d) => inTransactions(c.steps(d), WRITES_OF[d]) }));
