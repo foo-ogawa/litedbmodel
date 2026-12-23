@@ -14,32 +14,23 @@ connection. It layers the options/guards/retry/isolation on top of the Phase A
 ``DBModel.ts`` (``transaction`` :2787, ``checkWriteAllowed`` :886, ``isRetryableError`` :2865) but on
 the SCP seam.
 
-## The typed-code retryable classifier is LOAD-BEARING (go #83 audit lesson)
+## The retryable classifier reads the driver's error NUMBER
 
-The retryable classification extracts the driver error CODE **TYPED** — psycopg exposes the PG
-``SQLSTATE`` on ``err.sqlstate``; PyMySQL exposes the MySQL errno on ``err.args[0]``. This is the
-PRIMARY, driver-version-independent classifier. The go port's first attempt shipped the typed block
-as DEAD CODE (the live driver error was flattened to a plain-string ``SqlFailure`` before it reached
-the classifier, so only the string-substring fallback ever fired — esp. at COMMIT, where a PG 40001
-write-skew or a MySQL 1213 deadlock actually surfaces).
-
-For PARITY with rust/go the Python tx runtime maps a raw driver error into the :class:`SqlFailure`
-envelope (``with_transaction_decided`` -> :func:`map_sqlite_error`, retaining the concrete error on
-``.wrapped`` + ``__cause__`` -- the go ``SqlFailure.Unwrap()`` analogue) BEFORE the retry classifier
-sees it. So the LIVE retry path classifies a PG 40001 / MySQL 1213 THROUGH the envelope, exactly like
-go/rust: :func:`is_retryable_tx_error` TRAVERSES the wrapped chain (:func:`retryable_by_typed_code`)
-to reach ``.sqlstate`` / ``.args[0]`` on the wrapped concrete error. The message-substring match is a
-belt-and-suspenders FALLBACK for a type-erased error; it is EXERCISE-DISABLABLE
-(``disable_retry_string_fallback``) so the live regression test can prove the typed path alone still
-classifies live 40001 / 1213 (guarding against silent rot back to dead code -- the exact defect go
-#83's audit caught). The chain traversal also reaches a raw driver error passed directly (the
-top-of-chain case), so a mapped-envelope error and a raw error classify identically.
+psycopg exposes the PG ``SQLSTATE`` on ``err.sqlstate``; PyMySQL exposes the MySQL errno on
+``err.args[0]``. :func:`is_retryable_tx_error` traverses the wrapped chain
+(:func:`litedbmodel_runtime.errors.iter_error_chain`) to the driver's error, so a mapped
+:class:`~litedbmodel_runtime.errors.SqlFailure`, a generated module's ``BehaviorError`` and the raw error
+classify identically. The message is no evidence: a unique violation quotes the caller's value, and that
+value can read ``1213``. Only a connection error whose driver gives it no number is known by its phrase
+(:func:`is_connection_error`).
 """
 
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, List, Optional, Sequence
+from typing import List, Optional
+
+from .errors import error_number, iter_error_chain
 
 
 # ── Isolation level (the portable enum + per-dialect SQL) ─────────────────────
@@ -194,144 +185,69 @@ class TransactionOptions:
 
 # ── Retryable-error classification (per dialect) ──────────────────────────────
 
-#: When True, :func:`is_retryable_tx_error` SKIPS the message-substring FALLBACK so the PRIMARY
-#: typed-code path (``.sqlstate`` / ``.args[0]`` traversed through the wrapped driver error) must
-#: stand on its own. It exists ONLY for the live regression test that proves the typed extraction is
-#: genuinely load-bearing (guarding against the typed block silently rotting back to dead code — the
-#: defect go #83's audit caught); production never sets it. Module-level (not concurrency-safe) — the
-#: regression test flips it serially.
-disable_retry_string_fallback = False
-
-
-def _iter_error_chain(error: BaseException):
-    """Yield ``error`` then every wrapped/caused error reachable via ``.wrapped`` / ``__cause__`` /
-    ``__context__`` — so the typed classifier reaches a concrete psycopg / PyMySQL error even when it
-    was mapped into a :class:`SqlFailure` at COMMIT time. Bounded + cycle-guarded."""
-    seen = set()
-    cur: Optional[BaseException] = error
-    while cur is not None and id(cur) not in seen:
-        seen.add(id(cur))
-        yield cur
-        # ``.wrapped`` is the explicit retained driver error (go Unwrap() analogue); __cause__ is set
-        # by ``raise map(...) from e``; __context__ catches an implicit chain.
-        nxt = getattr(cur, "wrapped", None)
-        if nxt is None:
-            nxt = cur.__cause__
-        if nxt is None:
-            nxt = cur.__context__
-        cur = nxt if isinstance(nxt, BaseException) else None
-
-
-def _pg_sqlstate(err: BaseException) -> Optional[str]:
-    """The PG SQLSTATE for ``err`` if it is a psycopg error (``err.sqlstate``, a 5-char string), else
-    ``None``. TYPED extraction — NOT a string match. psycopg attaches ``.sqlstate`` to every server
-    error (including one raised at COMMIT, e.g. a SERIALIZABLE write-skew 40001)."""
-    state = getattr(err, "sqlstate", None)
-    return state if isinstance(state, str) and len(state) == 5 else None
-
-
-def _mysql_errno(err: BaseException) -> Optional[int]:
-    """The MySQL errno for ``err`` if it is a PyMySQL error (``err.args[0]``, an int), else ``None``.
-    TYPED extraction — NOT a string match. PyMySQL raises ``MySQLError`` subclasses whose first arg is
-    the numeric errno (e.g. 1213 ER_LOCK_DEADLOCK on an InnoDB deadlock at statement time)."""
-    args = getattr(err, "args", None)
-    if isinstance(args, tuple) and args and isinstance(args[0], int):
-        # Guard against a bool (a bool is an int subclass) and out-of-range noise.
-        if not isinstance(args[0], bool) and 1000 <= args[0] <= 65535:
-            return args[0]
-    return None
 
 
 def retryable_by_typed_code(error: BaseException) -> bool:
     """Does any error in ``error``'s wrapped chain carry a retryable PG SQLSTATE (40001/40P01) or
-    MySQL errno (1213/1205)? This is the PRIMARY, driver-version-independent classifier — it does NOT
-    string-match. It is the load-bearing live path: a PG 40001 raised at COMMIT is mapped into a
-    :class:`SqlFailure` whose ``.wrapped`` / ``__cause__`` re-exposes the concrete psycopg error, and
-    this reaches its ``.sqlstate``. Mirrors go ``retryableByTypedCode`` (``errors.As`` on the concrete
-    driver error via ``SqlFailure.Unwrap()``)."""
-    for e in _iter_error_chain(error):
-        state = _pg_sqlstate(e)
-        if state == "40001" or state == "40P01":  # serialization_failure / deadlock_detected
-            return True
-        errno = _mysql_errno(e)
-        if errno == 1213 or errno == 1205:  # ER_LOCK_DEADLOCK / ER_LOCK_WAIT_TIMEOUT
-            return True
-    return False
+    MySQL errno (1213/1205)?"""
+    return any(error_number(e) in _RETRYABLE_CODES for e in iter_error_chain(error))
+
+
+# PG serialization_failure / deadlock_detected; MySQL ER_LOCK_DEADLOCK / ER_LOCK_WAIT_TIMEOUT.
+_RETRYABLE_CODES = ("40001", "40P01", 1213, 1205)
+
+
+# How a driver phrases a broken connection it gives no number (``src/connection-errors.ts``, plus psycopg's
+# and PyMySQL's own).
+_CONNECTION_ERROR_PHRASES = (
+    "Connection terminated",
+    "Client has encountered a connection error",
+    "ECONNRESET",
+    "ECONNREFUSED",
+    "Connection lost",
+    "This socket has been ended by the other party",
+    "EPIPE",
+    "PROTOCOL_CONNECTION_LOST",
+    "connection closed",
+    "connection was closed",
+    "server closed the connection",
+    "Lost connection to",
+    "MySQL server has gone away",
+    "the connection is closed",
+)
+# PG 57P01 admin_shutdown: the server ended this connection (pg_terminate_backend, a shutdown, a failover) and
+# answers the statement in flight with it before closing. MySQL CR_SERVER_GONE_ERROR / CR_SERVER_LOST /
+# CR_SERVER_LOST_EXTENDED.
+_CONNECTION_ERROR_CODES = ("57P01", 2006, 2013, 2055)
+
+
+def _has_connection_phrase(message: str) -> bool:
+    return any(phrase in message for phrase in _CONNECTION_ERROR_PHRASES)
 
 
 def is_connection_error(error: BaseException) -> bool:
-    """Is ``error`` a broken/stale connection (retryable via reconnect)? A message/-code heuristic
-    matching ``src/connection-errors.ts`` (``isConnectionError``) plus the psycopg/PyMySQL
-    connection-closed phrasings. A dropped/reset/refused connection reconnects on the next attempt (a
-    fresh pooled connection). Mirrors rust/go ``is_connection_error``."""
-    # PG SQLSTATE 57P01 admin_shutdown: the server ended this connection (pg_terminate_backend, a shutdown,
-    # a failover) and answers the statement in flight with it before closing.
-    if any(_pg_sqlstate(e) == "57P01" for e in _iter_error_chain(error)):
-        return True
-    m = str(error) or ""
-    return (
-        "Connection terminated" in m
-        or "Client has encountered a connection error" in m
-        or "ECONNRESET" in m
-        or "ECONNREFUSED" in m
-        or "Connection lost" in m
-        or "This socket has been ended by the other party" in m
-        or "EPIPE" in m
-        or "PROTOCOL_CONNECTION_LOST" in m
-        # psycopg / PyMySQL connection-closed phrasings.
-        or "connection closed" in m
-        or "connection was closed" in m
-        or "server closed the connection" in m
-        or "Lost connection to" in m
-        or "MySQL server has gone away" in m
-        or "the connection is closed" in m
-    )
+    """Is ``error`` a broken/stale connection (retryable via reconnect)? A dropped/reset connection
+    reconnects on the next attempt (a fresh pooled connection). The driver's number decides when it gave one;
+    its phrase is read only for an error without a number."""
+    for e in iter_error_chain(error):
+        code = error_number(e)
+        if code is not None:
+            return code in _CONNECTION_ERROR_CODES
+        if e.__cause__ is None and _has_connection_phrase(str(e)):
+            return True
+    return _has_connection_phrase(str(error))
 
 
 def is_retryable_tx_error(error: BaseException) -> bool:
     """Is ``error`` a RETRYABLE transaction failure — a deadlock, a serialization failure, or a broken
-    connection — for which re-running the whole transaction can succeed? Classification is by the
-    driver's stable error CODE first (PG SQLSTATE via psycopg ``.sqlstate``, MySQL errno via PyMySQL
-    ``.args[0]``, traversed through the wrapped chain), with the v1 message substrings as a
-    FALLBACK (mirrors TS ``isRetryableTxError`` / rust / go). A data conflict (unique/FK/check) is NOT
-    retryable — re-running would fail identically.
+    connection — for which re-running the whole transaction can succeed? A data conflict (unique/FK/check) is
+    NOT retryable — re-running would fail identically.
 
-    Codes (per dialect):
       - **postgres** SQLSTATE: ``40001`` serialization_failure, ``40P01`` deadlock_detected.
       - **mysql** errno: ``1213`` ER_LOCK_DEADLOCK, ``1205`` ER_LOCK_WAIT_TIMEOUT.
       - **connection errors** (either dialect): via :func:`is_connection_error`.
-
-    The typed-code extraction (:func:`retryable_by_typed_code`, traversing the wrapped chain to the
-    concrete psycopg/PyMySQL error) is the PRIMARY, load-bearing mechanism — NOT dead code behind the
-    string match. The string fallback is EXERCISE-DISABLABLE (:data:`disable_retry_string_fallback`)
-    so the live regression proves the typed path alone catches PG 40001 + MySQL 1213 (the go #83 audit
-    lesson).
     """
-    if error is None:
-        return False
-    if is_connection_error(error):
-        return True
-    # PRIMARY: stable CODE via the concrete driver error type (reachable through the wrapped chain).
-    if retryable_by_typed_code(error):
-        return True
-    # FALLBACK: the v1 message substrings (driver-version-independent phrasing) — belt-and-suspenders
-    # for a type-erased error. Disablable in tests to prove the typed path is load-bearing.
-    if disable_retry_string_fallback:
-        return False
-    m = str(error) or ""
-    return (
-        "40001" in m
-        or "40P01" in m
-        or "1213" in m
-        or "1205" in m
-        or "The transaction might succeed if retried" in m
-        or "try restarting transaction" in m
-        or "could not serialize access due to concurrent update" in m
-        or "could not serialize access" in m
-        or "Deadlock found" in m
-        or "deadlock detected" in m
-        or "Lock wait timeout exceeded" in m
-    )
+    return is_connection_error(error) or retryable_by_typed_code(error)
 
 
 # ── write=tx guards (mirror v1 `checkWriteAllowed`, DBModel.ts:886) ────────────

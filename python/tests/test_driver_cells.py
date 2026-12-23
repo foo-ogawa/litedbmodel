@@ -4,7 +4,7 @@ psycopg (NUMERIC / BYTEA) and PyMySQL (DECIMAL / BINARY) hand those cells back a
 ``bytes``. ``_scalar`` used to round a Decimal through ``float`` and decode bytes with
 ``errors='replace'``, so two different rows came back with ONE key: ``pluck`` deduped the two parents to
 one key and ``group`` attached one parent's children to both. The rows here are fed through the real
-pooled-row path (``_conn_all`` → ``_fetch_all`` → ``_scalar``) by a DB-API cursor shaped like those
+pooled-row path (``_conn_all`` → ``_scalar``) by a DB-API cursor shaped like those
 drivers, then through the real relation leaves.
 """
 
@@ -61,7 +61,7 @@ def test_decimal_cells_round_trip_exactly() -> None:
             )
         )
     )
-    assert rows == [{"a": 9007199254740993, "b": "12345.123456789012345678", "c": "0.0000001", "d": "NaN"}]
+    assert rows == [{"a": "9007199254740993", "b": "12345.123456789012345678", "c": "0.0000001", "d": "NaN"}]
 
 
 def test_adjacent_big_numeric_parents_keep_their_own_children() -> None:
@@ -69,7 +69,7 @@ def test_adjacent_big_numeric_parents_keep_their_own_children() -> None:
         _Conn((["id", "owner"], [(Decimal("9007199254740992"), "A"), (Decimal("9007199254740993"), "B")]))
     )
     keys = pluck_keys({"rows": parents, "col": ["id"]})
-    assert keys == [9007199254740992, 9007199254740993]
+    assert keys == ["9007199254740992", "9007199254740993"]
 
     children = _rows(
         _Conn(

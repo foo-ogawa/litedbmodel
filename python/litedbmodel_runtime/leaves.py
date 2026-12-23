@@ -23,6 +23,9 @@ the plain ``dict`` record, so there is NO ``WireValue`` conversion — the wire 
     per cardinality. Delegates to the shared grouping core (:func:`grouping.group_by_key` /
     :func:`grouping.attach_to_parent`) — the SAME SSoT, no duplicated grouping.
 
+:mod:`litedbmodel_runtime.rt` runs a statement from plain arguments over the same scope and the same
+connections; both share :func:`bind_statement` and :func:`dynamic_where`.
+
 The generated module takes no driver argument, so ``execute_sql`` resolves the execution context and the
 dialect from the AMBIENT binding a caller opens with :func:`with_leaf_transport` around its calls (the
 python form of go's ``BindLeafTransport`` / rust's ``with_ambient_context``). It is a ``contextvars``
@@ -32,18 +35,16 @@ copy of the caller's context, so they see it too.
 
 from __future__ import annotations
 
-import contextvars
 import json
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, TypeVar, Union
+from typing import Any, Callable, Dict, List, Mapping, Sequence, Tuple
 
 from .dialect import to_dollar_placeholders
-from .driver import Driver
 from .errors import LimitExceededError
 from .exec_context import (
-    ExecutionContext,
+    Scope,
     StatementIntent,
-    as_context,
-    current_context,
+    current_scope,
+    with_leaf_transport,
 )
 from .exec_context import execute as seam_execute
 from .exec_context import run as seam_run
@@ -51,37 +52,16 @@ from .grouping import attach_to_parent, dedupe_key_tuples, group_by_key
 
 __all__ = ["execute_sql", "group_children", "pluck_keys", "render_placeholders", "with_leaf_transport"]
 
-_T = TypeVar("_T")
-
-# The ambient binding the transport resolves: the execution context the statements run on + the dialect
-# their placeholders render for. ``None`` outside a :func:`with_leaf_transport` scope.
-_binding: "contextvars.ContextVar[Optional[Tuple[ExecutionContext, str]]]" = contextvars.ContextVar(
-    "litedbmodel_leaf_transport", default=None
-)
-
-
-def with_leaf_transport(driver_or_ctx: Union[Driver, ExecutionContext], dialect: str, fn: Callable[[], _T]) -> _T:
-    """Run ``fn`` — calls of a bc ``python-native`` module's entries — with the leaf transport bound to
-    ``driver_or_ctx`` (a driver, or an :class:`ExecutionContext` whose routing / middleware / named-DB
-    registry then resolve per statement) and ``dialect``. The prior binding is restored on exit, so scopes
-    nest. Bind per request with that request's context: the context is the request scope."""
-    token = _binding.set((as_context(driver_or_ctx), dialect))
-    try:
-        return fn()
-    finally:
-        _binding.reset(token)
-
-
-def _bound() -> Tuple[ExecutionContext, str]:
-    """The ambient binding, or a LOUD failure: a statement with no execution context has no connection to
-    run on, and there is nothing else to fall back to."""
-    b = _binding.get()
-    if b is None:
+def bound_scope() -> Scope:
+    """The ambient scope, or a LOUD failure when no leaf transport is bound in it: a statement with no
+    execution context has no connection to run on, and there is nothing else to fall back to."""
+    scope = current_scope()
+    if scope.ctx is None:
         raise LookupError(
-            "scp leaf: execute_sql called with no bound execution context — call the generated entry inside "
+            "scp leaf: a statement ran with no bound execution context — call the generated entry inside "
             "with_leaf_transport(ctx, dialect, fn)"
         )
-    return b
+    return scope
 
 
 # ── the DYNAMIC (SKIP) WHERE: assembled by the transport, at execution time ────────────────────
@@ -138,7 +118,7 @@ def _typed(value: Any, what: str, declared: str) -> Any:
     if kind != declared and value is None:
         return None
     if not _PORT_TYPES[kind](value):
-        raise ValueError(f"scp leaf: {what} must be {declared}, got {value!r}")
+        raise ValueError(f"scp leaf: {what} must be {declared}, got {type(value).__name__}")
     return value
 
 
@@ -173,7 +153,7 @@ def _effective_statement(ports: Mapping[str, Any], plan: Any) -> Tuple[str, List
     ``skipped`` fragments. The survivors join with ``AND`` and the three pieces already in hand are
     CONCATENATED — the statement's HEAD (the ``sql`` port when a plan is present), the clause, the plan's
     ``tail`` — with the params in the same order: the head's, the survivors', the tail's."""
-    params: List[Any] = list(_required(ports, "params", _PAYLOAD, "list"))
+    params: List[Any] = _required(ports, "params", _PAYLOAD, "list")
     sql_port: str = _required(ports, "sql", _PAYLOAD, "string")
     if plan is None:
         return sql_port, params
@@ -194,11 +174,24 @@ def _effective_statement(ports: Mapping[str, Any], plan: Any) -> Tuple[str, List
     ]
     lead: str = _required(plan, "lead", _PLAN, "string")
     tail: str = _required(plan, "tail", _PLAN, "string")
-    tail_params: List[Any] = list(_required(plan, "tailParams", _PLAN, "list"))
-    frags = [(frag_sql, frag_params) for skipped, frag_sql, frag_params in unboxed if not skipped]
-    clause = "" if not frags else f" {lead} " + " AND ".join(frag_sql for frag_sql, _ in frags)
-    where_params: List[Any] = [p for _, frag_params in frags for p in frag_params]
-    return sql_port + clause + tail, params + where_params + tail_params
+    tail_params: List[Any] = _required(plan, "tailParams", _PLAN, "list")
+    return dynamic_where(sql_port, params, unboxed, lead, tail, tail_params)
+
+
+def dynamic_where(
+    head: str,
+    params: Sequence[Any],
+    frags: Sequence[Tuple[bool, str, Sequence[Any]]],
+    lead: str,
+    tail: str,
+    tail_params: Sequence[Any],
+) -> Tuple[str, List[Any]]:
+    """Assemble a statement with SKIP predicates: ``head``, the ``(skipped, sql, params)`` fragments that are
+    not skipped — the first joined by ``lead``, the rest by ``AND`` — and ``tail``, with the params in that
+    same order."""
+    kept = [(frag_sql, frag_params) for skipped, frag_sql, frag_params in frags if not skipped]
+    clause = "" if not kept else f" {lead} " + " AND ".join([frag_sql for frag_sql, _ in kept])
+    return head + clause + tail, [*params, *[p for _, frag_params in kept for p in frag_params], *tail_params]
 
 
 def _is_tuple_set(param: Sequence[Any], sql: str, index: int) -> bool:
@@ -220,15 +213,31 @@ def _bind_params(params: Sequence[Any], dialect: str, sql: str) -> List[Any]:
     an ``int[][]`` no cast can turn into json. Any other array is a list of scalar cells: postgres binds
     it natively (``= ANY($1)``), sqlite/mysql JSON-encode it as ONE scalar string
     (``json_each`` / ``JSON_TABLE``). A scalar param binds unchanged."""
-    out: List[Any] = []
-    for i, p in enumerate(params):
-        if not isinstance(p, list):
-            out.append(p)
-        elif dialect == "postgres" and not _is_tuple_set(p, sql, i):
-            out.append(p)
-        else:
-            out.append(json.dumps(p, separators=(",", ":"), ensure_ascii=False))
-    return out
+    return [
+        p
+        if not isinstance(p, list) or (dialect == "postgres" and not _is_tuple_set(p, sql, i))
+        else json_array(p)
+        for i, p in enumerate(params)
+    ]
+
+
+def json_array(values: Sequence[Any]) -> str:
+    """A list param as the ONE JSON text a statement expands (``json_each`` / ``JSON_TABLE`` /
+    ``json_array_elements``)."""
+    return json.dumps(values, separators=(",", ":"), ensure_ascii=False)
+
+
+def bind_statement(sql: str, params: Sequence[Any], dialect: str) -> Tuple[str, List[Any]]:
+    """A final statement as the driver takes it: the dialect's placeholders, and each list param in the
+    dialect's encoding."""
+    if dialect == "postgres":
+        # The DEFERRED `?::<T>[]` element type (#46) is resolved from the REAL bound key set —
+        # the same render-layer step, and the same SSoT, the imperative relation path uses.
+        for p in params:
+            if isinstance(p, list):
+                sql = resolve_pg_array_cast(sql, p)
+    sql = render_placeholders(sql, dialect)
+    return sql, _bind_params(params, dialect, sql)
 
 
 def execute_sql(ports: Mapping[str, Any]) -> List[Any]:
@@ -236,13 +245,8 @@ def execute_sql(ports: Mapping[str, Any]) -> List[Any]:
     return its rows (a non-returning write: the one-row affected summary). Every SQL access funnels through
     the central execute/run seam — the SAME seam the runtime read/relation path uses (middleware-visible,
     N+1-free). A driver failure raises :class:`~litedbmodel_runtime.errors.SqlFailure`."""
-    ctx, dialect = _bound()
-    # Resolve the AMBIENT tx-scoped ctx when this leaf runs inside a `with_transaction` /
-    # `transaction` scope opened on the bound ctx's owner (`run_with_pinned_context` pins it), so every statement of the tx's own database (an unnamed one, or one naming that database) 
-    # resolves the tx-OWNED connection — the tx boundary is the runtime's (BEGIN/COMMIT/ROLLBACK), not baked into
-    # the generated runner. Outside such a tx (none open, or one open on ANOTHER owner),
-    # `current_context(ctx)` is None ⇒ the bound driver ctx.
-    active = current_context(ctx) or ctx
+    scope = bound_scope()
+    active, dialect = scope.ctx, scope.dialect
     # The OPTIONAL ``opts`` control record — how to run the statement plus the two optional control
     # structs. An OMITTED port is the ONE legitimate absence: a plain READ with no dynamic WHERE and
     # no cap (the ONE statement shape that omits it, so its payload is ``sql`` + ``params`` and
@@ -260,14 +264,7 @@ def execute_sql(ports: Mapping[str, Any]) -> List[Any]:
     # break, not an absent value.
     plan = None if opts is None else _required(opts, "whereDynamic", _RECORD, "record|null")
     effective_sql, effective_params = _effective_statement(ports, plan)
-    if dialect == "postgres":
-        # The DEFERRED `?::<T>[]` element type (#46) is resolved from the REAL bound key set —
-        # the same render-layer step, and the same SSoT, the imperative relation path uses.
-        for p in effective_params:
-            if isinstance(p, list):
-                effective_sql = resolve_pg_array_cast(effective_sql, p)
-    sql = render_placeholders(effective_sql, dialect)
-    params = _bind_params(effective_params, dialect, sql)
+    sql, params = bind_statement(effective_sql, effective_params, dialect)
     # ``write`` is the statement's RUN MODE: None ⇒ a read; a mapping ⇒ a write carrying its
     # OWN ``returning`` (ONE field, three values — "returns rows but is not a write" is not a
     # state the ABI can hold, #206).

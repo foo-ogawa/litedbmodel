@@ -21,8 +21,9 @@ with an :class:`ExecutionContext` that carries:
 
     execute(ctx, sql, params) -> Rows      # SELECT / RETURNING reads
     run(ctx, sql, params)     -> RunInfo   # INSERT/UPDATE/DELETE, BEGIN/COMMIT/ROLLBACK
+    fetch(ctx, sql, params)   -> tuples    # execute, with the rows as the driver's tuples
 
-Both do the SAME three things, in order:
+They do the SAME three things, in order:
   ① run the middleware chain (empty ⇒ passthrough, behavior unchanged);
   ② resolve the connection via ``ctx.connection_for(intent)``;
   ③ execute on that connection (the ONLY driver contact point).
@@ -60,11 +61,10 @@ from __future__ import annotations
 import contextvars
 import threading
 import time
-from types import MappingProxyType
-from typing import Any, Callable, List, Mapping, Optional, Sequence, Tuple, TypeVar, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, TypeVar, Union
 
-from .driver import Driver, RunInfo, TxConnection
-from .errors import SqlFailure, TransactionClosedError, map_sqlite_error
+from .driver import Driver, RunInfo, TxConnection, _Statements, is_runtime_driver
+from .errors import TransactionClosedError
 from .tx_options import (
     IsolationLevel,
     TransactionOptions,
@@ -131,6 +131,38 @@ class Connection:
         """Run a non-returning write / DDL / tx-control statement; return the affected summary."""
         raise NotImplementedError
 
+    def fetch(
+        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
+    ) -> Sequence[Tuple[Any, ...]]:
+        """The rows of :meth:`execute` as tuples: in ``columns`` order, or — with ``names``, which receives
+        them — in the order of the rows' own names. The runtime's connections override it to hand over the
+        driver's tuples, which are in SELECT order already."""
+        return row_tuples(self.execute(sql, params), columns, names)
+
+
+class _Absent:
+    """The cell of a column a row does not have (:data:`ABSENT`)."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "ABSENT"
+
+
+#: What :func:`row_tuples` puts where a row lacks a column.
+ABSENT = _Absent()
+
+
+def row_tuples(
+    rows: Sequence[Mapping[str, Any]], columns: Optional[Sequence[str]], names: Optional[List[str]] = None
+) -> List[Tuple[Any, ...]]:
+    """Dict rows — a middleware's, or a caller-supplied driver's — as tuples, read by NAME: such a row's keys
+    may be in any order, and it may add or lack one."""
+    if names is not None:
+        names.extend(dict.fromkeys(name for row in rows for name in row))
+        columns = names
+    return [tuple([row.get(c, ABSENT) for c in columns or ()]) for row in rows]
+
 
 class DriverConnection(Connection):
     """Adapt a raw :class:`Driver` to the :class:`Connection` seam (the ONE driver contact for the
@@ -150,6 +182,13 @@ class DriverConnection(Connection):
 
     def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
         return self._driver.prepare(sql).run(params)
+
+    def fetch(
+        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
+    ) -> Sequence[Tuple[Any, ...]]:
+        if is_runtime_driver(self._driver):
+            return self._driver.fetch(sql, params, columns, names)
+        return super().fetch(sql, params, columns, names)
 
 
 class _TxConnectionAdapter(Connection):
@@ -172,6 +211,13 @@ class _TxConnectionAdapter(Connection):
     def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
         return self._tx.run(sql, params)
 
+    def fetch(
+        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
+    ) -> Sequence[Tuple[Any, ...]]:
+        if isinstance(self._tx, _Statements):
+            return self._tx.fetch(sql, params, columns, names)
+        return super().fetch(sql, params, columns, names)
+
 
 class _SettleGuardConnection(Connection):
     """The :class:`Connection` the transaction BODY's ctx pins: it forwards to the wrapped connection until
@@ -189,7 +235,7 @@ class _SettleGuardConnection(Connection):
         self._closed = False
         self._unfinished = 0
 
-    def _guarded(self, call: Callable[[], _T]) -> _T:
+    def _guarded(self, call: Callable[..., _T], *args: Any) -> _T:
         with self._state:
             if self._closed:
                 raise TransactionClosedError()
@@ -198,16 +244,23 @@ class _SettleGuardConnection(Connection):
             with self._lock:
                 if self._closed:
                     raise TransactionClosedError()
-                return call()
+                return call(*args)
         finally:
             with self._state:
                 self._unfinished -= 1
 
     def execute(self, sql: str, params: Sequence[Any]) -> Rows:
-        return self._guarded(lambda: self._conn.execute(sql, params))
+        return self._guarded(self._conn.execute, sql, params)
 
     def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
-        return self._guarded(lambda: self._conn.run(sql, params))
+        return self._guarded(self._conn.run, sql, params)
+
+    def fetch(
+        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
+    ) -> Sequence[Tuple[Any, ...]]:
+        # The rows are all received and the cursor closed before the lock is released, so the caller can run
+        # another statement of the same transaction while it reads them.
+        return self._guarded(self._conn.fetch, sql, params, columns, names)
 
     def settle(self) -> bool:
         """Close the guard; return True when a statement was unfinished at that moment (idempotent)."""
@@ -233,6 +286,21 @@ Middleware = Callable[[str, Sequence[Any], "SeamNext[Any]"], Any]
 MiddlewareStackSource = Callable[[], Sequence[Middleware]]
 
 
+#: Has a middleware EVER been registered in this process? Until then every registry is empty, so a statement
+#: reads this one variable instead of its scope's registry.
+middleware_registered = False
+
+
+def note_middleware_registered() -> None:
+    """(Called by every registration.)"""
+    global middleware_registered
+    middleware_registered = True
+
+
+def _no_middlewares() -> Sequence[Middleware]:
+    return ()
+
+
 class MiddlewareChain:
     """The ordered middleware chain a ctx carries (§4). :meth:`wrap` folds the middlewares around
     ``next`` (the connection-resolve + execute terminal). An EMPTY chain is a pure passthrough —
@@ -252,13 +320,18 @@ class MiddlewareChain:
 
     def __init__(self, stack_or_source: Union[Sequence[Middleware], MiddlewareStackSource, None] = None) -> None:
         if stack_or_source is None:
-            fixed: List[Middleware] = []
-            self._source: MiddlewareStackSource = lambda: fixed
+            self._source: MiddlewareStackSource = _no_middlewares
         elif callable(stack_or_source):
             self._source = stack_or_source
         else:
             fixed = list(stack_or_source)
-            self._source = lambda: fixed
+            self._source = (lambda: fixed) if fixed else _no_middlewares
+
+    @property
+    def only_registered(self) -> bool:
+        """Does this chain hold nothing but what is registered through :mod:`~litedbmodel_runtime.middleware`
+        (or nothing at all)? Then it is empty for as long as :data:`middleware_registered` is False."""
+        return self._source is _active_sql_middlewares or self._source is _no_middlewares
 
     @property
     def is_empty(self) -> bool:
@@ -267,7 +340,15 @@ class MiddlewareChain:
 
     def wrap(self, sql: str, params: Sequence[Any], next_: "SeamNext[_T]") -> _T:
         """Fold the chain around ``next_``, then invoke it. Empty ⇒ ``next_(sql, params)`` verbatim."""
-        stack = self._source()
+        return self.fold(self._source(), sql, params, next_)
+
+    def current(self) -> Sequence[Middleware]:
+        """The middlewares of THIS moment, for :meth:`fold`."""
+        return self._source()
+
+    @staticmethod
+    def fold(stack: Sequence[Middleware], sql: str, params: Sequence[Any], next_: "SeamNext[_T]") -> _T:
+        """:meth:`wrap` over an already-read ``stack``."""
         if not stack:
             return next_(sql, params)
         fn: SeamNext[Any] = next_
@@ -313,7 +394,7 @@ class ExecutionContext:
     unchanged.
     """
 
-    __slots__ = ("_driver", "middleware", "_pinned", "_read_only", "_routing", "_connection")
+    __slots__ = ("_driver", "middleware", "_pinned", "_read_only", "_routing", "_connection", "_scope_connections")
 
     def __init__(
         self,
@@ -340,6 +421,7 @@ class ExecutionContext:
         # Phase C-2: the named-DB this ctx's transactions route to (the tx acquires from THIS named
         # connection's writer pool). None ⇒ the default connection. Ignored when routing is None.
         self._connection = connection
+        self._scope_connections: Optional[Tuple[Any, Any]] = None
 
     @property
     def driver(self) -> Optional[Driver]:
@@ -402,9 +484,10 @@ class ExecutionContext:
             # on the pinned connection — a transaction is ONE connection on ONE database — so it is LOUD
             # rather than silently executed against the transaction's database (#217). The name the tx
             # opened on is this ctx's own (``with_connection_name``, the same attribute ``begin_tx`` reads).
-            from .connection_routing import assert_tx_db_agrees
+            if intent.db is not None:
+                from .connection_routing import assert_tx_db_agrees
 
-            assert_tx_db_agrees(intent.db, self._connection)
+                assert_tx_db_agrees(intent.db, self._connection)
             return self._pinned
         if self._routing is not None:
             # Phase C (#90): named-DB → reader/writer → writer-sticky. Lazy import avoids the circular
@@ -416,10 +499,32 @@ class ExecutionContext:
         # (there is no registry to resolve the name against), so it is LOUD — exactly as an unregistered name is on a
         # routed ctx (``ConnectionRegistry.pair_for``). Running it on the primary driver instead would
         # execute it against a DIFFERENT database than its model declares, silently (#217).
-        from .connection_routing import assert_routable_named_db
+        if intent.db is not None:
+            from .connection_routing import assert_routable_named_db
 
-        assert_routable_named_db(intent.db, "a single-driver (non-routed) execution context")
+            assert_routable_named_db(intent.db, "a single-driver (non-routed) execution context")
         return DriverConnection(self._driver)
+
+    def scope_connections(self) -> Tuple[Any, Any]:
+        """The connections a :class:`Scope` runs this ctx's unnamed reads and unnamed writes on: the pinned
+        transaction connection, the one driver, or — with routing — the two that pick a pool per statement.
+        ``(None, None)`` when the ctx carries its own middleware: each statement then goes through
+        :func:`fetch` / :func:`run`."""
+        pair = self._scope_connections
+        if pair is None:
+            if not self.middleware.only_registered:
+                pair = None, None
+            elif self._pinned is not None:
+                pair = self._pinned, self._pinned
+            elif self._routing is not None:
+                from .connection_routing import RoutedConnection
+
+                pair = RoutedConnection(READ_INTENT, self._routing), RoutedConnection(WRITE_INTENT, self._routing)
+            else:
+                one = self._driver if is_runtime_driver(self._driver) else DriverConnection(self._driver)
+                pair = one, one
+            self._scope_connections = pair
+        return pair
 
     def with_connection(self, conn: Connection, tx: bool) -> "ExecutionContext":
         """Derive a tx-scoped ctx pinning ``conn`` (every statement of the tx's own database (an unnamed one, or one naming that database) resolves it while ``tx`` is True).
@@ -503,18 +608,59 @@ class ExecutionContext:
 
 # ── ctx propagation (§3) — the Python-idiomatic contextvars slot ──────────────
 
-# Per-execution-scope ambient pins: the ContextVar carrying the pinned ExecutionContext of each owner
-# (§3), keyed by the id of the ctx's :meth:`ExecutionContext.pin_owner` — the Python form of the TS
-# ``asyncCtxStore`` map keyed by execution context (010a3fb) and the PHP ``TxAmbient`` keyed by owner. One
-# process can hold several independent contexts (one database per tenant), and a transaction pinned for
-# one of them is not the transaction of another. A concurrent scope (a distinct thread) sees its OWN
-# value; the base value (outside a tx) is empty. A mapping set here is never mutated: a pin sets a copy.
-# The pinned ctx references its owner, so the owner is alive — and its id cannot be reused — for as long
-# as the pin is in the mapping.
-_NO_PINS: Mapping[int, ExecutionContext] = MappingProxyType({})
-_ctx_var: "contextvars.ContextVar[Mapping[int, ExecutionContext]]" = contextvars.ContextVar(
-    "litedbmodel_scp_exec_context", default=_NO_PINS
+class Scope:
+    """What ONE execution scope runs on — the ONE ambient value a statement reads. Immutable: entering a leaf
+    transport binding, a transaction or a pin sets a new Scope and leaving it restores the previous one.
+
+    ``pins`` holds the pinned :class:`ExecutionContext` of each owner (§3), keyed by the id of the ctx's
+    :meth:`ExecutionContext.pin_owner` — the Python form of the TS ``asyncCtxStore`` map keyed by execution
+    context and the PHP ``TxAmbient`` keyed by owner. One process can hold several independent contexts (one
+    database per tenant), and a transaction pinned for one of them is not the transaction of another. The
+    pinned ctx references its owner, so the owner is alive — and its id cannot be reused — for as long as the
+    pin is in the mapping.
+
+    ``bound`` / ``dialect`` are what a leaf transport binding was opened with; ``ctx`` is the ctx its
+    statements run on — the transaction open on that ctx's owner, else ``bound`` itself. ``reads`` /
+    ``writes`` are that ctx's connections (:meth:`ExecutionContext.scope_connections`), resolved here so a
+    statement does not resolve them again; both are ``None`` when each statement has to go through the ctx (no
+    binding, or a ctx that carries its own middleware)."""
+
+    __slots__ = ("pins", "bound", "dialect", "ctx", "reads", "writes")
+
+    def __init__(
+        self, pins: Mapping[int, ExecutionContext], bound: Optional[ExecutionContext], dialect: Optional[str]
+    ) -> None:
+        self.pins = pins
+        self.bound = bound
+        self.dialect = dialect
+        if bound is None:
+            self.ctx = self.reads = self.writes = None
+        else:
+            self.ctx = ctx = pins.get(id(bound.pin_owner()), bound) if pins else bound
+            self.reads, self.writes = ctx._scope_connections or ctx.scope_connections()
+
+
+# A concurrent scope (a distinct thread) sees its OWN value; the base value pins and binds nothing.
+_scope: "contextvars.ContextVar[Scope]" = contextvars.ContextVar(
+    "litedbmodel_scp_scope", default=Scope({}, None, None)
 )
+
+
+#: The :class:`Scope` this execution runs in.
+current_scope: Callable[[], Scope] = _scope.get
+
+
+def with_leaf_transport(driver_or_ctx: Union[Driver, ExecutionContext], dialect: str, fn: Callable[[], _T]) -> _T:
+    """Run ``fn`` — calls of a bc ``python-native`` module's entries — with the leaf transport bound to
+    ``driver_or_ctx`` (a driver, or an :class:`ExecutionContext` whose routing / middleware / named-DB
+    registry then resolve per statement) and ``dialect``. A transaction already open on that context is what
+    the binding runs on. The prior binding is restored on exit, so scopes nest. Bind per request with that
+    request's context: the context is the request scope."""
+    token = _scope.set(Scope(_scope.get().pins, as_context(driver_or_ctx), dialect))
+    try:
+        return fn()
+    finally:
+        _scope.reset(token)
 
 
 def current_context(ctx: ExecutionContext) -> Optional[ExecutionContext]:
@@ -522,13 +668,13 @@ def current_context(ctx: ExecutionContext) -> Optional[ExecutionContext]:
     :func:`with_transaction_decided` body, or a ctx :func:`run_with_pinned_context` pinned), or ``None``.
     A callee handed the outer ctx resolves the tx-owned connection through it; a ctx with another owner
     never sees it. The Python analogue of the TS ``currentPinnedAsyncConnection(owner)``."""
-    return _ctx_var.get().get(id(ctx.pin_owner()))
+    return _scope.get().pins.get(id(ctx.pin_owner()))
 
 
 def pinned_contexts() -> Tuple[ExecutionContext, ...]:
     """Every ctx pinned in THIS execution scope, whatever its owner (the scope-wide write=tx guard
     markers and :func:`~litedbmodel_runtime.connection_routing.with_writer` read them)."""
-    return tuple(_ctx_var.get().values())
+    return tuple(_scope.get().pins.values())
 
 
 def run_with_pinned_context(ctx: ExecutionContext, fn: Callable[[], _T]) -> _T:
@@ -543,16 +689,18 @@ def run_with_pinned_context(ctx: ExecutionContext, fn: Callable[[], _T]) -> _T:
 
 def run_with_pinned_contexts(ctxs: Sequence[ExecutionContext], fn: Callable[[], _T]) -> _T:
     """Run ``fn`` with each of ``ctxs`` pinned as the ambient ctx of its owner for THIS scope (the
-    single-ctx form is :func:`run_with_pinned_context`). The pins of every other owner are kept; the
-    prior pins are restored on exit."""
-    pins = dict(_ctx_var.get())
+    single-ctx form is :func:`run_with_pinned_context`). The pins of every other owner are kept, and a leaf
+    transport bound to a ctx of one of these owners runs on the pinned ctx; the prior scope is restored on
+    exit."""
+    outer = _scope.get()
+    pins: Dict[int, ExecutionContext] = dict(outer.pins)
     for ctx in ctxs:
         pins[id(ctx.pin_owner())] = ctx
-    token = _ctx_var.set(MappingProxyType(pins))
+    token = _scope.set(Scope(pins, outer.bound, outer.dialect))
     try:
         return fn()
     finally:
-        _ctx_var.reset(token)
+        _scope.reset(token)
 
 
 # ── The central seam (§2) — the ONLY place SQL meets a connection ─────────────
@@ -570,6 +718,23 @@ def run(ctx: ExecutionContext, sql: str, params: Sequence[Any], intent: Statemen
     tx-control statement (BEGIN/COMMIT/ROLLBACK on the non-tx driver path) funnels through here."""
     conn = ctx.connection_for(intent)
     return ctx.middleware.wrap(sql, params, lambda s, p: conn.run(s, p))
+
+
+def fetch(
+    ctx: ExecutionContext,
+    sql: str,
+    params: Sequence[Any],
+    columns: Optional[Sequence[str]],
+    names: Optional[List[str]] = None,
+    intent: StatementIntent = READ_INTENT,
+) -> Sequence[Tuple[Any, ...]]:
+    """:func:`execute` with the rows as tuples (:meth:`Connection.fetch`). A middleware still receives and
+    returns dict rows, which are then read by name; without one no dict is built."""
+    conn = ctx.connection_for(intent)
+    stack = ctx.middleware.current()
+    if not stack:
+        return conn.fetch(sql, params, columns, names)
+    return row_tuples(MiddlewareChain.fold(stack, sql, params, lambda s, p: conn.execute(s, p)), columns, names)
 
 
 # ── Backward-compat wrappers (§6) ──────────────────────────────────────────────
@@ -927,31 +1092,23 @@ def transaction(
             # A guard rejection is a programming error, never retryable — re-raise immediately.
             raise
         except Exception as error:
-            # PARITY (go `mapSqliteError` → `SqlFailure.Unwrap()` classified by `IsRetryableTxError` /
-            # rust): map a RAW driver error into the `SqlFailure` envelope so the retry classifier reads
-            # the TYPED SQLSTATE/errno THROUGH `.wrapped` — the SAME envelope go/rust classify through.
-            # A live PG 40001 / MySQL 1213 (raised at COMMIT as a raw psycopg/PyMySQL error) thus flows
-            # through `map_sqlite_error` here, making the `.wrapped` chain genuinely load-bearing on the
-            # live retry path (neuter `.wrapped` → this classification goes RED). An already-mapped
-            # `SqlFailure` (e.g. surfaced by the guarded write seam) is left as-is (no re-map).
-            failure = error if isinstance(error, SqlFailure) else map_sqlite_error(error)
             # A failure after the body returned is the COMMIT stage (a rollback_only tx has none). A
             # connection error there may have reached the server after the COMMIT took effect, so
             # re-running the body could write twice: surface it. A serialization failure / deadlock at
             # COMMIT means the tx was not committed and stays retryable. #330 defect 2.
-            commit_connection_error = body_returned and not opts.rollback_only and is_connection_error(failure)
+            commit_connection_error = body_returned and not opts.rollback_only and is_connection_error(error)
             if (
                 attempt < retry_limit
                 and opts.retry_on_error
                 and not commit_connection_error
-                and is_retryable_tx_error(failure)
+                and is_retryable_tx_error(error)
             ):
-                check_attempts = retry_limit if is_connection_error(failure) else 0
+                check_attempts = retry_limit if is_connection_error(error) else 0
                 # Exponential backoff before RETRYing the whole transaction on a fresh connection.
                 backoff_ms = opts.retry_duration * (2 ** (attempt - 1))
                 if backoff_ms > 0:
                     time.sleep(backoff_ms / 1000.0)
                 continue
-            # `failure` only classifies the retry; the caller gets the error the body raised, as in TS
-            # (an application exception keeps its type) (#373).
+            # The caller gets the error the body raised, as in TS (an application exception keeps its type)
+            # (#373).
             raise

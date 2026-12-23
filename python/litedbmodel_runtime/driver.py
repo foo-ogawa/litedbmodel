@@ -11,8 +11,10 @@ paramstyle the bundle's dialect emits (`$N` for Postgres, `?`/`%s` for MySQL) �
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
+from functools import lru_cache
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Protocol, Sequence, Tuple
 
 from .tx_options import is_connection_error
@@ -50,9 +52,8 @@ def _make_row_builder(cols: "Tuple[str, ...]") -> "Callable[[Sequence[Any]], Dic
     return ns["_row_builder"]
 
 
-def _row_builder_for(description: Any) -> "Callable[[Sequence[Any]], Dict[str, Any]]":
-    """Return the cached (or freshly compiled) dict builder for a cursor ``description``."""
-    cols: Tuple[str, ...] = tuple(d[0] for d in description) if description is not None else ()
+def _row_builder_for(cols: "Tuple[str, ...]") -> "Callable[[Sequence[Any]], Dict[str, Any]]":
+    """Return the cached (or freshly compiled) dict builder for a statement's column names."""
     builder = _ROW_BUILDER_CACHE.get(cols)
     if builder is None:
         builder = _ROW_BUILDER_CACHE[cols] = _make_row_builder(cols)
@@ -121,38 +122,83 @@ class Driver(Protocol):
         ...
 
 
-class _SqlitePrepared:
-    """A prepared statement over a stdlib ``sqlite3`` connection."""
+class _Statements:
+    """What the runtime's own drivers and transaction connections share: :meth:`fetch` hands over a
+    statement's rows as the driver's tuples, :meth:`run` its affected summary, and :meth:`all` the same rows
+    as canonical dicts."""
 
-    __slots__ = ("_conn", "_sql")
+    __slots__ = ()
 
-    def __init__(self, conn: "sqlite3.Connection", sql: str) -> None:
-        self._conn = conn
+    def fetch(
+        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
+    ) -> Sequence[Tuple[Any, ...]]:
+        """The rows of ``sql``, each a tuple in SELECT order with the driver's own cells. ``names``, when
+        given, receives the column names. (``columns`` is read only by a connection whose rows are dicts —
+        :meth:`litedbmodel_runtime.exec_context.Connection.fetch`.)"""
+        raise NotImplementedError
+
+    def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
+        raise NotImplementedError
+
+    def all(self, sql: str, params: Sequence[Any]) -> List[Dict[str, Any]]:
+        names: List[str] = []
+        rows = self.fetch(sql, params, None, names)
+        return _canonical_rows(names, rows)
+
+    def prepare(self, sql: str) -> "_Prepared":
+        return _Prepared(self, sql)
+
+
+class _Prepared:
+    """A prepared statement of one of the runtime's own drivers."""
+
+    __slots__ = ("_statements", "_sql")
+
+    def __init__(self, statements: _Statements, sql: str) -> None:
+        self._statements = statements
         self._sql = sql
 
     def all(self, params: Sequence[Any]) -> List[Dict[str, Any]]:
-        cur = self._conn.execute(self._sql, tuple(params))
-        try:
-            # Straight-line, per-column-set compiled dict builder (cached) instead of a per-row
-            # `dict(zip(cols, row))` — byte-identical rows, far less per-row overhead on multi-row reads
-            # (#63 §② SQLite `Find all` hot loop). No coercion: SQLite already returns native scalars.
-            build = _row_builder_for(cur.description)
-            rows = [build(r) for r in cur.fetchall()]
-            return rows
-        finally:
-            cur.close()
+        return self._statements.all(self._sql, params)
 
     def run(self, params: Sequence[Any]) -> RunInfo:
-        cur = self._conn.execute(self._sql, tuple(params))
+        return self._statements.run(self._sql, params)
+
+
+class _SqliteStatements(_Statements):
+    """Statements on ONE stdlib ``sqlite3`` connection."""
+
+    __slots__ = ("conn",)
+
+    def __init__(self, conn: "sqlite3.Connection") -> None:
+        self.conn = conn
+
+    def fetch(
+        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
+    ) -> Sequence[Tuple[Any, ...]]:
+        cur = self.conn.execute(sql, params)
         try:
-            changes = cur.rowcount if cur.rowcount is not None else 0
-            last = cur.lastrowid if cur.lastrowid is not None else 0
-            return RunInfo(changes, last)
-        finally:
-            cur.close()
+            rows = cur.fetchall()
+        except BaseException:
+            cur.close()  # the exception would keep the cursor, and with it the unfinished statement, alive
+            raise
+        if names is not None and cur.description is not None:
+            names.extend([d[0] for d in cur.description])
+        return rows
+
+    def all(self, sql: str, params: Sequence[Any]) -> List[Dict[str, Any]]:
+        # No canonicalization: SQLite already returns native scalars.
+        names: List[str] = []
+        rows = self.fetch(sql, params, None, names)
+        build = _row_builder_for(tuple(names))
+        return [build(r) for r in rows]
+
+    def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
+        cur = self.conn.execute(sql, params)
+        return RunInfo(cur.rowcount or 0, cur.lastrowid or 0)
 
 
-class SqliteDriver:
+class SqliteDriver(_SqliteStatements):
     """An in-process stdlib ``sqlite3`` driver implementing the :class:`Driver` seam.
 
     This is the runnable conformance seam: it binds `?` placeholders positionally, so a
@@ -162,10 +208,7 @@ class SqliteDriver:
     the coordinated docker pass.
     """
 
-    __slots__ = ("conn",)
-
-    def __init__(self, conn: "sqlite3.Connection") -> None:
-        self.conn = conn
+    __slots__ = ()
 
     @classmethod
     def in_memory(cls, schema: Sequence[str]) -> "SqliteDriver":
@@ -184,9 +227,6 @@ class SqliteDriver:
         conn.commit()
         return cls(conn)
 
-    def prepare(self, sql: str) -> _SqlitePrepared:
-        return _SqlitePrepared(self.conn, sql)
-
     def begin_tx(self) -> "_SqliteTxConnection":
         """Own the OWNED tx connection (§3). SQLite is single-connection, so the tx owns THE conn: every
         tx statement runs on it. tx-control (BEGIN / COMMIT / ROLLBACK) is issued THROUGH the seam by the
@@ -202,24 +242,13 @@ class SqliteDriver:
         self.conn.close()
 
 
-class _SqliteTxConnection:
+class _SqliteTxConnection(_SqliteStatements):
     """The OWNED tx handle over a stdlib ``sqlite3`` connection (single-conn; the tx owns THE conn).
     Both tx-body statements AND tx-control (BEGIN/COMMIT/ROLLBACK) run on THIS conn via :meth:`run`,
     routed THROUGH the seam by the combinator (Phase D / #95) — so a middleware observes them. This
     handle owns the conn (there is no pool to return to); it no longer issues tx-control itself."""
 
-    __slots__ = ("_conn",)
-
-    def __init__(self, conn: "sqlite3.Connection") -> None:
-        self._conn = conn
-
-    def all(self, sql: str, params: Sequence[Any]) -> List[Dict[str, Any]]:
-        return _SqlitePrepared(self._conn, sql).all(params)
-
-    def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
-        # Serves tx-body writes AND tx-control (BEGIN/COMMIT/ROLLBACK) — the SAME literal statements the
-        # pre-seam path ran on THIS conn, byte-identical.
-        return _SqlitePrepared(self._conn, sql).run(params)
+    __slots__ = ()
 
     def release(self, destroy: bool) -> None:
         # SQLite is single-connection (the driver owns THE conn); there is no pool to return to and
@@ -555,6 +584,10 @@ class _MysqlReselect(NamedTuple):
     duplicate_is_skip: bool = False
 
 
+# How many statement texts each per-text derivation (placeholder rewrite, RETURNING recovery) remembers: a
+# generated statement's text is fixed, so it is derived once.
+STATEMENT_TEXT_CACHE = 1024
+
 # What a SQL text holds that a `?` in it is not a placeholder of: an escape string (`E'…'`, where `\`
 # escapes), a string, a quoted name (`"…"`, `` `…` ``), a line or block comment and a dollar-quoted string
 # (`$tag$ … $tag$`). An opener that is never closed is an ordinary character.
@@ -567,6 +600,7 @@ _TEXT_OR_PLACEHOLDER_RE = re.compile(_TEXT + r"|\?", re.ASCII)
 _TEXT_OR_NUMBERED_RE = re.compile(_TEXT + r"|(?<![\w$])\$(?P<numbered>\d+)", re.ASCII)
 
 
+@lru_cache(maxsize=STATEMENT_TEXT_CACHE)
 def _dollar_to_pyformat(sql: str) -> str:
     """Postgres `$N` → DB-API `%s` (positional). Render already numbers left-to-right 1..N, so replacing
     them in place preserves order; a `$1` that is text stays. Literal `%` is doubled so psycopg/pymysql
@@ -600,6 +634,7 @@ def rewrite_unquoted_placeholders(sql: str, render: Callable[[int], str]) -> str
     return "".join(out)
 
 
+@lru_cache(maxsize=STATEMENT_TEXT_CACHE)
 def _qmark_to_pyformat(sql: str) -> str:
     """MySQL render keeps `?`; PyMySQL binds `%s`. Rewrite each PLACEHOLDER `?` to `%s` (literal `%`
     doubled). A `?` in a literal is TEXT — PyMySQL substitutes positionally over the whole
@@ -642,6 +677,7 @@ def _update_batch_keys(write_sql: str):
     return keys
 
 
+@lru_cache(maxsize=STATEMENT_TEXT_CACHE)
 def _build_mysql_reselect(sql: str):
     """Derive the MySQL RETURNING recovery for ``sql``, or ``None`` when it declares no RETURNING.
 
@@ -860,8 +896,7 @@ def _bind_reselect(binds, params, last_id, affected):
 #
 # These run one statement on a GIVEN DB-API connection — the SAME row-exec, MySQL-RETURNING-emulation,
 # and cell-scalar logic whether the connection is a freshly-acquired pooled one (non-tx read/write) or
-# the tx's OWNED connection (Phase A / #78). Factoring them out of the old `_PooledPrepared`/
-# `_PooledDriver._writer` pair is what lets the tx path own its connection without a driver-global slot.
+# the tx's OWNED connection.
 
 
 def _scalar(v: Any) -> Any:
@@ -876,33 +911,50 @@ def _scalar(v: Any) -> Any:
     The mapping is INJECTIVE: two different DB values never become one runtime value, because a cell is
     a relation key (``pluck`` / ``group``) and a write key as often as it is a payload (#363).
 
-      - ``Decimal`` (every NUMERIC/DECIMAL column and numeric aggregate): an integral finite value is
-        the exact ``int``; any other is its exact decimal text — the DECIMAL/NUMERIC ``string`` outType
-        (``src/scp/coltype.ts``). Never through ``float``: 9007199254740993 rounds to …992 there.
+      - ``Decimal`` (every NUMERIC/DECIMAL column and numeric aggregate): its exact decimal text — the
+        DECIMAL/NUMERIC ``string`` outType (``src/scp/coltype.ts``). Never through ``float``:
+        9007199254740993 rounds to …992 there.
       - ``bytes``: decoded STRICTLY, so an invalid UTF-8 cell fails closed (``UnicodeDecodeError``)
         instead of collapsing onto another value through U+FFFD — as the Rust readers' ``String``
         decode fails on it.
+      - ``list`` (a PostgreSQL array): the list of its canonical elements.
+      - ``dict`` (a JSON object psycopg parsed): its JSON text.
+
+    A connection the runtime opened hands decimal / date-time / JSON cells over as the server's text
+    (:func:`_connect_postgres` / :func:`_connect_mysql`), so those classes only come from a connection
+    opened elsewhere.
     """
     if v is None or isinstance(v, (bool, int, float, str)):
         return v
     from decimal import Decimal
 
     if isinstance(v, Decimal):
-        if v.is_finite() and v == v.to_integral_value():
-            return int(v)
         return format(v, "f")
     if isinstance(v, (bytes, bytearray)):
         return bytes(v).decode("utf-8")
+    if isinstance(v, list):
+        return [_scalar(e) for e in v]
+    if isinstance(v, dict):
+        return json.dumps(v, ensure_ascii=False)
     return str(v)
 
 
-def _fetch_all(cur) -> List[Dict[str, Any]]:
-    cols = [d[0] for d in cur.description] if cur.description is not None else []
-    return [{c: _scalar(x) for c, x in zip(cols, r)} for r in cur.fetchall()]
+def _canonical_rows(names: Sequence[str], rows: Sequence[Sequence[Any]]) -> List[Dict[str, Any]]:
+    return [{c: _scalar(x) for c, x in zip(names, r)} for r in rows]
 
 
 def _conn_all(conn: Any, sql: str, params: Sequence[Any], xform, emulate_returning: bool) -> List[Dict[str, Any]]:
-    """Run a SELECT/RETURNING statement on ``conn`` (with MySQL RETURNING emulation when configured).
+    """:func:`_conn_fetch` with the rows as canonical dicts."""
+    names: List[str] = []
+    rows = _conn_fetch(conn, sql, params, xform, emulate_returning, names)
+    return _canonical_rows(names, rows)
+
+
+def _conn_fetch(
+    conn: Any, sql: str, params: Sequence[Any], xform, emulate_returning: bool, names: Optional[List[str]] = None
+) -> Sequence[Tuple[Any, ...]]:
+    """Run a SELECT/RETURNING statement on ``conn`` (with MySQL RETURNING emulation when configured) and
+    return its rows as the driver's tuples; ``names``, when given, receives the column names.
 
     MySQL parses no RETURNING, so a write that declares one runs STRIPPED and its written rows are
     recovered by the SELECT :func:`_build_mysql_reselect` derives — the id range, the conflict key,
@@ -915,8 +967,8 @@ def _conn_all(conn: Any, sql: str, params: Sequence[Any], xform, emulate_returni
     if emulate_returning:
         rs = _build_mysql_reselect(sql)
         if rs is not None:
-            return _atomically(conn, lambda: _conn_returning(conn, rs, params, xform))
-    return _conn_select(conn, xform(sql), list(params))
+            return _atomically(conn, lambda: _conn_returning(conn, rs, params, xform, names))
+    return _conn_select(conn, xform(sql), params, names)
 
 
 def _atomically(conn: Any, steps):
@@ -949,13 +1001,15 @@ def _atomically(conn: Any, steps):
         cur.close()
 
 
-def _conn_returning(conn: Any, rs: _MysqlReselect, params: Sequence[Any], xform) -> List[Dict[str, Any]]:
+def _conn_returning(
+    conn: Any, rs: _MysqlReselect, params: Sequence[Any], xform, names: Optional[List[str]]
+) -> Sequence[Tuple[Any, ...]]:
     """One RETURNING emulation's steps on ``conn`` (the caller makes them atomic)."""
     if rs.before:
-        rows = _conn_select(conn, xform(rs.select_sql), _bind_reselect(rs.binds, list(params), 0, 0))
+        rows = _conn_select(conn, xform(rs.select_sql), _bind_reselect(rs.binds, params, 0, 0), names)
         cur = conn.cursor()
         try:
-            cur.execute(xform(rs.write_sql), tuple(params))
+            cur.execute(xform(rs.write_sql), params)
             affected = cur.rowcount
         finally:
             cur.close()
@@ -964,23 +1018,23 @@ def _conn_returning(conn: Any, rs: _MysqlReselect, params: Sequence[Any], xform)
     if rs.lock_sql:
         # UPDATE…RETURNING: recover the written rows by the keys locked BEFORE the write (never by the
         # WHERE re-evaluated after it).
-        keys = _conn_select(conn, xform(rs.lock_sql), _bind_reselect(rs.lock_binds, list(params), 0, 0))
+        keys = _conn_select(conn, xform(rs.lock_sql), _bind_reselect(rs.lock_binds, params, 0, 0))
         cur = conn.cursor()
         try:
-            cur.execute(xform(rs.write_sql), tuple(params))
+            cur.execute(xform(rs.write_sql), params)
         finally:
             cur.close()
         if not keys:
             return []
-        key_values = [k[c] for k in keys for c in rs.key_cols]
-        rows = _conn_select(conn, xform(_keyed_select_sql(rs, len(keys))), key_values)
+        key_values = [cell for key in keys for cell in key]
+        rows = _conn_select(conn, xform(_keyed_select_sql(rs, len(keys))), key_values, names)
         return _check_recovered(rows, len(keys), rs.write_sql)
     if rs.anchor_sql:
         _conn_select(conn, rs.anchor_sql, [])
     cur = conn.cursor()
     try:
         try:
-            cur.execute(xform(rs.write_sql), tuple(params))
+            cur.execute(xform(rs.write_sql), params)
         except Exception as e:
             # An insert-or-ignore's duplicate key: the conflict it skips — it wrote nothing (only the
             # statement rolled back). PyMySQL raises it as an IntegrityError whose args[0] is the error number.
@@ -995,16 +1049,21 @@ def _conn_returning(conn: Any, rs: _MysqlReselect, params: Sequence[Any], xform)
     written = _written_row_count(rs.written, affected)
     if written == 0:
         return []
-    rows = _conn_select(conn, xform(rs.select_sql), _bind_reselect(rs.binds, list(params), last_id, affected))
+    rows = _conn_select(conn, xform(rs.select_sql), _bind_reselect(rs.binds, params, last_id, affected), names)
     return _check_recovered(rows, written, rs.write_sql)
 
 
-def _conn_select(conn: Any, sql: str, params: Sequence[Any]) -> List[Dict[str, Any]]:
-    """Run one already-transformed row-returning statement on ``conn`` and materialize its rows."""
+def _conn_select(
+    conn: Any, sql: str, params: Sequence[Any], names: Optional[List[str]] = None
+) -> Sequence[Tuple[Any, ...]]:
+    """Run one already-transformed row-returning statement on ``conn`` and return its rows."""
     cur = conn.cursor()
     try:
-        cur.execute(sql, tuple(params))
-        return _fetch_all(cur)
+        cur.execute(sql, params)
+        rows = cur.fetchall()
+        if names is not None and cur.description is not None:
+            names.extend([d[0] for d in cur.description])
+        return rows
     finally:
         cur.close()
 
@@ -1013,7 +1072,7 @@ def _conn_run(conn: Any, sql: str, params: Sequence[Any], xform) -> RunInfo:
     """Run a non-returning write on ``conn`` and report the affected summary."""
     cur = conn.cursor()
     try:
-        cur.execute(xform(sql), tuple(params))
+        cur.execute(xform(sql), params)
         changes = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
         last = cur.lastrowid if getattr(cur, "lastrowid", None) is not None else 0
         return RunInfo(changes, last)
@@ -1021,31 +1080,7 @@ def _conn_run(conn: Any, sql: str, params: Sequence[Any], xform) -> RunInfo:
         cur.close()
 
 
-class _PooledPrepared:
-    """A prepared statement over a POOLED live DB-API driver (psycopg / PyMySQL) — the NON-TX path.
-
-    It checks out a connection from the pool, runs the statement, and returns the connection — so
-    concurrent siblings run on DISTINCT connections. The write-tx path no longer rides here: a tx runs
-    on its OWN connection via :class:`_PooledTxConnection` (per-execution ownership, §3), NOT through a
-    driver-global pinned writer.
-    """
-
-    __slots__ = ("_driver", "_sql")
-
-    def __init__(self, driver: "_PooledDriver", sql: str) -> None:
-        self._driver = driver
-        self._sql = sql
-
-    def all(self, params: Sequence[Any]) -> List[Dict[str, Any]]:
-        return self._driver._with_conn(
-            lambda conn: _conn_all(conn, self._sql, params, self._driver._xform, self._driver._emulate_returning)
-        )
-
-    def run(self, params: Sequence[Any]) -> RunInfo:
-        return self._driver._with_conn(lambda conn: _conn_run(conn, self._sql, params, self._driver._xform))
-
-
-class _PooledTxConnection:
+class _PooledTxConnection(_Statements):
     """The OWNED tx handle over a POOLED live DB-API connection (§3) — the Python analogue of v1
     ``PoolTransaction``. It acquires ONE connection from the pool and HOLDS it for the transaction's
     whole duration: every tx-body statement AND every tx-control statement (BEGIN / COMMIT / ROLLBACK /
@@ -1083,8 +1118,10 @@ class _PooledTxConnection:
         self._conn = pool.acquire()
         self._released = False
 
-    def all(self, sql: str, params: Sequence[Any]) -> List[Dict[str, Any]]:
-        return _conn_all(self._conn, sql, params, self._xform, self._emulate_returning)
+    def fetch(
+        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
+    ) -> Sequence[Tuple[Any, ...]]:
+        return _conn_fetch(self._conn, sql, params, self._xform, self._emulate_returning, names)
 
     def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
         # Serves BOTH tx-body writes AND tx-control (BEGIN/COMMIT/ROLLBACK/SET). tx-control carries no
@@ -1105,7 +1142,7 @@ class _PooledTxConnection:
             self._pool.release(self._conn)
 
 
-class _PooledDriver:
+class _PooledDriver(_Statements):
     """Shared pooled live-driver base (Postgres / MySQL) — the parallel-read + per-execution-owned-tx
     seam (Phase A / #78). NO driver-global tx slot: a transaction owns its connection via
     :class:`_PooledTxConnection` (acquired by :meth:`begin_tx`), so concurrent transactions are
@@ -1148,8 +1185,14 @@ class _PooledDriver:
 
         self._with_conn(run_all)
 
-    def prepare(self, sql: str) -> _PooledPrepared:
-        return _PooledPrepared(self, sql)
+    def fetch(
+        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
+    ) -> Sequence[Tuple[Any, ...]]:
+        """Each statement checks out its own pooled connection, so concurrent siblings run in parallel."""
+        return self._with_conn(lambda conn: _conn_fetch(conn, sql, params, self._xform, self._emulate_returning, names))
+
+    def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
+        return self._with_conn(lambda conn: _conn_run(conn, sql, params, self._xform))
 
     def begin_tx(self) -> _PooledTxConnection:
         """Acquire + OWN one :class:`_PooledTxConnection` for a transaction (§3): ONE pooled connection,
@@ -1161,6 +1204,71 @@ class _PooledDriver:
 
     def close(self) -> None:
         self._pool.close()
+
+
+# PostgreSQL types psycopg would build Python objects for. The runtime reads them as the server's text: the
+# column type's contract value is that text (``src/scp/coltype.ts``), and a Python object cannot hold every
+# value of the type (``infinity``, a BC date, ``24:00:00``) nor give its text back.
+_PG_TEXT_TYPES = (
+    "numeric", "date", "time", "timetz", "timestamp", "timestamptz", "interval", "json", "jsonb", "uuid",
+)
+
+
+@lru_cache(maxsize=None)
+def _pg_adapters() -> Any:
+    """The psycopg adapters of every connection the runtime opens."""
+    from psycopg import adapters
+    from psycopg.adapt import AdaptersMap
+    from psycopg.types.numeric import FloatDumper
+    from psycopg.types.string import TextLoader
+
+    class UntypedFloatDumper(FloatDumper):
+        """A float parameter without a declared type, so the server reads it as the type it is compared with
+        or written to: as a ``float8``, 1.1 equals no ``real`` cell. An integral value is written without
+        its ``.0``, which an integer column does not accept."""
+
+        oid = 0
+
+        def dump(self, obj: float) -> Any:
+            text = super().dump(obj)
+            return text[:-2] if text is not None and text.endswith(b".0") else text
+
+    own = AdaptersMap(adapters)
+    for name in _PG_TEXT_TYPES:
+        own.register_loader(name, TextLoader)
+    own.register_dumper(float, UntypedFloatDumper)
+    return own
+
+
+def _connect_postgres(**kwargs: Any) -> Any:
+    """Open one psycopg connection of the runtime: autocommit (the literal BEGIN…COMMIT bracket a REAL
+    transaction), its cells and parameters adapted by :func:`_pg_adapters`."""
+    import psycopg  # imported lazily so SQLite needs no driver installed
+
+    return psycopg.connect(autocommit=True, context=_pg_adapters(), **kwargs)
+
+
+@lru_cache(maxsize=None)
+def _mysql_conversions() -> Any:
+    """PyMySQL's conversions without the decoders that turn a DECIMAL or a date/time cell into a Python
+    object: the cell stays the server's text, as :data:`_PG_TEXT_TYPES`."""
+    from pymysql.constants import FIELD_TYPE
+    from pymysql.converters import conversions
+
+    text = {
+        FIELD_TYPE.DECIMAL, FIELD_TYPE.NEWDECIMAL,
+        FIELD_TYPE.DATE, FIELD_TYPE.TIME, FIELD_TYPE.DATETIME, FIELD_TYPE.TIMESTAMP,
+    }
+    return {key: convert for key, convert in conversions.items() if key not in text}
+
+
+def _connect_mysql(**kwargs: Any) -> Any:
+    """Open one PyMySQL connection of the runtime: autocommit, cells read by :func:`_mysql_conversions`, and
+    an affected count that is the rows the WHERE matched (FOUND_ROWS), as PostgreSQL and SQLite count."""
+    import pymysql
+    from pymysql.constants import CLIENT
+
+    return pymysql.connect(autocommit=True, conv=_mysql_conversions(), client_flag=CLIENT.FOUND_ROWS, **kwargs)
 
 
 class PostgresDriver(_PooledDriver):
@@ -1182,14 +1290,12 @@ class PostgresDriver(_PooledDriver):
         dbname: str,
         pool_size: int = DEFAULT_POOL_SIZE,
     ) -> "PostgresDriver":
-        import psycopg  # imported lazily so the SQLite conformance never needs the driver installed
-
         def factory():
             # connect_timeout bounds the TCP connect so an unreachable/non-responding host fails in
             # finite time (psycopg has NO default connect timeout — a blackhole host would block the
             # acquire forever, #225). Matches the v1 driver's 30s default and the other runtimes.
-            return psycopg.connect(
-                host=host, port=port, user=user, password=password, dbname=dbname, autocommit=True,
+            return _connect_postgres(
+                host=host, port=port, user=user, password=password, dbname=dbname,
                 connect_timeout=int(DEFAULT_ACQUIRE_TIMEOUT_SECONDS),
             )
 
@@ -1217,15 +1323,22 @@ class MysqlDriver(_PooledDriver):
         dbname: str,
         pool_size: int = DEFAULT_POOL_SIZE,
     ) -> "MysqlDriver":
-        import pymysql  # lazy import (conformance bar never needs it)
-
         def factory():
             # connect_timeout bounds the TCP connect so an unreachable host fails in finite time (#225).
             # PyMySQL defaults this to 10s; pin it to the shared budget so both live drivers agree.
-            return pymysql.connect(
-                host=host, port=port, user=user, password=password, database=dbname, autocommit=True,
+            return _connect_mysql(
+                host=host, port=port, user=user, password=password, database=dbname,
                 connect_timeout=int(DEFAULT_ACQUIRE_TIMEOUT_SECONDS),
             )
 
         pool = _ConnectionPool(factory, pool_size)
         return cls(pool, _qmark_to_pyformat, emulate_returning=True)
+
+
+_RUNTIME_DRIVERS = (SqliteDriver, PostgresDriver, MysqlDriver, _PooledDriver)
+
+
+def is_runtime_driver(driver: Any) -> bool:
+    """Is ``driver`` one of the runtime's own classes, so a statement can take :meth:`_Statements.fetch`? A
+    caller's driver — a subclass that overrides ``prepare`` included — is driven through ``prepare``."""
+    return type(driver) in _RUNTIME_DRIVERS

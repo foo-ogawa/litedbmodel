@@ -54,8 +54,11 @@ from .driver import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
     RunInfo,
     TxConnection,
-    _conn_all,
+    _canonical_rows,
+    _conn_fetch,
     _conn_run,
+    _connect_mysql,
+    _connect_postgres,
     _ConnectionPool,
     _dollar_to_pyformat,
     _PooledTxConnection,
@@ -330,7 +333,7 @@ class RawConnectionPool(ConnectionPool):
     ``acquire`` / ``release`` / ``discard`` / ``close``) to the :class:`ConnectionPool` seam, carrying
     the driver's ``xform`` (``$N``/``?`` → ``%s`` rewrite) + ``emulate_returning`` flag so a routed
     statement executes byte-identically to the Phase A ``_PooledDriver`` non-tx path (SAME
-    ``_conn_all`` / ``_conn_run`` primitives). ``release(destroy=True)`` calls the pool's ``discard``
+    ``_conn_fetch`` / ``_conn_run`` primitives). ``release(destroy=True)`` calls the pool's ``discard``
     (the #78 leak fix: a poisoned connection is closed AND its slot freed).
     """
 
@@ -362,7 +365,7 @@ class PoolConnection(Connection):
     """A :class:`Connection` that acquires-runs-releases ONE pooled connection per statement (the
     routed non-tx path — the read fan-out where each concurrent sibling holds its own connection). This
     is the routing analogue of the TS ``PooledAsyncContext.connectionFor`` per-statement wrapper. It
-    runs the SAME ``_conn_all`` / ``_conn_run`` primitives the Phase A ``_PooledDriver`` uses, so a
+    runs the SAME ``_conn_fetch`` / ``_conn_run`` primitives the Phase A ``_PooledDriver`` uses, so a
     routed statement is byte-identical to the pre-routing pooled path. On a statement error the pooled
     connection is released as DESTROYED (poisoned — e.g. a fired statement timeout aborted it), so a
     poisoned connection never re-enters the pool; a clean statement releases it back.
@@ -373,27 +376,47 @@ class PoolConnection(Connection):
     def __init__(self, pool: ConnectionPool) -> None:
         self._pool = pool
 
-    def execute(self, sql: str, params: Sequence[Any]) -> Rows:
+    def _on_connection(self, op: Callable[[Any, Callable[[str], str], bool], Any]) -> Any:
         conn = self._pool.acquire()
         poisoned = True
         try:
-            xform, emulate = _pool_exec_config(self._pool)
-            rows = _conn_all(conn, sql, params, xform, emulate)
+            result = op(conn, *_pool_exec_config(self._pool))
             poisoned = False
-            return rows
+            return result
         finally:
             self._pool.release(conn, poisoned)
 
+    def fetch(
+        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
+    ) -> Sequence[Tuple[Any, ...]]:
+        return self._on_connection(lambda conn, xform, emulate: _conn_fetch(conn, sql, params, xform, emulate, names))
+
+    def execute(self, sql: str, params: Sequence[Any]) -> Rows:
+        names: List[str] = []
+        rows = self.fetch(sql, params, None, names)
+        return _canonical_rows(names, rows)
+
     def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
-        conn = self._pool.acquire()
-        poisoned = True
-        try:
-            xform, _emulate = _pool_exec_config(self._pool)
-            info = _conn_run(conn, sql, params, xform)
-            poisoned = False
-            return info
-        finally:
-            self._pool.release(conn, poisoned)
+        return self._on_connection(lambda conn, xform, _emulate: _conn_run(conn, sql, params, xform))
+
+
+class RoutedConnection(Connection):
+    """The connection a routed scope runs its unnamed reads (or its unnamed writes) on: every statement picks
+    its pool anew (:func:`resolve_pool`), because ``with_writer`` and the sticky window change between them."""
+
+    __slots__ = ("_intent", "_routing")
+
+    def __init__(self, intent: StatementIntent, routing: "RoutingConfig") -> None:
+        self._intent = intent
+        self._routing = routing
+
+    def fetch(
+        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
+    ) -> Sequence[Tuple[Any, ...]]:
+        return PoolConnection(resolve_pool(self._intent, self._routing)).fetch(sql, params, columns, names)
+
+    def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
+        return PoolConnection(resolve_pool(self._intent, self._routing)).run(sql, params)
 
 
 def _identity(sql: str) -> str:
@@ -955,9 +978,8 @@ def _pool(conn_factory: Callable[[], Any], config: ResolvedConnectionConfig) -> 
 
 
 def _pg_connect_kwargs(config: ResolvedConnectionConfig) -> Dict[str, Any]:
-    """The psycopg.connect kwargs from ``config`` (connection target + keepalive). Autocommit ON so the
-    literal BEGIN…COMMIT bracket a REAL transaction (same as the Phase A ``PostgresDriver``)."""
-    kwargs: Dict[str, Any] = {"autocommit": True}
+    """The :func:`_connect_postgres` kwargs from ``config`` (connection target + keepalive)."""
+    kwargs: Dict[str, Any] = {}
     if config.host is not None:
         kwargs["host"] = config.host
     if config.port is not None:
@@ -990,12 +1012,10 @@ def pg_pool_factory() -> PoolFactory:
     """
 
     def factory(config: ResolvedConnectionConfig, _role: str) -> Tuple[ConnectionPool, PoolCloser]:
-        import psycopg  # lazy peer dep — the SQLite conformance never needs it
-
         kwargs = _pg_connect_kwargs(config)
 
         def conn_factory() -> Any:
-            return psycopg.connect(**kwargs)
+            return _connect_postgres(**kwargs)
 
         raw = _pool(conn_factory, config)
         pool = RawConnectionPool(raw, _dollar_to_pyformat, emulate_returning=False)
@@ -1005,7 +1025,8 @@ def pg_pool_factory() -> PoolFactory:
 
 
 def _mysql_connect_kwargs(config: ResolvedConnectionConfig) -> Dict[str, Any]:
-    kwargs: Dict[str, Any] = {"autocommit": True}
+    """The :func:`_connect_mysql` kwargs from ``config``."""
+    kwargs: Dict[str, Any] = {}
     if config.host is not None:
         kwargs["host"] = config.host
     if config.port is not None:
@@ -1038,12 +1059,10 @@ def mysql_pool_factory() -> PoolFactory:
     """
 
     def factory(config: ResolvedConnectionConfig, _role: str) -> Tuple[ConnectionPool, PoolCloser]:
-        import pymysql  # lazy peer dep
-
         kwargs = _mysql_connect_kwargs(config)
 
         def conn_factory() -> Any:
-            return pymysql.connect(**kwargs)
+            return _connect_mysql(**kwargs)
 
         raw = _pool(conn_factory, config)
         pool = RawConnectionPool(raw, _qmark_to_pyformat, emulate_returning=True)

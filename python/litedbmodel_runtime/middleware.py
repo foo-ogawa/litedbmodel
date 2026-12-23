@@ -86,6 +86,7 @@ from .exec_context import (
     Rows,
     StatementIntent,
     execute as _seam_execute,
+    note_middleware_registered,
     run as _seam_run,
 )
 
@@ -240,6 +241,7 @@ class Registry:
 
     def use(self, mw: MiddlewareDescriptor) -> Callable[[], None]:
         """Register ``mw`` (appended ⇒ outermost). Returns an idempotent un-register fn."""
+        note_middleware_registered()
         self._stack.append(mw)
 
         def unregister() -> None:

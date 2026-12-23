@@ -2,8 +2,8 @@
 
 Mirrors the rust ``tx_options.rs`` #[cfg(test)] + go ``TestBeginStatements`` etc.: the option
 defaults, the per-dialect isolation SQL (+ the SQLite hard-error), the retryable-error classifier
-(with the TYPED-code path proven load-bearing via a synthetic psycopg/PyMySQL-shaped error reachable
-through a mapped ``SqlFailure`` — the go #83 audit lesson), and the write=tx guard order.
+(by the driver's error number, through a mapped ``SqlFailure`` too, never by the message), and the write=tx
+guard order.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ from __future__ import annotations
 import pytest
 
 from litedbmodel_runtime.errors import SqlFailure, map_sqlite_error
-from litedbmodel_runtime import tx_options as T
 from litedbmodel_runtime.tx_options import (
     IsolationLevel,
     TransactionOptions,
@@ -114,48 +113,25 @@ def test_non_retryable_unrelated_error():
     assert not is_retryable_tx_error(RuntimeError("some unrelated driver error"))
 
 
-def test_typed_path_reachable_through_mapped_sqlfailure_string_fallback_DISABLED():
-    """The go #83 audit lesson, python: a live psycopg/PyMySQL error mapped into a ``SqlFailure`` at
-    COMMIT time must STILL classify retryable via the TYPED code alone — with the string fallback
-    DISABLED. This proves ``.sqlstate`` / ``.args[0]`` is reachable through the mapped failure's
-    wrapped chain (``.wrapped`` / ``__cause__``), i.e. the typed path is NOT dead code behind the
-    string match.
-    """
-    # map_sqlite_error flattens the concrete driver error's TEXT into the SqlFailure message but RETAINS
-    # the concrete error on `.wrapped` (+ __cause__) — exactly what the classifier traverses.
-    mapped_pg = map_sqlite_error(_FakePgError("40001", "could not serialize access (SQLSTATE 40001)"))
+def test_the_number_is_read_through_a_mapped_failure():
+    mapped_pg = map_sqlite_error(_FakePgError("40001", "could not serialize access"))
     mapped_my = map_sqlite_error(_FakeMysqlError(1213, "Deadlock found when trying to get lock"))
-    assert isinstance(mapped_pg, SqlFailure) and mapped_pg.wrapped is not None
-    assert isinstance(mapped_my, SqlFailure) and mapped_my.wrapped is not None
-
-    # The TYPED classifier reaches the wrapped concrete error even through the mapped failure.
-    assert retryable_by_typed_code(mapped_pg)
-    assert retryable_by_typed_code(mapped_my)
-
-    # Now DISABLE the string fallback and prove the mapped failures STILL classify retryable — the
-    # typed path stands ALONE (if the wrapped chain were broken this would go False → the retry loop
-    # would give up, the exact dead-code regression go #83 caught).
-    T.disable_retry_string_fallback = True
-    try:
-        assert is_retryable_tx_error(mapped_pg), "typed PG 40001 must classify with string fallback OFF"
-        assert is_retryable_tx_error(mapped_my), "typed MySQL 1213 must classify with string fallback OFF"
-        # A mapped NON-retryable driver error (a unique collision) stays non-retryable under typed-only.
-        mapped_dup = map_sqlite_error(_FakePgError("23505", "duplicate key value violates unique constraint"))
-        assert not is_retryable_tx_error(mapped_dup)
-    finally:
-        T.disable_retry_string_fallback = False
+    assert isinstance(mapped_pg, SqlFailure) and mapped_pg.kind == "retryable"
+    assert isinstance(mapped_my, SqlFailure) and mapped_my.kind == "retryable"
+    assert retryable_by_typed_code(mapped_pg) and is_retryable_tx_error(mapped_pg)
+    assert retryable_by_typed_code(mapped_my) and is_retryable_tx_error(mapped_my)
+    assert not is_retryable_tx_error(map_sqlite_error(_FakePgError("23505", "duplicate key value")))
 
 
-def test_string_fallback_alone_catches_typeerased_error():
-    """A type-ERASED failure (no ``.sqlstate`` / ``.args[0]`` — e.g. a re-constructed plain error whose
-    only signal is the driver text) is still caught by the belt-and-suspenders string fallback."""
-    e = RuntimeError("ERROR: could not serialize access due to concurrent update")
-    assert is_retryable_tx_error(e)  # string fallback ON (default)
-    T.disable_retry_string_fallback = True
-    try:
-        assert not is_retryable_tx_error(e)  # typed-only: no code to extract ⇒ not classified
-    finally:
-        T.disable_retry_string_fallback = False
+def test_the_message_does_not_classify():
+    """A message quotes the caller's values, so it is no evidence of a deadlock or a lost connection."""
+    assert not is_retryable_tx_error(RuntimeError("ERROR: could not serialize access due to concurrent update"))
+    for value in ("1213", "1205", "40001", "40P01", "Deadlock found", "Lost connection to", "EPIPE"):
+        dup_my = _FakeMysqlError(1062, f"Duplicate entry '{value}' for key 't.PRIMARY'")
+        dup_pg = _FakePgError("23505", f"DETAIL:  Key (k)=({value}) already exists.")
+        for dup in (dup_my, dup_pg):
+            assert not is_retryable_tx_error(dup), value
+            assert not is_retryable_tx_error(map_sqlite_error(dup)), value
 
 
 # ── write=tx guard order ───────────────────────────────────────────────────────

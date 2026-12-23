@@ -1,10 +1,10 @@
 # litedbmodel-runtime (Python)
 
 The Python leg of the litedbmodel v2 SCP multi-language runtime. A `bc generate --lang python-native`
-module is plain Python with no behavior-contracts runtime; it calls the three leaf transports this
-package provides — `execute_sql` / `pluck_keys` / `group_children` in `litedbmodel_runtime.leaves` —
-wired to the central execute/run seam, connection routing, transactions, and the render-layer
-placeholder resolution. Semantics-identical to the TS reference (`src/scp`).
+module is plain Python with no behavior-contracts runtime; it calls what this package provides — the
+leaf transports `execute_sql` / `pluck_keys` / `group_children` in `litedbmodel_runtime.leaves`, or the
+plain-argument functions of `litedbmodel_runtime.rt` — wired to the central execute/run seam, connection
+routing, transactions, and the render-layer placeholder resolution. Semantics-identical to the TS reference (`src/scp`).
 
 ## Calling a generated module
 
@@ -23,13 +23,41 @@ context the statements run on is bound around the call with `with_leaf_transport
 from litedbmodel_runtime import with_leaf_transport
 import behaviors_postgres as repo
 
-rows = with_leaf_transport(conn_or_ctx, "postgres", lambda: repo.find_by_email(email="a@b.c"))
+rows = with_leaf_transport(driver_or_ctx, "postgres", lambda: repo.find_by_email(email="a@b.c"))
 ```
 
-`conn_or_ctx` is a DB-API connection or an `ExecutionContext` (a routed context resolves its connection
-per statement). The binding is a `ContextVar`, so it follows the call into the worker threads of a
-parallel stage. A statement failure surfaces as the module's `BehaviorError` (`OP_FAILED`) with the
-`SqlFailure` / `LimitExceededError` as its cause.
+`driver_or_ctx` is a driver (`SqliteDriver`, `PostgresDriver`, `MysqlDriver`) or an `ExecutionContext` (a
+routed context resolves its connection per statement). The binding is a `ContextVar`, so it follows the call
+into the worker threads of a parallel stage. Open it once per request rather than once per call.
+
+A statement failure surfaces as the module's `BehaviorError` (`OP_FAILED`). Its `__cause__` is the driver's own
+error (`sqlite3.IntegrityError`, `psycopg.errors.UniqueViolation`, `pymysql.err.IntegrityError`, …), or
+`LimitExceededError` for a relation past its cap. `sql_failure_of()` tells what failed the same way on every
+database:
+
+```python
+from litedbmodel_runtime import sql_failure_of
+
+try:
+    ...
+except repo.BehaviorError as e:
+    failure = sql_failure_of(e)          # None when no SQL statement failed
+    if failure is not None and failure.constraint == "unique":
+        return conflict()
+    raise
+```
+
+`kind` is `constraint_violation`, `foreign_key_violation`, `retryable` (a deadlock, a serialization failure, a lock
+wait timeout) or `driver_error`; `constraint` is `unique` (a primary key included), `foreign_key`, `not_null`,
+`check` or `None`; `cause` is the driver's error. Its message is the driver's and may quote the values of the
+statement.
+
+## Values
+
+A cell comes back as its column's declared type. DECIMAL / NUMERIC, date and time types, `interval`, JSON and UUID
+are the server's text, unchanged: `500.00`, `2026-06-01 04:30:00.5+00`, `{"a": [true, null]}`. SQLite stores a
+DECIMAL as a number, so its text is that number's (`500.00` reads `500`). A connection you open yourself and hand to
+a driver converts these types as its driver is configured to; a JSON array then does not read as a string.
 
 > **Check the type of external values before passing them.** Argument types are not checked at run time. A
 > value of another type than the column can match rows you did not intend. Validate values taken from a request
@@ -44,6 +72,7 @@ python/
   pyproject.toml                       # PyPI package (litedbmodel-runtime), version-synced from package.json
   litedbmodel_runtime/
     leaves.py                          # the op-agnostic leaf transport + with_leaf_transport()
+    rt.py                              # the statement and cell functions a generated module calls
     exec_context.py                    # the ExecutionContext + central execute/run seam + transactions
     connection_routing.py              # reader/writer + named-connection routing
     driver.py / dialect.py / grouping.py / errors.py / middleware.py / tx_options.py

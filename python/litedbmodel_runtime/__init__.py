@@ -12,7 +12,15 @@ from __future__ import annotations
 
 from .dialect import SQLITE, POSTGRES, MYSQL, Dialect, dialect_for, to_dollar_placeholders
 from .driver import Driver, MysqlDriver, PostgresDriver, PreparedStatement, RunInfo, SqliteDriver, TxConnection
-from .errors import LimitExceededError, SqlFailure, TransactionClosedError, check_find_hard_limit, map_sqlite_error
+from .errors import (
+    LimitExceededError,
+    RowCountError,
+    SqlFailure,
+    TransactionClosedError,
+    check_find_hard_limit,
+    map_sqlite_error,
+    sql_failure_of,
+)
 from .exec_context import (
     Connection,
     ExecutionContext,
@@ -127,6 +135,8 @@ __all__ = [
     "TransactionClosedError",
     "check_find_hard_limit",
     "map_sqlite_error",
+    "RowCountError",
+    "sql_failure_of",
     # ExecutionContext + central execute/run seam (Phase A / #78)
     "Connection",
     "ExecutionContext",

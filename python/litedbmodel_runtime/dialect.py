@@ -17,14 +17,16 @@ This mirrors the TS runtime, which likewise only calls `finalizePlaceholders` / 
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Callable, Dict
 
-from .driver import rewrite_unquoted_placeholders
+from .driver import STATEMENT_TEXT_CACHE, rewrite_unquoted_placeholders
 
 # Known dialects (spec §4 breadth: PG/MySQL/SQLite).
 DIALECT_NAMES = ("sqlite", "postgres", "mysql")
 
 
+@lru_cache(maxsize=STATEMENT_TEXT_CACHE)
 def to_dollar_placeholders(sql: str) -> str:
     """Replace each placeholder `?` with `$1, $2, …` left-to-right (Postgres §8 final one-pass).
 

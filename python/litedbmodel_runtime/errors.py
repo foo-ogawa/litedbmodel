@@ -1,22 +1,21 @@
 """litedbmodel v2 SCP — Error Mapping (Python port of ``src/scp/errors.ts``, spec §11 item 5).
 
-Maps a SQLite driver error (Python ``sqlite3`` exceptions, or a better-sqlite3-shaped
-``SQLITE_*`` code carried in a message tag) to a structured :class:`SqlFailure` with a stable
-`kind` + the bc Execution-Plan Policy Kind the runtime honors (fail / retry / continue).
+Maps a driver error (``sqlite3`` / psycopg / PyMySQL) to a structured :class:`SqlFailure` with a stable
+`kind` + the bc Execution-Plan Policy Kind the runtime honors (fail / retry / continue), read from the
+driver's error NUMBER — PostgreSQL's SQLSTATE, MySQL's errno, SQLite's extended result code — never from
+its message, which quotes the caller's values.
 
 The mapping is closed and explicit (no silent catch-all that hides a driver error): an
 unrecognized error maps to ``kind='driver_error'`` / ``policy='fail'`` — loud, and carrying the
-original code + message. The `SQLITE_*` code family is mirrored from the TS reference; for the
-stdlib ``sqlite3`` driver (whose exceptions do not carry a `SQLITE_*` string code on Python <3.11)
-the code is derived from the message text ("UNIQUE constraint failed", "FOREIGN KEY constraint
-failed", …) so the same kind/policy is produced as the better-sqlite3 seam.
+original code + message. Only the stdlib ``sqlite3`` of Python <3.11, whose exceptions carry no code, is
+read from its constraint message ("UNIQUE constraint failed: t.c"), which names columns and no value.
 """
 
 from __future__ import annotations
 
-import re
 import sqlite3
-from typing import Optional
+import sys
+from typing import Dict, Iterator, Optional, Tuple, Union
 
 # The SCP failure kinds and their honored bc Policy Kind.
 _KIND_POLICY = {
@@ -29,6 +28,9 @@ _KIND_POLICY = {
 
 class SqlFailure(Exception):
     """A mapped SCP failure: SCP `kind`, honored bc Policy Kind, the SQLite code, a message.
+
+    ``constraint`` names the violated constraint's sort — ``unique`` (a primary key included),
+    ``foreign_key``, ``not_null`` or ``check`` — and is ``None`` for every other failure.
 
     ``wrapped`` retains the ORIGINAL concrete driver error (a live psycopg / PyMySQL error) when this
     failure maps a live-DB driver error (Phase B / #84). :func:`map_sqlite_error` flattens the driver
@@ -51,16 +53,27 @@ class SqlFailure(Exception):
         sqlite_code: Optional[str],
         message: str,
         wrapped: Optional[BaseException] = None,
+        constraint: Optional[str] = None,
     ) -> None:
         super().__init__(message)
         self.kind = kind
         self.policy = policy
         self.sqlite_code = sqlite_code
         self.wrapped = wrapped
+        self.constraint = constraint
         if wrapped is not None:
             # Expose the concrete driver error through the standard exception-chain attribute too, so a
             # traversal that only follows __cause__ still reaches the typed SQLSTATE/errno.
             self.__cause__ = wrapped
+
+    @property
+    def cause(self) -> Optional[BaseException]:
+        """The driver's own error."""
+        return self.wrapped
+
+
+class RowCountError(Exception):
+    """A statement whose declaration fixes its row count returned another number of rows."""
 
 
 class LimitExceededError(Exception):
@@ -164,22 +177,95 @@ def check_find_hard_limit(limit: int, count: int, model: Optional[str] = None) -
     LimitExceededError.check(limit, count, "find", model, None)
 
 
-def _code_from_bettersqlite_tag(message: str) -> Optional[str]:
-    """Extract a `SQLITE_*` code embedded by the TS seam (`[SQLITE_...] ...`) or a bare mention."""
-    m = re.search(r"(SQLITE_[A-Z_]+)", message)
-    return m.group(1) if m else None
+# ── The driver's error number ──────────────────────────────────────────────────
 
 
-def _code_from_stdlib(e: BaseException) -> Optional[str]:
-    """Derive a `SQLITE_*`-style code from a stdlib sqlite3 exception (type + message text)."""
-    # Python 3.11+ exposes sqlite_errorname (e.g. 'SQLITE_CONSTRAINT_UNIQUE'); prefer it.
-    name = getattr(e, "sqlite_errorname", None)
+def iter_error_chain(error: BaseException, implicit: bool = True) -> Iterator[BaseException]:
+    """Yield ``error`` then every wrapped/caused error reachable via ``.wrapped`` / ``__cause__`` — and, with
+    ``implicit``, ``__context__`` (the error being handled when it was raised) — so a classifier reaches the
+    driver's error under a :class:`SqlFailure` or a generated module's ``BehaviorError``. Bounded +
+    cycle-guarded."""
+    seen = set()
+    cur: Optional[BaseException] = error
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        yield cur
+        nxt = getattr(cur, "wrapped", None) or cur.__cause__ or (cur.__context__ if implicit else None)
+        cur = nxt if isinstance(nxt, BaseException) else None
+
+
+def error_number(err: BaseException) -> Union[int, str, None]:
+    """The number the database gave ``err``: a PyMySQL error's errno (``args[0]``, an int in MySQL's range) or
+    a psycopg error's SQLSTATE (``sqlstate``, a 5-char string), else ``None``. The errno first: a PyMySQL
+    error has a ``sqlstate`` too, which tells less apart (``23000`` is every constraint)."""
+    first = err.args[0] if err.args else None
+    if isinstance(first, int) and not isinstance(first, bool) and 1000 <= first <= 65535:
+        return first
+    state = getattr(err, "sqlstate", None)
+    return state if isinstance(state, str) and len(state) == 5 else None
+
+
+# (kind, constraint) by the driver's number.
+_UNIQUE = ("constraint_violation", "unique")
+_FOREIGN_KEY = ("foreign_key_violation", "foreign_key")
+_NOT_NULL = ("constraint_violation", "not_null")
+_CHECK = ("constraint_violation", "check")
+_OTHER_CONSTRAINT = ("constraint_violation", None)
+_RETRYABLE = ("retryable", None)
+
+_BY_NUMBER: Dict[object, Tuple[str, Optional[str]]] = {
+    # PostgreSQL SQLSTATE
+    "23505": _UNIQUE,
+    "23503": _FOREIGN_KEY,
+    "23001": _FOREIGN_KEY,  # restrict_violation: ON DELETE / UPDATE RESTRICT
+    "23502": _NOT_NULL,
+    "23514": _CHECK,
+    "23P01": _OTHER_CONSTRAINT,  # exclusion_violation
+    "23000": _OTHER_CONSTRAINT,
+    "40001": _RETRYABLE,  # serialization_failure
+    "40P01": _RETRYABLE,  # deadlock_detected
+    # MySQL errno
+    1062: _UNIQUE,  # ER_DUP_ENTRY
+    1022: _UNIQUE,  # ER_DUP_KEY
+    1169: _UNIQUE,  # ER_DUP_UNIQUE
+    1586: _UNIQUE,  # ER_DUP_ENTRY_WITH_KEY_NAME
+    1451: _FOREIGN_KEY,  # ER_ROW_IS_REFERENCED_2
+    1452: _FOREIGN_KEY,  # ER_NO_REFERENCED_ROW_2
+    1216: _FOREIGN_KEY,  # ER_NO_REFERENCED_ROW
+    1217: _FOREIGN_KEY,  # ER_ROW_IS_REFERENCED
+    1048: _NOT_NULL,  # ER_BAD_NULL_ERROR
+    1364: _NOT_NULL,  # ER_NO_DEFAULT_FOR_FIELD: the column was given no value and has no default
+    3819: _CHECK,  # ER_CHECK_CONSTRAINT_VIOLATED
+    4025: _CHECK,  # MariaDB ER_CONSTRAINT_FAILED
+    1213: _RETRYABLE,  # ER_LOCK_DEADLOCK
+    1205: _RETRYABLE,  # ER_LOCK_WAIT_TIMEOUT
+}
+_BY_SQLITE_CODE = {
+    "SQLITE_CONSTRAINT_UNIQUE": _UNIQUE,
+    "SQLITE_CONSTRAINT_PRIMARYKEY": _UNIQUE,
+    "SQLITE_CONSTRAINT_FOREIGNKEY": _FOREIGN_KEY,
+    "SQLITE_CONSTRAINT_NOTNULL": _NOT_NULL,
+    "SQLITE_CONSTRAINT_CHECK": _CHECK,
+    "SQLITE_BUSY": _RETRYABLE,
+    "SQLITE_LOCKED": _RETRYABLE,
+}
+
+
+def _sqlite_code(e: sqlite3.Error) -> Optional[str]:
+    """The ``SQLITE_*`` code of a stdlib sqlite3 exception."""
+    name = getattr(e, "sqlite_errorname", None)  # Python 3.11+
     if isinstance(name, str) and name.startswith("SQLITE_"):
         return name
     msg = str(e)
     if isinstance(e, sqlite3.IntegrityError):
-        if "FOREIGN KEY" in msg:
-            return "SQLITE_CONSTRAINT_FOREIGNKEY"
+        for text, code in (
+            ("FOREIGN KEY", "SQLITE_CONSTRAINT_FOREIGNKEY"),
+            ("UNIQUE", "SQLITE_CONSTRAINT_UNIQUE"),
+            ("NOT NULL", "SQLITE_CONSTRAINT_NOTNULL"),
+            ("CHECK", "SQLITE_CONSTRAINT_CHECK"),
+        ):
+            if msg.startswith(text + " constraint failed"):
+                return code
         return "SQLITE_CONSTRAINT"
     if isinstance(e, sqlite3.OperationalError):
         if "locked" in msg:
@@ -189,26 +275,54 @@ def _code_from_stdlib(e: BaseException) -> Optional[str]:
     return None
 
 
-def map_sqlite_error(e: BaseException) -> SqlFailure:
-    """Map a caught driver error to a :class:`SqlFailure` (byte-for-byte kind/policy with TS)."""
+def _driver_code(e: BaseException) -> Tuple[object, Tuple[str, Optional[str]]]:
+    """``(the driver's own code or None, (kind, constraint))``."""
+    unknown = ("driver_error", None)
     if isinstance(e, sqlite3.Error):
-        code = _code_from_stdlib(e)
-    else:
-        code = _code_from_bettersqlite_tag(str(e))
+        name = _sqlite_code(e)
+        if name is None:
+            return None, unknown
+        other = _OTHER_CONSTRAINT if name.startswith("SQLITE_CONSTRAINT") else unknown
+        return name, _BY_SQLITE_CODE.get(name, other)
+    number = error_number(e)
+    return number, _BY_NUMBER.get(number, unknown)
 
-    if code is None:
-        # A live-DB (non-SQLite) driver error — e.g. a live psycopg / PyMySQL error. Retain the
-        # concrete error (``wrapped``) so the TYPED retryable classifier can reach its SQLSTATE / errno
-        # through the mapped failure (Phase B / #84 typed-retryable path). This is the branch a PG
-        # 40001 raised at COMMIT lands in.
-        message = str(e)
-        return SqlFailure("driver_error", "fail", None, f"non-SQLite driver error: {message}", wrapped=e)
 
-    tagged = f"[{code}] {e}"
-    if code == "SQLITE_CONSTRAINT_FOREIGNKEY":
-        return SqlFailure("foreign_key_violation", "fail", code, tagged, wrapped=e)
-    if code.startswith("SQLITE_CONSTRAINT"):
-        return SqlFailure("constraint_violation", "fail", code, tagged, wrapped=e)
-    if code in ("SQLITE_BUSY", "SQLITE_LOCKED"):
-        return SqlFailure("retryable", "retry", code, tagged, wrapped=e)
-    return SqlFailure("driver_error", "fail", code, tagged, wrapped=e)
+def map_sqlite_error(e: BaseException) -> SqlFailure:
+    """Map a caught driver error — of any of the three databases — to a :class:`SqlFailure` (kind/policy as
+    TS)."""
+    code, (kind, constraint) = _driver_code(e)
+    sqlite_code = code if isinstance(e, sqlite3.Error) and isinstance(code, str) else None
+    message = f"non-SQLite driver error: {e}" if sqlite_code is None and kind == "driver_error" else f"[{code}] {e}"
+    return SqlFailure(kind, _KIND_POLICY[kind], sqlite_code, message, wrapped=e, constraint=constraint)
+
+
+def _is_driver_error(e: BaseException) -> bool:
+    if isinstance(e, sqlite3.Error):
+        return True
+    # A driver that raised is imported; one that is not has raised nothing.
+    for module, base in (("psycopg", "Error"), ("pymysql", "MySQLError")):
+        cls = getattr(sys.modules.get(module), base, None)
+        if cls is not None and isinstance(e, cls):
+            return True
+    return False
+
+
+def sql_failure_of(e: BaseException) -> Optional[SqlFailure]:
+    """The SQL failure under a caught exception — a generated module's ``BehaviorError``, a driver error, or
+    anything raised from one — with its ``kind``, ``constraint`` and ``cause`` (the driver's error)::
+
+        except BehaviorError as e:
+            failure = sql_failure_of(e)
+            if failure is not None and failure.constraint == "unique":
+                return conflict()
+            raise
+
+    ``None`` when no SQL statement failed. An error that was merely raised while a SQL failure was being
+    handled is not one."""
+    for error in iter_error_chain(e, implicit=False):
+        if isinstance(error, SqlFailure):
+            return error
+        if _is_driver_error(error):
+            return map_sqlite_error(error)
+    return None
