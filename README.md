@@ -153,6 +153,16 @@ DBModel.setConfig({
 - `serverPublicKey` and `allowPublicKeyRetrieval` take effect with `mysql2` 3.26.0 or later. `mysql2` 3.25.x
   ignores both with a warning and requests the key from the server, so `serverPublicKey` does not pin it.
 
+### TLS in the Go, Python, PHP and Rust runtimes
+
+- PostgreSQL in Go, Python and PHP: the driver reads `PGSSLMODE`. With `require`, a connection the server
+  does not encrypt fails.
+- PostgreSQL in Rust: TLS is not supported. `sslmode=require` in the URL fails instead of connecting in plain text.
+- MySQL in Go, PHP and Rust: the connection config has no TLS setting, and the traffic is not encrypted. In Go,
+  `OpenMysql` takes a DSN with `tls=`.
+- MySQL in Python: the connection config has no TLS setting, and the default of PyMySQL applies. PyMySQL 2.2.8
+  encrypts when the server supports it, without verifying the certificate, and otherwise connects in plain text.
+
 ### PostgreSQL prepared statements
 
 A PostgreSQL statement that repeats can run as a prepared statement, which PostgreSQL parses once per
