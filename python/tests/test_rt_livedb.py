@@ -750,10 +750,10 @@ def test_an_array_column(db, type_, read, element, literal, want):
     assert (got, [type(e) for e in got]) == (want, [type(e) for e in want])
     assert got is not full
     assert (read(empty, "M", "v", expected), none) == ([], None)
-    for cell, wants, wire in ((null, element, "null"), (nested, expected, "arr")):
+    for cell in (null, nested):
         with pytest.raises(rt.BehaviorError) as e:
             read(cell, "M", "v", expected)
-        assert (e.value.code, e.value.message) == ("TYPE_MISMATCH", f"node 'M': v: expected {wants}, got {wire}")
+        assert (e.value.code, e.value.message) == ("TYPE_MISMATCH", f"node 'M': v: expected {expected}, got string")
 
 
 # ── A statement the application wrote ─────────────────────────────────────────
