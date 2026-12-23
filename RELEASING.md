@@ -21,7 +21,7 @@ litedbmodel v2 ships from **one monorepo** to **five registries**, all pinned to
 The chain is **merge-to-`main` → GitHub Release → publish workflows**, mirroring graphddb:
 
 1. **`release.yml`** (`GitHub Release`) runs on push to `main` (or `workflow_dispatch`). It runs the
-   release-discipline gates (`sync:versions:check`, `deps:check`), audit, build, tests, `npm pack
+   release-discipline gates (`sync:versions:check`, `deps:check`), audit, build, `npm pack
    --dry-run`, then — **only if the `vX.Y.Z` tag does not already exist** — creates the GitHub
    Release (`gh release create vX.Y.Z`) **and** pushes the Go submodule tag `go/vX.Y.Z` on the same
    commit. Idempotent: a re-run is a no-op if the tag already exists; the Go-tag step self-heals a
