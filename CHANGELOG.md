@@ -21,7 +21,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Performance
 
 - Go: 関連の読み取りで、結合のたびに行っていた全行の複製を廃止した。
-- Go・Rust: 配列の引数（関連のキー、`createMany`・`updateMany` などの行）を、値の複製や中間の値への変換を行わずに渡す。
+- Go: 配列の引数（関連のキー、`createMany`・`updateMany` などの行）を、値の複製や中間の値への変換を行わずに渡す。
+- Rust: 配列の引数を JSON にする時に、要素を複製しない。
 - Go: 準備済みの文を再利用する時に、SQL の種別を判定しない。
 
 ## [2.3.11] - 2026-12-23
