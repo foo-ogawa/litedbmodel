@@ -128,6 +128,7 @@ export interface TransactionGuard {
   settle<R>(body: () => Promise<R>): Promise<R>;
 }
 
+// @implements FR-302
 export function createTransactionGuard(logger: { error(message: string, ...args: unknown[]): void }): TransactionGuard {
   let closed = false;
   const unfinished = new Set<Promise<unknown>>();

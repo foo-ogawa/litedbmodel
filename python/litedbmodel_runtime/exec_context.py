@@ -219,6 +219,7 @@ class _TxConnectionAdapter(Connection):
         return super().fetch(sql, params, columns, names)
 
 
+# @implements FR-301, FR-302
 class _SettleGuardConnection(Connection):
     """The :class:`Connection` the transaction BODY's ctx pins: it forwards to the wrapped connection until
     :meth:`settle`, then refuses every statement with :class:`TransactionClosedError` (#330). The lock is
@@ -803,6 +804,7 @@ def rollback(value: _T) -> TxDecision:
     return TxDecision(rollback=True, value=value)
 
 
+# @implements FR-303
 def with_transaction_decided(
     ctx: ExecutionContext,
     body: Callable[["ExecutionContext"], TxDecision],
@@ -1003,6 +1005,7 @@ def run_guarded(
 # ── The PUBLIC user-controlled transaction boundary (Phase B-core / #86, python) ──
 
 
+# @implements FR-304
 def transaction(
     ctx: ExecutionContext,
     fn: Callable[[], _T],

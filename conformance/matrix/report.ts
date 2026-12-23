@@ -163,6 +163,12 @@ for (const lang of LANGS) {
 const file = option('--write');
 if (file !== undefined) writeFileSync(file, `${table.join('\n')}\n`);
 writeFileSync(join(out, 'verdicts.json'), JSON.stringify(verdicts));
+// 要件ごとの結果（speckeeper の check の results）。testcase の名前は、要件の ID の `-` を `_` にした形で始める。
+const testcases = verdicts.flatMap((v) => (CASES[v.case].verifies?.match(/[A-Z]+-\d+/g) ?? []).map((requirement) => {
+  const name = `${requirement.replace('-', '_')} ${v.id} [${v.lang}/${v.dialect}]`.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  return v.verdict === 'pass' ? `<testcase name="${name}"/>` : `<testcase name="${name}"><failure/></testcase>`;
+}));
+writeFileSync(join(out, 'junit.xml'), `<testsuite name="matrix">\n${testcases.join('\n')}\n</testsuite>\n`);
 const count = (v: string): number => verdicts.filter((x) => x.verdict === v).length;
 console.log(`matrix: 成功 ${count('pass')}・失敗 ${count('fail')}・未実行 ${count('missing')}（手順 ${CASES.length} 件）。表は${complete ? '全部 ○' : '埋まっていない'}`);
 process.exit(count('fail') + count('missing') > 0 || (!complete && process.argv.includes('--require-complete')) ? 1 : 0);

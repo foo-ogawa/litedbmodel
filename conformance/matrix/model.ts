@@ -62,6 +62,8 @@ export interface Case {
   readonly item: Item;
   /** 項目の中の細目（`coverage.ts` の名前）。 */
   readonly detail: string;
+  /** この手順が確かめる要件（`ssot/instances` の ID）。`@verifies FR-101` の形で書く。 */
+  readonly verifies?: string;
   /** 省くと 3 つの DB。 */
   readonly on?: readonly Dialect[];
   /** その driver に無い機能。 */

@@ -605,6 +605,7 @@ export type TxOptions = TransactionOptions;
  * in their OWN ALS scope, so their writes never cross-talk — the isolation the shared-slot model
  * violates. This is the reference the native ports (#82-85) mirror.
  */
+// @implements FR-303, FR-304
 export async function withTransactionAsync<R>(
   ctx: PooledAsyncContext,
   fn: (txCtx: AsyncExecutionContext) => Promise<R>,
