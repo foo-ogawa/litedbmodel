@@ -1123,6 +1123,28 @@ await DBModel.transaction(
 - A PostgreSQL backend ended by the server (`pg_terminate_backend`, a shutdown or a failover; SQLSTATE
   `57P01`) counts as a connection error and is retried the same way.
 
+### The first read after a lost connection
+
+What the first read outside a transaction does when the server has closed the connections of the pool while they were not
+in use (a restart, a failover, an idle limit, a `KILL`):
+
+| | PostgreSQL | MySQL |
+|---|---|---|
+| TypeScript, `DBModel` | reconnects | reconnects |
+| TypeScript, generated code | reconnects | reconnects |
+| Go | reconnects; fails once if the connection was used within the last second | reconnects |
+| Python | fails once | fails once |
+| PHP | fails until the next `transaction()` | fails until the next `transaction()` |
+| Rust | reconnects; a `blocking` function can fail once within a second of the close | fails once |
+
+- **Fails once**: the read that finds a closed connection fails, and that connection is dropped. A pool that holds several
+  of them can fail once for each. `transaction()` retries by itself.
+- **PHP**: `transaction()` replaces a connection of `setConfig()`. A `\PDO` of your own is not replaced: open a new one.
+- **`idleTimeoutMillis`** (default 10 seconds) closes a connection that nobody has used for that long, so a server's idle
+  limit above it is not reached. It has no effect with PHP. TypeScript on MySQL closes idle connections only when you give it.
+- When the close does not reach the application (a network or a load balancer that drops connections silently), the first
+  read can fail in every language, also after a wait. `DBModel` sends such a read once more ([above](#retry-on-connection-errors)).
+
 ### Overlapping transactions on SQLite
 
 SQLite runs on one connection. Transactions that overlap run one after the other, and a statement outside
@@ -1573,8 +1595,8 @@ yourself (`execute()`, `query()`) is not checked.
 
 A middleware of generated code (`createMiddleware` of `litedbmodel/scp`) sees every statement, `BEGIN`, `COMMIT` and `ROLLBACK`
 included, and need not call `next`. A transaction whose `COMMIT` is not passed on is not committed: it is rolled back, although
-`transaction()` returns the value of its function. It sees no statement of `DBModel`, whose own middleware (`DBModel.use()`) is not shown these
-three.
+`transaction()` returns the value of its function. It sees no statement of `DBModel`, whose own middleware (`DBModel.use()`) is not
+shown these three.
 
 Inside one transaction, use either `DBModel` or generated code, not both. They run on connections of their own, also when both
 are given the same database, so one transaction cannot hold the writes of both. A generated write inside
