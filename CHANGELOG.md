@@ -19,13 +19,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- TypeScript: 接続の設定に `preparedStatements` を追加した。PostgreSQL で、同じ SQL を 2 回目から準備済みの文として実行し、データベースが毎回 SQL を解析しなくなる（#452）。
-  - 利用者が作った pool: 指定しなければ、今までと同じ動作になる。使う場合は `pgConnectionPool(pool, { preparedStatements: true })` を指定する。
-    2 回目から、`query` の最初の引数が文字列でなく `{ name, text }` になる。
-  - 接続の設定から作る接続: 既定で有効。`DBModel` は前から有効で、生成したコードの経路も同じになった。
-    準備済みの文を許さない接続（`max_prepared_statements` を設定していない PgBouncer の transaction の方式など）や、
-    アプリケーションを動かしたまま表の定義を変える場合は、`preparedStatements: false` を指定する。
-    指定しないと、変更の前に準備した文が、接続が閉じるまで `cached plan must not change result type` で失敗する。
+- TypeScript: 接続の設定に `preparedStatements` を追加した。PostgreSQL で、同じ SQL を 2 回目から準備済みの文として実行するかどうかを選べる（#452）。
+  指定しなければ、今までと同じ動作になる（`DBModel` は使う、生成したコードは使わない）。
+  - 生成したコードで使う: 接続の設定か、`pgConnectionPool(pool, { preparedStatements: true })` で指定する。データベースが毎回 SQL を解析しなくなる。
+  - `DBModel` で使わない: `preparedStatements: false` を指定する。準備済みの文を許さない接続の場合や、アプリケーションを動かしたまま表の定義を変える場合に必要になる。
+    詳細は README の「PostgreSQL prepared statements」に記載した。
 
 ### Documentation
 

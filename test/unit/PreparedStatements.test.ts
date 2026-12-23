@@ -1,6 +1,6 @@
 /**
- * Which PostgreSQL statements run as named prepared statements: a text that repeats. The generated code's pool
- * asks for it (`preparedStatements: true`), and a connection made from a config does it unless told not to.
+ * Which PostgreSQL statements run as named prepared statements: a text that repeats, when the connection asks for
+ * it. The v1 driver asks unless its config says `preparedStatements: false`; generated code only on `true`.
  */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { executeAsync, pgConnectionPool, PooledAsyncContext } from '../../src/scp';
@@ -37,20 +37,20 @@ const fromConfig = (config: Prepare): Run => {
   const ctx = new PooledAsyncContext(made.pool);
   return (sql) => executeAsync(ctx, sql, [1]);
 };
-const v1 = (config: Prepare, writerConfig?: Prepare): Run => {
+const v1 = (config: Prepare = {}, writerConfig?: Prepare): Run => {
   const driver = new PostgresDriver({ config: { database: 'd', ...config }, ...(writerConfig ? { writerConfig: { database: 'w', ...writerConfig } } : {}) });
   Object.assign(driver, { pool: pool(), ...(writerConfig ? { writerPool: pool() } : {}) });
   return (sql) => (writerConfig ? driver.executeWrite(sql, [1]) : driver.execute(sql, [1]));
 };
 
-test('a pool of the caller’s prepares only when asked', async () => {
-  expect(await names(onPool())).toEqual(UNNAMED);
-  expect(await names(onPool({ preparedStatements: true }))).toEqual(NAMED);
+test.each([['a pool of the caller’s', onPool], ['a config', (o: Prepare = {}) => fromConfig(o)]] as const)('generated code on %s: prepares only when asked', async (_on, open) => {
+  expect(await names(open())).toEqual(UNNAMED);
+  expect(await names(open({ preparedStatements: true }))).toEqual(NAMED);
 });
 
-test.each([['generated code', fromConfig], ['v1 driver', v1]] as const)('%s on a config: prepares unless preparedStatements is false', async (_path, open) => {
-  expect(await names(open({}))).toEqual(NAMED);
-  expect(await names(open({ preparedStatements: false }))).toEqual(UNNAMED);
+test('the v1 driver prepares unless preparedStatements is false', async () => {
+  expect(await names(v1())).toEqual(NAMED);
+  expect(await names(v1({ preparedStatements: false }))).toEqual(UNNAMED);
 });
 
 test('the v1 writer follows the main config unless its own config says', async () => {

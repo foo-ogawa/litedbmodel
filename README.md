@@ -155,19 +155,21 @@ DBModel.setConfig({
 
 ### PostgreSQL prepared statements
 
-On a connection made from a config, a PostgreSQL statement that repeats runs as a prepared statement, which
-PostgreSQL parses once per connection. For generated code on a pool of your own, turn it on:
+A PostgreSQL statement that repeats can run as a prepared statement, which PostgreSQL parses once per
+connection. The model API does this by default. Generated code does it when you turn it on, with
+`preparedStatements: true` in the config or on a pool of your own:
 
 ```typescript
 const execAsync = new PooledAsyncContext(pgConnectionPool(pool, { preparedStatements: true }));
 ```
 
-Turn it off with `preparedStatements: false` in the config when:
+Set `preparedStatements: false` when:
 
 - a pooler does not allow prepared statements, such as PgBouncer in transaction mode without
   `max_prepared_statements`.
 - the application keeps running while you change a table. A statement prepared before `ALTER TABLE` fails with
   `cached plan must not change result type` until its connection closes.
+- a statement takes lists of very different sizes. PostgreSQL may keep one plan for all of them.
 
 ### TypeScript configuration
 

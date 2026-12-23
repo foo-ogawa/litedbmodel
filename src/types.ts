@@ -150,8 +150,8 @@ export interface DBConfig {
   /** Delay in milliseconds before first keepalive probe (default: 10000) */
   keepAliveInitialDelayMillis?: number;
   /**
-   * Run a PostgreSQL statement that repeats as a prepared statement (default: true). Set `false` behind a
-   * pooler that does not allow them, such as PgBouncer in transaction mode without `max_prepared_statements`.
+   * Run a PostgreSQL statement that repeats as a prepared statement, which PostgreSQL parses once per
+   * connection. The model API does unless this is `false`; generated code does only when this is `true`.
    */
   preparedStatements?: boolean;
   /** TLS and public key options of the `mysql2` driver (`driver: 'mysql'` only) */
