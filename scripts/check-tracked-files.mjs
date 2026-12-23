@@ -133,7 +133,6 @@ const ROOT_FILES = [
   'CLAUDE.md',
   'Dockerfile.test',
   'LICENSE',
-  'NATIVE_RELATION_PLAN.md',
   'README.md',
   'RELEASING.md',
   'SECURITY.md',
