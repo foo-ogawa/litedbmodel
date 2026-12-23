@@ -223,7 +223,7 @@ final class ConnRetryLiveTest extends TestCase
     }
 
     /** A connection of setConfig() is replaced by the next transaction(). */
-    #[\PHPUnit\Framework\Attributes\DataProvider('reconnecting')]
+    #[\PHPUnit\Framework\Attributes\DataProvider('dialects')]
     public function testATransactionReplacesALostConnection(string $driver, string $host, int $port, string $database, string $user, string $password, string $idSql, string $killSql): void
     {
         $admin = new \PDO(($driver === 'postgres' ? 'pgsql' : 'mysql') . ":host=$host;port=$port;dbname=$database", $user, $password);
@@ -235,11 +235,5 @@ final class ConnRetryLiveTest extends TestCase
             $this->assertSame(7, $rows[0]->seven);
         }
         $built->closeAllPools();
-    }
-
-    /** @return array<string, array<int, mixed>> */
-    public static function reconnecting(): array
-    {
-        return ['mysql' => self::dialects()['mysql']];
     }
 }

@@ -279,6 +279,7 @@ function isConnectionError(\Throwable $error): bool
         // PDO_pgsql / PDO_mysql connection-closed phrasings.
         || str_contains($m, 'server closed the connection')
         || str_contains($m, 'connection closed')
+        || str_contains($m, 'no connection to the server')
         || str_contains($m, 'Lost connection to')
         || str_contains($m, 'MySQL server has gone away')
         || str_contains($m, 'gone away');

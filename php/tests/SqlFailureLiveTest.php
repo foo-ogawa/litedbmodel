@@ -109,7 +109,7 @@ final class SqlFailureLiveTest extends TestCase
         $db = self::connect($dialect);
         $t = self::table($db, 'retry', 'code VARCHAR(80) PRIMARY KEY');
         $ctx = Context::forPdo($db);
-        foreach (['40001', 'x1213', 'Deadlock found', 'gone away', 'server closed the connection', 'Lost connection to'] as $value) {
+        foreach (['40001', 'x1213', 'Deadlock found', 'gone away', 'server closed the connection', 'no connection to the server', 'Lost connection to'] as $value) {
             $attempts = 0;
             Leaves::withTransport($ctx, $dialect, static function () use ($ctx, $dialect, $t, $value, &$attempts): void {
                 Rt::exec("INSERT INTO {$t} (code) VALUES (?)", [$value]);
@@ -137,6 +137,8 @@ final class SqlFailureLiveTest extends TestCase
         $e = self::errorOf(static fn () => self::on($db, $dialect, static fn () => Rt::query('SELECT 1', [], ['a'])));
         self::assertTrue(isConnectionError($e), $e->getMessage());
         self::assertSame(SqlFailure::KIND_DRIVER, SqlFailure::of($e)->kind);
+        $e = self::errorOf(static fn () => $db->exec('SELECT 1')); // now the driver knows
+        self::assertTrue(isConnectionError($e), $e->getMessage());
     }
 
     /** @return array<string, array{0: string, 1: string, 2: string}> */
