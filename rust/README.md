@@ -28,17 +28,17 @@ and in clippy:
 mod gen {
     pub mod postgres; // src/gen/postgres.rs, written by `bc generate`
 }
-use gen::postgres::users_with_posts;
+use gen::postgres::usersWithPosts;
 ```
 
-The functions run in the context that you set around them:
+A function has the name you gave the endpoint. It runs in the context that you set around it:
 
 ```rust
 use litedbmodel_runtime::{for_driver, with_ambient_context, PostgresDriver};
 use std::sync::Arc;
 
 let ctx = for_driver(Arc::new(PostgresDriver::connect(&url)?));
-let users = with_ambient_context(&ctx, users_with_posts()).await?;
+let users = with_ambient_context(&ctx, usersWithPosts()).await?;
 ```
 
 A context is a value that costs one reference count to clone. A task started with `tokio::spawn` does not inherit it:
@@ -49,7 +49,7 @@ Without async, `blocking` does the same, and needs no tokio of yours:
 ```rust
 use litedbmodel_runtime::blocking;
 
-let users = blocking::run(&ctx, users_with_posts())?;
+let users = blocking::run(&ctx, usersWithPosts())?;
 let rows = blocking::wait(raw_query(&ctx, sql, &params))??; // any other async function of this crate
 ```
 
@@ -63,8 +63,8 @@ A write of generated code runs only in a transaction. Outside one it fails befor
 
 ```rust
 let id = transaction(&ctx, TxDialect::Postgres, &TransactionOptions::default(), |_| async {
-    create_user(email.clone(), name.clone()).await?;
-    Ok::<_, BehaviorError>(find_user(email.clone()).await?.map(|user| user.id))
+    createUser(email.clone(), name.clone()).await?;
+    Ok::<_, BehaviorError>(findUser(email.clone()).await?.map(|user| user.id))
 }).await?;
 ```
 
@@ -95,8 +95,8 @@ reads there.
 async fn sign_up(State(app): State<App>, Json(new): Json<NewUser>) -> Result<Json<Option<User>>, AppError> {
     let ctx = for_routing(app.routing.clone())?; // app.routing: Arc<RoutingConfig>
     let user = transaction(&ctx, TxDialect::Postgres, &TransactionOptions::default(), |_| async {
-        create_user(new.email.clone(), new.name.clone()).await?;
-        Ok::<_, AppError>(find_user(new.email.clone()).await?)
+        createUser(new.email.clone(), new.name.clone()).await?;
+        Ok::<_, AppError>(findUser(new.email.clone()).await?)
     }).await?;
     Ok(Json(user))
 }
@@ -110,7 +110,7 @@ for request in requests {
     let routing = routing.clone();
     std::thread::spawn(move || -> Result<Option<User>, BehaviorError> {
         let ctx = for_routing(routing)?; // per request, not per thread
-        blocking::run(&ctx, find_user(request.email))
+        blocking::run(&ctx, findUser(request.email))
     });
 }
 ```
@@ -121,7 +121,7 @@ for request in requests {
 "Database Failures" in the [README](../README.md)); `source()` leads on to the driver's own error.
 
 ```rust
-match create_user(email, name).await {
+match createUser(email, name).await {
     Err(e) if sql_failure_of(&e).is_some_and(|f| f.constraint == Some(ConstraintKind::Unique)) => Err(AppError::EmailTaken),
     other => other.map_err(Into::into),
 }

@@ -11,9 +11,11 @@ use crate::errors::{driver_code, Cause, DriverCode, SqlFailure};
 #[cfg(feature = "livedb")]
 use crate::livedb::{LiveRows, MyObject, MysqlDriver, PgObject, PostgresDriver};
 use crate::rt::Param;
+use crate::sql_render::render_placeholders;
 use crate::wire::{WireRow, WireValue};
 use behavior_contracts::Value;
 use rusqlite::types::ValueRef;
+use std::borrow::Cow;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -93,8 +95,9 @@ pub(crate) struct Lease {
     conn: Option<Conn>, // None only while it is dropped
     busy: bool,
     pinned: bool,
-    /// PostgreSQL: one failed statement fails the whole transaction, and its COMMIT is answered like any other.
-    fails_whole: bool,
+    /// The dialect is PostgreSQL: a placeholder is `$1`, and one failed statement fails the whole transaction, whose COMMIT is
+    /// answered like any other.
+    postgres: bool,
     /// The last failure in the transaction.
     cause: Option<Box<SqlFailure>>,
     /// The database has rolled the transaction back by itself: a further statement would be committed alone.
@@ -145,7 +148,7 @@ impl Lease {
             conn: Some(conn),
             busy: false,
             pinned: false,
-            fails_whole: driver.dialect() == "postgres",
+            postgres: driver.dialect() == "postgres",
             cause: None,
             gone: false,
             session: session.cloned(),
@@ -206,7 +209,7 @@ impl Lease {
             return if commit { Err(self.lost()) } else { Ok(()) };
         }
         // PostgreSQL answers the COMMIT of a failed transaction with a ROLLBACK, which its client does not tell apart.
-        let doubtful = commit && self.fails_whole && (self.busy || self.cause.is_some());
+        let doubtful = commit && self.postgres && (self.busy || self.cause.is_some());
         let aborted = doubtful && Box::pin(self.rows("SELECT 1", &[], false)).await.is_err();
         self.control(sql).await?;
         self.pinned = false;
@@ -283,7 +286,7 @@ impl Lease {
             Some(cause) if cause.kind == "retryable" => ("retryable", "retry"),
             _ => ("transaction_rolled_back", "fail"),
         };
-        let way_out = match self.fails_whole {
+        let way_out = match self.postgres {
             true => "Let that error leave the transaction, or run the statement in a savepoint.",
             false => "Let that error leave the transaction.",
         };
@@ -313,7 +316,10 @@ impl Lease {
             Some(Conn::Postgres(c)) => c.rows(sql, params, generated).await.map(Rows::Live),
             #[cfg(feature = "livedb")]
             Some(Conn::Mysql(c)) => c.rows(sql, params, self.pinned).await.map(Rows::Live),
-            Some(Conn::Custom(c)) => c.execute(sql, &values(params)).await.map(Rows::Wire),
+            Some(Conn::Custom(c)) => {
+                let sql = native_form(sql, generated && self.postgres);
+                c.execute(&sql, &values(params)).await.map(Rows::Wire)
+            }
             None => Err(SqlFailure::new("the connection has been released")),
         };
         if let Err(e) = &rows {
@@ -340,7 +346,10 @@ impl Lease {
             Some(Conn::Postgres(c)) => c.run(sql, params, generated).await,
             #[cfg(feature = "livedb")]
             Some(Conn::Mysql(c)) => c.run(sql, params).await,
-            Some(Conn::Custom(c)) => c.run(sql, &values(params)).await,
+            Some(Conn::Custom(c)) => {
+                let sql = native_form(sql, generated && self.postgres);
+                c.run(&sql, &values(params)).await
+            }
             None => Err(SqlFailure::new("the connection has been released")),
         };
         if let Err(e) = &info {
@@ -364,6 +373,14 @@ impl Drop for Lease {
             Some(Conn::Custom(c)) if !clean => c.discard(),
             other => drop(other),
         }
+    }
+}
+
+/// The placeholders of a generated statement, for a client of PostgreSQL that is not one of this crate.
+fn native_form(sql: &str, numbered: bool) -> Cow<'_, str> {
+    match numbered {
+        true => Cow::Owned(render_placeholders(sql, "postgres")),
+        false => Cow::Borrowed(sql),
     }
 }
 

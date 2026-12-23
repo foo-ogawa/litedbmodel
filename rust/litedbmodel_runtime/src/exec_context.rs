@@ -487,8 +487,8 @@ pub enum TxDecision<R> {
 ///
 /// ```text
 /// let id = transaction(&ctx, dialect, &TransactionOptions::default(), |_| async {
-///     create_user(email.clone(), name.clone()).await?;
-///     Ok(find_user(email.clone()).await?.map(|u| u.id))
+///     createUser(email.clone(), name.clone()).await?;
+///     Ok(findUser(email.clone()).await?.map(|u| u.id))
 /// }).await?;
 /// ```
 ///

@@ -137,11 +137,9 @@ fn resolve_pg_array_cast(sql: &str, values: &[Value]) -> String {
     }
 }
 
-/// The render-layer steps that can only run once a statement's SQL text AND its bound params are
-/// final (spec §8): resolve each deferred PostgreSQL array-cast token from the array param that fills
-/// it, left-to-right, then rewrite `?` → `$N`.
-///
-/// Every execution path renders through here so none can skip a step.
+/// The SQL of a generated statement in the form the database takes, which is what a middleware is shown. It depends on the values:
+/// each PostgreSQL array whose type the statement leaves open gets the type its values tell, and
+/// then `?` becomes `$N`.
 pub fn finalize_sql(sql: &str, params: &[Value], dialect_name: &str) -> String {
     render_placeholders(
         &resolve_pg_array_casts(sql, params, dialect_name),

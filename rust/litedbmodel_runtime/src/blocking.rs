@@ -1,9 +1,9 @@
 //! The functions of this crate for code that is not async: each calls the async one, and waits for it.
 //!
 //! ```text
-//! let users = blocking::run(&ctx, find_users())?;              // a generated function
+//! let users = blocking::run(&ctx, findUsers())?;              // a generated function
 //! blocking::transaction(&ctx, dialect, &options, |tx| {
-//!     blocking::run(tx, create_user(email, name))?;
+//!     blocking::run(tx, createUser(email, name))?;
 //!     Ok(())
 //! })?;
 //! let rows = blocking::wait(raw_query(&ctx, sql, &params))??;  // any other async function
