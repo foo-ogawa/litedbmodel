@@ -236,6 +236,24 @@ samples:
     want: { kind: "int", text: "9223372036854775807" }
 verifiesTargets: [FR-201]
 ---
+id: VAL-mysql-f4
+dialect: mysql
+name: "f4"
+ddl: "FLOAT"
+declared: FLOAT
+samples:
+  - lit: "1.1"
+    want: { kind: "float", text: "1.1" }
+  - lit: "16777216"
+    want: { kind: "float", text: "16777216" }
+    perLang:
+      ts: { kind: "float", text: "16777200" }
+      go: { kind: "float", text: "16777216" }
+      rust: { kind: "float", text: "16777216" }
+      py: { kind: "float", text: "16777200" }
+      php: { kind: "float", text: "16777200" }
+verifiesTargets: [FR-201]
+---
 id: VAL-mysql-f8
 dialect: mysql
 name: "f8"
