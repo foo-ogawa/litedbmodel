@@ -137,6 +137,7 @@ const LIVE_TESTS = [
   'a_caught_failure_postgres',
   'a_dropped_statement_mysql',
   'a_dropped_statement_postgres',
+  'a_failure_shows_the_sql_postgres_received',
   'arrays_postgres',
   'at_the_same_time_mysql',
   'at_the_same_time_postgres',
