@@ -43,7 +43,8 @@ use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
 use litedbmodel_runtime::{
-    blocking::transaction, for_driver, Driver, ExecutionContext, SqlFailure, StatementIntent,
+    blocking::{self, transaction},
+    for_driver, raw_execute, Driver, ExecutionContext, SqlFailure, StatementIntent,
     TransactionOptions, TxDialect,
 };
 
@@ -238,4 +239,57 @@ fn one_transaction_owns_one_connection_mysql() {
         &probe,
         MYSQL_OPEN_TX,
     );
+}
+
+/// What follows a savepoint can be undone alone, and the rest of the transaction is saved.
+fn savepoints(driver: Arc<dyn Driver>, dialect: TxDialect, tbl: &str) {
+    let ctx = for_driver(driver.clone());
+    let insert = |id: u32| format!("INSERT INTO {tbl} (id, val) VALUES ({id}, 0)");
+    transaction(&ctx, dialect, &TransactionOptions::default(), |tx| {
+        let run =
+            |sql: &str| blocking::wait(raw_execute(tx, sql, &[], true))?.map(|done| done.row_count);
+        assert_eq!(run(&insert(1))?, Some(1));
+        assert_eq!(run("SAVEPOINT s")?, Some(0));
+        run(&insert(2))?;
+        assert_eq!(run("ROLLBACK TO SAVEPOINT s")?, Some(0));
+        assert_eq!(run("RELEASE SAVEPOINT s")?, Some(0));
+        run(&insert(3)).map(|_| ())
+    })
+    .expect("the transaction");
+    // It is one statement: a text of two runs neither.
+    let two = format!("SAVEPOINT s; DELETE FROM {tbl}");
+    assert!(blocking::wait(raw_execute(&ctx, &two, &[], true))
+        .unwrap()
+        .is_err());
+    let sum = format!("SELECT CAST(COUNT(*) * 100 + SUM(id) AS DECIMAL(9)) AS n FROM {tbl}");
+    let sum = all(driver, &sum, &[]).expect("rows");
+    assert_eq!(first_i64(&sum), 204, "the rows 1 and 3");
+}
+
+#[test]
+fn savepoints_pg() {
+    common::require_live_db(GATE);
+    let driver = common::pg(&common::pg_conn_string());
+    let tbl = format!("{PG_SCHEMA}.savepoints");
+    driver
+        .ddl(&[
+            format!("CREATE SCHEMA IF NOT EXISTS {PG_SCHEMA}"),
+            format!("DROP TABLE IF EXISTS {tbl}"),
+            format!("CREATE TABLE {tbl} (id INT PRIMARY KEY, val INT NOT NULL)"),
+        ])
+        .expect("pg reset");
+    savepoints(driver, TxDialect::Postgres, &tbl);
+}
+
+#[test]
+fn savepoints_mysql() {
+    common::require_live_db(GATE);
+    let driver = common::mysql(&common::mysql_url());
+    driver
+        .ddl(&[
+            "DROP TABLE IF EXISTS savepoints_rust".to_string(),
+            "CREATE TABLE savepoints_rust (id INT PRIMARY KEY, val INT NOT NULL)".to_string(),
+        ])
+        .expect("mysql reset");
+    savepoints(driver, TxDialect::Mysql, "savepoints_rust");
 }

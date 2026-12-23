@@ -405,14 +405,25 @@ impl PgConn {
 /// BEGIN, COMMIT, ROLLBACK, SET, RESET: MySQL does not take these as prepared statements, and PostgreSQL answers them
 /// sooner without.
 fn controls_session(sql: &str) -> bool {
+    begins_with(
+        sql,
+        &["BEGIN", "COMMIT", "ROLLBACK", "SET", "RESET", "START"],
+    )
+}
+/// SAVEPOINT and RELEASE SAVEPOINT, which MySQL does not take as prepared statements either. One statement alone: a text
+/// that is sent unprepared may hold several, and those stay refused.
+fn sets_savepoint(sql: &str) -> bool {
+    let sql = sql.trim_end();
+    begins_with(sql, &["SAVEPOINT", "RELEASE"])
+        && !sql.strip_suffix(';').unwrap_or(sql).contains(';')
+}
+fn begins_with(sql: &str, words: &[&str]) -> bool {
     let word = sql
         .trim_start()
         .split(|c: char| !c.is_ascii_alphabetic())
         .next()
         .unwrap_or_default();
-    ["BEGIN", "COMMIT", "ROLLBACK", "SET", "RESET", "START"]
-        .iter()
-        .any(|w| word.eq_ignore_ascii_case(w))
+    words.iter().any(|w| word.eq_ignore_ascii_case(w))
 }
 
 // ── PostgreSQL: the rows ─────────────────────────────────────────────────────
@@ -1104,7 +1115,7 @@ impl MyConn {
         sql: &str,
         params: &[&dyn Param],
     ) -> Result<RunInfo, SqlFailure> {
-        if params.is_empty() && controls_session(sql) {
+        if params.is_empty() && (controls_session(sql) || sets_savepoint(sql)) {
             self.control(sql).await?;
             return Ok(RunInfo {
                 changes: 0,
@@ -2331,6 +2342,16 @@ mod tests {
         }
         for sql in ["SELECT 1", "SETVAL", "INSERT INTO t VALUES (1)", ""] {
             assert!(!controls_session(sql), "{sql}");
+        }
+        for sql in ["SAVEPOINT s", "savepoint s ;\n", "RELEASE SAVEPOINT s"] {
+            assert!(sets_savepoint(sql), "{sql}");
+        }
+        for sql in [
+            "SAVEPOINT s; SELECT 1",
+            "SAVEPOINT s;;",
+            "ROLLBACK TO SAVEPOINT s",
+        ] {
+            assert!(!sets_savepoint(sql), "{sql}");
         }
     }
 }

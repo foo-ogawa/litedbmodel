@@ -165,6 +165,8 @@ const LIVE_TESTS = [
   'pg_timestamptz_reads_as_the_servers_text_in_every_zone',
   'phase_c_connection_routing_and_config',
   'relations_postgres',
+  'savepoints_mysql',
+  'savepoints_pg',
   'tx_body_panic_leaves_no_open_transaction_mysql',
   'tx_body_panic_leaves_no_open_transaction_pg',
   'tx_retry_after_admin_shutdown_pg',
