@@ -4,3 +4,5 @@ contracts:
 instances:
   - files: [ssot/instances/functional-requirement.yaml]
     contract: speckeeper.functional-requirement@1.0.0
+  - files: [ssot/instances/constraint.yaml]
+    contract: speckeeper.constraint@1.0.0

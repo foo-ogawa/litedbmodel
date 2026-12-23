@@ -285,3 +285,245 @@ includesTargets: []
 tracesTargets: []
 relatedToTargets: []
 relationNotes: []
+---
+id: FR-401
+level: L1
+name: "DB の失敗は 3 つの DB で同じ種類になる"
+description: "失敗した文は、PostgreSQL・MySQL・SQLite で同じ kind と constraint になる。判定は DB のコード（SQLSTATE・エラー番号・SQLite のコード）で行う。"
+type: functional
+priority: must
+category: failure
+acceptanceCriteria:
+  - id: FR-401-01
+    description: "一意・NOT NULL・CHECK の違反は constraint_violation、外部キーの違反は foreign_key_violation になる"
+    verificationMethod: test
+  - id: FR-401-02
+    description: "デッドロック・直列化の失敗・MySQL のロック待ちの時間切れ・SQLite の busy は retryable になる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-402
+level: L1
+name: "失敗から種類を取り出せる"
+description: "各言語は、失敗から kind と constraint を取り出す関数を持ち、driver の元の失敗も取り出せる。"
+type: functional
+priority: must
+category: failure
+acceptanceCriteria:
+  - id: FR-402-01
+    description: "5 言語で、生成コードと手で書いた呼び出しの失敗から kind と constraint を取り出せる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-403
+level: L1
+name: "失敗した文の後も次の文を実行できる"
+description: "文が失敗した後も、接続は次の文を実行できる状態にある。"
+type: functional
+priority: must
+category: failure
+acceptanceCriteria:
+  - id: FR-403-01
+    description: "失敗の直後の読み取りが、正しい結果を返す"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-404
+level: L1
+name: "litedbmodel が作る失敗の文に値を入れない"
+description: "litedbmodel が自分で作る失敗の文には、引数と列の値を入れない。DB と driver が作る文は対象外。"
+type: functional
+priority: must
+category: failure
+acceptanceCriteria:
+  - id: FR-404-01
+    description: "値を含む操作が失敗しても、litedbmodel が作る文にその値が現れない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-405
+level: L1
+name: "結果が分からない文はやり直さない"
+description: "接続の失敗とデッドロック・直列化の失敗は、トランザクション全体を新しい接続でやり直す。COMMIT の中の接続の失敗と、トランザクションの外の書き込みはやり直さない。やり直すかは DB の番号で判定する。"
+type: functional
+priority: must
+category: retry
+acceptanceCriteria:
+  - id: FR-405-01
+    description: "retryable の失敗は、retryLimit まで func 全体をやり直す"
+    verificationMethod: test
+  - id: FR-405-02
+    description: "COMMIT の中の接続の失敗は、やり直さずに失敗を返す"
+    verificationMethod: test
+  - id: FR-405-03
+    description: "トランザクションの外の書き込みは送り直さない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-501
+level: L1
+name: "接続の設定を次の利用者に残さない"
+description: "文やトランザクションのために変えた接続の設定は、失敗した場合も含めて、pool に返す前に元に戻す。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-501-01
+    description: "設定を付けた文が失敗した後の文は、既定の設定で実行される"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-502
+level: L1
+name: "暗号化の指定に従う"
+description: "接続の暗号化の指定がある時は、指定のとおりに接続し、指定を満たせない場合は接続を失敗にする。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-502-01
+    description: "PostgreSQL の require の指定で、TLS を使わないサーバーへの接続は失敗する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-503
+level: L1
+name: "途中で捨てた接続は次の利用者に渡らない"
+description: "取り消し・期限切れ・途中の失敗で使えるか分からなくなった接続は、pool に返さずに閉じる。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-503-01
+    description: "取り消した文の後の文が、正しい結果を返す"
+    verificationMethod: test
+  - id: FR-503-02
+    description: "切断の後の文が、新しい接続で成功する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-504
+level: L1
+name: "入口の同期・非同期は言語と DB で決まる"
+description: "TypeScript の PostgreSQL・MySQL と Rust の入口は非同期、TypeScript の SQLite・Go・Python・PHP の入口は同期。Rust は同期で呼ぶための包みを持つ。"
+type: functional
+priority: must
+category: entry
+acceptanceCriteria:
+  - id: FR-504-01
+    description: "非同期の Handler から呼んでも失敗しない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-505
+level: L1
+name: "接続が 1 本の pool で止まらない"
+description: "接続の上限が 1 の pool でも、親子の読み取りと、失敗の後の文が完了する。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-505-01
+    description: "上限 1 の pool で、親子孫の読み取り・失敗・トランザクションが完了する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []

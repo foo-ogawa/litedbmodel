@@ -99,7 +99,7 @@ const COUNTS: readonly Case[] = [
 const ok = call('itemsByGrp', { grp: 2n }, rows(ITEM3));
 /** 制約の違反と文法の誤り。失敗する事と、その後の文が動く事。 */
 const failure = (id: string, detail: string, entry: string, input: (d: Dialect) => Parameters<typeof call>[1]): Case => ({
-  id, item: 3, detail: `失敗の後の文（${detail}）`, steps: (d) => [call(entry, input(d), fails({})), ok, items(d, ...I)],
+  id, item: 3, detail: `失敗の後の文（${detail}）`, verifies: '@verifies FR-401, FR-403', steps: (d) => [call(entry, input(d), fails({})), ok, items(d, ...I)],
 });
 const FAILURES: readonly Case[] = [
   failure('主キーの重複', '一意', 'createItem', () => ({ ...NEW, id: 1n })),
@@ -130,7 +130,7 @@ const TRANSACTIONS: readonly Case[] = [
 
 /** 接続が 1 本の pool で、親子孫と、失敗の後の文が止まらずに動く。 */
 const POOL: readonly Case[] = [
-  { id: '上限 1 の pool', item: 5, detail: '上限 1', on: ['postgres', 'mysql'], maxPool: 1, except: { php: 'pool が無い（接続は 1 本）' }, steps: () => [
+  { id: '上限 1 の pool', verifies: '@verifies FR-505', item: 5, detail: '上限 1', on: ['postgres', 'mysql'], maxPool: 1, except: { php: 'pool が無い（接続は 1 本）' }, steps: () => [
     call('itemsWithParts', {}, rows(TREE1, TREE2, TREE3)), call('createItem', { ...NEW, id: 1n }, fails({})), call('itemsWithParts', {}, rows(TREE1, TREE2, TREE3)),
     tx([call('itemsWithParts', {}, rows(TREE1, TREE2, TREE3)), call('createItem', NEW, wrote(1))]), call('itemById', { id: 9n }, one(NEW)),
   ] },
