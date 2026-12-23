@@ -1007,7 +1007,9 @@ function constant(value: unknown): BoundValue {
   if (typeof value === 'number') return { expr: String(value), type: 'Float' };
   if (value instanceof Date) return constant(value.toJSON());
   if (Array.isArray(value)) {
-    const items = value.map(constant);
+    // A list has one element type: whole numbers among fractions are fractions too
+    const fractions = value.some((item) => typeof item === 'number' && !Number.isInteger(item));
+    const items = value.map((item) => (fractions && typeof item === 'number' ? { expr: String(item), type: 'Float' } : constant(item)));
     const present = [...new Set(items.filter((item) => item.expr !== 'null').map((item) => item.type))];
     const element = present.length > 1 ? 'WireValue' : (present[0] ?? 'string');
     return { expr: `[${items.map((item) => item.expr).join(', ')}]`, type: items.some((item) => item.expr === 'null') ? `(${element} | null)[]` : `${element}[]` };

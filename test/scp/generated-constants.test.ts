@@ -50,6 +50,8 @@ const COMMON: EndpointSet = {
 const LISTS: EndpointSet = {
   anyText: view("SELECT 'found' AS a WHERE 'b' = ANY(?)", ['a', 'b']),
   anyInt: view("SELECT 'found' AS a WHERE 2 = ANY(?)", [1, 2n]),
+  anyFraction: view("SELECT 'found' AS a WHERE 1.5 = ANY(?)", [1, 1.5]),
+  none: view("SELECT 'found' AS a WHERE 2 = ANY(?)", []),
   anyTime: view("SELECT 'found' AS a WHERE '2026-01-02' = ANY(?)", [AT]),
 };
 
@@ -87,6 +89,6 @@ it.each(['postgres', 'mysql'] as const)('%s: a constant date and a constant list
   const source = readFileSync(generate(dialect, { ...COMMON, ...(dialect === 'postgres' ? LISTS : {}) }), 'utf8');
   expect(source).toContain(`["${AT.toISOString()}"]`);
   if (dialect === 'postgres') {
-    for (const list of ['["a", "b"]', '[1n, 2n]', `["${AT.toISOString()}"]`]) expect(source).toContain(`[${list}]`);
+    for (const list of ['["a", "b"]', '[1n, 2n]', '[1n, 1.5]', '[]', `["${AT.toISOString()}"]`]) expect(source).toContain(`[${list}]`);
   }
 });
