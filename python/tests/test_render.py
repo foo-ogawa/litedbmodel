@@ -13,7 +13,7 @@ import pytest
 
 from litedbmodel_runtime import dialect_for
 from litedbmodel_runtime.driver import _build_mysql_reselect, _dollar_to_pyformat, _qmark_to_pyformat
-from litedbmodel_runtime.leaves import render_placeholders
+from litedbmodel_runtime.leaves import render_placeholders, resolve_pg_array_cast
 
 
 def test_placeholder_rewrite_quote_aware():
@@ -56,3 +56,17 @@ def test_placeholder_vectors(text, rendered):
 )
 def test_numbered_placeholders_are_told_from_text(rendered, params, bound):
     assert _dollar_to_pyformat(rendered) % params == bound
+
+
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        ([], "text[]"),
+        ([1, 3000000000], "bigint[]"),
+        ([5.0, 1.5], "numeric[]"),
+        ([True], "boolean[]"),
+        (["a"], "text[]"),
+    ],
+)
+def test_a_deferred_array_cast_holds_every_value(values, expected):
+    assert resolve_pg_array_cast("x = ANY(?::@@PG_ARRAY_CAST@@)", values) == f"x = ANY(?::{expected})"

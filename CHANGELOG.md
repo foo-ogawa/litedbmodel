@@ -5,6 +5,26 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.12] - 2026-12-23
+
+**Go・Rust・Python・PHP の runtime が誤った結果を返す不具合を 3 件修正した。該当する言語を使用している場合は、2.3.12 に更新する。生成コードの再生成は不要。**
+
+### Fixed
+
+- PHP（2.2.0〜2.3.11）: SQLite・MySQL で、`RETURNING` の無い書き込みの結果の `lastInsertRowid` が常に `0` だった。採番された値を返すよう修正した。
+  この値を使用している場合は、2.3.12 に更新する（#444）。
+- Go・Rust・Python・PHP（2.0.1〜2.3.11）: PostgreSQL で、列の型を宣言していないキーの配列に 2^31 以上の整数があると、エラーになっていた。
+  `@behavior` のメソッドを自身で記述し、BIGINT のキーで関連や `IN` の検索を行っている場合は、2.3.12 に更新する（#445）。
+- Go（2.0.1〜2.3.11）: PostgreSQL で、列の型を宣言していないキーの配列に整数値と小数が混在すると、小数に一致する行が返らなかった。
+  `@behavior` のメソッドを自身で記述し、小数の列をキーにしている場合は、2.3.12 に更新する（#446）。
+
+### Performance
+
+- Go: 関連の読み取りで、結合のたびに行っていた全行の複製を廃止した。
+- Go: 配列の引数（関連のキー、`createMany`・`updateMany` などの行）を、値の複製や中間の値への変換を行わずに渡す。
+- Rust: 配列の引数を JSON にする時に、要素を複製しない。
+- Go: 準備済みの文を再利用する時に、SQL の種別を判定しない。
+
 ## [2.3.11] - 2026-12-23
 
 **behavior-contracts を 0.13.34 に更新した。`bc generate` の生成物を使用している場合は、更新後に再生成が必要。**

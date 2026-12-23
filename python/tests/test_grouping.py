@@ -178,3 +178,18 @@ def test_group_leaf_single_nests_first_child_or_none():
     )
     assert out[0]["author"]["b"] == "first"  # first matching child
     assert out[1]["author"] is None  # no match → None
+
+
+def test_grouping_the_same_parents_twice_under_one_key_yields_two_graphs():
+    parents = [{"id": 1}, {"id": 2}]
+
+    def posts(children):
+        return group_children(
+            {"parents": parents, "children": children, "pk": ["id"], "fk": ["author_id"], "into": "posts", "single": False}
+        )
+
+    first = posts([{"author_id": 1, "t": "a"}])
+    second = posts([{"author_id": 1, "t": "b"}, {"author_id": 2, "t": "c"}])
+    assert first == [{"id": 1, "posts": [{"author_id": 1, "t": "a"}]}, {"id": 2, "posts": []}]
+    assert second == [{"id": 1, "posts": [{"author_id": 1, "t": "b"}]}, {"id": 2, "posts": [{"author_id": 2, "t": "c"}]}]
+    assert parents == [{"id": 1}, {"id": 2}]

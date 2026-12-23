@@ -196,7 +196,7 @@ final class StaticBundle
             return 'boolean[]';
         }
         if (is_int($sample)) {
-            return 'int[]';
+            return 'bigint[]';
         }
         if (is_float($sample)) {
             return 'numeric[]';

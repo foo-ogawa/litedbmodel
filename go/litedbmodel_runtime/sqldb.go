@@ -7,9 +7,8 @@
 // PG/MySQL cross-language pass).
 //
 // Value marshalling at the boundary mirrors the TS reference:
-//   - a rendered param (bc Value: int64/float64/string/bool/nil/[]Value/*Obj) is converted to a
-//     driver-bindable arg (toDriverParam); an emit `{obj:…}` payload is JSON-serialized to a text
-//     column (write-runtime.ts toDriverParam), preserving bc key order.
+//   - a wire param is converted ONCE to a driver-bindable arg (driverValue); a record or a list is
+//     JSON-serialized to a text param, preserving key order.
 //   - a result row column is read back as a bc Value (int64 for integers, float64, string, []byte
 //     → string, bool, nil) so the assembled result encodes identically to better-sqlite3's rows.
 
@@ -20,52 +19,42 @@ import (
 	"database/sql"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
+	"unicode/utf8"
 
-	bc "github.com/foo-ogawa/behavior-contracts/go"
 	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
-// jsonEscapeString writes a JSON string literal NATIVELY (JS JSON.stringify form) — no encoding/json.
-// The exec path (IN-list JSON params, emit payload text) must carry no JSON library, so string/key
-// escaping is hand-written: `"`/`\` and the C0 control chars escape; unicode is left raw (matching
-// JSON.stringify's default, byte-true to the TS reference + the codegen cell's jsonEscapeInto).
-func jsonEscapeString(s string) string {
-	var sb strings.Builder
-	sb.Grow(len(s) + 2)
-	sb.WriteByte('"')
+// appendJSONString appends a JSON string literal NATIVELY (JS JSON.stringify form) — no encoding/json.
+// The exec path (IN-list JSON params, batch rows) must carry no JSON library, so string/key escaping is
+// hand-written: `"`/`\` and the C0 control chars escape; unicode is left raw (matching JSON.stringify's
+// default, byte-true to the TS reference + the codegen cell's jsonEscapeInto).
+func appendJSONString(b []byte, s string) []byte {
+	const hex = "0123456789abcdef"
+	b = append(b, '"')
 	for _, r := range s {
 		switch r {
-		case '"':
-			sb.WriteString(`\"`)
-		case '\\':
-			sb.WriteString(`\\`)
+		case '"', '\\':
+			b = append(b, '\\', byte(r))
 		case '\n':
-			sb.WriteString(`\n`)
+			b = append(b, `\n`...)
 		case '\r':
-			sb.WriteString(`\r`)
+			b = append(b, `\r`...)
 		case '\t':
-			sb.WriteString(`\t`)
+			b = append(b, `\t`...)
 		case '\b':
-			sb.WriteString(`\b`)
+			b = append(b, `\b`...)
 		case '\f':
-			sb.WriteString(`\f`)
+			b = append(b, `\f`...)
 		default:
 			if r < 0x20 {
-				sb.WriteString(`\u`)
-				h := strconv.FormatInt(int64(r), 16)
-				for len(h) < 4 {
-					h = "0" + h
-				}
-				sb.WriteString(h)
+				b = append(b, '\\', 'u', '0', '0', hex[r>>4], hex[r&0xf])
 			} else {
-				sb.WriteRune(r)
+				b = utf8.AppendRune(b, r)
 			}
 		}
 	}
-	sb.WriteByte('"')
-	return sb.String()
+	return append(b, '"')
 }
 
 // SQLDB is the minimal database/sql surface the runtime needs (a *sql.DB or *sql.Tx satisfies it).
@@ -114,7 +103,7 @@ func (c connSQLDB) Exec(query string, args ...any) (sql.Result, error) {
 // (e.g. a driver that refuses to PREPARE a tx-control verb) FALLS BACK to a direct QueryContext — it
 // never fails a statement the direct path would have run (byte-identical).
 func (c connSQLDB) queryCached(query string, args []any) (*sql.Rows, error) {
-	if c.cache != nil && cacheableStmt(query) {
+	if c.cache != nil {
 		if st, ok := c.cache.lookup(query); ok {
 			rows, qerr := st.QueryContext(c.ctx, args...)
 			if qerr != nil {
@@ -122,12 +111,14 @@ func (c connSQLDB) queryCached(query string, args []any) (*sql.Rows, error) {
 			}
 			return rows, nil
 		}
-		if st, err := c.cache.prepareRepeat(c.ctx, query); err == nil && st != nil {
-			rows, qerr := st.QueryContext(c.ctx, args...)
-			if qerr != nil {
-				return nil, mapSqliteError(qerr)
+		if cacheableStmt(query) {
+			if st, err := c.cache.prepareRepeat(c.ctx, query); err == nil && st != nil {
+				rows, qerr := st.QueryContext(c.ctx, args...)
+				if qerr != nil {
+					return nil, mapSqliteError(qerr)
+				}
+				return rows, nil
 			}
-			return rows, nil
 		}
 	}
 	rows, err := c.conn.QueryContext(c.ctx, query, args...)
@@ -141,7 +132,7 @@ func (c connSQLDB) queryCached(query string, args []any) (*sql.Rows, error) {
 // prepare failure) it runs directly via ExecContext (byte-identical). Tx-control (BEGIN/COMMIT/
 // ROLLBACK/SET) is excluded by cacheableStmt and always runs directly.
 func (c connSQLDB) execCached(query string, args []any) (sql.Result, error) {
-	if c.cache != nil && cacheableStmt(query) {
+	if c.cache != nil {
 		if st, ok := c.cache.lookup(query); ok {
 			res, eerr := st.ExecContext(c.ctx, args...)
 			if eerr != nil {
@@ -149,12 +140,14 @@ func (c connSQLDB) execCached(query string, args []any) (sql.Result, error) {
 			}
 			return res, nil
 		}
-		if st, err := c.cache.prepareRepeat(c.ctx, query); err == nil && st != nil {
-			res, eerr := st.ExecContext(c.ctx, args...)
-			if eerr != nil {
-				return nil, mapSqliteError(eerr)
+		if cacheableStmt(query) {
+			if st, err := c.cache.prepareRepeat(c.ctx, query); err == nil && st != nil {
+				res, eerr := st.ExecContext(c.ctx, args...)
+				if eerr != nil {
+					return nil, mapSqliteError(eerr)
+				}
+				return res, nil
 			}
-			return res, nil
 		}
 	}
 	res, err := c.conn.ExecContext(c.ctx, query, args...)
@@ -164,62 +157,66 @@ func (c connSQLDB) execCached(query string, args []any) (sql.Result, error) {
 	return res, nil
 }
 
-// toDriverParam converts a rendered bc Value to a driver-bindable arg (render-path parity with
-// runtime.ts / write-runtime.ts toDriverParam). Scalars bind directly (database/sql accepts
-// int64/float64/string/bool/nil). An object value (an emit payload) is JSON-serialized to a text
-// column, matching TS's `JSON.stringify` (plain numbers, key insertion order preserved). An array
-// (IN-list element) never reaches here as a whole (elements are flattened at render).
-func toDriverParam(v bc.Value) any {
-	switch t := v.(type) {
-	case *bc.Obj:
-		return jsStringify(t) // JSON text for the outbox payload column (JS JSON.stringify parity)
-	case float64:
-		// A rendered whole number may arrive as float64 (a JS-number-valued param). go-sql-driver's
-		// binary prepared-statement protocol sends a float64 as DOUBLE,
-		// which MySQL rejects for an integer slot such as `LIMIT ?` (Error 1210). Bind an integral
-		// value int64 can hold as int64 so it lands in the integer slot; both drivers coerce int↔numeric otherwise.
-		if n, ok := wholeInt64(t); ok {
-			return n
+// driverValue converts one wire value to the arg the driver binds, once. A scalar binds as its Go value;
+// a record or a list binds as its JSON text, matching TS's `JSON.stringify` (plain numbers, key insertion
+// order preserved).
+//
+// A whole number binds as int64 whichever numeric kind carries it. go-sql-driver's binary
+// prepared-statement protocol sends a float64 as DOUBLE, which MySQL rejects for an integer slot such as
+// `LIMIT ?` (Error 1210); both drivers coerce int↔numeric otherwise. An integer binds exactly: widening it
+// to float64 rounds an id above 2^53 to its neighbour, so `WHERE id = ?` binds a different row (#346).
+func driverValue(w wire.WireValue) any {
+	switch w.WireType() {
+	case "string":
+		return w.AsString().Got
+	case "number":
+		if n := w.AsInt(); n.Kind == wireProbeGot {
+			return n.Got
 		}
-		return v
-	default:
-		return v
+		return w.AsFloat().Got
+	case "boolean":
+		return w.AsBool().Got
+	case "object", "array":
+		return string(appendJSON(nil, w))
 	}
+	return nil
 }
 
-// jsStringify serializes a bc Value the way TS's `JSON.stringify` does: numbers (int64 or float64)
-// print as plain JSON numbers (no `$bigint`/`{float}` tag — this is the DB-payload boundary, not
-// the conformance corpus), a whole float prints as an integer, object key order is preserved.
-func jsStringify(v bc.Value) string {
-	switch t := v.(type) {
-	case nil:
-		return "null"
-	case bool:
-		if t {
-			return "true"
+// appendJSON appends a wire value the way TS's `JSON.stringify` prints it: numbers as plain JSON numbers
+// (no `$bigint`/`{float}` tag — this is the DB-payload boundary, not the conformance corpus), a whole
+// float as an integer, object keys in their order.
+func appendJSON(b []byte, w wire.WireValue) []byte {
+	switch w.WireType() {
+	case "string":
+		return appendJSONString(b, w.AsString().Got)
+	case "number":
+		if n := w.AsInt(); n.Kind == wireProbeGot {
+			return strconv.AppendInt(b, n.Got, 10)
 		}
-		return "false"
-	case string:
-		return jsonEscapeString(t)
-	case int64:
-		return strconv.FormatInt(t, 10)
-	case float64:
-		return encodeFloat(t)
-	case []bc.Value:
-		parts := make([]string, len(t))
-		for i, e := range t {
-			parts[i] = jsStringify(e)
+		return strconv.AppendFloat(b, w.AsFloat().Got, 'g', -1, 64)
+	case "boolean":
+		return strconv.AppendBool(b, w.AsBool().Got)
+	case "array":
+		b = append(b, '[')
+		for i, e := range w.AsList().Got.Items() {
+			if i > 0 {
+				b = append(b, ',')
+			}
+			b = appendJSON(b, e)
 		}
-		return "[" + strings.Join(parts, ",") + "]"
-	case *bc.Obj:
-		parts := make([]string, 0, t.Len())
-		for _, k := range t.Keys {
-			parts = append(parts, jsonEscapeString(k)+":"+jsStringify(t.Vals[k]))
+		return append(b, ']')
+	case "object":
+		b = append(b, '{')
+		for i, f := range w.AsRow().Got.Entries() {
+			if i > 0 {
+				b = append(b, ',')
+			}
+			b = append(appendJSONString(b, f.Key), ':')
+			b = appendJSON(b, f.Val)
 		}
-		return "{" + strings.Join(parts, ",") + "}"
-	default:
-		return "null"
+		return append(b, '}')
 	}
+	return append(b, "null"...)
 }
 
 // scanCell converts one scanned column (database/sql's dynamic type) to its wire cell, matching the

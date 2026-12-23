@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace LiteDbModel\Runtime\Tests;
 
 use LiteDbModel\Runtime\Grouping;
+use LiteDbModel\Runtime\Leaves;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -146,5 +147,21 @@ final class GroupingTest extends TestCase
         // a null/absent parent key → hasMany []; single null (never buckets under "null").
         self::assertSame([], Grouping::attachToParent(self::row(['id' => null]), ['id'], $byKey, false));
         self::assertNull(Grouping::attachToParent(self::row(['other' => 1]), ['id'], $byKey, true));
+    }
+
+    public function testGroupingTheSameParentsTwiceUnderOneKeyYieldsTwoGraphs(): void
+    {
+        $parents = [self::row(['id' => 1]), self::row(['id' => 2])];
+        $posts = static fn (array $children): array => Leaves::groupChildren([
+            'parents' => $parents, 'children' => $children, 'pk' => ['id'], 'fk' => ['author_id'], 'into' => 'posts', 'single' => false,
+        ]);
+        [$a, $b, $c] = [self::row(['author_id' => 1, 't' => 'a']), self::row(['author_id' => 1, 't' => 'b']), self::row(['author_id' => 2, 't' => 'c'])];
+
+        $first = $posts([$a]);
+        $second = $posts([$b, $c]);
+
+        self::assertEquals([self::row(['id' => 1, 'posts' => [$a]]), self::row(['id' => 2, 'posts' => []])], $first);
+        self::assertEquals([self::row(['id' => 1, 'posts' => [$b]]), self::row(['id' => 2, 'posts' => [$c]])], $second);
+        self::assertEquals([self::row(['id' => 1]), self::row(['id' => 2])], $parents);
     }
 }

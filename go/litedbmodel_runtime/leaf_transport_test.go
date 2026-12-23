@@ -136,13 +136,12 @@ func TestGroupChildrenDistributesPerParent(t *testing.T) {
 	}
 }
 
-// The payload materialization is LOSSLESS. The BC-owned go wire types keep their backing slices
-// unexported, so a list port is rebuilt cell-by-cell at the transport edge; this pins that every
-// variant survives that rebuild EXACTLY — a number keeps its NATIVE kind and value (int stays int, float
+// A list port's cells pass through a leaf as they are: every
+// variant survives EXACTLY — a number keeps its NATIVE kind and value (int stays int, float
 // stays float, with no parse/format round-trip), a bool / string / null keeps its variant, an
 // already-nested child list (a grouped level feeding the
 // next one) survives whole, and the row's key ORDER is preserved.
-func TestPayloadMaterializationIsLossless(t *testing.T) {
+func TestGroupChildrenKeepsEveryCell(t *testing.T) {
 	parent := wire.WireRowOf([]wire.WireField{
 		{Key: "id", Val: wire.WireInt(1)},
 		{Key: "score", Val: wire.WireFloat(1.5)}, // a float cell, carried natively
@@ -290,7 +289,7 @@ func TestPortUnboxIsFailClosed(t *testing.T) {
 
 // A batch write's opaque `rows` array param (createMany/upsertMany/updateMany) rides as ONE JSON array
 // string through leafParam — the `json_each(?)` batch payload the generated batch SQL binds (SAME
-// encoding as the relation bindKeys JSON). Key order is preserved (jsStringify = insertion order).
+// encoding as the relation bindKeys JSON). Key order is preserved (insertion order).
 // (#141 slice-2 piece 3 — the go param-encoding half of rust's baked 1-statement batch.)
 func TestLeafParam_BatchRowsArrayEncoding(t *testing.T) {
 	rows := wire.WireListOf([]wire.WireValue{
@@ -316,7 +315,7 @@ func TestLeafParam_ScalarBindsDirect(t *testing.T) {
 	if got := leafParam(wire.WireStr("user@x"), "sqlite"); got != "user@x" {
 		t.Fatalf("scalar string leafParam = %#v, want the bare value", got)
 	}
-	// an integral wire number binds as int64 (toDriverParam collapses a whole float to the integer slot).
+	// an integral wire number binds as int64 (driverValue binds a whole float as int64).
 	if got := leafParam(wire.WireInt(42), "sqlite"); got != int64(42) {
 		t.Fatalf("scalar int leafParam = %#v, want int64(42)", got)
 	}
@@ -484,5 +483,63 @@ func TestWithAmbientTransaction_OpensOnTheWriterAndIsSeamVisible(t *testing.T) {
 	}
 	if !reflect.DeepEqual(seen, want) {
 		t.Fatalf("middleware saw %v, want %v", seen, want)
+	}
+}
+
+// The parents are the caller's: grouping them twice under one key yields two graphs, and neither the first
+// graph nor the parents change. An output row cannot reach the next one through its slice.
+func TestGroupChildrenLeavesItsInputAlone(t *testing.T) {
+	parents := wireUsers(1, 2)
+	group := func(children []wire.WireValue) wire.WireValue {
+		out, err := GroupChildren(context.Background(), leafPayload(
+			port("children", wire.WireListOf(children)),
+			port("fk", wireStrings("author_id")),
+			port("into", wire.WireStr("posts")),
+			port("parents", wire.WireListOf(parents)),
+			port("pk", wireStrings("id")),
+			port("single", wire.WireBool(false)),
+		))
+		if err != nil {
+			t.Fatalf("GroupChildren: %v", err)
+		}
+		return out
+	}
+	before := string(appendJSON(nil, wire.WireListOf(parents)))
+	first := group(wirePosts([2]int64{10, 1}))
+	want := string(appendJSON(nil, first))
+
+	group(wirePosts([2]int64{11, 1}, [2]int64{12, 2}))
+	row := first.AsList().Got.ElemRow(0).Got.Entries()
+	_ = append(row, wire.WireField{Key: "x", Val: wire.WireInt(1)})
+
+	if got := string(appendJSON(nil, first)); got != want {
+		t.Errorf("the first graph changed:\n got %s\nwant %s", got, want)
+	}
+	if got := string(appendJSON(nil, wire.WireListOf(parents))); got != before {
+		t.Errorf("the parents changed:\n got %s\nwant %s", got, before)
+	}
+}
+
+// The PG array type of a list whose column type the statement does not declare.
+func TestInferPgArrayType(t *testing.T) {
+	i, f, s := wire.WireInt, wire.WireFloat, wire.WireStr
+	for _, c := range []struct {
+		items []wire.WireValue
+		want  string
+	}{
+		{nil, "text[]"},
+		{[]wire.WireValue{i(1), i(3000000000)}, "bigint[]"},
+		{[]wire.WireValue{i(1), wire.WireNull()}, "bigint[]"},
+		{[]wire.WireValue{f(5), f(6)}, "bigint[]"},
+		{[]wire.WireValue{f(5), f(1.5)}, "numeric[]"},
+		{[]wire.WireValue{f(1.5), f(5)}, "numeric[]"},
+		{[]wire.WireValue{f(1e19)}, "numeric[]"},
+		{[]wire.WireValue{s("a")}, "text[]"},
+		{[]wire.WireValue{wire.WireBool(true)}, "boolean[]"},
+		{[]wire.WireValue{wire.WireNull(), i(1)}, "text[]"},
+	} {
+		if got := inferPgArrayType(c.items); got != c.want {
+			t.Errorf("inferPgArrayType(%s) = %s, want %s", appendJSON(nil, wire.WireListOf(c.items)), got, c.want)
+		}
 	}
 }

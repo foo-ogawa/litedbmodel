@@ -87,11 +87,8 @@ func leafBindingOf(goCtx context.Context) (leafBinding, error) {
 // FAIL-CLOSED: an absent or wrong-variant port is a loud error, never a silent default — a port that
 // is not there is an ABI break, not a data case.
 //
-// The BC-owned wire.WireRow / wire.WireList keep their backing slices UNEXPORTED, so a list port
-// cannot be aliased out of the payload: [wireItems] MATERIALIZES it to []wire.WireValue ONCE, here at
-// the transport edge, and every leaf body below then runs on that ONE materialization (de-box at most
-// once). The rebuild stays entirely INSIDE the wire type — it does not route through bc.Value, so the
-// wire-native grouping core the bodies consume is unchanged.
+// A list port is BORROWED: the leaf bodies read the payload's own cells and write to none of them, so no
+// cell is converted or copied on its way through a leaf.
 
 // wireProbeAbsent mirrors the BC-OWNED wire package's probe Kind for "no attribute for this field"
 // (the wire package keeps its probe-kind consts unexported; 2 = absent is the stable contract).
@@ -124,14 +121,13 @@ func portString(payload wire.WireRow, name string) (string, error) {
 	return p.Got, nil
 }
 
-// portList reads a list port (params / rows / parents / children) as the transport's own materialized
-// slice — the ONE de-box of that port.
+// portList reads a list port (params / rows / parents / children) — the payload's own cells, read-only.
 func portList(payload wire.WireRow, name string) ([]wire.WireValue, error) {
 	p := payload.ProbeList(name)
 	if p.Kind != wireProbeGot {
 		return nil, portErr(name, "list", p.Kind, p.ActualWireType)
 	}
-	return wireItems(p.Got, name)
+	return p.Got.Items(), nil
 }
 
 // portStrings reads an {arr:'string'} port — the ordered key-column TUPLE (col / pk / fk). Every
@@ -277,11 +273,7 @@ func portDynamicWhere(opts wire.WireRow) (*dynamicWherePlan, error) {
 		if fp.Kind != wireProbeGot {
 			return nil, portErr("whereDynamic.frags.params", "list", fp.Kind, fp.ActualWireType)
 		}
-		items, err := wireItems(fp.Got, "whereDynamic.frags.params")
-		if err != nil {
-			return nil, err
-		}
-		frags[i] = dynamicWhereFrag{skipped: skipped.Got, sql: sql.Got, params: items}
+		frags[i] = dynamicWhereFrag{skipped: skipped.Got, sql: sql.Got, params: fp.Got.Items()}
 	}
 	lead := row.ProbeString("lead")
 	if lead.Kind != wireProbeGot {
@@ -295,11 +287,7 @@ func portDynamicWhere(opts wire.WireRow) (*dynamicWherePlan, error) {
 	if tp.Kind != wireProbeGot {
 		return nil, portErr("whereDynamic.tailParams", "list", tp.Kind, tp.ActualWireType)
 	}
-	tailParams, err := wireItems(tp.Got, "whereDynamic.tailParams")
-	if err != nil {
-		return nil, err
-	}
-	return &dynamicWherePlan{frags: frags, lead: lead.Got, tail: tail.Got, tailParams: tailParams}, nil
+	return &dynamicWherePlan{frags: frags, lead: lead.Got, tail: tail.Got, tailParams: tp.Got.Items()}, nil
 }
 
 // execOptions is the UNBOXED control record of one statement (the `opts` port — the TS `ExecOptions`):
@@ -387,105 +375,6 @@ func portNamedDB(opts wire.WireRow) (string, error) {
 	}
 }
 
-// ── Payload materialization (wire → wire; the go wire type's slices are unexported) ─────────────────
-
-// wireItems materializes a payload list port into the []wire.WireValue the leaf bodies consume.
-func wireItems(l wire.WireList, port string) ([]wire.WireValue, error) {
-	out := make([]wire.WireValue, l.Len())
-	for i := range out {
-		v, err := wireOfElem(l, i)
-		if err != nil {
-			return nil, fmt.Errorf("leaf transport: port %q element %d: %w", port, i, err)
-		}
-		out[i] = v
-	}
-	return out, nil
-}
-
-// wireScalarCell rebuilds a SCALAR cell from its STRING probe — the ONE probe that classifies every
-// variant (Got = a string; Null; Wrong carries the producer's ActualWireType + Raw). A number keeps its
-// RAW text, so the rebuild is byte-exact and no parse/format round-trip happens. ok=false means the cell
-// is COMPOSITE (M / L) or an unknown tag: only the CONTAINER accessor differs there, so the two callers
-// below hand back the nested handle and this classifier stays the single copy.
-func wireScalarCell(p wire.StringProbe) (wire.WireValue, bool) {
-	switch p.Kind {
-	case wireProbeGot:
-		return wire.WireStr(p.Got), true
-	case wireProbeNull:
-		return wire.WireNull(), true
-	}
-	switch p.ActualWireType {
-	case "N":
-		// The wire carries int and float as distinct kinds, so the raw text decides which to rebuild:
-		// integer text → WireInt, anything else parseable → WireFloat.
-		if i, err := strconv.ParseInt(p.Raw, 10, 64); err == nil {
-			return wire.WireInt(i), true
-		}
-		if f, err := strconv.ParseFloat(p.Raw, 64); err == nil {
-			return wire.WireFloat(f), true
-		}
-		return wire.WireValue{}, false
-	case "BOOL":
-		return wire.WireBool(p.Raw == "true"), true
-	}
-	return wire.WireValue{}, false
-}
-
-// wireOfRow rebuilds a wire row VALUE from a row handle (keys in order, each cell classified once).
-func wireOfRow(r wire.WireRow) (wire.WireValue, error) {
-	entries := r.Entries()
-	fields := make([]wire.WireField, len(entries))
-	for i, e := range entries {
-		k := e.Key
-		p := r.ProbeString(k)
-		v, ok := wireScalarCell(p)
-		if !ok {
-			var err error
-			switch p.ActualWireType {
-			case "M":
-				v, err = wireOfRow(r.ProbeRow(k).Got)
-			case "L":
-				v, err = wireOfList(r.ProbeList(k).Got)
-			default:
-				err = fmt.Errorf("unknown wire tag %q", p.ActualWireType)
-			}
-			if err != nil {
-				return wire.WireValue{}, fmt.Errorf("field %q: %w", k, err)
-			}
-		}
-		fields[i] = wire.WireField{Key: k, Val: v}
-	}
-	return wire.WireRowOf(fields), nil
-}
-
-// wireOfList rebuilds a wire list VALUE from a list handle (the element twin of [wireOfRow]).
-func wireOfList(l wire.WireList) (wire.WireValue, error) {
-	items := make([]wire.WireValue, l.Len())
-	for i := range items {
-		v, err := wireOfElem(l, i)
-		if err != nil {
-			return wire.WireValue{}, fmt.Errorf("element %d: %w", i, err)
-		}
-		items[i] = v
-	}
-	return wire.WireListOf(items), nil
-}
-
-// wireOfElem rebuilds ONE list element (the list accessor to [wireScalarCell]'s classification).
-func wireOfElem(l wire.WireList, i int) (wire.WireValue, error) {
-	p := l.ElemString(i)
-	if v, ok := wireScalarCell(p); ok {
-		return v, nil
-	}
-	switch p.ActualWireType {
-	case "M":
-		return wireOfRow(l.ElemRow(i).Got)
-	case "L":
-		return wireOfList(l.ElemList(i).Got)
-	}
-	return wire.WireValue{}, fmt.Errorf("unknown wire tag %q", p.ActualWireType)
-}
-
 // ── the DYNAMIC (SKIP) WHERE: assembled by the transport, at execution time (leaves.ts) ─────────────
 
 // assembleDynamicWhere assembles the effective (sql, params) from the dynamic-WHERE plan: DROP the
@@ -523,7 +412,7 @@ func assembleDynamicWhere(head string, headParams []wire.WireValue, plan *dynami
 // non-RETURNING write). The DYNAMIC (SKIP) WHERE is assembled FIRST when a plan is present
 // (assembleDynamicWhere): the final statement shape is only known here, so the placeholder render
 // (finalizeSQL) must follow it (CLAUDE.md §2). Params ride as wire values: a scalar binds directly
-// (toDriverParam); a wire LIST param binds as ONE JSON array string (the `json_each(?)` batch-key
+// ([driverValue]); a wire LIST param binds as ONE JSON array string (the `json_each(?)` batch-key
 // contract — SAME rendering as the runtime relation bindKeys). `opts.guard` is the RELATION runaway cap
 // of a guarded relation child fetch (absent ⇒ uncapped): the raw rows are asserted against it HERE (the
 // shared checkHardLimit SSoT) because past [GroupChildren] the graph is already nested. The whole
@@ -554,12 +443,10 @@ func ExecuteSQL(ctx context.Context, payload wire.WireRow) (wire.WireValue, erro
 		sql, params = assembleDynamicWhere(sql, params, opts.wherePlan)
 	}
 	args := make([]any, len(params))
-	values := make([]bc.Value, len(params))
 	for i, p := range params {
-		values[i] = wireToValue(p)
 		args[i] = leafParam(p, bound.dialect)
 	}
-	text := finalizeSQL(sql, arrayBinds(values), bound.dialect)
+	text := finalizeSQL(sql, params, bound.dialect)
 	// The seam INTENT the statement's RUN MODE reduces to: a write mode PRESENT ⇒ a WRITE (the writer /
 	// tx connection), absent ⇒ a READ. Derived ONCE, BEFORE the branch, because the branch selects the
 	// SEAM (`returning` ⇒ the row seam) while the intent selects the CONNECTION: a RETURNING write runs
@@ -689,6 +576,13 @@ func GroupChildren(_ context.Context, payload wire.WireRow) (wire.WireValue, err
 	byKey := groupByKeyG(wireOps, children, fk)       // group DIRECTLY on wire children — no wire↔Value round-trip
 	pkIdx := resolveKeyIndicesG(wireOps, parents, pk) // parent key columns resolved ONCE (all parents share order)
 	out := make([]wire.WireValue, len(parents))
+	// Every output row is its parent's fields plus the nesting key, cut from ONE allocation. The capacity of a
+	// row ends at the row, so growing one cannot reach the next.
+	n := 0
+	for _, p := range parents {
+		n += len(p.AsRow().Got.Entries()) + 1
+	}
+	fields := make([]wire.WireField, 0, n)
 	for i, p := range parents {
 		if !wireIsRecord(p) {
 			// Records are objects by contract (SQL rows); a non-object passes through untouched.
@@ -696,26 +590,23 @@ func GroupChildren(_ context.Context, payload wire.WireRow) (wire.WireValue, err
 			continue
 		}
 		nested := attachG(wireOps, p, pk, pkIdx, byKey, single)
-		out[i] = withOwnKeyWire(p, into, nested)
+		start := len(fields)
+		fields = setField(append(fields, p.AsRow().Got.Entries()...), start, into, nested)
+		out[i] = wire.WireRowOf(fields[start:len(fields):len(fields)])
 	}
 	return wire.WireListOf(out), nil
 }
 
-// withOwnKeyWire returns a shallow copy of the wire row with key set to v (insertion order preserved;
-// an existing key keeps its position, value overwritten). Mirrors the TS `{...par, [into]: v}` spread —
-// the leaf output is a new record, the input parent is not mutated. The field copy is shallow (a
-// WireValue is slice-header sized); no nested cell is deep-cloned.
-func withOwnKeyWire(row wire.WireValue, key string, v wire.WireValue) wire.WireValue {
-	src := row.Entries
-	fields := make([]wire.WireField, len(src), len(src)+1)
-	copy(fields, src)
-	for i := range fields {
+// setField sets key on the row that starts at fields[start:]: an existing key keeps its position, a new one
+// is appended.
+func setField(fields []wire.WireField, start int, key string, v wire.WireValue) []wire.WireField {
+	for i := start; i < len(fields); i++ {
 		if fields[i].Key == key {
-			fields[i].Val = v // existing key keeps its position, value overwritten
-			return wire.WireRowOf(fields)
+			fields[i].Val = v
+			return fields
 		}
 	}
-	return wire.WireRowOf(append(fields, wire.WireField{Key: key, Val: v}))
+	return append(fields, wire.WireField{Key: key, Val: v})
 }
 
 // ── The wire.WireValue instantiation of the shared grouping CORE (grouping.go) ──────────────────────
@@ -783,131 +674,53 @@ func wireKeyCell(cell wire.WireValue) keyCell {
 }
 
 // leafParam converts ONE wire param to a driver-bindable arg, by the SAME rule as TS
-// `leaves.encodeParams`: a scalar binds via toDriverParam; a TUPLE SET (a composite relation key set —
+// `leaves.encodeParams`: a scalar binds via [driverValue]; a TUPLE SET (a composite relation key set —
 // a list whose elements are themselves lists) binds as ONE JSON array-of-tuples string on EVERY
 // dialect, because PostgreSQL expands it server-side with json_array_elements (#159); any other list
 // is a list of scalar cells, which PostgreSQL binds as a NATIVE array (`= ANY($1)`) and MySQL/SQLite
 // as ONE JSON array string (the `json_each(?)` / `JSON_TABLE(?)` contract).
 func leafParam(p wire.WireValue, dialect string) any {
-	v := wireToValue(p)
-	arr, ok := v.([]bc.Value)
-	if !ok {
-		return toDriverParam(v)
+	if dialect != "postgres" || p.WireType() != "array" {
+		return driverValue(p)
 	}
-	if dialect == "postgres" && !isTupleSet(arr) {
-		out := make([]any, len(arr))
-		for i, e := range arr {
-			out[i] = toDriverParam(e)
-		}
-		return out
+	items := p.AsList().Got.Items()
+	if isTupleSet(items) {
+		return driverValue(p)
 	}
-	return jsStringify(bc.Value(arr))
+	out := make([]any, len(items))
+	for i, e := range items {
+		out[i] = driverValue(e)
+	}
+	return out
 }
 
 // isTupleSet reports whether a bound array is a composite key set (its elements are key TUPLES). Every
 // other array param is a list of SCALAR cells, because no column class de-boxes to a nested list.
-func isTupleSet(arr []bc.Value) bool {
-	if len(arr) == 0 {
-		return false
-	}
-	_, ok := arr[0].([]bc.Value)
-	return ok
+func isTupleSet(items []wire.WireValue) bool {
+	return len(items) > 0 && items[0].WireType() == "array"
 }
 
-// ── wire ↔ Value bridge (transport edge only) ──────────────────────────────────────────────────────
-
-// wireToValue reverse-maps ONE wire value to a bc Value using the public probe API (the wire scalar
-// payload is unexported; the probe classifiers are the sanctioned reader). Exactly one classifier
-// matches a non-null value, so probe order is not ambiguous.
+// wireToValue lifts ONE wire value to the bc Value the raw API ([RawExecute]) hands its caller. Of two
+// columns with one name the first is the row's value, as a lookup by name reads it.
 func wireToValue(w wire.WireValue) bc.Value {
-	if p := w.AsInt(); p.Kind == wireProbeGot {
-		// EXACT int64, the same kind scanCell gives an INTEGER column. Widening to float64 rounded an id
-		// above 2^53 to its neighbour, so `WHERE id = ?` bound a different row (#346).
-		return p.Got
-	}
-	if p := w.AsFloat(); p.Kind == wireProbeGot {
-		return p.Got
-	}
-	if p := w.AsString(); p.Kind == wireProbeGot {
-		return p.Got
-	}
-	if p := w.AsBool(); p.Kind == wireProbeGot {
-		return p.Got
-	}
-	if p := w.AsRow(); p.Kind == wireProbeGot {
-		return wireRowToObj(p.Got)
-	}
-	if p := w.AsList(); p.Kind == wireProbeGot {
-		out := make([]bc.Value, p.Got.Len())
-		for i := 0; i < p.Got.Len(); i++ {
-			out[i] = wireElemToValue(p.Got, i)
+	switch w.WireType() {
+	case "object":
+		o := bc.NewObj()
+		for _, e := range w.AsRow().Got.Entries() {
+			if _, present := o.Vals[e.Key]; !present {
+				o.Set(e.Key, wireToValue(e.Val))
+			}
+		}
+		return o
+	case "array":
+		items := w.AsList().Got.Items()
+		out := make([]bc.Value, len(items))
+		for i, e := range items {
+			out[i] = wireToValue(e)
 		}
 		return out
 	}
-	return nil
-}
-
-// wireRowToObj rebuilds an insertion-ordered *Obj from a wire row (keys preserved).
-func wireRowToObj(r wire.WireRow) *bc.Obj {
-	o := bc.NewObj()
-	for _, e := range r.Entries() {
-		o.Set(e.Key, wireFieldToValue(r, e.Key))
-	}
-	return o
-}
-
-// wireFieldToValue classifies one wire row field via the probe API.
-func wireFieldToValue(r wire.WireRow, k string) bc.Value {
-	if p := r.ProbeInt(k); p.Kind == wireProbeGot {
-		return p.Got // exact int64 (see wireToValue)
-	}
-	if p := r.ProbeFloat(k); p.Kind == wireProbeGot {
-		return p.Got
-	}
-	if p := r.ProbeString(k); p.Kind == wireProbeGot {
-		return p.Got
-	}
-	if p := r.ProbeBool(k); p.Kind == wireProbeGot {
-		return p.Got
-	}
-	if p := r.ProbeRow(k); p.Kind == wireProbeGot {
-		return wireRowToObj(p.Got)
-	}
-	if p := r.ProbeList(k); p.Kind == wireProbeGot {
-		out := make([]bc.Value, p.Got.Len())
-		for i := 0; i < p.Got.Len(); i++ {
-			out[i] = wireElemToValue(p.Got, i)
-		}
-		return out
-	}
-	return nil
-}
-
-// wireElemToValue classifies one wire list element via the probe API.
-func wireElemToValue(l wire.WireList, i int) bc.Value {
-	if p := l.ElemInt(i); p.Kind == wireProbeGot {
-		return p.Got // exact int64 (see wireToValue)
-	}
-	if p := l.ElemFloat(i); p.Kind == wireProbeGot {
-		return p.Got
-	}
-	if p := l.ElemString(i); p.Kind == wireProbeGot {
-		return p.Got
-	}
-	if p := l.ElemBool(i); p.Kind == wireProbeGot {
-		return p.Got
-	}
-	if p := l.ElemRow(i); p.Kind == wireProbeGot {
-		return wireRowToObj(p.Got)
-	}
-	if p := l.ElemList(i); p.Kind == wireProbeGot {
-		out := make([]bc.Value, p.Got.Len())
-		for j := 0; j < p.Got.Len(); j++ {
-			out[j] = wireElemToValue(p.Got, j)
-		}
-		return out
-	}
-	return nil
+	return driverValue(w)
 }
 
 // ── Render-layer placeholder resolution (spec §8) ──────────────────────────────
@@ -923,58 +736,41 @@ func wireElemToValue(l wire.WireList, i int) bc.Value {
 // at render from the BOUND array via inferPgArrayType — the same render-layer step as `?`→`$N`.
 const pgArrayCastToken = "@@PG_ARRAY_CAST@@"
 
-// inferPgArrayType ports the ORIGINAL inferPgArrayType (v1 LazyRelation): the element type inferred
-// from the sample values (no sqlCast at this schema-less surface). A bc integer arrives as int64;
-// a non-integer number as float64.
-func inferPgArrayType(values []bc.Value) string {
-	if len(values) == 0 {
+// inferPgArrayType is the PG array type of a list bind, inferred from its cells: the statement declares no
+// type for this list. An integer is 64-bit on this plane, so whole numbers are `bigint[]`, which PG compares
+// with and assigns to a narrower integer column. One fraction makes the list `numeric[]`: as an integer
+// element it would bind as another number.
+func inferPgArrayType(items []wire.WireValue) string {
+	if len(items) == 0 {
 		return "text[]"
 	}
-	switch values[0].(type) {
-	case bool:
+	switch items[0].WireType() {
+	case "boolean":
 		return "boolean[]"
-	case int64, int:
-		return "int[]"
-	case float64:
-		// A float64 whose every element is an exact integer is still an int key; only a genuine
-		// fractional value is numeric.
-		allInt := true
-		for _, v := range values {
-			f, ok := v.(float64)
-			if _, whole := wholeInt64(f); !ok || !whole {
-				allInt = false
-				break
+	case "number":
+		for _, e := range items {
+			if e.WireType() == "number" && e.AsInt().Kind != wireProbeGot {
+				return "numeric[]"
 			}
 		}
-		if allInt {
-			return "int[]"
-		}
-		return "numeric[]"
-	default:
-		return "text[]"
+		return "bigint[]"
 	}
+	return "text[]"
 }
 
-// resolvePgArrayCast resolves the FIRST unresolved cast token to the element type inferred from
-// values (mirrors TS resolvePgArrayCast). SQL with no token is unchanged.
-func resolvePgArrayCast(sql string, values []bc.Value) string {
-	at := strings.Index(sql, pgArrayCastToken)
-	if at < 0 {
-		return sql
-	}
-	return sql[:at] + inferPgArrayType(values) + sql[at+len(pgArrayCastToken):]
-}
-
-// arrayBinds picks the ARRAY-valued binds out of a driver param list, in order — the arrays that fill
-// the deferred cast tokens (each postgres __jsonArray param resolves exactly one token).
-func arrayBinds(params []bc.Value) [][]bc.Value {
-	var out [][]bc.Value
+// resolvePgArrayCasts resolves the deferred cast tokens left to right, each from the array param that
+// fills it: the list binds and the tokens are in the same order. SQL with no token is unchanged.
+func resolvePgArrayCasts(sql string, params []wire.WireValue) string {
 	for _, p := range params {
-		if arr, ok := p.([]bc.Value); ok {
-			out = append(out, arr)
+		at := strings.Index(sql, pgArrayCastToken)
+		if at < 0 {
+			break
+		}
+		if p.WireType() == "array" {
+			sql = sql[:at] + inferPgArrayType(p.AsList().Got.Items()) + sql[at+len(pgArrayCastToken):]
 		}
 	}
-	return out
+	return sql
 }
 
 // isWordByte reports a character that continues an SQL identifier (`\w` or `$`): an `E` or a `$` right
@@ -1091,16 +887,10 @@ func renderPlaceholders(sql, dialectName string) string {
 
 // finalizeSQL runs the render-layer steps that can only happen once a statement's SQL text AND its
 // bound params are final (spec §8): resolve each deferred PG array-cast token from the array param
-// that fills it, left-to-right, then rewrite `?` → `$N`. `arrays` is the ordered list of ARRAY-valued
-// binds — one per cast token, in the order the tokens appear; pass nil when a statement binds none.
-func finalizeSQL(sql string, arrays [][]bc.Value, dialectName string) string {
+// that fills it, then rewrite `?` → `$N`.
+func finalizeSQL(sql string, params []wire.WireValue, dialectName string) string {
 	if dialectName == "postgres" {
-		for _, a := range arrays {
-			if !strings.Contains(sql, pgArrayCastToken) {
-				break
-			}
-			sql = resolvePgArrayCast(sql, a)
-		}
+		sql = resolvePgArrayCasts(sql, params)
 	}
 	return renderPlaceholders(sql, dialectName)
 }
