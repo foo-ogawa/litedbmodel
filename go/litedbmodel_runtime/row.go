@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"fmt"
 	"math"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,21 +47,6 @@ func newRow(res result, cols []string) *Row {
 		row.targets[i] = &row.cells[i]
 	}
 	return row
-}
-
-// place scans each column of the driver's rows into the cell of the declared column it is named after. Of two with
-// one name the first is the row's value, as a lookup by name reads it.
-func (r *Row) place(names, cols []string) {
-	for i := range r.cells {
-		r.cells[i] = absentCell{}
-	}
-	r.targets = make([]any, len(names))
-	for i, name := range names {
-		r.targets[i] = new(any)
-		if cell := slices.Index(cols, name); cell >= 0 && slices.Index(names, name) == i {
-			r.targets[i] = &r.cells[cell]
-		}
-	}
 }
 
 // next moves to the next row; false at the end, which [Row.end] tells a failure from.

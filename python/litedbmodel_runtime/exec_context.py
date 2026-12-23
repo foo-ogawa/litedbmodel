@@ -134,13 +134,10 @@ class Connection:
         """Run a non-returning write / DDL / tx-control statement; return the affected summary."""
         raise NotImplementedError
 
-    def fetch(
-        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
-    ) -> Sequence[Tuple[Any, ...]]:
-        """The rows of :meth:`execute` as tuples: in ``columns`` order, or — with ``names``, which receives
-        them — in the order of the rows' own names. The runtime's connections override it to hand over the
-        driver's tuples, which are in SELECT order already."""
-        return row_tuples(self.execute(sql, params), columns, names)
+    def fetch(self, sql: str, params: Sequence[Any], columns: Sequence[str]) -> Sequence[Tuple[Any, ...]]:
+        """The rows of :meth:`execute` as tuples in ``columns`` order. The runtime's connections override it to hand
+        over the driver's tuples, which are in SELECT order already."""
+        return row_tuples(self.execute(sql, params), columns)
 
 
 class _Absent:
@@ -156,15 +153,10 @@ class _Absent:
 ABSENT = _Absent()
 
 
-def row_tuples(
-    rows: Sequence[Mapping[str, Any]], columns: Optional[Sequence[str]], names: Optional[List[str]] = None
-) -> List[Tuple[Any, ...]]:
+def row_tuples(rows: Sequence[Mapping[str, Any]], columns: Sequence[str]) -> List[Tuple[Any, ...]]:
     """Dict rows — a middleware's, or a caller-supplied driver's — as tuples, read by NAME: such a row's keys
     may be in any order, and it may add or lack one."""
-    if names is not None:
-        names.extend(dict.fromkeys(name for row in rows for name in row))
-        columns = names
-    return [tuple([row.get(c, ABSENT) for c in columns or ()]) for row in rows]
+    return [tuple([row.get(c, ABSENT) for c in columns]) for row in rows]
 
 
 class DriverConnection(Connection):
@@ -186,12 +178,10 @@ class DriverConnection(Connection):
     def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
         return self._driver.prepare(sql).run(params)
 
-    def fetch(
-        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
-    ) -> Sequence[Tuple[Any, ...]]:
+    def fetch(self, sql: str, params: Sequence[Any], columns: Sequence[str]) -> Sequence[Tuple[Any, ...]]:
         if is_runtime_driver(self._driver):
-            return self._driver.fetch(sql, params, columns, names)
-        return super().fetch(sql, params, columns, names)
+            return self._driver.fetch(sql, params, columns)
+        return super().fetch(sql, params, columns)
 
 
 # @implements FR-301, FR-302
@@ -253,18 +243,16 @@ class _TxBodyConnection(Connection):
         """After a failure: will the database answer COMMIT with a rollback?"""
         return isinstance(self._tx, _Statements) and self._tx.aborted()
 
-    def fetch(
-        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
-    ) -> Sequence[Tuple[Any, ...]]:
+    def fetch(self, sql: str, params: Sequence[Any], columns: Sequence[str]) -> Sequence[Tuple[Any, ...]]:
         if not isinstance(self._tx, _Statements):
-            return super().fetch(sql, params, columns, names)
+            return super().fetch(sql, params, columns)
         # The rows are all received and the cursor closed before the lock is released, so the caller can run
         # another statement of the same transaction while it reads them.
         with self._lock:
             if self._closed:
                 raise self._refusal()
             try:
-                return self._tx.fetch(sql, params, columns, names)
+                return self._tx.fetch(sql, params, columns)
             except BaseException as error:
                 self._failed(error)
                 raise
@@ -740,8 +728,7 @@ def fetch(
     ctx: ExecutionContext,
     sql: str,
     params: Sequence[Any],
-    columns: Optional[Sequence[str]],
-    names: Optional[List[str]] = None,
+    columns: Sequence[str],
     intent: StatementIntent = READ_INTENT,
 ) -> Sequence[Tuple[Any, ...]]:
     """:func:`execute` with the rows as tuples (:meth:`Connection.fetch`). A middleware still receives and
@@ -749,8 +736,8 @@ def fetch(
     conn = ctx.connection_for(intent)
     stack = ctx.middleware.current()
     if not stack:
-        return conn.fetch(sql, params, columns, names)
-    return row_tuples(MiddlewareChain.fold(stack, sql, params, lambda s, p: conn.execute(s, p)), columns, names)
+        return conn.fetch(sql, params, columns)
+    return row_tuples(MiddlewareChain.fold(stack, sql, params, lambda s, p: conn.execute(s, p)), columns)
 
 
 # ── Backward-compat wrappers (§6) ──────────────────────────────────────────────

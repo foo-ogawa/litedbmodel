@@ -51,28 +51,6 @@ final class Rt
     }
 
     /**
-     * {@see query()} for a statement whose columns are known only from its result: `$at` receives column name =>
-     * position (the last one of a repeated name), or `[]` when there is no row.
-     *
-     * @param list<mixed> $params
-     * @param array<string, int>|null $at
-     * @return list<list<mixed>>
-     */
-    public static function queryNamed(string $sql, array $params, ?array &$at, bool $write = false, ?string $db = null): array
-    {
-        $ctx = self::context();
-        if ($write && (!$ctx->writable || TxAmbient::$readOnly || self::$readOnly)) {
-            checkWriteAllowed(self::$ctx, db: $db);
-        }
-        $sql = StaticBundle::renderPlaceholders($sql, self::$dialect);
-        $intent = $db === null ? ($write ? WRITE_INTENT : READ_INTENT) : new StatementIntent($write, $db);
-        $conn = $ctx->connectionFor($intent);
-        return $conn instanceof PositionalConnection && $ctx->middleware->isEmpty()
-            ? $conn->namedRows($sql, $params, $at)
-            : positionalNamedRows(execute($ctx, $sql, $params, $intent), $at);
-    }
-
-    /**
      * The row of a statement that answers at most one, or null.
      *
      * @param list<mixed> $params

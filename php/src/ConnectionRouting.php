@@ -950,15 +950,6 @@ final class RoutedConnection implements PositionalConnection
             : positionalRows($conn->execute($sql, $params), $columns));
     }
 
-    public function namedRows(string $sql, array $params, ?array &$at): array
-    {
-        return $this->checkedOut(static function (Connection $conn) use ($sql, $params, &$at): array {
-            return $conn instanceof PositionalConnection
-                ? $conn->namedRows($sql, $params, $at)
-                : positionalNamedRows($conn->execute($sql, $params), $at);
-        });
-    }
-
     public function run(string $sql, array $params): RunInfo
     {
         return $this->checkedOut(static fn (Connection $conn): RunInfo => $conn->run($sql, $params));

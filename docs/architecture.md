@@ -494,7 +494,6 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
 | 0 か 1 行 | `atMostOneRow(step, rows)` | `QueryRow`（引数は `Query` と同じ。無ければ `nil`） | `one_or_none(rows)` | `queryOptional`（引数は `query` と同じ。無ければ `null`） |
 | 必ず 1 行 | `exactlyOneRow(step, rows)` | `QueryOne` | `exactly_one(rows)` | `queryOne` |
 | 行を返さない書き込み | `run(statement, params)` | `Exec(ctx, opts, sql, args...)` | `execute(sql, params, db)` | `exec($sql, $params, $db)` |
-| 列の並びが実行の時に決まる文 | `query`（行は列の名前で持つ） | `Options.ByName` | `query_named` | `queryNamed` |
 | optional の述語（§8） | `queryWhere(statement, params, where)` | `Options.Where` | `dynamic_where` | `where` |
 | 関連の子の行数の上限 | `` `assertRelationHardLimit` (`src/scp/limit-config.ts`) `` | `Options.Limit` | `check_limit` | `queryRelation` |
 
@@ -508,7 +507,7 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
   （`` `ExecutionScope` (`src/scp/scope.ts`) ``）。
 - **Go** — `` `Query` (`go/litedbmodel_runtime/query.go`) `` ほか。`ctx` は
   `` `BindLeafTransport` (`go/litedbmodel_runtime/leaf_transport.go`) `` が返す物で、取り消しと期限は文に届く。
-  `Options` は、名前付きの接続（`DB`）・行を返す書き込み（`Write`）と、上の表の 3 つを持つ。`nil` は、既定の接続の
+  `Options` は、名前付きの接続（`DB`）・行を返す書き込み（`Write`）と、上の表の 2 つを持つ。`nil` は、既定の接続の
   読み取り。行（`` `Row` (`go/litedbmodel_runtime/row.go`) ``）は次の行で上書きされるので、欄はその場で読む。
 - **Python** — `` `query` (`python/litedbmodel_runtime/rt.py`) `` ほか。接続は、`with_leaf_transport` が開いた範囲
   （`ContextVar`）から、文ごとに 1 回読む。driver の例外はそのまま投げ、生成コードが段の名前を付ける。
@@ -519,7 +518,7 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
   生成コードが段の名前を付ける。
   書き込みは、SQL を用意する前に `` `checkWriteAllowed` (`php/src/ExecutionContext.php`) `` が判定する。
 - **Rust** — `` `query` (`rust/litedbmodel_runtime/src/rt.rs`) `` ほか。`query_opt`（0 か 1 行）・`query_one`（必ず 1 行）・
-  `run`（行を返さない書き込み）・`query_relation`（上限付きの関連）と、列を名前で探す `query_named` など。引数は
+  `run`（行を返さない書き込み）・`query_relation`（上限付きの関連）など。引数は
   `&dyn Param` の一覧で渡す。戻り値は 2 段で、外側が呼び出しの失敗（文・件数・上限）、内側が欄の型の違い。生成コードは、
   外側だけに段の名前を付ける。接続は `with_ambient_context` が束ねた文脈（tokio の `task_local`）から、文ごとに 1 回読む。
   開いているトランザクションは別に覚え、同じ接続の束の文脈なら、どの文脈で呼んでもそこに合流する。

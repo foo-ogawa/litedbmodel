@@ -83,8 +83,6 @@ func TestQuery(t *testing.T) {
 	wantNames(t, "a list", got, err, "1 a", "3 c")
 	got, err = names(ctx, nil, itemsSQL+" LIMIT ?", 2.0)
 	wantNames(t, "a whole float", got, err, "1 a", "2 b")
-	got, err = names(ctx, &Options{ByName: true}, "SELECT name, qty, id, id + 10 AS id FROM item WHERE id = ?", int64(1))
-	wantNames(t, "by name", got, err, "1 a")
 	if _, err = names(ctx, nil, "SELECT id, name FROM nowhere"); SqlFailureOf(err) == nil {
 		t.Errorf("a statement that fails: got %v", err)
 	}
@@ -471,9 +469,9 @@ func TestCloseDBStmtCacheKeepsBoundContextsUsable(t *testing.T) {
 // A statement keeps its meaning when its table changes under it.
 func TestQueryAfterAlterTable(t *testing.T) {
 	db, ctx := openItems(t)
-	const all = "SELECT * FROM item WHERE id = 1"
+	const one = "SELECT id, name FROM item WHERE id = 1"
 	read := func() string {
-		row, err := QueryRow(ctx, &Options{ByName: true}, all, itemCols)
+		row, err := QueryRow(ctx, nil, one, itemCols)
 		if err != nil {
 			return err.Error()
 		}
@@ -494,7 +492,7 @@ func TestQueryAfterAlterTable(t *testing.T) {
 	if _, err := db.Exec("ALTER TABLE item RENAME COLUMN name TO title"); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(); !strings.Contains(got, "MISSING_PROP") {
+	if got := read(); !strings.Contains(got, "no such column") {
 		t.Errorf("after the rename: %s", got)
 	}
 }

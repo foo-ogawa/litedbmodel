@@ -60,15 +60,6 @@ final class RtLiveTest extends TestCase
             $sql = "SELECT name, id FROM {$t} WHERE id >= ? ORDER BY id";
             self::assertSame([['b', 2], ['c', 3]], Rt::query($sql, [2], self::COLUMNS));
             self::assertSame([], Rt::query($sql, [9], self::COLUMNS));
-
-            self::assertSame([['b', 2], ['c', 3]], Rt::queryNamed($sql, [2], $at));
-            self::assertSame(['name' => 0, 'id' => 1], $at);
-            self::assertSame([], Rt::queryNamed($sql, [9], $at));
-            self::assertSame([], $at);
-            // The last column of a repeated name is the one a name reads.
-            $row = Rt::queryNamed("SELECT 1 AS v, 'x' AS w, 2 AS v", [], $at)[0];
-            self::assertSame(['v' => 2, 'w' => 1], $at);
-            self::assertSame([2, 'x'], [$row[$at['v']], $row[$at['w']]]);
         });
     }
 
@@ -117,8 +108,7 @@ final class RtLiveTest extends TestCase
             $hint = $dialect === 'mysql' ? ' /*scp:pk=id;ai=*/' : '';
             $insert = "INSERT INTO {$t} (id, name) VALUES (?, ?) RETURNING name, id{$hint}";
             self::assertSame(['new', 7], Rt::queryOne($insert, [7, 'new'], self::COLUMNS, write: true));
-            self::assertSame([['new', 8]], Rt::queryNamed($insert, [8, 'new'], $at, write: true));
-            self::assertSame(['name' => 0, 'id' => 1], $at);
+            self::assertSame([['new', 8]], Rt::query($insert, [8, 'new'], self::COLUMNS, write: true));
         }));
     }
 
@@ -216,8 +206,7 @@ final class RtLiveTest extends TestCase
             $answer = static fn (array $rows): array => array_map(static fn (\stdClass $r): \stdClass => (object) ['id' => $r->id * 10, 'extra' => 1, 'name' => $r->name], $rows);
             self::assertSame([['b', 20]], Rt::query($sql, [2], self::COLUMNS));
             self::assertSame([[str_replace('?', $dialect === 'postgres' ? '$1' : '?', $sql), [2]]], $seen);
-            self::assertSame([[20, 1, 'b']], Rt::queryNamed($sql, [2], $at));
-            self::assertSame(['id' => 0, 'extra' => 1, 'name' => 2], $at);
+            self::assertSame([[20, 1, 'b']], Rt::query($sql, [2], ['id', 'extra', 'name']));
 
             $answer = static fn (array $rows): array => array_map(static fn (\stdClass $r): \stdClass => (object) ['name' => null], $rows);
             self::assertSame([[null, AbsentColumn::Value]], Rt::query($sql, [2], self::COLUMNS));
@@ -292,13 +281,13 @@ final class RtLiveTest extends TestCase
                     [$name, $id] = Rt::queryOne("INSERT INTO {$t} (name) VALUES (?) RETURNING name, id{$hint}", ['new'], self::COLUMNS, write: true, db: $connection);
                     self::assertSame('new', $name);
                     self::assertSame([['new', $id]], Rt::query("SELECT name, id FROM {$t} WHERE id = ?", [$id], self::COLUMNS, db: $connection));
-                    self::assertSame([['upd', $id]], Rt::queryNamed("UPDATE {$t} SET name = ? WHERE id = ? RETURNING name, id{$hint}", ['upd', $id], $at, write: true, db: $connection));
+                    self::assertSame([['upd', $id]], Rt::query("UPDATE {$t} SET name = ? WHERE id = ? RETURNING name, id{$hint}", ['upd', $id], self::COLUMNS, write: true, db: $connection));
                     self::assertSame(1, Rt::exec("UPDATE {$t} SET name = ? WHERE id = ?", ['upd', $id], db: $connection)->changes);
                     self::assertSame([['upd', $id]], Rt::query("DELETE FROM {$t} WHERE id = ? RETURNING name, id{$hint}", [$id], self::COLUMNS, write: true, db: $connection));
                 };
                 routedTransaction($ctx, $step, null, $dialect, $connection);
                 self::assertSame([], Rt::query("SELECT name, id FROM {$t} WHERE id > ?", [0], self::COLUMNS, db: $connection));
-                self::assertSame([[0]], Rt::queryNamed("SELECT COUNT(*) AS n FROM {$t}", [], $at, db: $connection));
+                self::assertSame([[0]], Rt::query("SELECT COUNT(*) AS n FROM {$t}", [], ['n'], db: $connection));
             }
         });
         $setup->closeAllPools();
@@ -332,16 +321,10 @@ final class RtLiveTest extends TestCase
         $db->exec("INSERT INTO {$t} VALUES (1, '{\"a\":1}'), (2, '{\"a\":2}'), (3, 'bad'), (4, '{\"a\":4}')");
         $sql = "SELECT id, json_extract(j, '\$.a') AS a FROM {$t} WHERE id <> ? ORDER BY id";
         self::on($db, 'sqlite', static function () use ($sql): void {
-            $reads = [
-                static fn (int $id): array => Rt::query($sql, [$id], ['id', 'a']),
-                static fn (int $id): array => Rt::queryNamed($sql, [$id], $at),
-            ];
-            foreach ($reads as $read) {
-                $e = self::errorOf(static fn () => $read(9));
-                self::assertStringContainsString('SQLSTATE[HY000]: 1 malformed JSON', $e->getMessage());
-                self::assertSame('SQLITE_ERROR', SqlFailure::of($e)->sqliteCode);
-                self::assertSame([[1, 1], [2, 2], [4, 4]], $read(3));
-            }
+            $e = self::errorOf(static fn () => Rt::query($sql, [9], ['id', 'a']));
+            self::assertStringContainsString('SQLSTATE[HY000]: 1 malformed JSON', $e->getMessage());
+            self::assertSame('SQLITE_ERROR', SqlFailure::of($e)->sqliteCode);
+            self::assertSame([[1, 1], [2, 2], [4, 4]], Rt::query($sql, [3], ['id', 'a']));
         });
     }
 

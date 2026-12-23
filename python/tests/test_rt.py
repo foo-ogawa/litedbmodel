@@ -137,7 +137,6 @@ def test_row_counts():
 def test_a_statement_outside_a_binding_is_loud():
     for call in (
         lambda: rt.query("SELECT 1", (), ("v",)),
-        lambda: rt.query_named("SELECT 1", (), ("v",)),
         lambda: rt.execute("DELETE FROM t", ()),
     ):
         with pytest.raises(LookupError, match="with_leaf_transport"):

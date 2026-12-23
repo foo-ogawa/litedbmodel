@@ -167,7 +167,6 @@ def test_the_rows_of_a_connection_with_a_row_factory(open_db, options, row_facto
 
     def reads():
         assert db.query(select) == [*BEFORE]
-        assert db.bound(lambda: rt.query_named("SELECT * FROM t ORDER BY id", (), ("name", "id"))) == ([*BEFORE], (1, 0))
 
     def writes():
         reads()

@@ -19,9 +19,6 @@ type Options struct {
 	DB string
 	// Write is true for a write that yields rows (… RETURNING): it needs a transaction.
 	Write bool
-	// ByName finds each declared column by its name in the result, once per statement: for SQL whose columns are not
-	// known to be the declared ones in their order.
-	ByName bool
 	// Limit is the runaway limit of a relation's child fetch.
 	Limit *RelationCap
 	// Where is the rest of a read with optional conditions.
@@ -177,17 +174,8 @@ func open(ctx context.Context, opts *Options, sql string, cols []string, args []
 		return nil, err
 	}
 	row := newRow(res, cols)
-	if opts == nil {
-		return row, nil
-	}
-	row.limit = opts.Limit
-	if row.rows != nil && opts.ByName {
-		names, err := row.rows.Columns()
-		if err != nil {
-			row.close()
-			return nil, mapSqliteError(err)
-		}
-		row.place(names, cols)
+	if opts != nil {
+		row.limit = opts.Limit
 	}
 	return row, nil
 }

@@ -411,10 +411,8 @@ class RoutedConnection(Connection):
         self._intent = intent
         self._routing = routing
 
-    def fetch(
-        self, sql: str, params: Sequence[Any], columns: Optional[Sequence[str]] = None, names: Optional[List[str]] = None
-    ) -> Sequence[Tuple[Any, ...]]:
-        return PoolConnection(resolve_pool(self._intent, self._routing)).fetch(sql, params, columns, names)
+    def fetch(self, sql: str, params: Sequence[Any], columns: Sequence[str]) -> Sequence[Tuple[Any, ...]]:
+        return PoolConnection(resolve_pool(self._intent, self._routing)).fetch(sql, params, columns)
 
     def run(self, sql: str, params: Sequence[Any]) -> RunInfo:
         return PoolConnection(resolve_pool(self._intent, self._routing)).run(sql, params)

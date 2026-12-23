@@ -596,8 +596,6 @@ final class MysqlReturningStatement
 {
     /** @var list<list<mixed>> the written rows, in the order of the RETURNING columns */
     private array $rows = [];
-    /** How many of {@see $rows} {@see fetch()} has answered. */
-    private int $fetched = 0;
     /** The SELECT {@see $rows} came from: it names their columns. */
     private ?\PDOStatement $source = null;
     /** The recovering SELECT, prepared once: `$returning->selectSql` does not vary (#257). */
@@ -647,43 +645,21 @@ final class MysqlReturningStatement
         return $this->source === null ? 0 : $this->source->columnCount();
     }
 
-    /** @return array<string, mixed>|false */
-    public function getColumnMeta(int $column): array|false
-    {
-        return $this->source === null ? false : $this->source->getColumnMeta($column);
-    }
-
     public function closeCursor(): bool
     {
         $this->rows = [];
-        $this->fetched = 0;
         return true;
     }
 
-    /** The next row (`FETCH_OBJ`, `FETCH_ASSOC` or `FETCH_NUM`), or `false` after the last. */
-    public function fetch(int $mode = \PDO::FETCH_OBJ): mixed
-    {
-        return isset($this->rows[$this->fetched]) ? $this->shaped([$this->rows[$this->fetched++]], $mode)[0] : false;
-    }
-
     /**
-     * The rows not yet fetched (`FETCH_OBJ`, `FETCH_ASSOC` or `FETCH_NUM`).
+     * The rows (`FETCH_OBJ` or `FETCH_NUM`), which are answered once.
      *
      * @return list<mixed>
      */
     public function fetchAll(int $mode = \PDO::FETCH_OBJ): array
     {
-        $rows = array_slice($this->rows, $this->fetched);
+        $rows = $this->rows;
         $this->closeCursor();
-        return $this->shaped($rows, $mode);
-    }
-
-    /**
-     * @param list<list<mixed>> $rows
-     * @return list<mixed>
-     */
-    private function shaped(array $rows, int $mode): array
-    {
         if ($mode === \PDO::FETCH_NUM || $rows === []) {
             return $rows;
         }
@@ -691,10 +667,7 @@ final class MysqlReturningStatement
         foreach ($rows[0] as $i => $_) {
             $names[] = $this->source->getColumnMeta($i)['name'];
         }
-        return array_map(static fn (array $row): mixed => match ($mode) {
-            \PDO::FETCH_ASSOC => array_combine($names, $row),
-            \PDO::FETCH_OBJ => (object) array_combine($names, $row),
-        }, $rows);
+        return array_map(static fn (array $row): \stdClass => (object) array_combine($names, $row), $rows);
     }
 
     /**

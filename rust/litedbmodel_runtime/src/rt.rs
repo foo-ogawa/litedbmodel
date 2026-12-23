@@ -79,9 +79,7 @@ pub async fn query(
     params: &[&dyn Param],
     on_row: impl FnMut(&mut Row) -> Result<(), BehaviorError> + Send,
 ) -> Outcome<()> {
-    Ok(select::<false, 0>(sql, opts, columns, params, on_row)
-        .await?
-        .read)
+    Ok(select(sql, opts, columns, params, on_row).await?.read)
 }
 /// At most one row.
 pub async fn query_opt<T: Send>(
@@ -92,7 +90,7 @@ pub async fn query_opt<T: Send>(
     read: impl FnMut(&mut Row) -> Result<T, BehaviorError> + Send,
 ) -> Outcome<Option<T>> {
     let mut found = None;
-    let received = select::<false, 0>(sql, opts, columns, params, keep(&mut found, read)).await?;
+    let received = select(sql, opts, columns, params, keep(&mut found, read)).await?;
     received.at_most_one(found)
 }
 /// Exactly one row.
@@ -104,44 +102,7 @@ pub async fn query_one<T: Send>(
     read: impl FnMut(&mut Row) -> Result<T, BehaviorError> + Send,
 ) -> Outcome<T> {
     let mut found = None;
-    let received = select::<false, 0>(sql, opts, columns, params, keep(&mut found, read)).await?;
-    received.exactly_one(found)
-}
-/// [`query`] for SQL whose columns are not known to come in the order of `columns` (`SELECT *`): each is found by its
-/// name, once per statement.
-pub async fn query_named<const N: usize>(
-    sql: &str,
-    opts: &Options,
-    columns: &[&str; N],
-    params: &[&dyn Param],
-    on_row: impl FnMut(&mut Row) -> Result<(), BehaviorError> + Send,
-) -> Outcome<()> {
-    Ok(select::<true, N>(sql, opts, columns, params, on_row)
-        .await?
-        .read)
-}
-/// [`query_opt`], whose columns are found by name.
-pub async fn query_opt_named<T: Send, const N: usize>(
-    sql: &str,
-    opts: &Options,
-    columns: &[&str; N],
-    params: &[&dyn Param],
-    read: impl FnMut(&mut Row) -> Result<T, BehaviorError> + Send,
-) -> Outcome<Option<T>> {
-    let mut found = None;
-    let received = select::<true, N>(sql, opts, columns, params, keep(&mut found, read)).await?;
-    received.at_most_one(found)
-}
-/// [`query_one`], whose columns are found by name.
-pub async fn query_one_named<T: Send, const N: usize>(
-    sql: &str,
-    opts: &Options,
-    columns: &[&str; N],
-    params: &[&dyn Param],
-    read: impl FnMut(&mut Row) -> Result<T, BehaviorError> + Send,
-) -> Outcome<T> {
-    let mut found = None;
-    let received = select::<true, N>(sql, opts, columns, params, keep(&mut found, read)).await?;
+    let received = select(sql, opts, columns, params, keep(&mut found, read)).await?;
     received.exactly_one(found)
 }
 /// The children of a relation. More than `limit` rows are a failure.
@@ -157,7 +118,7 @@ pub async fn query_relation(
     relation: &str,
     on_row: impl FnMut(&mut Row) -> Result<(), BehaviorError> + Send,
 ) -> Outcome<()> {
-    let received = select::<false, 0>(sql, opts, columns, params, on_row).await?;
+    let received = select(sql, opts, columns, params, on_row).await?;
     LimitExceededError::check(
         limit as i64,
         received.count as i64,
@@ -335,7 +296,7 @@ fn keep<'a, T>(
     }
 }
 
-async fn select<const NAMED: bool, const N: usize>(
+async fn select(
     sql: &str,
     opts: &Options,
     columns: &[&str],
@@ -360,8 +321,7 @@ async fn select<const NAMED: bool, const N: usize>(
         let lease = conn.lease()?;
         lease.still_open()?;
         if let Some(c) = lease.sqlite() {
-            return Ok(sqlite_rows::<NAMED, N>(c, sql, columns, params, on_row)
-                .map_err(|e| lease.sqlite_failed(e))?);
+            return Ok(sqlite_rows(c, sql, params, on_row).map_err(|e| lease.sqlite_failed(e))?);
         }
         let rows = lease
             .rows(
@@ -375,31 +335,23 @@ async fn select<const NAMED: bool, const N: usize>(
     };
     Ok(match rows {
         #[cfg(feature = "livedb")]
-        Rows::Live(LiveRows::Postgres(rows)) => {
-            let at = positions::<NAMED, N>(columns, || rows.names().collect());
-            Received {
-                count: rows.len(),
-                read: rows.iter().try_for_each(|row| {
-                    on_row(&mut Row {
-                        cells: Cells::Postgres(row),
-                        at: at.as_ref().map(|at| &at[..]),
-                    })
-                }),
-            }
-        }
+        Rows::Live(LiveRows::Postgres(rows)) => Received {
+            count: rows.len(),
+            read: rows.iter().try_for_each(|row| {
+                on_row(&mut Row {
+                    cells: Cells::Postgres(row),
+                })
+            }),
+        },
         #[cfg(feature = "livedb")]
-        Rows::Live(LiveRows::Mysql(rows)) => {
-            let at = positions::<NAMED, N>(columns, || rows.names().collect());
-            Received {
-                count: rows.len(),
-                read: rows.iter().try_for_each(|row| {
-                    on_row(&mut Row {
-                        cells: Cells::Mysql(row),
-                        at: at.as_ref().map(|at| &at[..]),
-                    })
-                }),
-            }
-        }
+        Rows::Live(LiveRows::Mysql(rows)) => Received {
+            count: rows.len(),
+            read: rows.iter().try_for_each(|row| {
+                on_row(&mut Row {
+                    cells: Cells::Mysql(row),
+                })
+            }),
+        },
         Rows::Wire(rows) => {
             // The columns of a middleware's row, or of a driver of your own, may come in any order.
             let (count, mut read, mut at) = (rows.len(), Ok(()), vec![0; columns.len()]);
@@ -418,7 +370,6 @@ async fn select<const NAMED: bool, const N: usize>(
                         .collect();
                     read = on_row(&mut Row {
                         cells: Cells::Wire(cells),
-                        at: None,
                     });
                 }
             }
@@ -426,16 +377,14 @@ async fn select<const NAMED: bool, const N: usize>(
         }
     })
 }
-fn sqlite_rows<const NAMED: bool, const N: usize>(
+fn sqlite_rows(
     c: &rusqlite::Connection,
     sql: &str,
-    columns: &[&str],
     params: &[&dyn Param],
     mut on_row: impl FnMut(&mut Row) -> Result<(), BehaviorError>,
 ) -> rusqlite::Result<Received> {
     let mut stmt = c.prepare_cached(sql)?;
     bind(&mut stmt, params)?;
-    let at = positions::<NAMED, N>(columns, || stmt.column_names().collect());
     let mut rows = stmt.raw_query();
     let mut received = Received {
         count: 0,
@@ -446,28 +395,10 @@ fn sqlite_rows<const NAMED: bool, const N: usize>(
         if received.read.is_ok() {
             received.read = on_row(&mut Row {
                 cells: Cells::Sqlite(row),
-                at: at.as_ref().map(|at| &at[..]),
             });
         }
     }
     Ok(received)
-}
-fn positions<'c, const NAMED: bool, const N: usize>(
-    columns: &[&str],
-    names: impl FnOnce() -> Vec<&'c str>,
-) -> Option<[usize; N]> {
-    if !NAMED {
-        return None;
-    }
-    let names = names();
-    let mut at = [usize::MAX; N];
-    for (at, column) in at.iter_mut().zip(columns) {
-        *at = names
-            .iter()
-            .position(|name| name == column)
-            .unwrap_or(usize::MAX);
-    }
-    Some(at)
 }
 /// The SQL with the type of its PostgreSQL arrays, where only the values tell it.
 fn typed_arrays<'s>(
@@ -508,8 +439,6 @@ impl Options {
 // @implements FR-204
 pub struct Row<'r> {
     cells: Cells<'r>,
-    /// Where each column is in the result, when that was found by name.
-    at: Option<&'r [usize]>,
 }
 enum Cells<'r> {
     Sqlite(&'r rusqlite::Row<'r>),
@@ -563,7 +492,7 @@ macro_rules! read_list {
         fn $name(&self, _i: usize) -> Read<Vec<$type>> {
             #[cfg(feature = "livedb")]
             if let Cells::Postgres(row) = &self.cells {
-                return row.read(self.position(_i), |ty, raw, zone| {
+                return row.read(_i, |ty, raw, zone| {
                     livedb::pg_list(ty, raw, zone, livedb::$element)
                 });
             }
@@ -669,43 +598,39 @@ impl Row<'_> {
     read_list!(read_bool_list, bool, pg_bool);
 
     #[inline(always)]
-    fn position(&self, i: usize) -> usize {
-        self.at.map_or(i, |at| at[i])
-    }
-    #[inline(always)]
     fn read_int(&self, i: usize) -> Read<i64> {
         match &self.cells {
-            Cells::Sqlite(row) => match row.get_ref(self.position(i)) {
+            Cells::Sqlite(row) => match row.get_ref(i) {
                 Ok(ValueRef::Integer(v)) => Read::Value(v),
                 Ok(ValueRef::Null) => Read::Null,
                 _ => Read::Other,
             },
             #[cfg(feature = "livedb")]
-            Cells::Postgres(row) => row.read(self.position(i), livedb::pg_int),
+            Cells::Postgres(row) => row.read(i, livedb::pg_int),
             #[cfg(feature = "livedb")]
-            Cells::Mysql(row) => row.int(self.position(i)),
+            Cells::Mysql(row) => row.int(i),
             Cells::Wire(_) => Read::Other,
         }
     }
     #[inline(always)]
     fn read_float(&self, i: usize) -> Read<f64> {
         match &self.cells {
-            Cells::Sqlite(row) => match row.get_ref(self.position(i)) {
+            Cells::Sqlite(row) => match row.get_ref(i) {
                 Ok(ValueRef::Real(v)) => Read::Value(v),
                 Ok(ValueRef::Null) => Read::Null,
                 _ => Read::Other,
             },
             #[cfg(feature = "livedb")]
-            Cells::Postgres(row) => row.read(self.position(i), livedb::pg_float),
+            Cells::Postgres(row) => row.read(i, livedb::pg_float),
             #[cfg(feature = "livedb")]
-            Cells::Mysql(row) => row.float(self.position(i)),
+            Cells::Mysql(row) => row.float(i),
             Cells::Wire(_) => Read::Other,
         }
     }
     #[inline(always)]
     fn read_string(&self, i: usize) -> Read<String> {
         match &self.cells {
-            Cells::Sqlite(row) => match row.get_ref(self.position(i)) {
+            Cells::Sqlite(row) => match row.get_ref(i) {
                 Ok(ValueRef::Text(v)) => match std::str::from_utf8(v) {
                     Ok(v) => Read::Value(v.to_string()),
                     Err(_) => Read::Other,
@@ -714,9 +639,9 @@ impl Row<'_> {
                 _ => Read::Other,
             },
             #[cfg(feature = "livedb")]
-            Cells::Postgres(row) => row.read(self.position(i), livedb::pg_string),
+            Cells::Postgres(row) => row.read(i, livedb::pg_string),
             #[cfg(feature = "livedb")]
-            Cells::Mysql(row) => row.string(self.position(i)),
+            Cells::Mysql(row) => row.string(i),
             Cells::Wire(_) => Read::Other,
         }
     }
@@ -727,7 +652,7 @@ impl Row<'_> {
     fn read_bool(&self, i: usize) -> Read<bool> {
         match &self.cells {
             #[cfg(feature = "livedb")]
-            Cells::Postgres(row) => row.read(self.position(i), livedb::pg_bool),
+            Cells::Postgres(row) => row.read(i, livedb::pg_bool),
             _ => {
                 let _ = i;
                 Read::Other
@@ -741,13 +666,12 @@ impl Row<'_> {
     /// Reads a cell again, in the form its value can say what type it has. `None` is an absent column.
     #[cold]
     fn other(&mut self, i: usize) -> Result<Option<WireValue>, SqlFailure> {
-        let at = self.position(i);
         match &mut self.cells {
-            Cells::Sqlite(row) => Ok(row.get_ref(at).ok().map(crate::driver::sqlite_wire)),
+            Cells::Sqlite(row) => Ok(row.get_ref(i).ok().map(crate::driver::sqlite_wire)),
             #[cfg(feature = "livedb")]
-            Cells::Postgres(row) => row.wire(at),
+            Cells::Postgres(row) => row.wire(i),
             #[cfg(feature = "livedb")]
-            Cells::Mysql(row) => row.wire(at),
+            Cells::Mysql(row) => row.wire(i),
             Cells::Wire(cells) => Ok(cells.get_mut(i).and_then(Option::take)),
         }
     }

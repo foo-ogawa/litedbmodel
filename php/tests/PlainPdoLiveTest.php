@@ -101,7 +101,6 @@ final class PlainPdoLiveTest extends TestCase
             for ($i = 1; $i <= 3; $i++) { // the statement is kept and runs again
                 self::assertSame([[['a', 'b', 'c'][$i - 1], $i]], Rt::query($find, [$i], self::COLUMNS));
             }
-            self::assertSame([['b', 2]], Rt::queryNamed($find, [2], $at));
             $exec = static fn (string $sql, array $params): int => self::tx($db, $dialect, static fn (): int => Rt::exec($sql, $params)->changes);
             self::assertSame(1, $exec("INSERT INTO {$t} (id, name, ok) VALUES (?, ?, ?)", [4, 'd', false]));
             self::assertSame(1, $exec("INSERT INTO {$t} (id, name, ok) VALUES (?, ?, ?)", [5, null, true]));

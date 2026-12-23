@@ -95,7 +95,6 @@ def _writes(d):
         "upsert": lambda: rt.execute(f"{insert} {upsert}", (1, "x")),
         "batch": lambda: rt.execute(f"{insert}, (?, ?)", (3, "c", 4, "d")),
         "returning": lambda: rt.query(returning, (3, "c"), COLS, write=True),
-        "returning, named": lambda: rt.query_named(returning, (3, "c"), COLS, write=True),
         "guarded": lambda: run_guarded(d.ctx, numbered, [3, "c"], "INSERT", T),
     }
 

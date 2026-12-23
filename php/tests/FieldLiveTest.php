@@ -22,7 +22,7 @@ final class FieldLiveTest extends TestCase
     /** The values of one row of `$select`. @return list<mixed> */
     private static function values(\PDO $db, string $dialect, string $select): array
     {
-        return self::on($db, $dialect, static fn (): array => Rt::queryNamed($select, [], $at))[0];
+        return self::on($db, $dialect, static fn (): array => Rt::query($select, [], []))[0];
     }
 
     /** @dataProvider dialects */

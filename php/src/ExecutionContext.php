@@ -120,16 +120,6 @@ interface PositionalConnection extends Connection
      * @return list<list<mixed>>
      */
     public function rows(string $sql, array $params, array $columns): array;
-
-    /**
-     * As {@see rows()}, for a statement whose columns are known only from its result: `$at` receives
-     * column name => position (the last one of a repeated name), or `[]` when there is no row.
-     *
-     * @param list<mixed> $params
-     * @param array<string, int>|null $at
-     * @return list<list<mixed>>
-     */
-    public function namedRows(string $sql, array $params, ?array &$at): array;
 }
 
 /** The summary of a non-returning write: affected-row count + last insert id (mirrors better-sqlite3). */
@@ -208,38 +198,6 @@ final class PdoConnection implements PositionalConnection
         } catch (\Throwable $e) {
             throw $this->statementFailed($e, $stmt);
         }
-    }
-
-    /** The first row is read by name: PostgreSQL answers `getColumnMeta()` with a query of its own per column. */
-    public function namedRows(string $sql, array $params, ?array &$at): array
-    {
-        $at = [];
-        $stmt = $this->executed($sql, $params);
-        try {
-            $first = $stmt->fetch(\PDO::FETCH_ASSOC);
-            if ($first === false) {
-                return [];
-            }
-            $rows = $stmt->fetchAll(\PDO::FETCH_NUM);
-            if ($stmt->errorCode() !== '00000') {
-                throw self::failure($stmt);
-            }
-            $names = array_keys($first);
-            $width = $stmt->columnCount();
-            if (count($names) !== $width) {
-                // A name occurs twice: the row read by name holds the last value of it, which is the one read.
-                $names = [];
-                for ($i = 0; $i < $width; $i++) {
-                    $names[] = $stmt->getColumnMeta($i)['name'];
-                }
-                $first = array_map(static fn (string $name): mixed => $first[$name], $names);
-            }
-        } catch (\Throwable $e) {
-            throw $this->statementFailed($e, $stmt);
-        }
-        $at = array_flip($names);
-        array_unshift($rows, array_values($first));
-        return $rows;
     }
 
     public function run(string $sql, array $params): RunInfo
@@ -647,11 +605,6 @@ final class PdoTxConnection implements PositionalConnection
         return $this->open()->rows($sql, $params, $columns);
     }
 
-    public function namedRows(string $sql, array $params, ?array &$at): array
-    {
-        return $this->open()->namedRows($sql, $params, $at);
-    }
-
     public function run(string $sql, array $params): RunInfo
     {
         return $this->open()->run($sql, $params);
@@ -1011,7 +964,7 @@ function execute(ExecutionContext $ctx, string $sql, array $params, ?StatementIn
 
 /**
  * `\stdClass` rows in the order of `$columns`. A row without one of them gets {@see AbsentColumn} there,
- * which the field read ({@see Field}) reports as a missing field.
+ * which the field read ({@see Field}) reads as NULL, or reports as a missing field.
  *
  * @param list<\stdClass> $rows
  * @param list<string> $columns
@@ -1028,20 +981,6 @@ function positionalRows(array $rows, array $columns): array
         $out[] = $values;
     }
     return $out;
-}
-
-/**
- * {@see positionalRows()} with the columns the first row has.
- *
- * @param list<\stdClass> $rows
- * @param array<string, int>|null $at
- * @return list<list<mixed>>
- */
-function positionalNamedRows(array $rows, ?array &$at): array
-{
-    $columns = $rows === [] ? [] : array_keys(get_object_vars($rows[0]));
-    $at = array_flip($columns);
-    return positionalRows($rows, $columns);
 }
 
 /**

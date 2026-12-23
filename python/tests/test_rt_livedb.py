@@ -210,26 +210,6 @@ def test_another_number_of_rows_is_a_step_failure(db):
 
 
 @every_db
-def test_a_select_star_takes_the_columns_it_finds(db):
-    _users(db, 2)
-    star = lambda *cols: db.bound(lambda: rt.query_named(f"SELECT * FROM {T} ORDER BY id", (), cols))
-    rows, (email, id_) = star("email", "id")
-    assert [(r[email], r[id_]) for r in rows] == [("u1@x", 1), ("u2@x", 2)]
-    # The same text after an ALTER TABLE: the positions are those of THIS result.
-    db.ddl(f"ALTER TABLE {T} RENAME COLUMN email TO mail", f"ALTER TABLE {T} ADD COLUMN extra VARCHAR(8) DEFAULT 'e'")
-    rows, (email, mail, extra) = star("email", "mail", "extra")
-    assert [(r[mail], r[extra]) for r in rows] == [("u1@x", "e"), ("u2@x", "e")]
-    assert rt.to_string(rows[0][email], "Row", "email", "opt(string)") is None
-    with pytest.raises(rt.BehaviorError, match="email: required field is absent"):
-        rt.to_string(rows[0][email], "Row", "email", "string")
-    # Two columns of one name: the last one, on every row.
-    rows, (v,) = db.bound(lambda: rt.query_named(f"SELECT id AS v, id + 10 AS v FROM {T} ORDER BY id", (), ("v",)))
-    assert [r[v] for r in rows] == [11, 12]
-    rows, (v,) = db.bound(lambda: rt.query_named(f"SELECT id AS v FROM {T} WHERE id = ?", (9,), ("v",)))
-    assert len(rows) == 0
-
-
-@every_db
 def test_a_question_mark_in_a_literal_is_text(db):
     row = db.bound(lambda: rt.exactly_one(rt.query("SELECT 'a?%' AS a, ? AS b", ("x",), ("a", "b"))))
     assert row == ("a?%", "x")
@@ -299,7 +279,6 @@ def test_a_statement_that_outlives_its_transaction_is_refused(db):
     for call in (
         lambda: rt.execute(_INSERT, (2, "leak@x", None)),
         lambda: rt.query(_SELECT, (), _COLS),
-        lambda: rt.query_named(_SELECT, (), _COLS),
     ):
         with pytest.raises(TransactionClosedError):
             leaked[0].run(call)
@@ -383,7 +362,7 @@ def test_a_routed_scope_picks_the_pool_per_statement(db):
             read()
             with_writer(read)
             read(db="other")
-            rt.query_named(_SELECT, (), _COLS)
+            read()
             transaction(ctx, lambda: (read(), insert(2), rt.execute(f"UPDATE {T} SET name = ?", ("z",))), None, db.name)
             return read()  # within the sticky window of the commit
 
@@ -433,8 +412,7 @@ def test_a_middleware_sees_and_replaces_dict_rows(db):
         assert list(rt.query(select, (1,), _COLS)) == [(1, "u1@x", "n1")]
         unregister = use(create_middleware(execute=hook))  # from the next statement on
         assert list(rt.query(select, (1,), _COLS)) == [(1, "u1@x", "mw")]
-        rows, (name, added, id_) = rt.query_named(select, (1,), ("name", "added", "id"))
-        assert [(r[name], r[added], r[id_]) for r in rows] == [("mw", 1, 1)]
+        assert list(rt.query(select, (1,), ("name", "added", "id"))) == [("mw", 1, 1)]
         update = lambda: rt.execute(f"UPDATE {T} SET name = ? WHERE id = ?", ("q", 1))["changes"]
         assert transaction(db.ctx, update, None, db.name) == 1
         transaction(db.ctx, lambda: rt.query(select, (2,), _COLS), None, db.name)

@@ -104,7 +104,6 @@ final class WriteTransactionLiveTest extends TestCase
             'returning' => static fn () => Rt::query($returning, [3, 'c'], self::COLUMNS, write: true),
             'returning, one' => static fn () => Rt::queryOne($returning, [3, 'c'], self::COLUMNS, write: true),
             'returning, at most one' => static fn () => Rt::queryOptional($returning, [3, 'c'], self::COLUMNS, write: true),
-            'returning, named' => static fn () => Rt::queryNamed($returning, [3, 'c'], $at, write: true),
             'guarded' => static fn () => runGuarded($ctx, $insert, [3, 'c'], 'INSERT', $t),
         ];
     }

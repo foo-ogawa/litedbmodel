@@ -40,7 +40,6 @@ __all__ = [
     "json_array",
     "one_or_none",
     "query",
-    "query_named",
     "to_bool",
     "to_bool_list",
     "to_decimal",
@@ -73,27 +72,10 @@ def query(
     else:
         conn = scope.reads
     if conn is None or db is not None or exec_context.middleware_registered:
-        return _fetch(sql, params, columns, None, write, db)
+        return _fetch(sql, params, columns, write, db)
     if scope.dialect == "postgres":
         sql = to_dollar_placeholders(sql)
     return conn.fetch(sql, params, columns)
-
-
-def query_named(
-    sql: str, params: Sequence[Any], columns: Sequence[str], write: bool = False, db: Optional[str] = None
-) -> Tuple[Sequence[Tuple[Any, ...]], Tuple[int, ...]]:
-    """:func:`query` for a statement whose column order is not known when the module is generated (``SELECT *``,
-    an authored text): the rows, and the position of each of ``columns`` in them, taken from this very result.
-    A column the result does not have reads as :data:`~litedbmodel_runtime.exec_context.ABSENT`."""
-    if write and not current_scope().writable:
-        check_write_allowed(bound_scope().bound)
-    names: List[str] = []
-    rows = _fetch(sql, params, columns, names, write, db)
-    at = {name: i for i, name in enumerate(names)}
-    missing = len(names)
-    if any([c not in at for c in columns]):
-        rows = [(*row, ABSENT) for row in rows]
-    return rows, tuple([at.get(c, missing) for c in columns])
 
 
 def execute(sql: str, params: Sequence[Any], db: Optional[str] = None) -> Dict[str, int]:
@@ -113,14 +95,14 @@ def execute(sql: str, params: Sequence[Any], db: Optional[str] = None) -> Dict[s
 
 
 def _fetch(
-    sql: str, params: Sequence[Any], columns: Sequence[str], names: Optional[List[str]], write: bool, db: Optional[str]
+    sql: str, params: Sequence[Any], columns: Sequence[str], write: bool, db: Optional[str]
 ) -> Sequence[Tuple[Any, ...]]:
     """A row-returning statement through its context: a named connection, a middleware, or neither."""
     scope = bound_scope()
     if scope.dialect == "postgres":
         sql = to_dollar_placeholders(sql)
     intent = (WRITE_INTENT if write else READ_INTENT) if db is None else StatementIntent(write, db)
-    return exec_context.fetch(scope.ctx, sql, params, columns, names, intent)
+    return exec_context.fetch(scope.ctx, sql, params, columns, intent)
 
 
 # @implements FR-101, FR-104
