@@ -70,6 +70,7 @@ export interface RuntimeDbConfig {
   readonly idleTimeoutMillis?: number;
   readonly keepAlive?: boolean;
   readonly keepAliveInitialDelayMillis?: number;
+  readonly preparedStatements?: boolean;
   readonly mysql2?: Mysql2ConnectionOptions;
   readonly driver?: 'postgres' | 'mysql' | 'sqlite';
 }
@@ -116,6 +117,7 @@ function toConnectionConfig(config: RuntimeDbConfig): ConnectionConfig {
     ...(config.idleTimeoutMillis !== undefined ? { idleTimeoutMillis: config.idleTimeoutMillis } : {}),
     ...(config.keepAlive !== undefined ? { keepAlive: config.keepAlive } : {}),
     ...(config.keepAliveInitialDelayMillis !== undefined ? { keepAliveInitialDelayMillis: config.keepAliveInitialDelayMillis } : {}),
+    ...(config.preparedStatements !== undefined ? { preparedStatements: config.preparedStatements } : {}),
     ...(config.mysql2 !== undefined ? { mysql2: config.mysql2 } : {}),
   };
 }

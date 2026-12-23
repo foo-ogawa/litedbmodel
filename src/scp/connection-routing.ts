@@ -85,6 +85,11 @@ export interface ConnectionConfig {
   readonly connectTimeoutMillis?: number;
   /** MILLISECONDS an unused pooled connection stays open before it is closed. @default 10000 */
   readonly idleTimeoutMillis?: number;
+  /**
+   * PG: run a statement that repeats as a prepared statement. Set `false` behind a pooler that does not allow
+   * them, such as PgBouncer in transaction mode without `max_prepared_statements`. @default true
+   */
+  readonly preparedStatements?: boolean;
   /** PG `search_path` set on each pooled connection at checkout (schema routing). */
   readonly searchPath?: string;
   /** MySQL connection charset / PG client_encoding set on each pooled connection. */
@@ -108,6 +113,7 @@ export interface ResolvedConnectionConfig {
   readonly maxPool: number;
   readonly connectTimeoutMillis: number;
   readonly idleTimeoutMillis: number;
+  readonly preparedStatements: boolean;
   readonly searchPath?: string;
   readonly charset?: string;
   readonly mysql2?: Mysql2ConnectionOptions;
@@ -132,6 +138,7 @@ export function resolveConnectionConfig(config: ConnectionConfig = {}): Resolved
     maxPool: config.maxPool ?? 10,
     connectTimeoutMillis: config.connectTimeoutMillis ?? 30000,
     idleTimeoutMillis: config.idleTimeoutMillis ?? 10000,
+    preparedStatements: config.preparedStatements ?? true,
     ...(config.searchPath !== undefined ? { searchPath: config.searchPath } : {}),
     ...(config.charset !== undefined ? { charset: config.charset } : {}),
     ...(config.mysql2 !== undefined ? { mysql2: config.mysql2 } : {}),

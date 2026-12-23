@@ -153,6 +153,19 @@ DBModel.setConfig({
 - `serverPublicKey` and `allowPublicKeyRetrieval` take effect with `mysql2` 3.26.0 or later. `mysql2` 3.25.x
   ignores both with a warning and requests the key from the server, so `serverPublicKey` does not pin it.
 
+### PostgreSQL behind a connection pooler
+
+A PostgreSQL statement that repeats runs as a prepared statement. A pooler that does not allow prepared
+statements, such as PgBouncer in transaction mode without `max_prepared_statements`, needs
+`preparedStatements: false`:
+
+```typescript
+DBModel.setConfig({ host: 'pgbouncer.example.com', database: 'mydb', preparedStatements: false });
+
+// Generated code on a pool of your own
+const execAsync = new PooledAsyncContext(pgConnectionPool(pool, { preparedStatements: false }));
+```
+
 ### TypeScript configuration
 
 Models work under **either** decorator protocol, with no other compiler setting required:

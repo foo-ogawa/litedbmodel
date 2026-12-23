@@ -36,5 +36,6 @@ const config: DBConfig = {
 | <a id="querytimeout"></a> `queryTimeout?` | `number` | Query timeout in seconds | [types.ts:147](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L147) |
 | <a id="keepalive"></a> `keepAlive?` | `boolean` | Enable TCP keepalive on connections (recommended for serverless/Lambda) | [types.ts:149](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L149) |
 | <a id="keepaliveinitialdelaymillis"></a> `keepAliveInitialDelayMillis?` | `number` | Delay in milliseconds before first keepalive probe (default: 10000) | [types.ts:151](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L151) |
-| <a id="mysql2"></a> `mysql2?` | [`Mysql2ConnectionOptions`](../interfaces/Mysql2ConnectionOptions.md) | TLS and public key options of the `mysql2` driver (`driver: 'mysql'` only) | [types.ts:153](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L153) |
+| <a id="preparedstatements"></a> `preparedStatements?` | `boolean` | Run a PostgreSQL statement that repeats as a prepared statement (default: true). Set `false` behind a pooler that does not allow them, such as PgBouncer in transaction mode without `max_prepared_statements`. | [types.ts:156](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L156) |
+| <a id="mysql2"></a> `mysql2?` | [`Mysql2ConnectionOptions`](../interfaces/Mysql2ConnectionOptions.md) | TLS and public key options of the `mysql2` driver (`driver: 'mysql'` only) | [types.ts:158](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L158) |
 

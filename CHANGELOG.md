@@ -17,6 +17,17 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - 生成（2.2.0〜2.3.12）: `select` に関連のキー列が無いと、`with` で指定した関連がエラーにならず空で返っていた。生成の時にエラーにするよう修正した。
   エラーになった場合は、表示されたキー列を `select` に加えて生成し直す（#448）。
 
+### Performance
+
+- TypeScript の生成したコード: PostgreSQL で、同じ SQL を 2 回目から準備済みの文として実行するようにした。データベースが毎回 SQL を解析しなくなる（#452）。
+
+  **準備済みの文を許さない接続（`max_prepared_statements` を設定していない PgBouncer の transaction の方式など）では、設定が必要になる。**
+  `pgConnectionPool(pool, { preparedStatements: false })` か、接続の設定の `preparedStatements: false` を指定する。
+
+### Added
+
+- TypeScript: 接続の設定に `preparedStatements` を追加した。`false` にすると、`DBModel` と生成したコードのどちらも、PostgreSQL の準備済みの文を使わない（#452）。
+
 ### Documentation
 
 - 外から受け取った値は、渡す前に型を確かめることを README に記載した（TypeScript・Python・PHP）。

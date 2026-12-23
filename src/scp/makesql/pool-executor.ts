@@ -23,6 +23,7 @@ import type { ResolvedConnectionConfig, PoolFactory, PoolCloser } from '../conne
 import { buildMysqlReselect, bindReselect, writtenRowCount, checkRecovered, keyedSelectSql, MYSQL_ER_DUP_ENTRY, type MysqlReselect } from './mysql-returning';
 import { guardLeasedClient, guardIdlePoolErrors, type LeasedClientLike } from '../../connection-errors';
 import { defaultLogger } from '../../drivers/types';
+import { PgStatements } from '../../drivers/pg-statements';
 
 // ── TS read-path driver de-box config (issue #59) ─────────────────────────────
 // The read-path materializer (`materializeCell`) coerces each driver cell to the JS form its SQL
@@ -173,19 +174,31 @@ export interface PgOwnedPoolLike {
 }
 /** The pg `PoolClient`: parameterized `query`, and `release(destroy?)` back to the pool. */
 export interface PgPoolClientLike extends LeasedClientLike {
-  query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
+  query(text: string | { name: string; text: string }, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
   release(destroy?: Error | boolean): void;
 }
 
+/**
+ * The names of the `$N`-form texts that repeat on a pool of the caller's. The caller's pool can outlive or be
+ * shared between copies of this module, so the names carry a token of this copy and are never reused.
+ */
+const statements = new PgStatements(`ldbs_${Math.random().toString(36).slice(2, 10)}_`, (sql) => sql);
+
+/** Run one statement: a text that repeats runs as a prepared statement, parsed once per connection. */
+function pgQuery(client: PgPoolClientLike, sql: string, params: readonly unknown[], prepare: boolean): ReturnType<PgPoolClientLike['query']> {
+  const s = prepare ? statements.resolve(sql) : undefined;
+  return client.query(s?.name === undefined || s.isMulti ? sql : { name: s.name, text: sql }, params as unknown[]);
+}
+
 /** Adapt a pg `PoolClient` to the {@link AsyncConnection} seam (one owned connection). */
-function pgConnection(client: PgPoolClientLike): AsyncConnection {
+function pgConnection(client: PgPoolClientLike, prepare: boolean): AsyncConnection {
   return {
     async execute(sql, params) {
-      const r = await client.query(sql, params as unknown[]);
+      const r = await pgQuery(client, sql, params, prepare);
       return r.rows as Rows;
     },
     async run(sql, params) {
-      const r = await client.query(sql, params as unknown[]);
+      const r = await pgQuery(client, sql, params, prepare);
       return { changes: r.rowCount ?? 0, lastInsertRowid: 0 } as RunInfo;
     },
   };
@@ -196,12 +209,12 @@ function pgConnection(client: PgPoolClientLike): AsyncConnection {
  * `PoolClient`, `release` returns it (destroyed on a poisoned tx). Feed this to
  * `withTransactionAsync` for per-execution connection ownership.
  */
-export function pgConnectionPool(pool: PgOwnedPoolLike): AsyncConnectionPool {
+export function pgConnectionPool(pool: PgOwnedPoolLike, options: { readonly preparedStatements?: boolean } = {}): AsyncConnectionPool {
   const handles = new WeakMap<AsyncConnection, { client: PgPoolClientLike; settle: ReturnType<typeof guardLeasedClient> }>();
   return {
     async acquire() {
       const client = await pool.connect();
-      const conn = pgConnection(client);
+      const conn = pgConnection(client, options.preparedStatements !== false);
       // pg-pool detaches its idle 'error' listener while the client is leased: receive it here.
       handles.set(conn, { client, settle: guardLeasedClient(client, defaultLogger) });
       return conn;
@@ -415,7 +428,7 @@ export function pgPoolFactory(pg: PgFactoryModuleLike): PoolFactory {
       ...(config.keepAlive ? { keepAliveInitialDelayMillis: config.keepAliveInitialDelayMillis } : {}),
     });
     guardIdlePoolErrors(pool, defaultLogger);
-    return { pool: pgConnectionPool(pool), close: () => pool.end() };
+    return { pool: pgConnectionPool(pool, config), close: () => pool.end() };
   };
 }
 

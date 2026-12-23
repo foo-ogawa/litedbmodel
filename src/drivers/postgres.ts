@@ -10,6 +10,7 @@ import { defaultLogger } from './types';
 import { isConnectionError, guardLeasedClient, guardIdlePoolErrors, acquireCheckedConnection } from '../connection-errors';
 import { configurePgDeboxTypeParsers } from '../scp/makesql/pool-executor';
 import { renderPlaceholders } from '../scp/makesql/handler';
+import { PgStatements, type PgStatement } from './pg-statements';
 import { isResendableStatement } from '../scp/middleware';
 import { resolveTxOptions } from '../scp/tx-options';
 
@@ -113,75 +114,19 @@ export async function closeAllPools(): Promise<void> {
     await pool.end();
   }
   pools.clear();
-  clearQueryCache();
+  statements.clear();
 }
 
 // ============================================
-// Unified Query Cache
+// Statements
 // ============================================
 
-interface CachedQuery {
-  convertedSql: string;
-  isMulti: boolean;
-  /** Prepared statement name; absent until the SQL text is seen a second time. */
-  name?: string;
-}
+/** The `?`-form SQL of this driver, and the names of the texts that repeat. Cleared when the pools close. */
+const statements = new PgStatements('ldb_', (sql) => renderPlaceholders(sql, 'postgres'));
 
-/**
- * Upper bounds of the query cache. A prepared statement lives on every pooled connection until the
- * connection closes, so naming every distinct SQL text (e.g. `IN (${ids})` per list length) would grow
- * the client map and the server-side statements without limit. A text is named only when it repeats,
- * and at most {@link MAX_NAMED_STATEMENTS} texts are ever named; a text seen once is kept (unnamed) in a
- * FIFO window of {@link MAX_UNNAMED_QUERIES}.
- */
-const MAX_NAMED_STATEMENTS = 1000;
-const MAX_UNNAMED_QUERIES = 1000;
-
-let preparedStmtCounter = 0;
-const queryCache: Map<string, CachedQuery> = new Map();
-const unnamedQueries: Map<string, CachedQuery> = new Map();
-
-/**
- * Resolve a ?-placeholder SQL into its cached converted form, multi-statement flag,
- * and prepared statement name (when the text repeats). On a named hit (the common ORM path),
- * this is a single Map lookup — no regex, no string allocation.
- */
-function resolveQuery(sql: string): CachedQuery {
-  let cached = queryCache.get(sql);
-  if (cached) return cached;
-  cached = unnamedQueries.get(sql);
-  if (cached) {
-    if (preparedStmtCounter < MAX_NAMED_STATEMENTS) {
-      unnamedQueries.delete(sql);
-      cached.name = `ldb_${++preparedStmtCounter}`;
-      queryCache.set(sql, cached);
-    }
-    return cached;
-  }
-  const convertedSql = renderPlaceholders(sql, 'postgres');
-  // Multi-statement detection without intermediate allocations
-  let isMulti = false;
-  let end = convertedSql.length - 1;
-  while (end >= 0 && (convertedSql[end] === ' ' || convertedSql[end] === '\n' || convertedSql[end] === '\t' || convertedSql[end] === '\r')) end--;
-  if (end >= 0 && convertedSql[end] === ';') end--;
-  for (let i = 0; i <= end; i++) {
-    if (convertedSql[i] === ';') { isMulti = true; break; }
-  }
-  cached = { convertedSql, isMulti };
-  if (unnamedQueries.size >= MAX_UNNAMED_QUERIES) {
-    unnamedQueries.delete(unnamedQueries.keys().next().value as string);
-  }
-  unnamedQueries.set(sql, cached);
-  return cached;
-}
-
-/**
- * Clear query cache (called when pools are closed)
- */
-function clearQueryCache(): void {
-  queryCache.clear();
-  unnamedQueries.clear();
-  preparedStmtCounter = 0;
+/** The request `pg` runs: named when the text repeats and the connection's config allows prepared statements. */
+function pgRequest(q: PgStatement, params: unknown[] | undefined, config: DBConfig): { name?: string; text: string; values?: unknown[] } {
+  return { name: config.preparedStatements === false ? undefined : q.name, text: q.convertedSql, values: params };
 }
 
 // ============================================
@@ -192,16 +137,16 @@ class PostgresConnection implements DBConnection {
   private readonly settle: ReturnType<typeof guardLeasedClient>;
 
   /** See {@link PostgresDriver.getConnection}: a pooled connection's SQL must reach the logger too. */
-  constructor(private client: PoolClient, private logger: Logger) {
+  constructor(private client: PoolClient, private logger: Logger, private config: DBConfig) {
     this.settle = guardLeasedClient(client, logger);
   }
 
   async query(sql: string, params?: unknown[]): Promise<QueryResult> {
-    const q = resolveQuery(sql);
+    const q = statements.resolve(sql);
     this.logger.debug(`SQL: ${q.convertedSql}`, params ?? []);
     const result = q.isMulti
       ? await this.client.query(q.convertedSql, params)
-      : await this.client.query({ name: q.name, text: q.convertedSql, values: params });
+      : await this.client.query(pgRequest(q, params, this.config));
     return {
       rows: result.rows as Record<string, unknown>[],
       rowCount: result.rowCount ?? 0,
@@ -238,6 +183,11 @@ export class PostgresDriver implements DBDriver {
     this.logger = options.logger || defaultLogger;
   }
 
+  /** The config `pool` was made from. */
+  private configOf(pool: Pool): DBConfig {
+    return (pool === this.writerPool && this.writerConfig) || this.config;
+  }
+
   /**
    * Execute a read query. After a connection error the statement is re-sent once only when
    * `isResendableStatement` allows it (read-only and calls no function), on a connection that passed the
@@ -246,14 +196,14 @@ export class PostgresDriver implements DBDriver {
    */
   async execute(sql: string, params: unknown[] = [], onWriter = false): Promise<QueryResult> {
     const pool = onWriter ? (this.writerPool || this.pool) : this.pool;
-    const q = resolveQuery(sql);
+    const q = statements.resolve(sql);
     this.logger.debug(`SQL: ${q.convertedSql}`, params);
 
     const startTime = Date.now();
     try {
       const result = q.isMulti
         ? await pool.query(q.convertedSql, params)
-        : await pool.query({ name: q.name, text: q.convertedSql, values: params });
+        : await pool.query(pgRequest(q, params, this.configOf(pool)));
       const duration = Date.now() - startTime;
       this.logger.debug(`Query completed in ${duration}ms, rows: ${result.rowCount}`);
       return {
@@ -286,14 +236,14 @@ export class PostgresDriver implements DBDriver {
    */
   async executeWrite(sql: string, params: unknown[] = []): Promise<QueryResult> {
     const conn = this.writerPool || this.pool;
-    const q = resolveQuery(sql);
+    const q = statements.resolve(sql);
     this.logger.debug(`SQL: ${q.convertedSql}`, params);
 
     const startTime = Date.now();
     try {
       const result = q.isMulti
         ? await conn.query(q.convertedSql, params)
-        : await conn.query({ name: q.name, text: q.convertedSql, values: params });
+        : await conn.query(pgRequest(q, params, this.configOf(conn)));
       const duration = Date.now() - startTime;
       this.logger.debug(`Write completed in ${duration}ms, rows: ${result.rowCount}`);
       return {
@@ -320,7 +270,7 @@ export class PostgresDriver implements DBDriver {
    * probed and a dead one destroyed and replaced, at most that many ({@link acquireCheckedConnection}).
    */
   private async connect(pool: Pool, checkAttempts?: number): Promise<PostgresConnection> {
-    const take = async (): Promise<PostgresConnection> => new PostgresConnection(await pool.connect(), this.logger);
+    const take = async (): Promise<PostgresConnection> => new PostgresConnection(await pool.connect(), this.logger, this.configOf(pool));
     if (checkAttempts === undefined) return take();
     return acquireCheckedConnection(take, (conn, probe) => conn.query(probe), (conn) => conn.release(true), checkAttempts);
   }

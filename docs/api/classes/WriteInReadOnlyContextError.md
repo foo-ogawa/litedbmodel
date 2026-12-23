@@ -2,7 +2,7 @@
 
 # Class: WriteInReadOnlyContextError
 
-Defined in: [types.ts:500](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L500)
+Defined in: [types.ts:505](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L505)
 
 Error thrown when attempting write operations inside withWriter() context.
 
@@ -18,7 +18,7 @@ Error thrown when attempting write operations inside withWriter() context.
 new WriteInReadOnlyContextError(operation: string, modelName?: string): WriteInReadOnlyContextError;
 ```
 
-Defined in: [types.ts:501](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L501)
+Defined in: [types.ts:506](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L506)
 
 #### Parameters
 
@@ -31,6 +31,6 @@ Defined in: [types.ts:501](https://github.com/foo-ogawa/litedbmodel/blob/main/sr
 
 | Property | Type | Description | Defined in |
 | ------ | ------ | ------ | ------ |
-| <a id="operation"></a> `operation` (readonly) | `string` |  | [types.ts:502](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L502) |
-| <a id="modelname"></a> `modelName?` (readonly) | `string` |  | [types.ts:503](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L503) |
+| <a id="operation"></a> `operation` (readonly) | `string` |  | [types.ts:507](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L507) |
+| <a id="modelname"></a> `modelName?` (readonly) | `string` |  | [types.ts:508](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L508) |
 
