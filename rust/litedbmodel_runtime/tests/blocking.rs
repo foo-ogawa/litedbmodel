@@ -104,6 +104,7 @@ fn every_place(ctx: &ExecutionContext, dialect: TxDialect) {
     });
 }
 
+// @verifies FR-504
 #[test]
 fn every_place_sqlite() {
     every_place(

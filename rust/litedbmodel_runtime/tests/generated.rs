@@ -179,6 +179,7 @@ async fn one_table(ctx: &ExecutionContext, dialect: TxDialect) {
     }
 }
 
+// @verifies FR-504
 #[tokio::test]
 async fn one_table_sqlite() {
     let ctx =
