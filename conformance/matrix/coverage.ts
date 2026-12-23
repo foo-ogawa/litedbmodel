@@ -1,5 +1,5 @@
 /** 6 項目の細目。表の欄は、ここに書いた細目の試験が全部成功した時だけ ○ になる。 */
-import type { Dialect, Except, Item } from './model';
+import type { Dialect, Except, Item, Lang } from './model';
 
 export interface Detail {
   readonly name: string;
@@ -8,6 +8,8 @@ export interface Detail {
   readonly why?: string;
   /** その driver に無い機能と、その理由。 */
   readonly except?: Except;
+  /** 表に添える、試験の範囲の外にした使い方と、その理由。 */
+  readonly note?: Readonly<Partial<Record<Lang, string>>>;
 }
 const SERVERS: readonly Dialect[] = ['postgres', 'mysql'];
 const ONE_SQLITE: Except = { 'ts/sqlite': '渡した 1 つの接続だけを使う', 'rust/sqlite': 'pool に入れられない' };
@@ -29,7 +31,7 @@ const KEY_NAMES: Readonly<Record<Dialect, readonly string[]>> = {
 };
 
 const DETAILS: Readonly<Record<Item, readonly Detail[]>> = {
-  1: [{ name: '宣言した入口の vectors', on: ['sqlite'], why: 'livedb-run が流す' }, { name: '戻り値の形' }, { name: '一覧のままの入口' }, { name: 'upsert' }, { name: 'まとめて書く' }, { name: '件数' }, { name: '同じ子の値' }],
+  1: [{ name: '宣言した入口の vectors', on: ['sqlite'], why: 'livedb-run が流す' }, { name: '戻り値の形' }, { name: '一覧のままの入口' }, { name: 'upsert' }, { name: 'まとめて書く' }, { name: '件数' }, { name: '同じ子の値' }, { name: '番号の引数', on: ['postgres'], why: '$N を書けない' }],
   2: [{ name: '時間帯', on: SERVERS, why: 'セッションの時間帯が無い' }], // 型は detailsOf が足す
   3: [
     { name: '一意' }, { name: '外部キー' }, { name: 'NOT NULL' }, { name: 'CHECK' }, { name: '文法' }, { name: '型違い' }, { name: '2 行以上' }, { name: '0 行' },
@@ -41,6 +43,7 @@ const DETAILS: Readonly<Record<Item, readonly Detail[]>> = {
     { name: '終わった後の文', except: { rust: '本体の外に持ち出せない', 'ts/sqlite': '同期の入口に、ライブラリのトランザクションの口が無い' } },
   ],
   5: [
+    { name: '利用者のトランザクション', except: { rust: 'runtime が開いた接続だけを使う', 'py/postgres': '渡す公開の口が無い', 'py/mysql': '渡す公開の口が無い', 'ts/postgres': '渡すのは pool で、始めた接続を渡す口が無い', 'ts/mysql': '渡すのは pool で、始めた接続を渡す口が無い' }, note: { go: '*sql.Tx を渡す。*sql.DB に BEGIN を流す使い方は、どの接続で流れるか決まらないので、対象にしない' } },
     { name: '普通の接続', except: { rust: 'runtime が開いた接続だけを使う', 'py/postgres': '渡す公開の口が無い', 'py/mysql': '渡す公開の口が無い' } },
     { name: '上限 1', on: SERVERS, why: '接続は 1 本', except: { php: 'pool が無い' } },
     { name: '取り消しの後の文', on: SERVERS, why: 'server が無い' },

@@ -38,8 +38,10 @@ export type Step =
   | { readonly do: 'sql'; readonly sql: string; readonly expect?: Expect }
   /** DB の状態を、文字列にして読む。 */
   | { readonly do: 'query'; readonly sql: string; readonly expect: Expect }
-  /** トランザクション。`end` が `rollback` なら、最後に例外を投げて取り消す。`connection` は、名前付きの DB で開く時。 */
-  | { readonly do: 'tx'; readonly steps: readonly Step[]; readonly end: 'commit' | 'rollback'; readonly connection?: string; readonly expect?: Expect }
+  /** トランザクション。`end` が `rollback` なら、最後に例外を投げて取り消す。`connection` は、名前付きの DB で開く時。`refused` は、本体を流さずに断られる時。 */
+  | { readonly do: 'tx'; readonly steps: readonly Step[]; readonly end: 'commit' | 'rollback'; readonly connection?: string; readonly refused?: true; readonly expect?: Expect }
+  /** 利用者が、自分の接続で始めて終えるトランザクション。中の手順は、その接続で流す。 */
+  | { readonly do: 'ownTx'; readonly steps: readonly Step[]; readonly end: 'commit' | 'rollback' }
   /** middleware を登録して手順を流す。通った文の最初の語を、順に `sees` と照らす。`refuse` の語で始まる文は、middleware が断る。 */
   | { readonly do: 'watch'; readonly steps: readonly Step[]; readonly sees: readonly string[]; readonly refuse?: string }
   /** 直前に終わったトランザクションの本体に渡された ctx で、入口を呼ぶ。 */
@@ -81,6 +83,8 @@ export const call = (entry: string, input: Input, expect: Expect): Step => ({ do
 export const sql = (text: string): Step => ({ do: 'sql', sql: text });
 export const query = (text: string, rows: Value): Step => ({ do: 'query', sql: text, expect: value(rows) });
 export const tx = (steps: readonly Step[], end: 'commit' | 'rollback' = 'commit', expect?: Expect, connection?: string): Step => ({ do: 'tx', steps, end, ...(expect === undefined ? {} : { expect }), ...(connection === undefined ? {} : { connection }) });
+
+export const ownTx = (steps: readonly Step[], end: 'commit' | 'rollback'): Step => ({ do: 'ownTx', steps, end });
 
 /** まとめて書く入口の引数。PostgreSQL は列ごとの配列、MySQL・SQLite は行の配列。 */
 export function batch(dialect: Dialect, rows: readonly { readonly [column: string]: Value }[]): Input {

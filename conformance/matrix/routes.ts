@@ -34,6 +34,7 @@ interface Hand { readonly name: string; readonly params: readonly { name: string
 const options = (write: boolean | null, db: string | null): string =>
   `{ db: ${JSON.stringify(db)}, write: ${write === null ? 'null' : `{ returning: ${write} }`}, whereDynamic: null, guard: null }`;
 const ID_NAME = [{ name: 'id', type: 'Int' }, { name: 'name', type: 'string' }];
+const ID_GRP = [{ name: 'id', type: 'Int' }, { name: 'grp', type: 'Int' }];
 const hand = (name: string, row: 'HandRow' | 'HandSummary', text: string, params: Hand['params'], order: readonly string[], opts?: string): Hand => ({
   name, params, returnType: `${row}[]`,
   body: `const rows: ${row}[] = Db.executeSQL(${JSON.stringify(text)}, [${order.join(', ')}]${opts === undefined ? '' : `, ${opts}`}) as ${row}[];\n    return rows;`,
@@ -59,6 +60,11 @@ export function handWritten(d: Dialect): readonly Hand[] {
     hand('handWith', 'HandSummary', withFirst, d === 'mysql' ? [ID_NAME[1]] : ID_NAME, d === 'mysql' ? ['name'] : both, options(false, null)),
     hand('handInsertMain', 'HandSummary', insert, ID_NAME, both, options(false, 'main')),
     hand('handInsertMainBack', 'HandRow', insert + back, ID_NAME, both, options(true, 'main')),
+    // 番号が順でない引数。2 つとも整数なので、取り違えてもエラーにならない。
+    ...(d !== 'postgres' ? [] : [
+      hand('handNumbered', 'HandRow', 'SELECT id, name FROM confm_items WHERE grp = $2 AND id = $1', ID_GRP, ['id', 'grp']),
+      hand('handNumberedSet', 'HandSummary', 'UPDATE confm_items SET grp = $2 WHERE id = $1 AND qty > $1', ID_GRP, ['id', 'grp'], options(false, null)),
+    ]),
     hand('handInsertUnmarked', 'HandRow', `${insert}${d === 'mysql' ? '' : ' RETURNING id, name'}`, ID_NAME, both),
   ];
 }

@@ -97,8 +97,8 @@ class Escaped(Exception):
 
 
 class Db:
-    def __init__(self, dialect, ctx):
-        self.dialect, self.ctx, self.module, self.late = dialect, ctx, MODULES[dialect], None
+    def __init__(self, dialect, ctx, own=None):
+        self.dialect, self.ctx, self.module, self.late, self.own = dialect, ctx, MODULES[dialect], None, own
 
     def here(self):
         """手で流す文の ctx。トランザクションの中なら、その接続。"""
@@ -137,6 +137,10 @@ class Db:
                     stop()
             elif do == "tx":
                 got.append(self.tx(s))
+            elif do == "ownTx":
+                self.own.execute("BEGIN")
+                inner = self.steps(s["steps"], False)
+                got.append({"steps": inner, **attempt(lambda: self.own.execute(s["end"]) and None)})
             else:
                 failed = []
 
@@ -248,7 +252,7 @@ def plain(ddl):
     for s in ddl:
         conn.execute(s)
     conn.commit()
-    return Db("sqlite", rt.as_context(rt.SqliteDriver(conn))), conn.close
+    return Db("sqlite", rt.as_context(rt.SqliteDriver(conn)), conn), conn.close
 
 
 def main():

@@ -1,5 +1,5 @@
 /** 文の行き先（読み書きの振り分け・名前付きの DB・手で書いた入口）、middleware、利用者が開いた接続。 */
-import { call, fails, NONE, one, query, row, rows, tx, wrote, type Case, type Dialect, type Except, type Step } from './model';
+import { call, fails, NONE, one, ownTx, query, row, rows, tx, wrote, type Case, type Dialect, type Except, type Step } from './model';
 import { landed, resetSites, summary } from './routes';
 
 /** SQLite で、文ごとに接続を選ぶ口が無い言語。 */
@@ -69,6 +69,7 @@ const NO_PLAIN: Except = {
 const plain = (id: string, steps: (d: Dialect) => readonly Step[], except: Except = {}, on?: readonly Dialect[]): Case =>
   ({ id, item: 5, detail: '普通の接続', plain: true, except: { ...NO_PLAIN, ...except }, ...(on === undefined ? {} : { on }), steps });
 /** MySQL の RETURNING の代わりの処理は、runtime が開いた接続が持つ。 */
+const refused: Step = { do: 'tx', steps: [call('createItem', { ...NEW, id: 10n, name: 'ten' }, wrote(1))], end: 'commit', refused: true, expect: fails({}) };
 const NO_RETURNING = '行を返す書き込みは、runtime が開いた接続で使う';
 const PLAIN: readonly Case[] = [
   plain('普通の接続で、読む・作る・更新する・消す', (d) => [
@@ -92,4 +93,27 @@ const PLAIN: readonly Case[] = [
   ]),
 ];
 
-export const CONNECTIONS: readonly Case[] = [...ROUTES, ...MIDDLEWARE, ...PLAIN];
+const numbered = (): readonly Step[] => [
+  call('handNumbered', { id: 3n, grp: 2n }, rows({ id: 3n, name: 'three' })), call('handNumberedSet', { id: 1n, grp: 7n }, summary(1)),
+  call('itemById', { id: 1n }, one({ id: 1n, grp: 7n, name: 'one', qty: 10n })), call('itemById', { id: 3n }, one(ITEM3)),
+];
+const NUMBERED: readonly Case[] = [
+  { id: '番号が順でない引数', item: 1, detail: '番号の引数', on: ['postgres'], steps: numbered }, plain('普通の接続で、番号が順でない引数', numbered, {}, ['postgres']),
+];
+
+/** 利用者が、渡した接続で自分で始めたトランザクション。終わらせるのは利用者だけ。 */
+const owned = (id: string, steps: (d: Dialect) => readonly Step[], except: Except = {}): Case =>
+  ({ id, item: 5, detail: '利用者のトランザクション', plain: true, except: { ...NO_PLAIN, 'ts/postgres': '渡すのは pool で、始めた接続を渡す口が無い', 'ts/mysql': '渡すのは pool で、始めた接続を渡す口が無い', ...except }, steps });
+const OWNED: readonly Case[] = [
+  owned('利用者のトランザクションの中の書き込みは、利用者が確定し、取り消す', (d) => [
+    ownTx([call('createItem', NEW, wrote(1)), ...(d === 'mysql' ? [] : [call('setQtyBack', { id: 1n, qty: 11n }, one({ id: 1n, qty: 11n }))]), call('itemById', { id: 9n }, one(NEW))], 'rollback'),
+    call('itemById', { id: 9n }, NONE), call('itemById', { id: 1n }, one({ id: 1n, grp: 1n, name: 'one', qty: 10n })),
+    ownTx([call('createItem', NEW, wrote(1)), call('setQty', { id: 9n, qty: 91n }, wrote(1))], 'commit'), call('itemById', { id: 9n }, one({ ...NEW, qty: 91n })),
+  ]),
+  owned('利用者のトランザクションの中の transaction() は断り、利用者のトランザクションは続く', () => [
+    ownTx([call('createItem', NEW, wrote(1)), refused, call('itemById', { id: 9n }, one(NEW))], 'rollback'), call('itemById', { id: 9n }, NONE), call('itemById', { id: 10n }, NONE),
+    ownTx([call('createItem', NEW, wrote(1)), refused, call('setQty', { id: 9n, qty: 91n }, wrote(1))], 'commit'), call('itemById', { id: 9n }, one({ ...NEW, qty: 91n })), call('itemById', { id: 10n }, NONE),
+  ], { 'ts/sqlite': '同期の入口に、ライブラリのトランザクションの口が無い' }),
+];
+
+export const CONNECTIONS: readonly Case[] = [...ROUTES, ...MIDDLEWARE, ...PLAIN, ...NUMBERED, ...OWNED];

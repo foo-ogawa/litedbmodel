@@ -97,7 +97,7 @@ final class Db
 {
     private ?ExecutionContext $late = null;
 
-    public function __construct(private readonly string $dialect, public readonly ExecutionContext $ctx, private readonly object $module)
+    public function __construct(private readonly string $dialect, public readonly ExecutionContext $ctx, private readonly object $module, private readonly ?\PDO $own = null)
     {
     }
 
@@ -151,6 +151,14 @@ final class Db
                     break;
                 case 'tx':
                     $got[] = $this->tx($s);
+                    break;
+                case 'ownTx':
+                    $this->own->beginTransaction();
+                    $inner = $this->steps($s->steps, false);
+                    $got[] = ['steps' => $inner, ...attempt(function () use ($s): mixed {
+                        $s->end === 'commit' ? $this->own->commit() : $this->own->rollBack();
+                        return null;
+                    })];
                     break;
                 default:
                     $failed = null;
@@ -247,7 +255,7 @@ foreach ($config as $dialect => $at) {
             foreach ($dialect === 'sqlite' ? $plan->sqlite->ddl : [] as $s) {
                 $pdo->exec($s);
             }
-            $own = new Db($dialect, Context::of($pdo), $module);
+            $own = new Db($dialect, Context::of($pdo), $module, $pdo);
         } elseif ($c->routes) {
             $own = new Db($dialect, $routes($dialect, $at), $module);
         } else {
