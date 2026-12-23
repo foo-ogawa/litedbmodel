@@ -2,7 +2,7 @@
 
 # Class: TransactionClosedError
 
-Defined in: [types.ts:464](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L464)
+Defined in: [types.ts:467](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L467)
 
 Error thrown when a query is issued through a transaction after its function has settled, or when the
 function settled while a query started inside it had not finished (the transaction is rolled back).
@@ -19,7 +19,7 @@ function settled while a query started inside it had not finished (the transacti
 new TransactionClosedError(unfinished?: boolean, options?: { cause: unknown }): TransactionClosedError;
 ```
 
-Defined in: [types.ts:470](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L470)
+Defined in: [types.ts:473](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L473)
 
 #### Parameters
 

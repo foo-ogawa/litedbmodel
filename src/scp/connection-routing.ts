@@ -84,7 +84,10 @@ export interface ConnectionConfig {
    * when the pool is at `maxPool`. `0` ⇒ no limit. @default 30000
    */
   readonly connectTimeoutMillis?: number;
-  /** MILLISECONDS an unused pooled connection stays open before it is closed. @default 10000 */
+  /**
+   * MILLISECONDS an unused pooled connection stays open before it is closed. A MySQL pool of your own that has no `on()`
+   * is to close them itself: it is given the value as `idleTimeout`. @default 10000; on MySQL they stay open
+   */
   readonly idleTimeoutMillis?: number;
   /**
    * PG: run a statement that repeats as a prepared statement, which PostgreSQL parses once per connection. A
@@ -123,7 +126,7 @@ export interface ResolvedConnectionConfig {
 
 /**
  * Apply the C3 defaults (queryTimeout=0, keepAlive=false, minPool=0, maxPool=10,
- * connectTimeoutMillis=30000, idleTimeoutMillis=10000).
+ * connectTimeoutMillis=30000, idleTimeoutMillis=10000, or 0 on MySQL: an unused connection stays open).
  */
 export function resolveConnectionConfig(config: ConnectionConfig = {}): ResolvedConnectionConfig {
   return {
@@ -139,7 +142,7 @@ export function resolveConnectionConfig(config: ConnectionConfig = {}): Resolved
     minPool: config.minPool ?? 0,
     maxPool: config.maxPool ?? 10,
     connectTimeoutMillis: config.connectTimeoutMillis ?? 30000,
-    idleTimeoutMillis: config.idleTimeoutMillis ?? 10000,
+    idleTimeoutMillis: config.idleTimeoutMillis ?? (config.driver === 'mysql' ? 0 : 10000),
     preparedStatements: config.preparedStatements ?? false,
     ...(config.searchPath !== undefined ? { searchPath: config.searchPath } : {}),
     ...(config.charset !== undefined ? { charset: config.charset } : {}),

@@ -7,12 +7,11 @@
 
 import type { DBConfig, DBDriver, DBDriverOptions, DBConnection, QueryResult, Logger } from './types';
 import { defaultLogger } from './types';
-import { isConnectionError, guardLeasedClient, guardIdlePoolErrors, acquireCheckedConnection } from '../connection-errors';
+import { guardLeasedClient, guardIdlePoolErrors, acquireCheckedConnection } from '../connection-errors';
 import { configurePgDeboxTypeParsers, pgConnectionPool } from '../scp/makesql/pool-executor';
 import { renderPlaceholders } from '../scp/makesql/handler';
 import { PgStatements, type PgStatement } from './pg-statements';
-import { PooledDriver, closeDrivers } from './pooled';
-import { isResendableStatement } from '../scp/middleware';
+import { PooledDriver, closeDrivers, maySendAgain } from './pooled';
 import { resolveTxOptions } from '../scp/tx-options';
 import type { AsyncConnectionPool } from '../scp/exec-context';
 
@@ -168,7 +167,7 @@ export class PostgresDriver extends PooledDriver<Pool> implements DBDriver {
 
   /**
    * Execute a read query. After a connection error the statement is re-sent once only when
-   * `isResendableStatement` allows it (read-only and calls no function), on a connection that passed the
+   * {@link maySendAgain} allows it (read-only and calls no function), on a connection that passed the
    * probe of {@link connect} (at most the default `retryLimit` connections are tried); anything else is
    * thrown.
    */
@@ -187,7 +186,7 @@ export class PostgresDriver extends PooledDriver<Pool> implements DBDriver {
         rowCount: result.rowCount ?? 0,
       };
     } catch (error) {
-      if (isConnectionError(error as Error) && isResendableStatement(sql)) {
+      if (maySendAgain(error, sql)) {
         this.logger.warn(`Connection error, retrying query: ${q.convertedSql}`);
         let conn: PostgresConnection | undefined;
         try {

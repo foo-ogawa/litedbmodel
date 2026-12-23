@@ -547,7 +547,11 @@ export function pgPoolFactory(pg: PgFactoryModuleLike): PoolFactory {
 }
 
 /** A mysql2 `Pool` the factory constructs: owned-connection surface + `end()` (the closer). */
-export type MysqlOwnedPoolWithEnd = MysqlOwnedPoolLike & { end(): Promise<void> };
+export type MysqlOwnedPoolWithEnd = MysqlOwnedPoolLike & {
+  end(): Promise<void>;
+  /** A connection became idle, or stopped being idle. A pool without it closes its idle connections itself (`idleTimeout`). */
+  on?(event: 'release' | 'acquire', listener: (conn: { destroy(): void }) => void): unknown;
+};
 
 /**
  * The `mysql2` options that say where and how to connect, and how values arrive: the connection target,
@@ -574,6 +578,16 @@ export function mysqlConnectionOptions(
 }
 
 /**
+ * Close a connection of a mysql2 pool that nobody has used for `millis`. mysql2 does so only while it also keeps fewer
+ * idle connections than the pool may open (`maxIdle`), and closes the others at once.
+ */
+export function closeWhenIdle(pool: Pick<MysqlOwnedPoolWithEnd, 'on'>, millis: number): void {
+  const timers = new WeakMap<object, NodeJS.Timeout>();
+  pool.on?.('release', (conn) => void timers.set(conn, setTimeout(() => conn.destroy(), millis).unref()));
+  pool.on?.('acquire', (conn) => clearTimeout(timers.get(conn)));
+}
+
+/**
  * A {@link PoolFactory} for `mysql2/promise`: constructs a `mysql2.createPool(...)` from a
  * {@link ResolvedConnectionConfig}, applying the pool SIZING (`connectionLimit` = `maxPool`) +
  * `enableKeepAlive` / `keepAliveInitialDelay` AT CONSTRUCTION (the config is the sole source of the
@@ -590,11 +604,12 @@ export function mysqlPoolFactory(mysql2: { createPool(config: Record<string, unk
       // SIZING (construction knob): connectionLimit = maxPool (the sole source of the cap).
       connectionLimit: config.maxPool,
       connectTimeout: config.connectTimeoutMillis,
-      idleTimeout: config.idleTimeoutMillis,
+      ...(config.idleTimeoutMillis > 0 ? { idleTimeout: config.idleTimeoutMillis } : {}),
       // keepAlive (construction knob).
       enableKeepAlive: config.keepAlive,
       ...(config.keepAlive ? { keepAliveInitialDelay: config.keepAliveInitialDelayMillis } : {}),
     });
+    if (config.idleTimeoutMillis > 0) closeWhenIdle(pool, config.idleTimeoutMillis);
     const acquireTimeout = config.connectTimeoutMillis > 0 ? config.connectTimeoutMillis : undefined; // 0 ⇒ no limit
     return { pool: mysqlConnectionPool(pool, acquireTimeout), close: () => pool.end() };
   };

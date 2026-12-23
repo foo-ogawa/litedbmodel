@@ -7,13 +7,12 @@
 
 import type { DBConfig, DBDriver, DBDriverOptions, DBConnection, QueryResult, Logger } from './types';
 import { defaultLogger } from './types';
-import { isConnectionError, acquireCheckedConnection } from '../connection-errors';
-import { isResendableStatement } from '../scp/middleware';
+import { acquireCheckedConnection } from '../connection-errors';
 import { resolveTxOptions } from '../scp/tx-options';
-import { mysqlConnectionOptions, mysqlConnectionPool, mysqlTransactionEnded, runMysqlStatement, takeMysqlConnection, type MysqlQueryLike } from '../scp/makesql/pool-executor';
+import { closeWhenIdle, mysqlConnectionOptions, mysqlConnectionPool, mysqlTransactionEnded, runMysqlStatement, takeMysqlConnection, type MysqlQueryLike } from '../scp/makesql/pool-executor';
 import { buildMysqlReselect } from '../scp/makesql/mysql-returning';
 import { resolveConnectionConfig, sessionStatements } from '../scp/connection-routing';
-import { PooledDriver, closeDrivers } from './pooled';
+import { PooledDriver, closeDrivers, maySendAgain } from './pooled';
 import type { AsyncConnectionPool } from '../scp/exec-context';
 
 // mysql2 types (loaded dynamically)
@@ -21,6 +20,8 @@ interface Mysql2Pool {
   getConnection(): Promise<Mysql2PoolConnection>;
   query(sql: string, values?: unknown[]): Promise<[unknown[], unknown]>;
   end(): Promise<void>;
+  /** A connection became idle, or stopped being idle. */
+  on(event: 'release' | 'acquire', listener: (conn: { destroy(): void }) => void): unknown;
   /** The pool behind the promise API. */
   readonly pool?: { readonly _closed?: boolean };
 }
@@ -77,7 +78,6 @@ function poolOptions(config: DBConfig): Record<string, unknown> {
     waitForConnections: true,
     connectionLimit: config.max || 10,
     connectTimeout: connectTimeoutMillis(config),
-    idleTimeout: config.idleTimeoutMillis ?? 10000,
     // mysql2 keeps connections alive unless it is told otherwise
     ...(config.keepAlive !== undefined ? { enableKeepAlive: config.keepAlive } : {}),
     ...(config.keepAliveInitialDelayMillis !== undefined ? { keepAliveInitialDelay: config.keepAliveInitialDelayMillis } : {}),
@@ -224,7 +224,9 @@ export class MysqlDriver extends PooledDriver<Mysql2Pool> implements DBDriver {
   }
 
   protected createPool(config: DBConfig): Mysql2Pool {
-    return getMysql2Module().createPool(poolOptions(config));
+    const pool = getMysql2Module().createPool(poolOptions(config));
+    if (config.idleTimeoutMillis) closeWhenIdle(pool, config.idleTimeoutMillis);
+    return pool;
   }
 
   protected isEnded(pool: Mysql2Pool): boolean {
@@ -237,7 +239,7 @@ export class MysqlDriver extends PooledDriver<Mysql2Pool> implements DBDriver {
 
   /**
    * Execute a read query. After a connection error the statement is re-sent once only when
-   * `isResendableStatement` allows it (read-only and calls no function), on a connection that passed the
+   * {@link maySendAgain} allows it (read-only and calls no function), on a connection that passed the
    * probe of {@link connect} (at most the default `retryLimit` connections are tried); anything else is
    * thrown.
    */
@@ -254,7 +256,7 @@ export class MysqlDriver extends PooledDriver<Mysql2Pool> implements DBDriver {
       this.logger.debug(`Query completed in ${Date.now() - startTime}ms, rows: ${result.rows.length}, affected: ${result.rowCount}`);
       return result;
     } catch (error) {
-      if (isConnectionError(error as Error) && isResendableStatement(sql)) {
+      if (maySendAgain(error, sql)) {
         this.logger.warn(`Connection error, retrying query: ${convertedSql}`);
         let conn: MysqlConnection | undefined;
         try {

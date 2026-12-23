@@ -2,7 +2,7 @@
 
 # Class: LimitExceededError
 
-Defined in: [types.ts:431](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L431)
+Defined in: [types.ts:434](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L434)
 
 Error thrown when a query exceeds the configured limit.
 
@@ -18,7 +18,7 @@ Error thrown when a query exceeds the configured limit.
 new LimitExceededError(limit: number, actualCount: number, context: 'find' | 'relation', modelName?: string, relationName?: string): LimitExceededError;
 ```
 
-Defined in: [types.ts:432](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L432)
+Defined in: [types.ts:435](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L435)
 
 #### Parameters
 
@@ -34,9 +34,9 @@ Defined in: [types.ts:432](https://github.com/foo-ogawa/litedbmodel/blob/main/sr
 
 | Property | Type | Description | Defined in |
 | ------ | ------ | ------ | ------ |
-| <a id="limit"></a> `limit` (readonly) | `number` |  | [types.ts:433](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L433) |
-| <a id="actualcount"></a> `actualCount` (readonly) | `number` |  | [types.ts:438](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L438) |
-| <a id="context"></a> `context` (readonly) | `'find' \| 'relation'` |  | [types.ts:439](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L439) |
-| <a id="modelname"></a> `modelName?` (readonly) | `string` |  | [types.ts:440](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L440) |
-| <a id="relationname"></a> `relationName?` (readonly) | `string` |  | [types.ts:441](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L441) |
+| <a id="limit"></a> `limit` (readonly) | `number` |  | [types.ts:436](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L436) |
+| <a id="actualcount"></a> `actualCount` (readonly) | `number` |  | [types.ts:441](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L441) |
+| <a id="context"></a> `context` (readonly) | `'find' \| 'relation'` |  | [types.ts:442](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L442) |
+| <a id="modelname"></a> `modelName?` (readonly) | `string` |  | [types.ts:443](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L443) |
+| <a id="relationname"></a> `relationName?` (readonly) | `string` |  | [types.ts:444](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L444) |
 

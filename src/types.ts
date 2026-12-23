@@ -141,7 +141,10 @@ export interface DBConfig {
    * for a free connection when the pool is at `max`.
    */
   timeout?: number;
-  /** Milliseconds an unused pooled connection stays open before it is closed (default: 10000) */
+  /**
+   * Milliseconds an unused pooled connection stays open before it is closed (PostgreSQL: 10000 by default;
+   * MySQL: it stays open unless this is given)
+   */
   idleTimeoutMillis?: number;
   /** Query timeout in seconds */
   queryTimeout?: number;

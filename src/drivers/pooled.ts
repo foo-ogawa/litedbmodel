@@ -8,6 +8,8 @@
 import type { DBConfig, DBDriverOptions } from './types';
 import type { AsyncConnectionPool } from '../scp/exec-context';
 import { closeEach } from '../scp/connection-routing';
+import { isResendableStatement } from '../scp/middleware';
+import { isConnectionError } from '../connection-errors';
 
 /** A pool as this module sees it. */
 interface Pool {
@@ -18,6 +20,11 @@ interface Pool {
 function writerConfigOf(config: DBConfig, writerConfig: DBConfig): DBConfig {
   const given = Object.entries(writerConfig).filter(([, value]) => value !== undefined);
   return { ...config, ...Object.fromEntries(given) };
+}
+
+/** A read outside a transaction is sent once more after a connection error, when sending it twice cannot write twice. */
+export function maySendAgain(error: unknown, sql: string): boolean {
+  return error instanceof Error && isConnectionError(error) && isResendableStatement(sql);
 }
 
 /** Close every driver of `open`. One that fails does not keep the others open; the first failure is thrown. */
@@ -87,8 +94,8 @@ export abstract class PooledDriver<P extends Pool> {
 
   /** The same pools for an execution context. They stay valid after `close()`. */
   connectionPools(): { reader: AsyncConnectionPool; writer: AsyncConnectionPool } {
-    const reader = this.connectionsOf(() => this.getPool(), this.config);
-    return { reader, writer: this.writerConfig ? this.connectionsOf(() => this.writer(), this.writerConfig) : reader };
+    const reader = { ...this.connectionsOf(() => this.getPool(), this.config), maySendAgain };
+    return { reader, writer: this.writerConfig ? { ...this.connectionsOf(() => this.writer(), this.writerConfig), maySendAgain } : reader };
   }
 
   /**

@@ -446,6 +446,11 @@ export interface AsyncConnectionPool {
   acquire(): Promise<AsyncConnection>;
   /** Return a connection to the pool. `destroy` ⇒ drop it (a poisoned/aborted connection). */
   release(conn: AsyncConnection, destroy?: boolean): Promise<void>;
+  /**
+   * May `sql`, which failed with `error` outside a transaction, be sent once more? A pool without this sends every
+   * statement once.
+   */
+  maySendAgain?(error: unknown, sql: string): boolean;
 }
 
 /**
@@ -462,14 +467,33 @@ export interface PinnedTx {
   readonly opened: AsyncConnection;
 }
 
-/** Run one statement on a connection borrowed from `pool` for it. */
+/**
+ * Run one statement on a connection borrowed from `pool` for it. When `pool` allows it, one that failed is sent once
+ * more, on a connection that has answered a probe.
+ */
 async function runOnPool<T>(pool: AsyncConnectionPool, call: ConnectionCall<T>, sql: string, params: readonly unknown[], decoding?: RowDecoding): Promise<T> {
-  const conn = await pool.acquire();
+  let conn: AsyncConnection | undefined;
+  let destroy = false;
   try {
+    conn = await pool.acquire();
     return await call(conn, sql, params, decoding);
+  } catch (error) {
+    if (pool.maySendAgain?.(error, sql) !== true) throw error;
+    if (conn !== undefined) await pool.release(conn, true);
+    conn = undefined;
+    conn = await acquireProbed(pool, resolveTxOptions().retryLimit);
+    destroy = true;
+    const result = await call(conn, sql, params, decoding);
+    destroy = false;
+    return result;
   } finally {
-    await pool.release(conn);
+    if (conn !== undefined) await pool.release(conn, destroy);
   }
+}
+
+/** Take a connection of `pool` that answers `SELECT 1`; one that does not is closed. At most `attempts` are tried. */
+function acquireProbed(pool: AsyncConnectionPool, attempts: number): Promise<AsyncConnection> {
+  return acquireCheckedConnection(() => pool.acquire(), (conn, probe) => conn.execute(probe, []), (conn) => pool.release(conn, true), attempts);
 }
 
 /**
@@ -682,7 +706,7 @@ export async function withTransactionAsync<R>(
     const acquired: { conn: AsyncConnection } | { error: unknown } = await (opts.connection !== undefined
       ? Promise.resolve(opts.connection)
       : afterConnectionError
-        ? acquireCheckedConnection(() => pool.acquire(), (c, probe) => c.execute(probe, []), (c) => pool.release(c, true), resolved.retryLimit)
+        ? acquireProbed(pool, resolved.retryLimit)
         : pool.acquire()
     ).then((c): { conn: AsyncConnection } => ({ conn: c }), (error: unknown) => ({ error }));
 
