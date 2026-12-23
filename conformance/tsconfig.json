@@ -12,6 +12,6 @@
     "emitDecoratorMetadata": true,
     "noEmit": true
   },
-  "include": ["harness.ts", "gen-vectors.ts", "gen-vectors.test.ts", "gen-livedb.ts", "gen-livedb.test.ts", "../src/**/*.ts"],
+  "include": ["harness.ts", "gen-vectors.ts", "gen-vectors.test.ts", "gen-livedb.ts", "gen-livedb.test.ts", "matrix/**/*.ts", "../src/**/*.ts"],
   "// note": "livedb-run.ts is EXCLUDED: it is a process orchestrator (spawnSync over the language legs), validated by ACTUALLY RUNNING it (npm run conformance:livedb). Everything that imports the SCP reference from source — harness.ts and both generators — IS typechecked here."
 }

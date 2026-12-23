@@ -109,3 +109,23 @@ defeated twice by comment and string syntax it did not model (#201, #222).
 What still only the live run can tell you is whether a present arm calls the right generated entry with
 the right arguments — `npm run conformance:livedb` compares every vector's statements, full nested
 result and resulting DB state against the frozen corpus, so a wrong call fails there.
+
+## 5 言語 × 3 つの DB の表（`matrix/`）
+
+`npm run conformance:livedb` は、最後に `matrix/run.ts` を呼ぶ。同じ宣言・同じ手順・同じ期待値を、5 言語が
+SQLite・PostgreSQL・MySQL の実際の DB で流し、6 項目（読み書き・値・失敗・トランザクション・pool と復帰・
+middleware と振り分け）の表を `.generated-livedb/matrix/table.md` に書く。表には、流した driver と DB の版が入る。
+
+| ファイル | 役割 |
+|---|---|
+| `model.ts` | 手順と期待値の書き方 |
+| `declare.ts`・`values.ts` | モデル・入口・DDL と、型ごとの境界の値 |
+| `cases.ts`・`vectors.ts` | 手順と期待値（`vectors.ts` は、`vectors/exec.json` を SQLite でも 5 言語で流す） |
+| `coverage.ts` | 項目ごとの細目と、対象外にする理由 |
+| `build.ts` | 5 言語の生成コードと、手順の書き出し |
+| `exec/` | 言語ごとの実行役。手順を流して、起きた事を書き出すだけ（期待値を持たない） |
+| `report.ts` | 期待値との照らし合わせと、表 |
+
+- 失敗か未実行が 1 つでもあれば、`conformance:livedb` は失敗する。飛ばす指定は無い。その driver に無い機能は、理由を書いて対象外にする。
+- `npx tsx conformance/matrix/run.ts --require-complete` は、試験の無い欄があっても失敗にする（公開の前の確認）。
+- 言語ごとに期待値を分けるのは、MySQL の FLOAT の 6 桁を超える値だけ。

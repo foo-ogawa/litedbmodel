@@ -40,6 +40,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { runMatrix } from './matrix/run';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..');
@@ -115,6 +116,7 @@ function main(): void {
   }
 
   let anyFail = false;
+  const summaries: string[] = [];
   const blocked: LangLeg[] = [];
   for (const leg of LEGS) {
     if (leg.blockedBy) {
@@ -152,6 +154,7 @@ function main(): void {
       `  [${tag}] ${leg.lang.padEnd(4)} pg ${pg.pass}/${pg.pass + pg.fail}, mysql ${my.pass}/${my.pass + my.fail} (total ${summary.total_pass}/${summary.total_pass + summary.total_fail}) [exit ${proc.status}]`,
     );
     if (!ok) anyFail = true;
+    summaries.push(JSON.stringify(summary));
   }
 
   console.log('');
@@ -159,6 +162,10 @@ function main(): void {
     console.log(`  [GAP ] ${leg.lang.padEnd(4)} NOT RUN — no live-DB runner yet (${leg.blockedBy})`);
   }
   if (blocked.length) console.log('');
+  // 値・失敗・トランザクションと、SQLite の全部: 5 言語が、同じ宣言と期待値で流す。
+  console.log('conformance(matrix): 5 言語 × 3 つの DB');
+  if (!runMatrix(summaries)) anyFail = true;
+
   if (anyFail) {
     console.error('conformance(livedb): FAIL — a language leg did not pass all live-DB vectors');
     process.exit(1);
