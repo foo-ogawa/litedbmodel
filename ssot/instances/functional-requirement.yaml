@@ -384,7 +384,7 @@ relationNotes: []
 id: FR-405
 level: L1
 name: "結果が分からない文はやり直さない"
-description: "接続の失敗とデッドロック・直列化の失敗は、トランザクション全体を新しい接続でやり直す。COMMIT の中の接続の失敗と、トランザクションの外の書き込みはやり直さない。やり直すかは DB の番号で判定する。"
+description: "接続の失敗とデッドロック・直列化の失敗は、トランザクション全体を新しい接続でやり直す。COMMIT の中の接続の失敗と、利用者が直接実行したトランザクションの外の書き込みはやり直さない。やり直すかは DB の番号で判定する。"
 type: functional
 priority: must
 category: retry
@@ -396,7 +396,7 @@ acceptanceCriteria:
     description: "COMMIT の中の接続の失敗は、やり直さずに失敗を返す"
     verificationMethod: test
   - id: FR-405-03
-    description: "トランザクションの外の書き込みは送り直さない"
+    description: "利用者が直接実行したトランザクションの外の書き込みは送り直さない"
     verificationMethod: test
 implementsTargets: []
 satisfiesTargets: []
@@ -515,6 +515,127 @@ category: connection
 acceptanceCriteria:
   - id: FR-505-01
     description: "上限 1 の pool で、親子孫の読み取り・失敗・トランザクションが完了する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-305
+level: L1
+name: "書き込みは有効なトランザクションの中だけで実行する"
+description: "書き込みと宣言された文は、その文が動く接続の束で有効なトランザクションが開いている時だけ実行する。それ以外は、SQL を出さず、middleware も呼ばず、接続も取り出さずにエラーにする。利用者が SQL を直接書いて実行する口は対象外。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-305-01
+    description: "5 言語の生成コードで、トランザクションの外の書き込みは write_outside_transaction で失敗し、SQL が 1 つも出ない"
+    verificationMethod: test
+  - id: FR-305-02
+    description: "利用者が driver で始めたトランザクションは、driver が状態を持つ場合に有効と扱う"
+    verificationMethod: test
+  - id: FR-305-03
+    description: "別の接続の束のトランザクションの中の書き込みは失敗する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-306
+level: L1
+name: "読み取り専用の範囲の書き込みはエラーにする"
+description: "読み取り専用の範囲の中の書き込みは、トランザクションの有無より先に判定してエラーにする。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-306-01
+    description: "読み取り専用の範囲の書き込みは write_in_read_only_context で失敗し、SQL が出ない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-307
+level: L1
+name: "トランザクションの中の文は writer の 1 本の接続で実行する"
+description: "トランザクションの中の文は、読み取りも書き込みも writer の同じ接続で実行する。外の読み取りは reader、確定の後の一定時間は writer で実行する。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-307-01
+    description: "読み書きの接続先を分けた構成で、トランザクションの中の文は全部 writer に届く"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-308
+level: L1
+name: "DBModel の接続とトランザクションは設定を持つクラスごとに分ける"
+description: "setConfig をしたモデルは、自分の接続の束とトランザクションを持ち、ほかの持ち主のトランザクションの接続に文を流さない。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-308-01
+    description: "別の設定のモデルの書き込みは、DBModel のトランザクションの中ではエラーになる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-309
+level: L1
+name: "setConfig のやり直しは前の設定を引き継がない"
+description: "setConfig をやり直した時は、既定値と新しい指定だけから設定を作る。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-309-01
+    description: "前の writer の指定が、やり直した後の設定に残らない"
     verificationMethod: test
 implementsTargets: []
 satisfiesTargets: []
