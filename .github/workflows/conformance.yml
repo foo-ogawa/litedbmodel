@@ -328,9 +328,8 @@ jobs:
       # workspace (its own `[workspace]`) and so is not covered by anything the `rust` workspace
       # compiles here. Cold, its dependency graph — the postgres + mysql crates behind
       # `litedbmodel_runtime/livedb` — costs 1m37s, more than that step's DB work put together;
-      # restored, the same build is 12.6s (measured, both). Cache it the way publish-crates.yml
-      # already caches this repository's rust build. Must sit AFTER the toolchain install (the cache
-      # key carries the rustc version) and BEFORE the first cargo command below.
+      # restored, the same build is 12.6s (measured, both). Must sit AFTER the toolchain install (the
+      # cache key carries the rustc version) and BEFORE the first cargo command below.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust/orm_bench
