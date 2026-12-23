@@ -709,6 +709,19 @@ describe('emitter — what each leaf declares', () => {
     expect(callees({ kind: 'create', model: Keyed, values: [{ column: 'id', param: 'id' }], returning: ['id'] })).toEqual(['query', 'QueryOne', 'query', 'queryOne', 'query_one']);
   });
 
+  it('names the functions of PHP that give a value of the column type back as it is', () => {
+    const named = (dialect: 'sqlite' | 'postgres' | 'mysql'): string | undefined =>
+      /^const phpIdentityReaders = \[(.*)\];$/m.exec(direct(dialect, { usersByIds: EMIT_ENDPOINTS.usersByIds }))?.[1].replaceAll("'", '');
+    expect(named('postgres')).toBe('string, optString, int, optInt, pgFloat, optPgFloat, bool, optBool');
+    expect(named('mysql')).toBe('string, optString, int, optInt, float, optFloat');
+    expect(named('sqlite')).toBe('string, optString, int, optInt, float, optFloat, numeric, optNumeric');
+    const read = direct('postgres', { usersByIds: EMIT_ENDPOINTS.usersByIds });
+    expect(target(read, 'php')).toContain('optionalReaders: phpOptionalReaders, identityReaders: phpIdentityReaders');
+    expect(read.match(/identityReaders/g)).toHaveLength(1);
+    // A write that returns no rows reads no column.
+    expect(target(direct('postgres', { it: { kind: 'delete', model: Keyed, where: [{ column: 'id', op: 'eq', param: 'id' }] } }), 'php')).not.toContain('Readers');
+  });
+
   it('a list is passed to Python and PHP in the form the statement expands', () => {
     const transforms = (dialect: 'sqlite' | 'postgres' | 'mysql', name: string, language: string): string | undefined =>
       /transforms: (\{.*?\})/.exec(target(direct(dialect, { [name]: EMIT_ENDPOINTS[name] }), language) ?? '')?.[1];

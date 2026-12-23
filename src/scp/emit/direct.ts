@@ -76,6 +76,11 @@ interface Language {
   /** The function that reads a nullable one. */
   optional(reader: string): string;
   /**
+   * Those of {@link readers} that give a value of the declared type back as it is, among the ones this dialect uses; so do
+   * their nullable ones, `null` too. The generated code calls them only for another value.
+   */
+  identityReaders?(dialect: DialectName): readonly string[];
+  /**
    * The call of a statement: every field of bc's declaration but the readers. `values` are the ports of its values;
    * a statement with optional predicates has the ones of {@link whereValues} besides. `undefined` where the
    * runtime cannot be told what the statement asks; bc then refuses to generate the endpoint for this language.
@@ -185,6 +190,7 @@ const LANGUAGES: Readonly<Record<'typescript' | 'go' | 'python' | 'php' | 'rust'
   php: {
     readers: (dialect) => ['string', 'int', 'int', dialect === 'postgres' ? 'pgFloat' : 'float', 'bool', 'flag', 'numeric', 'stringList', 'intList', 'floatList', 'boolList'],
     optional: (reader) => `opt${reader[0].toUpperCase()}${reader.slice(1)}`,
+    identityReaders: (dialect) => ['string', 'int', ...{ postgres: ['pgFloat', 'bool'], mysql: ['float'], sqlite: ['float', 'numeric'] }[dialect]],
     target(statement, count, ports, dialect) {
       const callee = count === undefined ? 'exec' : statement.guard !== undefined ? 'queryRelation' : { one: 'queryOne', optional: 'queryOptional', many: 'query' }[count];
       return (
@@ -228,7 +234,12 @@ export class DirectLeaves {
       ...languages.flatMap(([name, language]) => {
         const readers = language.readers(this.dialect);
         const table = (names: readonly string[]): string => `{ ${READERS.map((r, i) => `${propertyName(r)}: '${names[i]}'`).join(', ')} }`;
-        return [`const ${name}Readers = ${table(readers)};`, `const ${name}OptionalReaders = ${table(readers.map((r) => language.optional(r)))};`];
+        const identity = language.identityReaders?.(this.dialect);
+        return [
+          `const ${name}Readers = ${table(readers)};`,
+          `const ${name}OptionalReaders = ${table(readers.map((r) => language.optional(r)))};`,
+          ...(identity === undefined ? [] : [`const ${name}IdentityReaders = [${quoted(identity.flatMap((r) => [r, language.optional(r)]))}];`]),
+        ];
       }),
       `const takeKeys = { role: 'keys', parent: 'rows', key: 'columns' } as const;`,
       `const TAKE_KEYS = ${roles('takeKeys')} as const;`,
@@ -271,7 +282,8 @@ export class DirectLeaves {
     const targets = Object.entries(LANGUAGES).flatMap(([name, language]) => {
       const target = language.target(statement, count, values, this.dialect);
       if (target === undefined) return [];
-      const result = count === undefined ? `result: 'complete'` : `result: 'rows', readers: ${name}Readers, optionalReaders: ${name}OptionalReaders`;
+      const identity = language.identityReaders === undefined ? '' : `, identityReaders: ${name}IdentityReaders`;
+      const result = count === undefined ? `result: 'complete'` : `result: 'rows', readers: ${name}Readers, optionalReaders: ${name}OptionalReaders${identity}`;
       return [`    ${name}: { ${target}, ${result} },`];
     });
     const name = this.declare(base, `{\n${targets.join('\n')}\n  }`, [`text: string`, ...ports.map((p) => `${p.name}: ${p.type}`)], `Promise<${type}>`, 'async ');

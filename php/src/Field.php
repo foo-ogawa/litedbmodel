@@ -9,6 +9,9 @@ namespace LiteDbModel\Runtime;
  * declared type is returned as it is, one it answers in another form is converted, and any other fails with
  * the field's name. The `opt…` functions also accept NULL.
  *
+ * The functions of a single value, but `flag`, give a value of the declared type back as it is (the `opt…` ones NULL too),
+ * and do nothing else: the generated code relies on it, and calls them only for another value.
+ *
  * The generated module picks the function from the dialect and the declared type:
  *
  *   | declared            | PostgreSQL           | MySQL    | SQLite    |
