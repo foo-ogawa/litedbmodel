@@ -56,7 +56,7 @@ interface TransactionContext {
   connection: DBConnection;
   /** The connection the transaction was opened on, when it was given (`connection` is what func sees) */
   opened?: DBConnection;
-  /** The handler the transaction was opened on, over `connection`: what its statements run on. */
+  /** What runs the statements of the transaction, from its first to its last: the handler it was opened on, over `connection`. */
   handler: DBHandler;
 }
 
@@ -3073,7 +3073,8 @@ export abstract class DBModel {
             query: this._scpPinnedQuery(pin, rt),
             release: () => undefined,
           };
-          return txContext.run({ connection: txConnection, opened: options.connection, handler: handler.withConnection(txConnection) }, func);
+          const txHandler = Object.assign(handler.withConnection(txConnection), { runtime: rt }); // it goes on using the pin
+          return txContext.run({ connection: txConnection, opened: options.connection, handler: txHandler }, func);
         },
         { ...options, connection: given },
         rt.dialect,
@@ -3084,11 +3085,6 @@ export abstract class DBModel {
     const retryLimit = options.retryLimit ?? 3;
     const retryDuration = options.retryDuration ?? 200;
     const rollbackOnly = options.rollbackOnly ?? false;
-    
-    // Determine if we should enable writer sticky after this transaction
-    // Per-transaction option overrides global config
-    const useWriterAfterTransaction = options.useWriterAfterTransaction ?? 
-      this._configOptions.useWriterAfterTransaction ?? true;
 
     let attempt = 0;
     // Set when the previous attempt failed with a connection error: the pool may still hold dead
@@ -3126,7 +3122,7 @@ export abstract class DBModel {
         } else {
           committing = true;
           await conn.query('COMMIT');
-          if (useWriterAfterTransaction) handler.writerSticky.mark();
+          if (options.useWriterAfterTransaction ?? true) handler.writerSticky.mark();
         }
         return result;
       } catch (error) {

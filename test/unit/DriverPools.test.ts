@@ -103,7 +103,7 @@ describe.each(KINDS)('%s', (kind, Kind, seen, closeAll, keptAlive) => {
   it('a handler gives the pools of its driver to DBModel', () => {
     const handler = new DBHandler(main);
     expect(handler.runtime?.dialect).toBe(kind);
-    expect(handler.withConnection({} as never).runtime).toBe(handler.runtime);
+    expect(handler.withConnection({} as never).runtime).toBeNull();
   });
 });
 

@@ -6,7 +6,7 @@
 function getDBConfig(): DBConfig | null;
 ```
 
-Defined in: [DBHandler.ts:317](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L317)
+Defined in: [DBHandler.ts:318](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L318)
 
 Get global config
 

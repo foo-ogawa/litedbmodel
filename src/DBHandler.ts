@@ -154,7 +154,7 @@ export class DBHandler {
   /**
    * What runs the statements of `DBModel`, on the pools of the driver. `null` for SQLite. @internal
    */
-  readonly runtime: RuntimeContext | null;
+  runtime: RuntimeContext | null;
   /** Which requests read from the writer because they committed a transaction. @internal */
   readonly writerSticky: WriterStickyClock;
 
@@ -239,11 +239,12 @@ export class DBHandler {
   }
 
   /**
-   * Create handler with specific connection (for transaction)
+   * Create handler with specific connection (for transaction). Every statement runs on that connection.
    */
   withConnection(connection: DBConnection): DBHandler {
     const handler = Object.create(this) as DBHandler;
     handler.connection = connection;
+    handler.runtime = null;
     return handler;
   }
 

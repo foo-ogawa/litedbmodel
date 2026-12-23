@@ -188,7 +188,7 @@ withConnection(connection: DBConnection): DBHandler;
 
 Defined in: [DBHandler.ts:244](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L244)
 
-Create handler with specific connection (for transaction)
+Create handler with specific connection (for transaction). Every statement runs on that connection.
 
 #### Parameters
 
@@ -208,7 +208,7 @@ Create handler with specific connection (for transaction)
 close(): Promise<void>;
 ```
 
-Defined in: [DBHandler.ts:253](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L253)
+Defined in: [DBHandler.ts:254](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L254)
 
 Close all connections
 
@@ -224,7 +224,7 @@ Close all connections
 setLogger(logger: Logger): void;
 ```
 
-Defined in: [DBHandler.ts:260](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L260)
+Defined in: [DBHandler.ts:261](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L261)
 
 Set logger
 
@@ -246,7 +246,7 @@ Set logger
 getPool(): unknown;
 ```
 
-Defined in: [DBHandler.ts:268](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L268)
+Defined in: [DBHandler.ts:269](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L269)
 
 > **Deprecated** Use driver-specific methods instead
 
