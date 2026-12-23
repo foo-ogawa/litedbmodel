@@ -211,13 +211,17 @@ func bindArgs(args []any, dialect string) (arrays bool, err error) {
 		case []bool:
 			args[i], err = bindList(t, dialect)
 		case []float64:
-			list := make([]any, len(t))
-			for j, f := range t {
-				list[j] = wholeAsInt(f)
-			}
-			args[i], err = bindList(list, dialect)
+			args[i], err = bindFloats(t, dialect)
 		case []any:
 			args[i], err = bindList(t, dialect)
+		case *[]int64:
+			args[i], err = bindOptional(t, dialect, bindList[int64])
+		case *[]string:
+			args[i], err = bindOptional(t, dialect, bindList[string])
+		case *[]bool:
+			args[i], err = bindOptional(t, dialect, bindList[bool])
+		case *[]float64:
+			args[i], err = bindOptional(t, dialect, bindFloats)
 		case [][]int64:
 			args[i], err = jsonList(t)
 		case [][]string:
@@ -243,6 +247,22 @@ func wholeAsInt(f float64) any {
 		return n
 	}
 	return f
+}
+
+// bindOptional binds the list an optional condition takes: its parameter is a pointer, nil when it has no value.
+func bindOptional[E any](list *[]E, dialect string, bind func([]E, string) (any, error)) (any, error) {
+	if list == nil {
+		return nil, nil
+	}
+	return bind(*list, dialect)
+}
+
+func bindFloats(list []float64, dialect string) (any, error) {
+	values := make([]any, len(list))
+	for i, f := range list {
+		values[i] = wholeAsInt(f)
+	}
+	return bindList(values, dialect)
 }
 
 func bindList[E any](list []E, dialect string) (any, error) {
