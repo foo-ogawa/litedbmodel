@@ -25,6 +25,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
   - `DBModel` で使わない: `preparedStatements: false` を指定する。準備済みの文を許さない接続の場合や、アプリケーションを動かしたまま表の定義を変える場合に必要になる。
     使ったままだと、表の定義を変える前に準備した文が、接続が閉じるまで `cached plan must not change result type` で失敗することがある（README の「PostgreSQL prepared statements」）。
 
+### Performance
+
+- Go: SQLite の driver（modernc.org/sqlite）を 1.50.0 に上げた。同じ SQL を実行するたびに準備し直していたのを、準備済みの文を再利用するようにした（#411）。
+
 ### Documentation
 
 - 外から受け取った値は、渡す前に型を確かめることを README に記載した（TypeScript・Python・PHP）。
