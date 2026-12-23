@@ -2,6 +2,8 @@ module github.com/foo-ogawa/litedbmodel/go/v2
 
 go 1.25.0
 
+retract [v2.0.0, v2.3.12] // 接続の設定・値の読み書きの不具合を v2.4.0 で直した
+
 // behavior-contracts (Go module): the litedbmodel SCP runtime delegates the CLOSED
 // Expression-IR evaluation to the shared common core, mirroring the TS reference's npm
 // dependency. Pinned to the PUBLISHED VCS tag `go/v<version>` required below (NO local `replace`
