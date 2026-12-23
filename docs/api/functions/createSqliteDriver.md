@@ -6,7 +6,7 @@
 function createSqliteDriver(options: DBDriverOptions): SqliteDriver;
 ```
 
-Defined in: [drivers/sqlite.ts:288](https://github.com/foo-ogawa/litedbmodel/blob/main/src/drivers/sqlite.ts#L288)
+Defined in: [drivers/sqlite.ts:289](https://github.com/foo-ogawa/litedbmodel/blob/main/src/drivers/sqlite.ts#L289)
 
 Create a SQLite driver instance
 

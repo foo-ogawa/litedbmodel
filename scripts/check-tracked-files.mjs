@@ -143,6 +143,8 @@ const ROOT_FILES = [
   'livedb-gates.env',
   'package-lock.json',
   'package.json',
+  'speckeeper.config.yaml',
+  'ssot.config.yaml',
   'tsconfig.json',
   'tsconfig.tools.json',
   'vitest.config.ts',

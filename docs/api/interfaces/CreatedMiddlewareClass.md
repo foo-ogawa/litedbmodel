@@ -2,7 +2,7 @@
 
 # Interface: CreatedMiddlewareClass\<S\>
 
-Defined in: [Middleware.ts:442](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L442)
+Defined in: [Middleware.ts:443](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L443)
 
 Type for the middleware class created by createMiddleware.
 Provides typed access to state via getCurrentContext().
@@ -21,7 +21,7 @@ Provides typed access to state via getCurrentContext().
 new CreatedMiddlewareClass(): CreatedMiddlewareClass;
 ```
 
-Defined in: [Middleware.ts:452](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L452)
+Defined in: [Middleware.ts:453](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L453)
 
 Constructor
 
@@ -33,7 +33,7 @@ Constructor
 getCurrentContext(): S;
 ```
 
-Defined in: [Middleware.ts:444](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L444)
+Defined in: [Middleware.ts:445](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L445)
 
 Get the current request's state (creates new instance if none exists)
 
@@ -49,7 +49,7 @@ Get the current request's state (creates new instance if none exists)
 run<R>(fn: () => R): R;
 ```
 
-Defined in: [Middleware.ts:446](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L446)
+Defined in: [Middleware.ts:447](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L447)
 
 Run a function with a fresh middleware context
 
@@ -77,7 +77,7 @@ Run a function with a fresh middleware context
 hasContext(): boolean;
 ```
 
-Defined in: [Middleware.ts:448](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L448)
+Defined in: [Middleware.ts:449](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L449)
 
 Check if a context exists for the current request
 
@@ -93,7 +93,7 @@ Check if a context exists for the current request
 clearContext(): void;
 ```
 
-Defined in: [Middleware.ts:450](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L450)
+Defined in: [Middleware.ts:451](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L451)
 
 Clear the current context (useful for testing)
 

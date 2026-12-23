@@ -1107,6 +1107,7 @@ func Transaction[R any](ctx *ExecutionContext, dialectName string, options Trans
 //     through the seam), up to RetryLimit, with exponential backoff RetryDurationMs · 2^(k-1). A
 //     non-retryable error re-raises immediately. After a connection error the fresh connection is one
 //     that passed a `SELECT 1` probe ([ExecutionContext.acquireTxConnection]).
+//
 // @implements FR-304
 func TransactionDecided[R any](ctx *ExecutionContext, dialectName string, options TransactionOptions, body func(txCtx *ExecutionContext) (R, TxDecision, error)) (R, error) {
 	var zero R

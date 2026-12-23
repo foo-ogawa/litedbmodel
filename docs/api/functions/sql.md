@@ -122,7 +122,7 @@ Single Column + array → SqlCondition (Pattern B: IN).
 function sql(strings: TemplateStringsArray, ...values: (Column<any, any> | { TABLE_NAME: string } | SqlRaw | SqlRef | DBParentRef)[]): SqlFragment;
 ```
 
-Defined in: [SqlFragment.ts:285](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L285)
+Defined in: [SqlFragment.ts:286](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L286)
 
 Multiple Columns / TABLE_NAME only → SqlFragment (for QUERY).
 
@@ -143,7 +143,7 @@ Multiple Columns / TABLE_NAME only → SqlFragment (for QUERY).
 function sql(strings: TemplateStringsArray, ...values: SqlInterpolation[]): SqlFragment;
 ```
 
-Defined in: [SqlFragment.ts:293](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L293)
+Defined in: [SqlFragment.ts:294](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L294)
 
 General: mixed interpolation → SqlFragment (for withQuery / execute).
 

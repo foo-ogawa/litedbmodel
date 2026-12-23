@@ -99,9 +99,11 @@ func TestInt64ArgumentAbove2Pow53IsExact(t *testing.T) {
 	db, ctx := openBoundT(t)
 	defer db.Close()
 	const neighbour, target int64 = 9007199254740992, 9007199254740993 // 2^53 and 2^53+1
-	committed(t, ctx, func(tx context.Context) error { return errors.Join(insT(tx, neighbour, "neighbour"), insT(tx, target, "target")) })
+	committed(t, ctx, func(tx context.Context) error {
+		return errors.Join(insT(tx, neighbour, "neighbour"), insT(tx, target, "target"))
+	})
 	for sql, arg := range map[string]any{
-		"SELECT v FROM t WHERE id = ?":                                  target,
+		"SELECT v FROM t WHERE id = ?":                                 target,
 		"SELECT v FROM t WHERE id IN (SELECT value FROM json_each(?))": []int64{target},
 	} {
 		if got, err := texts(ctx, nil, sql, arg); err != nil || !reflect.DeepEqual(got, []string{"target"}) {

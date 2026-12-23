@@ -656,7 +656,7 @@ describe('emitter — what each leaf declares', () => {
       class Parent {}
       const col = (model: object, name: string): Column<unknown, unknown> => (model as Record<string, Column<unknown, unknown>>)[name];
       for (const c of [Child, Parent]) column.number({ primaryKey: true })(c.prototype, 'id');
-      links.forEach(([parent, child], i) => { FAMILY[parent]()(Parent.prototype, `p${i}`); FAMILY[child]()(Child.prototype, `c${i}`); });
+      links.forEach(([parent, child], i) => { (FAMILY[parent] as typeof column.text)()(Parent.prototype, `p${i}`); (FAMILY[child] as typeof column.text)()(Child.prototype, `c${i}`); });
       hasMany((() => { const keys = links.map((_, i) => [col(Parent, `p${i}`), col(Child, `c${i}`)]); return keys.length === 1 ? keys[0] : keys; }) as never)(Parent.prototype, 'children');
       model('compared_children')(Child);
       model('compared_parents')(Parent);

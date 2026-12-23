@@ -78,7 +78,7 @@ call gets a new instance that lives only for that call.
 static run<R>(fn: () => R): R;
 ```
 
-Defined in: [Middleware.ts:164](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L164)
+Defined in: [Middleware.ts:165](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L165)
 
 Run `fn` as one request. Call it at the request entry. Everything `fn` does (directly or through
 DBModel operations, at any `await` depth) shares the request's state and no other request sees
@@ -112,7 +112,7 @@ a fresh instance and keeps the rest of the enclosing request.
 static hasContext(): boolean;
 ```
 
-Defined in: [Middleware.ts:177](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L177)
+Defined in: [Middleware.ts:178](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L178)
 
 Check if the current request scope holds an instance of this middleware
 
@@ -128,7 +128,7 @@ Check if the current request scope holds an instance of this middleware
 static clearContext(): void;
 ```
 
-Defined in: [Middleware.ts:184](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L184)
+Defined in: [Middleware.ts:185](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L185)
 
 Drop this middleware's instance from the current request scope (for testing)
 
@@ -144,7 +144,7 @@ Drop this middleware's instance from the current request scope (for testing)
 init(): void;
 ```
 
-Defined in: [Middleware.ts:193](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L193)
+Defined in: [Middleware.ts:194](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L194)
 
 Called when instance is created
 
@@ -160,7 +160,7 @@ Called when instance is created
 find<T extends typeof DBModel>(this: InstanceType<typeof Middleware>, model: T, next: NextFind<T>, conditions: Conds, options?: SelectOptions): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [Middleware.ts:196](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L196)
+Defined in: [Middleware.ts:197](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L197)
 
 Intercept find()
 
@@ -192,7 +192,7 @@ Intercept find()
 findOne<T extends typeof DBModel>(this: InstanceType<typeof Middleware>, model: T, next: NextFindOne<T>, conditions: Conds, options?: SelectOptions): Promise<InstanceType<T> | null>;
 ```
 
-Defined in: [Middleware.ts:205](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L205)
+Defined in: [Middleware.ts:206](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L206)
 
 Intercept findOne()
 
@@ -224,7 +224,7 @@ Intercept findOne()
 findById<T extends typeof DBModel>(this: InstanceType<typeof Middleware>, model: T, next: NextFindById<T>, id: unknown | PkeyResult, options?: SelectOptions): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [Middleware.ts:214](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L214)
+Defined in: [Middleware.ts:215](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L215)
 
 Intercept findById()
 
@@ -256,7 +256,7 @@ Intercept findById()
 count<T extends typeof DBModel>(this: InstanceType<typeof Middleware>, model: T, next: NextCount, conditions: Conds): Promise<number>;
 ```
 
-Defined in: [Middleware.ts:223](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L223)
+Defined in: [Middleware.ts:224](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L224)
 
 Intercept count()
 
@@ -287,7 +287,7 @@ Intercept count()
 create<T extends typeof DBModel>(this: InstanceType<typeof Middleware>, model: T, next: NextCreate, pairs: readonly (readonly [Column<any, any>, any])[], options?: InsertOptions): Promise<PkeyResult | null>;
 ```
 
-Defined in: [Middleware.ts:231](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L231)
+Defined in: [Middleware.ts:232](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L232)
 
 Intercept create()
 
@@ -319,7 +319,7 @@ Intercept create()
 createMany<T extends typeof DBModel>(this: InstanceType<typeof Middleware>, model: T, next: NextCreateMany, pairsArray: readonly (readonly (readonly [Column<any, any>, any])[])[], options?: InsertOptions): Promise<PkeyResult | null>;
 ```
 
-Defined in: [Middleware.ts:240](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L240)
+Defined in: [Middleware.ts:241](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L241)
 
 Intercept createMany()
 
@@ -351,7 +351,7 @@ Intercept createMany()
 update<T extends typeof DBModel>(this: InstanceType<typeof Middleware>, model: T, next: NextUpdate, conditions: Conds, values: readonly (readonly [Column<any, any>, any])[], options?: UpdateOptions): Promise<PkeyResult | null>;
 ```
 
-Defined in: [Middleware.ts:249](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L249)
+Defined in: [Middleware.ts:250](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L250)
 
 Intercept update()
 
@@ -384,7 +384,7 @@ Intercept update()
 updateMany<T extends typeof DBModel>(this: InstanceType<typeof Middleware>, model: T, next: NextUpdateMany, records: readonly (readonly (readonly [Column<any, any>, any])[])[], options?: UpdateManyOptions): Promise<PkeyResult | null>;
 ```
 
-Defined in: [Middleware.ts:259](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L259)
+Defined in: [Middleware.ts:260](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L260)
 
 Intercept updateMany()
 
@@ -416,7 +416,7 @@ Intercept updateMany()
 delete<T extends typeof DBModel>(this: InstanceType<typeof Middleware>, model: T, next: NextDelete, conditions: Conds, options?: DeleteOptions): Promise<PkeyResult | null>;
 ```
 
-Defined in: [Middleware.ts:268](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L268)
+Defined in: [Middleware.ts:269](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L269)
 
 Intercept delete()
 
@@ -448,7 +448,7 @@ Intercept delete()
 execute(this: InstanceType<typeof Middleware>, next: NextExecute, sql: string, params?: unknown[]): Promise<ExecuteResult>;
 ```
 
-Defined in: [Middleware.ts:277](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L277)
+Defined in: [Middleware.ts:278](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L278)
 
 Intercept execute()
 
@@ -473,7 +473,7 @@ Intercept execute()
 query<T extends typeof DBModel>(this: InstanceType<typeof Middleware>, model: T, next: NextQuery<T>, sql: string, params?: unknown[]): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [Middleware.ts:285](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L285)
+Defined in: [Middleware.ts:286](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Middleware.ts#L286)
 
 Intercept query()
 

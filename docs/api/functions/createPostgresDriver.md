@@ -6,7 +6,7 @@
 function createPostgresDriver(options: DBDriverOptions): PostgresDriver;
 ```
 
-Defined in: [drivers/postgres.ts:262](https://github.com/foo-ogawa/litedbmodel/blob/main/src/drivers/postgres.ts#L262)
+Defined in: [drivers/postgres.ts:265](https://github.com/foo-ogawa/litedbmodel/blob/main/src/drivers/postgres.ts#L265)
 
 Create a PostgreSQL driver instance
 
