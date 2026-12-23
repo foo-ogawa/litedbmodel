@@ -179,6 +179,7 @@ def test_registry_unknown_name_is_loud():
         resolve_pool(StatementIntent(write=False, db="ghost"), routing)
 
 
+# @verifies FR-307
 def test_resolve_pool_with_writer_scope_and_sticky():
     reader, writer = _FakePool("reader"), _FakePool("writer")
     routing = _routing(reader, writer)
@@ -338,6 +339,7 @@ class _CursorPool(ConnectionPool):
         self.released.append((conn["_pool"], destroy))
 
 
+# @verifies FR-501
 def test_configured_pool_applies_and_resets_session():
     cfg = resolve_connection_config(ConnectionConfig(driver="postgres", query_timeout=200, search_path="app"))
     base2 = _CursorPool("cfg2")

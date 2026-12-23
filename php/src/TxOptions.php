@@ -255,6 +255,7 @@ function retryableByTypedCode(\Throwable $error): bool
  * loss libpq reports has no code of its own (`HY000`, or class 08), and an error of another library has none
  * either; those are decided by the message (the phrasings of `src/connection-errors.ts` and of PDO).
  */
+// @implements FR-405
 function isConnectionError(\Throwable $error): bool
 {
     foreach (iterErrorChain($error) as $e) {

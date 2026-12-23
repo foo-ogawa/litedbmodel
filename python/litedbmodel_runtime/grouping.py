@@ -47,6 +47,7 @@ def _key_cell(v: Any) -> Any:
     return v
 
 
+# @implements FR-202
 def key_identity(values: Sequence[Any]) -> Any:
     """The key identity for dedupe/grouping — the key CELLS, not a rendering of them.
 
@@ -92,6 +93,7 @@ def group_by_key(
     return by_key
 
 
+# @implements FR-106
 def attach_to_parent(
     parent: Mapping[str, Any],
     pk_cols: Sequence[str],

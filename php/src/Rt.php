@@ -32,6 +32,7 @@ final class Rt
      * @param list<string> $columns
      * @return list<list<mixed>>
      */
+    // @implements FR-103, CR-001
     public static function query(string $sql, array $params, array $columns, bool $write = false, ?string $db = null): array
     {
         // context() and the placeholder render are looked at in place: a read of one row costs little else.
@@ -78,6 +79,7 @@ final class Rt
      * @param list<string> $columns
      * @return list<mixed>|null
      */
+    // @implements FR-101, FR-104
     public static function queryOptional(string $sql, array $params, array $columns, bool $write = false, ?string $db = null): ?array
     {
         $rows = self::query($sql, $params, $columns, $write, $db);
@@ -94,6 +96,7 @@ final class Rt
      * @param list<string> $columns
      * @return list<mixed>
      */
+    // @implements FR-102, FR-104
     public static function queryOne(string $sql, array $params, array $columns, bool $write = false, ?string $db = null): array
     {
         $rows = self::query($sql, $params, $columns, $write, $db);
@@ -110,6 +113,7 @@ final class Rt
      * @param list<string> $columns
      * @return list<list<mixed>>
      */
+    // @implements FR-803
     public static function queryRelation(string $sql, array $params, array $columns, int $limit, ?string $model, string $relation, ?string $db = null): array
     {
         $rows = self::query($sql, $params, $columns, false, $db);
@@ -141,6 +145,7 @@ final class Rt
      * @param list<array{0: bool, 1: string, 2: list<mixed>}> $frags `[skipped, sql, params]` in order
      * @param list<mixed> $tailParams
      */
+    // @implements FR-708
     public static function where(string $head, array &$params, string $lead, array $frags, string $tail = '', array $tailParams = []): string
     {
         $clause = '';

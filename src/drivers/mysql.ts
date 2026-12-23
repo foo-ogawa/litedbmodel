@@ -197,6 +197,7 @@ class MysqlConnection implements DBConnection {
     return mysqlTransactionEnded(this.connection, error);
   }
 
+  // @implements FR-503
   release(error?: Error | boolean): void {
     if (error) {
       this.connection.destroy();

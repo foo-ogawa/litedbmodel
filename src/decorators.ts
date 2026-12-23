@@ -443,6 +443,7 @@ function materializeString(family: string, v: unknown): string | null | undefine
  * @param sqlCast - SQL type family for casting in conditions / typed reads (e.g. `'uuid'`)
  * @param baseSqlType - §4.1 SQL-type token for a family that applies no cast (`@column.text()`)
  */
+// @implements FR-1001
 function createColumnDecorator<Value = unknown>(
   typeCast?: TypeCastFn,
   serialize?: SerializeFn,
@@ -583,6 +584,7 @@ function serializeJson(val: unknown, typeCast?: DriverTypeCast): unknown {
  * 
  * @category Decorators
  */
+// @implements FR-203
 export const column = Object.assign(
   // The bare `@column()` declared no type — it is rejected, with the migration in the message.
   (_columnNameOrOptions?: string | ColumnOptions): never => requireColumnFamily(),

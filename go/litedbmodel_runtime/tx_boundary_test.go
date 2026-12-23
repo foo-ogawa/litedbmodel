@@ -361,6 +361,7 @@ func TestTypedRetryablePathReachableThroughMappedFailure(t *testing.T) {
 	}
 }
 
+// @verifies FR-306
 func TestGuardOrderReadOnlyFirst(t *testing.T) {
 	// Read-only is rejected FIRST (more specific), even with no active tx.
 	e := CheckWriteAllowed("INSERT", "users", false, true)
@@ -494,6 +495,7 @@ func TestTransactionPanickingBodyRollsBackBeforeTheConnectionIsReused(t *testing
 }
 
 // rollbackOnly: a successful body ROLLBACKs (dry-run) but still returns its value; no Commit.
+// @verifies FR-310
 func TestTransactionRollbackOnlyReturnsValueButDoesNotCommit(t *testing.T) {
 	db, sink := openRec(t, "file:txb3?mode=memory&cache=shared")
 	defer db.Close()
@@ -617,6 +619,7 @@ func TestNonRetryableErrorDoesNotRetry(t *testing.T) {
 // A connection error raised BY the COMMIT statement leaves the outcome unknown (the server may have
 // committed before the response was lost), so re-running the body could write twice: the error is
 // surfaced as-is and the body runs exactly once.
+// @verifies FR-405
 func TestCommitStageConnectionErrorDoesNotRerunBody(t *testing.T) {
 	db, sink := openRec(t, "file:txb7?mode=memory&cache=shared")
 	defer db.Close()

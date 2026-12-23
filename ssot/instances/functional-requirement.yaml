@@ -1,0 +1,1552 @@
+id: FR-101
+level: L1
+name: "件数が 0 か 1 の操作は行か null を返す"
+description: "宣言から結果が高々 1 件と決まる生成コードの操作は、配列でなく行か null を返す。"
+type: functional
+priority: must
+category: return-shape
+acceptanceCriteria:
+  - id: FR-101-01
+    description: "limit: 1 の read は、行が無ければ null を返し、あればその行を返す"
+    verificationMethod: test
+  - id: FR-101-02
+    description: "主キーの全部の列に省けない = の条件がある read と、returning のある update・delete は、行か null を返す（view を除く）"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-102
+level: L1
+name: "件数が必ず 1 の操作は 1 件を返す"
+description: "宣言から結果が必ず 1 件と決まる生成コードの操作は、配列でなく 1 件を返す。"
+type: functional
+priority: must
+category: return-shape
+acceptanceCriteria:
+  - id: FR-102-01
+    description: "行を返さない作成・更新・削除は、要約（changes）を返す"
+    verificationMethod: test
+  - id: FR-102-02
+    description: "returning のある create（onConflictAction が ignore でない）は、行を返す"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-103
+level: L1
+name: "件数が決まらない操作は配列を返す"
+description: "宣言から件数が決まらない操作は、該当が 0 件でも配列を返す。"
+type: functional
+priority: must
+category: return-shape
+acceptanceCriteria:
+  - id: FR-103-01
+    description: "createMany・updateMany の returning、limit をパラメータで受ける read、省ける条件だけの read は配列を返し、該当が無ければ空の配列を返す"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-104
+level: L1
+name: "件数が宣言と違う時は失敗する"
+description: "返る行の件数が宣言と違う時は、値を返さず OP_FAILED の失敗にする。"
+type: functional
+priority: must
+category: return-shape
+acceptanceCriteria:
+  - id: FR-104-01
+    description: "returning のある create で行が返らない時は OP_FAILED になる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-105
+level: L1
+name: "親が 0 件の時は関連の SQL を実行しない"
+description: "親の行が 0 件の時と、親のキーが全て NULL の時は、その関連の SQL を実行せず、関連は空になる。"
+type: functional
+priority: must
+category: return-shape
+acceptanceCriteria:
+  - id: FR-105-01
+    description: "親が 0 件の読み取りで、middleware に届く文は親の 1 文だけになる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-106
+level: L1
+name: "同じ子を持つ親には別々の値を返す"
+description: "1 つの子の行を複数の親が持つ時、親ごとの値は独立している。"
+type: functional
+priority: must
+category: return-shape
+acceptanceCriteria:
+  - id: FR-106-01
+    description: "片方の親の子を書き換えても、もう片方の親の子は変わらない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-201
+level: L1
+name: "列の型ごとの値は値の表のとおりに返す"
+description: "DB と列の型ごとに、読み取り・書き込み・検索の値は値の表のとおりで、言語で変わらない。値の表で言語ごとの値を定めた型だけを例外とする。"
+type: functional
+priority: must
+category: values
+acceptanceCriteria:
+  - id: FR-201-01
+    description: "値の表の全部の型と値を、5 言語 × 3 DB で読み、同じ値を返す"
+    verificationMethod: test
+  - id: FR-201-02
+    description: "値の表の値を書き込むと、DB の文字列表現と読み戻した値が表のとおりになる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-202
+level: L1
+name: "値の表の型の列で親子を結べる"
+description: "関連のキーに使う型では、親子の結び付けが言語と DB で同じになる。"
+type: functional
+priority: must
+category: values
+acceptanceCriteria:
+  - id: FR-202-01
+    description: "キーに使う型ごとに、親と子が正しく結ばれる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-301
+level: L1
+name: "同じトランザクションの文は 1 つずつ実行する"
+description: "同じトランザクションの中で同時に呼んでも、文は 1 つずつ実行され、全部の呼び出しが結果を返す。同時に呼べない言語・入口は対象外とする。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-301-01
+    description: "同じトランザクションの中の同時の呼び出しが、全部正しい結果を返し、その後の書き込みが確定する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-302
+level: L1
+name: "終わったトランザクションの後の文は断る"
+description: "トランザクションの本体に渡した ctx を終了後に使うと、文を実行せずに失敗する。ctx を本体の外に持ち出せない言語・入口は対象外とする。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-302-01
+    description: "終了後の ctx で書き込みを呼ぶと失敗し、DB は変わらない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-303
+level: L1
+name: "本体の失敗と取り消しは書き込みを残さない"
+description: "本体が例外で終わったトランザクションは取り消し、正常に終わったものは確定する。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-303-01
+    description: "正常に終わると書き込みが残る"
+    verificationMethod: test
+  - id: FR-303-02
+    description: "本体が例外を投げると、本体の書き込みは 1 件も残らない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-304
+level: L1
+name: "入れ子のトランザクションは外側に合流する"
+description: "トランザクションの中で始めたトランザクションは、外側と一緒に確定または取り消される。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-304-01
+    description: "内側の書き込みは、外側の取り消しで取り消される"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-401
+level: L1
+name: "DB の失敗は 3 つの DB で同じ種類になる"
+description: "失敗した文は、PostgreSQL・MySQL・SQLite で同じ kind と constraint になる。判定は DB のコード（SQLSTATE・エラー番号・SQLite のコード）で行う。"
+type: functional
+priority: must
+category: failure
+acceptanceCriteria:
+  - id: FR-401-01
+    description: "一意・NOT NULL・CHECK の違反は constraint_violation、外部キーの違反は foreign_key_violation になる"
+    verificationMethod: test
+  - id: FR-401-02
+    description: "デッドロック・直列化の失敗・MySQL のロック待ちの時間切れ・SQLite の busy は retryable になる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-402
+level: L1
+name: "失敗から種類を取り出せる"
+description: "各言語は、失敗から kind と constraint を取り出す関数を持ち、driver の元の失敗も取り出せる。"
+type: functional
+priority: must
+category: failure
+acceptanceCriteria:
+  - id: FR-402-01
+    description: "5 言語で、生成コードと手で書いた呼び出しの失敗から kind と constraint を取り出せる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-403
+level: L1
+name: "失敗した文の後も次の文を実行できる"
+description: "文が失敗した後も、接続は次の文を実行できる状態にある。"
+type: functional
+priority: must
+category: failure
+acceptanceCriteria:
+  - id: FR-403-01
+    description: "失敗の直後の読み取りが、正しい結果を返す"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-404
+level: L1
+name: "litedbmodel が作る失敗の文に値を入れない"
+description: "litedbmodel が自分で作る失敗の文には、引数と列の値を入れない。DB と driver が作る文は対象外。"
+type: functional
+priority: must
+category: failure
+acceptanceCriteria:
+  - id: FR-404-01
+    description: "値を含む操作が失敗しても、litedbmodel が作る文にその値が現れない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-405
+level: L1
+name: "結果が分からない文はやり直さない"
+description: "接続の失敗とデッドロック・直列化の失敗は、トランザクション全体を新しい接続でやり直す。COMMIT の中の接続の失敗と、利用者が直接実行したトランザクションの外の書き込みはやり直さない。やり直すかは DB の番号で判定する。"
+type: functional
+priority: must
+category: retry
+acceptanceCriteria:
+  - id: FR-405-01
+    description: "retryable の失敗は、retryLimit まで func 全体をやり直す"
+    verificationMethod: test
+  - id: FR-405-02
+    description: "COMMIT の中の接続の失敗は、やり直さずに失敗を返す"
+    verificationMethod: test
+  - id: FR-405-03
+    description: "利用者が直接実行したトランザクションの外の書き込みは送り直さない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-501
+level: L1
+name: "接続の設定を次の利用者に残さない"
+description: "文やトランザクションのために変えた接続の設定は、失敗した場合も含めて、pool に返す前に元に戻す。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-501-01
+    description: "設定を付けた文が失敗した後の文は、既定の設定で実行される"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-502
+level: L1
+name: "暗号化の指定に従う"
+description: "接続の暗号化の指定がある時は、指定のとおりに接続し、指定を満たせない場合は接続を失敗にする。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-502-01
+    description: "PostgreSQL の require の指定で、TLS を使わないサーバーへの接続は失敗する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-503
+level: L1
+name: "途中で捨てた接続は次の利用者に渡らない"
+description: "取り消し・期限切れ・途中の失敗で使えるか分からなくなった接続は、pool に返さずに閉じる。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-503-01
+    description: "取り消した文の後の文が、正しい結果を返す"
+    verificationMethod: test
+  - id: FR-503-02
+    description: "切断の後の文が、新しい接続で成功する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-504
+level: L1
+name: "入口の同期・非同期は言語と DB で決まる"
+description: "TypeScript の PostgreSQL・MySQL と Rust の入口は非同期、TypeScript の SQLite・Go・Python・PHP の入口は同期。Rust は同期で呼ぶための包みを持つ。"
+type: functional
+priority: must
+category: entry
+acceptanceCriteria:
+  - id: FR-504-01
+    description: "非同期の Handler から呼んでも失敗しない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-505
+level: L1
+name: "接続が 1 本の pool で止まらない"
+description: "接続の上限が 1 の pool でも、親子の読み取りと、失敗の後の文が完了する。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-505-01
+    description: "上限 1 の pool で、親子孫の読み取り・失敗・トランザクションが完了する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-305
+level: L1
+name: "書き込みは有効なトランザクションの中だけで実行する"
+description: "書き込みと宣言された文は、その文が動く接続の束で有効なトランザクションが開いている時だけ実行する。それ以外は、SQL を出さず、middleware も呼ばず、接続も取り出さずにエラーにする。利用者が SQL を直接書いて実行する口は対象外。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-305-01
+    description: "5 言語の生成コードで、トランザクションの外の書き込みは write_outside_transaction で失敗し、SQL が 1 つも出ない"
+    verificationMethod: test
+  - id: FR-305-02
+    description: "利用者が driver で始めたトランザクションは、driver が状態を持つ場合に有効と扱う"
+    verificationMethod: test
+  - id: FR-305-03
+    description: "別の接続の束のトランザクションの中の書き込みは失敗する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-306
+level: L1
+name: "読み取り専用の範囲の書き込みはエラーにする"
+description: "読み取り専用の範囲の中の書き込みは、トランザクションの有無より先に判定してエラーにする。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-306-01
+    description: "読み取り専用の範囲の書き込みは write_in_read_only_context で失敗し、SQL が出ない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-307
+level: L1
+name: "トランザクションの中の文は writer の 1 本の接続で実行する"
+description: "トランザクションの中の文は、読み取りも書き込みも writer の同じ接続で実行する。外の読み取りは reader、確定の後の一定時間は writer で実行する。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-307-01
+    description: "読み書きの接続先を分けた構成で、トランザクションの中の文は全部 writer に届く"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-308
+level: L1
+name: "DBModel の接続とトランザクションは設定を持つクラスごとに分ける"
+description: "setConfig をしたモデルは、自分の接続の束とトランザクションを持ち、ほかの持ち主のトランザクションの接続に文を流さない。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-308-01
+    description: "別の設定のモデルの書き込みは、DBModel のトランザクションの中ではエラーになる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-309
+level: L1
+name: "setConfig のやり直しは前の設定を引き継がない"
+description: "setConfig をやり直した時は、既定値と新しい指定だけから設定を作る。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-309-01
+    description: "前の writer の指定が、やり直した後の設定に残らない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-203
+level: L1
+name: "DBModel の読み取りは列の decorator の型の値を返す"
+description: "DBModel の find は、列の decorator が決める型の値を返す。整数は bigint、NUMERIC・DECIMAL は正確な小数の文字列、日時は列の文字列のまま（時刻帯を変換しない）、DATE は YYYY-MM-DD、JSON は解析した値。"
+type: functional
+priority: must
+category: values
+acceptanceCriteria:
+  - id: FR-203-01
+    description: "decorator の型ごとに、読み取った値がその型になる"
+    verificationMethod: test
+  - id: FR-203-02
+    description: "整数は丸めずに返る"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-204
+level: L1
+name: "生成コードは宣言と違う型の値を失敗にする"
+description: "生成コードは、宣言の型に直せない値を TYPE_MISMATCH、結果に無い列を MISSING_PROP の失敗にする。"
+type: functional
+priority: must
+category: values
+acceptanceCriteria:
+  - id: FR-204-01
+    description: "NULL を許さない欄に NULL が来ると失敗する"
+    verificationMethod: test
+  - id: FR-204-02
+    description: "宣言と違う型の値は、値を返さず失敗する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-310
+level: L1
+name: "rollbackOnly は本体を実行して取り消す"
+description: "rollbackOnly を指定したトランザクションは、本体を実行した後に取り消し、本体の戻り値を返す。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-310-01
+    description: "戻り値が返り、本体の書き込みは残らない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-311
+level: L1
+name: "未完了の文がある本体の決着は失敗にする"
+description: "本体が決着した時点で、そのトランザクションの接続の文が未完了なら、確定せずに取り消して TransactionClosedError にし、やり直さない。並行して文を出せる言語だけを対象にする。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-311-01
+    description: "await していない文を残した本体は TransactionClosedError になり、書き込みは残らない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-312
+level: L1
+name: "SQLite の重なるトランザクションは順に実行する"
+description: "SQLite の 1 本の接続では、重なったトランザクションを順に実行し、外の文は開いているトランザクションの終わりを待つ。待ちが timeout を超えるとエラーにする。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-312-01
+    description: "重なるトランザクションが全部確定する"
+    verificationMethod: test
+  - id: FR-312-02
+    description: "timeout を超える待ちはエラーになる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-313
+level: L1
+name: "確保した接続のトランザクションは接続を解放しない"
+description: "acquireConnection で確保した接続を渡した transaction は、その接続で実行し、確定や取り消しの後も接続を解放しない。"
+type: functional
+priority: must
+category: transaction
+acceptanceCriteria:
+  - id: FR-313-01
+    description: "transaction の後も、確保した接続は使える"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-406
+level: L1
+name: "トランザクションの外で送り直すのは読み取りだけの文"
+description: "トランザクションの外で接続の失敗の後に送り直すのは、確かに読み取りだけの文に限る。関数を呼ぶ SELECT と、FOR UPDATE・FOR SHARE・INTO の SELECT、書き込みは送り直さない。"
+type: functional
+priority: must
+category: retry
+acceptanceCriteria:
+  - id: FR-406-01
+    description: "読み取りだけの文は送り直す"
+    verificationMethod: test
+  - id: FR-406-02
+    description: "関数を呼ぶ SELECT と書き込みは 1 回だけ送る"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-407
+level: L1
+name: "接続の失敗の後のやり直しは確認した接続で行う"
+description: "接続の失敗の後のやり直しは、SELECT 1 に応答した接続で行う。応答しない接続は pool に返さずに閉じる。"
+type: functional
+priority: must
+category: retry
+acceptanceCriteria:
+  - id: FR-407-01
+    description: "確認に失敗した接続を閉じ、次の接続でやり直す"
+    verificationMethod: test
+  - id: FR-407-02
+    description: "retryLimit 本の接続がすべて失敗すると、確認の失敗を返す"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-506
+level: L1
+name: "トランザクションの外の execute は文の内容で振り分ける"
+description: "トランザクションの外の DBModel.execute は、確かに読み取りだけの文を reader に、それ以外の文を writer に送る。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-506-01
+    description: "書き込みの文は writer に届き、reader に届かない"
+    verificationMethod: test
+  - id: FR-506-02
+    description: "読み取りの文は reader に届く"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-507
+level: L1
+name: "withWriter の中の読み取りは writer で実行する"
+description: "withWriter の中の読み取りは writer の接続で実行する。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-507-01
+    description: "withWriter の中の find と execute の SELECT が writer に届く"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-508
+level: L1
+name: "確定の後の writer の固定はその要求だけ"
+description: "確定の後に読み取りを writer で実行する固定は、確定した要求だけに効く。ほかの要求と、要求の範囲の外の読み取りは reader で実行する。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-508-01
+    description: "同時の別の要求の読み取りは reader に届く"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-509
+level: L1
+name: "writerConfig で省いた項目は main の設定を使う"
+description: "writerConfig で指定していない項目は、main の設定の値を使う。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-509-01
+    description: "writerConfig に書かない項目が main の値で writer に適用される"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-510
+level: L1
+name: "queryTimeout はサーバー側の時間切れになる"
+description: "DBConfig の queryTimeout（秒）は、サーバー側の文の時間切れになる。指定が無い時、DBModel の PostgreSQL は 30 秒、MySQL は時間切れなし。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-510-01
+    description: "queryTimeout を超える文は失敗する"
+    verificationMethod: test
+  - id: FR-510-02
+    description: "指定が無い時の既定値が PostgreSQL 30 秒、MySQL 無しになる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-511
+level: L1
+name: "prepared statement は指定のとおりに使う"
+description: "PostgreSQL の DBModel は同じ文の 2 回目から prepared statement を使い、preparedStatements: false で使わない。準備するのは 1000 種類の文までで、複数の文をつないだ物は準備しない。生成コードは preparedStatements: true の時だけ使う。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-511-01
+    description: "DBModel は 2 回目から準備し、false では準備しない"
+    verificationMethod: test
+  - id: FR-511-02
+    description: "生成コードは指定が無ければ準備しない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-512
+level: L1
+name: "接続の待ちは timeout で失敗する"
+description: "pool の接続がすべてトランザクションに使われている時に追加の接続を求めると、timeout の後に失敗し、そのトランザクションは取り消される。"
+type: functional
+priority: must
+category: connection
+acceptanceCriteria:
+  - id: FR-512-01
+    description: "timeout の後にエラーになり、書き込みは残らない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-601
+level: L1
+name: "書き込みは returning を指定した時だけ主キーを返す"
+description: "DBModel の create・update・delete などの書き込みは、既定では null を返し、returning: true の時は書いた行の主キーの列と値（PkeyResult）を返す。"
+type: functional
+priority: must
+category: write
+acceptanceCriteria:
+  - id: FR-601-01
+    description: "returning: true の create・update・delete が主キーを返す"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-602
+level: L1
+name: "返る主キーはその呼び出しが書いた行だけ"
+description: "PkeyResult は、その呼び出しが書いた行だけを重複なく含み、書いた行が無ければ values が空になる。MySQL でも同じ。"
+type: functional
+priority: must
+category: write
+acceptanceCriteria:
+  - id: FR-602-01
+    description: "ほかの行やほかの利用者の行が混ざらない"
+    verificationMethod: test
+  - id: FR-602-02
+    description: "対象が無い時は values が空になる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-603
+level: L1
+name: "findById は PkeyResult の行を読める"
+description: "findById は PkeyResult の形の主キー（複合キーを含む）を受け、その行を返す。"
+type: functional
+priority: must
+category: write
+acceptanceCriteria:
+  - id: FR-603-01
+    description: "create の結果をそのまま findById に渡すと、作った行が返る"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-604
+level: L1
+name: "SKIP と undefined の列は書かない"
+description: "書き込みで値が SKIP か undefined の列は書かない。作成では DB の既定値になり、更新では今の値が残る。null は NULL を書く。"
+type: functional
+priority: must
+category: write
+acceptanceCriteria:
+  - id: FR-604-01
+    description: "create・createMany で省いた列は DB の既定値になる"
+    verificationMethod: test
+  - id: FR-604-02
+    description: "update・updateMany で省いた列は変わらない"
+    verificationMethod: test
+  - id: FR-604-03
+    description: "null を渡した列は NULL になる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-605
+level: L1
+name: "updateMany はキーの列が無い行を断る"
+description: "updateMany の行に keyColumns の列が無い（または SKIP・undefined の）時は、エラーにする。"
+type: functional
+priority: must
+category: write
+acceptanceCriteria:
+  - id: FR-605-01
+    description: "キーの無い行を含む呼び出しは失敗する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-606
+level: L1
+name: "作成の衝突は onConflict の指定に従う"
+description: "onConflict を指定した作成は、衝突した行を、ignore の指定では書かずに返さず、update の指定では指定の列を更新する。"
+type: functional
+priority: must
+category: write
+acceptanceCriteria:
+  - id: FR-606-01
+    description: "ignore で衝突した行は変わらず、結果に含まれない"
+    verificationMethod: test
+  - id: FR-606-02
+    description: "update で衝突した行は指定の列が更新される"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-701
+level: L1
+name: "条件の SKIP は WHERE から外す"
+description: "条件の値が SKIP の要素は WHERE に含めない。値が undefined の条件は、どの行にも一致しない。"
+type: functional
+priority: must
+category: condition
+acceptanceCriteria:
+  - id: FR-701-01
+    description: "SKIP の条件は SQL に現れない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-702
+level: L1
+name: "sql タグに埋め込んだ値は引数として束ねる"
+description: "sql タグに埋め込んだ値は SQL の文に入れず引数として束ねる。列とモデルは名前として埋め込み、配列は要素ごとの placeholder に展開する。"
+type: functional
+priority: must
+category: condition
+acceptanceCriteria:
+  - id: FR-702-01
+    description: "値を埋め込んでも SQL の文に値が現れない"
+    verificationMethod: test
+  - id: FR-702-02
+    description: "配列は要素の数の placeholder になる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-703
+level: L1
+name: "文字列と引用名とコメントの中の ? は置き換えない"
+description: "SQL の ? は、文字列・引用した名前・コメントの中を除いて placeholder にする。"
+type: functional
+priority: must
+category: condition
+acceptanceCriteria:
+  - id: FR-703-01
+    description: "文字列の中の ? はそのまま DB に届く"
+    verificationMethod: test
+  - id: FR-703-02
+    description: "5 言語で同じ番号になる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-704
+level: L1
+name: "makeLikeString は LIKE の特殊文字を文字として扱う"
+description: "makeLikeString は %・_・バックスラッシュを escape したパターンを作る。"
+type: functional
+priority: must
+category: condition
+acceptanceCriteria:
+  - id: FR-704-01
+    description: "特殊文字を含む語が、その文字を含む行だけに一致する。SQLite では条件に ESCAPE を書いた時に限る"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-705
+level: L1
+name: "サブクエリの条件は指定の列の組で外側の行を絞る"
+description: "inSubquery・notInSubquery・exists・notExists は、指定の列の組（複合キーを含む）と parentRef の参照で外側の行を絞る。"
+type: functional
+priority: must
+category: condition
+acceptanceCriteria:
+  - id: FR-705-01
+    description: "IN・NOT IN・EXISTS・NOT EXISTS の結果が条件のとおりになる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-706
+level: L1
+name: "モデルの filter は今ある行を対象にする操作すべてに掛かる"
+description: "model の filter は、find・findOne・count・findById・update・delete・updateMany・関連の読み取り・生成コードの操作の条件に AND で加える。作成と手書きの SQL には加えない。"
+type: functional
+priority: must
+category: condition
+acceptanceCriteria:
+  - id: FR-706-01
+    description: "filter に合わない行は読み取りにも書き込みにも現れない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-707
+level: L1
+name: "filter だけでは書き込む行を選ばない"
+description: "update・delete は自分の条件を必要とし、filter だけでは実行しない。"
+type: functional
+priority: must
+category: condition
+acceptanceCriteria:
+  - id: FR-707-01
+    description: "条件の無い update・delete は失敗する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-708
+level: L1
+name: "生成コードの省ける条件は値が無い時に外す"
+description: "生成コードの省ける条件は、呼び出しで値を渡さない時に WHERE と引数の両方から外す。"
+type: functional
+priority: must
+category: condition
+acceptanceCriteria:
+  - id: FR-708-01
+    description: "省いた条件は文と引数に現れない"
+    verificationMethod: test
+  - id: FR-708-02
+    description: "全部を省くと元の文のまま実行する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-709
+level: L1
+name: "QUERY を持つモデルは読み取り専用"
+description: "QUERY を持つモデルの find は、QUERY の結果に条件を加えて読み、書き込みは失敗する。"
+type: functional
+priority: must
+category: condition
+acceptanceCriteria:
+  - id: FR-709-01
+    description: "find の条件が QUERY の結果に適用される"
+    verificationMethod: test
+  - id: FR-709-02
+    description: "書き込みは失敗する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-801
+level: L1
+name: "関連の読み取りは親の件数に依らず 1 文"
+description: "同じ読み取りで得た行の関連は、親の件数に依らず、関連ごとに 1 つの文でまとめて読む。"
+type: functional
+priority: must
+category: relation
+acceptanceCriteria:
+  - id: FR-801-01
+    description: "複数の親の関連を順に読んでも、子の SQL は 1 回だけ出る"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-802
+level: L1
+name: "関連の limit は親ごとに効く"
+description: "関連の limit は、親のキーごとに、order の順の先頭からその件数を返す。"
+type: functional
+priority: must
+category: relation
+acceptanceCriteria:
+  - id: FR-802-01
+    description: "各親が自分の子の先頭 N 件を受け取る"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-803
+level: L1
+name: "件数の上限を超える読み取りは失敗する"
+description: "findHardLimit と hasManyHardLimit（関連ごとの上書きを含む）を超える読み取りは LimitExceededError にする。null は検査しない。"
+type: functional
+priority: must
+category: relation
+acceptanceCriteria:
+  - id: FR-803-01
+    description: "上限を超えると失敗し、上限以下は成功する"
+    verificationMethod: test
+  - id: FR-803-02
+    description: "createDBBase の上限はほかの base に影響しない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-901
+level: L1
+name: "middleware の状態は要求ごとに独立する"
+description: "Middleware.run の範囲ごとに middleware の状態の写しを持ち、同時の要求の状態は混ざらない。"
+type: functional
+priority: must
+category: middleware
+acceptanceCriteria:
+  - id: FR-901-01
+    description: "別の範囲で変えた状態が見えない"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-902
+level: L1
+name: "SQL は登録した middleware を通る"
+description: "DBModel と生成コードが実行する SQL は、登録した SQL の層の middleware を通る。"
+type: functional
+priority: must
+category: middleware
+acceptanceCriteria:
+  - id: FR-902-01
+    description: "登録した middleware が、実行する文と引数を受け取る"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-903
+level: L1
+name: "SQL の middleware は先に登録した物を外側にする"
+description: "SQL の middleware は、先に登録した物を外側にして呼ぶ。順は 5 言語で同じ。"
+type: functional
+priority: must
+category: middleware
+acceptanceCriteria:
+  - id: FR-903-01
+    description: "A、B の順に登録した時、A の前処理、B の前処理、実行、B の後処理、A の後処理の順になる"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: FR-1001
+level: L1
+name: "モデルは decorator の方式と build の道具に依らず同じになる"
+description: "同じモデルの定義は、legacy と標準の decorator のどちらでも、tsc・esbuild などのどの道具で変換しても同じモデルになる。"
+type: functional
+priority: must
+category: model
+acceptanceCriteria:
+  - id: FR-1001-01
+    description: "4 通りの組で、登録される列とメタが一致する"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []

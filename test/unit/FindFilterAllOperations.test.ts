@@ -1,5 +1,6 @@
 /**
  * A model's default filter (`@model({ filter })`) applies to EVERY operation that addresses its existing
+ // @verifies FR-706
  * rows — find / findOne / count / findById / update / delete / updateMany — ANDed after the operation's
  * own conditions as one group. A write still needs conditions of its own: the filter alone never selects
  * the rows to write.
@@ -43,6 +44,7 @@ describe('the default filter applies to every operation', () => {
     expect((await Note.findById({ values: [[1], [2], [3]] })).map((n) => n.id).sort()).toEqual([1, 3]);
   });
 
+  // @verifies FR-706
   it('update writes only the rows the filter admits', async () => {
     await Base.transaction(async () => {
       await Note.update([[Note.id, [1, 2]]] as never, [[Note.body, 'edited']] as never);
@@ -77,6 +79,7 @@ describe('the default filter applies to every operation', () => {
     expect((await allRows()).map((r) => r.body)).toEqual(['one', 'archived', 'live']);
   });
 
+  // @verifies FR-707
   it('a write still needs conditions of its own', async () => {
     await expect(Base.transaction(async () => Note.update([] as never, [[Note.body, 'x']] as never))).rejects.toThrow(
       'UPDATE requires conditions',

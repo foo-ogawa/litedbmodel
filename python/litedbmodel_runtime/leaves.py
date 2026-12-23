@@ -179,6 +179,7 @@ def _effective_statement(ports: Mapping[str, Any], plan: Any) -> Tuple[str, List
     return dynamic_where(sql_port, params, unboxed, lead, tail, tail_params)
 
 
+# @implements FR-708
 def dynamic_where(
     head: str,
     params: Sequence[Any],

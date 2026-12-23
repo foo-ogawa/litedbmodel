@@ -721,6 +721,8 @@ final class PdoTxConnection implements PositionalConnection
  * is still seen, and the per-scope registry override ({@see withMiddlewareScope()}) is honored.
  * Empty source ⇒ still a byte-identical passthrough (the conformance/livedb runners register none).
  */
+// @implements FR-902
+// @implements FR-903
 final class MiddlewareChain
 {
     /**
@@ -1217,6 +1219,7 @@ function rollbackWith(mixed $value): TxDecision
  * @param list<string> $before isolation statements run BEFORE `BEGIN` (MySQL SET)
  * @param list<string> $after  isolation statements run AFTER `BEGIN` (PG SET)
  */
+// @implements FR-303
 function withTransactionDecided(ExecutionContext $ctx, callable $body, array $before = [], array $after = []): mixed
 {
     return withTransactionConnection($ctx, static fn (): mixed => transactionAttempt($ctx, $body, $before, $after, 0));
@@ -1290,6 +1293,8 @@ function answers(PdoConnection $conn): bool
  * @param list<string> $before
  * @param list<string> $after
  */
+// @implements FR-403, FR-405
+// @implements FR-310
 function transactionAttempt(ExecutionContext $ctx, callable $body, array $before, array $after, int $checkAttempts): mixed
 {
     // NESTED-TX JOIN (mirror the TS withTransactionAsync / v1 :2794): already inside a tx on this ctx's
@@ -1498,6 +1503,7 @@ function ambientReadOnly(): bool
  *
  * @param string|null $db the database the write names
  */
+// @implements FR-305, FR-306
 function checkWriteAllowed(ExecutionContext $ctx, ?string $operation = null, ?string $model = null, ?string $db = null): void
 {
     if (TxAmbient::$readOnly || $ctx->readOnly()) {
@@ -1562,6 +1568,7 @@ function runGuarded(ExecutionContext $ctx, string $sql, array $params, string $o
  *
  * @param callable():mixed $fn
  */
+// @implements FR-304
 function transaction(
     ExecutionContext $ctx,
     callable $fn,

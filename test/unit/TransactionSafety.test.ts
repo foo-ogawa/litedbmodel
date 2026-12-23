@@ -48,6 +48,7 @@ describe('PostgresConnection leased client error handling', () => {
     return driver;
   }
 
+  // @verifies FR-503
   it('does not crash on client "error" while leased and destroys the connection on release', async () => {
     const client = Object.assign(new EventEmitter(), { query: vi.fn(), release: vi.fn() });
     const conn = await makeDriver(client).getConnection();
@@ -97,6 +98,7 @@ describe('PostgresDriver pool statement_timeout', () => {
 });
 
 describe('driver executeWrite does not re-send a write after a connection error', () => {
+  // @verifies FR-405
   it('postgres: throws the connection error after one attempt (a read is still retried)', async () => {
     const driver = new PostgresDriver({
       config: { host: 'tx-safety-write-host', port: 5432, database: 'tx_safety_db', user: 'test', password: 'test' },
@@ -214,6 +216,7 @@ describe('DBModel.transaction (v1 branch)', () => {
     expect(getConnection.mock.calls).toEqual([[undefined], [4], [undefined]]);
   });
 
+  // @verifies FR-302
   it('rejects queries through the transaction connection after func has settled', async () => {
     const query = vi.fn(async (_sql: string) => ({ rows: [], rowCount: 0 }));
     const connection = { query, release: vi.fn() };
@@ -336,6 +339,7 @@ describe('DBModel.transaction (v1 branch)', () => {
       expect(connection.release).toHaveBeenCalledWith(true);
     });
 
+    // @verifies FR-311
     it('fails with TransactionClosedError (cause = the body error) and does not retry when a retryable body error leaves a query unfinished', async () => {
       const { connection, log, finishSlow } = makeSlowConnection();
       const { TxModel, assertV1Route } = makeModel(connection);

@@ -360,6 +360,7 @@ describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => 
     expect(sessionStatements(resolveConnectionConfig({}))).toEqual([]);
   });
 
+  // @verifies FR-510
   it('queryTimeout FIRES a real server statement timeout on a slow query (PG)', async () => {
     // A configured pool over live PG with a 200ms statement_timeout.
     // (pg's statement_timeout is set at pool construction by pgPoolFactory, so build the pool through it)

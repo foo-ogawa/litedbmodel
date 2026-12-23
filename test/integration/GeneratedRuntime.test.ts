@@ -98,6 +98,7 @@ describe('values', () => {
     expect(stringListField(step, row.none, 'none')).toEqual([]);
   });
 
+  // @verifies FR-204
   it('an array that is NULL: the reader of a nullable column gives null, the other fails', async () => {
     const [row] = await onPg.query(onPg.statement('SELECT NULL::int8[] AS a'), []);
     expect(optIntList(step, row.a, 'a')).toBeNull();

@@ -182,6 +182,7 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - PostgreSQL', () => {
       expect(bob?.score).toBe(30);  // Retained
     });
 
+    // @verifies FR-604
     it('should handle null values distinct from SKIP', async () => {
       await PgSkipTest.transaction(async () => {
         await PgSkipTest.updateMany([

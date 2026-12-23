@@ -93,6 +93,7 @@ impl Error for SqlFailure {
 ///     other => other.map_err(Into::into),
 /// }
 /// ```
+// @implements FR-402
 pub fn sql_failure_of<'a>(error: &'a (dyn Error + 'static)) -> Option<&'a SqlFailure> {
     chain(error).find_map(|e| e.downcast_ref())
 }
@@ -168,6 +169,7 @@ pub(crate) fn driver_code(error: &(dyn Error + 'static)) -> Option<DriverCode> {
 }
 
 /// What a code means; the same table in every language of this library. A code that is not here is a `driver_error`.
+// @implements FR-401
 fn classify(code: &DriverCode) -> Option<(&'static str, Option<ConstraintKind>)> {
     use ConstraintKind::*;
     const CONSTRAINT: &str = "constraint_violation";
@@ -345,6 +347,7 @@ impl Error for LimitExceededError {}
 
 /// A statement returned another number of rows than the declared one.
 #[derive(Debug, Clone)]
+// @implements FR-404
 pub struct RowCountError(pub(crate) &'static str);
 impl std::fmt::Display for RowCountError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

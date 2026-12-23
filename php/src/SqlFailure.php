@@ -61,6 +61,7 @@ final class SqlFailure extends \RuntimeException
      * write that was refused ({@see WriteOutsideTransactionError}, {@see WriteInReadOnlyContextError}) and a
      * transaction the database rolled back ({@see TransactionRolledBackError}) are one, with their own `$kind`.
      */
+    // @implements FR-402
     public static function of(\Throwable $e): ?self
     {
         foreach (iterErrorChain($e) as $cause) {
@@ -104,6 +105,7 @@ final class SqlFailure extends \RuntimeException
      * Build a SqlFailure from a resolved `SQLITE_*` code + message (errors.ts `mapSqliteError` code path). The
      * message embeds the `[SQLITE_*]` tag.
      */
+    // @implements FR-401
     public static function fromCode(string $code, string $message, ?\Throwable $wrapped = null): self
     {
         $tagged = "[{$code}] {$message}";

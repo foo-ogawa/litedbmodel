@@ -153,6 +153,7 @@ describe.skipIf(skipIntegrationTests)('Concurrent requests in one process (PG)',
     }
   }
 
+  // @verifies FR-508
   it('writer-sticky is per request on the SCP path', async () => {
     await stickyScenario();
   });

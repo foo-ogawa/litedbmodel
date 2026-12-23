@@ -73,6 +73,7 @@ final class RtLiveTest extends TestCase
     }
 
     /** @dataProvider dialects */
+    // @verifies FR-101, FR-102, FR-104
     public function testTheRowCountIsTheDeclaredOne(string $dialect): void
     {
         [$db, $t] = self::people($dialect);
@@ -122,6 +123,7 @@ final class RtLiveTest extends TestCase
     }
 
     /** @dataProvider dialects */
+    // @verifies FR-708
     public function testOptionalPredicatesAreAssembledPerCall(string $dialect): void
     {
         [$db, $t] = self::people($dialect);
@@ -373,6 +375,7 @@ final class RtLiveTest extends TestCase
         }
     }
 
+    // @verifies FR-404
     public function testAMalformedPayloadIsNamedByItsTypeNotItsValue(): void
     {
         $e = self::errorOf(static fn () => self::on(new \PDO('sqlite::memory:'), 'sqlite', static fn () => Leaves::executeSQL(['sql' => ['a secret value'], 'params' => []])));

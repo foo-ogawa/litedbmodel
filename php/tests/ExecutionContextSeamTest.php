@@ -78,6 +78,7 @@ final class ExecutionContextSeamTest extends TestCase
 
     // ── Middleware fold: outermost-first ordering around next ───────────────────
 
+    // @verifies FR-903
     public function testMiddlewareFoldOrder(): void
     {
         $order = [];

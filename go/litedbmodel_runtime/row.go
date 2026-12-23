@@ -270,6 +270,7 @@ func (r *Row) Int(i int, model, field string) (int64, error) {
 }
 
 // OptInt reads a nullable integer column.
+// @implements FR-204
 func (r *Row) OptInt(i int, model, field string) (*int64, error) {
 	if v, ok := r.cells[i].(int64); ok {
 		value := v // only a value of the declared type is moved to the heap

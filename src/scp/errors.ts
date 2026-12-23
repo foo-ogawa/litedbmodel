@@ -70,6 +70,7 @@ export type LimitExceededContext = 'find' | 'relation';
  * NOT a {@link SqlFailure}: a runaway guard is a litedbmodel-level policy error, not a mapped driver
  * failure, and it carries no `SQLITE_*` code (so `reErrorToSqlFailure` propagates it unchanged).
  */
+// @implements FR-404
 export class LimitExceededError extends Error {
   constructor(
     readonly limit: number,
@@ -157,6 +158,7 @@ function databaseCode(e: Error): string | undefined {
  * when it is neither the database's answer nor a write refused for want of a transaction (a lost connection, an error
  * of the application).
  */
+// @implements FR-401, FR-402
 export function sqlFailureOf(e: unknown): SqlFailureInfo | undefined {
   // By name: the package's two entry points carry a copy of the class each
   const cause = e instanceof Error && e.name === 'SqlFailure' ? e.cause : e;

@@ -205,6 +205,7 @@ func (m *MiddlewareChain) IsEmpty() bool {
 }
 
 // wrapRead folds the READ chain around `next`, then invokes it. Empty ⇒ next(sql, args) verbatim.
+// @implements FR-903
 func (m *MiddlewareChain) wrapRead(sql string, args []any, next SeamNext[[]wire.WireValue]) ([]wire.WireValue, error) {
 	read, _ := m.resolve()
 	if len(read) == 0 {
@@ -429,6 +430,7 @@ func (c *ExecutionContext) WithReadOnly() *ExecutionContext {
 // withWriter reads never mutate). Inside a transaction the tx-owned connection already wins in
 // ConnectionFor, so WithWriter there is a no-op on routing (matches v1 :2941). Shares the primary db +
 // middleware + Go context + pinned tx connection + routing.
+// @implements FR-507
 func (c *ExecutionContext) WithWriter() *ExecutionContext {
 	d := *c
 	d.readOnly = true
@@ -708,6 +710,7 @@ type settleGuard struct {
 }
 
 // begin waits for the statement's turn. A caller whose ctx ends while waiting fails alone: the transaction goes on.
+// @implements FR-301
 func (g *settleGuard) begin(ctx context.Context) error {
 	g.started.Add(1)
 	select {
@@ -735,6 +738,7 @@ func (g *settleGuard) end() {
 
 // settle closes the guard (idempotent), waits for the statement in flight, and reports whether any statement had not
 // finished when it began (a query the body did not wait for).
+// @implements FR-302
 func (g *settleGuard) settle() bool {
 	if g.started.Load() > 0 {
 		g.unfinished.Store(true)
@@ -898,6 +902,8 @@ func WithTransactionDecidedIsolated[R any](ctx *ExecutionContext, isolation Isol
 
 // withTransactionAttempt is [WithTransactionDecidedIsolated] with the checkout's probe: checkAttempts > 0
 // is passed by the [TransactionDecided] retry after a connection error ([ExecutionContext.acquireTxConnection]).
+// @implements FR-303
+// @implements FR-310
 func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLevel, dialectName string, useWriterAfterTransaction bool, checkAttempts int, body func(txCtx *ExecutionContext) (R, TxDecision, error)) (R, error) {
 	var zero R
 	// Resolve the isolation-aware BEGIN SQL first (fail-closed: SQLite + a level is a hard error) BEFORE
@@ -1017,6 +1023,7 @@ func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLev
 // and closes the *sql.Conn with it — there is nothing left to Close. The ONE release for both
 // checkouts: the primary db's tx connection ([ExecutionContext.acquireTxConnection]) and a routed
 // [SQLDBPool.Release].
+// @implements FR-503
 func releaseSQLConn(conn *sql.Conn, destroy bool) error {
 	if destroy {
 		_ = conn.Raw(func(any) error { return driver.ErrBadConn }) // returns the ErrBadConn it was handed
@@ -1100,6 +1107,7 @@ func Transaction[R any](ctx *ExecutionContext, dialectName string, options Trans
 //     through the seam), up to RetryLimit, with exponential backoff RetryDurationMs · 2^(k-1). A
 //     non-retryable error re-raises immediately. After a connection error the fresh connection is one
 //     that passed a `SELECT 1` probe ([ExecutionContext.acquireTxConnection]).
+// @implements FR-304
 func TransactionDecided[R any](ctx *ExecutionContext, dialectName string, options TransactionOptions, body func(txCtx *ExecutionContext) (R, TxDecision, error)) (R, error) {
 	var zero R
 	// NESTED-TX JOIN (mirror v1 depth+1): already inside a tx on this ctx ⇒ join the outer. No new

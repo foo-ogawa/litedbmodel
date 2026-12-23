@@ -27,6 +27,7 @@ DIALECT_NAMES = ("sqlite", "postgres", "mysql")
 
 
 @lru_cache(maxsize=STATEMENT_TEXT_CACHE)
+# @implements FR-703
 def to_dollar_placeholders(sql: str) -> str:
     """Replace each placeholder `?` with `$1, $2, …` left-to-right (Postgres §8 final one-pass).
 

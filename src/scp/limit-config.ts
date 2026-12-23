@@ -145,6 +145,7 @@ export interface RelationGuard {
  * `guard == null` ⇒ the relation baked no cap (disabled, or an intrinsic per-parent `limit` window
  * whose fanout is already bounded) ⇒ no check.
  */
+// @implements FR-803
 export function assertRelationHardLimit(rows: readonly unknown[], guard: RelationGuard | null | undefined): void {
   if (guard === null || guard === undefined) return;
   if (rows.length > guard.limit) {

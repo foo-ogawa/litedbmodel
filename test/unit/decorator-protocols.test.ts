@@ -162,6 +162,7 @@ describe('one model source, every decorator protocol (#287)', () => {
     }, 120_000);
   }
 
+  // @verifies FR-1001
   it('all four toolchain × protocol runs register the same model', () => {
     const entries = [...runs.entries()];
     expect(entries.length).toBe(4);

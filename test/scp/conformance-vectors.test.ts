@@ -67,6 +67,8 @@ describe('WS7a conformance — the declared endpoints over the frozen vector cor
 
   for (const suite of suites) {
     describe(`suite: ${suite.suite} (${suite.vectors.length} vectors)`, () => {
+      // The vector `racksWithBins: no parents` asserts the statements sent for no parents: the parent's alone.
+      // @verifies FR-105
       for (const v of suite.vectors) {
         it(`${v.kind}: ${v.name}`, async () => {
           const r = await runVector(v);

@@ -432,6 +432,7 @@ export interface RoutingConfig {
  *
  * Single-pool (reader === writer) ⇒ every branch returns the same pool (backward-compat).
  */
+// @implements FR-307
 export function resolvePool(intent: { readonly write: boolean; readonly db?: string }, routing: RoutingConfig, writerScope: boolean = inWriterScope()): AsyncConnectionPool {
   const pair = routing.registry.pairFor(intent.db);
   if (intent.write || pair.reader === pair.writer) return pair.writer; // writes always to the writer
@@ -449,6 +450,7 @@ export function resolvePool(intent: { readonly write: boolean; readonly db?: str
  * restores the server default. Only the knobs `config` actually set are reset (an all-default config
  * ⇒ nothing to reset).
  */
+// @implements FR-501
 export function sessionResetStatements(config: ResolvedConnectionConfig): readonly string[] {
   const out: string[] = [];
   const dialect = config.driver;

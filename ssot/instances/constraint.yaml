@@ -1,0 +1,45 @@
+id: CR-001
+level: L1
+name: "DB との境界は runtime だけが担う"
+description: "DB との接続・実行・行の受け取り・失敗の変換・トランザクションは、ランタイムだけが担う。固定するのは結果と振る舞いで、途中の手順とデータ構造は固定しない。"
+type: constraint
+priority: must
+category: responsibility
+acceptanceCriteria:
+  - id: CR-001-01
+    description: "生成コードに、driver を直接呼ぶ処理が無い"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []
+---
+id: CR-002
+level: L1
+name: "親子の組み分けと行の完成は生成コードが担う"
+description: "生成した操作では、親子の組み分けと、行を宣言の型の完成形にする処理は、生成コードが担う。DBModel の命令的な API では、ライブラリの中で行う。"
+type: constraint
+priority: must
+category: responsibility
+acceptanceCriteria:
+  - id: CR-002-01
+    description: "ランタイムに、生成コード向けの行の組み立て直しが無い"
+    verificationMethod: test
+implementsTargets: []
+satisfiesTargets: []
+refinesTargets: []
+verifiesTargets: []
+verifiedByTargets: []
+dependsOnTargets: []
+usesTargets: []
+includesTargets: []
+tracesTargets: []
+relatedToTargets: []
+relationNotes: []

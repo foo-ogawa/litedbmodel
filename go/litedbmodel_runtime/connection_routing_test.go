@@ -113,6 +113,7 @@ func TestSessionStatementsPerDialect(t *testing.T) {
 	}
 }
 
+// @verifies FR-501
 func TestSessionResetStatementsPerDialect(t *testing.T) {
 	cases := []struct {
 		name string
@@ -379,6 +380,7 @@ func TestWriterStickyArmedAtClockZero(t *testing.T) {
 	}
 }
 
+// @verifies FR-307
 func TestWriterStickyRoutesReadToWriter(t *testing.T) {
 	var log []string
 	clock := int64(1_000_000)
@@ -413,6 +415,7 @@ func TestWriterStickyRoutesReadToWriter(t *testing.T) {
 
 // ── C1: withWriter (+ RED: outside-scope read hits reader) ─────────────────────
 
+// @verifies FR-507
 func TestWithWriterScope(t *testing.T) {
 	var log []string
 	reader := newRecordPool("reader", &log)
@@ -604,6 +607,7 @@ func TestConfiguredPoolSessionAndReset(t *testing.T) {
 // connection released as poisoned was handed to the next Acquire. Session state that lives only on the
 // physical connection (a TEMP table) tells the two apart: one pooled connection, so the next Acquire
 // gets the SAME connection unless the release dropped it.
+// @verifies FR-503
 func TestSQLDBPoolReleaseDestroyDropsTheConnection(t *testing.T) {
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "db.sqlite"))
 	if err != nil {

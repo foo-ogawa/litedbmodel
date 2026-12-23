@@ -696,6 +696,7 @@ describe('emitter — what each leaf declares', () => {
   /** What the leaf `name` declares for a language: the text between its braces. */
   const target = (source: string, language: string): string | undefined => new RegExp(`^    ${language}: \\{ (.*) \\},$`, 'm').exec(source)?.[1];
 
+  // @verifies FR-101, FR-102, FR-103, CR-001
   it('each language calls the function of its runtime for the number of rows', () => {
     const byId = [{ column: 'id', op: 'eq', param: 'id' }] as const;
     const callees = (endpoint: EndpointSet[string]): (string | undefined)[] => {

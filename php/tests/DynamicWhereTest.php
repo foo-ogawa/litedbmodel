@@ -95,6 +95,7 @@ final class DynamicWhereTest extends TestCase
         self::assertSame([3], $this->ids([(object) ['skipped' => false, 'sql' => 'v = ?', 'params' => ['c']]]));
     }
 
+    // @verifies FR-708
     public function testASkippedFragmentIsDroppedFromTextAndBinding(): void
     {
         // The skipped fragment's param is never bound (else the bind count would not match the `?`s).

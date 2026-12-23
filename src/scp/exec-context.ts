@@ -175,6 +175,7 @@ export type MiddlewareStackSource = () => readonly Middleware<unknown>[];
  * still honored and per-execution-scope registries (concurrent isolation) resolve correctly. A chain
  * constructed with an explicit fixed stack (or none) still works — that stack is its constant source.
  */
+// @implements FR-902
 export class MiddlewareChain {
   /** Resolve the CURRENT registered SQL-level middlewares, outermost first, at `wrap` time. */
   private readonly source: MiddlewareStackSource;
@@ -200,6 +201,7 @@ export class MiddlewareChain {
 }
 
 /** Run `next` inside `stack`, whose first member is the outermost. */
+// @implements FR-903
 function foldMiddlewares<T>(stack: readonly Middleware<unknown>[], sql: string, params: readonly unknown[], next: SeamNext<T>): T {
   if (stack.length === 0) return next(sql, params);
   const first = stack.reduceRight<SeamNext<unknown>>((inner, mw) => (s, p) => mw(s, p, inner), next);
@@ -296,6 +298,7 @@ function sendAsync<T>(ctx: AsyncExecutionContext, call: ConnectionCall<T>, sql: 
  * @param operation what the write is called in the error
  * @param modelName the model or statement it is of, for the error
  */
+// @implements FR-305, FR-306
 export function checkWriteAllowed(ctx: ExecutionContext | AsyncExecutionContext, operation: string, modelName?: string): void {
   if (isReadOnly()) throw new WriteInReadOnlyContextError(operation, modelName);
   if (ctx.inTransaction?.() !== true) throw new WriteOutsideTransactionError(operation, modelName);
@@ -471,6 +474,7 @@ export interface PinnedTx {
  * Run one statement on a connection borrowed from `pool` for it. When `pool` allows it, one that failed is sent once
  * more, on a connection that has answered a probe.
  */
+// @implements FR-505
 async function runOnPool<T>(pool: AsyncConnectionPool, call: ConnectionCall<T>, sql: string, params: readonly unknown[], decoding?: RowDecoding): Promise<T> {
   let conn: AsyncConnection | undefined;
   let destroy = false;
@@ -671,6 +675,8 @@ export type TxOptions = TransactionOptions;
  * in their OWN ALS scope, so their writes never cross-talk — the isolation the shared-slot model
  * violates. This is the reference the native ports (#82-85) mirror.
  */
+// @implements FR-303, FR-304
+// @implements FR-310, FR-313
 export async function withTransactionAsync<R>(
   ctx: PooledAsyncContext,
   fn: (txCtx: AsyncExecutionContext) => Promise<R>,

@@ -219,6 +219,7 @@ export const RELATION_KEYS_HEAD = '__keys';
  * LATERAL (PG) / ROW_NUMBER (MySQL·SQLite) form. The SQL text is FIXED (the array binds as one
  * param regardless of length), so it needs no per-input recompile.
  */
+// @implements FR-801, FR-802
 export function compileRelationOp(decl: RelationDecl, resolveColumnType?: ColumnTypeResolver): RelationOp {
   if (decl.kind !== 'hasMany' && decl.limit !== undefined) {
     throw new Error(`relation '${decl.name}': a per-parent 'limit' is only valid for hasMany (got ${decl.kind})`);

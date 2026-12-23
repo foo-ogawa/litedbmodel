@@ -1,0 +1,49 @@
+id: litedbmodel.value-type
+version: 1.0.0
+typeName: ValueType
+authority: |
+  DB と列の型ごとの、書き込む定数と読み戻す値（値の表）。conformance の matrix の値の試験の期待値は、この表だけから来る。
+  キーに使う型の行は、verifiesTargets に親子を結ぶ要件（FR-202）を持つ。
+schema:
+  type: object
+  additionalProperties: false
+  required: [id, dialect, name, ddl, declared, samples, verifiesTargets]
+  properties:
+    id: { type: string, pattern: "^VAL-(postgres|mysql|sqlite)-[a-z0-9]+$" }
+    dialect: { type: string, enum: [postgres, mysql, sqlite] }
+    name: { type: string }
+    ddl: { type: string }
+    declared: { type: string }
+    samples:
+      type: array
+      minItems: 1
+      items:
+        type: object
+        additionalProperties: false
+        required: [lit, want]
+        properties:
+          lit: { type: string }
+          want:
+            type: object
+            additionalProperties: false
+            required: [kind, text]
+            properties:
+              kind: { type: string, enum: ["null", bool, int, float, string] }
+              text: { type: string }
+          text: { type: string }
+          perLang:
+            type: object
+            additionalProperties: false
+            required: [ts, go, rust, py, php]
+            properties:
+              ts: { $ref: "#/properties/samples/items/properties/want" }
+              go: { $ref: "#/properties/samples/items/properties/want" }
+              py: { $ref: "#/properties/samples/items/properties/want" }
+              php: { $ref: "#/properties/samples/items/properties/want" }
+              rust: { $ref: "#/properties/samples/items/properties/want" }
+    verifiesTargets: { type: array, minItems: 1, items: { type: string } }
+relations:
+  verifiesTargets:
+    target: speckeeper.requirement
+    via: /verifiesTargets
+    cardinality: many

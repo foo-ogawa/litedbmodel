@@ -194,6 +194,7 @@ class DriverConnection(Connection):
         return super().fetch(sql, params, columns, names)
 
 
+# @implements FR-301, FR-302
 class _TxBodyConnection(Connection):
     """The :class:`Connection` the ctx of a transaction pins: a view over the transaction's OWNED
     :class:`TxConnection`, on which every statement of the tx's own database runs (one naming a DIFFERENT database is
@@ -307,6 +308,8 @@ def _no_middlewares() -> Sequence[Middleware]:
     return ()
 
 
+# @implements FR-902
+# @implements FR-903
 class MiddlewareChain:
     """The ordered middleware chain a ctx carries (§4). :meth:`wrap` folds the middlewares around
     ``next`` (the connection-resolve + execute terminal). An EMPTY chain is a pure passthrough —
@@ -845,6 +848,8 @@ def _roll_back(ctx: ExecutionContext, tx: TxConnection, body: _TxBodyConnection)
             raise
 
 
+# @implements FR-303, FR-405
+# @implements FR-310, FR-311
 def with_transaction_decided(
     ctx: ExecutionContext,
     body: Callable[["ExecutionContext"], TxDecision],
@@ -1001,6 +1006,7 @@ def ambient_read_only() -> bool:
     return _scope.get().read_only
 
 
+# @implements FR-305, FR-306
 def check_write_allowed(ctx: ExecutionContext, operation: Optional[str] = None, model: Optional[str] = None) -> None:
     """May a write run on ``ctx``? The ONE decision of every declared write — a generated module's and
     :func:`run_guarded`'s — made before its SQL, its middleware and its connection.
@@ -1039,6 +1045,7 @@ def run_guarded(
 _DEFAULT_OPTIONS = TransactionOptions()
 
 
+# @implements FR-304
 def transaction(
     ctx: ExecutionContext,
     fn: Callable[[], _T],

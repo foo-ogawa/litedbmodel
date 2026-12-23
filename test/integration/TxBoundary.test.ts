@@ -299,6 +299,7 @@ describe('#86 write=tx guard (LIVE) — writes require an explicit transaction',
     expect(await readAll()).toEqual([7]);
   }
 
+  // @verifies FR-305
   it('PG: write outside transaction → WriteOutsideTransactionError', async () => {
     await guardOutside(resetPg, pgConnectionPool(pgPool as never), 'postgres');
   });

@@ -188,6 +188,7 @@ func observed() (context.Context, func() []string) {
 	return goCtx, func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(seen) }
 }
 
+// @verifies FR-305
 func TestWriteOutsideATransactionIsRefused(t *testing.T) {
 	for dialect, db := range guardDBs(t) {
 		goCtx, seen := observed()

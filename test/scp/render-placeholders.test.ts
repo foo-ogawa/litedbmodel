@@ -17,6 +17,7 @@ describe('renderPlaceholders (#42 quote-aware ?→$N)', () => {
     expect(renderPlaceholders(q, 'postgres')).toBe(Array.from({ length: 12 }, (_, i) => `$${i + 1}`).join(', '));
   });
 
+  // @verifies FR-703
   it('DECISIVE — a `?` inside a string literal is NOT converted', () => {
     // the naive `replace(/\?/g)` would wrongly emit `note = '$1' AND x = $2`
     expect(renderPlaceholders("WHERE note = 'what?' AND x = ?", 'postgres')).toBe(

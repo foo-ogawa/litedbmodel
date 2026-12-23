@@ -324,6 +324,7 @@ func TestLeafParam_ScalarBindsDirect(t *testing.T) {
 // CheckFindHardLimit (#141 slice-2 piece 5): count > cap ⇒ a *LimitExceededError with the find-context
 // message; count ≤ cap ⇒ nil. Delegates to the shared checkHardLimit SSoT (twin of rust
 // check_find_hard_limit); NOT wired into the transport (the 19 ops bake explicit LIMITs).
+// @verifies FR-803
 func TestCheckFindHardLimit(t *testing.T) {
 	if err := CheckFindHardLimit(100, 100, "benchmark_users"); err != nil {
 		t.Fatalf("count == limit must pass, got %v", err)

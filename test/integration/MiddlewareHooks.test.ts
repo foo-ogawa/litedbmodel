@@ -240,6 +240,7 @@ describe('Middleware Hook Verification', () => {
       expect(getCalls()).toEqual(['findOne', 'query', 'execute']);
     });
 
+    // @verifies FR-902
     it('findById: should call findById → execute', async () => {
       // First create a user to find
       await DBModel.transaction(async () => {
@@ -388,6 +389,7 @@ describe('Middleware Hook Verification', () => {
   });
 
   describe('Multiple middlewares chain correctly', () => {
+    // @verifies FR-903
     it('should call hooks in registration order', async () => {
       const order: string[] = [];
       

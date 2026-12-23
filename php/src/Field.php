@@ -20,6 +20,7 @@ namespace LiteDbModel\Runtime;
  *   | string (a decimal or JSON column) | `string` | `string` | `numeric` |
  *   | an array            | `stringList` …       |          |           |
  */
+// @implements FR-204
 final class Field
 {
     public static function int(mixed $v, string $model, string $field): int

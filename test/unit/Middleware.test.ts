@@ -126,6 +126,7 @@ describe('Middleware', () => {
   });
 
   describe('instance isolation', () => {
+    // @verifies FR-901
     it('should have isolated state per context', async () => {
       const results: number[] = [];
 

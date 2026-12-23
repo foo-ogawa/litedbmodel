@@ -1,0 +1,12 @@
+# speckeeper の走査の設定。仕様は ssot.config.yaml の Instance にある。
+ssot:
+  root: .
+  results: [conformance/.generated-livedb/matrix/junit.xml]
+sources:
+  - type: annotation
+    relation: implements
+    paths: [src/**/*.ts, go/litedbmodel_runtime/**/*.go, rust/litedbmodel_runtime/src/**/*.rs, python/litedbmodel_runtime/**/*.py, php/src/**/*.php]
+    exclude: ['**/*_test.go', '**/__pycache__/**']
+  - type: annotation
+    relation: verifiedBy
+    paths: [test/**/*.ts, conformance/matrix/*.ts, go/**/*_test.go, python/tests/**/*.py, php/tests/**/*.php]

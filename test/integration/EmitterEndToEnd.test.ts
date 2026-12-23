@@ -78,6 +78,7 @@ let blog: Blog;
 let inTx: <R>(write: () => Promise<R>) => Promise<R>;
 let emittedSource: string;
 
+// @verifies FR-504
 describe('#152 end-to-end — decorated model → emitter → bc generate → live PostgreSQL', () => {
   beforeAll(async () => {
     // 1. LOWER the decorated models + declared endpoints. No SQL is written by hand anywhere.

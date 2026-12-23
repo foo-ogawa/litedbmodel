@@ -71,6 +71,7 @@ const insert = (ports: Record<string, unknown>) => compileWriteNode({ id: 'w', c
 describe('#358 a composite key is matched on EVERY column, never the first alone', () => {
   const ddl = '(id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(64) NOT NULL, tenant_id INT NOT NULL, name VARCHAR(64), UNIQUE KEY uq (email, tenant_id))';
 
+  // @verifies FR-602
   it('upsert: returns only the caller-tenant row, not another tenant\'s row with the same email', async () => {
     await table(ddl);
     await raw.query(`INSERT INTO ${T} (email, tenant_id, name) VALUES ('a@x', 2, 'victim')`);
@@ -124,6 +125,7 @@ describe('#359 an insert-or-ignore returns only the row it inserted, never the c
     expect(plain(await returning(ignoreClient().sql, ['X1', 'mine']))).toEqual([]);
   });
 
+  // @verifies FR-606
   it('client-supplied key, conflict on another unique key: returns nothing — neither a PK collision nor a conflict-key one', async () => {
     await table('(id VARCHAR(36) PRIMARY KEY, email VARCHAR(64) NOT NULL, owner VARCHAR(64), UNIQUE KEY uq (email))');
     await raw.query(`INSERT INTO ${T} (id, email, owner) VALUES ('u-1', 'a@x', 'victim')`);
@@ -366,12 +368,14 @@ describe('#367 the v1 MySQL driver (a v1 middleware registered) returns the rows
   };
   const ids = (r: { values: unknown[][] } | null | undefined) => r!.values.map((v) => Number(v[0]));
 
+  // @verifies FR-606
   it('an upsert that updates an existing row returns only that row, not the id after it (another tenant\'s)', async () => {
     await accts(['a@x', 1, 'old'], ['b@x', 2, 'victim']);
     const got = await v1(() => Acct.create([[Acct.email, 'a@x'], [Acct.tenant_id, 1], [Acct.name, 'new']], { onConflict: Acct.email, onConflictUpdate: [Acct.name], returning: true }));
     expect(ids(got)).toEqual([1]);
   });
 
+  // @verifies FR-602
   it('a multi-row upsert returns every row it wrote, not the first alone', async () => {
     await accts(['a@x', 1, 'old'], ['b@x', 2, 'victim']);
     const got = await v1(() => Acct.createMany([

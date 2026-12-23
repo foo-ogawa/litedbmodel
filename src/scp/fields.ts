@@ -28,6 +28,7 @@ function convert(step: Step, type: Scalar, value: unknown, name: string, rows?: 
   return conformScalar(step.node, value as Value, type, place, name) as Value;
 }
 
+// @implements FR-204
 export function stringField(step: Step, value: unknown, name: string, rows?: Rows, row?: object): string {
   return typeof value === 'string' ? value : (convert(step, 'string', value, name, rows, row) as string);
 }
@@ -120,12 +121,14 @@ export const boolListField = (step: Step, value: unknown, name: string, rows?: R
 export const optBoolList = (step: Step, value: unknown, name: string, rows?: Rows, row?: object): boolean[] | null => optList(step, 'bool', value, name, rows, row);
 
 /** The row of a statement that gives none or one. */
+// @implements FR-101, FR-104
 export function atMostOneRow<R>(step: Step, rows: readonly R[]): R | null {
   if (rows.length > 1) throw rowCountFailure(step, 'expected at most 1 row, got more');
   return rows.length === 0 ? null : rows[0];
 }
 
 /** The row of a statement that always gives one. */
+// @implements FR-102, FR-104
 export function exactlyOneRow<R>(step: Step, rows: readonly R[]): R {
   if (rows.length > 1) throw rowCountFailure(step, 'expected 1 row, got more');
   if (rows.length === 0) throw rowCountFailure(step, 'expected 1 row, got none (the row may have been written)');

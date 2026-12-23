@@ -81,6 +81,7 @@ impl Wake for Woken {
 
 /// Waits for a future. Fails when it is called inside an async task, whose thread it would block: use `.await` there,
 /// or `tokio::task::spawn_blocking`. (A task under `tokio::task::unconstrained` cannot be told apart; tokio panics.)
+// @implements FR-504
 pub fn wait<F: Future>(future: F) -> Result<F::Output, SqlFailure> {
     if Handle::try_current().is_ok() && in_async_task() {
         return Err(SqlFailure::new(

@@ -51,6 +51,7 @@ function getPgModule(): typeof import('pg') {
 }
 
 /** How long a statement may take. */
+// @implements FR-510
 function queryTimeoutMillis(config: DBConfig): number {
   return (config.queryTimeout || 30) * 1000;
 }
@@ -71,6 +72,7 @@ function poolOptions(config: DBConfig): PoolConfig {
     user: config.user,
     password: config.password,
     max: config.max || 10,
+    // @implements FR-512
     connectionTimeoutMillis: (config.timeout || 30) * 1000,
     idleTimeoutMillis: config.idleTimeoutMillis ?? 10000,
     // The server ends the statement, and with it its locks
@@ -127,6 +129,7 @@ class PostgresConnection implements DBConnection {
     return answer;
   }
 
+  // @implements FR-503
   release(error?: Error | boolean): void {
     this.client.release(this.settle(error));
   }

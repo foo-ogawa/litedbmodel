@@ -263,6 +263,7 @@ final class MiddlewareTest extends TestCase
      * ({@see execute()}) the primary read uses — so a registered SQL middleware sees the child SELECT.
      * This is the reference relation-coverage proof the ports copy. RED: unregistered ⇒ NOT observed.
      */
+    // @verifies FR-902
     public function testMiddlewareObservesRelationBatchSql(): void
     {
         $db = self::relDb();

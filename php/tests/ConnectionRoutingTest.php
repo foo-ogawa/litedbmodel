@@ -359,6 +359,7 @@ final class ConnectionRoutingTest extends TestCase
 
     // ── C1 withWriter scope marker (routing half) ────────────────────────────────
 
+    // @verifies FR-507
     public function testWithWriterScopeDivertsReadsToWriter(): void
     {
         $reader = new FakePool('reader');

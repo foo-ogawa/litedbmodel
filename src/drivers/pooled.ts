@@ -17,6 +17,7 @@ interface Pool {
 }
 
 /** The writer's config: what `writerConfig` leaves out is that of the main config. */
+// @implements FR-509
 function writerConfigOf(config: DBConfig, writerConfig: DBConfig): DBConfig {
   const given = Object.entries(writerConfig).filter(([, value]) => value !== undefined);
   return { ...config, ...Object.fromEntries(given) };

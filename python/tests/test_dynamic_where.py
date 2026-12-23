@@ -78,6 +78,7 @@ def test_dynamic_where_continues_a_bounded_where(driver):
     assert [r["id"] for r in rows] == [3]
 
 
+# @verifies FR-708
 def test_a_skipped_fragment_is_dropped_from_text_and_binding(driver):
     # The skipped fragment's param is never bound (else the bind count would not match the `?`s).
     rows = read(
@@ -90,6 +91,7 @@ def test_a_skipped_fragment_is_dropped_from_text_and_binding(driver):
     assert [r["id"] for r in rows] == [3]
 
 
+# @verifies FR-708
 def test_every_fragment_skipped_runs_the_statement_as_compiled(driver):
     # No survivor ⇒ the emitted statement is untouched: its OWN bounded WHERE + page tail still apply.
     rows = read(driver, [{"skipped": True, "sql": "v = ?", "params": [None]}])

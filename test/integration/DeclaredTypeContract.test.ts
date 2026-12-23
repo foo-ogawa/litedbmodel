@@ -115,6 +115,7 @@ describe.skipIf(skipIntegrationTests)('declared type === value type (#286)', () 
 
       afterAll(async () => { await Base.execute('DROP TABLE IF EXISTS dtc_types'); });
 
+      // @verifies FR-203
       it('every column reads back as the type its family declares', async () => {
         const [row] = await Model.find([]);
         const r = row as unknown as Record<string, unknown>;
@@ -124,6 +125,7 @@ describe.skipIf(skipIntegrationTests)('declared type === value type (#286)', () 
         expect(actual).toEqual(DECLARED);
       });
 
+      // @verifies FR-203
       it('an integer keeps its exact value, and JSON needs a conversion at the boundary', async () => {
         const [row] = await Model.find([]);
         const r = row as unknown as Record<string, unknown>;

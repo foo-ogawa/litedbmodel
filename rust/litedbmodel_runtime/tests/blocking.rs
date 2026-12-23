@@ -8,6 +8,7 @@ mod places;
 use litedbmodel_runtime::{for_driver, SqliteDriver, TxDialect};
 use std::sync::Arc;
 
+// @verifies FR-504
 #[test]
 fn every_place_sqlite() {
     places::every_place(

@@ -28,6 +28,7 @@ async fn sqlite(statements: &[&str]) -> ExecutionContext {
     ctx
 }
 
+// @verifies FR-504
 #[tokio::test]
 async fn one_table_sqlite() {
     let ctx =

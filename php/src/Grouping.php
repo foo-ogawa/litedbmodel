@@ -59,6 +59,7 @@ final class Grouping
      *
      * @param list<mixed> $values
      */
+    // @implements FR-202
     public static function keyIdentity(array $values): string|int
     {
         // A single-column key — every hasMany/belongsTo FK — rides as the CELL. PHP array keys are int or
@@ -135,6 +136,7 @@ final class Grouping
      * @param array<string, list<\stdClass>> $byKey
      * @return list<\stdClass>|\stdClass|null
      */
+    // @implements FR-106
     public static function attachToParent(\stdClass $parent, array $pkCols, array $byKey, bool $single): mixed
     {
         $tuple = self::tupleOrNull($parent, $pkCols);

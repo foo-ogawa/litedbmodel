@@ -196,6 +196,7 @@ func TestExec(t *testing.T) {
 	})
 }
 
+// @verifies FR-402
 func TestSqlFailureOfSqlite(t *testing.T) {
 	_, ctx := openItems(t)
 	for stmt, want := range map[string]string{

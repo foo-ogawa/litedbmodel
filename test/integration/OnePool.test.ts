@@ -87,6 +87,7 @@ describe.skipIf(skipIntegrationTests).each(KINDS)('%s', (kind, base, connectionI
       if (middleware) DBModel.use(Passing);
     });
 
+    // @verifies FR-512
     it('a second connection asked for inside a transaction fails after the timeout, and the transaction is undone', async () => {
       const handler = configure({ max: 1, timeout: 1 });
       const second = [() => handler.execute(ID), () => handler.getConnection()];

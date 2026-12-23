@@ -824,6 +824,7 @@ func nextPlaceholder(sql string, from int) int {
 
 // renderPlaceholders rewrites each placeholder ([nextPlaceholder]) → the dialect placeholder form: PG
 // `$N`, MySQL/SQLite keep `?`.
+// @implements FR-703
 func renderPlaceholders(sql, dialectName string) string {
 	if dialectName != "postgres" {
 		return sql

@@ -170,6 +170,7 @@ impl ExecutionContext {
         self.with(|c| c.read_only = true)
     }
     /// The same context, whose reads go to the writer, and in which generated writes fail.
+    // @implements FR-507
     pub fn with_writer(&self) -> Self {
         self.with(|c| (c.read_only, c.in_writer_scope) = (true, true))
     }
@@ -496,6 +497,7 @@ pub enum TxDecision<R> {
 /// A deadlock, a serialization failure or a broken connection runs
 /// `body` again from the start, on a fresh connection. When the future is dropped before it is done, or `body`
 /// panics, the connection is closed, and the server rolls back.
+// @implements FR-304
 pub async fn transaction<R, E: TxError, Fut: Future<Output = Result<R, E>>>(
     ctx: &ExecutionContext,
     dialect: Dialect,
@@ -510,6 +512,7 @@ pub async fn transaction<R, E: TxError, Fut: Future<Output = Result<R, E>>>(
 }
 
 /// [`transaction`], whose body also decides whether an `Ok` commits.
+// @implements FR-303, FR-405
 pub async fn transaction_decided<R, E: TxError, Fut: Future<Output = Result<TxDecision<R>, E>>>(
     ctx: &ExecutionContext,
     dialect: Dialect,

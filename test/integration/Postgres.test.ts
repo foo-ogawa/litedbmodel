@@ -417,6 +417,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
   });
 
   describe('acquireConnection and TransactionOptions.connection (#329)', () => {
+    // @verifies FR-313
     it('runs the transaction on the acquired connection and does not release it at COMMIT or ROLLBACK', async () => {
       const conn = await DBModel.acquireConnection();
       try {

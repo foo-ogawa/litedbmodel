@@ -299,6 +299,7 @@ function checkI64(v: bigint, columnName: string | undefined): bigint {
  *   - `bool` : `0`/`1`/`0n`/`1n` → boolean; a boolean stays.
  *   - `passthrough`: unchanged.
  */
+// @implements FR-201
 export function materializeCell(value: unknown, klass: MaterializeClass, columnName?: string): unknown {
   if (value === null || value === undefined) return value;
   switch (klass) {

@@ -16,6 +16,7 @@ const labels = async () => (await Base.execute('SELECT label FROM sq_row ORDER B
 const failingAfter = (work: () => Promise<unknown>) => Base.transaction(async () => { await work(); await pause(); throw new Error('undone'); });
 
 describe('overlapping transactions', () => {
+  // @verifies FR-312
   it('run one after the other and all commit', async () => {
     const order: string[] = [];
     await Promise.all(['a', 'b', 'c'].map((name, i) => Base.transaction(async () => {
@@ -47,6 +48,7 @@ describe('overlapping transactions', () => {
     expect(await labels()).toEqual(['outside', 'after']);
   });
 
+  // @verifies FR-312
   it('wait no longer than the connection timeout', async () => {
     let end!: () => void;
     const long = Base.transaction(async () => { await add(1, 'long'); await new Promise<void>((resolve) => { end = resolve; }); });

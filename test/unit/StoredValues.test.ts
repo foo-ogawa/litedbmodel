@@ -87,6 +87,7 @@ describe('a PostgreSQL array literal', () => {
   });
 });
 
+// @verifies FR-704
 it('a LIKE pattern matches its special characters literally when the condition names the escape', async () => {
   await Base.execute("INSERT INTO sv_row VALUES (1, '50% off', NULL, 7), (2, '500 off', NULL, 7), (3, 'a_b\\c', NULL, 7)");
   const like = async (text: string) => (await Row.find(

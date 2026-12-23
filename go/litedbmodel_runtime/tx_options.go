@@ -216,6 +216,7 @@ func DefaultTransactionOptions() TransactionOptions {
 //
 // An error without a code in its chain is told apart by its text: a generated module's failure carries only the
 // message of the statement's.
+// @implements FR-405
 func IsRetryableTxError(err error) bool {
 	if err == nil {
 		return false
@@ -361,6 +362,7 @@ func commitRolledBack(cause error) *SqlFailure {
 // `inTransaction` / `readOnly` come from the CALLER's [ExecutionContext] (the explicit-ctx analogue
 // of the TS async-local markers): a write inside [Transaction] runs with a tx-scoped ctx
 // (inTransaction = true), a bare write with a base ctx (false).
+// @implements FR-305, FR-306
 func CheckWriteAllowed(operation string, model string, inTransaction bool, readOnly bool) error {
 	if readOnly {
 		return WriteInReadOnly(operation, model)

@@ -237,6 +237,7 @@ def is_connection_error(error: BaseException) -> bool:
     return _has_connection_phrase(str(error))
 
 
+# @implements FR-405
 def is_retryable_tx_error(error: BaseException) -> bool:
     """Is ``error`` a RETRYABLE transaction failure — a deadlock, a serialization failure, or a broken
     connection — for which re-running the whole transaction can succeed? A data conflict (unique/FK/check) is

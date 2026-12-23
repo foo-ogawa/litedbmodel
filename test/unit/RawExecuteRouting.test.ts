@@ -94,6 +94,7 @@ describe.each([
     expect(writer).toHaveBeenCalledTimes(1);
   });
 
+  // @verifies FR-406
   it.each(READS)('sends %s to the reader and re-sends it once on a probed connection after a connection error', async (sql) => {
     const { RawModel, reader, writer } = makeModel();
     await RawModel.execute(sql);
@@ -101,6 +102,7 @@ describe.each([
     expect(writer).not.toHaveBeenCalled();
   });
 
+  // @verifies FR-406
   it.each(FUNCTION_READS)('sends %s to the reader once and does not re-send it', async (sql) => {
     const { RawModel, reader, writer } = makeModel();
     await expect(RawModel.execute(sql)).rejects.toThrow('Connection terminated unexpectedly');
@@ -142,6 +144,7 @@ describe('DBModel.execute routing on the SCP route', () => {
     return { ScpModel, reader: reader.log, writer: writer.log };
   }
 
+  // @verifies FR-506
   it.each(WRITES)('sends %s to the writer, never to the reader', async (sql) => {
     const { ScpModel, reader, writer } = makeModel();
     await ScpModel.execute(sql);
