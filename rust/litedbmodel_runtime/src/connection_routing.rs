@@ -736,17 +736,6 @@ pub(crate) mod test_support {
     pub(crate) fn recording_stub(label: &'static str, log: &SeamLog) -> Arc<dyn Driver> {
         made(label, Some(log), false, vec![])
     }
-    pub(crate) fn failing_stub(label: &'static str, log: &SeamLog, fails: &str) -> Arc<dyn Driver> {
-        made(
-            label,
-            Some(log),
-            false,
-            vec![(
-                fails.into(),
-                SqlFailure::new(format!("stub driver refuses `{fails}`")),
-            )],
-        )
-    }
     pub(crate) fn sql_stub(log: &SeamLog, fails: &[(&str, &str)]) -> Arc<dyn Driver> {
         made(
             "",

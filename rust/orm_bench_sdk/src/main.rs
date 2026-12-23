@@ -823,7 +823,7 @@ fn run_body(op: &str, it: u64, db: &mut dyn Db, setup: &Setup) {
 
 // ── nested materialization (fair vs the native cell) ──────────────────────────────────────────────────
 // The native ORM assembles a nested TYPED object graph: each parent record shallow-copied with its child
-// list nested under the relation key (the runtime `group_children` builds it; the generated de-box holds
+// list nested under the relation key (the generated code builds it, and holds
 // it). The SDK mirrors that here — decode every selected column into a plain typed struct and ATTACH the
 // grouped children into their parent BY MOVE (drain the group map into `parent.children`, no per-parent
 // clone). The fully-assembled `Vec<Parent-with-children>` is what the op arm holds via `black_box(&roots)`.

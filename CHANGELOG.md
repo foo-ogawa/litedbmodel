@@ -73,7 +73,10 @@ const repo = bind(new SqlRuntime({ exec: ctx, dialect: 'sqlite' }));            
 | Go | `ExecuteSQL` | `Query`・`QueryRow`・`QueryOne`・`Exec` |
 | Python | `execute_sql`、`leaves` の `resolve_pg_array_cast`・`infer_pg_array_type`・`PG_ARRAY_CAST_TOKEN` | `rt` の `query`・`execute` |
 | PHP | `Leaves::executeSQL`、`StaticBundle::resolvePgArrayCast` | `Rt::query`・`Rt::exec` |
+| Rust | `execute_sql` | `rt` の `query`・`query_opt`・`query_one`・`run` |
 | TypeScript・Go・Python・PHP | 関連の組み分け: `pluck`・`group`（TypeScript）、`PluckKeys`・`GroupChildren`（Go）、`pluck_keys`・`group_children` と `grouping`（Python）、`Leaves::pluckKeys`・`Leaves::groupChildren` と `Grouping`（PHP） | なし。生成したコードの中で組み分ける |
+| Rust | 関連の組み分け: `pluck_keys`・`group_children`、`grouping` の `group_by_key`・`attach_to_parent`・`dedupe_key_tuples`・`key_identity` | なし。生成したコードの中で組み分ける |
+| Rust | `litedbmodel_runtime` の直下の `probe_string_at`・`probe_int_at`・`probe_float_at`・`probe_bool_at`・`probe_row_at`・`probe_list_at`・`Probe` | なし。生成したコードは `rt` の `Row` から値を読む |
 
 手で書いた SQL を流す口（`rawExecute` など）は変わらない。
 

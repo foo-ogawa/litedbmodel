@@ -12,8 +12,6 @@ pub mod dialect;
 pub mod driver;
 pub mod errors;
 pub mod exec_context;
-pub mod grouping;
-pub mod leaves;
 #[cfg(feature = "livedb")]
 pub mod livedb;
 pub mod middleware;
@@ -48,9 +46,6 @@ pub use exec_context::{
     transaction_decided, with_ambient_context, ExecutionContext, SeamResult, StatementIntent,
     TxDecision, TxError,
 };
-pub use grouping::{attach_to_parent, dedupe_key_tuples, group_by_key, key_identity};
-// What a module generated before 2.4.0 calls.
-pub use leaves::{execute_sql, group_children, pluck_keys};
 #[cfg(feature = "livedb")]
 pub use livedb::{MysqlDriver, PostgresDriver};
 pub use middleware::{
@@ -64,11 +59,8 @@ pub use tx_options::{
     begin_statements, check_write_allowed, is_connection_error, is_retryable_tx_error,
     isolation_prelude, Dialect as TxDialect, IsolationLevel, TransactionOptions,
 };
-// A generated module reads these through `use litedbmodel_runtime::*`.
-pub use wire::{
-    probe_bool_at, probe_float_at, probe_int_at, probe_list_at, probe_row_at, probe_string_at,
-    BehaviorError, ErrorDetail, ErrorKind, Probe, WireList, WireRow, WireValue,
-};
+// What a generated module returns, and what `raw_query` does.
+pub use wire::{BehaviorError, ErrorDetail, ErrorKind, WireList, WireRow, WireValue};
 
 /// A value whose type is known only at run time.
 pub use behavior_contracts::Value;

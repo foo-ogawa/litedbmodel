@@ -1134,6 +1134,76 @@ mod tests {
         );
     }
 
+    /// A statement that names a database runs on that one, or fails: never on another.
+    #[tokio::test]
+    async fn a_statement_that_names_a_database() {
+        let log = SeamLog::default();
+        let single = |label| ReaderWriterPools::single(recording_stub(label, &log));
+        let registry = ConnectionRegistry::from_default(ReaderWriterPools::split(
+            recording_stub("R", &log),
+            recording_stub("W", &log),
+        ))
+        .add("b", single("B"))
+        .build()
+        .unwrap();
+        let ctx = for_routing(Arc::new(RoutingConfig {
+            registry,
+            sticky: WriterStickyClock::disabled(),
+        }))
+        .unwrap();
+        async fn read(ctx: &ExecutionContext, db: Option<&'static str>) -> Result<(), String> {
+            let options = rt::Options { write: false, db };
+            let rows = rt::query("SELECT", &options, &["a"], &[], |_| Ok(()));
+            let done = with_ambient_context(ctx, rows).await;
+            done.map(|_| ()).map_err(|e| e.to_string())
+        }
+        let says = |out: Result<(), String>, what: &str| {
+            let text = out.unwrap_err();
+            assert!(text.contains(what), "{text}");
+        };
+        let named = ctx.with_connection_name(Some("b"));
+        transaction(&named, SQLITE, &OPTIONS, |tx| async move {
+            for tx in [tx.with_read_only(), tx.with_writer(), tx] {
+                read(&tx, Some("b")).await.unwrap();
+                read(&tx, None).await.unwrap();
+                says(
+                    read(&tx, Some("default")).await,
+                    "transaction opened on 'b'",
+                );
+                says(read(&tx, Some("nobody")).await, "names connection 'nobody'");
+            }
+            Ok::<_, SqlFailure>(())
+        })
+        .await
+        .unwrap();
+        let all = ["B:all"; 6];
+        let whole = [&["B:checkout", "B:run"][..], &all, &["B:run"]].concat();
+        assert_eq!(take(&log), whole);
+
+        // A write that returns rows is a write: it runs on the writer.
+        transaction(&ctx, SQLITE, &OPTIONS, |_| async {
+            let insert = rt::query("INSERT … RETURNING a", &rt::WRITE, &["a"], &[], |_| Ok(()));
+            insert
+                .await
+                .map(|_| ())
+                .map_err(|_| SqlFailure::new("insert"))
+        })
+        .await
+        .unwrap();
+        assert_eq!(take(&log), ["W:checkout", "W:run", "W:all", "W:run"]);
+
+        // One database, which has no other name.
+        let (one, log) = stubbed(&[]);
+        says(read(&one, Some("b")).await, "names connection 'b'");
+        transaction(&one, SQLITE, &OPTIONS, |tx| async move {
+            says(read(&tx, Some("b")).await, "names connection 'b'");
+            Ok::<_, SqlFailure>(())
+        })
+        .await
+        .unwrap();
+        assert_eq!(take(&log), ["BEGIN", "COMMIT"]);
+    }
+
     #[tokio::test]
     async fn session_settings_are_undone_or_the_connection_is_closed() {
         let log = SeamLog::default();

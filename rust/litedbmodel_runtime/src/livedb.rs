@@ -27,6 +27,7 @@ use crate::rt::{Key, Param, Read};
 use crate::sql_render::{placeholder_positions, render_placeholders};
 use crate::temporal::{self, Zone};
 use crate::wire::{WireList, WireRow, WireValue};
+use behavior_contracts::Value;
 
 /// The number of connections of a pool made from a connection string or a URL.
 pub const DEFAULT_POOL_SIZE: usize = 16;
@@ -1950,6 +1951,17 @@ fn parse_insert_cols(insert: &str) -> Vec<String> {
     Vec::new()
 }
 
+/// A key that was read, as a value of the next statement.
+fn bound_again(key: &WireValue) -> Value {
+    match key {
+        WireValue::Str(s) => Value::Str(s.to_string()),
+        WireValue::Int(i) => Value::Int(*i),
+        WireValue::Float(f) => Value::Float(*f),
+        WireValue::Bool(b) => Value::Bool(*b),
+        // A column holds one value, never a record or a list.
+        WireValue::Null | WireValue::Row(_) | WireValue::List(_) => Value::Null,
+    }
+}
 impl MyConn {
     /// The statements that stand for a write with RETURNING, on this connection and in one transaction.
     async fn returning(
@@ -2003,9 +2015,7 @@ impl MyConn {
             let mut values = Vec::with_capacity(keys.len() * rs.key_cols.len());
             for key in keys.iter() {
                 for i in 0..rs.key_cols.len() {
-                    values.push(crate::leaves::wire_to_value(
-                        &key.wire(i)?.unwrap_or(WireValue::Null),
-                    ));
+                    values.push(bound_again(&key.wire(i)?.unwrap_or(WireValue::Null)));
                 }
             }
             let values: Vec<&dyn Param> = values.iter().map(|v| v as &dyn Param).collect();
@@ -2054,7 +2064,6 @@ impl MyConn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use behavior_contracts::Value;
 
     /// The MySQL RETURNING recovery binds the placeholders of the write's WHERE, and only those.
     #[test]

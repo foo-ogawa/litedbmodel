@@ -895,7 +895,8 @@ pub trait Param: Sync {
     #[doc(hidden)]
     fn to_value(&self) -> Value;
 }
-/// A value that can be an element of a list.
+/// A value that can be an element of a list, such as the keys that children are read by.
+// @implements FR-202
 pub trait Key: Param + Sized {
     #[doc(hidden)]
     fn json(&self, out: &mut String);
