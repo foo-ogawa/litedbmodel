@@ -10,6 +10,7 @@
  *                    (SELECT * FROM t WHERE t.key = _keys.key[ AND <filters>] ORDER BY … LIMIT n) t`
  *     MySQL/SQLite `WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY key ORDER BY …) AS _rn
  *                    FROM t WHERE key IN (?, …)[ AND <filters>]) SELECT * FROM ranked WHERE _rn <= n`
+ *     (every column is what v1 selects; with `outputColumns` both SELECTs name theirs)
  *   composite-key, unlimited:
  *     PG           `SELECT … FROM t JOIN unnest(?::t1[], ?::t2[]) AS _u(a1, a2) ON t.k1=_u.a1 AND …`
  *     MySQL/SQLite `SELECT … FROM t WHERE (k1, k2) IN ((?, ?), …)`
@@ -94,6 +95,11 @@ export interface RelationCompileBase {
   tableName: string;
   /** SELECT column list (default `*`). */
   select?: string;
+  /**
+   * The names the columns of {@link select} come out under. A per-parent-limit form takes these columns
+   * from its window over the child table; without the names it takes every column of the table.
+   */
+  outputColumns?: readonly string[];
   /** Optional relation `where`-filter conditions (`config.conditions`), merged in. */
   conditions?: ConditionObject;
   /** ORDER BY clause (raw text), or undefined. */
@@ -118,6 +124,17 @@ function pgArrayCastType(values: unknown[], sqlCast?: string, defer?: boolean): 
   if (sqlCast) return `${sqlCast}[]`;
   if (defer) return PG_ARRAY_CAST_TOKEN;
   return inferPgArrayType(values);
+}
+
+/** What a per-parent-limit form selects in its window over the child table, and what it takes from the window. */
+function limitedColumns(opts: Pick<RelationCompileBase, 'select' | 'outputColumns'>): { window: string; result: readonly string[] } {
+  if (opts.select === undefined || opts.outputColumns === undefined) return { window: '*', result: ['*'] };
+  return { window: opts.select, result: opts.outputColumns };
+}
+
+/** The columns taken from a PG LATERAL window, qualified: the key rows beside it have columns of their own. */
+function pgLimitedResult(opts: Pick<RelationCompileBase, 'tableName' | 'select' | 'outputColumns'>): string {
+  return limitedColumns(opts).result.map((column) => `${opts.tableName}.${column}`).join(', ');
 }
 
 /** The alias the PG composite key rows carry (`_keys.key0`, `_keys.key1`, … — one per key column). */
@@ -291,7 +308,7 @@ export function compileSingleKeyLimited(
 ): MakeSQL {
   if (opts.dialect === 'postgres') {
     const sqlCast = opts.sqlCastMap?.get(opts.targetKey);
-    const pgType = pgArrayCastType(opts.values, sqlCast, opts.deferPgArrayCast);
+    const pgType = sqlCast === undefined && opts.deferPgArrayCast ? undefined : pgArrayCastType(opts.values, sqlCast);
     const lateralConditions: ConditionObject = mergeConditions(
       { __raw__: `${opts.tableName}.${opts.targetKey} = _keys.key` },
       opts.conditions,
@@ -299,12 +316,13 @@ export function compileSingleKeyLimited(
     const inner = compileSelect({
       dialect: opts.dialect,
       tableName: opts.tableName,
+      select: limitedColumns(opts).window,
       conditions: lateralConditions,
       order: opts.order,
       limit: opts.limit,
     });
     const sql =
-      `SELECT ${opts.tableName}.* FROM unnest(${pgUnnestArray(pgType, opts.tableName, opts.targetKey)}) AS _keys(key) ` +
+      `SELECT ${pgLimitedResult(opts)} FROM unnest(${pgUnnestArray(pgType, opts.tableName, opts.targetKey)}) AS _keys(key) ` +
       `CROSS JOIN LATERAL (${inner.sql}) ${opts.tableName}`;
     return { sql, params: [opts.values, ...inner.params] };
   }
@@ -315,13 +333,14 @@ export function compileSingleKeyLimited(
   const cte = compileSelect({
     dialect: opts.dialect,
     tableName: opts.tableName,
-    select: `*, ROW_NUMBER() OVER (PARTITION BY ${opts.targetKey} ORDER BY ${orderBy}) AS _rn`,
+    select: `${limitedColumns(opts).window}, ROW_NUMBER() OVER (PARTITION BY ${opts.targetKey} ORDER BY ${orderBy}) AS _rn`,
     conditions: cteConditions,
     columnTypes: keyColumnTypes(opts),
   });
   return compileSelect({
     dialect: opts.dialect,
     tableName: 'ranked',
+    select: limitedColumns(opts).result.join(', '),
     conditions: { __raw__: `_rn <= ${opts.limit}` },
     cte: { name: 'ranked', sql: cte.sql, params: cte.params },
   });
@@ -411,12 +430,13 @@ export function compileCompositeKeyLimited(
     const inner = compileSelect({
       dialect: opts.dialect,
       tableName,
+      select: limitedColumns(opts).window,
       conditions: lateralConditions,
       order: opts.order,
       limit,
     });
     const sql =
-      `SELECT ${tableName}.* FROM unnest(${unnestParams}) AS _keys(${keyAliases}) ` +
+      `SELECT ${pgLimitedResult(opts)} FROM unnest(${unnestParams}) AS _keys(${keyAliases}) ` +
       `CROSS JOIN LATERAL (${inner.sql}) ${tableName}`;
     return { sql, params: [...columnArrays, ...inner.params] };
   }
@@ -433,12 +453,13 @@ export function compileCompositeKeyLimited(
   const cte = compileSelect({
     dialect: opts.dialect,
     tableName,
-    select: `*, ROW_NUMBER() OVER (PARTITION BY ${partitionBy} ORDER BY ${orderBy}) AS _rn`,
+    select: `${limitedColumns(opts).window}, ROW_NUMBER() OVER (PARTITION BY ${partitionBy} ORDER BY ${orderBy}) AS _rn`,
     conditions: cteConditions,
   });
   return compileSelect({
     dialect: opts.dialect,
     tableName: 'ranked',
+    select: limitedColumns(opts).result.join(', '),
     conditions: { __raw__: `_rn <= ${limit}` },
     cte: { name: 'ranked', sql: cte.sql, params: cte.params },
   });
@@ -484,12 +505,13 @@ export function compileCompositeKeyStaticLimited(
     const inner = compileSelect({
       dialect: opts.dialect,
       tableName,
+      select: limitedColumns(opts).window,
       conditions: lateralConditions,
       order: opts.order,
       limit,
     });
     const sql =
-      `SELECT ${tableName}.* FROM ${pgCompositeKeyRows(opts)} ` +
+      `SELECT ${pgLimitedResult(opts)} FROM ${pgCompositeKeyRows(opts)} ` +
       `CROSS JOIN LATERAL (${inner.sql}) ${tableName}`;
     return { sql, params: [PLACEHOLDER_TUPLES, ...inner.params] };
   }
@@ -503,12 +525,13 @@ export function compileCompositeKeyStaticLimited(
   const cte = compileSelect({
     dialect: opts.dialect,
     tableName,
-    select: `*, ROW_NUMBER() OVER (PARTITION BY ${partitionBy} ORDER BY ${orderBy}) AS _rn`,
+    select: `${limitedColumns(opts).window}, ROW_NUMBER() OVER (PARTITION BY ${partitionBy} ORDER BY ${orderBy}) AS _rn`,
     conditions: cteConditions,
   });
   return compileSelect({
     dialect: opts.dialect,
     tableName: 'ranked',
+    select: limitedColumns(opts).result.join(', '),
     conditions: { __raw__: `_rn <= ${limit}` },
     cte: { name: 'ranked', sql: cte.sql, params: cte.params },
   });

@@ -71,11 +71,12 @@ function arrayTypedAs(specimen: string): string {
 }
 
 /**
- * An array parameter of `arrayType` to `UNNEST`, holding values of `table`.`column`. A field of a NULL row
- * needs no privilege on the column, so a role that may only INSERT can use it.
+ * An array parameter of `arrayType` to `UNNEST`, holding values of `table`.`column`. Without a type (the column
+ * declares none, and the values are not known yet) it has the type of the column. A field of a NULL row needs
+ * no privilege on the column, so a role that may only INSERT can use it.
  */
-export function pgUnnestArray(arrayType: string, table: string, column: string): string {
-  if (arrayType !== DATETIME_ARRAY) return `?::${arrayType}`;
+export function pgUnnestArray(arrayType: string | undefined, table: string, column: string): string {
+  if (arrayType !== undefined && arrayType !== DATETIME_ARRAY) return `?::${arrayType}`;
   return arrayTypedAs(namesBuiltInType(table) ? `(SELECT ${column} FROM ${table} LIMIT 0)` : `(NULL::${quoted(table)}).${column}`);
 }
 

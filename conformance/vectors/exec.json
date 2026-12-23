@@ -4223,7 +4223,7 @@
           ]
         },
         {
-          "sql": "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _rn FROM conf_notes WHERE author_id IN (SELECT value FROM json_each(?)) AND (archived = ?)) SELECT * FROM ranked WHERE _rn <= 1",
+          "sql": "WITH ranked AS (SELECT id, author_id, body, archived, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _rn FROM conf_notes WHERE author_id IN (SELECT value FROM json_each(?)) AND (archived = ?)) SELECT id, author_id, body, archived FROM ranked WHERE _rn <= 1",
           "params": [
             "[1,2,3]",
             {
@@ -4409,7 +4409,7 @@
           ]
         },
         {
-          "sql": "SELECT conf_notes.* FROM unnest($1::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM conf_notes WHERE conf_notes.author_id = _keys.key AND (archived = $2) ORDER BY id DESC LIMIT 1) conf_notes",
+          "sql": "SELECT conf_notes.id, conf_notes.author_id, conf_notes.body, conf_notes.archived FROM unnest($1::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT id, author_id, body, archived FROM conf_notes WHERE conf_notes.author_id = _keys.key AND (archived = $2) ORDER BY id DESC LIMIT 1) conf_notes",
           "params": [
             [
               {
@@ -4585,7 +4585,7 @@
           ]
         },
         {
-          "sql": "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _rn FROM conf_notes WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) AND (archived = ?)) SELECT * FROM ranked WHERE _rn <= 1",
+          "sql": "WITH ranked AS (SELECT id, author_id, body, archived, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _rn FROM conf_notes WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) AND (archived = ?)) SELECT id, author_id, body, archived FROM ranked WHERE _rn <= 1",
           "params": [
             "[1,2,3]",
             {
@@ -10352,7 +10352,7 @@
           "params": []
         },
         {
-          "sql": "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _rn FROM conf_posts WHERE author_id IN (SELECT value FROM json_each(?))) SELECT * FROM ranked WHERE _rn <= 1",
+          "sql": "WITH ranked AS (SELECT id, author_id, title, status, created_at, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _rn FROM conf_posts WHERE author_id IN (SELECT value FROM json_each(?))) SELECT id, author_id, title, status, created_at FROM ranked WHERE _rn <= 1",
           "params": [
             "[1,2,3]"
           ]
@@ -10423,7 +10423,7 @@
           "params": []
         },
         {
-          "sql": "SELECT conf_posts.* FROM unnest($1::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM conf_posts WHERE conf_posts.author_id = _keys.key ORDER BY id ASC LIMIT 1) conf_posts",
+          "sql": "SELECT conf_posts.id, conf_posts.author_id, conf_posts.title, conf_posts.status, conf_posts.created_at FROM unnest($1::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT id, author_id, title, status, created_at FROM conf_posts WHERE conf_posts.author_id = _keys.key ORDER BY id ASC LIMIT 1) conf_posts",
           "params": [
             [
               {
@@ -10504,7 +10504,7 @@
           "params": []
         },
         {
-          "sql": "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _rn FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt)) SELECT * FROM ranked WHERE _rn <= 1",
+          "sql": "WITH ranked AS (SELECT id, author_id, title, status, created_at, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _rn FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt)) SELECT id, author_id, title, status, created_at FROM ranked WHERE _rn <= 1",
           "params": [
             "[1,2,3]"
           ]

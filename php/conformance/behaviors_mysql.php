@@ -1413,7 +1413,7 @@ namespace {
             }
             // op 'n8' (executeSQL, parent:n7)
             if ($produced_n7) {
-                $payload_n8 = ["params" => [$t_n7, 0], "sql" => "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _rn FROM conf_notes WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '\$[*]' COLUMNS(v DECIMAL(65,30) PATH '\$')) jt) AND (archived = ?)) SELECT * FROM ranked WHERE _rn <= 1"];
+                $payload_n8 = ["params" => [$t_n7, 0], "sql" => "WITH ranked AS (SELECT id, author_id, body, archived, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _rn FROM conf_notes WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '\$[*]' COLUMNS(v DECIMAL(65,30) PATH '\$')) jt) AND (archived = ?)) SELECT id, author_id, body, archived FROM ranked WHERE _rn <= 1"];
                 try {
                     $w_n8 = \LiteDbModel\Runtime\Leaves::executeSQL($payload_n8);
                 } catch (\Exception $err_n8) {
@@ -1933,7 +1933,7 @@ namespace {
             }
             // op 'n2' (executeSQL, parent:n1)
             if ($produced_n1) {
-                $payload_n2 = ["params" => [$t_n1], "sql" => "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _rn FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '\$[*]' COLUMNS(v DECIMAL(65,30) PATH '\$')) jt)) SELECT * FROM ranked WHERE _rn <= 1"];
+                $payload_n2 = ["params" => [$t_n1], "sql" => "WITH ranked AS (SELECT id, author_id, title, status, created_at, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _rn FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '\$[*]' COLUMNS(v DECIMAL(65,30) PATH '\$')) jt)) SELECT id, author_id, title, status, created_at FROM ranked WHERE _rn <= 1"];
                 try {
                     $w_n2 = \LiteDbModel\Runtime\Leaves::executeSQL($payload_n2);
                 } catch (\Exception $err_n2) {

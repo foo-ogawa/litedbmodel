@@ -2946,7 +2946,7 @@ func UsersWithFilteredRelations(ctx context.Context) ([]UsersWithFilteredRelatio
 	}
 	// ── op 'n8' (executeSQL, parent:n7) ──
 	if produced_n7 {
-		payload_n8 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireListOf(t_n7), wire.WireInt(int64(0))})}, wire.WireField{Key: "sql", Val: wire.WireStr("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _rn FROM conf_notes WHERE author_id IN (SELECT value FROM json_each(?)) AND (archived = ?)) SELECT * FROM ranked WHERE _rn <= 1")}})
+		payload_n8 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireListOf(t_n7), wire.WireInt(int64(0))})}, wire.WireField{Key: "sql", Val: wire.WireStr("WITH ranked AS (SELECT id, author_id, body, archived, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _rn FROM conf_notes WHERE author_id IN (SELECT value FROM json_each(?)) AND (archived = ?)) SELECT id, author_id, body, archived FROM ranked WHERE _rn <= 1")}})
 		wire_n8, wire_n8Err := litedbmodel_runtime.ExecuteSQL(ctx, payload_n8)
 		if wire_n8Err != nil {
 			return nil, opFailed("n8", "fail", wire_n8Err)
@@ -3755,7 +3755,7 @@ func UsersWithTopPosts(ctx context.Context) ([]UsersWithTopPostsRow, error) {
 	}
 	// ── op 'n2' (executeSQL, parent:n1) ──
 	if produced_n1 {
-		payload_n2 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireListOf(t_n1)})}, wire.WireField{Key: "sql", Val: wire.WireStr("WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _rn FROM conf_posts WHERE author_id IN (SELECT value FROM json_each(?))) SELECT * FROM ranked WHERE _rn <= 1")}})
+		payload_n2 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireListOf(t_n1)})}, wire.WireField{Key: "sql", Val: wire.WireStr("WITH ranked AS (SELECT id, author_id, title, status, created_at, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _rn FROM conf_posts WHERE author_id IN (SELECT value FROM json_each(?))) SELECT id, author_id, title, status, created_at FROM ranked WHERE _rn <= 1")}})
 		wire_n2, wire_n2Err := litedbmodel_runtime.ExecuteSQL(ctx, payload_n2)
 		if wire_n2Err != nil {
 			return nil, opFailed("n2", "fail", wire_n2Err)

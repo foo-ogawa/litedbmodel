@@ -2644,7 +2644,7 @@
           ]
         },
         {
-          "sql": "SELECT conf_notes.* FROM unnest($1::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM conf_notes WHERE conf_notes.author_id = _keys.key AND (archived = $2) ORDER BY id DESC LIMIT 1) conf_notes",
+          "sql": "SELECT conf_notes.id, conf_notes.author_id, conf_notes.body, conf_notes.archived FROM unnest($1::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT id, author_id, body, archived FROM conf_notes WHERE conf_notes.author_id = _keys.key AND (archived = $2) ORDER BY id DESC LIMIT 1) conf_notes",
           "params": [
             [
               {
@@ -2796,7 +2796,7 @@
           ]
         },
         {
-          "sql": "WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _rn FROM conf_notes WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) AND (archived = ?)) SELECT * FROM ranked WHERE _rn <= 1",
+          "sql": "WITH ranked AS (SELECT id, author_id, body, archived, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _rn FROM conf_notes WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) AND (archived = ?)) SELECT id, author_id, body, archived FROM ranked WHERE _rn <= 1",
           "params": [
             "[1,2,3]",
             {

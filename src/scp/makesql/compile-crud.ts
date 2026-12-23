@@ -29,7 +29,6 @@ import { DBToken, DBImmediateValue, type SqlCastFormatter } from '../../DBValues
 import type { MakeSQL } from './makesql';
 import { formatterFor } from './compile';
 import { conditionsFor, encodeJsonArrayParam, tupleInPredicate, type ColumnTypes } from './json-array';
-import { resolvePgArrayCast } from './compile-relation';
 import {
   mysqlInsertJson,
   sqliteInsertJson,
@@ -355,17 +354,11 @@ export function compileDeleteMany(opts: {
   }
 
   // Composite PK → ONE DELETE matching the key TUPLES. PostgreSQL binds one array per key column
-  // (`UNNEST(?::T1, ?::T2)`); its casts come from the declared types, else from these concrete keys
-  // (the deferred cast token resolved right here, as the render step would). MySQL/SQLite bind the
-  // tuples as ONE JSON array-of-tuples param.
+  // (`UNNEST(?::T1, ?::T2)`); its casts come from the declared types, else from these concrete keys.
+  // MySQL/SQLite bind the tuples as ONE JSON array-of-tuples param.
   const tuples = keys.map((k) => keyColumns.map((c) => k[c]));
-  let membership = tupleInPredicate(dialect, tableName, keyColumns, keyColumns.map((c) => columnTypes?.[c]));
-  let params: unknown[];
-  if (dialect === 'postgres') {
-    params = keyColumns.map((_, i) => tuples.map((t) => t[i]));
-    for (const column of params) membership = resolvePgArrayCast(membership, column as unknown[]);
-  } else {
-    params = [encodeJsonArrayParam(dialect, tuples)];
-  }
+  const keyValues = keyColumns.map((_, i) => tuples.map((t) => t[i]));
+  const membership = tupleInPredicate(dialect, tableName, keyColumns, keyColumns.map((c) => columnTypes?.[c]), false, keyValues);
+  const params = dialect === 'postgres' ? keyValues : [encodeJsonArrayParam(dialect, tuples)];
   return [compileDelete({ dialect, tableName, conditions: { __raw__: [membership, params] }, returning })];
 }

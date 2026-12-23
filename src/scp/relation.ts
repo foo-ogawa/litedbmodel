@@ -351,6 +351,21 @@ function keyTypesOf(decl: RelationDecl, dialect: Dialect, targetKeys: readonly s
 }
 
 /**
+ * The columns a per-parent-limit batch selects, and the names they come out under. The key columns are among
+ * them, since the rows are grouped by them. Without a name for every column (a wildcard, an unnamed
+ * expression) the batch takes every column of the table.
+ */
+function limitedProjection(decl: RelationDecl): { select: string; outputColumns?: string[] } {
+  const every = { select: decl.select.join(', ') };
+  if (decl.select.length === 0 || decl.select.some((c) => c.trim().endsWith('*'))) return every;
+  const entries = decl.select.map((c) => parseProjectionColumn(c, decl.targetTable, `relation '${decl.name}'`));
+  if (!entries.every((e) => e.kind === 'column')) return every;
+  const names = entries.map((e) => e.outputKey);
+  const keys = (decl.targetKeys ?? [decl.targetKey as string]).filter((k) => !names.includes(k));
+  return { select: [...decl.select, ...keys].join(', '), outputColumns: [...names, ...keys] };
+}
+
+/**
  * Compile the STATIC batch SELECT text: the makeSQL relation builder emits complete tuned SQL
  * whose deduped-key array is ONE param. We compile against a single placeholder key array so
  * the text is fixed; the runtime re-binds the real deduped keys against the SAME text (the
@@ -374,7 +389,7 @@ function compiledBatchSql(decl: RelationDecl, dialect: Dialect, resolveColumnTyp
     };
     const node =
       decl.limit !== undefined
-        ? compileCompositeKeyStaticLimited({ ...compositeBase, limit: decl.limit })
+        ? compileCompositeKeyStaticLimited({ ...compositeBase, ...limitedProjection(decl), limit: decl.limit })
         : compileCompositeKeyStaticUnlimited(compositeBase);
     return keySetFirst(decl, dialect, assembleMakeSQL(node));
   }
@@ -405,7 +420,7 @@ function compiledBatchSql(decl: RelationDecl, dialect: Dialect, resolveColumnTyp
   };
   const node: MakeSQL =
     decl.limit !== undefined
-      ? compileSingleKeyLimited({ ...base, limit: decl.limit })
+      ? compileSingleKeyLimited({ ...base, ...limitedProjection(decl), limit: decl.limit })
       : compileSingleKeyUnlimited(base);
   // The builder emits the SQL with ONE `?` for the whole key array, then the conditions' own `?`s.
   return keySetFirst(decl, dialect, assembleMakeSQL(node));

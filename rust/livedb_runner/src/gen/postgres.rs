@@ -2186,7 +2186,7 @@ pub fn usersWithFilteredRelations(
     }
     // ── op 'n8' (executeSQL, parent:n7) ──
     if produced_n7.get() {
-        let payload_n8 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n7.take() }), WireValue::Int(0i64)] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT conf_notes.* FROM unnest(?::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM conf_notes WHERE conf_notes.author_id = _keys.key AND (archived = ?) ORDER BY id DESC LIMIT 1) conf_notes")))] };
+        let payload_n8 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n7.take() }), WireValue::Int(0i64)] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT conf_notes.id, conf_notes.author_id, conf_notes.body, conf_notes.archived FROM unnest(?::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT id, author_id, body, archived FROM conf_notes WHERE conf_notes.author_id = _keys.key AND (archived = ?) ORDER BY id DESC LIMIT 1) conf_notes")))] };
         let wire_n8 = match execute_sql(payload_n8) {
             Ok(r) => r,
             Err(e) => return Err(op_failed("n8", "fail", e)),
@@ -2732,7 +2732,7 @@ pub fn usersWithTopPosts(
     }
     // ── op 'n2' (executeSQL, parent:n1) ──
     if produced_n1.get() {
-        let payload_n2 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n1.take() })] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT conf_posts.* FROM unnest(?::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM conf_posts WHERE conf_posts.author_id = _keys.key ORDER BY id ASC LIMIT 1) conf_posts")))] };
+        let payload_n2 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n1.take() })] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT conf_posts.id, conf_posts.author_id, conf_posts.title, conf_posts.status, conf_posts.created_at FROM unnest(?::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT id, author_id, title, status, created_at FROM conf_posts WHERE conf_posts.author_id = _keys.key ORDER BY id ASC LIMIT 1) conf_posts")))] };
         let wire_n2 = match execute_sql(payload_n2) {
             Ok(r) => r,
             Err(e) => return Err(op_failed("n2", "fail", e)),

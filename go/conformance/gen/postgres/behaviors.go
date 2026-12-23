@@ -2914,7 +2914,7 @@ func UsersWithFilteredRelations(ctx context.Context) ([]UsersWithFilteredRelatio
 	}
 	// ── op 'n8' (executeSQL, parent:n7) ──
 	if produced_n7 {
-		payload_n8 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireListOf(t_n7), wire.WireInt(int64(0))})}, wire.WireField{Key: "sql", Val: wire.WireStr("SELECT conf_notes.* FROM unnest(?::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM conf_notes WHERE conf_notes.author_id = _keys.key AND (archived = ?) ORDER BY id DESC LIMIT 1) conf_notes")}})
+		payload_n8 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireListOf(t_n7), wire.WireInt(int64(0))})}, wire.WireField{Key: "sql", Val: wire.WireStr("SELECT conf_notes.id, conf_notes.author_id, conf_notes.body, conf_notes.archived FROM unnest(?::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT id, author_id, body, archived FROM conf_notes WHERE conf_notes.author_id = _keys.key AND (archived = ?) ORDER BY id DESC LIMIT 1) conf_notes")}})
 		wire_n8, wire_n8Err := litedbmodel_runtime.ExecuteSQL(ctx, payload_n8)
 		if wire_n8Err != nil {
 			return nil, opFailed("n8", "fail", wire_n8Err)
@@ -3723,7 +3723,7 @@ func UsersWithTopPosts(ctx context.Context) ([]UsersWithTopPostsRow, error) {
 	}
 	// ── op 'n2' (executeSQL, parent:n1) ──
 	if produced_n1 {
-		payload_n2 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireListOf(t_n1)})}, wire.WireField{Key: "sql", Val: wire.WireStr("SELECT conf_posts.* FROM unnest(?::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM conf_posts WHERE conf_posts.author_id = _keys.key ORDER BY id ASC LIMIT 1) conf_posts")}})
+		payload_n2 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireListOf(t_n1)})}, wire.WireField{Key: "sql", Val: wire.WireStr("SELECT conf_posts.id, conf_posts.author_id, conf_posts.title, conf_posts.status, conf_posts.created_at FROM unnest(?::bigint[]) AS _keys(key) CROSS JOIN LATERAL (SELECT id, author_id, title, status, created_at FROM conf_posts WHERE conf_posts.author_id = _keys.key ORDER BY id ASC LIMIT 1) conf_posts")}})
 		wire_n2, wire_n2Err := litedbmodel_runtime.ExecuteSQL(ctx, payload_n2)
 		if wire_n2Err != nil {
 			return nil, opFailed("n2", "fail", wire_n2Err)

@@ -156,8 +156,10 @@ export function inListPredicate(dialect: Dialect, col: string, columnType?: stri
  *    (`pgTypeSpecimen` → `inferPgArrayType`). Deriving them from the VALUES is not an option: an EMPTY
  *    key set infers `text[]` and the statement fails `operator does not exist: integer = text` at plan
  *    time — the same trap #46 hit on the single-key IN-list, which could drop the cast entirely because
- *    `= ANY` infers from the column while `UNNEST` cannot. Without `columnTypes` the cast is the deferred
- *    {@link import('./compile-relation').PG_ARRAY_CAST_TOKEN} (resolved from the bound values).
+ *    `= ANY` infers from the column while `UNNEST` cannot. Without `columnTypes` the type comes from
+ *    `keyValues`, one non-empty list per key column where the statement is compiled for its keys, else from the
+ *    table's column ({@link pgUnnestArray}); a QUERY view-model has no table, so there the cast is the
+ *    deferred {@link import('./compile-relation').PG_ARRAY_CAST_TOKEN} (resolved from the bound values).
  *  - **MySQL**: ONE JSON array-of-tuples param read back by ORDINAL path in a `JSON_TABLE` IN-subquery,
  *    each element typed from its column ({@link mysqlKeyElement}).
  *  - **SQLite**: a `json_each` IN-subquery projecting the tuple's ordinal paths.
@@ -176,15 +178,17 @@ export function tupleInPredicate(
   columns: readonly string[],
   columnTypes?: readonly (string | undefined)[],
   fromQuery = false,
+  keyValues?: readonly (readonly unknown[])[],
 ): string {
   const qualified = columns.map((k) => `${table}.${k}`);
   if (dialect === 'postgres') {
     const unnest = columns
       .map((column, i) => {
         const declared = columnTypes?.[i];
-        const arrayType = declared === undefined ? PG_ARRAY_CAST_TOKEN : inferPgArrayType([pgTypeSpecimen(declared)]);
+        const known = declared === undefined ? keyValues?.[i] : [pgTypeSpecimen(declared)];
+        const arrayType = known === undefined ? undefined : inferPgArrayType([...known]);
         // A QUERY view-model reads a CTE: there is no table to take a datetime's type from
-        return fromQuery ? `?::${arrayType}` : pgUnnestArray(arrayType, table, column);
+        return fromQuery ? `?::${arrayType ?? PG_ARRAY_CAST_TOKEN}` : pgUnnestArray(arrayType, table, column);
       })
       .join(', ');
     return `(${qualified.join(', ')}) IN (SELECT * FROM UNNEST(${unnest}))`;
