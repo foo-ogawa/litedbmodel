@@ -1235,6 +1235,24 @@ namespace {
 
         public static function createMany(mixed $rows): mixed
         {
+            $in1 = $rows;
+            if ((\is_array($rows) && \array_is_list($rows))) {
+                $in1 = [];
+                foreach ($rows as $in2) {
+                    $in3 = $in2;
+                    if (($in2 instanceof \stdClass)) {
+                        $in3 = new \stdClass();
+                        if (\property_exists($in2, "email")) {
+                            $in3->email = $in2->email;
+                        }
+                        if (\property_exists($in2, "name")) {
+                            $in3->name = $in2->name;
+                        }
+                    }
+                    $in1[] = $in3;
+                }
+            }
+            $rows = $in1;
             $t_n0 = null;
             $produced_n0 = false;
             $t_n1 = null;
@@ -1294,6 +1312,24 @@ namespace {
 
         public static function upsertMany(mixed $rows): mixed
         {
+            $in1 = $rows;
+            if ((\is_array($rows) && \array_is_list($rows))) {
+                $in1 = [];
+                foreach ($rows as $in2) {
+                    $in3 = $in2;
+                    if (($in2 instanceof \stdClass)) {
+                        $in3 = new \stdClass();
+                        if (\property_exists($in2, "email")) {
+                            $in3->email = $in2->email;
+                        }
+                        if (\property_exists($in2, "name")) {
+                            $in3->name = $in2->name;
+                        }
+                    }
+                    $in1[] = $in3;
+                }
+            }
+            $rows = $in1;
             $t_n0 = null;
             $produced_n0 = false;
             $t_n1 = null;
@@ -1353,6 +1389,24 @@ namespace {
 
         public static function updateMany(mixed $rows): mixed
         {
+            $in1 = $rows;
+            if ((\is_array($rows) && \array_is_list($rows))) {
+                $in1 = [];
+                foreach ($rows as $in2) {
+                    $in3 = $in2;
+                    if (($in2 instanceof \stdClass)) {
+                        $in3 = new \stdClass();
+                        if (\property_exists($in2, "id")) {
+                            $in3->id = $in2->id;
+                        }
+                        if (\property_exists($in2, "name")) {
+                            $in3->name = $in2->name;
+                        }
+                    }
+                    $in1[] = $in3;
+                }
+            }
+            $rows = $in1;
             $t_n0 = null;
             $produced_n0 = false;
             $t_n1 = null;

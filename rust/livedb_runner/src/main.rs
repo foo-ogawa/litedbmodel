@@ -1091,9 +1091,9 @@ mod imp {
     /// compares it by CONTENT with keys sorted — exactly as canon already compares every result / DB-
     /// state object. It runs on BOTH the observed and the expected param (so it never changes WHICH
     /// statements match; it only stops a param's JSON key ORDER from mattering). This is the go leg's
-    /// `normalizeJSONParam` twin: the bc typed-native emitter serializes a record's wire keys
-    /// ALPHABETICALLY (id,label,post_id) whereas the TS/py/php reference the corpus was captured from
-    /// keeps DECLARATION order (id,post_id,label) — the SAME logical param (JSON_TABLE extracts by
+    /// `normalizeJSONParam` twin: the module bc generates writes a record in the order of its
+    /// declared type (id,label,post_id) whereas the TS reference the corpus was captured from
+    /// keeps the order of the input (id,post_id,label) — the SAME logical param (JSON_TABLE extracts by
     /// `$.name`, never by position). A wrong value, a missing/extra key, or a non-JSON param still fails.
     fn normalize_json_param(p: J) -> J {
         if let J::String(s) = &p {

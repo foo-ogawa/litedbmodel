@@ -1827,6 +1827,27 @@ def typed_rows():
 
 
 def create_tags(rows):
+    in1 = rows
+    if _bc_isinstance(rows, _bc_list):
+        in1 = []
+        for in2 in rows:
+            in3 = in2
+            if _bc_isinstance(in2, _bc_dict):
+                in3 = {}
+                if ("id" in in2):
+                    in3["id"] = in2["id"]
+                else:
+                    in3["id"] = None
+                if ("label" in in2):
+                    in3["label"] = in2["label"]
+                else:
+                    in3["label"] = None
+                if ("post_id" in in2):
+                    in3["post_id"] = in2["post_id"]
+                else:
+                    in3["post_id"] = None
+            in1.append(in3)
+    rows = in1
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)
@@ -1956,6 +1977,27 @@ def create_line(orderId=None, lineNo=None, sku=None):
 
 
 def create_tags_returning(rows):
+    in1 = rows
+    if _bc_isinstance(rows, _bc_list):
+        in1 = []
+        for in2 in rows:
+            in3 = in2
+            if _bc_isinstance(in2, _bc_dict):
+                in3 = {}
+                if ("id" in in2):
+                    in3["id"] = in2["id"]
+                else:
+                    in3["id"] = None
+                if ("label" in in2):
+                    in3["label"] = in2["label"]
+                else:
+                    in3["label"] = None
+                if ("post_id" in in2):
+                    in3["post_id"] = in2["post_id"]
+                else:
+                    in3["post_id"] = None
+            in1.append(in3)
+    rows = in1
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)
@@ -1988,6 +2030,23 @@ def create_tags_returning(rows):
 
 
 def relabel_tags_returning(rows):
+    in1 = rows
+    if _bc_isinstance(rows, _bc_list):
+        in1 = []
+        for in2 in rows:
+            in3 = in2
+            if _bc_isinstance(in2, _bc_dict):
+                in3 = {}
+                if ("id" in in2):
+                    in3["id"] = in2["id"]
+                else:
+                    in3["id"] = None
+                if ("label" in in2):
+                    in3["label"] = in2["label"]
+                else:
+                    in3["label"] = None
+            in1.append(in3)
+    rows = in1
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)
@@ -2142,6 +2201,23 @@ def remove_notes(ids):
 
 
 def rename_notes(rows):
+    in1 = rows
+    if _bc_isinstance(rows, _bc_list):
+        in1 = []
+        for in2 in rows:
+            in3 = in2
+            if _bc_isinstance(in2, _bc_dict):
+                in3 = {}
+                if ("body" in in2):
+                    in3["body"] = in2["body"]
+                else:
+                    in3["body"] = None
+                if ("id" in in2):
+                    in3["id"] = in2["id"]
+                else:
+                    in3["id"] = None
+            in1.append(in3)
+    rows = in1
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)
@@ -2172,6 +2248,23 @@ def rename_notes(rows):
 
 
 def create_stamps(rows):
+    in1 = rows
+    if _bc_isinstance(rows, _bc_list):
+        in1 = []
+        for in2 in rows:
+            in3 = in2
+            if _bc_isinstance(in2, _bc_dict):
+                in3 = {}
+                if ("at" in in2):
+                    in3["at"] = in2["at"]
+                else:
+                    in3["at"] = None
+                if ("id" in in2):
+                    in3["id"] = in2["id"]
+                else:
+                    in3["id"] = None
+            in1.append(in3)
+    rows = in1
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)
@@ -2202,6 +2295,23 @@ def create_stamps(rows):
 
 
 def move_stamps(rows):
+    in1 = rows
+    if _bc_isinstance(rows, _bc_list):
+        in1 = []
+        for in2 in rows:
+            in3 = in2
+            if _bc_isinstance(in2, _bc_dict):
+                in3 = {}
+                if ("at" in in2):
+                    in3["at"] = in2["at"]
+                else:
+                    in3["at"] = None
+                if ("id" in in2):
+                    in3["id"] = in2["id"]
+                else:
+                    in3["id"] = None
+            in1.append(in3)
+    rows = in1
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)

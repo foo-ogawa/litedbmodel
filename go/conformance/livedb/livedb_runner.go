@@ -702,9 +702,9 @@ func stmtsToAny(ss []stmtT) any {
 // value, so canon compares it by CONTENT with its object keys sorted — exactly as canon already
 // compares every result/db-state object. It runs on BOTH the observed and the expected side (both flow
 // through this function), so it never changes WHICH statements match; it only stops a param's JSON key
-// ORDER from mattering. The bc typed-native emitter serializes a record's wire keys ALPHABETICALLY
-// (id,label,post_id) whereas the TS/py/php reference the corpus was captured from keeps DECLARATION
-// order (id,post_id,label); the JSON object those two produce is the SAME logical param (JSON_TABLE
+// ORDER from mattering. The module bc generates writes a record in the order of its declared type
+// (id,label,post_id) whereas the TS reference the corpus was captured from keeps the order of the
+// input (id,post_id,label); the JSON object those two produce is the SAME logical param (JSON_TABLE
 // extracts by `$.name`, never by position), so a byte compare of the serialization would flag a
 // non-contract detail. A wrong value, a missing/extra key, or a non-JSON param still fails (only order
 // is neutralized). A scalar param (number/plain string) is left untouched.

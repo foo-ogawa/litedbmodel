@@ -174,6 +174,59 @@ impl WireValue {
             WireValue::List(_) => "L",
         }
     }
+    // the JSON type name of the value ("null" / "boolean" / "number" — an int and a float alike — / "string" / "array" /
+    // "object"): what the covered plane's Wire.typeOf reads.
+    pub fn wire_type(&self) -> &'static str {
+        match self {
+            WireValue::Str(_) => "string",
+            WireValue::Int(_) | WireValue::Float(_) => "number",
+            WireValue::Bool(_) => "boolean",
+            WireValue::Null => "null",
+            WireValue::Row(_) => "object",
+            WireValue::List(_) => "array",
+        }
+    }
+    // narrow the value to one declared type, None when it is another type. int_or_none accepts a float with no
+    // fractional part inside the i64 range; float_or_none widens an int.
+    pub fn string_or_none(&self) -> Option<String> {
+        match self {
+            WireValue::Str(s) => Some(s.to_string()),
+            _ => None,
+        }
+    }
+    pub fn bool_or_none(&self) -> Option<bool> {
+        match self {
+            WireValue::Bool(b) => Some(*b),
+            _ => None,
+        }
+    }
+    pub fn int_or_none(&self) -> Option<i64> {
+        match self {
+            WireValue::Int(n) => Some(*n),
+            WireValue::Float(f)
+                if *f >= -9223372036854775808.0
+                    && *f < 9223372036854775808.0
+                    && f.trunc() == *f =>
+            {
+                Some(*f as i64)
+            }
+            _ => None,
+        }
+    }
+    pub fn float_or_none(&self) -> Option<f64> {
+        match self {
+            WireValue::Float(f) => Some(*f),
+            WireValue::Int(n) => Some(*n as f64),
+            _ => None,
+        }
+    }
+    // the elements of an array value (each stays an opaque WireValue), None when the value is not an array.
+    pub fn array_or_none(&self) -> Option<Vec<WireValue>> {
+        match self {
+            WireValue::List(l) => Some(l.items.clone()),
+            _ => None,
+        }
+    }
     // the offending value as text, for a failure detail. CONSUMES the value (the cold path owns it by
     // then), so reporting a wrong string moves it out instead of copying it.
     fn into_raw(self) -> Cow<'static, str> {

@@ -2163,6 +2163,33 @@ namespace {
 
         public static function createTags(mixed $rows): mixed
         {
+            $in1 = $rows;
+            if ((\is_array($rows) && \array_is_list($rows))) {
+                $in1 = [];
+                foreach ($rows as $in2) {
+                    $in3 = $in2;
+                    if (($in2 instanceof \stdClass)) {
+                        $in3 = new \stdClass();
+                        if (\property_exists($in2, "id")) {
+                            $in3->id = $in2->id;
+                        } else {
+                            $in3->id = null;
+                        }
+                        if (\property_exists($in2, "label")) {
+                            $in3->label = $in2->label;
+                        } else {
+                            $in3->label = null;
+                        }
+                        if (\property_exists($in2, "post_id")) {
+                            $in3->post_id = $in2->post_id;
+                        } else {
+                            $in3->post_id = null;
+                        }
+                    }
+                    $in1[] = $in3;
+                }
+            }
+            $rows = $in1;
             $t_n0 = null;
             $produced_n0 = false;
             // op 'n0' (executeSQL)
@@ -2321,6 +2348,33 @@ namespace {
 
         public static function createTagsReturning(mixed $rows): mixed
         {
+            $in1 = $rows;
+            if ((\is_array($rows) && \array_is_list($rows))) {
+                $in1 = [];
+                foreach ($rows as $in2) {
+                    $in3 = $in2;
+                    if (($in2 instanceof \stdClass)) {
+                        $in3 = new \stdClass();
+                        if (\property_exists($in2, "id")) {
+                            $in3->id = $in2->id;
+                        } else {
+                            $in3->id = null;
+                        }
+                        if (\property_exists($in2, "label")) {
+                            $in3->label = $in2->label;
+                        } else {
+                            $in3->label = null;
+                        }
+                        if (\property_exists($in2, "post_id")) {
+                            $in3->post_id = $in2->post_id;
+                        } else {
+                            $in3->post_id = null;
+                        }
+                    }
+                    $in1[] = $in3;
+                }
+            }
+            $rows = $in1;
             $t_n0 = null;
             $produced_n0 = false;
             // op 'n0' (executeSQL)
@@ -2360,6 +2414,28 @@ namespace {
 
         public static function relabelTagsReturning(mixed $rows): mixed
         {
+            $in1 = $rows;
+            if ((\is_array($rows) && \array_is_list($rows))) {
+                $in1 = [];
+                foreach ($rows as $in2) {
+                    $in3 = $in2;
+                    if (($in2 instanceof \stdClass)) {
+                        $in3 = new \stdClass();
+                        if (\property_exists($in2, "id")) {
+                            $in3->id = $in2->id;
+                        } else {
+                            $in3->id = null;
+                        }
+                        if (\property_exists($in2, "label")) {
+                            $in3->label = $in2->label;
+                        } else {
+                            $in3->label = null;
+                        }
+                    }
+                    $in1[] = $in3;
+                }
+            }
+            $rows = $in1;
             $t_n0 = null;
             $produced_n0 = false;
             // op 'n0' (executeSQL)
@@ -2549,6 +2625,28 @@ namespace {
 
         public static function renameNotes(mixed $rows): mixed
         {
+            $in1 = $rows;
+            if ((\is_array($rows) && \array_is_list($rows))) {
+                $in1 = [];
+                foreach ($rows as $in2) {
+                    $in3 = $in2;
+                    if (($in2 instanceof \stdClass)) {
+                        $in3 = new \stdClass();
+                        if (\property_exists($in2, "body")) {
+                            $in3->body = $in2->body;
+                        } else {
+                            $in3->body = null;
+                        }
+                        if (\property_exists($in2, "id")) {
+                            $in3->id = $in2->id;
+                        } else {
+                            $in3->id = null;
+                        }
+                    }
+                    $in1[] = $in3;
+                }
+            }
+            $rows = $in1;
             $t_n0 = null;
             $produced_n0 = false;
             // op 'n0' (executeSQL)
@@ -2586,6 +2684,28 @@ namespace {
 
         public static function createStamps(mixed $rows): mixed
         {
+            $in1 = $rows;
+            if ((\is_array($rows) && \array_is_list($rows))) {
+                $in1 = [];
+                foreach ($rows as $in2) {
+                    $in3 = $in2;
+                    if (($in2 instanceof \stdClass)) {
+                        $in3 = new \stdClass();
+                        if (\property_exists($in2, "at")) {
+                            $in3->at = $in2->at;
+                        } else {
+                            $in3->at = null;
+                        }
+                        if (\property_exists($in2, "id")) {
+                            $in3->id = $in2->id;
+                        } else {
+                            $in3->id = null;
+                        }
+                    }
+                    $in1[] = $in3;
+                }
+            }
+            $rows = $in1;
             $t_n0 = null;
             $produced_n0 = false;
             // op 'n0' (executeSQL)
@@ -2623,6 +2743,28 @@ namespace {
 
         public static function moveStamps(mixed $rows): mixed
         {
+            $in1 = $rows;
+            if ((\is_array($rows) && \array_is_list($rows))) {
+                $in1 = [];
+                foreach ($rows as $in2) {
+                    $in3 = $in2;
+                    if (($in2 instanceof \stdClass)) {
+                        $in3 = new \stdClass();
+                        if (\property_exists($in2, "at")) {
+                            $in3->at = $in2->at;
+                        } else {
+                            $in3->at = null;
+                        }
+                        if (\property_exists($in2, "id")) {
+                            $in3->id = $in2->id;
+                        } else {
+                            $in3->id = null;
+                        }
+                    }
+                    $in1[] = $in3;
+                }
+            }
+            $rows = $in1;
             $t_n0 = null;
             $produced_n0 = false;
             // op 'n0' (executeSQL)
