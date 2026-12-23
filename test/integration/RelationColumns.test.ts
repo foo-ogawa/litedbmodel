@@ -23,9 +23,9 @@ class WholeModel extends DBModel {
 
 @model(CHILDREN, { select: 'tenant_id, parent_id, id' })
 class ListedModel extends DBModel {
-  @column.number() tenant_id?: number;
+  @column.number({ primaryKey: true }) tenant_id?: number;
   @column.number() parent_id?: number;
-  @column.number() id?: number;
+  @column.number({ primaryKey: true }) id?: number;
 }
 
 @model(CHILDREN, { select: '*, big AS copied' })
@@ -45,6 +45,28 @@ class QueryModel extends DBModel {
   @column.number() following?: number;
 }
 
+/** The same table under another name in the statements. */
+@model(`${CHILDREN} AS c`)
+class AliasedModel extends DBModel {
+  @column.number({ primaryKey: true }) tenant_id?: number;
+  @column.number({ primaryKey: true }) id?: number;
+  @column.number() parent_id?: number;
+  @column.datetime() at?: string;
+}
+
+/** The same table by the name of its schema too. */
+const SCHEMAS: Record<string, string> = { postgres: 'public', mysql: mysqlConfig.database!, sqlite: 'main' };
+const QUALIFIED = Object.entries(SCHEMAS).map(([kind, schema]): [string, typeof DBModel] => {
+  @model(`${schema}.${CHILDREN}`)
+  class QualifiedModel extends DBModel {
+    @column.number({ primaryKey: true }) tenant_id?: number;
+    @column.number({ primaryKey: true }) id?: number;
+    @column.number() parent_id?: number;
+    @column.datetime() at?: string;
+  }
+  return [`qualified (${kind})`, QualifiedModel];
+});
+
 class ParentModel extends DBModel {
   @column.number({ primaryKey: true }) tenant_id?: number;
   @column.number({ primaryKey: true }) id?: number;
@@ -52,9 +74,9 @@ class ParentModel extends DBModel {
 const Parent = ParentModel.asModel();
 
 type Child = typeof DBModel & Record<'tenant_id' | 'parent_id' | 'id', never>;
-const TARGETS = [['whole', WholeModel], ['listed', ListedModel], ['extended', ExtendedModel], ['query', QueryModel]] as unknown as [string, Child][];
+const TARGETS = [['whole', WholeModel], ['listed', ListedModel], ['extended', ExtendedModel], ['query', QueryModel], ['aliased', AliasedModel], ...QUALIFIED] as unknown as [string, Child][];
 const WAYS = [['one key', false, undefined], ['two keys', true, undefined], ['one key and a limit', false, 2], ['two keys and a limit', true, 2]] as const;
-const CASES = TARGETS.flatMap(([target, Target]) => WAYS.map(([way, pair, limit], i) => ({ target, Target, way, pair, limit, name: `${target}${i}` })));
+const CASES = TARGETS.flatMap(([target, Target], n) => WAYS.map(([way, pair, limit], i) => ({ target, Target, way, pair, limit, name: `related${n}_${i}` })));
 for (const { Target, pair, limit, name } of CASES) {
   const keys = () => (pair ? [[Parent.tenant_id, Target.tenant_id], [Parent.id, Target.parent_id]] : [Parent.id, Target.parent_id]);
   (hasMany as (...args: unknown[]) => (prototype: object, name: string) => void)(keys, { order: () => 'tenant_id, id', limit })(ParentModel.prototype, name);
@@ -68,7 +90,7 @@ describe.skipIf(skipIntegrationTests).each([
   ['postgres', pgConfig],
   ['mysql', mysqlConfig],
   ['sqlite', { driver: 'sqlite', database: ':memory:' }],
-] as [string, DBConfig][])('%s', (_, config) => {
+] as [string, DBConfig][])('%s', (kind, config) => {
   beforeAll(async () => {
     DBModel.setConfig(config);
     for (const table of [CHILDREN, PARENTS]) await DBModel.execute(`DROP TABLE IF EXISTS ${table}`);
@@ -84,7 +106,14 @@ describe.skipIf(skipIntegrationTests).each([
     await closeAllPools();
   });
 
-  it.each(CASES)('$target model, $way', async ({ Target, name, pair, limit }) => {
+  it.each([['whole', WholeModel], ['listed', ListedModel], ['extended', ExtendedModel]] as unknown as [string, Child][])('%s model, findById() of several keys', async (_name, Target) => {
+    const found = (await Target.findById({ key: [Target.tenant_id, Target.id], values: [[1, 2], [2, 1], [9, 9]] } as never, { order: 'tenant_id, id' })) as object[];
+    const read = (await Target.find([[`tenant_id * 10 + id IN (?, ?)`, [12, 21]]] as never, { order: 'tenant_id, id' })) as object[];
+    expect(found.map(columnsOf)).toEqual(read.map(columnsOf));
+    expect(found).toHaveLength(2);
+  });
+
+  it.each(CASES.filter(({ target }) => !target.startsWith('qualified') || target.includes(kind)))('$target model, $way', async ({ Target, name, pair, limit }) => {
     for (const parent of await Parent.find([], { order: 'tenant_id, id' })) {
       const related = await (parent as unknown as Record<string, Promise<object[]>>)[name];
       const same = [[Target.parent_id, parent.id], ...(pair ? [[Target.tenant_id, parent.tenant_id]] : [])] as never;

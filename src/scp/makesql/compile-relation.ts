@@ -38,7 +38,7 @@ import type { MakeSQL } from './makesql';
 import { compileSelect } from './compile-select';
 import type { Dialect } from './handler';
 import { inferPgType, pgAnyOf, pgUnnestArray } from '../../drivers/pg-array-param';
-import { selectOf } from '../../drivers/types';
+import { keyNames, selectOf, tableOf } from '../../drivers/types';
 
 /**
  * Reproduce the ORIGINAL `LazyRelation.inferPgArrayType`: sqlCast wins (`<cast>[]`);
@@ -126,7 +126,7 @@ function limitedColumns(opts: Pick<RelationCompileBase, 'select' | 'outputColumn
 
 /** The columns taken from a PG LATERAL window, qualified: the key rows beside it have columns of their own. */
 function pgLimitedResult(opts: Pick<RelationCompileBase, 'tableName' | 'select' | 'outputColumns'>): string {
-  return limitedColumns(opts).result.map((column) => `${opts.tableName}.${column}`).join(', ');
+  return limitedColumns(opts).result.map((column) => `${tableOf(opts.tableName).ref}.${column}`).join(', ');
 }
 
 /** The alias the PG composite key rows carry (`_keys.key0`, `_keys.key1`, … — one per key column). */
@@ -199,8 +199,9 @@ export function compileCompositeKeyStaticUnlimited(
 ): MakeSQL {
   const { tableName, targetKeys } = opts;
   if (opts.dialect === 'postgres') {
+    const { ref } = tableOf(tableName);
     // PG: JOIN the child table to the typed key rows the ONE JSON tuple param expands to.
-    const joinConditions = targetKeys.map((key, i) => `${tableName}.${key} = ${PG_KEYS_ALIAS}.key${i}`).join(' AND ');
+    const joinConditions = targetKeys.map((key, i) => `${ref}.${key} = ${PG_KEYS_ALIAS}.key${i}`).join(' AND ');
     const joinClause = `JOIN ${pgCompositeKeyRows(opts)} ON ${joinConditions}`;
     return compileSelect({
       dialect: opts.dialect,
@@ -263,7 +264,7 @@ export function compileSingleKeyUnlimited(
     const sqlCast = opts.sqlCastMap?.get(opts.targetKey);
     const pgType = pgArrayCastType(opts.values, sqlCast, opts.deferPgArrayCast);
     const conditions: ConditionObject = mergeConditions(
-      { __raw__: [pgAnyOf(`${opts.tableName}.${opts.targetKey}`, pgType), [opts.values]] },
+      { __raw__: [pgAnyOf(`${tableOf(opts.tableName).ref}.${opts.targetKey}`, pgType), [opts.values]] },
       opts.conditions,
     );
     return compileSelect({
@@ -302,7 +303,7 @@ export function compileSingleKeyLimited(
     const sqlCast = opts.sqlCastMap?.get(opts.targetKey);
     const pgType = sqlCast === undefined && opts.deferPgArrayCast ? undefined : pgArrayCastType(opts.values, sqlCast);
     const lateralConditions: ConditionObject = mergeConditions(
-      { __raw__: `${opts.tableName}.${opts.targetKey} = _keys.key` },
+      { __raw__: `${tableOf(opts.tableName).ref}.${opts.targetKey} = _keys.key` },
       opts.conditions,
     );
     const inner = compileSelect({
@@ -314,8 +315,8 @@ export function compileSingleKeyLimited(
       limit: opts.limit,
     });
     const sql =
-      `SELECT ${pgLimitedResult(opts)} FROM unnest(${pgUnnestArray(pgType, opts.tableName, opts.targetKey)}) AS _keys(key) ` +
-      `CROSS JOIN LATERAL (${inner.sql}) ${opts.tableName}`;
+      `SELECT ${pgLimitedResult(opts)} FROM unnest(${pgUnnestArray(pgType, tableOf(opts.tableName).table, opts.targetKey)}) AS _keys(key) ` +
+      `CROSS JOIN LATERAL (${inner.sql}) ${tableOf(opts.tableName).ref}`;
     return { sql, params: [opts.values, ...inner.params] };
   }
 
@@ -357,20 +358,21 @@ export function compileCompositeKeyUnlimited(
 ): MakeSQL {
   const { tableName, targetKeys, tuples } = opts;
   if (opts.dialect === 'postgres') {
+    const { table, ref } = tableOf(tableName);
     const columnArrays = transpose(targetKeys, tuples);
     const unnestParams = columnArrays
-      .map((arr, i) => pgUnnestArray(inferPgArrayType(arr, opts.sqlCastMap?.get(targetKeys[i])), tableName, targetKeys[i]))
+      .map((arr, i) => pgUnnestArray(inferPgArrayType(arr, opts.sqlCastMap?.get(targetKeys[i])), table, targetKeys[i]))
       .join(', ');
-    const unnestAlias = `_unnest_${tableName}`;
-    const columnAliases = targetKeys.map((k) => `_unnest_${tableName}_${k}`).join(', ');
+    const { alias: unnestAlias, columns: keyColumns } = keyNames(ref, targetKeys);
+    const columnAliases = keyColumns.join(', ');
     const joinConditions = targetKeys
-      .map((key) => `${tableName}.${key} = ${unnestAlias}._unnest_${tableName}_${key}`)
+      .map((key, i) => `${ref}.${key} = ${unnestAlias}.${keyColumns[i]}`)
       .join(' AND ');
     const joinClause = `JOIN unnest(${unnestParams}) AS ${unnestAlias}(${columnAliases}) ON ${joinConditions}`;
     return compileSelect({
       dialect: opts.dialect,
       tableName,
-      select: selectOf(tableName, opts.select ?? '*'),
+      select: selectOf(ref, opts.select ?? '*'),
       join: joinClause,
       joinParams: columnArrays,
       conditions: opts.conditions,
@@ -410,13 +412,14 @@ export function compileCompositeKeyLimited(
   const { tableName, targetKeys, tuples, limit } = opts;
 
   if (opts.dialect === 'postgres') {
+    const { table, ref } = tableOf(tableName);
     const columnArrays = transpose(targetKeys, tuples);
     const unnestParams = columnArrays
-      .map((arr, i) => pgUnnestArray(inferPgArrayType(arr, opts.sqlCastMap?.get(targetKeys[i])), tableName, targetKeys[i]))
+      .map((arr, i) => pgUnnestArray(inferPgArrayType(arr, opts.sqlCastMap?.get(targetKeys[i])), table, targetKeys[i]))
       .join(', ');
     const keyAliases = targetKeys.map((_, i) => `key${i}`).join(', ');
     const keyConditions = targetKeys
-      .map((key, i) => `${tableName}.${key} = _keys.key${i}`)
+      .map((key, i) => `${ref}.${key} = _keys.key${i}`)
       .join(' AND ');
     const lateralConditions: ConditionObject = mergeConditions({ __raw__: keyConditions }, opts.conditions);
     const inner = compileSelect({
@@ -429,7 +432,7 @@ export function compileCompositeKeyLimited(
     });
     const sql =
       `SELECT ${pgLimitedResult(opts)} FROM unnest(${unnestParams}) AS _keys(${keyAliases}) ` +
-      `CROSS JOIN LATERAL (${inner.sql}) ${tableName}`;
+      `CROSS JOIN LATERAL (${inner.sql}) ${ref}`;
     return { sql, params: [...columnArrays, ...inner.params] };
   }
 
@@ -489,9 +492,10 @@ export function compileCompositeKeyStaticLimited(
 ): MakeSQL {
   const { tableName, targetKeys, limit } = opts;
   if (opts.dialect === 'postgres') {
+    const { ref } = tableOf(tableName);
     // PG LATERAL composite — the per-parent window over the ONE JSON tuple param's typed key rows.
     const keyConditions = targetKeys
-      .map((key, i) => `${tableName}.${key} = ${PG_KEYS_ALIAS}.key${i}`)
+      .map((key, i) => `${ref}.${key} = ${PG_KEYS_ALIAS}.key${i}`)
       .join(' AND ');
     const lateralConditions: ConditionObject = mergeConditions({ __raw__: keyConditions }, opts.conditions);
     const inner = compileSelect({
@@ -504,7 +508,7 @@ export function compileCompositeKeyStaticLimited(
     });
     const sql =
       `SELECT ${pgLimitedResult(opts)} FROM ${pgCompositeKeyRows(opts)} ` +
-      `CROSS JOIN LATERAL (${inner.sql}) ${tableName}`;
+      `CROSS JOIN LATERAL (${inner.sql}) ${ref}`;
     return { sql, params: [PLACEHOLDER_TUPLES, ...inner.params] };
   }
 

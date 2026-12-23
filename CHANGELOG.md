@@ -300,6 +300,9 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 - TypeScript: 1 つの pool を閉じる時に失敗すると、`closeAllPools()` がほかの pool を開いたままにしていた。残りも閉じてから、失敗を返すよう修正した。`getPool().end()` で先に閉じた pool は飛ばす。
 - TypeScript: `DBModel` の関連の結果に、SQL が内部で使う列が混ざっていたのを修正した。無くなる欄は、PostgreSQL の複合キーの
   関連の `_unnest_<表>_<キー>` と、MySQL・SQLite の `limit` 付きの関連の `_rn`。この名前の欄を自身で読んでいなければ、コードの変更は不要（#455）。
+- TypeScript（PostgreSQL）: 表に別名（`@model('users AS u')`）か schema（`@model('public.users')`）を付けたモデルへの関連が、SQL の構文エラーになっていた。
+  複合キーの関連と `limit` 付きの関連（別名では、単一キーの関連も）を使えるよう修正した（#455）。
+- TypeScript（MySQL・SQLite）: 複合の主キーを持つモデルが `select` に主キーの列を書いていると、`findById` が「列の名前があいまい」のエラーになっていたのを修正した（#455）。
 
 ### Added
 
