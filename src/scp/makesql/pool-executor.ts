@@ -240,9 +240,13 @@ export interface MysqlPoolConnLike {
   destroy(): void;
 }
 
-/** The one statement surface the MySQL RETURNING emulation runs on: a mysql2/promise connection's `query`. */
+/**
+ * What the MySQL RETURNING emulation runs on: a mysql2/promise connection's `query`, and `destroy()` for a
+ * connection whose transaction it could not end.
+ */
 export interface MysqlQueryLike {
   query(sql: string, values?: unknown[]): Promise<[unknown, unknown]>;
+  destroy(): void;
 }
 
 /** The OK packet's "a transaction is open" status bit (`mysql2/lib/constants/server_status.js`). */
@@ -259,7 +263,9 @@ const SERVER_STATUS_IN_TRANS = 1;
  * writes through it, so they cannot return different rows.
  *
  * The steps run ATOMICALLY: inside the connection's open transaction, or in their own BEGIN … COMMIT
- * (ROLLBACK when the recovery fails closed). Whether a transaction is open is the SERVER's answer —
+ * (ROLLBACK when a step fails, and the step's own failure is thrown). A connection whose COMMIT or ROLLBACK
+ * failed is destroyed: its transaction may still be open, and the pool must not hand it to the next caller.
+ * Whether a transaction is open is the SERVER's answer —
  * the `SERVER_STATUS_IN_TRANS` flag of an OK packet — since a BEGIN need not have passed through here.
  */
 export async function mysqlReturning(conn: MysqlQueryLike, reselect: MysqlReselect, params: readonly unknown[]): Promise<Rows> {
@@ -309,10 +315,19 @@ export async function mysqlReturning(conn: MysqlQueryLike, reselect: MysqlResele
   try {
     r = await steps();
   } catch (e) {
-    await conn.query('ROLLBACK');
+    try {
+      await conn.query('ROLLBACK');
+    } catch {
+      conn.destroy();
+    }
     throw e;
   }
-  await conn.query('COMMIT');
+  try {
+    await conn.query('COMMIT');
+  } catch (e) {
+    conn.destroy();
+    throw e;
+  }
   return r;
 }
 
