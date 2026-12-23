@@ -115,7 +115,8 @@ $rows = Leaves::withTransport($execCtx, $dialect, static fn () => $userrepo::fin
    - 各言語は、その言語で最も効率のよい素直な実装を使う。値を渡すためだけの中間のデータ構造や変換を設けない。
    - 部品の名前・引数・分け方は、実装の仕様として `docs/architecture.md` で管理する。
 3. **lowering**（デコレータ → SCP制限TS）＋ **makesql**（方言SQL生成・v1 byte-parity、約4700行）
-4. **各言語ランタイム**（driver / exec-context / grouping / de-box）
+4. **各言語ランタイム** — driver、exec-context（接続の振り分け・middleware・トランザクション）、driver の違いの吸収（値の型・日時の形・エラーの番号・文の書き方・同期か非同期か）を担う。
+   生成した操作では、親子の組み分けと、行を宣言の型の完成形にする処理は、生成コードが担う（`DBModel` の命令的な API では、ライブラリの中で行う）。
 
 ## 6. ベンチは本体に従属する（仕様を捻じ曲げるな）
 
