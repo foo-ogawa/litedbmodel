@@ -23,7 +23,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
   指定しなければ、今までと同じ動作になる（`DBModel` は使う、生成したコードは使わない）。
   - 生成したコードで使う: 接続の設定か、`pgConnectionPool(pool, { preparedStatements: true })` で指定する。データベースが毎回 SQL を解析しなくなる。
   - `DBModel` で使わない: `preparedStatements: false` を指定する。準備済みの文を許さない接続の場合や、アプリケーションを動かしたまま表の定義を変える場合に必要になる。
-    詳細は README の「PostgreSQL prepared statements」に記載した。
+    使ったままだと、表の定義を変える前に準備した文が、接続が閉じるまで `cached plan must not change result type` で失敗することがある（README の「PostgreSQL prepared statements」）。
 
 ### Documentation
 
