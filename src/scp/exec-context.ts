@@ -462,6 +462,7 @@ export interface PinnedTx {
 }
 
 /** Run one statement on a connection borrowed from `pool` for it. */
+// @implements FR-505
 async function runOnPool<T>(pool: AsyncConnectionPool, call: ConnectionCall<T>, sql: string, params: readonly unknown[], decoding?: RowDecoding): Promise<T> {
   const conn = await pool.acquire();
   try {

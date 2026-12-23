@@ -843,6 +843,7 @@ describe('MySQL Driver', () => {
     const tlsConfig: DBConfig = { ...testConfig, mysql2: { ssl: { rejectUnauthorized: false } } };
     const cipherSql = "SHOW SESSION STATUS LIKE 'Ssl_cipher'";
 
+    // @verifies FR-502
     it('connects DBModel over TLS with mysql2.ssl', async () => {
       const Tls = DBModel.createDBBase(tlsConfig);
       const { rows } = await Tls.execute(cipherSql);
