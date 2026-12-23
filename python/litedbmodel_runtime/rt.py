@@ -29,7 +29,7 @@ from .dialect import to_dollar_placeholders
 from .driver import _INT64_MAX, _INT64_MIN, _scalar
 from .errors import LimitExceededError, RowCountError
 from .exec_context import ABSENT, READ_INTENT, WRITE_INTENT, StatementIntent, check_write_allowed, current_scope
-from .leaves import bound_scope, dynamic_where, json_array
+from .leaves import bound_scope, dynamic_where, json_array, json_array_numbers
 
 __all__ = [
     "BehaviorError",
@@ -38,6 +38,7 @@ __all__ = [
     "exactly_one",
     "execute",
     "json_array",
+    "json_array_numbers",
     "one_or_none",
     "query",
     "to_bool",

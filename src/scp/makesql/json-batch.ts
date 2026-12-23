@@ -21,7 +21,7 @@
  */
 
 import { DBToken } from '../../DBValues';
-import { INT64_MAX, INT64_MIN, encodeJsonParam, mysqlJsonRead, mysqlKeyRead, type ColumnTypes } from './json-array';
+import { encodeJsonParam, fractionText, isInt64, mysqlJsonRead, mysqlKeyRead, type ColumnTypes } from './json-array';
 import { sqlTypeToBcScalar } from '../coltype';
 import type { Dialect } from './handler';
 import type { MakeSQL } from './makesql';
@@ -86,12 +86,6 @@ export function mysqlJsonTableColumn(
   return kind === 'object' ? mysqlRead('JSON') : MYSQL_TEXT;
 }
 
-/** Whether `BIGINT` takes a serialized value as it is. */
-function isInt64(v: unknown): boolean {
-  if (typeof v === 'number') return Number.isInteger(v) && Math.abs(v) < 2 ** 63;
-  return typeof v === 'boolean' || (typeof v === 'bigint' && v >= INT64_MIN && v <= INT64_MAX);
-}
-
 /** Whether `DECIMAL(65,30)` takes a number as it is: 17 digits, none beyond the 30th decimal. */
 function isShortNumber(v: unknown): boolean {
   return typeof v === 'number' && Math.abs(v) >= 1e-13 && Math.abs(v) < 1e35;
@@ -107,15 +101,15 @@ function isShortNumber(v: unknown): boolean {
 function rowsToJson(dialect: Dialect, rows: Record<string, unknown>[], columns: string[]): string {
   const objects = rows.map((r) => {
     const o: Record<string, unknown> = {};
-    for (const c of columns) o[c] = cellOf(dialect, r[c]);
+    for (const c of columns) o[c] = cellOf(dialect, c, r[c]);
     return o;
   });
   return encodeJsonParam(dialect, objects);
 }
 
-/** A cell of the JSON param. MySQL rounds a number it reads out of JSON, so a fraction goes as its text. */
-function cellOf(dialect: Dialect, v: unknown): unknown {
-  if (typeof v === 'number' && dialect === 'mysql' && !isInt64(v)) return String(v);
+/** A cell of the JSON param: a fraction goes to MySQL as {@link fractionText}. */
+function cellOf(dialect: Dialect, column: string, v: unknown): unknown {
+  if (typeof v === 'number' && dialect === 'mysql' && !isInt64(v)) return fractionText(column, v);
   return v === undefined ? null : v;
 }
 
@@ -231,11 +225,14 @@ export function mysqlUpdateManyJson(opts: JsonUpdateManyOptions): MakeSQL {
   const skipColumnsNeeded = new Set<string>();
   for (const s of skipMap.values()) for (const c of s) skipColumnsNeeded.add(c);
 
+  // A key of no declared type is compared as the JSON value it is, where a text matches no number ({@link mysqlKeyRead}).
+  const untyped = new Set(keyColumns.filter((c) => columnTypes?.[c] === undefined));
+
   // Build the JSON payload: each row's data columns + the _skip_ flags (0/1).
   const skipCols = [...skipColumnsNeeded];
   const payload = records.map((r, i) => {
     const o: Record<string, unknown> = {};
-    for (const c of allColumns) o[c] = cellOf('mysql', r[c]);
+    for (const c of allColumns) o[c] = untyped.has(c) ? r[c] ?? null : cellOf('mysql', c, r[c]);
     for (const c of skipCols) o[`_skip_${c}`] = skipMap.get(i)?.has(c) ? 1 : 0;
     return o;
   });

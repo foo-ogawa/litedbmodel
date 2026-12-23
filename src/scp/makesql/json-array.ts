@@ -113,7 +113,7 @@ export function mysqlJsonRead(sqlType: string): { type: string; text: boolean } 
  * MySQL 8 + SQLite in `test/scp/json-array-parity.test.ts`.
  */
 export function inListJson(dialect: JsonArrayDialect, col: string, values: unknown[], columnType?: string): { sql: string; param: string } {
-  return { sql: inListPredicate(dialect, col, columnType), param: encodeJsonArrayParam(dialect, values) };
+  return { sql: inListPredicate(dialect, col, columnType), param: encodeJsonArrayParam(dialect, values, columnType !== undefined) };
 }
 
 /**
@@ -215,9 +215,12 @@ export function tupleInPredicate(
  *    JSON `true` yields the STRING `'true'`, which MySQL coerces to `0` against a TINYINT(1) — silently
  *    mismatching. `1`/`0` is exactly what v1's `col IN (?)` bound (mysql2 sends a JS bool as `1`/`0`).
  *    SQLite's `json_each` coerces JSON booleans natively, so it keeps them as-is.
+ *  - a FRACTION goes to MySQL as its text: it rounds one it reads out of JSON as a number, and the key then
+ *    matches no row. Only where the element is read by a declared type (`typed`): the JSON value itself, the
+ *    read of an undeclared column, is strict on the JSON type ({@link mysqlKeyRead}).
  */
-export function encodeJsonArrayParam(dialect: Dialect, values: readonly unknown[]): string {
-  return integersJson(values) ?? encodeJsonParam(dialect, values);
+export function encodeJsonArrayParam(dialect: Dialect, values: readonly unknown[], typed = true): string {
+  return integersJson(values) ?? encodeJsonParam(dialect, values, typed && dialect === 'mysql');
 }
 
 /**
@@ -241,8 +244,23 @@ function integersJson(values: readonly unknown[]): string | undefined {
 const BIGINT_SENTINEL = '\u0000int:';
 
 /** The signed 64-bit range — bc's `int`, and the integers MySQL's JSON `DECIMAL` read takes as numbers (#383). */
-export const INT64_MIN = -(2n ** 63n);
-export const INT64_MAX = 2n ** 63n - 1n;
+const INT64_MIN = -(2n ** 63n);
+const INT64_MAX = 2n ** 63n - 1n;
+
+/**
+ * A fraction as a JSON param gives it to MySQL: as its text, for MySQL rounds the last digit of some it reads out of JSON as a
+ * number. It stores neither NaN nor an infinity, and would read their texts as other values in some columns.
+ */
+export function fractionText(name: string, v: number): string {
+  if (!Number.isFinite(v)) throw new Error(`MySQL cannot store ${v} (in '${name}')`);
+  return String(v);
+}
+
+/** Whether MySQL takes a value from a JSON number, or from a JSON boolean, as it is. */
+export function isInt64(v: unknown): boolean {
+  if (typeof v === 'number') return Number.isInteger(v) && Math.abs(v) < 2 ** 63;
+  return typeof v === 'boolean' || (typeof v === 'bigint' && v >= INT64_MIN && v <= INT64_MAX);
+}
 
 /**
  * The ONE JSON-param serializer every single-JSON-param form goes through — the array/tuple sets here and
@@ -262,10 +280,11 @@ export const INT64_MAX = 2n ** 63n - 1n;
  * ({@link mysqlJsonRead}) matched nothing and the write was silently lost; the digit string is read
  * exactly (#383).
  */
-export function encodeJsonParam(dialect: Dialect, payload: unknown): string {
-  const tagged = JSON.stringify(payload, (_key, v: unknown) => {
-    if (typeof v === 'bigint') return v >= INT64_MIN && v <= INT64_MAX ? `${BIGINT_SENTINEL}${v.toString()}` : v.toString();
+export function encodeJsonParam(dialect: Dialect, payload: unknown, fractionsAsText = false): string {
+  const tagged = JSON.stringify(payload, (name, v: unknown) => {
+    if (typeof v === 'bigint') return isInt64(v) ? `${BIGINT_SENTINEL}${v.toString()}` : v.toString();
     if (dialect === 'mysql' && typeof v === 'boolean') return v ? 1 : 0;
+    if (fractionsAsText && typeof v === 'number' && !isInt64(v)) return fractionText(name, v);
     return v;
   });
   // Unquote the tagged values back into bare number tokens. The sentinel starts with a NUL, which

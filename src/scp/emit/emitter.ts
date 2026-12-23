@@ -170,6 +170,7 @@ class ParamRef {
 interface ParamDecl {
   readonly name: string;
   readonly type: string;
+  readonly numbers?: BoundValue['numbers'];
 }
 
 // ── entry point ───────────────────────────────────────────────────────────────────────────────
@@ -716,7 +717,10 @@ class EmitContext {
       for (const c of endpoint.columns) ports[`set.${c}`] = columnParam(c);
       ports.scope = this.scopeOf(model);
     }
-    if (!pg) params.push({ name: endpoint.param, type: `${this.recordType(name, model, columns)}[]` });
+    if (!pg) {
+      const scalars = columns.map((c) => sqlTypeToBcScalar(this.sqlTypeOf(model, c)));
+      params.push({ name: endpoint.param, type: `${this.recordType(name, model, columns)}[]`, numbers: scalars.includes('float') ? 'fractions' : scalars.includes('int') ? 'integers' : undefined });
+    }
 
     const component = endpoint.kind === 'createMany' ? 'Insert' : 'Update';
     const op = compileWriteNode({ component, ports } as Parameters<typeof compileWriteNode>[0], this.spec.dialect, this.resolver(model));
@@ -992,7 +996,9 @@ function missesText(key: string, column: string, dialect: DialectName, composite
 function boundValues(slots: readonly unknown[], params: readonly ParamDecl[]): BoundValue[] {
   return slots.map((slot) => {
     const param = paramOf(slot);
-    return param === undefined ? constant(slot) : { expr: param.expr, type: params.find((p) => p.name === param.expr)!.type };
+    if (param === undefined) return constant(slot);
+    const { type, numbers } = params.find((p) => p.name === param.expr)!;
+    return { expr: param.expr, type, numbers };
   });
 }
 
@@ -1012,7 +1018,7 @@ function constant(value: unknown): BoundValue {
     const items = value.map((item) => (fractions && typeof item === 'number' ? { expr: String(item), type: 'Float' } : constant(item)));
     const present = [...new Set(items.filter((item) => item.expr !== 'null').map((item) => item.type))];
     const element = present.length > 1 ? 'WireValue' : (present[0] ?? 'string');
-    return { expr: `[${items.map((item) => item.expr).join(', ')}]`, type: items.some((item) => item.expr === 'null') ? `(${element} | null)[]` : `${element}[]` };
+    return { expr: `[${items.map((item) => item.expr).join(', ')}]`, type: items.some((item) => item.expr === 'null') ? `(${element} | null)[]` : `${element}[]`, numbers: fractions ? 'fractions' : undefined };
   }
   // An object is what a JSON column is compared with: its text
   if (typeof value === 'object') return constant(JSON.stringify(value));

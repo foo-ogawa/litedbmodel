@@ -16,6 +16,8 @@ import type { RelationGuard } from '../limit-config';
 export interface BoundValue {
   readonly expr: string;
   readonly type: string;
+  /** What a list holds that its type does not say: a list of records with a fraction, or else an integer; one of constants of several types. */
+  readonly numbers?: 'fractions' | 'integers';
 }
 
 /** The optional predicates of a read: the statement's text ends at its WHERE, and these finish it. */
@@ -94,16 +96,37 @@ const isList = (port: BoundValue): boolean => /\[\]( \| null)?$/.test(port.type)
 const isRecords = (port: Port): boolean => /^\w+\[\]$/.test(port.type) && !/^(Int|Float|string|boolean|WireValue)\[/.test(port.type);
 const names = (ports: readonly Port[]): string[] => ports.map((p) => p.name);
 
-/** What writes a field of a record as JSON in Go, by the bc type of the column. */
-const GO_WRITERS = `writers: { string: 'Text', int: 'Int', float: 'Float', bool: 'Bool' }, optionalWriters: { string: 'OptText', int: 'OptInt', float: 'OptFloat', bool: 'OptBool' }`;
-/** The same of Rust. */
-const RUST_WRITERS = `writers: { string: 'text', int: 'int', float: 'float', bool: 'bool' }, optionalWriters: { string: 'opt_text', int: 'opt_int', float: 'opt_float', bool: 'opt_bool' }`;
+/** Whether a list goes to MySQL with its fractions as texts: MySQL rounds one it reads out of JSON as a number. */
+const fractionsAsText = (list: BoundValue, dialect: DialectName): boolean => dialect === 'mysql' && (list.numbers === 'fractions' || /\bFloat\b/.test(list.type));
+/** The same of its integers too, where a language has some of more than 64 bits: MySQL reads one as another. */
+const numbersAsText = (list: BoundValue, dialect: DialectName): boolean => dialect === 'mysql' && (list.numbers !== undefined || /\b(Float|Int)\b/.test(list.type));
 
-/** The list ports as the one text each language's driver takes: JSON, or an array of PostgreSQL's. */
-function encoded(ports: readonly Port[], dialect: DialectName, json: string, array: string | undefined): string {
+/** What writes a field of a record as JSON in Go, by the bc type of the column; `float` is the writer of a fraction. */
+const goWriters = (float: string): string =>
+  `writers: { string: 'Text', int: 'Int', float: '${float}', bool: 'Bool' }, optionalWriters: { string: 'OptText', int: 'OptInt', float: 'Opt${float}', bool: 'OptBool' }`;
+/** The same of Rust. */
+const rustWriters = (float: string): string =>
+  `writers: { string: 'text', int: 'int', float: '${float}', bool: 'bool' }, optionalWriters: { string: 'opt_text', int: 'opt_int', float: 'opt_${float}', bool: 'opt_bool' }`;
+
+/** The functions that write a list as the one text a driver takes: as JSON, as JSON with the numbers `texts` names as texts, and as an array of PostgreSQL's. */
+interface ListEncoders {
+  readonly json: string;
+  readonly numbers: string;
+  readonly texts: (list: BoundValue, dialect: DialectName) => boolean;
+  readonly array?: string;
+}
+
+/** The one function for the lists. */
+function encoderOf(lists: readonly BoundValue[], dialect: DialectName, encoders: ListEncoders): string | undefined {
+  // A set of key tuples is expanded from JSON on every dialect.
+  if (dialect === 'postgres' && !lists.some((l) => l.type.endsWith('[][]'))) return encoders.array;
+  return lists.some((l) => encoders.texts(l, dialect)) ? encoders.numbers : encoders.json;
+}
+
+/** The list ports as the one text each language's driver takes. */
+function encoded(ports: readonly Port[], dialect: DialectName, encoders: ListEncoders): string {
   const names = ports.filter(isList).flatMap((p) => {
-    // A set of key tuples is expanded from JSON on every dialect.
-    const encoder = dialect === 'postgres' && !p.type.endsWith('[][]') ? array : json;
+    const encoder = encoderOf([p], dialect, encoders);
     return encoder === undefined ? [] : [`${p.name}: '${encoder}'`];
   });
   return names.length === 0 ? '' : `transforms: { ${names.join(', ')} }, `;
@@ -115,10 +138,19 @@ function assembled(callee: string, ports: readonly string[], encoder: string | u
   return `arguments: [], assemble: { callee: '${callee}', arguments: [${quoted(ports)}], tupleFields: ['skipped', 'sql', 'params']${lists} }`;
 }
 
-/** Whether a read with optional predicates binds a list. */
-function whereBindsList({ values, where }: Statement): boolean {
-  return [...values, ...(where?.frags.flatMap((f) => f.values) ?? []), ...(where?.tailValues ?? [])].some(isList);
+/** The lists a read with optional predicates binds. */
+function whereLists({ values, where }: Statement): BoundValue[] {
+  return [...values, ...(where?.frags.flatMap((f) => f.values) ?? []), ...(where?.tailValues ?? [])].filter(isList);
 }
+
+/** The one function that encodes them. */
+function whereEncoder(statement: Statement, dialect: DialectName, encoders: ListEncoders): string | undefined {
+  const lists = whereLists(statement);
+  return lists.length === 0 ? undefined : encoderOf(lists, dialect, encoders);
+}
+
+const PYTHON_LISTS: ListEncoders = { json: 'json_array', numbers: 'json_array_numbers', texts: numbersAsText };
+const PHP_LISTS: ListEncoders = { json: 'jsonArray', numbers: 'jsonArrayFractions', texts: fractionsAsText, array: 'pgArray' };
 
 /** Go's `*Options` of a statement, and the struct of each part of it. A read of the default database has none. */
 function goOptions({ db, guard, where, write }: Statement): (Port & { readonly records: readonly string[] }) | undefined {
@@ -163,11 +195,11 @@ const LANGUAGES: Readonly<Record<'typescript' | 'go' | 'python' | 'php' | 'rust'
   go: {
     readers: () => ['Text', 'Int', 'Int', 'Float', 'Bool', 'BoolFromInt', 'NumberText', 'TextList', 'IntList', 'FloatList', 'BoolList'],
     optional: (reader) => `Opt${reader}`,
-    target(statement, count, ports) {
+    target(statement, count, ports, dialect) {
       const callee = count === undefined ? 'Exec' : { one: 'QueryOne', optional: 'QueryRow', many: 'Query' }[count];
       const options = goOptions(statement);
       const args = [`{ role: 'context' }`, options === undefined ? 'null' : `'options'`, `'text'`, ...(count === undefined ? [] : [`{ role: 'fields' }`]), ...ports.map((p) => `'${p.name}'`)];
-      const records = ports.filter(isRecords).map((p) => `${p.name}: { callee: 'JSONRows', writerType: 'JSONRow', ${GO_WRITERS} }`);
+      const records = ports.filter(isRecords).map((p) => `${p.name}: { callee: 'JSONRows', writerType: 'JSONRow', ${goWriters(fractionsAsText(p, dialect) ? 'FloatText' : 'Float')} }`);
       return (
         `module: '${GO_RUNTIME}', callee: '${callee}', ${records.length === 0 ? '' : `transforms: { ${records.join(', ')} }, `}arguments: [${args.join(', ')}]` +
         (options === undefined ? '' : `, records: { ${options.records.join(', ')} }`)
@@ -182,7 +214,7 @@ const LANGUAGES: Readonly<Record<'typescript' | 'go' | 'python' | 'php' | 'rust'
       const counts = [`one: 'exactly_one'`, `optional: 'one_or_none'`, ...(guard !== undefined ? [`many: 'check_limit'`] : [])];
       return (
         `module: 'litedbmodel_runtime.rt', callee: '${count === undefined ? 'execute' : 'query'}', pack: true, ` +
-        `${where === undefined ? `${encoded(ports, dialect, 'json_array', undefined)}arguments: [${quoted(['text', ...names(ports)])}]` : assembled('dynamic_where', ['text', 'params', 'frags', 'lead', 'tail', 'tailParams'], whereBindsList(statement) && dialect !== 'postgres' ? 'json_array' : undefined)}, counts: { ${counts.join(', ')} }`
+        `${where === undefined ? `${encoded(ports, dialect, PYTHON_LISTS)}arguments: [${quoted(['text', ...names(ports)])}]` : assembled('dynamic_where', ['text', 'params', 'frags', 'lead', 'tail', 'tailParams'], whereEncoder(statement, dialect, PYTHON_LISTS))}, counts: { ${counts.join(', ')} }`
       );
     },
   },
@@ -194,17 +226,17 @@ const LANGUAGES: Readonly<Record<'typescript' | 'go' | 'python' | 'php' | 'rust'
       const callee = count === undefined ? 'exec' : statement.guard !== undefined ? 'queryRelation' : { one: 'queryOne', optional: 'queryOptional', many: 'query' }[count];
       return (
         `module: 'LiteDbModel\\\\Runtime', receiver: 'Rt', readerReceiver: 'Field', callee: '${callee}', pack: true, ` +
-        `${statement.where === undefined ? `${encoded(ports, dialect, 'jsonArray', 'pgArray')}arguments: [${quoted(['text', ...names(ports)])}]` : assembled('where', ['text', 'params', 'lead', 'frags', 'tail', 'tailParams'], whereBindsList(statement) ? (dialect === 'postgres' ? 'pgArray' : 'jsonArray') : undefined)}`
+        `${statement.where === undefined ? `${encoded(ports, dialect, PHP_LISTS)}arguments: [${quoted(['text', ...names(ports)])}]` : assembled('where', ['text', 'params', 'lead', 'frags', 'tail', 'tailParams'], whereEncoder(statement, dialect, PHP_LISTS))}`
       );
     },
   },
   rust: {
     readers: () => ['string', 'int', 'int', 'float', 'bool', 'bool_from_int', 'number_text', 'string_list', 'int_list', 'float_list', 'bool_list'],
     optional: (reader) => `opt_${reader}`,
-    target(statement, count, ports) {
+    target(statement, count, ports, dialect) {
       const { guard, where, write } = statement;
       const callee = count === undefined ? 'run' : guard !== undefined ? 'query_relation' : { one: 'query_one', optional: 'query_opt', many: 'query' }[count];
-      const records = ports.filter(isRecords).map((p) => `${p.name}: { callee: 'json_rows', ${RUST_WRITERS} }`);
+      const records = ports.filter(isRecords).map((p) => `${p.name}: { callee: 'json_rows', ${rustWriters(fractionsAsText(p, dialect) ? 'float_text' : 'float')} }`);
       return (
         `module: 'litedbmodel_runtime::rt', callee: '${callee}', pack: true, optionType: 'Options', optionFields: ['write', 'db'], optionSymbol: '${write === undefined ? 'READ' : 'WRITE'}', ` +
         `${guard === undefined ? '' : 'optionalArguments: [1], '}` +

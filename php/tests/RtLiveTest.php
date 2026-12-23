@@ -159,6 +159,100 @@ final class RtLiveTest extends TestCase
         });
     }
 
+    /**
+     * PDO binds a float as a text of 14 digits, and MySQL rounds the last digit of some it reads out of JSON as numbers.
+     *
+     * @dataProvider dialects
+     */
+    public function testAFloatKeepsEveryDigit(string $dialect): void
+    {
+        $db = self::connect($dialect);
+        $t = self::table($db, 'float', 'id INTEGER PRIMARY KEY, name DOUBLE PRECISION, n INTEGER');
+        $floats = [0.1 + 0.2, 123456789012345.67, 1 / 3, -1.7976931348623157e308, 5e-324, 2.0];
+        $list = ['sqlite' => Rt::jsonArray(...), 'postgres' => Rt::pgArray(...), 'mysql' => Rt::jsonArrayFractions(...)][$dialect];
+        $in = [
+            'sqlite' => 'name IN (SELECT value FROM json_each(?))',
+            'postgres' => 'name = ANY(?::float8[])',
+            'mysql' => "name IN (SELECT v FROM JSON_TABLE(?, '\$[*]' COLUMNS(v DOUBLE PATH '\$')) AS k)",
+        ][$dialect];
+        self::on($db, $dialect, static fn () => self::tx($db, $dialect, static function () use ($t, $dialect, $floats, $list, $in): void {
+            $saved = static fn (): array => array_map(floatval(...), array_column(Rt::query("SELECT name, id FROM {$t} ORDER BY id", [], self::COLUMNS), 0));
+            foreach ($floats as $id => $float) {
+                Rt::exec("INSERT INTO {$t} (id, name) VALUES (?, ?)", [$id, $float]);
+                self::assertSame([$id], array_column(Rt::query("SELECT name, id FROM {$t} WHERE name = ?", [$float], self::COLUMNS), 1));
+                Rt::exec("UPDATE {$t} SET n = ? WHERE name = ?", [1, $float]);
+            }
+            self::assertSame($floats, $saved());
+            self::assertCount(count($floats), Rt::query("SELECT name, id FROM {$t} WHERE {$in} AND n = 1", [$list($floats)], self::COLUMNS));
+            if ($dialect === 'mysql') {
+                Rt::exec("DELETE FROM {$t}", []);
+                $rows = array_map(static fn (int $id): array => ['id' => $id, 'name' => $floats[$id]], array_keys($floats));
+                Rt::exec("INSERT INTO {$t} (id, name) SELECT jt.id, JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '\$[*]' COLUMNS(id BIGINT PATH '\$.id', name JSON PATH '\$.name')) jt", [Rt::jsonArrayFractions($rows)]);
+                self::assertSame($floats, $saved());
+                $hint = '/*scp:pk=name;ai=*/';
+                self::assertSame([[$floats[1], 1]], Rt::query("UPDATE {$t} SET n = 2 WHERE name = ? RETURNING name, id {$hint}", [$floats[1]], self::COLUMNS, write: true));
+            }
+        }));
+    }
+
+    /** @dataProvider dialects */
+    public function testAFloatIsTheSameTextWhateverTheSettingsAre(string $dialect): void
+    {
+        $db = self::connect($dialect);
+        $t = self::table($db, 'float_settings', 'id INTEGER PRIMARY KEY, name VARCHAR(40), n BIGINT, d DOUBLE PRECISION');
+        $texts = ['1' => 1.0, '1.5' => 1.5, '0.1' => 0.1, '0.30000000000000004' => 0.1 + 0.2, '1.0E+25' => 1e25, '-0' => -0.0, '5.0E-324' => 5e-324, '1000000000000000' => 1e15];
+        $before = array_map(ini_get(...), ['precision' => 'precision', 'serialize_precision' => 'serialize_precision']);
+        $locale = setlocale(LC_NUMERIC, '0');
+        setlocale(LC_NUMERIC, 'de_DE.UTF-8', 'fr_FR.UTF-8');
+        try {
+            foreach (['-1', '5', '14', '17'] as $digits) {
+                ini_set('precision', $digits);
+                ini_set('serialize_precision', $digits);
+                self::on($db, $dialect, static fn () => self::tx($db, $dialect, static function () use ($t, $texts, $digits): void {
+                    foreach ($texts as $text => $float) {
+                        Rt::exec("DELETE FROM {$t}", []);
+                        Rt::exec("INSERT INTO {$t} (id, name, d) VALUES (?, ?, ?)", [1, $float, $float]);
+                        [[$name, $d]] = Rt::query("SELECT name, d FROM {$t}", [], ['name', 'd']);
+                        self::assertSame([(string) $text, $float === 0.0 ? 0.0 : $float], [$name, (float) $d === 0.0 ? 0.0 : (float) $d], "{$digits}: {$text}");
+                    }
+                    // A whole one is what a column of integers takes.
+                    Rt::exec("UPDATE {$t} SET n = ?", [2.0]);
+                    self::assertSame([[2]], Rt::query("SELECT n FROM {$t} WHERE n = ?", [2.0], ['n']));
+                }));
+                $list = [0.1 + 0.2, ['f' => 1e25, 'n' => 1, 's' => '0.1', 'z' => null], [2.5]];
+                self::assertContains(Rt::jsonArray($list), ['[0.30000000000000004,{"f":1.0e+25,"n":1,"s":"0.1","z":null},[2.5]]', '[0.30000000000000004,{"f":1.0E+25,"n":1,"s":"0.1","z":null},[2.5]]']);
+                self::assertSame('["0.30000000000000004",{"f":"1.0E+25","n":1,"s":"0.1","z":null},["2.5"]]', Rt::jsonArrayFractions($list));
+                // A record may be an object, which stays as it is.
+                $record = (object) ['f' => 0.1 + 0.2, 'n' => 1, 'g' => 1.5];
+                self::assertSame(['[{"f":"0.30000000000000004","n":1,"g":"1.5"}]', '[{"f":0.30000000000000004,"n":1,"g":1.5}]', 0.1 + 0.2], [Rt::jsonArrayFractions([$record]), Rt::jsonArray([$record]), $record->f]);
+                self::assertSame('{0.30000000000000004,1.0E+25,2,"0.1"}', Rt::pgArray([0.1 + 0.2, 1e25, 2.0, '0.1']));
+            }
+        } finally {
+            foreach ($before as $setting => $value) {
+                ini_set($setting, (string) $value);
+            }
+            setlocale(LC_NUMERIC, (string) $locale);
+        }
+        self::assertSame(['', ''], [Rt::jsonArray([NAN]), Rt::jsonArrayFractions([INF])]); // no JSON: the statement fails
+    }
+
+    public function testMySqlRefusesNanAndTheInfinities(): void
+    {
+        $db = self::connect('mysql');
+        $t = self::table($db, 'nan', 'id INTEGER PRIMARY KEY, d DOUBLE');
+        $batch = "INSERT IGNORE INTO {$t} (id, d) SELECT jt.id, JSON_UNQUOTE(jt.d) FROM JSON_TABLE(?, '\$[*]' COLUMNS(id BIGINT PATH '\$.id', d JSON PATH '\$.d')) jt";
+        foreach ([NAN, INF, -INF] as $float) {
+            foreach ([["INSERT INTO {$t} (id, d) VALUES (?, ?)", [1, $float]], [$batch, [Rt::jsonArrayFractions([['id' => 1, 'd' => $float]])]]] as [$sql, $params]) {
+                try {
+                    self::on($db, 'mysql', static fn () => self::tx($db, 'mysql', static fn () => Rt::exec($sql, $params)));
+                    self::fail("{$sql} takes {$float}");
+                } catch (SqlFailure $e) {
+                    self::assertSame(0, (int) $db->query("SELECT COUNT(*) FROM {$t}")->fetchColumn(), $e->getMessage());
+                }
+            }
+        }
+    }
+
     /** @dataProvider dialects */
     public function testFalseIsSentAsAFalseTheColumnTakes(string $dialect): void
     {

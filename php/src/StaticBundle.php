@@ -206,6 +206,15 @@ final class StaticBundle
     }
 
     /**
+     * The shortest digits that read back as the float, whatever `precision`, `serialize_precision` and the locale are. A
+     * cast to string keeps the 14 digits of `precision`.
+     */
+    public static function floatText(float $v): string
+    {
+        return is_finite($v) ? sprintf('%.*H', -1, $v) : (string) $v;
+    }
+
+    /**
      * Encode a flat scalar array to the Postgres array-literal text form (`{1,3}` /
      * `{"a","b"}`) PDO can bind to a single `= ANY($1)` placeholder. Elements are quoted +
      * escaped so text/uuid values (and empty `{}`) round-trip; PG coerces each element to the
@@ -221,7 +230,9 @@ final class StaticBundle
                 $parts[] = 'NULL';
             } elseif (is_bool($e)) {
                 $parts[] = $e ? 't' : 'f';
-            } elseif (is_int($e) || is_float($e)) {
+            } elseif (is_float($e)) {
+                $parts[] = self::floatText($e);
+            } elseif (is_int($e)) {
                 $parts[] = (string) $e;
             } else {
                 // Quote + escape backslashes and double-quotes (PG array-literal escaping).

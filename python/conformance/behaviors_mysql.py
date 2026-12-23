@@ -76,7 +76,7 @@ def page(limit, offset):
 
 def posts_by_ids(ids):
     try:
-        rows = rt.query("SELECT id, title FROM conf_posts WHERE id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array(ids),), ("id", "title"))
+        rows = rt.query("SELECT id, title FROM conf_posts WHERE id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array_numbers(ids),), ("id", "title"))
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
     result = []
@@ -238,7 +238,7 @@ def users_with_posts():
     if not conf_users_by_id:
         return conf_users
     try:
-        rows = rt.query("SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array(list(conf_users_by_id)),), ("id", "author_id", "title", "status", "created_at"))
+        rows = rt.query("SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array_numbers(list(conf_users_by_id)),), ("id", "author_id", "title", "status", "created_at"))
     except Exception as e:
         raise _bc_op_failed("n2", "fail", e) from e
     posts_by_id = {}
@@ -286,7 +286,7 @@ def users_with_posts():
     if not posts_by_id:
         return conf_users
     try:
-        rows = rt.query("SELECT id, post_id, label FROM conf_tags WHERE post_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array(list(posts_by_id)),), ("id", "post_id", "label"))
+        rows = rt.query("SELECT id, post_id, label FROM conf_tags WHERE post_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array_numbers(list(posts_by_id)),), ("id", "post_id", "label"))
     except Exception as e:
         raise _bc_op_failed("n4", "fail", e) from e
     for v_id, v_post_id, v_label in rows:
@@ -338,7 +338,7 @@ def racks_with_bins(siteId):
     if not conf_racks_by_site_id_and_rack_no:
         return conf_racks
     try:
-        rows = rt.query("SELECT site_id, bin_no, rack_no FROM conf_bins WHERE (conf_bins.site_id, conf_bins.rack_no) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 DECIMAL(65,30) PATH '$[1]')) jt) ORDER BY bin_no ASC", (rt.json_array(list(conf_racks_by_site_id_and_rack_no)),), ("site_id", "bin_no", "rack_no"))
+        rows = rt.query("SELECT site_id, bin_no, rack_no FROM conf_bins WHERE (conf_bins.site_id, conf_bins.rack_no) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 DECIMAL(65,30) PATH '$[1]')) jt) ORDER BY bin_no ASC", (rt.json_array_numbers(list(conf_racks_by_site_id_and_rack_no)),), ("site_id", "bin_no", "rack_no"))
     except Exception as e:
         raise _bc_op_failed("n2", "fail", e) from e
     bins_by_site_id_and_bin_no = {}
@@ -384,7 +384,7 @@ def racks_with_bins(siteId):
     if not bins_by_site_id_and_bin_no:
         return conf_racks
     try:
-        rows = rt.query("SELECT site_id, item_no, bin_no FROM conf_items WHERE (conf_items.site_id, conf_items.bin_no) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 DECIMAL(65,30) PATH '$[1]')) jt) ORDER BY item_no ASC", (rt.json_array(list(bins_by_site_id_and_bin_no)),), ("site_id", "item_no", "bin_no"))
+        rows = rt.query("SELECT site_id, item_no, bin_no FROM conf_items WHERE (conf_items.site_id, conf_items.bin_no) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 DECIMAL(65,30) PATH '$[1]')) jt) ORDER BY item_no ASC", (rt.json_array_numbers(list(bins_by_site_id_and_bin_no)),), ("site_id", "item_no", "bin_no"))
     except Exception as e:
         raise _bc_op_failed("n4", "fail", e) from e
     for v_site_id, v_item_no, v_bin_no in rows:
@@ -441,7 +441,7 @@ def posts_with_author():
     if not conf_posts_by_author_id:
         return conf_posts
     try:
-        rows = rt.query("SELECT id, name, post_count FROM conf_users WHERE id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt)", (rt.json_array(list(conf_posts_by_author_id)),), ("id", "name", "post_count"))
+        rows = rt.query("SELECT id, name, post_count FROM conf_users WHERE id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt)", (rt.json_array_numbers(list(conf_posts_by_author_id)),), ("id", "name", "post_count"))
     except Exception as e:
         raise _bc_op_failed("n2", "fail", e) from e
     for v_id, v_name, v_post_count in rows:
@@ -537,7 +537,7 @@ def users_with_filtered_relations():
     if not conf_users_by_id:
         return conf_users
     try:
-        rows = rt.query("SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) AND status = ? ORDER BY id ASC", (rt.json_array(conf_users_by_id_keys), "live"), ("id", "author_id", "title", "status", "created_at"))
+        rows = rt.query("SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) AND status = ? ORDER BY id ASC", (rt.json_array_numbers(conf_users_by_id_keys), "live"), ("id", "author_id", "title", "status", "created_at"))
     except Exception as e:
         raise _bc_op_failed("n2", "fail", e) from e
     for v_id, v_author_id, v_title, v_status, v_created_at in rows:
@@ -564,7 +564,7 @@ def users_with_filtered_relations():
             item = {"author_id": v_author_id, "created_at": v_created_at, "id": v_id, "status": v_status, "title": v_title}
             found["livePosts"].append(item)
     try:
-        rows = rt.query("SELECT id, author_id, body, archived FROM conf_notes WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) AND (archived = ?) ORDER BY id ASC", (rt.json_array(conf_users_by_id_keys), 0), ("id", "author_id", "body", "archived"))
+        rows = rt.query("SELECT id, author_id, body, archived FROM conf_notes WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) AND (archived = ?) ORDER BY id ASC", (rt.json_array_numbers(conf_users_by_id_keys), 0), ("id", "author_id", "body", "archived"))
     except Exception as e:
         raise _bc_op_failed("n5", "fail", e) from e
     for v_id, v_author_id, v_body, v_archived in rows:
@@ -589,7 +589,7 @@ def users_with_filtered_relations():
             item = {"archived": v_archived, "author_id": v_author_id, "body": v_body, "id": v_id}
             found["notes"].append(item)
     try:
-        rows = rt.query("WITH ranked AS (SELECT id, author_id, body, archived, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _rn FROM conf_notes WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) AND (archived = ?)) SELECT id, author_id, body, archived FROM ranked WHERE _rn <= 1", (rt.json_array(conf_users_by_id_keys), 0), ("id", "author_id", "body", "archived"))
+        rows = rt.query("WITH ranked AS (SELECT id, author_id, body, archived, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id DESC) AS _rn FROM conf_notes WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) AND (archived = ?)) SELECT id, author_id, body, archived FROM ranked WHERE _rn <= 1", (rt.json_array_numbers(conf_users_by_id_keys), 0), ("id", "author_id", "body", "archived"))
     except Exception as e:
         raise _bc_op_failed("n8", "fail", e) from e
     for v_id, v_author_id, v_body, v_archived in rows:
@@ -642,7 +642,7 @@ def users_with_capped_posts():
     if not conf_users_by_id:
         return conf_users
     try:
-        rows = rt.query("SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array(list(conf_users_by_id)),), ("id", "author_id", "title", "status", "created_at"))
+        rows = rt.query("SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array_numbers(list(conf_users_by_id)),), ("id", "author_id", "title", "status", "created_at"))
         rt.check_limit(rows, 2, "conf_posts", "cappedPosts")
     except Exception as e:
         raise _bc_op_failed("n2", "fail", e) from e
@@ -698,7 +698,7 @@ def users_with_uncapped_posts():
     if not conf_users_by_id:
         return conf_users
     try:
-        rows = rt.query("SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array(list(conf_users_by_id)),), ("id", "author_id", "title", "status", "created_at"))
+        rows = rt.query("SELECT id, author_id, title, status, created_at FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array_numbers(list(conf_users_by_id)),), ("id", "author_id", "title", "status", "created_at"))
     except Exception as e:
         raise _bc_op_failed("n2", "fail", e) from e
     for v_id, v_author_id, v_title, v_status, v_created_at in rows:
@@ -753,7 +753,7 @@ def users_with_top_posts():
     if not conf_users_by_id:
         return conf_users
     try:
-        rows = rt.query("WITH ranked AS (SELECT id, author_id, title, status, created_at, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _rn FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt)) SELECT id, author_id, title, status, created_at FROM ranked WHERE _rn <= 1", (rt.json_array(list(conf_users_by_id)),), ("id", "author_id", "title", "status", "created_at"))
+        rows = rt.query("WITH ranked AS (SELECT id, author_id, title, status, created_at, ROW_NUMBER() OVER (PARTITION BY author_id ORDER BY id ASC) AS _rn FROM conf_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt)) SELECT id, author_id, title, status, created_at FROM ranked WHERE _rn <= 1", (rt.json_array_numbers(list(conf_users_by_id)),), ("id", "author_id", "title", "status", "created_at"))
     except Exception as e:
         raise _bc_op_failed("n2", "fail", e) from e
     for v_id, v_author_id, v_title, v_status, v_created_at in rows:
@@ -900,14 +900,14 @@ def typed_rows():
 
 def create_tags(rows):
     try:
-        return rt.execute("INSERT INTO conf_tags (id, label, post_id) SELECT jt.id, JSON_UNQUOTE(jt.label), jt.post_id FROM JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', label JSON PATH '$.label', post_id DECIMAL(65,30) PATH '$.post_id')) jt", (rt.json_array(rows),))
+        return rt.execute("INSERT INTO conf_tags (id, label, post_id) SELECT jt.id, JSON_UNQUOTE(jt.label), jt.post_id FROM JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', label JSON PATH '$.label', post_id DECIMAL(65,30) PATH '$.post_id')) jt", (rt.json_array_numbers(rows),))
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
 
 
 def remove_tags(ids):
     try:
-        return rt.execute("DELETE FROM conf_tags WHERE id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt)", (rt.json_array(ids),))
+        return rt.execute("DELETE FROM conf_tags WHERE id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt)", (rt.json_array_numbers(ids),))
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
 
@@ -942,7 +942,7 @@ def create_line(orderId=None, lineNo=None, sku=None):
 
 def create_tags_returning(rows):
     try:
-        rows = rt.query("INSERT INTO conf_tags (id, label, post_id) SELECT jt.id, JSON_UNQUOTE(jt.label), jt.post_id FROM JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', label JSON PATH '$.label', post_id DECIMAL(65,30) PATH '$.post_id')) jt RETURNING id, label /*scp:pk=id;ai=*/", (rt.json_array(rows),), ("id", "label"), write=True)
+        rows = rt.query("INSERT INTO conf_tags (id, label, post_id) SELECT jt.id, JSON_UNQUOTE(jt.label), jt.post_id FROM JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', label JSON PATH '$.label', post_id DECIMAL(65,30) PATH '$.post_id')) jt RETURNING id, label /*scp:pk=id;ai=*/", (rt.json_array_numbers(rows),), ("id", "label"), write=True)
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
     result = []
@@ -958,7 +958,7 @@ def create_tags_returning(rows):
 
 def relabel_tags_returning(rows):
     try:
-        rows = rt.query("UPDATE conf_tags AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', label JSON PATH '$.label')) AS v ON u.id = v.id SET u.label = JSON_UNQUOTE(v.label) RETURNING id, label /*scp:pk=id;ai=*/", (rt.json_array(rows),), ("id", "label"), write=True)
+        rows = rt.query("UPDATE conf_tags AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', label JSON PATH '$.label')) AS v ON u.id = v.id SET u.label = JSON_UNQUOTE(v.label) RETURNING id, label /*scp:pk=id;ai=*/", (rt.json_array_numbers(rows),), ("id", "label"), write=True)
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
     result = []
@@ -974,7 +974,7 @@ def relabel_tags_returning(rows):
 
 def remove_tags_returning(ids):
     try:
-        rows = rt.query("DELETE FROM conf_tags WHERE id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) RETURNING id, label /*scp:pk=id;ai=*/", (rt.json_array(ids),), ("id", "label"), write=True)
+        rows = rt.query("DELETE FROM conf_tags WHERE id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) RETURNING id, label /*scp:pk=id;ai=*/", (rt.json_array_numbers(ids),), ("id", "label"), write=True)
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
     result = []
@@ -1004,28 +1004,28 @@ def remove_note(id):
 
 def remove_notes(ids):
     try:
-        return rt.execute("DELETE FROM conf_notes WHERE id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) AND (archived = ?)", (rt.json_array(ids), 0))
+        return rt.execute("DELETE FROM conf_notes WHERE id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) AND (archived = ?)", (rt.json_array_numbers(ids), 0))
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
 
 
 def rename_notes(rows):
     try:
-        return rt.execute("UPDATE conf_notes AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', body JSON PATH '$.body')) AS v ON u.id = v.id SET u.body = JSON_UNQUOTE(v.body) WHERE (u.archived = ?)", (rt.json_array(rows), 0))
+        return rt.execute("UPDATE conf_notes AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', body JSON PATH '$.body')) AS v ON u.id = v.id SET u.body = JSON_UNQUOTE(v.body) WHERE (u.archived = ?)", (rt.json_array_numbers(rows), 0))
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
 
 
 def create_stamps(rows):
     try:
-        return rt.execute("INSERT INTO conf_stamps (at, id) SELECT JSON_UNQUOTE(jt.at), jt.id FROM JSON_TABLE(?, '$[*]' COLUMNS(at JSON PATH '$.at', id DECIMAL(65,30) PATH '$.id')) jt", (rt.json_array(rows),))
+        return rt.execute("INSERT INTO conf_stamps (at, id) SELECT JSON_UNQUOTE(jt.at), jt.id FROM JSON_TABLE(?, '$[*]' COLUMNS(at JSON PATH '$.at', id DECIMAL(65,30) PATH '$.id')) jt", (rt.json_array_numbers(rows),))
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
 
 
 def move_stamps(rows):
     try:
-        return rt.execute("UPDATE conf_stamps AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', at JSON PATH '$.at')) AS v ON u.id = v.id SET u.at = JSON_UNQUOTE(v.at)", (rt.json_array(rows),))
+        return rt.execute("UPDATE conf_stamps AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', at JSON PATH '$.at')) AS v ON u.id = v.id SET u.at = JSON_UNQUOTE(v.at)", (rt.json_array_numbers(rows),))
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
 

@@ -731,7 +731,7 @@ final class MysqlReturningStatement
                 }
             }
             $sel = $this->source = $this->pdo->prepare(MysqlReturning::keyedSelectSql($this->returning, count($keys)));
-            $sel->execute($keyValues);
+            $sel->execute(PdoConnection::bound($keyValues));
             return MysqlReturning::checkRecovered($sel->fetchAll(\PDO::FETCH_NUM), count($keys), $this->returning->writeSql);
         }
         if ($this->returning->anchorSql !== '') {

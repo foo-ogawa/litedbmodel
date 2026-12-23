@@ -359,6 +359,6 @@ export function compileDeleteMany(opts: {
   const tuples = keys.map((k) => keyColumns.map((c) => k[c]));
   const keyValues = keyColumns.map((_, i) => tuples.map((t) => t[i]));
   const membership = tupleInPredicate(dialect, tableName, keyColumns, keyColumns.map((c) => columnTypes?.[c]), false, keyValues);
-  const params = dialect === 'postgres' ? keyValues : [encodeJsonArrayParam(dialect, tuples)];
+  const params = dialect === 'postgres' ? keyValues : [encodeJsonArrayParam(dialect, tuples, keyColumns.every((c) => columnTypes?.[c] !== undefined))];
   return [compileDelete({ dialect, tableName, conditions: { __raw__: [membership, params] }, returning })];
 }

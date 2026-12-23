@@ -79,6 +79,20 @@ func (w *JSONRow) OptFloat(name string, v *float64) {
 	w.Float(name, *v)
 }
 
+// FloatText writes a float as a string: MySQL rounds a fraction it reads out of JSON as a number.
+func (w *JSONRow) FloatText(name string, v float64) {
+	w.key(name)
+	w.b = appendJSONFloatText(w.b, v)
+}
+
+func (w *JSONRow) OptFloatText(name string, v *float64) {
+	if v == nil {
+		w.null(name)
+		return
+	}
+	w.FloatText(name, *v)
+}
+
 func (w *JSONRow) Bool(name string, v bool) {
 	w.key(name)
 	w.b = strconv.AppendBool(w.b, v)

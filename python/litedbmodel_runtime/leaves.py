@@ -12,7 +12,8 @@ parallel stage runs its workers in a copy of the caller's context, so they see i
 from __future__ import annotations
 
 import json
-from typing import Any, List, Sequence, Tuple
+import math
+from typing import Any, List, Optional, Sequence, Tuple
 
 from .dialect import to_dollar_placeholders
 from .exec_context import Scope, current_scope, with_leaf_transport
@@ -61,10 +62,71 @@ def dynamic_where(
     return head + clause + tail, [*params, *[p for _, frag_params in kept for p in frag_params], *tail_params]
 
 
-def json_array(values: Sequence[Any]) -> str:
+def json_array(values: Any) -> str:
     """A list param as the ONE JSON text a statement expands (``json_each`` / ``JSON_TABLE`` /
     ``json_array_elements``)."""
     return json.dumps(() if values is None else values, separators=(",", ":"), ensure_ascii=False)
+
+
+def json_array_numbers(values: Any) -> str:
+    """:func:`json_array` of a list with numbers, or of records or tuples with some, for MySQL. It rounds a fraction it reads
+    out of JSON as a number, and reads an integer of more than 64 bits as another one, so they go as their texts. NaN and
+    the infinities, which it cannot store, stay what no JSON text holds, and the statement fails."""
+    if not values:
+        return json_array(values)
+    if isinstance(values[0], dict):
+        return json_array(_records_for_mysql(values))
+    if isinstance(values[0], (list, tuple)):
+        columns = list(zip(*values))
+        texts = [_texts_of_numbers(column) for column in columns]
+        return json_array(values if texts == [None] * len(texts) else list(zip(*[t or c for t, c in zip(texts, columns)])))
+    return json_array(_texts_of_numbers(values) or values)
+
+
+def _records_for_mysql(rows: Sequence[Any]) -> Sequence[Any]:
+    """The rows with the columns of numbers that need it as texts, column by column: most need none."""
+    written: Any = None
+    try:
+        if sum(map(len, rows)) != len(rows) * len(rows[0]):
+            raise KeyError
+        for name in rows[0]:
+            if not isinstance(next((v for row in rows if (v := row[name]) is not None), None), (int, float)):
+                continue
+            texts = _texts_of_numbers([row[name] for row in rows])
+            if texts is not None:
+                written = written or [row.copy() for row in rows]
+                for row, text in zip(written, texts):
+                    row[name] = text
+    except KeyError:  # the rows have not all the same columns
+        return [{name: _number_text(value) for name, value in row.items()} for row in rows]
+    return written or rows
+
+
+def _texts_of_numbers(column: Sequence[Any]) -> Optional[List[Any]]:
+    """The values of one column with :func:`_number_text` of each, or ``None`` when that changes none of them. The sum tells
+    integers, floats and a NULL apart without a look at each value."""
+    if not isinstance(next((v for v in column if v is not None), None), (int, float)):
+        return None
+    try:
+        present, total = column, sum(column)
+    except TypeError:
+        present = [v for v in column if isinstance(v, (int, float))]
+        total = sum(present)
+    if isinstance(total, int):
+        if -(2**63) <= min(present) and max(present) < 2**63:
+            return None
+    elif math.isfinite(total) and present is column:
+        try:
+            return list(map(float.__repr__, column))
+        except TypeError:  # integers among them
+            pass
+    return [_number_text(v) for v in column]
+
+
+def _number_text(value: Any) -> Any:
+    if isinstance(value, float):
+        return float.__repr__(value) if math.isfinite(value) else value
+    return str(value) if isinstance(value, int) and not -(2**63) <= value < 2**63 else value
 
 
 def render_placeholders(sql: str, dialect_name: str) -> str:

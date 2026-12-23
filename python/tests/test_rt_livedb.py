@@ -584,6 +584,52 @@ def test_values(db, via):
     assert wrong == []
 
 
+_WIDE = [(1, 2**63, 2**63), (2, 2**64 - 1, 10**25), (3, 2**63 - 1, -(10**25))]
+
+
+@pytest.mark.parametrize("db", [pytest.param("mysql", marks=needs_db)], indirect=True)
+@pytest.mark.parametrize("write", ["createMany", "upsert", "updateMany"])
+def test_a_batch_saves_an_integer_beyond_64_bits_as_it_is(db, write):
+    source = "JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', u DECIMAL(65,30) PATH '$.u', d DECIMAL(65,30) PATH '$.d'))"
+    insert = f"INSERT INTO {T} (id, u, d) SELECT jt.id, jt.u, jt.d FROM {source} jt"
+    statement = {
+        "createMany": insert,
+        "upsert": f"{insert} ON DUPLICATE KEY UPDATE u = VALUES(u), d = VALUES(d)",
+        "updateMany": f"UPDATE {T} AS t JOIN {source} AS v ON t.id = v.id SET t.u = v.u, t.d = v.d",
+    }[write]
+    db.ddl(f"CREATE TABLE {T} (id INTEGER PRIMARY KEY, u BIGINT UNSIGNED, d DECIMAL(40,0))")
+    if write != "createMany":
+        db.ddl(f"INSERT INTO {T} VALUES (1, 0, 0), (2, 0, 0), (3, 0, 0)")
+    rows = rt.json_array_numbers([{"id": i, "u": u, "d": d} for i, u, d in _WIDE])
+    db.written(lambda: rt.execute(statement, (rows,)))
+    saved = db.bound(lambda: rt.query(f"SELECT id, CAST(u AS CHAR) AS u, CAST(d AS CHAR) AS d FROM {T} ORDER BY id", (), ("id", "u", "d")))
+    assert [tuple(row) for row in saved] == [(i, str(u), str(d)) for i, u, d in _WIDE]
+
+
+@pytest.mark.parametrize("db", [pytest.param("mysql", marks=needs_db)], indirect=True)
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_a_batch_with_nan_or_an_infinity_fails(db, value):
+    db.ddl(f"CREATE TABLE {T} (id INTEGER PRIMARY KEY, d DOUBLE)")
+    # IGNORE turns the failure of a value into another value; the one of the JSON text stays.
+    statement = f"INSERT IGNORE INTO {T} (id, d) SELECT jt.id, JSON_UNQUOTE(jt.d) FROM JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', d JSON PATH '$.d')) jt"
+    with pytest.raises(Exception, match="Invalid JSON text"):
+        db.written(lambda: rt.execute(statement, (rt.json_array_numbers([{"id": 1, "d": 1.5}, {"id": 2, "d": value}]),)))
+    assert not db.bound(lambda: rt.query(f"SELECT id FROM {T}", (), ("id",)))
+
+
+@servers
+def test_a_key_beyond_64_bits_finds_its_own_row(db):
+    db.ddl(f"CREATE TABLE {T} (id INTEGER PRIMARY KEY, d DECIMAL(40,0))", *[f"INSERT INTO {T} VALUES ({i}, {d})" for i, _, d in _WIDE])
+    keys = {
+        "postgres": "(id, d) IN (SELECT (k ->> 0)::int, (k ->> 1)::numeric FROM json_array_elements(?::json) AS k)",
+        "mysql": "(id, d) IN (SELECT a, b FROM JSON_TABLE(?, '$[*]' COLUMNS(a DECIMAL(65,30) PATH '$[0]', b DECIMAL(65,30) PATH '$[1]')) AS k)",
+    }[db.name]
+    encode = rt.json_array if db.name == "postgres" else rt.json_array_numbers
+    for i, _, d in _WIDE:
+        found = db.bound(lambda: rt.query(f"SELECT id FROM {T} WHERE {keys}", (encode([(i, d), (i, d + 1)]),), ("id",)))
+        assert [tuple(row) for row in found] == [(i,)]
+
+
 @pytest.mark.parametrize("db", [pytest.param("mysql", marks=needs_db)], indirect=True)
 @pytest.mark.parametrize("via", ["driver", "pool factory", "middleware"])
 def test_an_unsigned_integer_beyond_64_bits_is_a_mismatch(db, via):

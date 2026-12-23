@@ -76,3 +76,19 @@ func TestJSONRows(t *testing.T) {
 		t.Errorf("no fields: got %s", got)
 	}
 }
+
+// A float for MySQL is a string.
+func TestJSONRowsFloatText(t *testing.T) {
+	write := func(w *JSONRow, v *float64) {
+		w.FloatText("f", *v)
+		w.OptFloatText("o", v)
+		w.OptFloatText("n", nil)
+	}
+	// No JSON text holds these, and the statement fails.
+	if got, want := JSONRows([]float64{math.NaN(), math.Inf(-1)}, func(w *JSONRow, v *float64) { w.FloatText("f", *v) }), `[{"f":NaN},{"f":-Inf}]`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if got, want := JSONRows([]float64{0.30000000000000004, 2}, write), `[{"f":"0.30000000000000004","o":"0.30000000000000004","n":null},{"f":"2","o":"2","n":null}]`; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}

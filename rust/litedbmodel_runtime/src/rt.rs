@@ -235,6 +235,10 @@ impl JsonRow {
     pub fn float(&mut self, name: &str, v: f64) {
         write_float(v, self.key(name));
     }
+    /// A float as a string: MySQL rounds a fraction it reads out of JSON as a number.
+    pub fn float_text(&mut self, name: &str, v: f64) {
+        write_float_text(v, self.key(name));
+    }
     pub fn bool(&mut self, name: &str, v: bool) {
         self.key(name).push_str(if v { "true" } else { "false" });
     }
@@ -246,6 +250,9 @@ impl JsonRow {
     }
     pub fn opt_float(&mut self, name: &str, v: Option<f64>) {
         self.opt(name, v, Self::float);
+    }
+    pub fn opt_float_text(&mut self, name: &str, v: Option<f64>) {
+        self.opt(name, v, Self::float_text);
     }
     pub fn opt_bool(&mut self, name: &str, v: Option<bool>) {
         self.opt(name, v, Self::bool);
@@ -824,7 +831,8 @@ pub trait Param: Sync {
 pub trait Key: Param + Sized {
     #[doc(hidden)]
     fn json(&self, out: &mut String);
-    /// MySQL keeps a boolean as 1 or 0, and compares it with the JSON element.
+    /// MySQL keeps a boolean as 1 or 0, and compares it with the JSON element; it rounds a fraction it reads out of JSON as a
+    /// number, so one goes as its text.
     #[doc(hidden)]
     fn mysql_json(&self, out: &mut String) {
         self.json(out);
@@ -910,11 +918,23 @@ macro_rules! scalar {
     };
 }
 scalar!(i64, Int, int_format, write_int, sqlite SqliteValue::Integer, mysql std::convert::identity::<i64>, json |v: i64, out: &mut String| { let _ = write!(out, "{v}"); }, text |v: i64| v.to_string());
-scalar!(f64, Float, float_format, write_float, sqlite SqliteValue::Real, mysql std::convert::identity::<f64>, json write_float_json, text pg_float_text);
+scalar!(f64, Float, float_format, write_float, sqlite SqliteValue::Real, mysql std::convert::identity::<f64>, json write_float_json, text pg_float_text,
+fn mysql_json(&self, out: &mut String) {
+    write_float_text(*self, out);
+});
 scalar!(bool, Bool, bool_format, write_bool, sqlite |v| SqliteValue::Integer(i64::from(v)), mysql i64::from, json |v, out: &mut String| out.push_str(if v { "true" } else { "false" }), text |v: bool| v.to_string(),
 fn mysql_json(&self, out: &mut String) {
     out.push(if *self { '1' } else { '0' });
 });
+/// NaN and the infinities, which MySQL cannot store, stay what no JSON text holds, and the statement fails.
+fn write_float_text(v: f64, out: &mut String) {
+    if !v.is_finite() {
+        return write_float(v, out);
+    }
+    out.push('"');
+    write_float(v, out);
+    out.push('"');
+}
 fn write_float_json(v: f64, out: &mut String) {
     write_float(v, out);
 }
@@ -1026,21 +1046,21 @@ impl<T: Key> Param for Vec<Vec<T>> {
     }
     #[cfg(feature = "livedb")]
     fn postgres(&self, _: &PgType, out: &mut PgOut) -> PgWritten {
-        livedb::write_text(&json_lists(self), out)
+        livedb::write_text(&json_lists(self, Key::json), out)
     }
     #[cfg(feature = "livedb")]
     fn mysql<'q>(&'q self, q: MyQuery<'q>) -> MyQuery<'q> {
-        q.bind(json_lists(self))
+        q.bind(json_lists(self, Key::mysql_json))
     }
     fn sqlite(&self) -> ToSqlOutput<'_> {
-        ToSqlOutput::Owned(SqliteValue::Text(json_lists(self)))
+        ToSqlOutput::Owned(SqliteValue::Text(json_lists(self, Key::json)))
     }
     fn to_value(&self) -> Value {
-        Value::Str(json_lists(self))
+        Value::Str(json_lists(self, Key::json))
     }
 }
-fn json_lists<T: Key>(lists: &[Vec<T>]) -> String {
-    json(lists, |list, out| out.push_str(&json(list, Key::json)))
+fn json_lists<T: Key>(lists: &[Vec<T>], element: impl Fn(&T, &mut String)) -> String {
+    json(lists, |list, out| out.push_str(&json(list, &element)))
 }
 
 /// A list of composite keys whose columns are of several types, `[[1,"a"],[2,"b"]]`.
@@ -1053,24 +1073,24 @@ macro_rules! composite {
             }
             #[cfg(feature = "livedb")]
             fn postgres(&self, _: &PgType, out: &mut PgOut) -> PgWritten {
-                livedb::write_text(&json(self, |v, out| composite!(@tuple v, out, $($i)+)), out)
+                livedb::write_text(&json(self, |v, out| composite!(@tuple json v, out, $($i)+)), out)
             }
             #[cfg(feature = "livedb")]
             fn mysql<'q>(&'q self, q: MyQuery<'q>) -> MyQuery<'q> {
-                q.bind(json(self, |v, out| composite!(@tuple v, out, $($i)+)))
+                q.bind(json(self, |v, out| composite!(@tuple mysql_json v, out, $($i)+)))
             }
             fn sqlite(&self) -> ToSqlOutput<'_> {
-                ToSqlOutput::Owned(SqliteValue::Text(json(self, |v, out| composite!(@tuple v, out, $($i)+))))
+                ToSqlOutput::Owned(SqliteValue::Text(json(self, |v, out| composite!(@tuple json v, out, $($i)+))))
             }
             fn to_value(&self) -> Value {
-                Value::Str(json(self, |v, out| composite!(@tuple v, out, $($i)+)))
+                Value::Str(json(self, |v, out| composite!(@tuple json v, out, $($i)+)))
             }
         }
     };
-    (@tuple $v:ident, $out:ident, $first:tt $($i:tt)*) => {{
+    (@tuple $json:ident $v:ident, $out:ident, $first:tt $($i:tt)*) => {{
         $out.push('[');
-        $v.$first.json($out);
-        $($out.push(','); $v.$i.json($out);)*
+        $v.$first.$json($out);
+        $($out.push(','); $v.$i.$json($out);)*
         $out.push(']');
     }};
 }
@@ -1141,6 +1161,7 @@ impl Key for Value {
     fn mysql_json(&self, out: &mut String) {
         match self {
             Value::Bool(v) => v.mysql_json(out),
+            Value::Float(v) => v.mysql_json(out),
             v => v.json(out),
         }
     }
@@ -1251,6 +1272,34 @@ mod tests {
                 Key::json
             ),
             r#"[0,0.0000001,"a/b"]"#
+        );
+        // No JSON text holds these, and the statement fails.
+        assert_eq!(
+            json(&[f64::NAN, f64::INFINITY], Key::mysql_json),
+            "[NaN,inf]"
+        );
+        // MySQL takes a fraction as its text, whatever holds it.
+        let text = |list: &[Value]| json(list, Key::mysql_json);
+        assert_eq!(
+            text(&[Value::Float(0.1 + 0.2), Value::Int(1), Value::Null]),
+            r#"["0.30000000000000004",1,null]"#
+        );
+        assert_eq!(
+            json(&[Some(0.1 + 0.2), None], Key::mysql_json),
+            r#"["0.30000000000000004",null]"#
+        );
+        assert_eq!(
+            json_lists(&[vec![1.5], vec![2.5]], Key::mysql_json),
+            r#"[["1.5"],["2.5"]]"#
+        );
+        let row = json_rows(&[0.1 + 0.2], |w, v| {
+            w.float_text("f", *v);
+            w.opt_float_text("o", Some(*v));
+            w.opt_float_text("n", None);
+        });
+        assert_eq!(
+            row,
+            r#"[{"f":"0.30000000000000004","o":"0.30000000000000004","n":null}]"#
         );
     }
 

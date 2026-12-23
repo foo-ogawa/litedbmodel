@@ -116,7 +116,7 @@ def nested_find_all():
     if not benchmark_users_by_id:
         return benchmark_users
     try:
-        rows = rt.query("SELECT id, title, author_id FROM benchmark_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array(list(benchmark_users_by_id)),), ("id", "title", "author_id"))
+        rows = rt.query("SELECT id, title, author_id FROM benchmark_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array_numbers(list(benchmark_users_by_id)),), ("id", "title", "author_id"))
     except Exception as e:
         raise _bc_op_failed("n2", "fail", e) from e
     for v_id, v_title, v_author_id in rows:
@@ -158,7 +158,7 @@ def nested_find_first(name):
     benchmark_users = {"email": v_email, "id": v_id, "name": v_name, "posts": []}
     benchmark_users_keys = [v_id]
     try:
-        rows = rt.query("SELECT id, title, author_id FROM benchmark_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array(benchmark_users_keys),), ("id", "title", "author_id"))
+        rows = rt.query("SELECT id, title, author_id FROM benchmark_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array_numbers(benchmark_users_keys),), ("id", "title", "author_id"))
     except Exception as e:
         raise _bc_op_failed("n2", "fail", e) from e
     for v_id, v_title, v_author_id in rows:
@@ -192,7 +192,7 @@ def nested_find_unique(email):
     benchmark_users = {"email": v_email, "id": v_id, "name": v_name, "posts": []}
     benchmark_users_keys = [v_id]
     try:
-        rows = rt.query("SELECT id, title, author_id FROM benchmark_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array(benchmark_users_keys),), ("id", "title", "author_id"))
+        rows = rt.query("SELECT id, title, author_id FROM benchmark_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array_numbers(benchmark_users_keys),), ("id", "title", "author_id"))
     except Exception as e:
         raise _bc_op_failed("n2", "fail", e) from e
     for v_id, v_title, v_author_id in rows:
@@ -235,7 +235,7 @@ def nested_relations():
     if not benchmark_users_by_id:
         return benchmark_users
     try:
-        rows = rt.query("SELECT id, title, author_id FROM benchmark_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array(list(benchmark_users_by_id)),), ("id", "title", "author_id"))
+        rows = rt.query("SELECT id, title, author_id FROM benchmark_posts WHERE author_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array_numbers(list(benchmark_users_by_id)),), ("id", "title", "author_id"))
     except Exception as e:
         raise _bc_op_failed("n2", "fail", e) from e
     posts_by_id = {}
@@ -275,7 +275,7 @@ def nested_relations():
     if not posts_by_id:
         return benchmark_users
     try:
-        rows = rt.query("SELECT id, body, post_id FROM benchmark_comments WHERE post_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array(list(posts_by_id)),), ("id", "body", "post_id"))
+        rows = rt.query("SELECT id, body, post_id FROM benchmark_comments WHERE post_id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,30) PATH '$')) jt) ORDER BY id ASC", (rt.json_array_numbers(list(posts_by_id)),), ("id", "body", "post_id"))
     except Exception as e:
         raise _bc_op_failed("n4", "fail", e) from e
     for v_id, v_body, v_post_id in rows:
@@ -329,7 +329,7 @@ def composite_relations():
     if not benchmark_tenant_users_by_tenant_id_and_user_id:
         return benchmark_tenant_users
     try:
-        rows = rt.query("SELECT tenant_id, post_id, user_id, title FROM benchmark_tenant_posts WHERE (benchmark_tenant_posts.tenant_id, benchmark_tenant_posts.user_id) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 DECIMAL(65,30) PATH '$[1]')) jt) ORDER BY post_id ASC", (rt.json_array(list(benchmark_tenant_users_by_tenant_id_and_user_id)),), ("tenant_id", "post_id", "user_id", "title"))
+        rows = rt.query("SELECT tenant_id, post_id, user_id, title FROM benchmark_tenant_posts WHERE (benchmark_tenant_posts.tenant_id, benchmark_tenant_posts.user_id) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 DECIMAL(65,30) PATH '$[1]')) jt) ORDER BY post_id ASC", (rt.json_array_numbers(list(benchmark_tenant_users_by_tenant_id_and_user_id)),), ("tenant_id", "post_id", "user_id", "title"))
     except Exception as e:
         raise _bc_op_failed("n2", "fail", e) from e
     posts_by_tenant_id_and_post_id = {}
@@ -377,7 +377,7 @@ def composite_relations():
     if not posts_by_tenant_id_and_post_id:
         return benchmark_tenant_users
     try:
-        rows = rt.query("SELECT tenant_id, comment_id, post_id, body FROM benchmark_tenant_comments WHERE (benchmark_tenant_comments.tenant_id, benchmark_tenant_comments.post_id) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 DECIMAL(65,30) PATH '$[1]')) jt) ORDER BY comment_id ASC", (rt.json_array(list(posts_by_tenant_id_and_post_id)),), ("tenant_id", "comment_id", "post_id", "body"))
+        rows = rt.query("SELECT tenant_id, comment_id, post_id, body FROM benchmark_tenant_comments WHERE (benchmark_tenant_comments.tenant_id, benchmark_tenant_comments.post_id) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 DECIMAL(65,30) PATH '$[1]')) jt) ORDER BY comment_id ASC", (rt.json_array_numbers(list(posts_by_tenant_id_and_post_id)),), ("tenant_id", "comment_id", "post_id", "body"))
     except Exception as e:
         raise _bc_op_failed("n4", "fail", e) from e
     for v_tenant_id, v_comment_id, v_post_id, v_body in rows:
@@ -441,7 +441,7 @@ def upsert_many(rows):
 
 def update_many(rows):
     try:
-        return rt.execute("UPDATE benchmark_users AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', name JSON PATH '$.name')) AS v ON u.id = v.id SET u.name = JSON_UNQUOTE(v.name)", (rt.json_array(rows),))
+        return rt.execute("UPDATE benchmark_users AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', name JSON PATH '$.name')) AS v ON u.id = v.id SET u.name = JSON_UNQUOTE(v.name)", (rt.json_array_numbers(rows),))
     except Exception as e:
         raise _bc_op_failed("n0", "fail", e) from e
 

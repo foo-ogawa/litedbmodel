@@ -149,20 +149,24 @@ describe('JSON-form == v1-form RESULT PARITY on real MySQL 8 + SQLite (epic #43/
     { label: 'decimal col (precision)', col: 'price', values: ['12345.678900', '0.001000'] },
     { label: 'empty → routed 1 = 0 (no rows)', col: 'id', values: [] },
     { label: 'int col, one absent', col: 'id', values: [10, 5, 999] },
+    // MySQL rounds this one when it reads it out of JSON as a number.
+    { label: 'float col (every digit)', col: 'rate', values: [123456789012345.67, 0.5] },
+    // A DOUBLE holds these two as one number.
+    { label: 'decimal col (its neighbour is another row)', col: 'exact', values: ['1.000000000000000002'] },
   ];
   // Seed rows: bigint values bound as strings to survive JSON round-trip without float loss.
   const inSeed = [
-    { id: 1, code: 'AB', big: '9007199254740993', price: '12345.678900' },
-    { id: 2, code: 'CD', big: '2', price: '0.001000' },
-    { id: 3, code: 'EF', big: '9223372036854775807', price: '5.250000' },
-    { id: 10, code: 'ZZ', big: '5', price: '99.990000' },
+    { id: 1, code: 'AB', big: '9007199254740993', price: '12345.678900', rate: 123456789012345.67, exact: '1.000000000000000001' },
+    { id: 2, code: 'CD', big: '2', price: '0.001000', rate: 0.5, exact: '1.000000000000000002' },
+    { id: 3, code: 'EF', big: '9223372036854775807', price: '5.250000', rate: 1e21, exact: '3' },
+    { id: 10, code: 'ZZ', big: '5', price: '99.990000', rate: null, exact: null },
   ];
 
   it('[sqlite] IN-list (cross-type/bigint/decimal/empty): JSON-form == v1-form rows', () => {
     const db = sqliteDb();
-    db.exec('CREATE TABLE t(id INTEGER PRIMARY KEY, code TEXT, big INTEGER, price REAL)');
-    const ins = db.prepare('INSERT INTO t VALUES (?,?,?,?)');
-    for (const r of inSeed) ins.run(r.id, r.code, r.big, r.price);
+    db.exec('CREATE TABLE t(id INTEGER PRIMARY KEY, code TEXT, big INTEGER, price REAL, rate REAL, exact TEXT)');
+    const ins = db.prepare('INSERT INTO t VALUES (?,?,?,?,?,?)');
+    for (const r of inSeed) ins.run(r.id, r.code, r.big, r.price, r.rate, r.exact);
     for (const { label, col, values } of inCases) {
       const v1 = v1InList(col, values);
       const v1Rows = db.prepare(`SELECT id FROM t WHERE ${v1.sql} ORDER BY id`).all(...(v1.params as never[]));
@@ -178,11 +182,11 @@ describe('JSON-form == v1-form RESULT PARITY on real MySQL 8 + SQLite (epic #43/
   it('[mysql] IN-list (cross-type/bigint/decimal/empty): JSON-form == v1-form rows', async () => {
     requireMysql();
     await my('DROP TABLE IF EXISTS pj_t', []);
-    await my('CREATE TABLE pj_t(id INT PRIMARY KEY, code VARCHAR(20), big BIGINT, price DECIMAL(20,6))', []);
-    for (const r of inSeed) await my('INSERT INTO pj_t VALUES (?,?,?,?)', [r.id, r.code, r.big, r.price]);
+    await my('CREATE TABLE pj_t(id INT PRIMARY KEY, code VARCHAR(20), big BIGINT, price DECIMAL(20,6), rate DOUBLE, exact DECIMAL(38,18))', []);
+    for (const r of inSeed) await my('INSERT INTO pj_t VALUES (?,?,?,?,?,?)', [r.id, r.code, r.big, r.price, r.rate, r.exact]);
     // The DECLARED column types, as every schema-carrying path (emitter / relation / write node) passes
     // them: MySQL reads the JSON element as the column's type, so cross-type values coerce like v1 (#376).
-    const declared = { id: 'INT', code: 'VARCHAR(20)', big: 'BIGINT', price: 'DECIMAL(20,6)' };
+    const declared = { id: 'INT', code: 'VARCHAR(20)', big: 'BIGINT', price: 'DECIMAL(20,6)', rate: 'DOUBLE', exact: 'DECIMAL(38,18)' };
     for (const { label, col, values } of inCases) {
       const v1 = v1InList(col, values);
       const v1Rows = await my(`SELECT id FROM pj_t WHERE ${v1.sql} ORDER BY id`, v1.params);
@@ -368,6 +372,30 @@ describe('JSON-form == v1-form RESULT PARITY on real MySQL 8 + SQLite (epic #43/
   // silently rounded 1.5 to 2 and the JOIN updated row 2 — a row no record names. Typed from every
   // record the column reads both keys exactly: 1 updates row 1, 1.5 matches nothing (as a bound
   // `WHERE id = 1.5` would).
+  it('[mysql] updateMany finds a row by a fraction, with and without the declared type of the key', async () => {
+    requireMysql();
+    for (const [type, keys] of [['DOUBLE', [1.5, 1e25]], ['DECIMAL(20,6)', [1.5]]] as const) {
+      for (const columnTypes of [undefined, { k: type, v: 'INTEGER' }]) {
+        await my('DROP TABLE IF EXISTS pj_f', []);
+        await my(`CREATE TABLE pj_f(k ${type} PRIMARY KEY, v INT)`, []);
+        for (const k of keys) await my('INSERT INTO pj_f VALUES (?, 0)', [k]);
+        const u = mysqlUpdateManyJson({ tableName: 'pj_f', keyColumns: ['k'], updateColumns: ['v'], records: keys.map((k) => ({ k, v: 7 })), columnTypes });
+        await my(u.sql, u.params as unknown[]);
+        expect((await my('SELECT v FROM pj_f', [])).map((r) => Number(r.v)), `${type} ${JSON.stringify(columnTypes)}`).toEqual(keys.map(() => 7));
+      }
+    }
+    await my('DROP TABLE pj_f', []);
+  });
+
+  it('[mysql] a batch or a list with NaN or an infinity fails, and names the column', () => {
+    for (const v of [NaN, Infinity, -Infinity]) {
+      const records = [{ id: 1, d: 1.5 }, { id: 2, d: v }];
+      expect(() => mysqlInsertJson({ tableName: 't', columns: ['id', 'd'], records })).toThrow(`MySQL cannot store ${v} (in 'd')`);
+      expect(() => mysqlUpdateManyJson({ tableName: 't', keyColumns: ['id'], updateColumns: ['d'], records })).toThrow(`MySQL cannot store ${v} (in 'd')`);
+      expect(() => encodeJsonArrayParam('mysql', records)).toThrow(`MySQL cannot store ${v} (in 'd')`);
+    }
+  });
+
   it('[mysql] updateMany with keys [1, 1.5] updates exactly row 1 (#378)', async () => {
     requireMysql();
     await my('DROP TABLE IF EXISTS pj378_um', []);

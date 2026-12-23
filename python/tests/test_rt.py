@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import datetime
 import sqlite3
 import uuid
@@ -148,6 +149,38 @@ def test_a_statement_outside_a_binding_is_loud():
 
 def test_a_list_as_the_json_text_a_statement_expands():
     assert [rt.json_array(v) for v in ([1, "あ"], [[1, "a"]], [], None)] == ['[1,"あ"]', '[[1,"a"]]', "[]", "[]"]
+
+
+_F, _W = 0.1 + 0.2, 2**63
+
+
+@pytest.mark.parametrize(
+    "values, text",
+    [
+        (None, "[]"),
+        ([], "[]"),
+        (["a", None], '["a",null]'),
+        ([1, None, _W - 1, -_W, True], "[1,null,9223372036854775807,-9223372036854775808,true]"),
+        ([1, _W], '[1,"9223372036854775808"]'),
+        ([None, -_W - 1], '[null,"-9223372036854775809"]'),
+        ([_F, 2.0, 1e19], '["0.30000000000000004","2.0","1e+19"]'),
+        ([1, _F, None], '[1,"0.30000000000000004",null]'),
+        ([_F, float("nan")], '["0.30000000000000004",NaN]'),  # no JSON: MySQL fails
+        ([float("inf")], "[Infinity]"),
+        ([1e308, 1e308], '["1e+308","1e+308"]'),
+        ([(1, "a"), (2, None)], '[[1,"a"],[2,null]]'),
+        ([(1, "a"), (_W, None)], '[[1,"a"],["9223372036854775808",null]]'),
+        ([{"id": 1, "t": "x"}, {"id": 2, "t": None}], '[{"id":1,"t":"x"},{"id":2,"t":null}]'),
+        ([{"id": None, "d": None}, {"id": _W, "d": _F}], '[{"id":null,"d":null},{"id":"9223372036854775808","d":"0.30000000000000004"}]'),
+        ([{"d": _F, "n": 1}, {"n": 2, "d": 1.5}], '[{"d":"0.30000000000000004","n":1},{"n":2,"d":"1.5"}]'),
+        ([{"n": 1}, {"n": 2, "d": _F}], '[{"n":1},{"n":2,"d":"0.30000000000000004"}]'),
+        ([{"n": 1}, {"d": _F}], '[{"n":1},{"d":"0.30000000000000004"}]'),
+    ],
+)
+def test_the_numbers_mysql_reads_otherwise_out_of_json_go_as_texts(values, text):
+    before = copy.deepcopy(values)
+    assert rt.json_array_numbers(values) == text
+    assert repr(values) == repr(before)  # the caller's rows stay as they are
 
 
 # @verifies FR-708

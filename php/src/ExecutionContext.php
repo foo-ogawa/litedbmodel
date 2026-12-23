@@ -287,14 +287,7 @@ final class PdoConnection implements PositionalConnection
             $this->failed = false;
         }
         $stmt = $this->stmts[$sql] ?? $this->prepare($sql);
-        $params = \array_values($params);
-        if (\in_array(false, $params, true)) {
-            foreach ($params as $i => $value) {
-                if ($value === false) {
-                    $params[$i] = 0;
-                }
-            }
-        }
+        $params = self::bound($params);
         if ($this->wanted !== [] && \count($params) < $this->wanted[$sql]) {
             throw self::failed('HY093', null, 'the statement takes ' . $this->wanted[$sql] . ' values, got ' . \count($params));
         }
@@ -309,6 +302,26 @@ final class PdoConnection implements PositionalConnection
             throw $this->statementFailed($e, $stmt);
         }
         return $stmt;
+    }
+
+    /**
+     * The values as PDO is given them. It binds their texts, and that of false is empty, that of a float short of digits.
+     *
+     * @internal
+     * @param  array<mixed> $params
+     * @return list<mixed>
+     */
+    public static function bound(array $params): array
+    {
+        $params = \array_values($params);
+        foreach ($params as $i => $value) {
+            if ($value === false) {
+                $params[$i] = 0;
+            } elseif (\is_float($value)) {
+                $params[$i] = StaticBundle::floatText($value);
+            }
+        }
+        return $params;
     }
 
     /** Close the statement that failed with `$e`, and tell the transaction. */

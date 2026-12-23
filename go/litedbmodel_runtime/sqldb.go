@@ -19,6 +19,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"strconv"
 	"unicode/utf8"
 
@@ -244,15 +245,15 @@ func bindArgs(args []any, dialect string) (arrays bool, err error) {
 		case *[]float64:
 			args[i], err = bindOptional(t, dialect, bindFloats)
 		case [][]int64:
-			args[i], err = jsonList(t)
+			args[i], err = jsonList(t, dialect)
 		case [][]string:
-			args[i], err = jsonList(t)
+			args[i], err = jsonList(t, dialect)
 		case [][]float64:
-			args[i], err = jsonList(t)
+			args[i], err = jsonList(t, dialect)
 		case [][]bool:
-			args[i], err = jsonList(t)
+			args[i], err = jsonList(t, dialect)
 		case [][]any:
-			args[i], err = jsonList(t)
+			args[i], err = jsonList(t, dialect)
 		}
 		if err != nil {
 			return false, err
@@ -310,7 +311,7 @@ func bindNullable[E any](list []*E, dialect string) (any, error) {
 
 func bindList[E any](list []E, dialect string) (any, error) {
 	if dialect != "postgres" {
-		return jsonList(list)
+		return jsonList(list, dialect)
 	}
 	if list == nil {
 		return []E{}, nil
@@ -318,18 +319,23 @@ func bindList[E any](list []E, dialect string) (any, error) {
 	return list, nil
 }
 
-func jsonList[E any](list []E) (any, error) {
-	text, err := appendJSONList(nil, list)
+// jsonList is a list as one JSON text. MySQL rounds a fraction it reads out of JSON as a number, so one goes as its text.
+func jsonList[E any](list []E, dialect string) (any, error) {
+	float := appendJSONFloat
+	if dialect == "mysql" {
+		float = appendJSONFloatText
+	}
+	text, err := appendJSONList(nil, list, float)
 	return string(text), err
 }
 
-func appendJSONList[E any](b []byte, list []E) (_ []byte, err error) {
+func appendJSONList[E any](b []byte, list []E, float func([]byte, float64) []byte) (_ []byte, err error) {
 	b = append(b, '[')
 	for i, e := range list {
 		if i > 0 {
 			b = append(b, ',')
 		}
-		if b, err = appendJSONArg(b, e); err != nil {
+		if b, err = appendJSONArg(b, e, float); err != nil {
 			return nil, err
 		}
 	}
@@ -344,8 +350,17 @@ func appendJSONFloat(b []byte, f float64) []byte {
 	return strconv.AppendFloat(b, f, 'g', -1, 64)
 }
 
-// appendJSONArg appends a list's element: a number as a plain JSON number, a whole float as an integer.
-func appendJSONArg(b []byte, v any) ([]byte, error) {
+// appendJSONFloatText appends a float as a string. NaN and the infinities, which MySQL cannot store, stay what no JSON text holds,
+// and the statement fails.
+func appendJSONFloatText(b []byte, f float64) []byte {
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return appendJSONFloat(b, f)
+	}
+	return append(appendJSONFloat(append(b, '"'), f), '"')
+}
+
+// appendJSONArg appends a list's element: an integer as a plain JSON number, a float as the function writes it.
+func appendJSONArg(b []byte, v any, float func([]byte, float64) []byte) ([]byte, error) {
 	switch t := v.(type) {
 	case nil:
 		return append(b, "null"...), nil
@@ -354,19 +369,19 @@ func appendJSONArg(b []byte, v any) ([]byte, error) {
 	case int64:
 		return strconv.AppendInt(b, t, 10), nil
 	case float64:
-		return appendJSONFloat(b, t), nil
+		return float(b, t), nil
 	case bool:
 		return strconv.AppendBool(b, t), nil
 	case []int64:
-		return appendJSONList(b, t)
+		return appendJSONList(b, t, float)
 	case []string:
-		return appendJSONList(b, t)
+		return appendJSONList(b, t, float)
 	case []float64:
-		return appendJSONList(b, t)
+		return appendJSONList(b, t, float)
 	case []bool:
-		return appendJSONList(b, t)
+		return appendJSONList(b, t, float)
 	case []any:
-		return appendJSONList(b, t)
+		return appendJSONList(b, t, float)
 	}
 	return nil, fmt.Errorf("a list param holds a %T, which has no JSON form", v)
 }

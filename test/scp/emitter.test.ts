@@ -787,6 +787,25 @@ describe('emitter — what each leaf declares', () => {
     expect(target(source, 'rust')).toContain("assemble: { callee: 'dynamic_where', arguments: ['text', 'params', 'frags', 'lead', 'tail', 'tailParams']");
   });
 
+  it('MySQL takes the fractions of a list as texts, and Python its wide integers, in the statements that bind some', () => {
+    const forms = (dialect: 'sqlite' | 'postgres' | 'mysql', idType: string, endpoint: object): string[] => {
+      const { source } = emitBehaviorModule({ behavior: 'Fractions', dialect, endpoints: { it: { model: Post, ...endpoint } } as unknown as EndpointSet, models: emitModels, columnOptions: { columnTypes: { id: idType } } });
+      const encoders = ['python', 'php'].map((l) => /(?:transforms: \{ value0|listTransform): '(\w+)'/.exec(target(source, l) ?? '')?.[1] ?? '');
+      return [...encoders, ...['go', 'rust'].map((l) => /writers: \{.*? float: '(\w+)'/.exec(target(source, l) ?? '')?.[1] ?? '')];
+    };
+    const write = { kind: 'createMany', columns: ['id', 'title'], param: 'rows' };
+    expect(forms('mysql', 'DOUBLE', write)).toEqual(['json_array_numbers', 'jsonArrayFractions', 'FloatText', 'float_text']);
+    expect(forms('mysql', 'INTEGER', write)).toEqual(['json_array_numbers', 'jsonArray', 'Float', 'float']);
+    expect(forms('mysql', 'TEXT', write)).toEqual(['json_array', 'jsonArray', 'Float', 'float']);
+    expect(forms('sqlite', 'DOUBLE', write)).toEqual(['json_array', 'jsonArray', 'Float', 'float']);
+    for (const optional of [true, false]) {
+      const read = { kind: 'read', where: [{ kind: 'in', column: 'id', param: 'ids', optional }] };
+      expect(forms('mysql', 'DOUBLE', read)).toEqual(['json_array_numbers', 'jsonArrayFractions', '', '']);
+      expect(forms('mysql', 'INTEGER', read)).toEqual(['json_array_numbers', 'jsonArray', '', '']);
+      expect(forms('postgres', 'DOUBLE', read)).toEqual(['', 'pgArray', '', '']);
+    }
+  });
+
   it('names, for Python and PHP, how a list among the values of a read with optional predicates is encoded', () => {
     const read = (dialect: 'sqlite' | 'postgres', optional: boolean): string =>
       direct(dialect, { it: { kind: 'read', model: Post, where: [{ kind: 'in', column: 'id', param: 'ids', optional }, { column: 'title', op: 'eq', param: 'title', optional: true }] } } as unknown as EndpointSet);

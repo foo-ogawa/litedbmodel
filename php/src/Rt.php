@@ -163,7 +163,60 @@ final class Rt
      */
     public static function jsonArray(array $list): string
     {
+        if (ini_get('serialize_precision') === '-1') {
+            return self::json($list);
+        }
+        // json_encode writes a float with that many digits: it is written as a marked text, and the marks are taken away.
+        return (string) preg_replace('/"\\\\u0000float:([-+.0-9E]+)"/', '$1', self::json(self::withFloats($list, "\0float:")));
+    }
+
+    /**
+     * {@see jsonArray()} of a list with fractions, or of records or tuples with some, for MySQL: it rounds a fraction it reads
+     * out of JSON as a number, so one goes as its text. NaN and the infinities, which it cannot store, stay what no JSON text
+     * holds, and the statement fails.
+     *
+     * @param list<mixed> $list
+     */
+    public static function jsonArrayFractions(array $list): string
+    {
+        return self::json(self::withFloats($list, ''));
+    }
+
+    /** @param array<mixed> $list */
+    private static function json(array $list): string
+    {
         return (string) json_encode($list, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    }
+
+    /**
+     * The list with each finite float as its text after `$mark`, inside the records (arrays or objects) and tuples of it too.
+     *
+     * @param  list<mixed> $list
+     * @return list<mixed>
+     */
+    private static function withFloats(array $list, string $mark): array
+    {
+        foreach ($list as $i => $element) {
+            if (is_float($element)) {
+                $list[$i] = is_finite($element) ? $mark . StaticBundle::floatText($element) : $element;
+                continue;
+            }
+            $fields = is_object($element) ? get_object_vars($element) : $element;
+            if (!is_array($fields)) {
+                continue;
+            }
+            $written = false;
+            foreach ($fields as $name => $value) {
+                if (is_float($value) && is_finite($value)) {
+                    $fields[$name] = $mark . StaticBundle::floatText($value);
+                    $written = true;
+                }
+            }
+            if ($written) {
+                $list[$i] = $fields;
+            }
+        }
+        return $list;
     }
 
     /**

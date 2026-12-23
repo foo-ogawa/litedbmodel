@@ -183,6 +183,8 @@ func TestTimeTextBeforeChrist(t *testing.T) {
 
 func TestBindArgs(t *testing.T) {
 	whole, half, nothing, text, id, on := 2.0, 1.5, (*float64)(nil), "a", int64(1), true
+	// MySQL takes a fraction as its text.
+	texts := map[any]string{"[2,1.5]": `[2,"1.5"]`, "[1.5,2,null]": `["1.5",2,null]`, `[[1,"x"],[2.5,true]]`: `[[1,"x"],["2.5",true]]`, `[[2,2.5]]`: `[["2","2.5"]]`}
 	for _, c := range []struct{ in, postgres, other any }{
 		{"a", "a", "a"}, {int64(1), int64(1), int64(1)}, {nil, nil, nil}, {true, true, true},
 		{2.0, int64(2), int64(2)}, {1.5, 1.5, 1.5}, {&whole, int64(2), int64(2)}, {&half, 1.5, 1.5}, {nothing, nil, nil},
@@ -204,6 +206,9 @@ func TestBindArgs(t *testing.T) {
 		{[][]int64(nil), `[]`, `[]`},
 	} {
 		for dialect, want := range map[string]any{"postgres": c.postgres, "mysql": c.other, "sqlite": c.other} {
+			if text, ok := texts[c.other]; ok && dialect == "mysql" {
+				want = text
+			}
 			args := []any{c.in}
 			arrays, err := bindArgs(args, dialect)
 			if err != nil || !reflect.DeepEqual(args[0], want) {

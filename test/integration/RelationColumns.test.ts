@@ -123,3 +123,48 @@ describe.skipIf(skipIntegrationTests).each([
     }
   });
 });
+
+@model('rel_fraction_children')
+class FractionChildModel extends DBModel {
+  @column.number({ primaryKey: true }) id?: number;
+  @column.number() rate?: number;
+  @column.decimal() exact?: string;
+}
+const FractionChild = FractionChildModel.asModel();
+
+@model('rel_fraction_parents')
+class FractionParentModel extends DBModel {
+  @column.number({ primaryKey: true }) id?: number;
+  @column.number() rate?: number;
+  @column.decimal() exact?: string;
+  @hasMany(() => [FractionParent.rate, FractionChild.rate]) declare children: Promise<FractionChildModel[]>;
+  @hasMany(() => [FractionParent.exact, FractionChild.exact]) declare sameExact: Promise<FractionChildModel[]>;
+}
+const FractionParent = FractionParentModel.asModel();
+
+describe.skipIf(skipIntegrationTests).each([['postgres', pgConfig], ['mysql', mysqlConfig]] as [string, DBConfig][])('%s: a key that is a fraction', (_, config) => {
+  // MySQL rounds the first when it reads it out of JSON as a number.
+  const RATES = [123456789012345.67, 0.1 + 0.2, 1.5];
+  // A DOUBLE holds the first two as one number.
+  const EXACT = ['1.000000000000000001', '1.000000000000000002', '1.500000000000000000'];
+
+  afterAll(async () => {
+    for (const table of ['rel_fraction_children', 'rel_fraction_parents']) await DBModel.execute(`DROP TABLE IF EXISTS ${table}`);
+    await closeAllPools();
+  });
+
+  it('finds the rows with every digit of it, and no other', async () => {
+    DBModel.setConfig(config);
+    for (const table of ['rel_fraction_children', 'rel_fraction_parents']) {
+      await DBModel.execute(`DROP TABLE IF EXISTS ${table}`);
+      await DBModel.execute(`CREATE TABLE ${table} (id INT PRIMARY KEY, rate DOUBLE PRECISION, exact DECIMAL(38,18))`);
+      for (const [id, rate] of RATES.entries()) await DBModel.execute(`INSERT INTO ${table} VALUES (${id}, ${rate}, ${EXACT[id]})`);
+    }
+    const parents = await FractionParent.find([], { order: 'id' });
+    const own = RATES.map((_rate, id) => [id]);
+    const ids = (rows: FractionChildModel[]): number[] => rows.map((c) => Number(c.id));
+    expect(await Promise.all(parents.map(async (p) => ids(await p.children)))).toEqual(own);
+    expect(await Promise.all(parents.map(async (p) => ids(await p.sameExact)))).toEqual(own);
+    for (const [id, exact] of EXACT.entries()) expect(ids(await FractionChild.find([[FractionChild.exact, [exact]]]))).toEqual([id]);
+  });
+});
