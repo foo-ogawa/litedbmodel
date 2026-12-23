@@ -1,53 +1,18 @@
-//! litedbmodel v2 SCP — the **connection routing + config contract** (Phase C / #88, rust port).
+//! Which database a statement goes to: named connections, a reader and a writer for each, the time a request reads
+//! from the writer after it has committed, and the settings of a connection.
 //!
-//! The rust mirror of the TS API REFERENCE `src/scp/connection-routing.ts` (#87). It builds ON the
-//! Phase A [`ExecutionContext`](crate::exec_context) seam + the Phase A/B owned-connection tx runtime;
-//! it does NOT re-implement the seam — it supplies the pieces
-//! [`ExecutionContext::connection_for`](crate::exec_context) uses to complete its resolution
-//! (design §3 steps 2-4). Phase A wired only step 1 (the tx pin) + the single-driver case; Phase C
-//! adds the registry / reader-writer split / writer-sticky / named-DB routing / session config.
+//! For each statement, in this order ([`resolve_pool`]):
 //!
-//! ## The rust "pool" = a [`Driver`]
-//!
-//! The TS reference's pool abstraction is `AsyncConnectionPool` (`acquire`/`release`). In the rust
-//! runtime the [`Driver`] trait IS the pool: each live [`Driver`](crate::driver::Driver)
-//! ([`PostgresDriver`](crate::livedb::PostgresDriver) / [`MysqlDriver`](crate::livedb::MysqlDriver))
-//! owns its OWN internal async connection pool (`deadpool-postgres` / `deadpool` of `sqlx`
-//! connections), and the synchronous `prepare(sql).all()/run()` facade checks out one pooled
-//! connection per call. So a
-//! [`ReaderWriterPools`] here is a pair of `Arc<dyn Driver + Sync>` and a [`ConnectionRegistry`] is a
-//! `name → ReaderWriterPools` map. `Arc` (not a bare `&`) because a registry OWNS its drivers (the
-//! `buildRoutingConfig` factory constructs them) and a single-pool pair shares the SAME `Arc` for
-//! reader and writer (`Arc::ptr_eq` ⇒ byte-identical single-pool routing).
-//!
-//! ## The `connection_for(intent)` resolution order (design §3, v1 `DBModel.ts:313` parity)
-//!
-//!   1. **active tx connection** — inside a transaction, the tx-owned connection — a statement naming a
-//!      DIFFERENT database than the tx opened on is REJECTED there rather than routed
-//!      ([`assert_tx_db_agrees`]) (Phase A, resolved in [`ExecutionContext`](crate::exec_context) BEFORE
-//!      this module, since only the ctx holds the tx pin).
-//!   2. **writer scope / writer-sticky** — inside [`with_writer`](crate::exec_context) or within
-//!      `writer_sticky_duration` after a tx the same thread committed, a READ goes to the WRITER pool
-//!      (read-your-writes).
-//!   3. **read = reader / write = writer** — otherwise a read → reader pool, a write → writer pool
-//!      (single-pool config ⇒ reader === writer).
-//!   4. **named-DB routing** — the pair is selected FIRST by `intent.db` (the connection NAME the
-//!      bundle/model metadata carries; decorator-free, Phase F wires decorators later), falling back
-//!      to [`DEFAULT_CONNECTION`] when unnamed; an unregistered name is a LOUD error.
-//!
-//! ## Backward-compat (the hard constraint)
-//!
-//! Single DB, reader === writer (one driver), empty config, unnamed connection ⇒ BYTE-IDENTICAL to
-//! the Phase A/B single-pool behavior. The existing [`for_driver`](crate::exec_context::for_driver)
-//! base ctx carries NO routing config and resolves straight to its one driver — nothing here runs on
-//! that path. A [`ConnectionRegistry::single_default`] built from ONE driver routes every intent to
-//! that one driver, and the writer-sticky clock only ever diverts to a pool that is the SAME `Arc` —
-//! so nothing observable changes.
+//! 1. inside a transaction, the transaction's connection; a statement that names another database fails
+//!    ([`assert_tx_db_agrees`]);
+//! 2. the pair of the connection it names, or the default one; an unknown name fails;
+//! 3. a write: the writer. A read inside `with_writer`, or soon after its request committed: the writer too;
+//! 4. any other read: the reader.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::driver::Driver;
+use crate::driver::{BoxFuture, Driver};
 use crate::errors::SqlFailure;
 use crate::exec_context::StatementIntent;
 
@@ -242,8 +207,8 @@ pub fn session_reset_statements(config: &ResolvedConnectionConfig) -> Vec<String
 /// [`ReaderWriterPools`].
 #[derive(Clone)]
 pub struct ReaderWriterPools {
-    pub reader: Arc<dyn Driver + Send + Sync>,
-    pub writer: Arc<dyn Driver + Send + Sync>,
+    pub reader: Arc<dyn Driver>,
+    pub writer: Arc<dyn Driver>,
 }
 
 impl std::fmt::Debug for ReaderWriterPools {
@@ -257,7 +222,7 @@ impl std::fmt::Debug for ReaderWriterPools {
 
 impl ReaderWriterPools {
     /// A pair where reader === writer (single-pool, backward-compat). Mirrors the TS `singlePoolPair`.
-    pub fn single(pool: Arc<dyn Driver + Send + Sync>) -> Self {
+    pub fn single(pool: Arc<dyn Driver>) -> Self {
         ReaderWriterPools {
             reader: pool.clone(),
             writer: pool,
@@ -265,10 +230,7 @@ impl ReaderWriterPools {
     }
 
     /// A pair from a distinct reader + writer (reader/writer separation). Mirrors `readerWriterPair`.
-    pub fn split(
-        reader: Arc<dyn Driver + Send + Sync>,
-        writer: Arc<dyn Driver + Send + Sync>,
-    ) -> Self {
+    pub fn split(reader: Arc<dyn Driver>, writer: Arc<dyn Driver>) -> Self {
         ReaderWriterPools { reader, writer }
     }
 }
@@ -280,7 +242,7 @@ impl ReaderWriterPools {
 pub const DEFAULT_CONNECTION: &str = "default";
 
 /// A connection name reduced to its effective identity: unnamed ⇒ [`DEFAULT_CONNECTION`].
-fn effective_connection(db: Option<&str>) -> &str {
+pub(crate) fn effective_connection(db: Option<&str>) -> &str {
     db.unwrap_or(DEFAULT_CONNECTION)
 }
 
@@ -305,17 +267,12 @@ pub fn assert_tx_db_agrees(db: Option<&str>, tx_db: Option<&str>) -> Result<(), 
     if want == open {
         return Ok(());
     }
-    Err(SqlFailure {
-        kind: "driver_error".into(),
-        policy: "fail".into(),
-        sqlite_code: None,
-        message: format!(
-            "scp connection routing: a statement names connection '{want}', but it is executing \
+    Err(SqlFailure::new(format!(
+        "scp connection routing: a statement names connection '{want}', but it is executing \
              inside a transaction opened on '{open}' — a transaction is ONE connection on ONE \
              database, so the two cannot both be honored. Open the transaction on '{want}', or \
              issue the statement outside it."
-        ),
-    })
+    )))
 }
 
 /// Reject a statement that NAMES a database on a context that holds NO connection registry (the base
@@ -331,17 +288,12 @@ pub fn assert_routable_named_db(
     match db {
         None => Ok(()),
         Some(DEFAULT_CONNECTION) => Ok(()),
-        Some(name) => Err(SqlFailure {
-            kind: "driver_error".into(),
-            policy: "fail".into(),
-            sqlite_code: None,
-            message: format!(
+        Some(name) => Err(SqlFailure::new(format!(
                 "scp connection routing: a statement names connection '{name}', but it is executing on \
                  {context_description} — there is no connection registry to resolve the name against. \
                  Build the context from a RoutingConfig (set_config/ConnectionRegistry), or drop the \
                  connection tag on the model."
-            ),
-        }),
+            ))),
     }
 }
 
@@ -368,7 +320,7 @@ impl ConnectionRegistry {
 
     /// Build a registry from ONE driver as the default connection (reader === writer) — the
     /// backward-compat path. Mirrors the TS `ConnectionRegistry.singleDefault`.
-    pub fn single_default(pool: Arc<dyn Driver + Send + Sync>) -> Self {
+    pub fn single_default(pool: Arc<dyn Driver>) -> Self {
         let mut connections = BTreeMap::new();
         connections.insert(
             DEFAULT_CONNECTION.to_string(),
@@ -398,16 +350,11 @@ impl ConnectionRegistry {
             } else {
                 known
             };
-            SqlFailure {
-                kind: "driver_error".into(),
-                policy: "fail".into(),
-                sqlite_code: None,
-                message: format!(
-                    "scp connection routing: no connection registered under name '{key}' \
+            SqlFailure::new(format!(
+                "scp connection routing: no connection registered under name '{key}' \
                      (known: {known}). Register it via setConfig/ConnectionRegistry, or drop the \
                      connection tag on the bundle/model."
-                ),
-            }
+            ))
         })
     }
 
@@ -437,15 +384,10 @@ impl ConnectionRegistryBuilder {
     /// Finalize into an immutable [`ConnectionRegistry`]. Loud if empty (must have the default).
     pub fn build(self) -> Result<ConnectionRegistry, SqlFailure> {
         if self.connections.is_empty() {
-            return Err(SqlFailure {
-                kind: "driver_error".into(),
-                policy: "fail".into(),
-                sqlite_code: None,
-                message:
-                    "scp connection routing: ConnectionRegistry must have at least the default \
-                          connection"
-                        .into(),
-            });
+            return Err(SqlFailure::new(
+                "scp connection routing: ConnectionRegistry must have at least the default \
+                          connection",
+            ));
         }
         Ok(ConnectionRegistry::new(self.connections))
     }
@@ -503,52 +445,27 @@ impl Clock for ManualClock {
     }
 }
 
-/// The source of each [`WriterStickyClock`]'s key in [`LAST_WRITE_AT`]: unique per instance, never
-/// reused, so one clock never reads another clock's stamp.
-static NEXT_STICKY_CLOCK_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// When a context last committed: `now_ms` + 1, or 0. The clones of a context share it.
+#[derive(Clone, Default)]
+pub struct StickyMark(Arc<std::sync::atomic::AtomicU64>);
 
-thread_local! {
-    /// The CURRENT thread's last commit time, per [`WriterStickyClock`] (keyed by its id). A key is
-    /// absent until that thread's first `mark()` on that clock — absence, NOT a value sentinel:
-    /// `now_ms()` legitimately returns 0 (`SystemClock` does right after process start), so encoding
-    /// "never marked" as the value 0 would mis-classify a `mark()` at clock t=0 as unmarked and leak the
-    /// read-your-writes read to the reader replica.
-    static LAST_WRITE_AT: std::cell::RefCell<HashMap<u64, u64>> = std::cell::RefCell::new(HashMap::new());
-}
-
-/// A writer-sticky CLOCK (C1, read-your-writes; mirror the TS [`WriterStickyClock`]). After a
-/// transaction COMMITs, the reads of the execution chain that committed route to the WRITER pool for
-/// `sticky_duration_ms`, so the just-committed row is visible despite reader-replica lag. Other chains —
-/// concurrent requests on other threads — keep reading from the reader: they did not write, so they
-/// have no lag to hide.
-///
-/// The chain is the current thread (the [`Driver`] is a sync facade and the ambient ctx is
-/// thread-local, so a transaction and its caller's later reads run on one thread). The clock is per
-/// routing config (per connection setup); the time it holds is per thread, in [`LAST_WRITE_AT`] under
-/// this clock's `id`. The tx runtime `.mark()`s it on a successful commit; [`resolve_pool`] reads
-/// `.is_sticky()`.
-///
-/// `use_writer_after_transaction=false` disables it entirely (`.is_sticky()` always false). A
-/// single-pool deployment (reader === writer) is unaffected by stickiness — the diverted pool is the
-/// SAME `Arc`.
+/// After a transaction commits, the reads of the request that committed go to the writer for `sticky_duration_ms`, so
+/// that it sees its own rows in spite of the replica's lag. Other requests keep reading from the reader: they did not
+/// write. The request is the [`ExecutionContext`](crate::ExecutionContext) of
+/// [`for_routing`](crate::exec_context::for_routing) and its clones.
 pub struct WriterStickyClock {
-    /// This clock's key in the per-thread [`LAST_WRITE_AT`] map.
-    id: u64,
     enabled: bool,
     sticky_duration_ms: u64,
     clock: Arc<dyn Clock>,
 }
 
-/// Options for [`WriterStickyClock`] (mirror the TS sticky opts). `now` is the injectable clock.
 pub struct StickyOptions {
-    /// Enable writer-sticky (read-your-writes after a committed tx). Default true.
+    /// `false` switches it off for every transaction.
     pub use_writer_after_transaction: bool,
-    /// The sticky window in ms after a committed write. Default 5000.
+    /// Milliseconds.
     pub writer_sticky_duration: u64,
-    /// The clock (wall clock by default; a [`ManualClock`] in tests).
     pub clock: Arc<dyn Clock>,
 }
-
 impl Default for StickyOptions {
     fn default() -> Self {
         StickyOptions {
@@ -560,63 +477,43 @@ impl Default for StickyOptions {
 }
 
 impl WriterStickyClock {
-    /// Build from [`StickyOptions`] (mirror the TS `new WriterStickyClock(opts)`).
     pub fn new(opts: StickyOptions) -> Self {
         WriterStickyClock {
-            id: NEXT_STICKY_CLOCK_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             enabled: opts.use_writer_after_transaction,
             sticky_duration_ms: opts.writer_sticky_duration,
             clock: opts.clock,
         }
     }
-
-    /// A DISABLED sticky clock (`is_sticky()` always false) — the single-pool backward-compat default
-    /// the base ctx synthesizes (so every intent lands on the one pool).
     pub fn disabled() -> Self {
         WriterStickyClock::new(StickyOptions {
             use_writer_after_transaction: false,
             ..StickyOptions::default()
         })
     }
-
-    /// Record that the current thread just committed (the tx runtime calls this on success).
-    pub fn mark(&self) {
+    pub fn mark(&self, mark: &StickyMark) {
         if self.enabled {
-            let now = self.clock.now_ms();
-            LAST_WRITE_AT.with(|m| m.borrow_mut().insert(self.id, now));
+            mark.0.store(
+                self.clock.now_ms() + 1,
+                std::sync::atomic::Ordering::Release,
+            );
         }
     }
-
-    /// Is a read on the current thread sticky-to-writer (within `writer_sticky_duration` of that
-    /// thread's last commit)?
-    pub fn is_sticky(&self) -> bool {
-        if !self.enabled {
-            return false;
-        }
-        let Some(last) = LAST_WRITE_AT.with(|m| m.borrow().get(&self.id).copied()) else {
-            return false;
-        };
-        self.clock.now_ms().saturating_sub(last) < self.sticky_duration_ms
+    pub fn is_sticky(&self, mark: &StickyMark) -> bool {
+        let last = mark.0.load(std::sync::atomic::Ordering::Acquire);
+        self.enabled
+            && last > 0
+            && (self.clock.now_ms() + 1).saturating_sub(last) < self.sticky_duration_ms
     }
 }
 
-// ── The routing config a PooledContext carries (C1+C2+C3) ──────────────────────
-
-/// The routing configuration a routed [`ExecutionContext`](crate::exec_context) carries to complete
-/// its `connection_for(intent)` resolution (steps 2-4): the multi-DB [`ConnectionRegistry`] + the
-/// [`WriterStickyClock`]. Absent (the base [`for_driver`](crate::exec_context::for_driver) ctx) ⇒ the
-/// ctx resolves straight to its single driver — the byte-identical Phase A/B path. Mirrors the TS
-/// [`RoutingConfig`].
+/// The named connections, and the sticky clock.
 pub struct RoutingConfig {
     pub registry: ConnectionRegistry,
     pub sticky: WriterStickyClock,
 }
-
 impl RoutingConfig {
-    /// Build a routing config over a single driver (default-only registry, reader === writer, sticky
-    /// disabled) — the explicit single-pool form (byte-identical routing to the base ctx). Useful for
-    /// a ctx that wants the registry surface without reader/writer separation.
-    pub fn single(pool: Arc<dyn Driver + Send + Sync>) -> Self {
+    /// One database for everything, without a sticky time.
+    pub fn single(pool: Arc<dyn Driver>) -> Self {
         RoutingConfig {
             registry: ConnectionRegistry::single_default(pool),
             sticky: WriterStickyClock::disabled(),
@@ -624,166 +521,87 @@ impl RoutingConfig {
     }
 }
 
-// ── The core resolution (steps 2-4) — the ONE routing function the ports mirror ─
-
-/// Resolve WHICH pool (a [`Driver`]) serves a statement given its [`StatementIntent`] and the routing
-/// config + the `in_writer_scope` flag — the completion of `connection_for`'s steps 2-4 (step 1, the
-/// tx-pin, is handled by the ctx BEFORE calling this). The order (mirror the TS `resolvePool`):
-///
-///   1. **named-DB** (`intent.db`) selects the [`ReaderWriterPools`] pair (loud on unknown name).
-///   2. within that pair: a WRITE ⇒ the writer pool.
-///   3. a READ in a writer scope OR within the current thread's writer-sticky window ⇒ the writer
-///      pool (read-your-writes).
-///   4. otherwise a READ ⇒ the reader pool.
-///
-/// Single-pool (reader === writer) ⇒ every branch returns the SAME `Arc` (backward-compat). Returns a
-/// borrowed `&Arc<dyn Driver>` from the registry so the caller (the ctx seam) can build a
-/// [`DriverConnection`](crate::exec_context::DriverConnection) over it without cloning per statement.
-///
-/// `in_writer_scope` is threaded EXPLICITLY (the approved rust-idiomatic decision — no task-local; the
-/// TS reads an async-local `inWriterScope()`). The ctx carries it as a field derived by
-/// [`ExecutionContext::with_writer`](crate::exec_context).
+/// The database of a statement outside a transaction (the module's steps 2 to 4).
 pub fn resolve_pool<'r>(
     intent: &StatementIntent,
     routing: &'r RoutingConfig,
     in_writer_scope: bool,
-) -> Result<&'r Arc<dyn Driver + Send + Sync>, SqlFailure> {
+    mark: &StickyMark,
+) -> Result<&'r Arc<dyn Driver>, SqlFailure> {
     let pair = routing.registry.pair_for(intent.db.as_deref())?;
-    if intent.write {
-        return Ok(&pair.writer); // writes always to the writer
-    }
-    if in_writer_scope || routing.sticky.is_sticky() {
-        return Ok(&pair.writer); // read-your-writes
-    }
-    Ok(&pair.reader) // plain read → reader
+    Ok(
+        if intent.write || in_writer_scope || routing.sticky.is_sticky(mark) {
+            &pair.writer
+        } else {
+            &pair.reader
+        },
+    )
 }
 
-// ── setConfig / PoolFactory / closeAllPools (C3 public surface) ────────────────
+// ── Building the routing from settings ───────────────────────────────────────
 
-/// A built pool: the [`Driver`] (owning its internal connection pool) as an `Arc` (shared reader ===
-/// writer, or a distinct writer), plus the SIZING config it was built with (so the caller can wrap it
-/// with a [`ConfiguredDriver`](crate::driver::ConfiguredDriver) for the session knobs). Mirrors the TS
-/// factory return `{ pool, close }` — in rust the "close" is dropping the `Arc` (a live driver's pool
-/// closes on drop), so a separate closer is not returned; [`RoutingHandle::close`] drops all drivers.
-pub struct BuiltPool {
-    /// The constructed driver (its pool sized/keepAlive-applied AT CONSTRUCTION — the sole cap source).
-    pub pool: Arc<dyn Driver + Send + Sync>,
-}
-
-/// The role a pool is being built for (reader vs writer replica split). Mirrors the TS factory `role`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PoolRole {
     Reader,
     Writer,
 }
 
-/// A driver's pool FACTORY (Phase C / #88 — the rust analogue of the TS `PoolFactory`): BUILD a pool
-/// from a [`ResolvedConnectionConfig`] + a [`PoolRole`], returning the constructed [`Driver`]. This is
-/// where the CONSTRUCTION knobs — pool sizing (`min_pool`/`max_pool`) + `keep_alive` — reach the real
-/// driver (`PostgresDriver::connect_with_config` / `MysqlDriver::connect_with_config`), because those
-/// are pool-CONSTRUCTION options a pre-built pool can no longer accept. [`build_routing_config`] OWNS
-/// the call to this factory with the RESOLVED config, so the configured sizing is the SOLE source of
-/// the pool's cap — there is no second raw pool-construction path. `role` lets a factory build a
-/// distinct replica pool for the reader vs. the writer (e.g. a different host) while sharing the sizing
-/// config; a factory that returns the SAME driver for both roles collapses to single-pool.
-///
-/// The module stays driver-AGNOSTIC: the factory is supplied by the caller (this module constructs no
-/// live driver — `pg_pool_factory` / `mysql_pool_factory` live behind the `livedb` feature). `Fn` (not
-/// `FnMut`) + `Send + Sync` so a builder can call it once per role.
-pub type PoolFactory<'f> =
-    dyn Fn(&ResolvedConnectionConfig, PoolRole) -> Result<BuiltPool, SqlFailure> + 'f;
+/// Makes the driver of a connection from its settings: [`pg_pool_factory`], [`mysql_pool_factory`], or one of your
+/// own. It is called once per role.
+pub type PoolFactory = dyn for<'a> Fn(
+        &'a ResolvedConnectionConfig,
+        PoolRole,
+    ) -> BoxFuture<'a, Result<Arc<dyn Driver>, SqlFailure>>
+    + Send
+    + Sync;
 
-/// One connection's inputs to [`build_routing_config`] (Phase C / #88 — the rust analogue of the TS
-/// `ConnectionSetup`): its NAME (default when absent), its [`ConnectionConfig`], a [`PoolFactory`] that
-/// `build_routing_config` CALLS with the resolved config to construct the pool(s) — so sizing/keepAlive
-/// are applied at construction and the config is the sole cap source — and whether to build a distinct
-/// writer pool (reader/writer replica split).
+/// One connection of [`build_routing_config`].
 pub struct ConnectionSetup<'f> {
-    /// The connection name (default connection when `None`).
+    /// `None` is the default connection.
     pub name: Option<String>,
-    /// The connection config (connection params + sizing + keepAlive + session knobs).
     pub config: ConnectionConfig,
-    /// The driver pool factory (called by `build_routing_config` with the resolved config).
-    pub pool_factory: &'f PoolFactory<'f>,
-    /// Build a distinct writer pool via the factory (replica split). Default false ⇒ reader === writer.
+    pub pool_factory: &'f PoolFactory,
+    /// Makes a second pool for the writer. Without it one pool serves both.
     pub separate_writer: bool,
 }
 
-/// A handle owning the constructed [`RoutingConfig`] + all its pools, with an explicit
-/// [`RoutingHandle::close`] that drops every pool (closing each driver's internal connection pool). The
-/// rust analogue of the TS `{ routing, close }`. Because a live driver's pool closes on `Drop`, `close`
-/// simply drops the routing (and thus all `Arc`s). Deref to the [`RoutingConfig`] for building a ctx.
-pub struct RoutingHandle {
-    routing: RoutingConfig,
-}
-
-impl RoutingHandle {
-    /// The [`RoutingConfig`] to build a routed ctx from
-    /// ([`for_routing`](crate::exec_context::for_routing)).
-    pub fn routing(&self) -> &RoutingConfig {
-        &self.routing
-    }
-
-    /// Close every constructed pool (drops all driver `Arc`s ⇒ each internal pool closes). Consumes the
-    /// handle. Mirrors the TS `closeAllPools`. After close, a ctx built from this routing must not be
-    /// used (its drivers are gone).
-    pub fn close(self) {
-        drop(self.routing);
-    }
-}
-
-/// The C3 `setConfig`: build a [`RoutingConfig`] (registry + writer-sticky) from one or more
-/// [`ConnectionSetup`]s, CONSTRUCTING each pool via its [`PoolFactory`] with the RESOLVED config — so
-/// `min_pool`/`max_pool`/`keep_alive` are applied AT CONSTRUCTION (the config is the SOLE source of the
-/// cap) — then wrapping each pool with a [`ConfiguredDriver`](crate::driver::ConfiguredDriver) so the
-/// SESSION knobs (queryTimeout/searchPath/charset) apply on checkout WITH reset-on-release. Mirrors the
-/// TS `buildRoutingConfig`.
-///
-/// The setup named `default` (or the first unnamed) is the default connection. Returns a
-/// [`RoutingHandle`] owning the routing + all pools (`close()` drops them).
-pub fn build_routing_config(
+/// Builds the drivers of every connection. A setting of the session (`query_timeout`, `search_path`, `charset`) is
+/// applied to a connection each time it is borrowed, and undone before it goes back.
+pub async fn build_routing_config(
     setups: Vec<ConnectionSetup<'_>>,
     sticky: StickyOptions,
-) -> Result<RoutingHandle, SqlFailure> {
+) -> Result<Arc<RoutingConfig>, SqlFailure> {
     if setups.is_empty() {
-        return Err(SqlFailure {
-            kind: "driver_error".into(),
-            policy: "fail".into(),
-            sqlite_code: None,
-            message: "scp setConfig: at least one connection setup is required".into(),
-        });
+        return Err(SqlFailure::new(
+            "scp setConfig: at least one connection setup is required",
+        ));
     }
-    let mut builder = ConnectionRegistryBuilder::new();
+    let mut connections = BTreeMap::new();
     for s in setups {
         let resolved = s.config.resolve();
-        // CONSTRUCT the reader pool from the resolved config (sizing/keepAlive land at construction).
-        let reader_built = (s.pool_factory)(&resolved, PoolRole::Reader)?;
-        // Wrap with the session config so the SESSION knobs apply on checkout WITH reset-on-release.
-        // All-default config ⇒ empty session ⇒ skip the wrapper for a byte-identical zero-overhead path.
-        let reader = wrap_configured(reader_built.pool, &resolved);
+        let reader = wrap_configured(
+            (s.pool_factory)(&resolved, PoolRole::Reader).await?,
+            &resolved,
+        );
         let pair = if s.separate_writer {
-            let writer_built = (s.pool_factory)(&resolved, PoolRole::Writer)?;
-            let writer = wrap_configured(writer_built.pool, &resolved);
-            ReaderWriterPools::split(reader, writer)
+            ReaderWriterPools::split(
+                reader,
+                wrap_configured(
+                    (s.pool_factory)(&resolved, PoolRole::Writer).await?,
+                    &resolved,
+                ),
+            )
         } else {
-            ReaderWriterPools::single(reader) // reader === writer (one constructed pool)
+            ReaderWriterPools::single(reader)
         };
-        builder = builder.add(s.name.as_deref().unwrap_or(DEFAULT_CONNECTION), pair);
+        connections.insert(s.name.unwrap_or_else(|| DEFAULT_CONNECTION.into()), pair);
     }
-    let routing = RoutingConfig {
-        registry: builder.build()?,
+    Ok(Arc::new(RoutingConfig {
+        registry: ConnectionRegistry::new(connections),
         sticky: WriterStickyClock::new(sticky),
-    };
-    Ok(RoutingHandle { routing })
+    }))
 }
-
-/// Wrap a built pool with a [`ConfiguredDriver`](crate::driver::ConfiguredDriver) IF the config sets
-/// any session knobs; otherwise return the pool unwrapped (byte-identical zero-overhead passthrough for
-/// an all-default config — the backward-compat path).
-fn wrap_configured(
-    pool: Arc<dyn Driver + Send + Sync>,
-    config: &ResolvedConnectionConfig,
-) -> Arc<dyn Driver + Send + Sync> {
+fn wrap_configured(pool: Arc<dyn Driver>, config: &ResolvedConnectionConfig) -> Arc<dyn Driver> {
     if session_statements(config).is_empty() {
         pool
     } else {
@@ -791,162 +609,152 @@ fn wrap_configured(
     }
 }
 
-/// A [`PoolFactory`] for the live PostgreSQL driver (Phase C / #88): constructs a [`PostgresDriver`]
-/// from a [`ResolvedConnectionConfig`] via `connect_with_config`, applying the pool SIZING (`max_pool`)
-/// and keepAlive AT CONSTRUCTION — the config is the sole cap source. `role` is accepted for the
-/// reader/writer replica split (the caller may vary host per role via the config it passes); behind
-/// the `livedb` feature (needs the live driver crates).
 #[cfg(feature = "livedb")]
 pub fn pg_pool_factory(
-) -> impl Fn(&ResolvedConnectionConfig, PoolRole) -> Result<BuiltPool, SqlFailure> {
-    |config: &ResolvedConnectionConfig, _role: PoolRole| {
-        let driver = crate::livedb::PostgresDriver::connect_with_config(config)?;
-        Ok(BuiltPool {
-            pool: Arc::new(driver),
-        })
-    }
+    config: &ResolvedConnectionConfig,
+    _: PoolRole,
+) -> BoxFuture<'_, Result<Arc<dyn Driver>, SqlFailure>> {
+    Box::pin(async {
+        Ok(
+            Arc::new(crate::livedb::PostgresDriver::connect_with_config(config)?)
+                as Arc<dyn Driver>,
+        )
+    })
 }
-
-/// A [`PoolFactory`] for the live MySQL driver (Phase C / #88): constructs a [`MysqlDriver`] from a
-/// [`ResolvedConnectionConfig`] via `connect_with_config`, applying the pool SIZING (`max_pool` /
-/// `min_pool`) AT CONSTRUCTION. Behind the `livedb` feature.
 #[cfg(feature = "livedb")]
 pub fn mysql_pool_factory(
-) -> impl Fn(&ResolvedConnectionConfig, PoolRole) -> Result<BuiltPool, SqlFailure> {
-    |config: &ResolvedConnectionConfig, _role: PoolRole| {
-        let driver = crate::livedb::MysqlDriver::connect_with_config(config)?;
-        Ok(BuiltPool {
-            pool: Arc::new(driver),
-        })
-    }
+    config: &ResolvedConnectionConfig,
+    _: PoolRole,
+) -> BoxFuture<'_, Result<Arc<dyn Driver>, SqlFailure>> {
+    Box::pin(async {
+        Ok(
+            Arc::new(crate::livedb::MysqlDriver::connect_with_config(config).await?)
+                as Arc<dyn Driver>,
+        )
+    })
 }
 
-// ── Unit tests (no DB) — the pure routing / config surface ─────────────────────
+// ── Unit tests (no DB) ───────────────────────────────────────────────────────
 
-/// The no-DB pool stand-in the routing tests resolve against, shared with the leaf-transport tests
-/// (`crate::leaves`) so there is ONE stub driver in the crate rather than a copy per test module.
+/// A driver without a database, which the tests of this crate read the course of a statement from.
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
-    use crate::driver::{PreparedStatement, RunInfo};
-    use crate::exec_context::TxConnection;
+    use crate::driver::{Connection, RunInfo};
     use crate::wire::WireValue;
     use behavior_contracts::Value;
     use std::sync::Mutex;
 
-    /// The ordered `"<pool>:<seam>"` stream the pools of ONE routing config append to: which pool
-    /// served each statement and which driver seam (`all` = rows, `run` = the write summary) it took.
-    /// It is how a test observes WHERE a statement went with no DB in the picture.
+    /// What the drivers of one test did, in order.
     pub(crate) type SeamLog = Arc<Mutex<Vec<String>>>;
 
-    /// A stub driver. For the routing tests its only use is `Arc`-identity (they assert WHICH driver a
-    /// resolution returns via `Arc::ptr_eq`) and it is built without a log; built WITH one
-    /// ([`recording_stub`]) it records every statement it serves, which is what lets a test drive the
-    /// real leaf transport and read back the pool that answered.
-    struct StubDriver {
+    /// Records each statement as `label:all` (rows) or `label:run`, and `label:checkout` for the connection of a
+    /// transaction; one made by [`sql_stub`] records the SQL instead. A statement of `fails` fails, once, with the
+    /// message beside it.
+    #[derive(Clone)]
+    struct Stub {
         label: &'static str,
         log: Option<SeamLog>,
-        /// The SQL this driver REFUSES to serve (a loud [`SqlFailure`] from both seams) — how a test
-        /// makes one specific statement, e.g. the runtime's own `ROLLBACK`, fail.
-        fail_on: Option<&'static str>,
+        sql: bool,
+        fails: Arc<Mutex<Vec<(String, SqlFailure)>>>,
     }
-    struct StubStmt {
-        label: &'static str,
-        log: Option<SeamLog>,
-        sql: String,
-        fail_on: Option<&'static str>,
-    }
-    impl StubStmt {
-        fn record(&self, seam: &str) -> Result<(), SqlFailure> {
-            if let Some(log) = &self.log {
-                log.lock().unwrap().push(format!("{}:{}", self.label, seam));
+    impl Stub {
+        fn serve(&self, sql: &str, seam: &str) -> Result<(), SqlFailure> {
+            let note = |line: String| {
+                self.log
+                    .iter()
+                    .for_each(|log| log.lock().unwrap().push(line.clone()))
+            };
+            match (self.sql, sql) {
+                (true, _) => note(sql.to_string()),
+                (_, "BEGIN") => [
+                    format!("{}:checkout", self.label),
+                    format!("{}:run", self.label),
+                ]
+                .into_iter()
+                .for_each(note),
+                _ => note(format!("{}:{seam}", self.label)),
             }
-            if self.fail_on == Some(self.sql.as_str()) {
-                return Err(SqlFailure {
-                    kind: "driver_error".into(),
-                    policy: "fail".into(),
-                    sqlite_code: None,
-                    message: format!("stub driver refuses `{}`", self.sql),
-                });
+            let mut fails = self.fails.lock().unwrap();
+            match fails.iter().position(|(s, _)| s == sql) {
+                Some(i) => Err(fails.remove(i).1),
+                None => Ok(()),
             }
-            Ok(())
         }
     }
-    impl PreparedStatement for StubStmt {
-        fn all(&mut self, _p: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-            self.record("all")?;
-            Ok(Vec::new())
+    impl Driver for Stub {
+        fn acquire(&self) -> BoxFuture<'_, Result<Box<dyn Connection>, SqlFailure>> {
+            Box::pin(async { Ok(Box::new(self.clone()) as Box<dyn Connection>) })
         }
-        fn run(&mut self, _p: &[Value]) -> Result<RunInfo, SqlFailure> {
-            self.record("run")?;
-            Ok(RunInfo {
-                changes: 0,
-                last_insert_rowid: 0,
+    }
+    impl Connection for Stub {
+        fn execute<'a>(
+            &'a mut self,
+            sql: &'a str,
+            _: &'a [Value],
+        ) -> BoxFuture<'a, Result<Vec<WireValue>, SqlFailure>> {
+            Box::pin(async { self.serve(sql, "all").map(|()| Vec::new()) })
+        }
+        fn run<'a>(
+            &'a mut self,
+            sql: &'a str,
+            _: &'a [Value],
+        ) -> BoxFuture<'a, Result<RunInfo, SqlFailure>> {
+            Box::pin(async {
+                self.serve(sql, "run").map(|()| RunInfo {
+                    changes: 1,
+                    last_insert_rowid: 0,
+                })
             })
         }
-    }
-    impl Driver for StubDriver {
-        fn prepare(&self, sql: &str) -> Box<dyn PreparedStatement + '_> {
-            Box::new(StubStmt {
-                label: self.label,
-                log: self.log.clone(),
-                sql: sql.to_string(),
-                fail_on: self.fail_on,
-            })
-        }
-        fn begin_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-            self.record_checkout();
-            crate::driver::forwarding_tx(self)
-        }
-        fn acquire_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-            self.record_checkout();
-            crate::driver::forwarding_tx_no_begin(self)
-        }
-    }
-
-    impl StubDriver {
-        /// Append `"<label>:checkout"` when a transaction takes a connection OUT of this driver. rust's
-        /// checkout IS `acquire_tx`/`begin_tx` (the registry holds drivers, not pools), and it had no
-        /// hook — so "ONE checkout for the whole tx" could be wired but never READ. Recorded on the same
-        /// [`SeamLog`] as the statements, because which driver served a statement and how many
-        /// connections it handed out are the same question about the same driver.
-        fn record_checkout(&self) {
-            if let Some(log) = &self.log {
-                log.lock().unwrap().push(format!("{}:checkout", self.label));
+        fn discard(self: Box<Self>) {
+            if self.sql {
+                self.log
+                    .iter()
+                    .for_each(|log| log.lock().unwrap().push("[closed]".into()));
             }
         }
     }
-    pub(crate) fn stub(label: &'static str) -> Arc<dyn Driver + Send + Sync> {
-        Arc::new(StubDriver {
+    fn made(
+        label: &'static str,
+        log: Option<&SeamLog>,
+        sql: bool,
+        fails: Vec<(String, SqlFailure)>,
+    ) -> Arc<dyn Driver> {
+        Arc::new(Stub {
             label,
-            log: None,
-            fail_on: None,
+            log: log.cloned(),
+            sql,
+            fails: Arc::new(Mutex::new(fails)),
         })
     }
-    /// A [`stub`] that appends `"<label>:<seam>"` to `log` for every statement it serves.
-    pub(crate) fn recording_stub(
-        label: &'static str,
-        log: &SeamLog,
-    ) -> Arc<dyn Driver + Send + Sync> {
-        Arc::new(StubDriver {
-            label,
-            log: Some(Arc::clone(log)),
-            fail_on: None,
-        })
+    pub(crate) fn stub(label: &'static str) -> Arc<dyn Driver> {
+        made(label, None, false, vec![])
     }
-    /// A [`recording_stub`] that FAILS `fail_on` — a broken connection, modelled: it still records the
-    /// statement, then refuses it. Lets a test drive the runtime's error paths (a failing `ROLLBACK`,
-    /// `COMMIT` or `BEGIN`) through the production seam with no DB in the picture.
-    pub(crate) fn failing_stub(
-        label: &'static str,
-        log: &SeamLog,
-        fail_on: &'static str,
-    ) -> Arc<dyn Driver + Send + Sync> {
-        Arc::new(StubDriver {
+    pub(crate) fn recording_stub(label: &'static str, log: &SeamLog) -> Arc<dyn Driver> {
+        made(label, Some(log), false, vec![])
+    }
+    pub(crate) fn failing_stub(label: &'static str, log: &SeamLog, fails: &str) -> Arc<dyn Driver> {
+        made(
             label,
-            log: Some(Arc::clone(log)),
-            fail_on: Some(fail_on),
-        })
+            Some(log),
+            false,
+            vec![(
+                fails.into(),
+                SqlFailure::new(format!("stub driver refuses `{fails}`")),
+            )],
+        )
+    }
+    pub(crate) fn sql_stub(log: &SeamLog, fails: &[(&str, &str)]) -> Arc<dyn Driver> {
+        made(
+            "",
+            Some(log),
+            true,
+            fails
+                .iter()
+                .map(|(sql, message)| (sql.to_string(), SqlFailure::new(*message)))
+                .collect(),
+        )
     }
 }
 
@@ -956,8 +764,8 @@ mod tests {
     use super::*;
 
     fn label_of(
-        d: &Arc<dyn Driver + Send + Sync>,
-        candidates: &[(&'static str, &Arc<dyn Driver + Send + Sync>)],
+        d: &Arc<dyn Driver>,
+        candidates: &[(&'static str, &Arc<dyn Driver>)],
     ) -> &'static str {
         candidates
             .iter()
@@ -1107,6 +915,7 @@ mod tests {
 
     #[test]
     fn resolve_pool_reader_writer_split() {
+        let mark = StickyMark::default();
         let reader = stub("reader");
         let writer = stub("writer");
         let reg = ConnectionRegistry::from_default(ReaderWriterPools::split(
@@ -1121,28 +930,30 @@ mod tests {
         };
         let cands = [("reader", &reader), ("writer", &writer)];
         // A read → reader; a write → writer.
-        let r = resolve_pool(&StatementIntent::read(), &routing, false).unwrap();
+        let r = resolve_pool(&StatementIntent::read(), &routing, false, &mark).unwrap();
         assert_eq!(label_of(r, &cands), "reader");
-        let w = resolve_pool(&StatementIntent::write(), &routing, false).unwrap();
+        let w = resolve_pool(&StatementIntent::write(), &routing, false, &mark).unwrap();
         assert_eq!(label_of(w, &cands), "writer");
         // A read in a writer scope → writer (read-your-writes).
-        let rw = resolve_pool(&StatementIntent::read(), &routing, true).unwrap();
+        let rw = resolve_pool(&StatementIntent::read(), &routing, true, &mark).unwrap();
         assert_eq!(label_of(rw, &cands), "writer");
     }
 
     #[test]
     fn resolve_pool_single_is_same_arc() {
+        let mark = StickyMark::default();
         let pool = stub("solo");
         let routing = RoutingConfig::single(pool.clone());
         // Every branch returns the SAME Arc (backward-compat).
-        let r = resolve_pool(&StatementIntent::read(), &routing, false).unwrap();
-        let w = resolve_pool(&StatementIntent::write(), &routing, false).unwrap();
+        let r = resolve_pool(&StatementIntent::read(), &routing, false, &mark).unwrap();
+        let w = resolve_pool(&StatementIntent::write(), &routing, false, &mark).unwrap();
         assert!(Arc::ptr_eq(r, &pool));
         assert!(Arc::ptr_eq(w, &pool));
     }
 
     #[test]
     fn writer_sticky_expiry_with_manual_clock() {
+        let mark = StickyMark::default();
         let clock = Arc::new(ManualClock::new(1_000_000));
         let sticky = WriterStickyClock::new(StickyOptions {
             use_writer_after_transaction: true,
@@ -1150,24 +961,26 @@ mod tests {
             clock: clock.clone(),
         });
         // Not armed → not sticky.
-        assert!(!sticky.is_sticky());
+        assert!(!sticky.is_sticky(&mark));
         // A committed write arms it.
-        sticky.mark();
+        sticky.mark(&mark);
         clock.advance(100);
-        assert!(sticky.is_sticky(), "within the 5s window → sticky");
+        assert!(sticky.is_sticky(&mark), "within the 5s window → sticky");
         clock.advance(6000);
-        assert!(!sticky.is_sticky(), "past the window → not sticky");
+        assert!(!sticky.is_sticky(&mark), "past the window → not sticky");
     }
 
     #[test]
     fn writer_sticky_disabled_never_sticks() {
+        let mark = StickyMark::default();
         let sticky = WriterStickyClock::disabled();
-        sticky.mark();
-        assert!(!sticky.is_sticky());
+        sticky.mark(&mark);
+        assert!(!sticky.is_sticky(&mark));
     }
 
     #[test]
     fn writer_sticky_armed_at_clock_zero_routes_read_to_writer() {
+        let mark = StickyMark::default();
         // t=0 REGRESSION (#218): a `mark()` when the clock reads 0 MUST arm stickiness, so the read
         // right after the commit routes to the WRITER (read-your-writes). `SystemClock`
         // (`Instant::elapsed`) returns 0 right after process start, so this is a real production case.
@@ -1194,11 +1007,11 @@ mod tests {
         };
         let cands = [("reader", &reader), ("writer", &writer)];
         // Before any mark → reader (absence, not sticky), even at t=0.
-        let pre = resolve_pool(&StatementIntent::read(), &routing, false).unwrap();
+        let pre = resolve_pool(&StatementIntent::read(), &routing, false, &mark).unwrap();
         assert_eq!(label_of(pre, &cands), "reader");
         // A commit at clock t=0 arms the sticky clock.
-        routing.sticky.mark();
-        let post = resolve_pool(&StatementIntent::read(), &routing, false).unwrap();
+        routing.sticky.mark(&mark);
+        let post = resolve_pool(&StatementIntent::read(), &routing, false, &mark).unwrap();
         assert_eq!(
             label_of(post, &cands),
             "writer",
@@ -1207,86 +1020,55 @@ mod tests {
     }
 
     #[test]
-    fn writer_sticky_is_per_thread() {
-        // Two threads alive at the same time on ONE routing config: A commits (marks), B does not. A's
-        // reads go to the writer; B's reads — before AND after A's mark, while A is still in its window —
-        // stay on the reader. A second clock on another routing config is not armed by A's mark.
-        use std::sync::Barrier;
-        let clock = Arc::new(ManualClock::new(1_000_000));
-        let reader = stub("reader");
-        let writer = stub("writer");
-        let routing = RoutingConfig {
-            registry: ConnectionRegistry::from_default(ReaderWriterPools::split(
-                reader.clone(),
-                writer.clone(),
-            ))
+    fn writer_sticky_is_per_request() {
+        // Two requests on one routing: A commits, B does not. A's reads, and those of its clones, go to the writer;
+        // B's stay on the reader. A mark on one clock does not arm another.
+        use crate::exec_context::for_routing;
+        let log = test_support::SeamLog::default();
+        let (reader, writer) = (
+            test_support::recording_stub("reader", &log),
+            test_support::recording_stub("writer", &log),
+        );
+        let registry = ConnectionRegistry::from_default(ReaderWriterPools::split(reader, writer))
             .build()
-            .unwrap(),
-            sticky: WriterStickyClock::new(StickyOptions {
-                use_writer_after_transaction: true,
-                writer_sticky_duration: 5000,
-                clock: clock.clone(),
-            }),
-        };
-        let other = WriterStickyClock::new(StickyOptions {
-            use_writer_after_transaction: true,
-            writer_sticky_duration: 5000,
-            clock: clock.clone(),
+            .unwrap();
+        let routing = Arc::new(RoutingConfig {
+            registry,
+            sticky: WriterStickyClock::new(StickyOptions::default()),
         });
-        let cands = [("reader", &reader), ("writer", &writer)];
-        let read = || {
-            label_of(
-                resolve_pool(&StatementIntent::read(), &routing, false).unwrap(),
-                &cands,
+        let (a, b) = (
+            for_routing(routing.clone()).unwrap(),
+            for_routing(routing).unwrap(),
+        );
+        let read = |ctx: &crate::ExecutionContext| {
+            crate::blocking::wait(crate::raw_query(ctx, "SELECT 1", &[]))
+                .unwrap()
+                .unwrap();
+            log.lock().unwrap().pop().unwrap()
+        };
+        assert_eq!(
+            (read(&a), read(&b)),
+            ("reader:all".to_string(), "reader:all".to_string())
+        );
+        a.mark_sticky();
+        assert_eq!(
+            (read(&a), read(&a.clone()), read(&b)),
+            (
+                "writer:all".to_string(),
+                "writer:all".to_string(),
+                "reader:all".to_string()
             )
-        };
-        let b_first = Barrier::new(2);
-        let a_marked = Barrier::new(2);
-        let b_checked = Barrier::new(2);
-
-        let (a, b) = std::thread::scope(|s| {
-            let a = s.spawn(|| {
-                b_first.wait(); // B has read once, before this mark
-                routing.sticky.mark();
-                let after_mark = read();
-                let other_armed = other.is_sticky();
-                a_marked.wait();
-                b_checked.wait();
-                (after_mark, other_armed, read())
-            });
-            let b = s.spawn(|| {
-                let before = read();
-                b_first.wait();
-                a_marked.wait();
-                let after = read();
-                b_checked.wait();
-                (before, after)
-            });
-            (a.join().unwrap(), b.join().unwrap())
-        });
-
-        assert_eq!(
-            a.0, "writer",
-            "the committing thread reads its own write from the writer"
-        );
-        assert!(!a.1, "a mark on one clock does not arm another clock");
-        assert_eq!(
-            a.2, "writer",
-            "still within the window on the committing thread"
         );
         assert_eq!(
-            b,
-            ("reader", "reader"),
-            "a concurrent thread that did not commit stays on the reader"
-        );
-        assert!(
-            !routing.sticky.is_sticky(),
-            "the test thread never committed"
+            read(&a.with_read_only()),
+            "writer:all",
+            "a derived context is the same request"
         );
     }
 
     #[test]
     fn named_routing_selects_the_pair() {
+        let mark = StickyMark::default();
         let a = stub("a");
         let b = stub("b");
         let reg = ConnectionRegistry::from_default(ReaderWriterPools::single(a.clone()))
@@ -1298,7 +1080,7 @@ mod tests {
             sticky: WriterStickyClock::disabled(),
         };
         // Untagged → default (a); tagged "B" → b.
-        let untagged = resolve_pool(&StatementIntent::read(), &routing, false).unwrap();
+        let untagged = resolve_pool(&StatementIntent::read(), &routing, false, &mark).unwrap();
         assert!(Arc::ptr_eq(untagged, &a));
         let tagged = resolve_pool(
             &StatementIntent {
@@ -1307,6 +1089,7 @@ mod tests {
             },
             &routing,
             false,
+            &mark,
         )
         .unwrap();
         assert!(Arc::ptr_eq(tagged, &b));
@@ -1318,6 +1101,7 @@ mod tests {
             },
             &routing,
             false,
+            &mark,
         )
         .is_err());
     }

@@ -1,32 +1,200 @@
-//! litedbmodel v2 SCP — Error Mapping (Rust port of `src/scp/errors.ts`, spec §11 item 5).
-//!
-//! Maps a SQLite driver error (`rusqlite::Error`) to a structured [`SqlFailure`] with a stable
-//! `kind` + the bc Execution-Plan Policy Kind the runtime honors (fail / retry / continue),
-//! mirroring the audited Python/PHP ports.
-//!
-//! The mapping is closed and explicit (no silent catch-all that hides a driver error): an
-//! unrecognized error maps to `kind = "driver_error"` / `policy = "fail"` — loud, and carrying the
-//! original `SQLITE_*` code + message. The `SQLITE_*` code family is mirrored from the TS
-//! reference; the `rusqlite` extended result code is translated to the canonical `SQLITE_*` name so
-//! the same kind/policy is produced as the better-sqlite3 / stdlib-sqlite3 seams.
+//! The failures of a statement, and what a database's error code means.
 
-use rusqlite::ffi::ErrorCode;
+use std::error::Error;
+use std::sync::Arc;
 
-/// A mapped SCP failure: SCP `kind`, honored bc Policy Kind, the SQLite code, a message.
+/// The error a failure came from.
+pub type Cause = Arc<dyn Error + Send + Sync>;
+
+/// A statement failed: in the driver, or before it reached one.
 #[derive(Debug, Clone)]
 pub struct SqlFailure {
+    /// `constraint_violation`, `foreign_key_violation`, `retryable`, `driver_error`,
+    /// `write_outside_transaction`, `write_in_read_only_context`, `middleware_error`.
     pub kind: String,
+    /// The constraint a write violated; `None` when the failure is not one, or names none.
+    pub constraint: Option<ConstraintKind>,
+    /// What a caller may do: `fail` or `retry`.
     pub policy: String,
+    /// The `SQLITE_*` name of a SQLite error.
     pub sqlite_code: Option<String>,
     pub message: String,
+    /// The driver's own error, also reachable through [`Error::source`].
+    pub cause: Option<Cause>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConstraintKind {
+    /// A primary key too.
+    Unique,
+    ForeignKey,
+    NotNull,
+    Check,
+}
+
+impl SqlFailure {
+    /// A `driver_error` without a cause: what a middleware or a [`crate::Driver`] of your own fails with.
+    pub fn new(message: impl Into<String>) -> SqlFailure {
+        SqlFailure {
+            kind: "driver_error".into(),
+            constraint: None,
+            policy: "fail".into(),
+            sqlite_code: None,
+            message: message.into(),
+            cause: None,
+        }
+    }
+
+    /// The failure of a driver's error. `what` says what was being done; empty for SQLite, whose errors say it.
+    pub fn from_driver(what: &str, error: impl Error + Send + Sync + 'static) -> SqlFailure {
+        let code = driver_code(&error);
+        let (kind, constraint) = code
+            .as_ref()
+            .and_then(classify)
+            .unwrap_or(("driver_error", None));
+        let text = driver_text(&error);
+        let sqlite_code = match code {
+            Some(DriverCode::Sqlite(code)) => Some(sqlite_name(code)),
+            _ => None,
+        };
+        SqlFailure {
+            kind: kind.into(),
+            constraint,
+            policy: if kind == "retryable" { "retry" } else { "fail" }.into(),
+            message: match &sqlite_code {
+                Some(name) => format!("[{name}] {text}"),
+                None if what.is_empty() => text,
+                None => format!("{what}: {text}"),
+            },
+            sqlite_code,
+            cause: Some(Arc::new(error)),
+        }
+    }
 }
 
 impl std::fmt::Display for SqlFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.message)
+        f.write_str(&self.message)
     }
 }
-impl std::error::Error for SqlFailure {}
+impl Error for SqlFailure {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        self.cause.as_deref().map(|e| e as &(dyn Error + 'static))
+    }
+}
+
+/// The SQL failure in `error`'s chain: what kind it is, which constraint it violated, and — through its `cause` — the
+/// driver's own error. `None` when there is none.
+///
+/// ```ignore
+/// match create(email).await {
+///     Err(e) if sql_failure_of(&e).is_some_and(|f| f.constraint == Some(ConstraintKind::Unique)) => Err(EmailTaken),
+///     other => other.map_err(Into::into),
+/// }
+/// ```
+pub fn sql_failure_of<'a>(error: &'a (dyn Error + 'static)) -> Option<&'a SqlFailure> {
+    chain(error).find_map(|e| e.downcast_ref())
+}
+
+pub(crate) fn chain<'a>(
+    error: &'a (dyn Error + 'static),
+) -> impl Iterator<Item = &'a (dyn Error + 'static)> {
+    std::iter::successors(Some(error), |e| <dyn Error + 'static>::source(*e))
+}
+/// The driver's text. tokio-postgres says only "db error"; the server's message is behind it. Its DETAIL holds the values of the
+/// row, and stays in the `cause`.
+fn driver_text(error: &(dyn Error + 'static)) -> String {
+    #[cfg(feature = "livedb")]
+    if let Some(db) = error
+        .downcast_ref::<tokio_postgres::Error>()
+        .and_then(tokio_postgres::Error::as_db_error)
+    {
+        return format!(
+            "{}: {} (SQLSTATE {})",
+            db.severity(),
+            db.message(),
+            db.code().code()
+        );
+    }
+    error.to_string()
+}
+
+/// The stable code of a database's error. A failure is told apart by it alone: its text may hold any value a statement
+/// was given.
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(not(feature = "livedb"), allow(dead_code))]
+pub(crate) enum DriverCode {
+    Postgres(String),
+    Mysql(u16),
+    /// The extended result code.
+    Sqlite(i32),
+}
+
+pub(crate) fn driver_code(error: &(dyn Error + 'static)) -> Option<DriverCode> {
+    chain(error).find_map(|e| {
+        #[cfg(feature = "livedb")]
+        {
+            if let Some(state) = e
+                .downcast_ref::<tokio_postgres::Error>()
+                .and_then(tokio_postgres::Error::code)
+            {
+                return Some(DriverCode::Postgres(state.code().to_string()));
+            }
+            if let Some(sqlx::Error::Database(e)) = e.downcast_ref::<sqlx::Error>() {
+                return e
+                    .try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>()
+                    .map(|e| DriverCode::Mysql(e.number()));
+            }
+        }
+        match e.downcast_ref::<rusqlite::Error>()? {
+            rusqlite::Error::SqliteFailure(e, _) => Some(DriverCode::Sqlite(e.extended_code)),
+            _ => None,
+        }
+    })
+}
+
+/// What a code means; the same table in every language of this library. A code that is not here is a `driver_error`.
+fn classify(code: &DriverCode) -> Option<(&'static str, Option<ConstraintKind>)> {
+    use ConstraintKind::*;
+    const CONSTRAINT: &str = "constraint_violation";
+    Some(match code {
+        DriverCode::Postgres(state) => match state.as_str() {
+            "23505" => (CONSTRAINT, Some(Unique)),
+            "23503" | "23001" => ("foreign_key_violation", Some(ForeignKey)),
+            "23502" => (CONSTRAINT, Some(NotNull)),
+            "23514" => (CONSTRAINT, Some(Check)),
+            "23P01" | "23000" => (CONSTRAINT, None),
+            "40001" | "40P01" => ("retryable", None),
+            _ => return None,
+        },
+        DriverCode::Mysql(number) => match number {
+            1062 | 1022 | 1169 | 1586 => (CONSTRAINT, Some(Unique)),
+            1451 | 1452 | 1216 | 1217 => ("foreign_key_violation", Some(ForeignKey)),
+            1048 | 1364 => (CONSTRAINT, Some(NotNull)),
+            3819 | 4025 => (CONSTRAINT, Some(Check)),
+            1213 | 1205 => ("retryable", None),
+            _ => return None,
+        },
+        DriverCode::Sqlite(extended) => match (extended, extended & 0xFF) {
+            (2067 | 1555, _) => (CONSTRAINT, Some(Unique)),
+            (787, _) => ("foreign_key_violation", Some(ForeignKey)),
+            (1299, _) => (CONSTRAINT, Some(NotNull)),
+            (275, _) => (CONSTRAINT, Some(Check)),
+            (_, 19) => (CONSTRAINT, None),
+            (_, 5 | 6) => ("retryable", None),
+            _ => return None,
+        },
+    })
+}
+fn sqlite_name(extended: i32) -> String {
+    match (extended, extended & 0xFF) {
+        (787, _) => "SQLITE_CONSTRAINT_FOREIGNKEY".into(),
+        (_, 19) => "SQLITE_CONSTRAINT".into(),
+        (_, 5) => "SQLITE_BUSY".into(),
+        (_, 6) => "SQLITE_LOCKED".into(),
+        _ => format!("SQLITE_{extended}"),
+    }
+}
 
 /// The context a [`LimitExceededError`] was raised from (Rust port of the TS `LimitExceededContext`,
 /// spec §E-2). `"find"` — a top-level read exceeded the find hard limit (the reported `count` is the
@@ -159,199 +327,73 @@ impl std::fmt::Display for LimitExceededError {
         write!(f, "{}", self.message)
     }
 }
-impl std::error::Error for LimitExceededError {}
+impl Error for LimitExceededError {}
 
-/// The read-path error carrier (Phase E-2): a mapped driver [`SqlFailure`] OR a runaway
-/// [`LimitExceededError`]. The two are DISTINCT (the limit guard is not a SqlFailure) — a caller
-/// (e.g. the conformance runner's expect-error leg) matches on the variant to assert the raised
-/// error is a `LimitExceededError` with the exact fields, exactly as the TS runner's
-/// `thrown instanceof LimitExceededError` check. `SqlFailure` converts in via `?` so the many
-/// existing `Result<_, SqlFailure>` call sites on the read path port unchanged.
+/// A statement returned another number of rows than the declared one.
 #[derive(Debug, Clone)]
-pub enum RuntimeError {
-    /// A mapped SQL driver failure (the pre-existing error kind).
-    Sql(SqlFailure),
-    /// A hard-limit runaway guard trip (`context: find | relation`).
-    Limit(LimitExceededError),
-}
-
-impl RuntimeError {
-    /// The human message of either variant (so `.map_err(|e| … e.message())` ports from the old
-    /// `SqlFailure.message` field access unchanged).
-    pub fn message(&self) -> &str {
-        match self {
-            RuntimeError::Sql(e) => &e.message,
-            RuntimeError::Limit(e) => &e.message,
-        }
-    }
-
-    /// The [`LimitExceededError`] iff this is the limit variant (the expect-error leg reads it).
-    pub fn as_limit(&self) -> Option<&LimitExceededError> {
-        match self {
-            RuntimeError::Limit(e) => Some(e),
-            _ => None,
-        }
-    }
-}
-
-impl From<SqlFailure> for RuntimeError {
-    fn from(e: SqlFailure) -> Self {
-        RuntimeError::Sql(e)
-    }
-}
-
-impl From<LimitExceededError> for RuntimeError {
-    fn from(e: LimitExceededError) -> Self {
-        RuntimeError::Limit(e)
-    }
-}
-
-impl std::fmt::Display for RuntimeError {
+pub struct RowCountError(pub(crate) &'static str);
+impl std::fmt::Display for RowCountError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.message())
+        f.write_str(self.0)
     }
 }
-impl std::error::Error for RuntimeError {}
-
-/// Extended-result-code → canonical `SQLITE_*` name (subset the reference distinguishes).
-fn code_name_from_extended(primary: ErrorCode, extended: i32) -> Option<String> {
-    // Extended constraint codes (primary = SQLITE_CONSTRAINT = 19).
-    const SQLITE_CONSTRAINT_FOREIGNKEY: i32 = 787; // (19 | (3<<8))
-    match extended {
-        SQLITE_CONSTRAINT_FOREIGNKEY => return Some("SQLITE_CONSTRAINT_FOREIGNKEY".to_string()),
-        5 | 261 => return Some("SQLITE_BUSY".to_string()),
-        6 | 262 => return Some("SQLITE_LOCKED".to_string()),
-        _ => {}
-    }
-    match primary {
-        ErrorCode::ConstraintViolation => Some("SQLITE_CONSTRAINT".to_string()),
-        ErrorCode::DatabaseBusy => Some("SQLITE_BUSY".to_string()),
-        ErrorCode::DatabaseLocked => Some("SQLITE_LOCKED".to_string()),
-        _ => None,
-    }
-}
-
-/// Map a caught `rusqlite` error to a [`SqlFailure`] (byte-for-byte kind/policy with the TS/Py/PHP
-/// references).
-pub fn map_sqlite_error(e: &rusqlite::Error) -> SqlFailure {
-    let code: Option<String> = match e {
-        rusqlite::Error::SqliteFailure(ffi_err, _) => {
-            code_name_from_extended(ffi_err.code, ffi_err.extended_code)
-        }
-        _ => extract_code_from_message(&e.to_string()),
-    };
-
-    let Some(code) = code else {
-        return SqlFailure {
-            kind: "driver_error".into(),
-            policy: "fail".into(),
-            sqlite_code: None,
-            message: e.to_string(),
-        };
-    };
-
-    let tagged = format!("[{code}] {e}");
-    if code == "SQLITE_CONSTRAINT_FOREIGNKEY" {
-        SqlFailure {
-            kind: "foreign_key_violation".into(),
-            policy: "fail".into(),
-            sqlite_code: Some(code),
-            message: tagged,
-        }
-    } else if code.starts_with("SQLITE_CONSTRAINT") {
-        SqlFailure {
-            kind: "constraint_violation".into(),
-            policy: "fail".into(),
-            sqlite_code: Some(code),
-            message: tagged,
-        }
-    } else if code == "SQLITE_BUSY" || code == "SQLITE_LOCKED" {
-        SqlFailure {
-            kind: "retryable".into(),
-            policy: "retry".into(),
-            sqlite_code: Some(code),
-            message: tagged,
-        }
-    } else {
-        SqlFailure {
-            kind: "driver_error".into(),
-            policy: "fail".into(),
-            sqlite_code: Some(code),
-            message: tagged,
-        }
-    }
-}
-
-/// Recover a `SQLITE_*` code embedded in a bc `OP_FAILED` message (the runtime re-surfaces a
-/// structured failure from a handler `{error}` that carries the tag), mirroring the Python/PHP
-/// `re_error_to_sql_failure`.
-pub fn extract_code_from_message(message: &str) -> Option<String> {
-    let start = message.find("SQLITE_")?;
-    let rest = &message[start..];
-    let end = rest
-        .char_indices()
-        .find(|(_, c)| !(c.is_ascii_uppercase() || *c == '_'))
-        .map(|(i, _)| i)
-        .unwrap_or(rest.len());
-    Some(rest[..end].to_string())
-}
-
-/// Re-surface a structured [`SqlFailure`] from a message whose text embeds a `SQLITE_*` code.
-/// If no code is present, the original message is preserved as a plain driver error.
-pub fn re_error_to_sql_failure(message: &str) -> SqlFailure {
-    if let Some(code) = extract_code_from_message(message) {
-        let tagged = format!("[{code}] {message}");
-        if code == "SQLITE_CONSTRAINT_FOREIGNKEY" {
-            return SqlFailure {
-                kind: "foreign_key_violation".into(),
-                policy: "fail".into(),
-                sqlite_code: Some(code),
-                message: tagged,
-            };
-        }
-        if code.starts_with("SQLITE_CONSTRAINT") {
-            return SqlFailure {
-                kind: "constraint_violation".into(),
-                policy: "fail".into(),
-                sqlite_code: Some(code),
-                message: tagged,
-            };
-        }
-        if code == "SQLITE_BUSY" || code == "SQLITE_LOCKED" {
-            return SqlFailure {
-                kind: "retryable".into(),
-                policy: "retry".into(),
-                sqlite_code: Some(code),
-                message: tagged,
-            };
-        }
-    }
-    SqlFailure {
-        kind: "driver_error".into(),
-        policy: "fail".into(),
-        sqlite_code: None,
-        message: message.to_string(),
-    }
-}
+impl Error for RowCountError {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn sqlite(sql: &str) -> SqlFailure {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch("PRAGMA foreign_keys = ON; CREATE TABLE p (id INTEGER PRIMARY KEY, u TEXT UNIQUE, n TEXT NOT NULL CHECK (n <> 'bad')); CREATE TABLE c (p INTEGER REFERENCES p (id)); INSERT INTO p VALUES (1, 'a', 'x')").unwrap();
+        SqlFailure::from_driver("", c.execute(sql, []).unwrap_err())
+    }
+
     #[test]
-    fn the_message_is_the_drivers_behind_the_code_when_there_is_one() {
-        let conn = rusqlite::Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY); INSERT INTO t VALUES (1)")
-            .unwrap();
-        for (sql, code) in [
-            ("INSERT INTO t VALUES (1)", Some("SQLITE_CONSTRAINT")),
-            ("SELECT * FROM nowhere", None),
+    fn a_constraint_is_told_apart_by_its_code() {
+        use ConstraintKind::*;
+        for (sql, kind, constraint) in [
+            (
+                "INSERT INTO p VALUES (2, 'a', 'x')",
+                "constraint_violation",
+                Some(Unique),
+            ),
+            (
+                "INSERT INTO p VALUES (1, 'b', 'x')",
+                "constraint_violation",
+                Some(Unique),
+            ),
+            (
+                "INSERT INTO p VALUES (2, 'b', NULL)",
+                "constraint_violation",
+                Some(NotNull),
+            ),
+            (
+                "INSERT INTO p VALUES (2, 'b', 'bad')",
+                "constraint_violation",
+                Some(Check),
+            ),
+            (
+                "INSERT INTO c VALUES (9)",
+                "foreign_key_violation",
+                Some(ForeignKey),
+            ),
+            ("INSERT INTO nowhere VALUES (1)", "driver_error", None),
         ] {
-            let error = conn.execute_batch(sql).unwrap_err();
-            let failure = map_sqlite_error(&error);
-            let tag = code.map(|c| format!("[{c}] ")).unwrap_or_default();
-            assert_eq!(failure.sqlite_code.as_deref(), code);
-            assert_eq!(failure.message, format!("{tag}{error}"));
+            let e = sqlite(sql);
+            assert_eq!((e.kind.as_str(), e.constraint), (kind, constraint), "{sql}");
         }
+    }
+
+    #[test]
+    fn the_failure_and_the_driver_error_are_found_behind_a_generated_one() {
+        let mut generated = crate::BehaviorError::new("OP_FAILED", "operation 'n0' failed");
+        generated.cause = Some(Arc::new(crate::rt::Failure::Sql(sqlite(
+            "INSERT INTO p VALUES (2, 'a', 'x')",
+        ))));
+        let found = sql_failure_of(&generated).unwrap();
+        assert_eq!(found.constraint, Some(ConstraintKind::Unique));
+        assert!(found.cause.as_ref().unwrap().is::<rusqlite::Error>());
+        assert!(sql_failure_of(&crate::BehaviorError::new("TYPE_MISMATCH", "no SQL")).is_none());
     }
 }

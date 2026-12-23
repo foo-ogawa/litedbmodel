@@ -26,9 +26,9 @@ use std::sync::{Arc, Mutex};
 
 use behavior_contracts::Value;
 use litedbmodel_runtime::{
-    create_middleware, for_driver, logger, raw_execute, raw_query, seam_execute, seam_run,
-    transaction, use_middleware, with_middleware_scope, PostgresDriver, SqlHookFn, SqlNext,
-    StatementIntent, TransactionOptions, TxDialect, WireValue,
+    blocking::{transaction, wait},
+    for_driver, logger, use_middleware, PostgresDriver, StatementIntent, TransactionOptions,
+    TxDialect, WireValue,
 };
 
 /// Does any scalar cell (recursively) in these wire rows carry `needle`? The read result is now
@@ -54,7 +54,7 @@ fn wire_has(rows: &[WireValue], needle: &str) -> bool {
 
 mod common;
 
-use common::observer;
+use common::{observe, seam_execute, seam_run, with_middleware_scope};
 
 /// The gate this suite runs behind (declared in `livedb-gates.env`).
 const GATE: &str = "LITEDBMODEL_LIVEDB_PARALLEL";
@@ -66,7 +66,7 @@ fn env(k: &str, d: &str) -> String {
         .unwrap_or_else(|| d.to_string())
 }
 
-fn connect() -> PostgresDriver {
+fn connect() -> Arc<PostgresDriver> {
     let conn = format!(
         "host={} port={} user={} password={} dbname={}",
         env("TEST_DB_HOST", "localhost"),
@@ -75,13 +75,13 @@ fn connect() -> PostgresDriver {
         env("TEST_DB_PASSWORD", "testpass"),
         env("TEST_DB_NAME", "testdb"),
     );
-    PostgresDriver::connect(&conn).expect("pg connect")
+    common::pg(&conn)
 }
 
-fn reset(db: &PostgresDriver, tbl: &str) {
+fn reset(db: &Arc<PostgresDriver>, tbl: &str) {
     // DDL through the seam terminal (no middleware registered here). Each test passes its OWN
     // rust-unique table so the 4 tests in this suite never race on one table (they run in parallel).
-    let ctx = for_driver(db);
+    let ctx = for_driver(db.clone());
     seam_run(
         &ctx,
         &format!("DROP TABLE IF EXISTS {tbl}"),
@@ -104,12 +104,11 @@ fn d1_live_middleware_intercepts_every_seam_statement() {
     const TBL: &str = "scp_mw_rust_d1";
     let db = connect();
     reset(&db, TBL);
-    let ctx = for_driver(&db);
+    let ctx = for_driver(db.clone());
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     let seen2 = seen.clone();
     with_middleware_scope(|| {
-        let mw = create_middleware::<(), _, fn() -> ()>(Some(observer(seen2)), None);
-        use_middleware(&mw);
+        observe(&seen2);
         seam_run(
             &ctx,
             &format!("INSERT INTO {TBL} (id, val) VALUES ($1, $2)"),
@@ -143,7 +142,7 @@ fn d1_red_live_without_registration_nothing_observed() {
     const TBL: &str = "scp_mw_rust_red";
     let db = connect();
     reset(&db, TBL);
-    let ctx = for_driver(&db);
+    let ctx = for_driver(db.clone());
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     // No registration → byte-identical passthrough, the observer never fires.
     seam_run(
@@ -170,21 +169,11 @@ fn d1_live_concurrent_scope_isolation() {
     // thread_local REGISTRY_SCOPE reproduces the TS concurrent-scope isolation on the live seam.
     fn scope(tag: &'static str) -> Vec<String> {
         let db = connect();
-        let ctx = for_driver(&db);
+        let ctx = for_driver(db.clone());
         let seen = Arc::new(Mutex::new(Vec::<String>::new()));
         let seen2 = seen.clone();
-        let tagc = tag.to_string();
         with_middleware_scope(|| {
-            let mw = create_middleware::<(), _, fn() -> ()>(
-                Some(SqlHookFn(
-                    move |sql: &str, params: &[Value], next: &SqlNext| {
-                        seen2.lock().unwrap().push(format!("{tagc}:{sql}"));
-                        next(sql, params)
-                    },
-                )),
-                None,
-            );
-            use_middleware(&mw);
+            observe(&seen2);
             std::thread::sleep(std::time::Duration::from_millis(if tag == "A" {
                 15
             } else {
@@ -198,13 +187,14 @@ fn d1_live_concurrent_scope_isolation() {
             )
             .unwrap();
         });
-        Arc::try_unwrap(seen).unwrap().into_inner().unwrap()
+        let seen = seen.lock().unwrap().clone();
+        seen
     }
     let ha = std::thread::spawn(|| scope("A"));
     let hb = std::thread::spawn(|| scope("B"));
     let (sa, sb) = (ha.join().unwrap(), hb.join().unwrap());
-    assert_eq!(sa, vec!["A:SELECT 1".to_string()]);
-    assert_eq!(sb, vec!["B:SELECT 2".to_string()]);
+    assert_eq!(sa, vec!["SELECT 1".to_string()]);
+    assert_eq!(sb, vec!["SELECT 2".to_string()]);
 }
 
 #[test]
@@ -213,25 +203,26 @@ fn d3_live_raw_execute_query_through_seam_and_logger() {
     const TBL: &str = "scp_mw_rust_d3";
     let db = connect();
     reset(&db, TBL);
-    let ctx = for_driver(&db);
+    let ctx = for_driver(db.clone());
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     let seen2 = seen.clone();
     with_middleware_scope(|| {
-        let mw = create_middleware::<(), _, fn() -> ()>(Some(observer(seen2)), None);
-        use_middleware(&mw);
-        let ins = raw_execute(
+        observe(&seen2);
+        let ins = wait(litedbmodel_runtime::raw_execute(
             &ctx,
             &format!("INSERT INTO {TBL} (id, val) VALUES ($1, $2)"),
             &[Value::Int(3), Value::Str("c".into())],
             true,
-        )
+        ))
+        .unwrap()
         .unwrap();
         assert_eq!(ins.row_count, Some(1));
-        let rows = raw_query(
+        let rows = wait(litedbmodel_runtime::raw_query(
             &ctx,
             &format!("SELECT val FROM {TBL} WHERE id = $1"),
             &[Value::Int(3)],
-        )
+        ))
+        .unwrap()
         .unwrap();
         assert!(wire_has(&rows, "c"));
     });
@@ -279,14 +270,13 @@ fn d1_live_runtime_tx_boundaries_are_middleware_visible() {
     const TBL: &str = "scp_mw_rust_txb";
     let db = connect();
     reset(&db, TBL);
-    let ctx = for_driver(&db);
+    let ctx = for_driver(db.clone());
 
     // COMMIT path: BEGIN → body INSERT → COMMIT, all observed.
     let seen = Arc::new(Mutex::new(Vec::<String>::new()));
     let seen2 = seen.clone();
     with_middleware_scope(|| {
-        let mw = create_middleware::<(), _, fn() -> ()>(Some(observer(seen2)), None);
-        use_middleware(&mw);
+        observe(&seen2);
         transaction(
             &ctx,
             TxDialect::Postgres,
@@ -325,8 +315,7 @@ fn d1_live_runtime_tx_boundaries_are_middleware_visible() {
     let seen_rb = Arc::new(Mutex::new(Vec::<String>::new()));
     let seen_rb2 = seen_rb.clone();
     let res = with_middleware_scope(|| {
-        let mw = create_middleware::<(), _, fn() -> ()>(Some(observer(seen_rb2)), None);
-        use_middleware(&mw);
+        observe(&seen_rb2);
         transaction(
             &ctx,
             TxDialect::Postgres,

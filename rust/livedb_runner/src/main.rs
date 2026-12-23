@@ -6,14 +6,13 @@
 // is replayed from a serialized bundle: a leaf-executed module needs a LIVE in-process handle, which
 // is why the recorder-era bundle-replay model is gone.
 //
-// The ONLY hand-wiring is what makes the generated modules callable as a HARNESS (CLAUDE.md §3.1): the
-// leaf transport (`execute_sql`) resolves the ambient context a `with_ambient_context` scope installs, so
-// each entry is invoked by its SIGNATURE inside that scope; the `callEntry` switch is the sanctioned
-// signature-direct call table on `vector.entry`, not a per-endpoint exec seam.
+// The ONLY hand-wiring is what makes the generated modules callable as a HARNESS (CLAUDE.md §3.1): each entry
+// is invoked by its SIGNATURE, with the context that `with_ambient_context` or `transaction` sets; the `DISPATCH`
+// table is the sanctioned signature-direct call table on `vector.entry`, not a per-endpoint exec seam.
 //
 // Every vector is compared against what the TS leg observed on the SAME server for the SAME dialect
-// (conformance/vectors-livedb/livedb.json): the ORDERED statements the leaf handed the driver (captured
-// at the driver contact point via a thin tap Driver — the SAME layer the python `_TapDriver` taps), the
+// (conformance/vectors-livedb/livedb.json): the ORDERED statements that went to the database (seen by a
+// middleware), the
 // FULL nested typed result (relation children and their field VALUES included — a row count is not a
 // check, #150), and the resulting DB state for a write.
 //
@@ -56,11 +55,13 @@ fn main() {
 
 #[cfg(feature = "livedb")]
 mod imp {
-    use std::cell::RefCell;
+    use std::sync::{Arc, Mutex};
 
     use litedbmodel_runtime::{
-        for_driver, with_ambient_context, BehaviorError, Driver, MysqlDriver, PostgresDriver,
-        PreparedStatement, RunInfo, SessionConnection, SqlFailure, TxConnection, Value, WireValue,
+        create_middleware, for_driver, raw_execute, raw_query, transaction, use_middleware,
+        with_ambient_context, with_middleware_scope, BehaviorError, BoxFuture, ExecutionContext,
+        MysqlDriver, Next, PostgresDriver, SeamResult, SqlFailure, SqlHook, TransactionOptions,
+        TxDialect, Value, WireValue,
     };
     use serde_json::{Map, Number, Value as J};
 
@@ -563,7 +564,7 @@ mod imp {
 
     /// One endpoint of [`DISPATCH`]: the dialect flag and the vector's input, returning what the
     /// generated method returned. Non-capturing, so each coerces to a plain `fn` pointer.
-    type EntryFn = fn(bool, &J) -> Result<J, BehaviorError>;
+    type EntryFn = for<'a> fn(bool, &'a J) -> BoxFuture<'a, Result<J, BehaviorError>>;
 
     /// The conformance runner's endpoint TABLE — the sanctioned harness form (CLAUDE.md §3, the shape
     /// python/php already have with `ops[vector["entry"]]`). Every body is a signature-direct call on
@@ -580,406 +581,508 @@ mod imp {
     /// same for both dialects, names the parameter it does not read with a leading underscore.
     const DISPATCH: &[(&str, EntryFn)] = &[
         ("posts", |pg, input| {
-            let a = in_i64(input, "authorId");
-            if pg {
-                pg::posts(a).map(|r| r.to_compare())
-            } else {
-                my::posts(a).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let a = in_i64(input, "authorId");
+                if pg {
+                    pg::posts(a).await.map(|r| r.to_compare())
+                } else {
+                    my::posts(a).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("postsTop", |pg, _input| {
-            if pg {
-                pg::postsTop().map(|r| r.to_compare())
-            } else {
-                my::postsTop().map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                if pg {
+                    pg::postsTop().await.map(|r| r.to_compare())
+                } else {
+                    my::postsTop().await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("page", |pg, input| {
-            let (l, o) = (in_i64(input, "limit"), in_i64(input, "offset"));
-            if pg {
-                pg::page(l, o).map(|r| r.to_compare())
-            } else {
-                my::page(l, o).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let (l, o) = (in_i64(input, "limit"), in_i64(input, "offset"));
+                if pg {
+                    pg::page(l, o).await.map(|r| r.to_compare())
+                } else {
+                    my::page(l, o).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("postsByIds", |pg, input| {
-            let ids = in_i64s(input, "ids");
-            if pg {
-                pg::postsByIds(ids).map(|r| r.to_compare())
-            } else {
-                my::postsByIds(ids).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let ids = in_i64s(input, "ids");
+                if pg {
+                    pg::postsByIds(ids).await.map(|r| r.to_compare())
+                } else {
+                    my::postsByIds(ids).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("pagedFeed", |pg, input| {
-            let (a, m, s, l, o) = (
-                in_i64(input, "authorId"),
-                in_opt_i64(input, "minId"),
-                in_opt_str(input, "status"),
-                in_i64(input, "limit"),
-                in_i64(input, "offset"),
-            );
-            if pg {
-                pg::pagedFeed(a, m, s, l, o).map(|r| r.to_compare())
-            } else {
-                my::pagedFeed(a, m, s, l, o).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let (a, m, s, l, o) = (
+                    in_i64(input, "authorId"),
+                    in_opt_i64(input, "minId"),
+                    in_opt_str(input, "status"),
+                    in_i64(input, "limit"),
+                    in_i64(input, "offset"),
+                );
+                if pg {
+                    pg::pagedFeed(a, m, s, l, o).await.map(|r| r.to_compare())
+                } else {
+                    my::pagedFeed(a, m, s, l, o).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("feed", |pg, input| {
-            let (a, s, si) = (
-                in_i64(input, "authorId"),
-                in_opt_str(input, "status"),
-                in_opt_str(input, "since"),
-            );
-            if pg {
-                pg::feed(a, s, si).map(|r| r.to_compare())
-            } else {
-                my::feed(a, s, si).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let (a, s, si) = (
+                    in_i64(input, "authorId"),
+                    in_opt_str(input, "status"),
+                    in_opt_str(input, "since"),
+                );
+                if pg {
+                    pg::feed(a, s, si).await.map(|r| r.to_compare())
+                } else {
+                    my::feed(a, s, si).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("optionalOnlyFeed", |pg, input| {
-            let (a, s) = (in_opt_i64(input, "authorId"), in_opt_str(input, "status"));
-            if pg {
-                pg::optionalOnlyFeed(a, s).map(|r| r.to_compare())
-            } else {
-                my::optionalOnlyFeed(a, s).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let (a, s) = (in_opt_i64(input, "authorId"), in_opt_str(input, "status"));
+                if pg {
+                    pg::optionalOnlyFeed(a, s).await.map(|r| r.to_compare())
+                } else {
+                    my::optionalOnlyFeed(a, s).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("quotedOrderFeed", |pg, input| {
-            let (a, m, l) = (
-                in_i64(input, "authorId"),
-                in_opt_i64(input, "minId"),
-                in_i64(input, "limit"),
-            );
-            if pg {
-                pg::quotedOrderFeed(a, m, l).map(|r| r.to_compare())
-            } else {
-                my::quotedOrderFeed(a, m, l).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let (a, m, l) = (
+                    in_i64(input, "authorId"),
+                    in_opt_i64(input, "minId"),
+                    in_i64(input, "limit"),
+                );
+                if pg {
+                    pg::quotedOrderFeed(a, m, l).await.map(|r| r.to_compare())
+                } else {
+                    my::quotedOrderFeed(a, m, l).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("quotedWhereOrderFeed", |pg, input| {
-            let s = in_opt_str(input, "status");
-            if pg {
-                pg::quotedWhereOrderFeed(s).map(|r| r.to_compare())
-            } else {
-                my::quotedWhereOrderFeed(s).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let s = in_opt_str(input, "status");
+                if pg {
+                    pg::quotedWhereOrderFeed(s).await.map(|r| r.to_compare())
+                } else {
+                    my::quotedWhereOrderFeed(s).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("viewFeed", |pg, input| {
-            let s = in_opt_str(input, "status");
-            if pg {
-                pg::viewFeed(s).map(|r| r.to_compare())
-            } else {
-                my::viewFeed(s).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let s = in_opt_str(input, "status");
+                if pg {
+                    pg::viewFeed(s).await.map(|r| r.to_compare())
+                } else {
+                    my::viewFeed(s).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("usersWithPosts", |pg, _input| {
-            if pg {
-                pg::usersWithPosts().map(|r| r.to_compare())
-            } else {
-                my::usersWithPosts().map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                if pg {
+                    pg::usersWithPosts().await.map(|r| r.to_compare())
+                } else {
+                    my::usersWithPosts().await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("racksWithBins", |pg, input| {
-            let s = in_i64(input, "siteId");
-            if pg {
-                pg::racksWithBins(s).map(|r| r.to_compare())
-            } else {
-                my::racksWithBins(s).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let s = in_i64(input, "siteId");
+                if pg {
+                    pg::racksWithBins(s).await.map(|r| r.to_compare())
+                } else {
+                    my::racksWithBins(s).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("postsWithAuthor", |pg, _input| {
-            if pg {
-                pg::postsWithAuthor().map(|r| r.to_compare())
-            } else {
-                my::postsWithAuthor().map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                if pg {
+                    pg::postsWithAuthor().await.map(|r| r.to_compare())
+                } else {
+                    my::postsWithAuthor().await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("notes", |pg, _input| {
-            if pg {
-                pg::notes().map(|r| r.to_compare())
-            } else {
-                my::notes().map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                if pg {
+                    pg::notes().await.map(|r| r.to_compare())
+                } else {
+                    my::notes().await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("notesByAuthor", |pg, input| {
-            let a = in_i64(input, "authorId");
-            if pg {
-                pg::notesByAuthor(a).map(|r| r.to_compare())
-            } else {
-                my::notesByAuthor(a).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let a = in_i64(input, "authorId");
+                if pg {
+                    pg::notesByAuthor(a).await.map(|r| r.to_compare())
+                } else {
+                    my::notesByAuthor(a).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("usersWithFilteredRelations", |pg, _input| {
-            if pg {
-                pg::usersWithFilteredRelations().map(|r| r.to_compare())
-            } else {
-                my::usersWithFilteredRelations().map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                if pg {
+                    pg::usersWithFilteredRelations()
+                        .await
+                        .map(|r| r.to_compare())
+                } else {
+                    my::usersWithFilteredRelations()
+                        .await
+                        .map(|r| r.to_compare())
+                }
+            })
         }),
         ("createPost", |pg, input| {
-            let (id, a, t, s, c) = (
-                in_opt_i64(input, "id"),
-                in_opt_i64(input, "authorId"),
-                in_opt_str(input, "title"),
-                in_opt_str(input, "status"),
-                in_opt_str(input, "createdAt"),
-            );
-            if pg {
-                pg::createPost(id, a, t, s, c).map(|r| r.to_compare())
-            } else {
-                my::createPost(id, a, t, s, c).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let (id, a, t, s, c) = (
+                    in_opt_i64(input, "id"),
+                    in_opt_i64(input, "authorId"),
+                    in_opt_str(input, "title"),
+                    in_opt_str(input, "status"),
+                    in_opt_str(input, "createdAt"),
+                );
+                if pg {
+                    pg::createPost(id, a, t, s, c).await.map(|r| r.to_compare())
+                } else {
+                    my::createPost(id, a, t, s, c).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("renamePost", |pg, input| {
-            let (t, id) = (in_opt_str(input, "title"), in_i64(input, "id"));
-            if pg {
-                pg::renamePost(t, id).map(|r| r.to_compare())
-            } else {
-                my::renamePost(t, id).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let (t, id) = (in_opt_str(input, "title"), in_i64(input, "id"));
+                if pg {
+                    pg::renamePost(t, id).await.map(|r| r.to_compare())
+                } else {
+                    my::renamePost(t, id).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("removePost", |pg, input| {
-            let id = in_i64(input, "id");
-            if pg {
-                pg::removePost(id).map(|r| r.to_compare())
-            } else {
-                my::removePost(id).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let id = in_i64(input, "id");
+                if pg {
+                    pg::removePost(id).await.map(|r| r.to_compare())
+                } else {
+                    my::removePost(id).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("createPostReturning", |pg, input| {
-            let (id, a, t, s, c) = (
-                in_opt_i64(input, "id"),
-                in_opt_i64(input, "authorId"),
-                in_opt_str(input, "title"),
-                in_opt_str(input, "status"),
-                in_opt_str(input, "createdAt"),
-            );
-            if pg {
-                pg::createPostReturning(id, a, t, s, c).map(|r| r.to_compare())
-            } else {
-                my::createPostReturning(id, a, t, s, c).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let (id, a, t, s, c) = (
+                    in_opt_i64(input, "id"),
+                    in_opt_i64(input, "authorId"),
+                    in_opt_str(input, "title"),
+                    in_opt_str(input, "status"),
+                    in_opt_str(input, "createdAt"),
+                );
+                if pg {
+                    pg::createPostReturning(id, a, t, s, c)
+                        .await
+                        .map(|r| r.to_compare())
+                } else {
+                    my::createPostReturning(id, a, t, s, c)
+                        .await
+                        .map(|r| r.to_compare())
+                }
+            })
         }),
         ("renamePostReturning", |pg, input| {
-            let (t, id) = (in_opt_str(input, "title"), in_i64(input, "id"));
-            if pg {
-                pg::renamePostReturning(t, id).map(|r| r.to_compare())
-            } else {
-                my::renamePostReturning(t, id).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let (t, id) = (in_opt_str(input, "title"), in_i64(input, "id"));
+                if pg {
+                    pg::renamePostReturning(t, id).await.map(|r| r.to_compare())
+                } else {
+                    my::renamePostReturning(t, id).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("removePostReturning", |pg, input| {
-            let id = in_i64(input, "id");
-            if pg {
-                pg::removePostReturning(id).map(|r| r.to_compare())
-            } else {
-                my::removePostReturning(id).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let id = in_i64(input, "id");
+                if pg {
+                    pg::removePostReturning(id).await.map(|r| r.to_compare())
+                } else {
+                    my::removePostReturning(id).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("createDoc", |pg, input| {
-            let (d, t) = (in_opt_str(input, "docId"), in_opt_str(input, "title"));
-            if pg {
-                pg::createDoc(d, t).map(|r| r.to_compare())
-            } else {
-                my::createDoc(d, t).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let (d, t) = (in_opt_str(input, "docId"), in_opt_str(input, "title"));
+                if pg {
+                    pg::createDoc(d, t).await.map(|r| r.to_compare())
+                } else {
+                    my::createDoc(d, t).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("createLine", |pg, input| {
-            let (o, l, s) = (
-                in_opt_i64(input, "orderId"),
-                in_opt_i64(input, "lineNo"),
-                in_opt_str(input, "sku"),
-            );
-            if pg {
-                pg::createLine(o, l, s).map(|r| r.to_compare())
-            } else {
-                my::createLine(o, l, s).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let (o, l, s) = (
+                    in_opt_i64(input, "orderId"),
+                    in_opt_i64(input, "lineNo"),
+                    in_opt_str(input, "sku"),
+                );
+                if pg {
+                    pg::createLine(o, l, s).await.map(|r| r.to_compare())
+                } else {
+                    my::createLine(o, l, s).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("restatusPostsReturning", |pg, input| {
-            let (s, a) = (in_opt_str(input, "status"), in_i64(input, "authorId"));
-            if pg {
-                pg::restatusPostsReturning(s, a).map(|r| r.to_compare())
-            } else {
-                my::restatusPostsReturning(s, a).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let (s, a) = (in_opt_str(input, "status"), in_i64(input, "authorId"));
+                if pg {
+                    pg::restatusPostsReturning(s, a)
+                        .await
+                        .map(|r| r.to_compare())
+                } else {
+                    my::restatusPostsReturning(s, a)
+                        .await
+                        .map(|r| r.to_compare())
+                }
+            })
         }),
         ("removePostsByAuthorReturning", |pg, input| {
-            let a = in_i64(input, "authorId");
-            if pg {
-                pg::removePostsByAuthorReturning(a).map(|r| r.to_compare())
-            } else {
-                my::removePostsByAuthorReturning(a).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let a = in_i64(input, "authorId");
+                if pg {
+                    pg::removePostsByAuthorReturning(a)
+                        .await
+                        .map(|r| r.to_compare())
+                } else {
+                    my::removePostsByAuthorReturning(a)
+                        .await
+                        .map(|r| r.to_compare())
+                }
+            })
         }),
         ("typedRows", |pg, _input| {
-            if pg {
-                pg::typedRows().map(|r| r.to_compare())
-            } else {
-                my::typedRows().map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                if pg {
+                    pg::typedRows().await.map(|r| r.to_compare())
+                } else {
+                    my::typedRows().await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("removeTags", |pg, input| {
-            let ids = in_i64s(input, "ids");
-            if pg {
-                pg::removeTags(ids).map(|r| r.to_compare())
-            } else {
-                my::removeTags(ids).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let ids = in_i64s(input, "ids");
+                if pg {
+                    pg::removeTags(ids).await.map(|r| r.to_compare())
+                } else {
+                    my::removeTags(ids).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("removeTagsReturning", |pg, input| {
-            let ids = in_i64s(input, "ids");
-            if pg {
-                pg::removeTagsReturning(ids).map(|r| r.to_compare())
-            } else {
-                my::removeTagsReturning(ids).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let ids = in_i64s(input, "ids");
+                if pg {
+                    pg::removeTagsReturning(ids).await.map(|r| r.to_compare())
+                } else {
+                    my::removeTagsReturning(ids).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("createTags", |pg, input| {
-            if pg {
-                pg::createTags(
-                    in_opt_i64s(input, "rows_id"),
-                    in_opt_i64s(input, "rows_post_id"),
-                    in_opt_strs(input, "rows_label"),
-                )
-                .map(|r| r.to_compare())
-            } else {
-                let rows = in_records(input)
-                    .iter()
-                    .map(|r| my::CreateTagsRecord {
-                        id: in_opt_i64(r, "id"),
-                        post_id: in_opt_i64(r, "post_id"),
-                        label: in_opt_str(r, "label"),
-                    })
-                    .collect();
-                my::createTags(rows).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                if pg {
+                    pg::createTags(
+                        in_opt_i64s(input, "rows_id"),
+                        in_opt_i64s(input, "rows_post_id"),
+                        in_opt_strs(input, "rows_label"),
+                    )
+                    .await
+                    .map(|r| r.to_compare())
+                } else {
+                    let rows = in_records(input)
+                        .iter()
+                        .map(|r| my::CreateTagsRecord {
+                            id: in_opt_i64(r, "id"),
+                            post_id: in_opt_i64(r, "post_id"),
+                            label: in_opt_str(r, "label"),
+                        })
+                        .collect();
+                    my::createTags(rows).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("createTagsReturning", |pg, input| {
-            if pg {
-                pg::createTagsReturning(
-                    in_opt_i64s(input, "rows_id"),
-                    in_opt_i64s(input, "rows_post_id"),
-                    in_opt_strs(input, "rows_label"),
-                )
-                .map(|r| r.to_compare())
-            } else {
-                let rows = in_records(input)
-                    .iter()
-                    .map(|r| my::CreateTagsReturningRecord {
-                        id: in_opt_i64(r, "id"),
-                        post_id: in_opt_i64(r, "post_id"),
-                        label: in_opt_str(r, "label"),
-                    })
-                    .collect();
-                my::createTagsReturning(rows).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                if pg {
+                    pg::createTagsReturning(
+                        in_opt_i64s(input, "rows_id"),
+                        in_opt_i64s(input, "rows_post_id"),
+                        in_opt_strs(input, "rows_label"),
+                    )
+                    .await
+                    .map(|r| r.to_compare())
+                } else {
+                    let rows = in_records(input)
+                        .iter()
+                        .map(|r| my::CreateTagsReturningRecord {
+                            id: in_opt_i64(r, "id"),
+                            post_id: in_opt_i64(r, "post_id"),
+                            label: in_opt_str(r, "label"),
+                        })
+                        .collect();
+                    my::createTagsReturning(rows).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("relabelTagsReturning", |pg, input| {
-            if pg {
-                pg::relabelTagsReturning(
-                    in_opt_i64s(input, "rows_id"),
-                    in_opt_strs(input, "rows_label"),
-                )
-                .map(|r| r.to_compare())
-            } else {
-                let rows = in_records(input)
-                    .iter()
-                    .map(|r| my::RelabelTagsReturningRecord {
-                        id: in_opt_i64(r, "id"),
-                        label: in_opt_str(r, "label"),
-                    })
-                    .collect();
-                my::relabelTagsReturning(rows).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                if pg {
+                    pg::relabelTagsReturning(
+                        in_opt_i64s(input, "rows_id"),
+                        in_opt_strs(input, "rows_label"),
+                    )
+                    .await
+                    .map(|r| r.to_compare())
+                } else {
+                    let rows = in_records(input)
+                        .iter()
+                        .map(|r| my::RelabelTagsReturningRecord {
+                            id: in_opt_i64(r, "id"),
+                            label: in_opt_str(r, "label"),
+                        })
+                        .collect();
+                    my::relabelTagsReturning(rows).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("renameNote", |pg, input| {
-            let (b, id) = (in_opt_str(input, "body"), in_i64(input, "id"));
-            if pg {
-                pg::renameNote(b, id).map(|r| r.to_compare())
-            } else {
-                my::renameNote(b, id).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let (b, id) = (in_opt_str(input, "body"), in_i64(input, "id"));
+                if pg {
+                    pg::renameNote(b, id).await.map(|r| r.to_compare())
+                } else {
+                    my::renameNote(b, id).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("removeNote", |pg, input| {
-            let id = in_i64(input, "id");
-            if pg {
-                pg::removeNote(id).map(|r| r.to_compare())
-            } else {
-                my::removeNote(id).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let id = in_i64(input, "id");
+                if pg {
+                    pg::removeNote(id).await.map(|r| r.to_compare())
+                } else {
+                    my::removeNote(id).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("removeNotes", |pg, input| {
-            let ids = in_i64s(input, "ids");
-            if pg {
-                pg::removeNotes(ids).map(|r| r.to_compare())
-            } else {
-                my::removeNotes(ids).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let ids = in_i64s(input, "ids");
+                if pg {
+                    pg::removeNotes(ids).await.map(|r| r.to_compare())
+                } else {
+                    my::removeNotes(ids).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("renameNotes", |pg, input| {
-            if pg {
-                pg::renameNotes(
-                    in_opt_i64s(input, "rows_id"),
-                    in_opt_strs(input, "rows_body"),
-                )
-                .map(|r| r.to_compare())
-            } else {
-                let rows = in_records(input)
-                    .iter()
-                    .map(|r| my::RenameNotesRecord {
-                        body: in_opt_str(r, "body"),
-                        id: in_opt_i64(r, "id"),
-                    })
-                    .collect();
-                my::renameNotes(rows).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                if pg {
+                    pg::renameNotes(
+                        in_opt_i64s(input, "rows_id"),
+                        in_opt_strs(input, "rows_body"),
+                    )
+                    .await
+                    .map(|r| r.to_compare())
+                } else {
+                    let rows = in_records(input)
+                        .iter()
+                        .map(|r| my::RenameNotesRecord {
+                            body: in_opt_str(r, "body"),
+                            id: in_opt_i64(r, "id"),
+                        })
+                        .collect();
+                    my::renameNotes(rows).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("createStamps", |pg, input| {
-            if pg {
-                pg::createStamps(in_opt_i64s(input, "rows_id"), in_opt_strs(input, "rows_at"))
-                    .map(|r| r.to_compare())
-            } else {
-                let rows = in_records(input)
-                    .iter()
-                    .map(|r| my::CreateStampsRecord {
-                        at: in_opt_str(r, "at"),
-                        id: in_opt_i64(r, "id"),
-                    })
-                    .collect();
-                my::createStamps(rows).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                if pg {
+                    pg::createStamps(in_opt_i64s(input, "rows_id"), in_opt_strs(input, "rows_at"))
+                        .await
+                        .map(|r| r.to_compare())
+                } else {
+                    let rows = in_records(input)
+                        .iter()
+                        .map(|r| my::CreateStampsRecord {
+                            at: in_opt_str(r, "at"),
+                            id: in_opt_i64(r, "id"),
+                        })
+                        .collect();
+                    my::createStamps(rows).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("moveStamps", |pg, input| {
-            if pg {
-                pg::moveStamps(in_opt_i64s(input, "rows_id"), in_opt_strs(input, "rows_at"))
-                    .map(|r| r.to_compare())
-            } else {
-                let rows = in_records(input)
-                    .iter()
-                    .map(|r| my::MoveStampsRecord {
-                        at: in_opt_str(r, "at"),
-                        id: in_opt_i64(r, "id"),
-                    })
-                    .collect();
-                my::moveStamps(rows).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                if pg {
+                    pg::moveStamps(in_opt_i64s(input, "rows_id"), in_opt_strs(input, "rows_at"))
+                        .await
+                        .map(|r| r.to_compare())
+                } else {
+                    let rows = in_records(input)
+                        .iter()
+                        .map(|r| my::MoveStampsRecord {
+                            at: in_opt_str(r, "at"),
+                            id: in_opt_i64(r, "id"),
+                        })
+                        .collect();
+                    my::moveStamps(rows).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("stampsAt", |pg, input| {
-            let at = in_opt_str(input, "at").expect("at");
-            if pg {
-                pg::stampsAt(at).map(|r| r.to_compare())
-            } else {
-                my::stampsAt(at).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let at = in_opt_str(input, "at").expect("at");
+                if pg {
+                    pg::stampsAt(at).await.map(|r| r.to_compare())
+                } else {
+                    my::stampsAt(at).await.map(|r| r.to_compare())
+                }
+            })
         }),
         ("stampsIn", |pg, input| {
-            let times = in_opt_strs(input, "times").into_iter().flatten().collect();
-            if pg {
-                pg::stampsIn(times).map(|r| r.to_compare())
-            } else {
-                my::stampsIn(times).map(|r| r.to_compare())
-            }
+            Box::pin(async move {
+                let times = in_opt_strs(input, "times").into_iter().flatten().collect();
+                if pg {
+                    pg::stampsIn(times).await.map(|r| r.to_compare())
+                } else {
+                    my::stampsIn(times).await.map(|r| r.to_compare())
+                }
+            })
         }),
     ];
 
@@ -1009,9 +1112,9 @@ mod imp {
     /// Runs one vector's endpoint. The catch-all is kept as a runtime guard, but it is no longer the
     /// only thing between a missed endpoint and a live-DB failure: `run` asserts coverage from this
     /// same table before connecting.
-    fn call_entry(dialect: &str, entry: &str, input: &J) -> Result<J, BehaviorError> {
+    async fn call_entry(dialect: &str, entry: &str, input: &J) -> Result<J, BehaviorError> {
         match DISPATCH.iter().find(|(name, _)| *name == entry) {
-            Some((_, f)) => f(dialect == "postgres", input),
+            Some((_, f)) => f(dialect == "postgres", input).await,
             None => Err(BehaviorError::new(
                 "UNKNOWN_ENTRY",
                 format!("unknown entry {entry:?}"),
@@ -1019,68 +1122,25 @@ mod imp {
         }
     }
 
-    // ── statement TAP: the SQL the leaf transport handed the driver, at the driver contact point ───────
-    //
-    // A thin [`Driver`] wrapper that records `(sql, params)` at `prepare(sql).all()/run()` — the SAME
-    // driver contact the python `_TapDriver` taps. It adds NO behavior: the inner driver executes
-    // exactly as unwrapped. What it records is the exact driver-bound form the leaf produced: the
-    // dynamic (SKIP) WHERE already assembled and `?`→`$N` already rendered by `execute_sql` before it
-    // reaches the driver. Schema reseed + the DB-state query run OFF this tap (directly on the inner
-    // driver), so a vector's log holds only its own ops.
+    // ── the statements of a call, as they go to the database ──────────────────────────────────────────
 
-    type Log = RefCell<Vec<(String, Vec<Value>)>>;
-
-    struct TapDriver<'a> {
-        inner: &'a dyn Driver,
-        log: &'a Log,
-    }
-
-    struct TapPrepared<'a> {
-        inner: Box<dyn PreparedStatement + 'a>,
-        sql: String,
-        log: &'a Log,
-    }
-
-    impl PreparedStatement for TapPrepared<'_> {
-        fn all(&mut self, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-            self.log
-                .borrow_mut()
-                .push((self.sql.clone(), params.to_vec()));
-            self.inner.all(params)
-        }
-        fn run(&mut self, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-            self.log
-                .borrow_mut()
-                .push((self.sql.clone(), params.to_vec()));
-            self.inner.run(params)
-        }
-    }
-
-    impl Driver for TapDriver<'_> {
-        fn dialect(&self) -> &'static str {
-            self.inner.dialect()
-        }
-        fn prepare(&self, sql: &str) -> Box<dyn PreparedStatement + '_> {
-            Box::new(TapPrepared {
-                inner: self.inner.prepare(sql),
-                sql: sql.to_string(),
-                log: self.log,
-            })
-        }
-        // The corpus endpoints never open a transaction; delegate the tx/session seam to the inner driver
-        // for contract completeness (never exercised by a live-DB vector).
-        fn begin_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-            self.inner.begin_tx()
-        }
-        fn acquire_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-            self.inner.acquire_tx()
-        }
-        fn session_connection(
+    /// Notes every statement and its values. The BEGIN and the COMMIT around a write are the caller's, and no part of
+    /// a vector.
+    struct Tap(Arc<Mutex<Vec<J>>>);
+    impl SqlHook for Tap {
+        async fn wrap(
             &self,
-            setup: &[String],
-            reset: &[String],
-        ) -> Result<Box<dyn SessionConnection + '_>, SqlFailure> {
-            self.inner.session_connection(setup, reset)
+            sql: &str,
+            params: &[Value],
+            next: Next<'_>,
+        ) -> Result<SeamResult, SqlFailure> {
+            if sql != "BEGIN" && sql != "COMMIT" {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push(stmt_j(sql, params.iter().map(param_to_j).collect()));
+            }
+            next.run(sql, params).await
         }
     }
 
@@ -1159,83 +1219,61 @@ mod imp {
 
     // ── one vector ────────────────────────────────────────────────────────────────────────────────────
 
-    fn run_vector(driver: &dyn Driver, tap: &TapDriver, log: &Log, v: &J) -> (bool, String) {
-        log.borrow_mut().clear();
-        let dialect = v.get("dialect").and_then(J::as_str).unwrap_or("");
-        let entry = v.get("entry").and_then(J::as_str).unwrap_or("");
-        let empty = J::Object(Map::new());
-        let input = v.get("input").unwrap_or(&empty);
+    struct Leg {
+        dialect: &'static str,
+        ctx: ExecutionContext,
+        schema: Vec<String>,
+    }
 
-        let result = with_ambient_context(&for_driver(tap), || call_entry(dialect, entry, input));
+    impl Leg {
+        async fn reseed(&self) -> Result<(), SqlFailure> {
+            for sql in &self.schema {
+                raw_execute(&self.ctx, sql, &[], true).await?;
+            }
+            Ok(())
+        }
 
-        // Snapshot the vector's statements BEFORE the DB-state queries (which run OFF the tap anyway).
-        let observed: Vec<(String, Vec<Value>)> = log.borrow().clone();
+        /// The endpoint's result, inside a transaction when it writes.
+        async fn call(&self, v: &J) -> Result<J, BehaviorError> {
+            let entry = v.get("entry").and_then(J::as_str).unwrap_or("");
+            let empty = J::Object(Map::new());
+            let input = v.get("input").unwrap_or(&empty);
+            if v.get("expectedDbState").is_none() {
+                return with_ambient_context(&self.ctx, call_entry(self.dialect, entry, input))
+                    .await;
+            }
+            let dialect = TxDialect::parse(self.dialect)?;
+            transaction(&self.ctx, dialect, &TransactionOptions::default(), |_| {
+                call_entry(self.dialect, entry, input)
+            })
+            .await
+        }
 
-        let result = match result {
-            Ok(r) => r,
-            Err(e) => return (false, format!("threw: {} ({})", e.message, e.code)),
-        };
-
-        let mut problems: Vec<String> = Vec::new();
-
-        // Statements.
-        let got_stmts = J::Array(
-            observed
-                .iter()
-                .map(|(sql, params)| stmt_j(sql, params.iter().map(param_to_j).collect()))
-                .collect(),
-        );
-        let want_stmts = J::Array(
-            v.get("expectedStatements")
+        /// What is wrong with `result`, and with the state it left.
+        async fn check(&self, v: &J, result: Result<J, BehaviorError>, problems: &mut Vec<String>) {
+            match result {
+                Err(e) => problems.push(format!("threw: {} ({})", e.message, e.code)),
+                Ok(result) => {
+                    // The FULL typed result (nested children + their values, #150).
+                    let want = canon(v.get("expectedResult").unwrap_or(&J::Null));
+                    if canon(&result) != want {
+                        problems.push(format!("result {} != {want}", canon(&result)));
+                    }
+                }
+            }
+            for s in v
+                .get("expectedDbState")
                 .and_then(J::as_array)
-                .map(|a| {
-                    a.iter()
-                        .map(|s| {
-                            let sql = s.get("sql").and_then(J::as_str).unwrap_or("");
-                            let params = s
-                                .get("params")
-                                .and_then(J::as_array)
-                                .cloned()
-                                .unwrap_or_default();
-                            stmt_j(sql, params)
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-        );
-        if canon(&got_stmts) != canon(&want_stmts) {
-            problems.push(format!(
-                "statements {} != {}",
-                canon(&got_stmts),
-                canon(&want_stmts)
-            ));
-        }
-
-        // The FULL typed result (nested children + their values, #150).
-        let empty_result = J::Null;
-        let want_result = v.get("expectedResult").unwrap_or(&empty_result);
-        if canon(&result) != canon(want_result) {
-            problems.push(format!(
-                "result {} != {}",
-                canon(&result),
-                canon(want_result)
-            ));
-        }
-
-        // DB state after a write, read directly on the inner driver (OFF the tap).
-        if let Some(states) = v.get("expectedDbState").and_then(J::as_array) {
-            for s in states {
+                .into_iter()
+                .flatten()
+            {
                 let query = s.get("query").and_then(J::as_str).unwrap_or("");
-                let want_rows = s.get("rows").cloned().unwrap_or(J::Null);
-                match driver.prepare(query).all(&[]) {
+                let want = canon(s.get("rows").unwrap_or(&J::Null));
+                match raw_query(&self.ctx, query, &[]).await {
                     Ok(rows) => {
-                        let got_rows = J::Array(rows.iter().map(wire_to_j).collect());
-                        if canon(&got_rows) != canon(&want_rows) {
-                            problems.push(format!(
-                                "db-state '{query}': {} != {}",
-                                canon(&got_rows),
-                                canon(&want_rows)
-                            ));
+                        let got = canon(&J::Array(rows.iter().map(wire_to_j).collect()));
+                        if got != want {
+                            problems.push(format!("db-state '{query}': {got} != {want}"));
                         }
                     }
                     Err(e) => {
@@ -1245,47 +1283,68 @@ mod imp {
             }
         }
 
-        (problems.is_empty(), problems.join("; "))
-    }
+        /// Runs the vector twice, each time on the seeded state: as an application does, where the rows are read in the
+        /// form the driver gives them; and with a middleware, which sees the statements and gets the rows as wire values.
+        async fn run(&self, v: &J) -> Result<Vec<String>, SqlFailure> {
+            let mut problems = Vec::new();
+            self.reseed().await?;
+            let result = self.call(v).await;
+            self.check(v, result, &mut problems).await;
 
-    // ── one leg ──────────────────────────────────────────────────────────────────────────────────────
+            self.reseed().await?;
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let result = with_middleware_scope(async {
+                use_middleware(&create_middleware(Some(Tap(seen.clone())), None::<fn()>));
+                self.call(v).await
+            })
+            .await;
+            self.check(v, result, &mut problems).await;
 
-    /// Reseed + run every vector of `dialect`. `reseed` reapplies the schema DDL on the concrete driver
-    /// (a driver-inherent `exec_ddl`, off the tap) so each vector starts from the SAME seeded state the
-    /// TS leg captured from.
-    fn run_leg(
-        dialect: &str,
-        driver: &dyn Driver,
-        reseed: &dyn Fn() -> Result<(), SqlFailure>,
-        vectors: &[&J],
-    ) -> (usize, usize) {
-        eprintln!(
-            "\nlivedb-{dialect} — {} vectors (real {dialect})",
-            vectors.len()
-        );
-        let log: Log = RefCell::new(Vec::new());
-        let tap = TapDriver {
-            inner: driver,
-            log: &log,
-        };
-        let (mut pass, mut fail) = (0usize, 0usize);
-        for v in vectors {
-            let name = v.get("name").and_then(J::as_str).unwrap_or("?");
-            if let Err(e) = reseed() {
-                fail += 1;
-                eprintln!("  XX  {name}\n      seed: {}", e.message);
-                continue;
+            let statement = |s: &J| {
+                let params = s
+                    .get("params")
+                    .and_then(J::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                stmt_j(s.get("sql").and_then(J::as_str).unwrap_or(""), params)
+            };
+            let want = v
+                .get("expectedStatements")
+                .and_then(J::as_array)
+                .map(|a| a.iter().map(statement).collect());
+            let (got, want) = (
+                canon(&J::Array(seen.lock().unwrap().clone())),
+                canon(&J::Array(want.unwrap_or_default())),
+            );
+            if got != want {
+                problems.push(format!("statements {got} != {want}"));
             }
-            let (ok, detail) = run_vector(driver, &tap, &log, v);
-            if ok {
-                pass += 1;
-                eprintln!("  ok  {name}");
-            } else {
-                fail += 1;
-                eprintln!("  XX  {name}\n      {detail}");
-            }
+            Ok(problems)
         }
-        (pass, fail)
+
+        async fn run_all(&self, vectors: &[&J]) -> (usize, usize) {
+            eprintln!(
+                "\nlivedb-{0} — {1} vectors (real {0})",
+                self.dialect,
+                vectors.len()
+            );
+            let (mut pass, mut fail) = (0usize, 0usize);
+            for v in vectors {
+                let name = v.get("name").and_then(J::as_str).unwrap_or("?");
+                let problems = self
+                    .run(v)
+                    .await
+                    .unwrap_or_else(|e| vec![format!("seed: {}", e.message)]);
+                if problems.is_empty() {
+                    pass += 1;
+                    eprintln!("  ok  {name}");
+                } else {
+                    fail += 1;
+                    eprintln!("  XX  {name}\n      {}", problems.join("; "));
+                }
+            }
+            (pass, fail)
+        }
     }
 
     // ── connection config (env-driven; matches the python leg's defaults + docker-compose.livedb.yml) ──
@@ -1420,33 +1479,42 @@ mod imp {
             return 0;
         }
 
-        let pg_driver = match PostgresDriver::connect(&pg_conn()) {
-            Ok(d) => d,
+        let runtime = match tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(r) => r,
             Err(e) => {
-                eprintln!("FATAL: Postgres unreachable — {}", e.message);
+                eprintln!("FATAL: no tokio runtime — {e}");
                 return 3;
             }
         };
-        let my_driver = match MysqlDriver::connect(&mysql_url()) {
-            Ok(d) => d,
+        let legs = runtime.block_on(async {
+            let pg = PostgresDriver::connect(&pg_conn())?;
+            let my = MysqlDriver::connect(&mysql_url()).await?;
+            let leg = |dialect, ctx| Leg {
+                dialect,
+                ctx,
+                schema: schema.clone(),
+            };
+            let legs = [
+                leg("postgres", for_driver(Arc::new(pg))),
+                leg("mysql", for_driver(Arc::new(my))),
+            ];
+            for leg in &legs {
+                raw_query(&leg.ctx, "SELECT 1", &[]).await?;
+            }
+            Ok::<_, SqlFailure>(legs)
+        });
+        let [pg, my] = match legs {
+            Ok(legs) => legs,
             Err(e) => {
-                eprintln!("FATAL: MySQL unreachable — {}", e.message);
+                eprintln!("FATAL: database unreachable — {}", e.message);
                 return 3;
             }
         };
-
-        let pg_tally = run_leg(
-            "postgres",
-            &pg_driver,
-            &|| pg_driver.exec_ddl(&schema),
-            &vectors_of("postgres"),
-        );
-        let my_tally = run_leg(
-            "mysql",
-            &my_driver,
-            &|| my_driver.exec_ddl(&schema),
-            &vectors_of("mysql"),
-        );
+        let pg_tally = runtime.block_on(pg.run_all(&vectors_of("postgres")));
+        let my_tally = runtime.block_on(my.run_all(&vectors_of("mysql")));
 
         let total_pass = pg_tally.0 + my_tally.0;
         let total_fail = pg_tally.1 + my_tally.1;

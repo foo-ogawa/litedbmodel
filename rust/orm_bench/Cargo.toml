@@ -33,6 +33,9 @@ behavior-contracts = { version = "=0.13.34", default-features = false }
 
 # `livedb` (opt-in): route the SAME generated adapter + runtime against docker Postgres / MySQL via
 # litedbmodel_runtime's live Driver. The default (SQLite) build needs neither the postgres nor mysql crate.
+# The generated functions are async.
+tokio = { version = "1.53.3", features = ["rt"] }
+
 [features]
 default = []
 # The target DB this binary drives (#156). sqlite is the default (no feature); the generated module is

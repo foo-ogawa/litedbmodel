@@ -466,9 +466,11 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
 | Go | 同期。goroutine で並行 | 1 つずつ。文は、行を閉じるまで接続を持つ。待つ間に `context` が終わると、その文だけが失敗する | `Query` は 1 行ずつ。`Execute` は一覧 |
 | Python | 同期。thread で並行 | ロックで 1 つずつ。行を全部受け取ってからロックを放す | 一覧（組） |
 | PHP | 同期 | 1 つずつ | 一覧（位置の配列） |
-| Rust | 同期 | 1 つずつ | 一覧 |
+| Rust | 非同期（`async fn`。同期の `blocking` は、それを呼んで待つ） | ロックで 1 つずつ。待つ間は thread を止めない | 1 行ずつ（行を全部受け取り、接続を返した後に渡す） |
 
 - トランザクションが終わった後に、そのトランザクションの文脈で文を実行すると、接続に送らずに失敗にする。
+- Rust は、応答を待つ間に future が捨てられた接続・トランザクションの途中の接続・設定を戻し終わっていない接続を、pool へ返さずに閉じる。
+  pool は tokio ごとに持つ（接続は、開いた tokio だけが応答を受け取れるため）。
 - Go の `Query` の繰り返しの中で、同じトランザクションの別の文を実行すると、互いに待ち合う。行を集めてから
   実行するか、全部の行を受け取ってから返る `Execute` を使う。
 
@@ -506,9 +508,11 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
   一覧の引数は、生成コードが `Rt::jsonArray`・`Rt::pgArray` で 1 つの文字列にして渡す。driver の例外はそのまま投げ、
   生成コードが段の名前を付ける。
   書き込みは、SQL を用意する前に `` `checkWriteAllowed` (`php/src/ExecutionContext.php`) `` が判定する。
-- **Rust** — 今の形は、`Db` の 3 本のリーフの実装 `` `execute_sql` (`rust/litedbmodel_runtime/src/leaves.rs`) ``・
-  `pluck_keys`・`group_children` で、引数と行を `WireRow`・`WireValue` で受け渡す。接続は `with_ambient_context` が
-  束ねた文脈から読む。
+- **Rust** — `` `query` (`rust/litedbmodel_runtime/src/rt.rs`) `` ほか。`query_opt`（0 か 1 行）・`query_one`（必ず 1 行）・
+  `run`（行を返さない書き込み）・`query_relation`（上限付きの関連）と、列を名前で探す `query_named` など。引数は
+  `&dyn Param` の一覧で渡す。戻り値は 2 段で、外側が呼び出しの失敗（文・件数・上限）、内側が欄の型の違い。生成コードは、
+  外側だけに段の名前を付ける。接続は `with_ambient_context` が束ねた文脈（tokio の `task_local`）から、文ごとに 1 回読む。
+  開いているトランザクションは別に覚え、同じ接続の束の文脈なら、どの文脈で呼んでもそこに合流する。
 
 ### 10.4 欄を読む関数
 
@@ -516,29 +520,26 @@ py/php は `python-native` / `php-native`。いずれも IR を持たない生�
 真偽の `1` など）は宣言の型に直し、直せない値は `TYPE_MISMATCH`、列が無い時は `MISSING_PROP` にする。NULL を許す列は、
 `opt` の付いた関数で読む（Python は、引数 `expected` の `opt(…)` で分ける）。
 
-| 宣言 | 方言 | TypeScript | Go | Python | PHP |
-|---|---|---|---|---|---|
-| `int` | PostgreSQL・SQLite | `intField` | `Int` | `to_int` | `int` |
-| `int` | MySQL | `int64Field` | `Int` | `to_int` | `int` |
-| `float` | PostgreSQL | `floatField` | `Float` | `to_float` | `pgFloat` |
-| `float` | MySQL・SQLite | `floatField` | `Float` | `to_float` | `float` |
-| `bool` | PostgreSQL | `boolField` | `Bool` | `to_bool` | `bool` |
-| `bool` | MySQL・SQLite | `intBoolField` | `BoolFromInt` | `to_flag` | `flag` |
-| `string` | 全部 | `stringField` | `Text` | `to_string` | `string` |
-| `string`（小数・JSON の列） | SQLite | `numericTextField` | `NumberText` | `to_decimal` | `numeric` |
-| 配列（要素の型ごと） | PostgreSQL | `stringListField` など | `TextList`・`IntList`・`FloatList`・`BoolList` | `to_string_list`・`to_int_list`・`to_float_list`・`to_bool_list` | `stringList`・`intList`・`floatList`・`boolList` |
+| 宣言 | 方言 | TypeScript | Go | Python | PHP | Rust |
+|---|---|---|---|---|---|---|
+| `int` | PostgreSQL・SQLite | `intField` | `Int` | `to_int` | `int` | `int` |
+| `int` | MySQL | `int64Field` | `Int` | `to_int` | `int` | `int` |
+| `float` | PostgreSQL | `floatField` | `Float` | `to_float` | `pgFloat` | `float` |
+| `float` | MySQL・SQLite | `floatField` | `Float` | `to_float` | `float` | `float` |
+| `bool` | PostgreSQL | `boolField` | `Bool` | `to_bool` | `bool` | `bool` |
+| `bool` | MySQL・SQLite | `intBoolField` | `BoolFromInt` | `to_flag` | `flag` | `bool_from_int` |
+| `string` | 全部 | `stringField` | `Text` | `to_string` | `string` | `string` |
+| `string`（小数・JSON の列） | SQLite | `numericTextField` | `NumberText` | `to_decimal` | `numeric` | `number_text` |
+| 配列（要素の型ごと） | PostgreSQL | `stringListField` など | `TextList`・`IntList`・`FloatList`・`BoolList` | `to_string_list`・`to_int_list`・`to_float_list`・`to_bool_list` | `stringList`・`intList`・`floatList`・`boolList` | `string_list`・`int_list`・`float_list`・`bool_list` |
 
 定義は `` `stringField` (`src/scp/fields.ts`) ``・`` `OptInt` (`go/litedbmodel_runtime/row.go`) ``・
-`` `to_int` (`python/litedbmodel_runtime/rt.py`) ``・`` `Field` (`php/src/Field.php`) ``。Python は、生成コードが型を
+`` `to_int` (`python/litedbmodel_runtime/rt.py`) ``・`` `Field` (`php/src/Field.php`) ``・
+`` `Row` (`rust/litedbmodel_runtime/src/rt.rs`) ``。Python は、生成コードが型を
 その場で確かめ、合わない時だけ関数を呼ぶ（配列は、NULL のほかは必ず呼ぶ）。返す値の形は README の「Values in generated code」に書く。
 
-Rust は、欄を読む関数を持たない。欄は `WireValue` から生成コードが取り出す。今の値は、次の点が README の表と違う。
-
-- 読めずに失敗する: MySQL・SQLite の真偽、SQLite の小数、PostgreSQL の NUMERIC・MONEY・JSON・TIME・INTERVAL・ENUM・
-  配列と、範囲外の日時（`infinity` など）、MySQL の JSON・TIME。
-- PostgreSQL の REAL と MySQL の FLOAT の `1.1` は `1.100000023841858` になる。
-- PostgreSQL の TIMESTAMPTZ は、UTC の日時の offset の無い文字列になる（§13）。
-- MySQL の DATETIME(6) は、小数の秒の末尾の `0` が落ちる。TINYINT(1) の 2 以上の値は `1` になる。
+Rust は、PostgreSQL と MySQL の値を 2 進の形で受け取り、文字列で返す値は server と同じ文字列に組み立てる
+（`` `Zone` (`rust/litedbmodel_runtime/src/temporal.rs`) ``・`` `pg_text` (`rust/litedbmodel_runtime/src/livedb.rs`) ``）。`timestamptz` の offset は、server が知らせるセッションの
+時間帯の名前から計算する。時間帯の一覧に無い名前の時は、同じ時刻を UTC の `+00` で返す（文字列は、ほかの言語と違う）。
 
 ### 10.5 driver の違いを吸収する場所
 
@@ -566,8 +567,9 @@ driver の失敗は、DB の番号だけで `kind`（`constraint_violation` / `f
 | Go | `` `SqlFailureOf` (`go/litedbmodel_runtime/errors.go`) `` |
 | Python | `` `sql_failure_of` (`python/litedbmodel_runtime/errors.py`) `` |
 | PHP | `SqlFailure::of`（`php/src/SqlFailure.php`） |
+| Rust | `` `sql_failure_of` (`rust/litedbmodel_runtime/src/errors.rs`) `` |
 
-Rust は、今の形では、生成コードの失敗に driver の文だけが残る。
+Rust では、生成コードの失敗から `source()` で `SqlFailure`、その先で driver の失敗に届く。再試行の判定も、失敗の連なりの全部を見る。
 
 ---
 
@@ -622,14 +624,12 @@ SQL テキストが一致しても DB 挙動が一致するとは限らない（
   `NULLS FIRST/LAST`、MySQL は先頭に `<expr> IS NULL` ソートキーを足して等価に emulate する。
 - **照合（collation）・timezone・浮動小数の意味は明示的にスコープ外**（silent に既定へ潰さず、規約の外だと
   ドキュメントする）。
-- **`timestamptz` の値は、セッションの時間帯の offset が付いた server の文字列**（Go・Python・PHP・TypeScript の
+- **`timestamptz` の値は、セッションの時間帯の offset が付いた server の文字列**（5 言語の
   生成コード）。値は同じ時刻を指すが、文字列はセッションの時間帯で変わる。DBModel API（TypeScript）は、日時の値の型を
   列から取り、セッションの時間帯によらず同じ時刻を読み書きする（`` `pgUnnestArray` (`src/drivers/pg-array-param.ts`) ``）。
   次の経路は時間帯の影響を受ける。
   - offset の無い文字列を渡すと、セッションの時間帯の日時として読まれる。
   - `QUERY`（view）の endpoint の、日時を含む複合キーの IN は、`timestamp` として変換する。
-  - Rust のランタイムは、`timestamptz` を UTC の日時の offset の無い文字列で返し、offset の無い文字列を UTC の日時として
-    渡す。
 
   これらの経路で `timestamptz` を扱う場合は、セッションの時間帯を UTC にする（`UTC` では全ての経路が同じ時刻になる）。
 - **値の形で残る違い**は README の「Values in generated code」に書く（MySQL の FLOAT、MySQL の式の中の整数値の小数）。

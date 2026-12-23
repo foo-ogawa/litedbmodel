@@ -7,7 +7,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [2.4.0] - 2026-12-24
 
-**生成コードの戻り値の形（全部の言語）と、値の形・失敗の種類（TypeScript・Go・Python・PHP）を変えた。更新の前に「Changed」を確認する。
+**生成コードの戻り値の形（全部の言語）と、値の形・失敗の種類を変えた。Rust のランタイムは非同期になった。更新の前に「Changed」を確認する。
 「生成し直した後」と書いた項目は、behavior-contracts 0.14.0 で `bc generate` を実行し直した後に変わる。ほかは更新だけで変わる。**
 
 ### Changed
@@ -94,7 +94,25 @@ PHP:
 
 - SQLite の真偽・整数の列に `''` が残っている場合は、次の SQL で直す: `UPDATE t SET b = 0 WHERE b = ''`
 
-生成し直した後に、全部の言語（Rust を除く）で変わる値:
+Rust:
+
+| DB・列の型 | 前 | 新 |
+|---|---|---|
+| PostgreSQL TIMESTAMPTZ | `2026-06-01 04:30:00.5`（UTC） | `2026-06-01 04:30:00.5+00`、東京のセッションでは `2026-06-01 13:30:00.5+09` |
+| PostgreSQL REAL・MySQL FLOAT の 1.1 | `1.100000023841858` | `1.1` |
+| MySQL DATETIME(6) で小数の秒が 0、`.5` | 小数の秒なし、`.5` | `.000000`、`.500000` |
+| PostgreSQL NUMERIC・MONEY・JSON・JSONB・TIME・INTERVAL・ENUM・配列、`infinity`・紀元前の日時 | 失敗 | DB の文字列、要素の型の一覧 |
+| MySQL JSON・TIME | 失敗 | DB の文字列 |
+| 自身で書いた SQL で読む MySQL BIGINT UNSIGNED の 2^63 以上 | 失敗 | `18446744073709551615`（文字列） |
+| MySQL DECIMAL への書き込み（同じ SQL に、小数、長い 10 進の文字列の順に渡した時） | `12345678901234567000.0000000000` | `12345678901234567890.1234567890` |
+| offset の無い文字列を TIMESTAMPTZ に渡す | UTC の日時として渡す | セッションの時間帯の日時として渡す |
+
+- TIMESTAMPTZ を UTC の日時として解析していた所は、offset を読む形に直す。
+- offset の無い文字列を TIMESTAMPTZ に渡している場合は、セッションの時間帯が UTC かを確認する。UTC でなければ、`+00` を付けて渡す。
+- MySQL の接続の時間帯と `sql_mode` は、server の既定のままになる（前は、時間帯を UTC に、`||` を文字列の連結にしていた）。TIMESTAMP の列の値と
+  `NOW()` は、server の時間帯の日時になる。自身で書いた SQL の `||` は、`CONCAT` に直す。
+
+生成し直した後に、全部の言語で変わる値:
 
 | DB・列の型 | 前 | 新 |
 |---|---|---|
@@ -105,7 +123,46 @@ PHP:
 部品が開いた MySQL の接続では、`UPDATE` の件数（`changes`）は、Go・Python・PHP でも、値が変わったかによらず、条件に一致した行の数になる
 （値が変わらない行だけの時、`0` → `1`）。TypeScript・Rust と同じ数え方で、`0` は「一致する行が無い」と読める。
 
-#### 失敗の種類（TypeScript・Go・Python・PHP、#455）
+#### Rust のランタイムを非同期にした（#455）
+
+生成コードの関数は `async fn` になる（生成し直した後）。同期のコードからは `blocking` の関数で呼ぶ。使い方は `rust/README.md` に書いた。
+
+```rust
+let users = with_ambient_context(&ctx, || find_users())?;        // 前
+let users = with_ambient_context(&ctx, find_users()).await?;     // 新
+let users = blocking::run(&ctx, find_users())?;                  // 新（同期のコードから）
+```
+
+更新だけで、コンパイルできなくなる所がある。次の表に合わせて直す。
+
+| 前 | 新 |
+|---|---|
+| `for_driver(&driver)`・`for_routing(&routing)` | `for_driver(Arc::new(driver))`・`for_routing(routing)`（`Arc<RoutingConfig>`） |
+| `ExecutionContext<'a, 't>` | `ExecutionContext`（値。複製して thread・task に渡せる） |
+| `with_ambient_transaction`・`with_transaction`・`with_transaction_decided`・`with_transaction_decided_isolated`・`transaction_on`・`transaction_decided_on` | `transaction`・`transaction_decided`（名前付きの DB は `ctx.with_connection_name(…)`） |
+| `transaction(&ctx, dialect, &options, \|tx\| …)` | 本体が future を返す。同期のコードからは `blocking::transaction` |
+| `seam_execute`・`seam_run`・`raw_execute`・`raw_query`・`execute_sql`・`exec_ddl`・`build_routing_config`・`MysqlDriver::connect` | 同じ引数で `async` |
+| `run_guarded` | 無し。書き込みの確認は、生成コードの関数が行う |
+| `trait SqlHook` の `fn wrap(…, next: &SqlNext)` | `async fn wrap(…, next: Next<'_>)`。中で `next.run(sql, params).await` を呼ぶ |
+| `SqlHookFn`・`Middleware`・`MiddlewareChain`・`MiddlewareDescriptor`・`register_middleware` | `SqlHook` を実装した型を、`create_middleware`・`use_middleware` に渡す |
+| `with_middleware_scope(\|\| …)` | `with_middleware_scope(async { … }).await` |
+| `trait Driver` の `prepare`・`begin_tx`・`begin_tx_isolated`・`acquire_tx`・`session_connection` | `dialect` と `acquire` の 2 つ |
+| `PreparedStatement`・`TxConnection`・`SessionConnection` | `trait Connection` の `execute`・`run`・`discard` |
+| `RoutingHandle`・`BuiltPool`、`pg_pool_factory()`・`mysql_pool_factory()` | `Arc<RoutingConfig>`、`pg_pool_factory`・`mysql_pool_factory`（関数そのもの）。自作の `PoolFactory` は future を返す |
+| `RuntimeError`・`re_error_to_sql_failure`・`map_sqlite_error` | `SqlFailure`・`sql_failure_of` |
+
+- tokio が、SQLite だけを使う場合にも必要になる（機能は `rt` と `sync` だけ）。`livedb` を付けた時の依存から、chrono・rust_decimal・
+  deadpool-postgres が無くなり、jiff が増えた。
+- 接続の上限（`max_pool`、既定 16）は、tokio の runtime ごとになる。actix-web のように worker の数だけ runtime を作る場合は、
+  「DB に許す本数 ÷ runtime の数」を `max_pool` にする。runtime が 1 つのアプリ（axum など）では変わらない。
+- COMMIT の後の読み取りを書き込み用の DB に送る範囲が、thread ごとから、`for_routing` が返す文脈ごとになる。`for_routing` は、
+  アプリで 1 回でなく、要求ごとに呼ぶ。
+- future を途中で捨てる（timeout、要求の切断）と、その接続を閉じ、開いているトランザクションを取り消す。単独の書き込みと COMMIT の途中で
+  捨てた時は、書けたかどうかが決まらない。
+- トランザクションの本体の失敗に、`BehaviorError`・`anyhow::Error`・自身の型を使える（`TxError`）。生成コードの失敗でも、
+  やり直しが効く。`source()` で元の失敗に届かない型では、やり直さない。
+
+#### 失敗の種類（全部の言語、#455）
 
 | DB の失敗 | 前の `kind` | 新しい `kind` と `constraint` |
 |---|---|---|
@@ -217,7 +274,7 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 
 #### そのほか（#455）
 
-- TypeScript・PHP: 終わったトランザクションの ctx で文を実行すると、トランザクションの外で実行されずに、エラーになる。
+- TypeScript・PHP・Rust: 終わったトランザクションの ctx で文を実行すると、トランザクションの外で実行されずに、エラーになる。
   トランザクションの中の処理は、終わる前に全て待つ。
 - TypeScript: 自作の MySQL の接続（`mysqlConnectionPool` に渡す物）の `query` には、生成コードの読み取りで、SQL の文字列でなく
   `{ sql, typeCast }` が届く。文字列だけを受ける物は、両方を受けるように直す。
@@ -289,6 +346,9 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 - PHP: PostgreSQL で、`$$…$$` の中や、`'\'` の後の文字列にある `?` を、引数の場所と取り違える場合があった（PHP 8.3 以前）。取り違えないよう修正した（#455）。
 - PHP: SQLite の読み取りが途中で失敗した時に、それまでに読んだ行だけを返していた。エラーを返すよう修正した（#456）。
 - PHP: MySQL の接続で `keepAlive` を使うと、接続できなかった。使えるよう修正した（#455）。
+- Rust: 独立した 2 つ以上の関連を持つ読み取りが、`NO_AMBIENT_CONTEXT` で失敗していた。成功するよう修正した（#455）。
+- Rust: 名前付きの DB の方言が既定の DB と違う時、middleware を登録すると、既定の DB の placeholder で SQL を送っていた。
+  文を送る DB に合わせるよう修正した（#455）。
 - Go: トランザクションの中で、文を並行に実行するとエラーになる場合があった。1 つずつ順に実行するよう修正した（#455）。
 - TypeScript: middleware を登録している時も、接続の設定の `queryTimeout` を使うようにした。
   MySQL で、接続の切断として扱う失敗に漏れがあったのを修正した（以上 #455）。
@@ -306,8 +366,8 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 
 ### Added
 
-- TypeScript・Go・Python・PHP: DB の失敗の種類と制約、driver の元の失敗を取り出す関数を追加した（#455）。
-  `sqlFailureOf`（TypeScript）・`SqlFailureOf`（Go）・`sql_failure_of`（Python）・`SqlFailure::of`（PHP）。Go の生成コードの失敗から取り出すには、生成し直す。
+- 全部の言語: DB の失敗の種類と制約、driver の元の失敗を取り出す関数を追加した（#455）。
+  `sqlFailureOf`（TypeScript）・`SqlFailureOf`（Go）・`sql_failure_of`（Python・Rust）・`SqlFailure::of`（PHP）。Go・Rust の生成コードの失敗から取り出すには、生成し直す。
 - TypeScript: 接続の設定に `preparedStatements` を追加した。PostgreSQL で、同じ SQL を 2 回目から準備済みの文として実行するかどうかを選べる（#452）。
   指定しなければ、`DBModel` は使い、生成したコードは使わない（2.2.0〜2.3.12 の `DBModel` は、普段の文では使っていなかった。「Fixed」を見る）。
   - 生成したコードで使う: 接続の設定か、`pgConnectionPool(pool, { preparedStatements: true })` で指定する。データベースが毎回 SQL を解析しなくなる。

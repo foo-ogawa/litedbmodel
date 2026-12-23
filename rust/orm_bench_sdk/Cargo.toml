@@ -33,7 +33,7 @@ serde_json = "1.0.157"
 # `with-serde_json-1`: the generated PostgreSQL composite-key predicate binds its key set to a
 # `?::json` param, and the crate maps types strictly — a `String` cannot be sent for `json`.
 # `with-chrono-0_4`: a TIMESTAMP column must de-box to the SAME canonical `YYYY-MM-DD HH:MM:SS` String
-# the native cell produces (rust/litedbmodel_runtime/src/livedb.rs:640). Reading it as a `SystemTime` and
+# the native cell produces (rust/litedbmodel_runtime/src/temporal.rs). Reading it as a `SystemTime` and
 # dropping it, which is what this cell did, skipped the parse + format + String allocation the native path
 # pays on every row of `findAll`/`filterPaginateSort` — the baseline doing LESS work than what it baselines.
 postgres = { version = "0.19", optional = true, features = ["with-serde_json-1", "with-chrono-0_4"] }

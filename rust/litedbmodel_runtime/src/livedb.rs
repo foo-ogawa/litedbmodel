@@ -1,1039 +1,1000 @@
-//! litedbmodel v2 SCP — live PostgreSQL / MySQL drivers (Rust, WS7g #36; async+pool #40).
+//! PostgreSQL (tokio-postgres) and MySQL (sqlx), each with a deadpool pool.
 //!
-//! The SAME [`Driver`](crate::driver::Driver) seam the SQLite conformance uses, now backed by
-//! ASYNC connection POOLS — restoring the old `litedbmodel.rs` execution model that the v2
-//! migration had regressed to synchronous single-connection `postgres`/`mysql` crates (#40):
-//!
-//!   - Postgres: `tokio-postgres` + `deadpool-postgres` (`Pool::Postgres(deadpool_postgres::Pool)`
-//!     in the old `.rs`). `$N` is the native placeholder and RETURNING is native — nothing to adapt.
-//!   - MySQL: `sqlx` connections in a `deadpool` pool, on the tokio runtime. MySQL uses `?` natively;
-//!     MySQL 8.0 has NO `RETURNING`, so an `INSERT … RETURNING` is emulated at this seam (strip →
-//!     INSERT → re-select the AUTO_INCREMENT PK) — the dialect-behavior-by-convention the WS6 TS
-//!     ScpDialect uses.
-//!
-//! ## Why the sync [`Driver`] facade over an async pool
-//!
-//! The runtime's [`Driver`] trait is a synchronous facade (`prepare(sql).all()/.run()`). Each live
-//! driver owns a current-thread tokio [`Runtime`] and `block_on`s the pooled future. Because a
-//! pool is `Clone`-cheap and internally synchronized, the driver is `Send + Sync`: DISTINCT threads
-//! calling `all()` concurrently each check out a DISTINCT pooled connection, so the plan's
-//! `concurrency` (default 16) becomes REAL parallel DB I/O when the executor dispatches independent
-//! sibling relations in parallel through pooled driver connections.
-//!
-//! ## Write-tx OWNS ONE pooled connection (per-execution ownership, #76 §3)
-//!
-//! Transaction execution brackets the generated write chain via
-//! the [`ExecutionContext`](crate::exec_context) seam's `with_transaction`. The seam calls
-//! [`Driver::begin_tx`], which checks out ONE pooled connection, issues `BEGIN` on it, and returns an
-//! OWNED [`TxConnection`] handle (the rust analogue of v1 `litedbmodel.rs` `PoolTransaction`). Every
-//! statement in the tx body of the tx's own database resolves THAT owned connection (tx-DAG topological order, gate-first
-//! short-circuit); the handle's `commit`/`rollback` runs `COMMIT`/`ROLLBACK` on it and releases it.
-//!
-//! There is NO driver-global single-slot writer any more — the removed `writer: Mutex<Option<...>>`
-//! was exactly the shared slot that corrupted CONCURRENT transactions (two txs racing on one slot).
-//! With per-execution ownership, concurrent `begin_tx` calls each check out a DISTINCT pooled
-//! connection ⇒ isolated. Reads still check out a pooled connection per call (parallel-safe); writes
-//! are NEVER parallelized (one owned connection, serial tx-DAG).
+//! A driver has no tokio of its own: it runs on the one it is awaited in. MySQL has no `RETURNING`; the statements
+//! that emulate it are at the end of this file.
 
-use behavior_contracts::Value;
-use deadpool_postgres::{Config as PgConfig, Pool as PgPool, Runtime as PgRuntime};
-use sqlx::mysql::{MySqlConnectOptions, MySqlRow};
-use sqlx::{Column, Connection as _, MySqlConnection, Row, TypeInfo, ValueRef as SqlxValueRef};
-use std::sync::Arc;
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::task::Poll;
 use std::time::Duration;
-use tokio::runtime::Runtime;
-use tokio_postgres::types::{Kind, ToSql, Type as PgType};
+
+use futures_util::{FutureExt as _, TryStreamExt as _};
+use sqlx::mysql::{MySqlConnectOptions, MySqlDatabaseError, MySqlQueryResult, MySqlRow};
+use sqlx::{Column as _, Connection as _, MySqlConnection, Row as _, TypeInfo as _};
+use tokio::runtime::Handle;
+use tokio::task::JoinHandle;
+use tokio_postgres::types::{FromSql, IsNull, Kind, ToSql};
 use tokio_postgres::NoTls;
 
 use crate::connection_routing::{
     ConfigDialect, ResolvedConnectionConfig, DEFAULT_CONNECT_TIMEOUT_MILLIS,
     DEFAULT_IDLE_TIMEOUT_MILLIS,
 };
-use crate::driver::{Driver, PreparedStatement, RunInfo};
+use crate::driver::{intern_wire_key, native_only, BoxFuture, Connection, Driver, Native, RunInfo};
 use crate::errors::SqlFailure;
-use crate::exec_context::{SessionConnection, TxConnection};
-use crate::sql_render::placeholder_positions;
-use crate::wire::{WireRow, WireValue};
+use crate::rt::{Key, Param, Read};
+use crate::sql_render::{placeholder_positions, render_placeholders};
+use crate::temporal::{self, Zone};
+use crate::wire::{WireList, WireRow, WireValue};
 
-fn driver_failure(msg: impl Into<String>) -> SqlFailure {
-    SqlFailure {
-        kind: "driver_error".into(),
-        policy: "fail".into(),
-        sqlite_code: None,
-        message: msg.into(),
-    }
-}
-
-/// A Postgres tx-path failure that ALWAYS embeds the SQLSTATE code when the driver error carries one
-/// (Phase B / #82). tokio-postgres's `Display` for a server error can abbreviate to just `db error`
-/// (notably a serialization failure surfaced at COMMIT), which would hide the `40001` / `40P01` the
-/// retryable-error classifier ([`crate::tx_options::is_retryable_tx_error`]) keys on. Extracting the
-/// SQLSTATE via `as_db_error().code()` and appending it makes the whole-tx retry loop reliable
-/// regardless of the Display verbosity — the classification is by the STABLE code, not fragile text.
-fn pg_err(context: &str, e: &tokio_postgres::Error) -> SqlFailure {
-    let code = e
-        .as_db_error()
-        .map(|db| format!(" (SQLSTATE {})", db.code().code()))
-        .unwrap_or_default();
-    driver_failure(format!("{context}: {e}{code}"))
-}
-
-/// The plan's default concurrency (spec) — the pool is sized to match so `concurrency` sibling
-/// relations can each hold a live connection without starving.
+/// The number of connections of a pool made from a connection string or a URL.
 pub const DEFAULT_POOL_SIZE: usize = 16;
 
-/// The acquire budget of the conn-string / URL constructors ([`PostgresDriver::connect`],
-/// [`MysqlDriver::connect`]), in seconds: the `connect_timeout_millis` default of the connection
-/// config, which is the v1 pg/mysql drivers' `config.timeout || 30`. A pool built from a
-/// [`ResolvedConnectionConfig`] takes its budget from that config instead.
+/// How long such a pool waits for a connection, in seconds. One made from a [`ResolvedConnectionConfig`] waits for that
+/// config's `connect_timeout_millis`.
 pub const DEFAULT_ACQUIRE_TIMEOUT_SECONDS: u64 = DEFAULT_CONNECT_TIMEOUT_MILLIS / 1000;
 
-/// The env var that overrides [`DEFAULT_ACQUIRE_TIMEOUT_SECONDS`] — the run gate's channel, and the
-/// only one it has (phase 2 drives `cargo test`, so it cannot pass an argument).
+/// Overrides [`DEFAULT_ACQUIRE_TIMEOUT_SECONDS`]. A value that is not a positive number is ignored.
 pub const ACQUIRE_TIMEOUT_ENV: &str = "LITEDBMODEL_ACQUIRE_TIMEOUT_SECS";
 
-/// How long an acquire of the conn-string / URL constructors may take before it fails.
-///
-/// Production keeps the full 30s budget: the MySQL pool RETRIES a refused connection until this
-/// expires ([`MyManager`]), which is what absorbs a database restart, so shortening it in production
-/// would trade that away.
-///
-/// The run gate's phase 2 is the one caller that wants it short. It points every leg at a port that
-/// REFUSES every connection (`127.0.0.1:1`) to prove a test really dials a server — and against a hard
-/// refusal the MySQL retry loop is pure waiting, ~30s per MySQL-touching suite. Postgres surfaces the
-/// refusal in ~1.5s rather than retrying, so the override changes little there.
-///
-/// An unparseable or zero value falls back to the default rather than being honoured — a typo in the
-/// override must not silently install a 0s budget that fails every acquire on a live database.
 fn acquire_timeout() -> Duration {
-    let secs = std::env::var(ACQUIRE_TIMEOUT_ENV)
+    let set = std::env::var(ACQUIRE_TIMEOUT_ENV)
         .ok()
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .filter(|s| *s > 0)
-        .unwrap_or(DEFAULT_ACQUIRE_TIMEOUT_SECONDS);
-    Duration::from_secs(secs)
+        .and_then(|v| v.trim().parse().ok())
+        .filter(|s| *s > 0);
+    Duration::from_secs(set.unwrap_or(DEFAULT_ACQUIRE_TIMEOUT_SECONDS))
 }
-
-/// `connect_timeout_millis` as a bound on getting a connection: `0` is no limit.
-fn connect_bound(millis: u64) -> Option<Duration> {
+/// 0 is no limit.
+fn bound(millis: u64) -> Option<Duration> {
     (millis > 0).then(|| Duration::from_millis(millis))
 }
 
-/// How long a sweep of the Postgres pool's [`IdleReaper`] runs the driver's runtime.
-const REAPER_SLICE: Duration = Duration::from_millis(10);
+/// The limits of a pool.
+struct Limits {
+    max: usize,
+    min: usize,
+    connect_timeout: Option<Duration>,
+    idle: Duration,
+}
+impl Default for Limits {
+    fn default() -> Self {
+        Limits {
+            max: DEFAULT_POOL_SIZE,
+            min: 0,
+            connect_timeout: Some(acquire_timeout()),
+            idle: Duration::from_millis(DEFAULT_IDLE_TIMEOUT_MILLIS),
+        }
+    }
+}
+impl Limits {
+    fn of(config: &ResolvedConnectionConfig) -> Self {
+        Limits {
+            max: config.max_pool as usize,
+            min: config.min_pool as usize,
+            connect_timeout: bound(config.connect_timeout_millis),
+            idle: Duration::from_millis(config.idle_timeout_millis),
+        }
+    }
+}
 
-/// Closes a pool's connections once they have gone unused for `idle`, on a thread of its own.
+type Pool<M> = deadpool::managed::Pool<M>;
+
+/// The pools of a driver, one per tokio runtime it is used in.
 ///
-/// The drivers' runtime is current-thread: it only runs while some caller is inside `block_on`. In a
-/// quiet application nothing drives it, so no connection's task would run and an idle connection
-/// would stay open on the server until the next query. This thread wakes every `idle` and runs
-/// `sweep`, which closes, inside the runtime, what has been idle for `idle` — an idle connection is
-/// closed between `idle` and `2 × idle` after its last use. The thread stops when the reaper (the
-/// driver that owns it) is dropped.
-struct IdleReaper {
-    _stop: std::sync::mpsc::Sender<()>,
+/// A connection only moves while the runtime that made it runs: handed to another one, it might never answer. Most
+/// programs have one runtime, and so one pool; the limit on connections holds for each.
+struct Pools<M: deadpool::managed::Manager>(Mutex<Vec<Local<M>>>);
+struct Local<M: deadpool::managed::Manager> {
+    runtime: tokio::runtime::Id,
+    pool: Pool<M>,
+    /// Closes the idle connections. It ends with its runtime, and that is how a pool whose runtime is gone is found.
+    sweep: JoinHandle<()>,
 }
-
-impl IdleReaper {
-    fn spawn(idle: Duration, sweep: impl Fn() + Send + 'static) -> Result<Self, SqlFailure> {
-        let (stop, stopped) = std::sync::mpsc::channel::<()>();
-        std::thread::Builder::new()
-            .name("litedbmodel-idle-reaper".into())
-            .spawn(move || {
-                while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
-                    stopped.recv_timeout(idle)
-                {
-                    sweep();
-                }
-            })
-            .map_err(|e| driver_failure(format!("idle reaper thread: {e}")))?;
-        Ok(IdleReaper { _stop: stop })
+impl<M: deadpool::managed::Manager + 'static> Pools<M>
+where
+    M::Type: Send,
+    M::Error: std::error::Error + Send + Sync,
+{
+    fn new() -> Self {
+        Pools(Mutex::new(Vec::new()))
     }
-}
-
-// ── Postgres (tokio-postgres + deadpool-postgres) ──────────────────────────────
-
-/// A live Postgres driver: a `deadpool-postgres` pool over `tokio-postgres`, on a shared tokio
-/// runtime. Reads check out a pooled connection per call (parallel-safe); a write-tx OWNS one pooled
-/// connection for the BEGIN…COMMIT span via [`Driver::begin_tx`] (per-execution ownership §3 — no
-/// driver-global writer slot).
-pub struct PostgresDriver {
-    rt: Arc<Runtime>,
-    pool: PgPool,
-    _idle_reaper: IdleReaper,
-}
-
-/// The pool config [`PostgresDriver::connect`] builds from a libpq-style conn string. The conn
-/// string's `sslmode` carries over: the pool connects without a TLS connector, so `sslmode=require`
-/// makes every connect fail rather than fall back to an unencrypted session.
-fn pg_pool_config(conn: &str) -> Result<PgConfig, SqlFailure> {
-    let pg_conf: tokio_postgres::Config = conn
-        .parse()
-        .map_err(|e| driver_failure(format!("postgres conn parse: {e}")))?;
-    let mut cfg = PgConfig::new();
-    cfg.host = pg_conf.get_hosts().first().map(|h| match h {
-        tokio_postgres::config::Host::Tcp(s) => s.clone(),
-        #[cfg(unix)]
-        tokio_postgres::config::Host::Unix(p) => p.to_string_lossy().into_owned(),
-    });
-    cfg.port = pg_conf.get_ports().first().copied();
-    cfg.user = pg_conf.get_user().map(str::to_string);
-    cfg.password = pg_conf
-        .get_password()
-        .map(|p| String::from_utf8_lossy(p).into_owned());
-    cfg.dbname = pg_conf.get_dbname().map(str::to_string);
-    cfg.options = pg_conf.get_options().map(str::to_string);
-    cfg.ssl_mode = Some(match pg_conf.get_ssl_mode() {
-        tokio_postgres::config::SslMode::Disable => deadpool_postgres::SslMode::Disable,
-        tokio_postgres::config::SslMode::Prefer => deadpool_postgres::SslMode::Prefer,
-        // `Require`, and any stricter mode a later tokio-postgres adds: never an unencrypted session.
-        _ => deadpool_postgres::SslMode::Require,
-    });
-    Ok(cfg)
-}
-
-impl PostgresDriver {
-    /// Connect with a libpq-style conn string, e.g.
-    /// "host=localhost port=5433 user=testuser password=testpass dbname=testdb".
-    pub fn connect(conn: &str) -> Result<Self, SqlFailure> {
-        // A CURRENT-THREAD tokio runtime (#76 approved — lighter `block_on`, v1rs-aligned). The
-        // `Driver` facade `block_on`s each pooled future on the caller thread; the read fan-out
-        // (`dispatch_read_nodes_parallel`) runs on OS worker threads, EACH with this same driver
-        // reference `block_on`ing its own pooled connection — so concurrency comes from the pool +
-        // worker threads, not from a multi-thread runtime. deadpool-postgres drives its own
-        // connections on `Runtime::Tokio1` tasks, which a current-thread runtime services fine.
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
+    fn locked(&self) -> std::sync::MutexGuard<'_, Vec<Local<M>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+    /// The pool of the running tokio, made when it is first asked for.
+    fn current(&self, limits: &Limits, manager: impl FnOnce() -> M) -> Result<Pool<M>, SqlFailure> {
+        let tokio = Handle::try_current()
+            .map_err(|_| SqlFailure::new("PostgreSQL and MySQL need a tokio runtime: await inside one, or call the functions of litedbmodel_runtime::blocking"))?;
+        let mut pools = self.locked();
+        pools.retain(|p| !p.sweep.is_finished());
+        if let Some(p) = pools.iter().find(|p| p.runtime == tokio.id()) {
+            return Ok(p.pool.clone());
+        }
+        let pool = Pool::<M>::builder(manager())
+            .max_size(limits.max)
+            .wait_timeout(limits.connect_timeout)
+            .create_timeout(limits.connect_timeout)
+            .runtime(deadpool::Runtime::Tokio1)
             .build()
-            .map_err(|e| driver_failure(format!("postgres runtime: {e}")))?;
-
-        let cfg = pg_pool_config(conn)?;
-        Self::assemble(
-            rt,
-            cfg,
-            DEFAULT_POOL_SIZE,
-            Some(acquire_timeout()),
-            Duration::from_millis(DEFAULT_IDLE_TIMEOUT_MILLIS),
-        )
+            .map_err(|e| SqlFailure::from_driver("connection pool", e))?;
+        let sweep = tokio.spawn(close_idle(pool.weak(), limits.idle, limits.min));
+        pools.push(Local {
+            runtime: tokio.id(),
+            pool: pool.clone(),
+            sweep,
+        });
+        Ok(pool)
     }
+    fn count(&self, f: impl Fn(deadpool::Status) -> usize) -> usize {
+        self.locked().iter().map(|p| f(p.pool.status())).sum()
+    }
+}
+impl<M: deadpool::managed::Manager> Drop for Pools<M> {
+    fn drop(&mut self) {
+        for p in self.0.get_mut().unwrap_or_else(PoisonError::into_inner) {
+            p.sweep.abort();
+        }
+    }
+}
+/// Closes the connections that nobody has used for `idle`, except the last `min`.
+async fn close_idle<M: deadpool::managed::Manager>(
+    pool: deadpool::managed::WeakPool<M>,
+    idle: Duration,
+    min: usize,
+) {
+    loop {
+        tokio::time::sleep(idle).await;
+        let Some(pool) = pool.upgrade() else { return };
+        let mut open = pool.status().size;
+        drop(pool.retain(|_, m| {
+            if m.last_used() < idle || open <= min {
+                return true;
+            }
+            open -= 1;
+            false
+        }));
+    }
+}
 
-    /// Build the pool both constructors share: `max` connections; getting one — waiting for a free
-    /// slot, and opening a new connection — bounded by `connect_timeout` each (`None` ⇒ no limit); and an [`IdleReaper`]
-    /// closing connections unused for `idle`. `deadpool` has no idle timeout of its own, so the sweep
-    /// `retain`s only the connections whose `last_used` (deadpool's time since the connection was last
-    /// CHECKED OUT) is under `idle` — a connection held longer than `idle` is therefore closed at the
-    /// first sweep after it is returned.
-    fn assemble(
-        rt: Runtime,
-        mut cfg: PgConfig,
-        max: usize,
-        connect_timeout: Option<Duration>,
-        idle: Duration,
-    ) -> Result<Self, SqlFailure> {
-        let mut pool_cfg = deadpool_postgres::PoolConfig::new(max);
-        pool_cfg.timeouts.wait = connect_timeout;
-        pool_cfg.timeouts.create = connect_timeout;
-        cfg.pool = Some(pool_cfg);
-        let pool = cfg
-            .create_pool(Some(PgRuntime::Tokio1), NoTls)
-            .map_err(|e| driver_failure(format!("postgres pool: {e}")))?;
-        let rt = Arc::new(rt);
-        let idle_reaper = {
-            let (rt, pool) = (rt.clone(), pool.clone());
-            IdleReaper::spawn(idle, move || {
-                rt.block_on(async {
-                    drop(pool.retain(|_, metrics| metrics.last_used() < idle));
-                    // The dropped clients' connection tasks close their sockets when next polled.
-                    tokio::time::sleep(REAPER_SLICE).await;
-                })
-            })?
-        };
+// ── PostgreSQL: the driver ───────────────────────────────────────────────────
+
+pub struct PostgresDriver {
+    config: tokio_postgres::Config,
+    limits: Limits,
+    pools: Pools<PgManager>,
+}
+impl PostgresDriver {
+    /// `conn` is a libpq connection string or a URL. The server is reached with the first statement. The connections
+    /// are not encrypted: with `sslmode=require` every statement fails.
+    pub fn connect(conn: &str) -> Result<Self, SqlFailure> {
+        let config = conn.parse().map_err(|e: tokio_postgres::Error| {
+            SqlFailure::from_driver("postgres conn parse", e)
+        })?;
         Ok(PostgresDriver {
-            rt,
-            pool,
-            _idle_reaper: idle_reaper,
+            config,
+            limits: Limits::default(),
+            pools: Pools::new(),
         })
     }
-
-    /// Connect from a resolved Phase C [`ResolvedConnectionConfig`] — the [`PoolFactory`] path (#88):
-    /// the pool SIZING (`max_pool` → `deadpool` pool size) is applied AT CONSTRUCTION so the config is
-    /// the SOLE source of the pool cap (a pre-built pool can no longer accept `maxPool`). Connection
-    /// params (host/port/database/user/password) flow from the config.
-    ///
-    /// ## Honest per-driver deviations (documented, not silently dropped)
-    ///   - **`min_pool`**: `deadpool-postgres` has no idle-floor / minimum-warm-connections knob (unlike
-    ///     `pg.Pool`'s `min`). It is a NO-OP here — the SIZING CAP that matters (`max_pool` →
-    ///     `PoolConfig::new(max)`) is honored. (The TS mysql2 factory documents the same for its own
-    ///     `minPool`.)
-    ///   - **`keep_alive` / `keep_alive_initial_delay_millis`**: `tokio-postgres`'s `Config` exposes TCP
-    ///     keepalive via `keepalives(bool)` + `keepalives_idle(Duration)`. These ARE applied here at
-    ///     construction (below), so keepAlive is a real construction knob, not dropped.
     pub fn connect_with_config(config: &ResolvedConnectionConfig) -> Result<Self, SqlFailure> {
         if config.driver != ConfigDialect::Postgres {
-            return Err(driver_failure(format!(
+            return Err(SqlFailure::new(format!(
                 "postgres factory: config driver is {:?}, expected postgres",
                 config.driver
             )));
         }
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|e| driver_failure(format!("postgres runtime: {e}")))?;
-
-        let mut cfg = PgConfig::new();
-        cfg.host = config.host.clone();
-        cfg.port = config.port;
-        cfg.user = config.user.clone();
-        cfg.password = config.password.clone();
-        cfg.dbname = config.database.clone();
-        // keepAlive (construction knob): tokio-postgres TCP keepalive on each pooled connection.
+        let mut pg = tokio_postgres::Config::new();
+        match &config.host {
+            Some(host) => pg.host(host.as_str()),
+            None => pg
+                .host_path("/run/postgresql")
+                .host_path("/var/run/postgresql")
+                .host_path("/tmp"),
+        };
+        if let Some(port) = config.port {
+            pg.port(port);
+        }
+        if let Some(user) = config.user.clone().or_else(|| std::env::var("USER").ok()) {
+            pg.user(user);
+        }
+        if let Some(password) = &config.password {
+            pg.password(password);
+        }
+        if let Some(database) = &config.database {
+            pg.dbname(database.as_str());
+        }
+        pg.keepalives(true);
         if config.keep_alive {
-            cfg.keepalives = Some(true);
-            cfg.keepalives_idle = Some(std::time::Duration::from_millis(
+            pg.keepalives_idle(Duration::from_millis(
                 config.keep_alive_initial_delay_millis,
             ));
         }
-        // SIZING (construction knob): max_pool is the SOLE cap. min_pool has no deadpool equivalent.
-        Self::assemble(
-            rt,
-            cfg,
-            config.max_pool as usize,
-            connect_bound(config.connect_timeout_millis),
-            Duration::from_millis(config.idle_timeout_millis),
-        )
-    }
-
-    pub fn exec_ddl(&self, statements: &[String]) -> Result<(), SqlFailure> {
-        self.rt.block_on(async {
-            let client = self
-                .pool
-                .get()
-                .await
-                .map_err(|e| driver_failure(format!("postgres pool get: {e}")))?;
-            for stmt in statements {
-                client
-                    .batch_execute(stmt)
-                    .await
-                    .map_err(|e| driver_failure(format!("postgres ddl {stmt:?}: {e}")))?;
-            }
-            Ok(())
+        Ok(PostgresDriver {
+            config: pg,
+            limits: Limits::of(config),
+            pools: Pools::new(),
         })
     }
-
-    /// The live pool's current total connection count (deadpool `status().size`) — for the maxPool
-    /// sole-cap live proof (mid-flight `total_connections() <= max_pool`).
+    pub(crate) async fn get(&self) -> Result<PgObject, SqlFailure> {
+        let pool = self
+            .pools
+            .current(&self.limits, || PgManager(self.config.clone()))?;
+        pool.get()
+            .await
+            .map_err(|e| SqlFailure::from_driver("postgres pool get", e))
+    }
+    /// Runs statements that take no values, such as the ones that make a schema.
+    pub async fn exec_ddl(&self, statements: &[String]) -> Result<(), SqlFailure> {
+        let conn = self.get().await?;
+        for sql in statements {
+            conn.client
+                .batch_execute(sql)
+                .await
+                .map_err(|e| SqlFailure::from_driver(&format!("postgres ddl {sql:?}"), e))?;
+        }
+        Ok(())
+    }
     pub fn total_connections(&self) -> usize {
-        self.pool.status().size
+        self.pools.count(|s| s.size)
+    }
+    pub fn idle_connections(&self) -> usize {
+        self.pools.count(|s| s.available)
     }
 }
-
 impl Driver for PostgresDriver {
     fn dialect(&self) -> &'static str {
         "postgres"
     }
+    fn acquire(&self) -> BoxFuture<'_, Result<Box<dyn Connection>, SqlFailure>> {
+        native_only("PostgresDriver")
+    }
+    fn native(&self) -> Option<Native<'_>> {
+        Some(Native::Postgres(self))
+    }
+}
 
-    fn prepare(&self, sql: &str) -> Box<dyn PreparedStatement + '_> {
-        Box::new(PgPrepared {
-            driver: self,
-            sql: sql.to_string(),
-        })
+pub(crate) struct PgManager(tokio_postgres::Config);
+pub(crate) type PgObject = deadpool::managed::Object<PgManager>;
+
+/// One PostgreSQL connection.
+pub(crate) struct PgConn {
+    client: tokio_postgres::Client,
+    /// The prepared statements, by their text: those with `?` placeholders, and those with `$1` ones.
+    statements: [HashMap<String, tokio_postgres::Statement>; 2],
+    zone: Arc<Mutex<Zone>>,
+    /// Moves the bytes of the connection.
+    io: JoinHandle<()>,
+}
+impl Drop for PgConn {
+    fn drop(&mut self) {
+        self.io.abort(); // closes the socket now, whatever the server is still sending
+    }
+}
+impl deadpool::managed::Manager for PgManager {
+    type Type = Box<PgConn>;
+    type Error = tokio_postgres::Error;
+
+    async fn create(&self) -> Result<Box<PgConn>, tokio_postgres::Error> {
+        Box::pin(self.connect()).await // apart, so that the future of every statement does not hold the room for it
     }
 
-    /// Begin a transaction OWNING one pooled connection (§3): check out a `deadpool` connection, BEGIN
-    /// on it, and hand back a [`PgTx`] that runs every tx statement + COMMIT/ROLLBACK on THAT
-    /// connection, releasing it on completion. Concurrent `begin_tx` calls get DISTINCT connections ⇒
-    /// isolated (the old driver-global `writer` slot is gone).
-    fn begin_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-        let conn = self.rt.block_on(async {
-            let client = self
-                .pool
-                .get()
-                .await
-                .map_err(|e| driver_failure(format!("postgres pool get (tx): {e}")))?;
-            client
-                .batch_execute("BEGIN")
-                .await
-                .map_err(|e| driver_failure(format!("postgres BEGIN: {e}")))?;
-            Ok::<_, SqlFailure>(client)
-        })?;
-        Ok(Box::new(PgTx { rt: &self.rt, conn }))
-    }
-
-    /// Check out ONE pooled connection WITHOUT issuing BEGIN (#93 seam-routed tx control): the tx
-    /// runtime pins THIS connection then seam-issues the SET + `BEGIN` + `COMMIT`/`ROLLBACK` on it, so a
-    /// registered middleware observes them. Concurrent `acquire_tx` calls still get DISTINCT pooled
-    /// connections ⇒ the concurrent-tx isolation is UNCHANGED (only WHERE the BEGIN text is issued moved
-    /// into the seam — the connection ownership is identical to [`Driver::begin_tx`]).
-    fn acquire_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-        let conn = self.rt.block_on(async {
-            self.pool
-                .get()
-                .await
-                .map_err(|e| driver_failure(format!("postgres pool get (tx): {e}")))
-        })?;
-        Ok(Box::new(PgTx { rt: &self.rt, conn }))
-    }
-
-    /// Acquire ONE pooled connection with the SESSION-config `setup` statements applied (Phase C / #88
-    /// `configuredPool`): NOT wrapped in a transaction (a session SET is a connection property; and a
-    /// mid-statement `statement_timeout` firing must abort the STATEMENT, not a surrounding tx). Every
-    /// statement of one seam call runs on this connection; `finish` runs the RESET statements (unless
-    /// poisoned) and drops the connection back to the pool.
-    fn session_connection(
+    async fn recycle(
         &self,
-        setup: &[String],
-        reset: &[String],
-    ) -> Result<Box<dyn SessionConnection + '_>, SqlFailure> {
-        let conn = self.rt.block_on(async {
-            let client = self
-                .pool
-                .get()
-                .await
-                .map_err(|e| driver_failure(format!("postgres pool get (session): {e}")))?;
-            for sql in setup {
-                client
-                    .batch_execute(sql)
-                    .await
-                    .map_err(|e| driver_failure(format!("postgres session setup [{sql}]: {e}")))?;
-            }
-            Ok::<_, SqlFailure>(client)
-        })?;
-        Ok(Box::new(PgSession {
-            rt: &self.rt,
-            conn: Some(conn),
-            reset: reset.to_vec(),
+        conn: &mut Box<PgConn>,
+        _: &deadpool::managed::Metrics,
+    ) -> deadpool::managed::RecycleResult<tokio_postgres::Error> {
+        match conn.client.is_closed() {
+            true => Err(deadpool::managed::RecycleError::message(
+                "connection closed",
+            )),
+            false => Ok(()),
+        }
+    }
+}
+impl PgManager {
+    async fn connect(&self) -> Result<Box<PgConn>, tokio_postgres::Error> {
+        let (client, mut io) = self.0.connect(NoTls).await?;
+        // The server reports the session's time zone when it connects, and again when it changes, before it answers
+        // the statement that changed it.
+        let mut reported = io.parameter("TimeZone").unwrap_or("UTC").to_string();
+        let zone = Arc::new(Mutex::new(Zone::named(&reported)));
+        let current = zone.clone();
+        let io = tokio::spawn(async move {
+            // The failure of the connection reaches the statement that waits for it.
+            let _ = std::future::poll_fn(|cx| {
+                let done: Poll<Result<(), _>> = io.poll_unpin(cx);
+                if let Some(name) = io.parameter("TimeZone").filter(|name| *name != reported) {
+                    reported = name.to_string();
+                    *current.lock().unwrap_or_else(PoisonError::into_inner) = Zone::named(name);
+                }
+                done
+            })
+            .await;
+        });
+        Ok(Box::new(PgConn {
+            client,
+            statements: Default::default(),
+            zone,
+            io,
         }))
     }
 }
 
-/// A session-configured PG owned connection (Phase C / #88): the SET statements were applied at
-/// acquisition; `finish` runs the RESET statements (clean) or drops the connection (poison), returning
-/// it to the pool either way (drop returns it). Reuses [`PgTx`]'s param/row machinery for statements.
-struct PgSession<'a> {
-    rt: &'a Runtime,
-    conn: Option<deadpool_postgres::Object>,
-    reset: Vec<String>,
-}
+impl PgConn {
+    /// `generated` says that the placeholders of `sql` are `?`.
+    async fn statement(
+        &mut self,
+        sql: &str,
+        generated: bool,
+    ) -> Result<tokio_postgres::Statement, tokio_postgres::Error> {
+        let prepared = &mut self.statements[usize::from(generated)];
+        if let Some(statement) = prepared.get(sql) {
+            return Ok(statement.clone());
+        }
+        let statement = match generated {
+            true => {
+                self.client
+                    .prepare(&render_placeholders(sql, "postgres"))
+                    .await?
+            }
+            false => self.client.prepare(sql).await?,
+        };
+        prepared.insert(sql.to_string(), statement.clone());
+        Ok(statement)
+    }
 
-impl SessionConnection for PgSession<'_> {
-    fn execute(&mut self, sql: &str, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-        let owned: Vec<PgParam> = params.iter().map(to_pg_param).collect::<Result<_, _>>()?;
-        let refs: Vec<&(dyn ToSql + Sync)> =
-            owned.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
-        let conn = self.conn.as_ref().expect("pg session conn present");
-        self.rt.block_on(async move {
-            let rows = pg_query_cached(conn, sql, refs.as_slice())
-                .await
-                .map_err(|e| pg_err(&format!("postgres session query [{sql}]"), &e))?;
-            pg_rows_to_wire(&rows)
+    pub(crate) async fn rows(
+        &mut self,
+        sql: &str,
+        params: &[&dyn Param],
+        generated: bool,
+    ) -> Result<LiveRows, SqlFailure> {
+        let receive = async {
+            let statement = self.statement(sql, generated).await?;
+            let answer = self
+                .client
+                .query_raw(&statement, params.iter().map(|p| PgBound(*p)))
+                .await?;
+            let mut rows = PgRows {
+                statement,
+                zone: self
+                    .zone
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone(),
+                data: Vec::new(),
+                cells: Vec::new(),
+            };
+            futures_util::pin_mut!(answer);
+            while let Some(row) = answer.try_next().await? {
+                rows.push(&row)?;
+            }
+            Ok(LiveRows::Postgres(rows))
+        };
+        receive.await.map_err(|e: tokio_postgres::Error| {
+            SqlFailure::from_driver(&format!("postgres query [{sql}]"), e)
         })
     }
-    fn run(&mut self, sql: &str, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-        let owned: Vec<PgParam> = params.iter().map(to_pg_param).collect::<Result<_, _>>()?;
-        let refs: Vec<&(dyn ToSql + Sync)> =
-            owned.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
-        let conn = self.conn.as_ref().expect("pg session conn present");
-        let changes = self.rt.block_on(async move {
-            pg_execute_cached(conn, sql, refs.as_slice())
+
+    pub(crate) async fn run(
+        &mut self,
+        sql: &str,
+        params: &[&dyn Param],
+        generated: bool,
+    ) -> Result<RunInfo, SqlFailure> {
+        let execute = async {
+            if params.is_empty() && controls_session(sql) {
+                return self.client.batch_execute(sql).await.map(|()| 0); // in one round trip
+            }
+            let statement = self.statement(sql, generated).await?;
+            self.client
+                .execute_raw(&statement, params.iter().map(|p| PgBound(*p)))
                 .await
-                .map_err(|e| pg_err(&format!("postgres session execute [{sql}]"), &e))
-        })?;
+        };
+        let changes = execute
+            .await
+            .map_err(|e| SqlFailure::from_driver(&format!("postgres execute [{sql}]"), e))?;
         Ok(RunInfo {
             changes: changes as i64,
             last_insert_rowid: 0,
         })
     }
-    fn finish(mut self: Box<Self>, poison: bool) -> Result<(), SqlFailure> {
-        let conn = self.conn.take().expect("pg session conn present");
-        if poison {
-            // A poisoned (possibly aborted-by-timeout) connection: drop it via deadpool's remove-on-
-            // drop path — do NOT return it to the pool clean, and do NOT run a reset (which would fail
-            // on an aborted connection). deadpool returns a dropped Object to the pool; the failed
-            // statement already left the connection in a defined post-error state, so a plain drop is
-            // the safe release (matching the TS `release(conn, destroy=true)` intent — pooled state is
-            // reset by the server on the next checkout's session statements anyway).
-            drop(conn);
-            return Ok(());
+}
+
+/// BEGIN, COMMIT, ROLLBACK, SET, RESET: MySQL does not take these as prepared statements, and PostgreSQL answers them
+/// sooner without.
+fn controls_session(sql: &str) -> bool {
+    let word = sql
+        .trim_start()
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .next()
+        .unwrap_or_default();
+    ["BEGIN", "COMMIT", "ROLLBACK", "SET", "RESET", "START"]
+        .iter()
+        .any(|w| word.eq_ignore_ascii_case(w))
+}
+
+// ── PostgreSQL: the rows ─────────────────────────────────────────────────────
+
+/// The rows a statement returned. The connection has been given back by the time they are read.
+pub enum LiveRows {
+    Postgres(PgRows),
+    Mysql(MyRows),
+}
+impl LiveRows {
+    pub(crate) fn into_wire(self) -> Result<Vec<WireValue>, SqlFailure> {
+        match self {
+            LiveRows::Postgres(rows) => wire_rows(rows.names(), rows.iter(), |row, i| row.wire(i)),
+            LiveRows::Mysql(rows) => wire_rows(rows.names(), rows.iter(), |row, i| row.wire(i)),
         }
-        let reset = std::mem::take(&mut self.reset);
-        self.rt.block_on(async move {
-            for sql in &reset {
-                conn.batch_execute(sql)
-                    .await
-                    .map_err(|e| pg_err(&format!("postgres session reset [{sql}]"), &e))?;
-            }
-            drop(conn); // clean: return to pool
-            Ok(())
-        })
     }
 }
-
-struct PgPrepared<'a> {
-    driver: &'a PostgresDriver,
-    sql: String,
-}
-
-/// An OWNED Postgres transaction connection (§3 per-execution ownership — the rust analogue of v1
-/// `PoolTransaction::Postgres`). Holds ONE `deadpool` connection for the tx's whole span; every
-/// statement + the final COMMIT/ROLLBACK run on it. Dropping the `conn` returns it to the pool.
-struct PgTx<'a> {
-    rt: &'a Runtime,
-    conn: deadpool_postgres::Object,
-}
-
-impl TxConnection for PgTx<'_> {
-    fn execute(&mut self, sql: &str, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-        let owned: Vec<PgParam> = params.iter().map(to_pg_param).collect::<Result<_, _>>()?;
-        let refs: Vec<&(dyn ToSql + Sync)> =
-            owned.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
-        let conn = &self.conn;
-        self.rt.block_on(async move {
-            let rows = pg_query_cached(conn, sql, refs.as_slice())
-                .await
-                .map_err(|e| pg_err(&format!("postgres tx query [{sql}]"), &e))?;
-            pg_rows_to_wire(&rows)
-        })
-    }
-
-    fn run(&mut self, sql: &str, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-        let owned: Vec<PgParam> = params.iter().map(to_pg_param).collect::<Result<_, _>>()?;
-        let refs: Vec<&(dyn ToSql + Sync)> =
-            owned.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
-        let conn = &self.conn;
-        let changes = self.rt.block_on(async move {
-            pg_execute_cached(conn, sql, refs.as_slice())
-                .await
-                .map_err(|e| pg_err(&format!("postgres tx execute [{sql}]"), &e))
-        })?;
-        Ok(RunInfo {
-            changes: changes as i64,
-            last_insert_rowid: 0, // PG has no lastInsertId; the RETURNING path uses execute()'s rows.
-        })
-    }
-
-    fn release(self: Box<Self>, poison: bool) -> Result<(), SqlFailure> {
-        // The COMMIT/ROLLBACK was already seam-issued on this connection. Release = drop the pooled
-        // Object (deadpool returns it to the pool). `poison` ⇒ DESTROY it (do not return a
-        // possibly-broken connection): deadpool's `Object::take` detaches it so its Drop discards the
-        // connection instead of recycling. Dropped inside the runtime for consistency with the async
-        // pool machinery.
-        let PgTx { rt, conn } = *self;
-        rt.block_on(async move {
-            if poison {
-                let inner = deadpool_postgres::Object::take(conn);
-                drop(inner); // detached from the pool ⇒ destroyed, never recycled.
-            } else {
-                drop(conn); // returned to the pool clean.
-            }
+fn wire_rows<'r, R>(
+    names: impl Iterator<Item = &'r str>,
+    rows: impl Iterator<Item = R>,
+    cell: impl Fn(&R, usize) -> Result<Option<WireValue>, SqlFailure>,
+) -> Result<Vec<WireValue>, SqlFailure> {
+    let names: Vec<&'static str> = names.map(intern_wire_key).collect();
+    let row = |row: R| {
+        let entries = names.iter().enumerate().map(|(i, name)| {
+            Ok((
+                Cow::Borrowed(*name),
+                cell(&row, i)?.unwrap_or(WireValue::Null),
+            ))
         });
+        Ok(WireValue::Row(WireRow {
+            entries: entries.collect::<Result<_, SqlFailure>>()?,
+        }))
+    };
+    rows.map(row).collect()
+}
+
+/// The cells of all rows, one after the other in one buffer.
+///
+/// A `tokio_postgres::Row` owns an allocation. A list of them is freed on another thread than the one that received
+/// it whenever the task has moved in between, and under load each of those frees waits for the lock of the other
+/// thread's memory. So a row is copied here as it arrives, and freed at once.
+pub struct PgRows {
+    statement: tokio_postgres::Statement,
+    zone: Zone,
+    data: Vec<u8>,
+    cells: Vec<PgCell>,
+}
+#[derive(Clone, Copy)]
+struct PgCell {
+    at: usize,
+    len: i32, // negative: NULL. The server limits a value to 1 GB
+}
+struct Raw<'a>(&'a [u8]);
+impl<'a> FromSql<'a> for Raw<'a> {
+    fn from_sql(
+        _: &PgType,
+        raw: &'a [u8],
+    ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
+        Ok(Raw(raw))
+    }
+    fn accepts(_: &PgType) -> bool {
+        true
+    }
+}
+impl PgRows {
+    fn push(&mut self, row: &tokio_postgres::Row) -> Result<(), tokio_postgres::Error> {
+        for i in 0..row.len() {
+            let at = self.data.len();
+            let len = match row.try_get::<_, Option<Raw>>(i)? {
+                Some(Raw(raw)) => {
+                    self.data.extend_from_slice(raw);
+                    raw.len() as i32
+                }
+                None => -1,
+            };
+            self.cells.push(PgCell { at, len });
+        }
         Ok(())
     }
-
-    fn commit(self: Box<Self>) -> Result<(), SqlFailure> {
-        let conn = self.conn;
-        self.rt.block_on(async move {
-            conn.batch_execute("COMMIT")
-                .await
-                .map_err(|e| pg_err("postgres COMMIT", &e))
-        })
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.statement.columns().iter().map(|c| c.name())
     }
-
-    fn rollback(self: Box<Self>) -> Result<(), SqlFailure> {
-        let conn = self.conn;
-        self.rt.block_on(async move {
-            conn.batch_execute("ROLLBACK")
-                .await
-                .map_err(|e| pg_err("postgres ROLLBACK", &e))
-        })
+    pub(crate) fn len(&self) -> usize {
+        self.cells.len() / self.statement.columns().len().max(1)
+    }
+    pub(crate) fn iter(&self) -> impl Iterator<Item = PgRow<'_>> {
+        self.cells
+            .chunks_exact(self.statement.columns().len().max(1))
+            .map(|cells| PgRow {
+                rows: self,
+                columns: self.statement.columns(),
+                cells,
+            })
     }
 }
-
-/// An owned param that implements `tokio_postgres::types::ToSql` for the shapes render emits: the
-/// scalar values, plus a homogeneous ARRAY for a no-cast `= ANY($1)` IN-list / relation-batch
-/// `= ANY($1::T[])` (#46 — the authored PG IN-list binds the list as ONE array param, letting PG
-/// infer the element type from the column: int / uuid / empty).
-#[derive(Debug)]
-enum PgParam {
-    Null,
-    Bool(bool),
-    Int(i64),
-    Float(f64),
-    Str(String),
-    Array(Vec<PgParam>),
+#[derive(Clone, Copy)]
+pub(crate) struct PgRow<'a> {
+    rows: &'a PgRows,
+    columns: &'a [tokio_postgres::Column],
+    cells: &'a [PgCell],
 }
-
-impl ToSql for PgParam {
-    fn to_sql(
+impl PgRow<'_> {
+    #[inline(always)]
+    pub(crate) fn read<T>(
         &self,
-        ty: &PgType,
-        out: &mut tokio_postgres::types::private::BytesMut,
-    ) -> Result<tokio_postgres::types::IsNull, Box<dyn std::error::Error + Sync + Send>> {
-        // Every arm writes the binary form of `ty` itself, holding EXACTLY the bound value; a value
-        // `ty` cannot hold, or a (value, type) pair no arm encodes, fails the bind (#349). Writing a
-        // narrowed value or another type's bytes instead makes the server read a different value —
-        // `as i32` turned id 4294967298 into row 2, raw i64 bytes in a NUMERIC slot read as 0.00.
-        match self {
-            PgParam::Null => Ok(tokio_postgres::types::IsNull::Yes),
-            PgParam::Bool(b) if *ty == PgType::BOOL => b.to_sql(ty, out),
-            // Serialize the integer in the type PG inferred for the param: bc has one i64 int, but
-            // PG's binary protocol requires the exact width (int2/int4/int8) — and a value outside
-            // that width is an error, as the server's own cast reports "integer out of range".
-            PgParam::Int(i) => match *ty {
-                PgType::INT2 => i16::try_from(*i)
-                    .map_err(|_| unbindable(self, ty))?
-                    .to_sql(ty, out),
-                PgType::INT4 => i32::try_from(*i)
-                    .map_err(|_| unbindable(self, ty))?
-                    .to_sql(ty, out),
-                PgType::INT8 => i.to_sql(ty, out),
-                PgType::NUMERIC => rust_decimal::Decimal::from(*i).to_sql(ty, out),
-                // A float target holds the integer only when the float is that integer exactly.
-                PgType::FLOAT4 if (*i as f32) as i128 == i128::from(*i) => {
-                    (*i as f32).to_sql(ty, out)
-                }
-                PgType::FLOAT8 if (*i as f64) as i128 == i128::from(*i) => {
-                    (*i as f64).to_sql(ty, out)
-                }
-                // A text target (e.g. text created_at) — bind the decimal text so the server
-                // coerces it exactly as it would a literal.
-                _ if <&str as ToSql>::accepts(ty) => i.to_string().to_sql(ty, out),
-                _ => Err(unbindable(self, ty)),
-            },
-            PgParam::Float(f) => match *ty {
-                PgType::FLOAT8 => f.to_sql(ty, out),
-                // float8 → float4 rounds to the nearest float4, as PG's own cast does; like that
-                // cast, a finite value that overflows to infinity or underflows to zero fails.
-                PgType::FLOAT4 => {
-                    let narrowed = *f as f32;
-                    if f.is_finite() && (narrowed.is_infinite() || (narrowed == 0.0 && *f != 0.0)) {
-                        return Err(unbindable(self, ty));
-                    }
-                    narrowed.to_sql(ty, out)
-                }
-                // An integer target holds the float only when it is finite, integral and in range;
-                // the width check is the Int arm's (`*f as i128` is exact for an integral |f| <
-                // 2^127 and saturates beyond, which `i64::try_from` then rejects).
-                PgType::INT2 | PgType::INT4 | PgType::INT8 if f.is_finite() && f.fract() == 0.0 => {
-                    let n = i64::try_from(*f as i128).map_err(|_| unbindable(self, ty))?;
-                    PgParam::Int(n).to_sql(ty, out)
-                }
-                // A `numeric` target (`= ANY($1)` over a NUMERIC/DECIMAL column, #46 item 4): PG
-                // infers `numeric[]` and expects each element in NUMERIC binary — a bare f64 into a
-                // numeric slot fails ("db error"). Encode the exact NUMERIC via rust_decimal.
-                PgType::NUMERIC => {
-                    let d = rust_decimal::Decimal::try_from(*f).map_err(
-                        |e| -> Box<dyn std::error::Error + Sync + Send> {
-                            format!("scp pg driver: numeric param {f} not representable: {e}")
-                                .into()
-                        },
-                    )?;
-                    d.to_sql(ty, out)
-                }
-                _ => Err(unbindable(self, ty)),
-            },
-            // A UUID column/element: PG's binary protocol expects the 16-byte form, and
-            // `String::to_sql` only accepts text types — so serialize the canonical hex string to
-            // its 16 bytes. This keeps the authored no-cast `= ANY($1)` form (#46 uuid IN-list): PG
-            // infers `uuid[]` from the column, and each element binds as a real uuid.
-            PgParam::Str(s) if *ty == PgType::UUID => {
-                let bytes = uuid_text_to_bytes(s).ok_or_else(
-                    || -> Box<dyn std::error::Error + Sync + Send> {
-                        format!("scp pg driver: malformed uuid text {s:?}").into()
-                    },
-                )?;
-                out.extend_from_slice(&bytes);
-                Ok(tokio_postgres::types::IsNull::No)
-            }
-            // A timestamp/date target (`= ANY($1)` over a TIMESTAMP/DATE column, #46 item 4): PG
-            // infers `timestamp[]` and expects TIMESTAMP binary — `String::to_sql` only accepts text
-            // types and fails. Parse the text ([`parse_timestamp`]) and bind the native temporal
-            // (tokio-postgres with-chrono-0_4 encodes the binary form).
-            PgParam::Str(s) if matches!(*ty, PgType::TIMESTAMP | PgType::TIMESTAMPTZ) => {
-                parse_timestamp(s, *ty == PgType::TIMESTAMPTZ)
-                    .map_err(|e| -> Box<dyn std::error::Error + Sync + Send> {
-                        format!("scp pg driver: malformed timestamp text {s:?}: {e}").into()
-                    })?
-                    .to_sql(ty, out)
-            }
-            PgParam::Str(s) if *ty == PgType::DATE => {
-                let d = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(
-                    |e| -> Box<dyn std::error::Error + Sync + Send> {
-                        format!("scp pg driver: malformed date text {s:?}: {e}").into()
-                    },
-                )?;
-                d.to_sql(ty, out)
-            }
-            // The types whose binary form IS the UTF-8 text: the text-like set tokio-postgres's own
-            // `&str` accepts (text / varchar / bpchar / name / unknown / citext / ltree…), `json`,
-            // and an enum (its label). Not `jsonb`, whose binary form starts with a version byte.
-            PgParam::Str(s)
-                if <&str as ToSql>::accepts(ty)
-                    || *ty == PgType::JSON
-                    || matches!(ty.kind(), Kind::Enum(_)) =>
-            {
-                s.to_sql(ty, out)
-            }
-            // A `= ANY($1)` / `= ANY($1::T[])` array param: `ty` is the ARRAY type PG inferred from
-            // the column (e.g. `_int4`, `_uuid`, `_text`). Delegate to tokio-postgres's slice array
-            // serialization, which reads `ty.kind() == Array(member)` and serializes each element in
-            // the width the column's element type expects (the same width-aware path the scalars use
-            // above, since each element is itself a `PgParam` whose `to_sql` sees the member type).
-            // Only for an array `ty`: the slice serializer panics on any other.
-            PgParam::Array(elems) if matches!(ty.kind(), Kind::Array(_)) => elems
-                .as_slice()
-                .to_sql(ty, out)
-                .map(|_| tokio_postgres::types::IsNull::No),
-            _ => Err(unbindable(self, ty)),
+        i: usize,
+        read: impl Fn(&PgType, &[u8], &Zone) -> Option<T>,
+    ) -> Read<T> {
+        let (Some(column), Some(cell)) = (self.columns.get(i), self.cells.get(i)) else {
+            return Read::Other;
+        };
+        if cell.len < 0 {
+            return Read::Null;
+        }
+        let raw = &self.rows.data[cell.at..cell.at + cell.len as usize];
+        read(column.type_(), raw, &self.rows.zone).map_or(Read::Other, Read::Value)
+    }
+    /// The cell as a wire value, whatever its type; `None` when there is no such column.
+    pub(crate) fn wire(&self, i: usize) -> Result<Option<WireValue>, SqlFailure> {
+        let Some(column) = self.columns.get(i) else {
+            return Ok(None);
+        };
+        match self.read(i, pg_wire) {
+            Read::Value(v) => Ok(Some(v)),
+            Read::Null => Ok(Some(WireValue::Null)),
+            Read::Other => Err(SqlFailure::new(format!(
+                "postgres read col {}: the type {} is not supported",
+                column.name(),
+                column.type_()
+            ))),
         }
     }
-    // Every type is accepted because a NULL binds to any of them. Whether a non-NULL value has an
-    // exact encoding as `ty` depends on the value, so `to_sql` decides it and fails the bind when not.
-    fn accepts(_ty: &PgType) -> bool {
+}
+
+#[inline(always)]
+fn from<'a, T: FromSql<'a>>(ty: &PgType, raw: &'a [u8]) -> Option<T> {
+    T::from_sql(ty, raw).ok()
+}
+#[inline(always)]
+pub(crate) fn pg_int(ty: &PgType, raw: &[u8], _: &Zone) -> Option<i64> {
+    match *ty {
+        PgType::INT8 => from(ty, raw),
+        PgType::INT4 => from::<i32>(ty, raw).map(i64::from),
+        PgType::INT2 => from::<i16>(ty, raw).map(i64::from),
+        PgType::OID => from::<u32>(ty, raw).map(i64::from),
+        _ => None,
+    }
+}
+#[inline(always)]
+pub(crate) fn pg_float(ty: &PgType, raw: &[u8], _: &Zone) -> Option<f64> {
+    match *ty {
+        PgType::FLOAT8 => from(ty, raw),
+        PgType::FLOAT4 => from(ty, raw).map(widen),
+        _ => None,
+    }
+}
+/// A 4-byte float as the shortest decimal that names it: 1.1, not 1.100000023841858.
+fn widen(f: f32) -> f64 {
+    f.to_string().parse().unwrap_or_else(|_| f64::from(f))
+}
+#[inline(always)]
+pub(crate) fn pg_bool(ty: &PgType, raw: &[u8], _: &Zone) -> Option<bool> {
+    (*ty == PgType::BOOL).then(|| from(ty, raw)).flatten()
+}
+#[inline(always)]
+pub(crate) fn pg_string(ty: &PgType, raw: &[u8], zone: &Zone) -> Option<String> {
+    match *ty {
+        PgType::VARCHAR | PgType::TEXT => utf8(raw),
+        _ => pg_text(ty, raw, zone),
+    }
+}
+fn utf8(raw: &[u8]) -> Option<String> {
+    std::str::from_utf8(raw).ok().map(str::to_string)
+}
+/// The server's text of a value whose binary form is not its text.
+fn pg_text(ty: &PgType, raw: &[u8], zone: &Zone) -> Option<String> {
+    let int = |at: usize| {
+        raw.get(at..at + 4)
+            .map(|b| i32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let long = || from::<i64>(&PgType::INT8, raw.get(..8)?);
+    match *ty {
+        PgType::NUMERIC => numeric_text(raw),
+        PgType::TIMESTAMP => long().map(temporal::pg_timestamp),
+        PgType::TIMESTAMPTZ => long().map(|at| temporal::pg_timestamptz(at, zone)),
+        PgType::DATE => int(0).map(temporal::pg_date),
+        PgType::TIME => long().map(temporal::pg_time),
+        PgType::TIMETZ => Some(temporal::pg_timetz(long()?, int(8)?)),
+        PgType::INTERVAL => Some(temporal::pg_interval(long()?, int(8)?, int(12)?)),
+        PgType::UUID => uuid_text(raw),
+        PgType::MONEY => long().map(money_text),
+        PgType::JSON => utf8(raw),
+        PgType::JSONB => utf8(raw.strip_prefix(&[1])?), // the version of the format
+        _ if matches!(ty.kind(), Kind::Enum(_)) || <String as FromSql>::accepts(ty) => utf8(raw),
+        _ => None,
+    }
+}
+/// The elements of a one-dimensional array; `None` when one is NULL, or not of the type.
+pub(crate) fn pg_list<T>(
+    ty: &PgType,
+    raw: &[u8],
+    zone: &Zone,
+    element: impl Fn(&PgType, &[u8], &Zone) -> Option<T>,
+) -> Option<Vec<T>> {
+    let Kind::Array(member) = ty.kind() else {
+        return None;
+    };
+    from::<Vec<Option<Raw>>>(ty, raw)?
+        .into_iter()
+        .map(|e| element(member, e?.0, zone))
+        .collect()
+}
+fn pg_wire(ty: &PgType, raw: &[u8], zone: &Zone) -> Option<WireValue> {
+    if let Kind::Array(member) = ty.kind() {
+        let items = from::<Vec<Option<Raw>>>(ty, raw)?
+            .into_iter()
+            .map(|e| e.map_or(Some(WireValue::Null), |e| pg_wire(member, e.0, zone)));
+        return Some(WireValue::List(WireList {
+            items: items.collect::<Option<_>>()?,
+        }));
+    }
+    (pg_int(ty, raw, zone).map(WireValue::int))
+        .or_else(|| pg_float(ty, raw, zone).map(WireValue::float))
+        .or_else(|| pg_bool(ty, raw, zone).map(WireValue::Bool))
+        .or_else(|| pg_string(ty, raw, zone).map(|s| WireValue::Str(s.into())))
+}
+
+/// `numeric`: groups of 4 decimal digits, the first of which has the weight 10000^`weight`.
+fn numeric_text(raw: &[u8]) -> Option<String> {
+    let short = |i: usize| {
+        raw.get(i * 2..i * 2 + 2)
+            .map(|b| u16::from_be_bytes([b[0], b[1]]))
+    };
+    let (count, weight, sign, scale) = (
+        i32::from(short(0)?),
+        i32::from(short(1)? as i16),
+        short(2)?,
+        usize::from(short(3)?),
+    );
+    let mut out = String::with_capacity(count as usize * 4 + scale + 4);
+    match sign {
+        0x0000 => {}
+        0x4000 => out.push('-'),
+        0xC000 => return Some("NaN".into()),
+        0xD000 => return Some("Infinity".into()),
+        0xF000 => return Some("-Infinity".into()),
+        _ => return None,
+    }
+    let group = |i: i32| {
+        if (0..count).contains(&i) {
+            short(4 + i as usize)
+        } else {
+            Some(0)
+        }
+    };
+    if weight < 0 {
+        out.push('0');
+    }
+    for i in 0..=weight {
+        let digits = group(i)?;
+        out += &if i == 0 {
+            digits.to_string()
+        } else {
+            format!("{digits:04}")
+        };
+    }
+    if scale > 0 {
+        out.push('.');
+        let end = out.len() + scale;
+        let mut i = weight + 1;
+        while out.len() < end {
+            out += &format!("{:04}", group(i)?);
+            i += 1;
+        }
+        out.truncate(end);
+    }
+    Some(out)
+}
+fn uuid_text(raw: &[u8]) -> Option<String> {
+    let mut out = String::with_capacity(36);
+    for (i, byte) in <[u8; 16]>::try_from(raw).ok()?.into_iter().enumerate() {
+        if [4, 6, 8, 10].contains(&i) {
+            out.push('-');
+        }
+        for digit in [byte >> 4, byte & 15] {
+            out.push(char::from_digit(u32::from(digit), 16)?);
+        }
+    }
+    Some(out)
+}
+/// `money` in the server's default locale: `-$1,234.50`.
+fn money_text(cents: i64) -> String {
+    let (units, cents_left) = (cents.unsigned_abs() / 100, cents.unsigned_abs() % 100);
+    let digits = units.to_string();
+    let mut out = String::from(if cents < 0 { "-$" } else { "$" });
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out + &format!(".{cents_left:02}")
+}
+
+// ── PostgreSQL: the values of a statement ────────────────────────────────────
+
+pub use tokio_postgres::types::{Format as PgFormat, Type as PgType};
+pub type PgOut = tokio_postgres::types::private::BytesMut;
+pub type PgWritten = Result<IsNull, Box<dyn std::error::Error + Sync + Send>>;
+
+/// A value, written for the type the server gave its parameter.
+///
+/// A value of another kind than the parameter's type is sent as text, which the server converts as it would a literal:
+/// a text for a `uuid`, a `numeric`, a `jsonb` or a `timestamptz`, read in the session's time zone.
+struct PgBound<'a>(&'a dyn Param);
+impl std::fmt::Debug for PgBound<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}", self.0.to_value())
+    }
+}
+impl ToSql for PgBound<'_> {
+    fn to_sql(&self, ty: &PgType, out: &mut PgOut) -> PgWritten {
+        self.0.postgres(ty, out)
+    }
+    fn accepts(_: &PgType) -> bool {
+        true // `to_sql` fails where a value does not fit
+    }
+    fn encode_format(&self, ty: &PgType) -> PgFormat {
+        self.0.postgres_format(ty)
+    }
+    tokio_postgres::types::to_sql_checked!();
+}
+/// An element of an array in the binary form.
+struct PgElement<'a, T>(&'a T);
+impl<T> std::fmt::Debug for PgElement<'_, T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("array element")
+    }
+}
+impl<T: Param> ToSql for PgElement<'_, T> {
+    fn to_sql(&self, ty: &PgType, out: &mut PgOut) -> PgWritten {
+        self.0.postgres(ty, out)
+    }
+    fn accepts(_: &PgType) -> bool {
         true
     }
     tokio_postgres::types::to_sql_checked!();
 }
 
-/// The bind error for a value `ty` cannot hold exactly, or a (value, type) pair no
-/// [`PgParam::to_sql`] arm encodes.
-fn unbindable(p: &PgParam, ty: &PgType) -> Box<dyn std::error::Error + Sync + Send> {
-    format!("scp pg driver: {p:?} has no exact encoding as a {ty} parameter").into()
+fn binary_if(binary: bool) -> PgFormat {
+    if binary {
+        PgFormat::Binary
+    } else {
+        PgFormat::Text
+    }
+}
+pub(crate) fn text_format(ty: &PgType) -> PgFormat {
+    binary_if(matches!(*ty, PgType::TEXT | PgType::VARCHAR)) // where the two are the same; only an array tells them apart
+}
+pub(crate) fn int_format(ty: &PgType) -> PgFormat {
+    binary_if(matches!(
+        *ty,
+        PgType::INT2 | PgType::INT4 | PgType::INT8 | PgType::FLOAT4 | PgType::FLOAT8
+    ))
+}
+pub(crate) fn float_format(ty: &PgType) -> PgFormat {
+    int_format(ty)
+}
+pub(crate) fn bool_format(ty: &PgType) -> PgFormat {
+    binary_if(*ty == PgType::BOOL)
+}
+pub(crate) fn list_format<T: Param>(list: &[T], ty: &PgType) -> PgFormat {
+    let Kind::Array(member) = ty.kind() else {
+        return PgFormat::Text;
+    };
+    binary_if(
+        list.iter()
+            .all(|v| matches!(v.postgres_format(member), PgFormat::Binary)),
+    )
 }
 
-/// A `uuid` column read as its canonical text. tokio-postgres has no built-in `String`
-/// `FromSql` for `uuid` (that needs the `uuid` crate feature), so read the raw 16 bytes and format
-/// the canonical `8-4-4-4-12` hex — the SAME uuid-as-text form SQLite/MySQL return, so the assembled
-/// row encodes identically across dialects.
-struct PgUuidText(String);
-
-impl<'a> tokio_postgres::types::FromSql<'a> for PgUuidText {
-    fn from_sql(
-        _ty: &PgType,
-        raw: &'a [u8],
-    ) -> Result<Self, Box<dyn std::error::Error + Sync + Send>> {
-        if raw.len() != 16 {
-            return Err(format!(
-                "scp pg driver: uuid column is {} bytes (expected 16)",
-                raw.len()
-            )
-            .into());
+pub(crate) fn write_text(v: &str, out: &mut PgOut) -> PgWritten {
+    out.extend_from_slice(v.as_bytes());
+    Ok(IsNull::No)
+}
+/// An integer that its parameter cannot hold exactly is a failure: rounded, it would name another row.
+pub(crate) fn write_int(v: i64, ty: &PgType, out: &mut PgOut) -> PgWritten {
+    match *ty {
+        PgType::INT8 => v.to_sql(ty, out),
+        PgType::INT4 => i32::try_from(v)
+            .map_err(|_| inexact(v, ty))?
+            .to_sql(ty, out),
+        PgType::INT2 => i16::try_from(v)
+            .map_err(|_| inexact(v, ty))?
+            .to_sql(ty, out),
+        PgType::FLOAT8 if (v as f64) as i128 == i128::from(v) => (v as f64).to_sql(ty, out),
+        PgType::FLOAT4 if (v as f32) as i128 == i128::from(v) => (v as f32).to_sql(ty, out),
+        PgType::FLOAT8 | PgType::FLOAT4 => Err(inexact(v, ty)),
+        _ => write_text(&v.to_string(), out),
+    }
+}
+pub(crate) fn write_float(v: f64, ty: &PgType, out: &mut PgOut) -> PgWritten {
+    match *ty {
+        PgType::FLOAT8 => v.to_sql(ty, out),
+        // To the nearest, as the server's own cast; what overflows or vanishes fails, as there.
+        PgType::FLOAT4 => {
+            let narrow = v as f32;
+            if v.is_finite() && (narrow.is_infinite() || (narrow == 0.0 && v != 0.0)) {
+                return Err(inexact(v, ty));
+            }
+            narrow.to_sql(ty, out)
         }
-        let h = |b: u8| format!("{b:02x}");
-        let hex: String = raw.iter().map(|b| h(*b)).collect();
-        // Insert hyphens at the canonical 8-4-4-4-12 boundaries.
-        let text = format!(
-            "{}-{}-{}-{}-{}",
-            &hex[0..8],
-            &hex[8..12],
-            &hex[12..16],
-            &hex[16..20],
-            &hex[20..32],
-        );
-        Ok(PgUuidText(text))
-    }
-
-    fn accepts(ty: &PgType) -> bool {
-        *ty == PgType::UUID
+        PgType::INT2 | PgType::INT4 | PgType::INT8 => match i64::try_from(v as i128) {
+            Ok(whole) if v.is_finite() && v.fract() == 0.0 => write_int(whole, ty, out),
+            _ => Err(inexact(v, ty)),
+        },
+        _ => write_text(&crate::rt::pg_float_text(v), out),
     }
 }
-
-/// Parse a canonical UUID text (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`, hyphens optional) to its 16
-/// raw bytes — the wire form PG's binary `uuid` param expects. Returns `None` on a malformed input.
-///
-/// Reads the input as BYTES, one ASCII hex digit each: any other byte (a sign, a non-hex letter,
-/// any byte of a multi-byte character) is malformed. Slicing the `str` at byte offsets panicked
-/// when an offset fell inside a character (#350).
-fn uuid_text_to_bytes(s: &str) -> Option<[u8; 16]> {
-    let mut digits = s
-        .bytes()
-        .filter(|b| *b != b'-')
-        .map(|b| char::from(b).to_digit(16));
-    let mut bytes = [0u8; 16];
-    for b in bytes.iter_mut() {
-        let hi = digits.next()??;
-        let lo = digits.next()??;
-        *b = (hi * 16 + lo) as u8;
-    }
-    if digits.next().is_some() {
-        return None;
-    }
-    Some(bytes)
-}
-
-fn to_pg_param(v: &Value) -> Result<PgParam, SqlFailure> {
-    match v {
-        Value::Null => Ok(PgParam::Null),
-        Value::Bool(b) => Ok(PgParam::Bool(*b)),
-        Value::Int(i) => Ok(PgParam::Int(*i)),
-        Value::Float(f) => Ok(PgParam::Float(*f)),
-        Value::Str(s) => Ok(PgParam::Str(s.clone())),
-        // A no-cast `= ANY($1)` IN-list / relation-batch `= ANY($1::T[])` binds the list as ONE
-        // array param (#46) — recurse to build the homogeneous element vector.
-        Value::Arr(elems) => Ok(PgParam::Array(
-            elems
-                .iter()
-                .map(to_pg_param)
-                .collect::<Result<Vec<_>, _>>()?,
-        )),
-        other => Err(driver_failure(format!(
-            "scp pg driver: a {} reached the param binder (expected a scalar or array)",
-            other.type_name()
-        ))),
+pub(crate) fn write_bool(v: bool, ty: &PgType, out: &mut PgOut) -> PgWritten {
+    match *ty {
+        PgType::BOOL => v.to_sql(ty, out),
+        _ => write_text(if v { "true" } else { "false" }, out),
     }
 }
-
-/// Read `YYYY-MM-DD[( |T)HH:MM:SS[.ffffff][offset]]`, the offset `Z`, `±HH`, `±HHMM` or `±HH:MM`. As in
-/// PostgreSQL, a text with an offset is an instant to a TIMESTAMPTZ (`zoned`), here its UTC wall clock, and to
-/// a TIMESTAMP the wall clock it shows. A text without one is taken as it is.
-fn parse_timestamp(text: &str, zoned: bool) -> chrono::ParseResult<chrono::NaiveDateTime> {
-    use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime};
-    let text = text.replacen('T', " ", 1);
-    if let Ok(at) = DateTime::parse_from_str(&text, "%Y-%m-%d %H:%M:%S%.f%#z") {
-        return Ok(if zoned {
-            at.naive_utc()
-        } else {
-            at.naive_local()
-        });
+/// An array parameter takes an array, a JSON one (`json_array_elements(?::json)`) the JSON text of the list.
+pub(crate) fn write_list<T: Key>(list: &[T], ty: &PgType, out: &mut PgOut) -> PgWritten {
+    if !matches!(ty.kind(), Kind::Array(_)) {
+        return write_text(&crate::rt::json(list, Key::json), out);
     }
-    NaiveDateTime::parse_from_str(&text, "%Y-%m-%d %H:%M:%S%.f").or_else(|_| {
-        NaiveDate::parse_from_str(&text, "%Y-%m-%d").map(|d| d.and_time(NaiveTime::MIN))
-    })
-}
-
-/// The canonical text of a timestamp cell, as PostgreSQL prints it: `YYYY-MM-DD HH:MM:SS`, with its
-/// sub-second digits (at most 6, no trailing zero) when it has any.
-fn timestamp_text(at: chrono::NaiveDateTime) -> String {
-    let text = at.format("%Y-%m-%d %H:%M:%S%.6f").to_string();
-    text.trim_end_matches('0').trim_end_matches('.').to_string()
-}
-
-/// Decode one Postgres column DIRECTLY into the BC-owned [`WireValue`] (one-pass row assembly — no bc
-/// [`Value`] detour), matching the SQLite conformance row encoding. Numbers ride as raw decimal text
-/// ([`WireValue::int`]/[`WireValue::float`]); dates/uuid canonicalize to their text form; NULL → [`WireValue::Null`].
-fn pg_cell_to_wire(row: &tokio_postgres::Row, idx: usize) -> Result<WireValue, SqlFailure> {
-    let col = &row.columns()[idx];
-    let ty = col.type_();
-    let v = match *ty {
-        PgType::INT2 => row
-            .try_get::<_, Option<i16>>(idx)
-            .map(|o| o.map(|i| WireValue::int(i as i64))),
-        PgType::INT4 => row
-            .try_get::<_, Option<i32>>(idx)
-            .map(|o| o.map(|i| WireValue::int(i as i64))),
-        PgType::INT8 => row
-            .try_get::<_, Option<i64>>(idx)
-            .map(|o| o.map(WireValue::int)),
-        PgType::FLOAT4 => row
-            .try_get::<_, Option<f32>>(idx)
-            .map(|o| o.map(|f| WireValue::float(f as f64))),
-        PgType::FLOAT8 => row
-            .try_get::<_, Option<f64>>(idx)
-            .map(|o| o.map(WireValue::float)),
-        PgType::BOOL => row
-            .try_get::<_, Option<bool>>(idx)
-            .map(|o| o.map(WireValue::Bool)),
-        // A `uuid` column: tokio-postgres has no String FromSql for uuid, so read the raw 16 bytes
-        // and format the canonical text — matching the SQLite/MySQL uuid-as-text row encoding.
-        PgType::UUID => row
-            .try_get::<_, Option<PgUuidText>>(idx)
-            .map(|o| o.map(|u| WireValue::Str(u.0.into()))),
-        // TIMESTAMP/DATE columns: tokio-postgres has no `String` FromSql for a temporal type, so read
-        // the native chrono value and canonicalize to the SAME `YYYY-MM-DD HH:MM:SS` text the seed +
-        // the SQLite/MySQL read use (the bind path above parses this exact form). date→canonical string
-        // is the v2 read contract (a TIMESTAMP column round-trips as its text, never a driver-native type).
-        PgType::TIMESTAMP => row
-            .try_get::<_, Option<chrono::NaiveDateTime>>(idx)
-            .map(|o| o.map(|d| WireValue::Str(timestamp_text(d).into()))),
-        PgType::TIMESTAMPTZ => row
-            .try_get::<_, Option<chrono::DateTime<chrono::Utc>>>(idx)
-            .map(|o| o.map(|d| WireValue::Str(timestamp_text(d.naive_utc()).into()))),
-        PgType::DATE => row
-            .try_get::<_, Option<chrono::NaiveDate>>(idx)
-            .map(|o| o.map(|d| WireValue::Str(d.format("%Y-%m-%d").to_string().into()))),
-        _ => row
-            .try_get::<_, Option<String>>(idx)
-            .map(|o| o.map(|t| WireValue::Str(t.into()))),
+    if matches!(list_format(list, ty), PgFormat::Binary) {
+        return list
+            .iter()
+            .map(PgElement)
+            .collect::<Vec<_>>()
+            .to_sql(ty, out);
     }
-    .map_err(|e| driver_failure(format!("postgres read col {}: {e}", col.name())))?;
-    Ok(v.unwrap_or(WireValue::Null))
-}
-
-fn pg_rows_to_wire(rows: &[tokio_postgres::Row]) -> Result<Vec<WireValue>, SqlFailure> {
-    let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
-        let mut entries: Vec<(std::borrow::Cow<'static, str>, WireValue)> =
-            Vec::with_capacity(row.columns().len());
-        for (i, col) in row.columns().iter().enumerate() {
-            entries.push((col.name().to_string().into(), pg_cell_to_wire(row, i)?));
+    let mut text = String::from("{");
+    for (i, v) in list.iter().enumerate() {
+        text.push_str(if i > 0 { "," } else { "" });
+        if v.is_null() {
+            text.push_str("NULL");
+            continue;
         }
-        out.push(WireValue::Row(WireRow { entries }));
-    }
-    Ok(out)
-}
-
-// ── Prepared-statement caching (perf, mirrors the Go stmt-cache fix) ─────────────
-//
-// tokio-postgres PREPAREs a fresh unnamed server-side statement on EVERY `client.query(&str, …)` /
-// `client.execute(&str, …)` call (an extra Parse round-trip per op, the dominant cost the crosslang
-// bench flagged — Rust pg/mysql ~2× the other langs). A pre-`prepare()`d [`tokio_postgres::Statement`]
-// reused across calls skips the re-Parse. deadpool-postgres already ships the exact per-connection
-// cache we need: [`deadpool_postgres::Client::prepare_cached`] keeps a `StatementCache` keyed by SQL
-// (+ inferred param types) that LIVES ON THE POOLED CONNECTION — so it survives checkout/release and is
-// automatically per-connection (a `Statement` is bound to the backend it was Parsed on; deadpool's
-// cache is attached to each `Object` and returns to the pool with it).
-//
-// Correctness: the SAME SQL text is Parsed and the SAME params are Bound — the rows returned are
-// BYTE-IDENTICAL to the un-prepared path (conformance/livedb unchanged). No RETURNING carve-out is
-// needed for Postgres: PG has NATIVE RETURNING, so a RETURNING insert/update runs its exact SQL through
-// the prepared path just like a plain SELECT (unlike MySQL, whose RETURNING is emulated at a layer a
-// prepared statement would bypass — see the MySQL section). Tx-control (BEGIN/COMMIT/ROLLBACK) and the
-// session SET/RESET statements go through `batch_execute` (simple query protocol), NOT this cached
-// query/execute path, so they are untouched — matching the Go fix's tx-control exclusion.
-//
-// Scoping: works uniformly for the non-tx pooled read/write path (a per-call-checked-out `Object`, its
-// cache persisting in the pool), the tx-owned connection ([`PgTx`], one `Object` for the tx span), and
-// a session-configured connection ([`PgSession`]). Concurrent transactions each own a DISTINCT `Object`
-// ⇒ a DISTINCT statement cache ⇒ the Phase A-F concurrent-tx isolation is untouched.
-
-/// Run a cached-prepared `query` (SELECT / native RETURNING) on a deadpool PG connection: prepare the
-/// SQL ONCE (cached on the connection), then execute the reused [`tokio_postgres::Statement`].
-async fn pg_query_cached(
-    conn: &deadpool_postgres::Object,
-    sql: &str,
-    refs: &[&(dyn ToSql + Sync)],
-) -> Result<Vec<tokio_postgres::Row>, tokio_postgres::Error> {
-    let stmt = conn.prepare_cached(sql).await?;
-    conn.query(&stmt, refs).await
-}
-
-/// Run a cached-prepared `execute` (non-RETURNING write) on a deadpool PG connection: prepare ONCE
-/// (cached on the connection), then execute the reused [`tokio_postgres::Statement`].
-async fn pg_execute_cached(
-    conn: &deadpool_postgres::Object,
-    sql: &str,
-    refs: &[&(dyn ToSql + Sync)],
-) -> Result<u64, tokio_postgres::Error> {
-    let stmt = conn.prepare_cached(sql).await?;
-    conn.execute(&stmt, refs).await
-}
-
-impl PreparedStatement for PgPrepared<'_> {
-    fn all(&mut self, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-        // Pooled read: check out a connection per call (parallel-safe). In-tx statements NEVER reach
-        // here — the seam resolves the tx-owned `PgTx` connection for those. So there is no pinned
-        // writer slot to consult (the driver-global slot was removed §3).
-        let owned: Vec<PgParam> = params.iter().map(to_pg_param).collect::<Result<_, _>>()?;
-        let refs: Vec<&(dyn ToSql + Sync)> =
-            owned.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
-        let sql = self.sql.clone();
-        let driver = self.driver;
-        driver.rt.block_on(async move {
-            let client = driver
-                .pool
-                .get()
-                .await
-                .map_err(|e| driver_failure(format!("postgres pool get: {e}")))?;
-            let rows = pg_query_cached(&client, sql.as_str(), refs.as_slice())
-                .await
-                .map_err(|e| driver_failure(format!("postgres query [{sql}]: {e}")))?;
-            pg_rows_to_wire(&rows)
-        })
-    }
-
-    fn run(&mut self, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-        // Pooled write (a non-tx write, e.g. DDL through the seam's non-tx path). Tx-control literals
-        // (BEGIN/COMMIT/ROLLBACK) no longer flow through here — they are issued by `begin_tx` /
-        // `PgTx::commit` / `PgTx::rollback` on the OWNED connection (§3). In-tx writes go via `PgTx`.
-        let owned: Vec<PgParam> = params.iter().map(to_pg_param).collect::<Result<_, _>>()?;
-        let refs: Vec<&(dyn ToSql + Sync)> =
-            owned.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
-        let sql = self.sql.clone();
-        let driver = self.driver;
-        driver.rt.block_on(async move {
-            let client = driver
-                .pool
-                .get()
-                .await
-                .map_err(|e| driver_failure(format!("postgres pool get: {e}")))?;
-            let changes = pg_execute_cached(&client, sql.as_str(), refs.as_slice())
-                .await
-                .map_err(|e| driver_failure(format!("postgres execute [{sql}]: {e}")))?;
-            Ok(RunInfo {
-                changes: changes as i64,
-                last_insert_rowid: 0, // PG has no lastInsertId; the RETURNING path uses `all`.
-            })
-        })
-    }
-}
-
-// ── MySQL (sqlx connections in a deadpool pool) ────────────────────────────────
-//
-// Prepared-statement caching (the perf fix the Go leg needed) is ALREADY built into this path: sqlx
-// prepares each unique SQL ONCE per connection and reuses the handle. `sqlx::query(sql)` defaults to
-// `persistent = true`, and `MySqlConnectOptions::statement_cache_capacity` defaults to 100 (cache ON),
-// so sqlx's MySQL executor takes the `get_or_prepare_statement` branch — it sends only a
-// `StatementExecute` for a repeat, NOT `Parse`+`Execute`+`StmtClose` (the un-cached branch). The cache
-// lives on the pooled `MySqlConnection` and SURVIVES checkout and return, so both the per-call
-// checked-out read/write path and the tx-owned connection reuse prepared statements automatically.
-// This was CONFIRMED by measurement: applying the Postgres prepared-statement fix (`prepare_cached`,
-// ~2.1× on pg writes+reads) left the MySQL p50 UNCHANGED (create 1.184 → 1.202ms, median-of-medians
-// 1.268 → 1.258ms), i.e. MySQL was never paying a redundant per-call Parse. So NO hand-rolled
-// statement cache is added here — it would be redundant with sqlx's and, worse, a naïve one would
-// collide with the RETURNING emulation below (a prepared statement path bypasses the conn-level
-// RETURNING interception — the same carve-out the Go fix documented). Checking a connection out and
-// returning it send nothing to the server (see [`MyManager`]); a RETURNING write costs the extra round
-// trips of its strip→INSERT→re-select emulation.
-
-/// One pooled MySQL connection, and whether a call on it failed in a way that leaves it unusable —
-/// [`MyConn::fail`] decides that, for every call. [`MyManager::recycle`] closes a broken connection
-/// instead of handing it out again.
-struct MyConn {
-    raw: MySqlConnection,
-    broken: bool,
-}
-
-impl MyConn {
-    /// The failure of the sqlx call `what` on this connection. Any error but one the server reported
-    /// for the statement (`sqlx::Error::Database`) — an I/O or protocol error — leaves the connection
-    /// in an unknown state, so it is marked broken.
-    fn fail(&mut self, what: &str, e: sqlx::Error) -> SqlFailure {
-        if !matches!(e, sqlx::Error::Database(_)) {
-            self.broken = true;
+        text.push('"');
+        for c in v.text().chars() {
+            if matches!(c, '"' | '\\') {
+                text.push('\\');
+            }
+            text.push(c);
         }
-        driver_failure(format!("{what}: {e}"))
+        text.push('"');
+    }
+    text.push('}');
+    write_text(&text, out)
+}
+fn inexact(v: impl std::fmt::Display, ty: &PgType) -> Box<dyn std::error::Error + Sync + Send> {
+    format!("{v} has no exact form as a {ty} parameter").into()
+}
+
+// ── MySQL: the driver ────────────────────────────────────────────────────────
+
+pub struct MysqlDriver {
+    options: MySqlConnectOptions,
+    limits: Limits,
+    pools: Pools<MyManager>,
+}
+impl MysqlDriver {
+    /// Connects to `mysql://user:password@host:3306/database`. It opens one connection, so that the server has been
+    /// reached when it returns.
+    pub async fn connect(url: &str) -> Result<Self, SqlFailure> {
+        let options = url
+            .parse()
+            .map_err(|e: sqlx::Error| SqlFailure::from_driver("mysql connect", e))?;
+        Self::open(options, Limits::default()).await
+    }
+    pub async fn connect_with_config(
+        config: &ResolvedConnectionConfig,
+    ) -> Result<Self, SqlFailure> {
+        if config.driver != ConfigDialect::Mysql {
+            return Err(SqlFailure::new(format!(
+                "mysql factory: config driver is {:?}, expected mysql",
+                config.driver
+            )));
+        }
+        let mut options = MySqlConnectOptions::new()
+            .host(config.host.as_deref().unwrap_or("127.0.0.1"))
+            .port(config.port.unwrap_or(3306));
+        let given = |s: &Option<String>| s.clone().filter(|s| !s.is_empty());
+        if let Some(user) = given(&config.user) {
+            options = options.username(&user);
+        }
+        if let Some(password) = given(&config.password) {
+            options = options.password(&password);
+        }
+        if let Some(database) = given(&config.database) {
+            options = options.database(&database);
+        }
+        let limits = Limits::of(config);
+        Self::open(
+            options,
+            Limits {
+                max: limits.max.max(1),
+                ..limits
+            },
+        )
+        .await
+    }
+    async fn open(options: MySqlConnectOptions, limits: Limits) -> Result<Self, SqlFailure> {
+        // The session keeps the server's own time zone and sql_mode.
+        let options = options
+            .timezone(None)
+            .pipes_as_concat(false)
+            .no_engine_substitution(false);
+        let first = limits.min.clamp(1, limits.max);
+        let driver = MysqlDriver {
+            options,
+            limits,
+            pools: Pools::new(),
+        };
+        futures_util::future::try_join_all((0..first).map(|_| driver.get())).await?;
+        Ok(driver)
+    }
+    pub(crate) async fn get(&self) -> Result<MyObject, SqlFailure> {
+        let manager = || MyManager {
+            options: self.options.clone(),
+            connect_timeout: self.limits.connect_timeout,
+        };
+        self.pools
+            .current(&self.limits, manager)?
+            .get()
+            .await
+            .map_err(|e| SqlFailure::from_driver("mysql acquire", e))
+    }
+    /// Runs statements that take no values, such as the ones that make a schema.
+    pub async fn exec_ddl(&self, statements: &[String]) -> Result<(), SqlFailure> {
+        let mut conn = self.get().await?;
+        for sql in statements {
+            conn.control(sql).await?;
+        }
+        Ok(())
+    }
+    pub fn total_connections(&self) -> usize {
+        self.pools.count(|s| s.size)
+    }
+    pub fn idle_connections(&self) -> usize {
+        self.pools.count(|s| s.available)
+    }
+}
+impl Driver for MysqlDriver {
+    fn dialect(&self) -> &'static str {
+        "mysql"
+    }
+    fn acquire(&self) -> BoxFuture<'_, Result<Box<dyn Connection>, SqlFailure>> {
+        native_only("MysqlDriver")
+    }
+    fn native(&self) -> Option<Native<'_>> {
+        Some(Native::Mysql(self))
     }
 }
 
-/// Opens and recycles the MySQL pool's connections.
-///
-/// Opening RETRIES a refused connection — waiting 10ms, doubling, up to a fifth of `connect_timeout` —
-/// until the pool's create timeout (`connect_timeout`) expires: a restarting database refuses
-/// connections, and the retry absorbs the restart. Any other error ends the attempt.
-///
-/// Recycling, at checkout, sends nothing to the server — as the Postgres pool's
-/// `RecyclingMethod::Fast` does — and refuses only a connection marked broken, which the pool then
-/// closes.
-struct MyManager {
+/// Opens the MySQL connections. A refused one is tried again, after 10 ms and then ever later, until
+/// `connect_timeout`: that is how long a database takes to restart. Any other error ends the attempt.
+pub(crate) struct MyManager {
     options: MySqlConnectOptions,
     connect_timeout: Option<Duration>,
 }
+pub(crate) type MyObject = deadpool::managed::Object<MyManager>;
 
+/// One MySQL connection. sqlx keeps its prepared statements.
+pub(crate) struct MyConn {
+    raw: MySqlConnection,
+    /// A call failed with another error than one the server answered: what the connection is doing is not known.
+    broken: bool,
+}
 impl deadpool::managed::Manager for MyManager {
     type Type = MyConn;
     type Error = sqlx::Error;
 
     async fn create(&self) -> Result<MyConn, sqlx::Error> {
-        let max_backoff = self.connect_timeout.map_or(Duration::MAX, |t| t / 5);
-        let mut backoff = Duration::from_millis(10);
-        loop {
-            match MySqlConnection::connect_with(&self.options).await {
-                Ok(raw) => return Ok(MyConn { raw, broken: false }),
-                Err(sqlx::Error::Io(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => {}
-                Err(e) => return Err(e),
-            }
-            tokio::time::sleep(backoff).await;
-            backoff = backoff.saturating_mul(2).min(max_backoff);
-        }
+        Box::pin(self.connect()).await
     }
 
     async fn recycle(
@@ -1041,294 +1002,290 @@ impl deadpool::managed::Manager for MyManager {
         conn: &mut MyConn,
         _: &deadpool::managed::Metrics,
     ) -> deadpool::managed::RecycleResult<sqlx::Error> {
-        if conn.broken {
-            return Err(deadpool::managed::RecycleError::message(
+        match conn.broken {
+            true => Err(deadpool::managed::RecycleError::message(
                 "a call on this connection failed",
-            ));
+            )),
+            false => Ok(()),
         }
-        Ok(())
+    }
+}
+impl MyManager {
+    async fn connect(&self) -> Result<MyConn, sqlx::Error> {
+        let longest = self.connect_timeout.map_or(Duration::MAX, |t| t / 5);
+        let mut wait = Duration::from_millis(10);
+        loop {
+            match MySqlConnection::connect_with(&self.options).await {
+                Ok(raw) => return Ok(MyConn { raw, broken: false }),
+                Err(sqlx::Error::Io(e)) if e.kind() == std::io::ErrorKind::ConnectionRefused => {}
+                Err(e) => return Err(e),
+            }
+            tokio::time::sleep(wait).await;
+            wait = wait.saturating_mul(2).min(longest);
+        }
     }
 }
 
-type MyPool = deadpool::managed::Pool<MyManager>;
-type MyObject = deadpool::managed::Object<MyManager>;
-
-/// A live MySQL driver: a `deadpool` pool of `sqlx` connections ([`MyManager`]) on a shared tokio
-/// runtime. `?` is native; emulates the missing `INSERT … RETURNING`. A write-tx OWNS one pooled
-/// connection via [`Driver::begin_tx`] (§3 — no driver-global writer slot).
-///
-/// sqlx already caches prepared statements per connection (see the module note above) — no additional
-/// statement cache is layered here.
-pub struct MysqlDriver {
-    rt: Arc<Runtime>,
-    pool: MyPool,
-    _idle_reaper: IdleReaper,
-}
-
-impl MysqlDriver {
-    /// Connect via a URL, e.g. "mysql://testuser:testpass@127.0.0.1:3307/scp_rust".
-    pub fn connect(url: &str) -> Result<Self, SqlFailure> {
-        // CURRENT-THREAD tokio runtime (#76 approved — lighter block_on, v1rs-aligned). The read
-        // fan-out runs on OS worker threads, each block_on-ing its own pooled connection.
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|e| driver_failure(format!("mysql runtime: {e}")))?;
-        let options = url
-            .parse::<MySqlConnectOptions>()
-            .map_err(|e| driver_failure(format!("mysql connect: {e}")))?;
-        Self::assemble(
-            rt,
-            options,
-            DEFAULT_POOL_SIZE,
-            0,
-            Some(acquire_timeout()),
-            Duration::from_millis(DEFAULT_IDLE_TIMEOUT_MILLIS),
-        )
+impl MyConn {
+    fn fail(&mut self, what: &str, sql: &str, e: sqlx::Error) -> SqlFailure {
+        self.broken |= !matches!(e, sqlx::Error::Database(_));
+        SqlFailure::from_driver(&format!("mysql {what} [{sql}]"), e)
     }
-
-    /// Build the pool both constructors share: `max` connections; getting one — waiting for a free
-    /// slot, and opening a new connection — bounded by `connect_timeout` each (`None` ⇒ no limit); and
-    /// an [`IdleReaper`] closing connections unused for `idle` while more than `min` are open. As in the
-    /// Postgres pool, the sweep goes by deadpool's `last_used` (the time since the connection was last
-    /// CHECKED OUT), so a connection held longer than `idle` is closed at the first sweep after it is
-    /// returned.
-    ///
-    /// `min` connections, and at least one, are opened before this returns, so a constructor that
-    /// returns has reached the server.
-    fn assemble(
-        rt: Runtime,
-        options: MySqlConnectOptions,
-        max: usize,
-        min: usize,
-        connect_timeout: Option<Duration>,
-        idle: Duration,
-    ) -> Result<Self, SqlFailure> {
-        let pool = MyPool::builder(MyManager {
-            options,
-            connect_timeout,
-        })
-        .max_size(max)
-        .wait_timeout(connect_timeout)
-        .create_timeout(connect_timeout)
-        .runtime(deadpool::Runtime::Tokio1)
-        .build()
-        .map_err(|e| driver_failure(format!("mysql pool: {e}")))?;
-        let opened = min.clamp(1, max);
-        rt.block_on(futures_util::future::try_join_all(
-            (0..opened).map(|_| pool.get()),
-        ))
-        .map_err(|e| driver_failure(format!("mysql connect: {e}")))?;
-        let rt = Arc::new(rt);
-        let idle_reaper = {
-            let (rt, pool) = (rt.clone(), pool.clone());
-            IdleReaper::spawn(idle, move || {
-                rt.block_on(async {
-                    let mut open = pool.status().size;
-                    let unused = pool.retain(|_, metrics| {
-                        if metrics.last_used() < idle || open <= min {
-                            return true;
-                        }
-                        open -= 1;
-                        false
-                    });
-                    for conn in unused.removed {
-                        let _ = conn.raw.close().await;
-                    }
-                })
-            })?
+    /// A statement without values, not prepared.
+    async fn control(&mut self, sql: &str) -> Result<(), SqlFailure> {
+        let done = sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&mut self.raw)
+            .await;
+        done.map(|_| ()).map_err(|e| self.fail("control", sql, e))
+    }
+    async fn receive(&mut self, sql: &str, params: &[&dyn Param]) -> Result<MyRows, SqlFailure> {
+        let text = my_statement(sql, params);
+        let receive = async {
+            let mut rows = Vec::new();
+            let mut answer = params
+                .iter()
+                .fold(sqlx::query(sqlx::AssertSqlSafe(&*text)), |q, p| p.mysql(q))
+                .fetch(&mut self.raw);
+            while let Some(row) = answer.try_next().await? {
+                rows.push(row);
+                tokio::task::coop::consume_budget().await; // sqlx does not yield while rows keep coming
+            }
+            Ok(MyRows::new(rows))
         };
-        Ok(MysqlDriver {
-            rt,
-            pool,
-            _idle_reaper: idle_reaper,
-        })
+        receive.await.map_err(|e| self.fail("query", sql, e))
+    }
+    async fn execute(
+        &mut self,
+        sql: &str,
+        params: &[&dyn Param],
+    ) -> Result<MySqlQueryResult, sqlx::Error> {
+        let text = my_statement(sql, params);
+        params
+            .iter()
+            .fold(sqlx::query(sqlx::AssertSqlSafe(&*text)), |q, p| p.mysql(q))
+            .execute(&mut self.raw)
+            .await
     }
 
-    /// Connect from a resolved Phase C [`ResolvedConnectionConfig`] — the [`PoolFactory`] path (#88):
-    /// the pool SIZING (`max_pool` → `deadpool` pool size) is applied AT CONSTRUCTION so the config is
-    /// the SOLE source of the pool cap. Connection params flow from the config, each set on the
-    /// connect options as it is — never through a URL, where `/ # ? % @ :` in a value would mean
-    /// something else.
-    ///
-    /// ## Honest per-driver deviations (documented, not silently dropped)
-    ///   - **`min_pool`**: applied — unlike the TS mysql2 factory, which has none: `min_pool`
-    ///     connections are opened at construction and the idle sweep keeps that many open. Noted because
-    ///     the parity target (the TS reference) documents mysql2's lack.
-    ///   - **`keep_alive` / `keep_alive_initial_delay_millis`**: `sqlx`'s `MySqlConnectOptions` has no
-    ///     TCP keepalive-probe knob. `keep_alive` is therefore a NO-OP for the MySQL factory
-    ///     (documented; not leaked as a bogus option). The SIZING CAP that matters (`max_pool`) is
-    ///     honored.
-    pub fn connect_with_config(config: &ResolvedConnectionConfig) -> Result<Self, SqlFailure> {
-        if config.driver != ConfigDialect::Mysql {
-            return Err(driver_failure(format!(
-                "mysql factory: config driver is {:?}, expected mysql",
-                config.driver
-            )));
-        }
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|e| driver_failure(format!("mysql runtime: {e}")))?;
-        let mut options = MySqlConnectOptions::new()
-            .host(config.host.as_deref().unwrap_or("127.0.0.1"))
-            .port(config.port.unwrap_or(3306));
-        if let Some(user) = config.user.as_deref().filter(|u| !u.is_empty()) {
-            options = options.username(user);
-        }
-        if let Some(password) = config.password.as_deref().filter(|p| !p.is_empty()) {
-            options = options.password(password);
-        }
-        if let Some(database) = config.database.as_deref().filter(|d| !d.is_empty()) {
-            options = options.database(database);
-        }
-        Self::assemble(
-            rt,
-            options,
-            config.max_pool.max(1) as usize, // a pool needs at least one connection
-            config.min_pool as usize,
-            connect_bound(config.connect_timeout_millis),
-            Duration::from_millis(config.idle_timeout_millis),
-        )
-    }
-
-    pub fn exec_ddl(&self, statements: &[String]) -> Result<(), SqlFailure> {
-        self.rt.block_on(async {
-            let mut conn = self
-                .pool
-                .get()
+    pub(crate) async fn rows(
+        &mut self,
+        sql: &str,
+        params: &[&dyn Param],
+        in_transaction: bool,
+    ) -> Result<LiveRows, SqlFailure> {
+        let Some(emulated) = build_mysql_reselect(sql)? else {
+            return self.receive(sql, params).await.map(LiveRows::Mysql);
+        };
+        // The statements that stand for one RETURNING write are one transaction.
+        if in_transaction {
+            return Box::pin(self.returning(&emulated, params))
                 .await
-                .map_err(|e| driver_failure(format!("mysql acquire: {e}")))?;
-            for stmt in statements {
-                sqlx::query(sqlx::AssertSqlSafe(stmt.as_str()))
-                    .execute(&mut conn.raw)
-                    .await
-                    .map_err(|e| conn.fail(&format!("mysql ddl {stmt:?}"), e))?;
-            }
-            Ok(())
-        })
+                .map(LiveRows::Mysql);
+        }
+        self.control("BEGIN").await?;
+        let rows = Box::pin(self.returning(&emulated, params)).await;
+        match rows {
+            Ok(_) => self.control("COMMIT").await?,
+            Err(_) => drop(self.control("ROLLBACK").await), // the failure of the write is the one to report
+        }
+        rows.map(LiveRows::Mysql)
     }
 
-    /// The live pool's current total connection count (deadpool `status().size`) — for the maxPool
-    /// sole-cap live proof.
-    pub fn total_connections(&self) -> usize {
-        self.pool.status().size
-    }
-}
-
-struct MyPrepared<'a> {
-    driver: &'a MysqlDriver,
-    sql: String,
-}
-
-/// Bind the scalar bc [`Value`] params onto a sqlx MySQL query.
-fn bind_my<'q>(
-    mut q: sqlx::query::Query<'q, sqlx::MySql, sqlx::mysql::MySqlArguments>,
-    params: &[Value],
-) -> Result<sqlx::query::Query<'q, sqlx::MySql, sqlx::mysql::MySqlArguments>, SqlFailure> {
-    for v in params {
-        q = match v {
-            Value::Null => q.bind(Option::<String>::None),
-            Value::Bool(b) => q.bind(if *b { 1_i64 } else { 0_i64 }),
-            Value::Int(i) => q.bind(*i),
-            Value::Float(f) => q.bind(*f),
-            Value::Str(s) => q.bind(s.clone()),
-            // A scalar-array IN-list / relation-key param: MySQL has no native array — bind the
-            // `json_each(?)` / `JSON_TABLE(?)` JSON string (the array-bind SSoT; the Postgres driver
-            // binds a native array). Bool → 1/0 (TINYINT(1) coercion). The render sites pass the raw
-            // `Value::Arr` and never branch on dialect.
-            Value::Arr(elems) => q.bind(crate::value_codec::array_param_json(elems, true)),
-            other => {
-                return Err(driver_failure(format!(
-                    "scp mysql driver: a {} reached the param binder (expected a scalar or array)",
-                    other.type_name()
-                )))
-            }
-        };
-    }
-    Ok(q)
-}
-
-/// Decode one MySQL column DIRECTLY into the BC-owned [`WireValue`] (one-pass row assembly — no bc
-/// [`Value`] detour). Numbers ride as raw decimal text ([`WireValue::int`]/[`WireValue::float`]); a
-/// boolean is read as INTEGER 0/1 (v2 contract); dates canonicalize to text; NULL → [`WireValue::Null`].
-fn my_cell_to_wire(row: &MySqlRow, idx: usize) -> Result<WireValue, SqlFailure> {
-    let col = row.column(idx);
-    let raw = row
-        .try_get_raw(idx)
-        .map_err(|e| driver_failure(format!("mysql read col {}: {e}", col.name())))?;
-    if raw.is_null() {
-        return Ok(WireValue::Null);
-    }
-    let type_name = col.type_info().name().to_ascii_uppercase();
-    // Integer families → Int; FLOAT/DOUBLE → Float; DECIMAL → its exact decimal text; everything else →
-    // string.
-    let v = if type_name.contains("INT") {
-        if type_name.contains("UNSIGNED") {
-            // An UNSIGNED integer column (e.g. the `ROW_NUMBER() OVER (...) AS _rn` window column MySQL
-            // types as BIGINT UNSIGNED in a limited-hasMany relation batch) decodes as u64 in sqlx. The
-            // wire int is an i64, so a BIGINT UNSIGNED value of 2^63 or more has no Int to become —
-            // casting it would wrap it negative (a different value: a key read that way names no row),
-            // so it FAILS LOUDLY instead.
-            let u = row
-                .try_get::<u64, _>(idx)
-                .map_err(|e| driver_failure(format!("mysql decode col {}: {e}", col.name())))?;
-            return i64::try_from(u).map(WireValue::int).map_err(|_| {
-                driver_failure(format!(
-                    "mysql decode col {}: BIGINT UNSIGNED value {u} is outside the int range (an i64)",
-                    col.name()
-                ))
+    pub(crate) async fn run(
+        &mut self,
+        sql: &str,
+        params: &[&dyn Param],
+    ) -> Result<RunInfo, SqlFailure> {
+        if params.is_empty() && controls_session(sql) {
+            self.control(sql).await?;
+            return Ok(RunInfo {
+                changes: 0,
+                last_insert_rowid: 0,
             });
         }
-        row.try_get::<i64, _>(idx).map(WireValue::int)
-    } else if type_name.contains("FLOAT") || type_name.contains("DOUBLE") {
-        row.try_get::<f64, _>(idx).map(WireValue::float)
-    } else if type_name.contains("DECIMAL") {
-        // DECIMAL is an EXACT decimal, read as its decimal TEXT (`src/scp/coltype.ts`: decimal →
-        // string; PG's NUMERIC reads the same way) — never through an f64, which would round it, and
-        // which sqlx-mysql refuses for DECIMAL anyway. MySQL sends DECIMAL as that text on both
-        // protocols; sqlx's `String` decoder only declines the column TYPE, so decode it unchecked.
-        row.try_get_unchecked::<String, _>(idx)
-            .map(|t| WireValue::Str(t.into()))
-    } else if type_name.contains("BOOL") {
-        // MySQL `TINYINT(1)` surfaces to sqlx as `BOOLEAN`; the v2 read types a boolean column as an
-        // INTEGER 0/1 (the resolver maps it to int, matching the sqlite path), so decode bool → int.
-        row.try_get::<bool, _>(idx)
-            .map(|b| WireValue::int(if b { 1 } else { 0 }))
-    } else if type_name.contains("TIMESTAMP") {
-        // sqlx maps MySQL TIMESTAMP (tz-aware) to `DateTime<Utc>` (NOT NaiveDateTime). Canonicalize to
-        // the SAME `YYYY-MM-DD HH:MM:SS` text the seed + the SQLite/PG read use (date→canonical string is
-        // the v2 read contract; conformance uses TEXT so this arm is inert there).
-        row.try_get::<chrono::DateTime<chrono::Utc>, _>(idx)
-            .map(|d| WireValue::Str(timestamp_text(d.naive_utc()).into()))
-    } else if type_name.contains("DATETIME") {
-        // MySQL DATETIME (no tz) maps to `NaiveDateTime`.
-        row.try_get::<chrono::NaiveDateTime, _>(idx)
-            .map(|d| WireValue::Str(timestamp_text(d).into()))
-    } else if type_name == "DATE" {
-        row.try_get::<chrono::NaiveDate, _>(idx)
-            .map(|d| WireValue::Str(d.format("%Y-%m-%d").to_string().into()))
-    } else {
-        // Fall back to string for text/blob; try i64 first for count(*) style BIGINT aliases.
-        row.try_get::<String, _>(idx)
-            .map(|t| WireValue::Str(t.into()))
+        let done = self
+            .execute(sql, params)
+            .await
+            .map_err(|e| self.fail("exec", sql, e))?;
+        Ok(RunInfo {
+            changes: done.rows_affected() as i64,
+            last_insert_rowid: done.last_insert_id() as i64,
+        })
     }
-    .map_err(|e| driver_failure(format!("mysql decode col {}: {e}", col.name())))?;
-    Ok(v)
+}
+/// The server keeps, for a prepared statement, the types of its first values: a float first makes it round the decimal
+/// text that comes later. So the text, by which sqlx finds a statement again, says which of its values are floats.
+fn my_statement<'s>(sql: &'s str, params: &[&dyn Param]) -> Cow<'s, str> {
+    let floats: String = params
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.is_float())
+        .map(|(i, _)| format!(" {i}"))
+        .collect();
+    if floats.is_empty() {
+        return Cow::Borrowed(sql);
+    }
+    Cow::Owned(format!("{sql} /* floats{floats} */"))
 }
 
-fn my_rows_to_wire(rows: &[MySqlRow]) -> Result<Vec<WireValue>, SqlFailure> {
-    let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
-        let mut entries: Vec<(std::borrow::Cow<'static, str>, WireValue)> =
-            Vec::with_capacity(row.columns().len());
-        for (i, col) in row.columns().iter().enumerate() {
-            entries.push((col.name().to_string().into(), my_cell_to_wire(row, i)?));
-        }
-        out.push(WireValue::Row(WireRow { entries }));
-    }
-    Ok(out)
+// ── MySQL: the rows ──────────────────────────────────────────────────────────
+
+pub type MyQuery<'q> = sqlx::query::Query<'q, sqlx::MySql, sqlx::mysql::MySqlArguments>;
+
+pub struct MyRows {
+    rows: Vec<MySqlRow>,
+    kinds: Vec<MyKind>,
 }
+/// How the bytes of a column are read.
+#[derive(Clone, Copy, PartialEq)]
+enum MyKind {
+    Int,
+    Unsigned,
+    Float,
+    Double,
+    Text,
+    Date,
+    /// With the number of digits of the fraction of a second.
+    DateTime(usize),
+    Time(usize),
+    Unsupported,
+}
+impl MyRows {
+    fn new(rows: Vec<MySqlRow>) -> MyRows {
+        let kinds = rows.first().map_or_else(Vec::new, |row| {
+            row.columns()
+                .iter()
+                .map(|c| my_kind(c.type_info()))
+                .collect()
+        });
+        MyRows { rows, kinds }
+    }
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.rows
+            .iter()
+            .take(1)
+            .flat_map(|row| row.columns().iter().map(|c| c.name()))
+    }
+    pub(crate) fn len(&self) -> usize {
+        self.rows.len()
+    }
+    pub(crate) fn iter(&self) -> impl Iterator<Item = MyRow<'_>> {
+        self.rows.iter().map(|row| MyRow {
+            row,
+            kinds: &self.kinds,
+        })
+    }
+}
+fn my_kind(ty: &sqlx::mysql::MySqlTypeInfo) -> MyKind {
+    match ty.name() {
+        "BOOLEAN" | "TINYINT" | "SMALLINT" | "MEDIUMINT" | "INT" | "BIGINT" => MyKind::Int,
+        name if name.ends_with("UNSIGNED") || name == "YEAR" => MyKind::Unsigned,
+        "FLOAT" => MyKind::Float,
+        "DOUBLE" => MyKind::Double,
+        "DECIMAL" | "JSON" => MyKind::Text,
+        "DATE" => MyKind::Date,
+        "DATETIME" | "TIMESTAMP" => MyKind::DateTime(fraction_digits(ty, "0000-00-00 00:00:00")),
+        "TIME" => MyKind::Time(fraction_digits(ty, "-838:59:59")),
+        _ if <String as sqlx::Type<sqlx::MySql>>::compatible(ty) => MyKind::Text,
+        _ => MyKind::Unsupported, // BLOB, BINARY, BIT, GEOMETRY
+    }
+}
+/// The digits a column declares for the fraction of a second, from its display width: `DATETIME(6)` is 7 wider than
+/// `DATETIME`. sqlx keeps the width but shows it only in the `Debug` form; without it the digits read as none.
+fn fraction_digits(ty: &sqlx::mysql::MySqlTypeInfo, without: &str) -> usize {
+    let shown = format!("{ty:?}");
+    let width = shown
+        .split_once("max_size: Some(")
+        .and_then(|(_, rest)| rest.split_once(')')?.0.parse::<usize>().ok());
+    width.unwrap_or(0).saturating_sub(without.len() + 1)
+}
+#[derive(Clone, Copy)]
+pub(crate) struct MyRow<'a> {
+    row: &'a MySqlRow,
+    kinds: &'a [MyKind],
+}
+impl<'a> MyRow<'a> {
+    #[inline]
+    fn read<T>(&self, i: usize, read: impl FnOnce(MyKind, &'a [u8]) -> Option<T>) -> Read<T> {
+        let Some(kind) = self.kinds.get(i) else {
+            return Read::Other;
+        };
+        match self.row.try_get_unchecked::<Option<&[u8]>, _>(i) {
+            Ok(Some(raw)) => read(*kind, raw).map_or(Read::Other, Read::Value),
+            Ok(None) => Read::Null,
+            Err(_) => Read::Other,
+        }
+    }
+    #[inline]
+    pub(crate) fn int(&self, i: usize) -> Read<i64> {
+        self.read(i, my_int)
+    }
+    #[inline]
+    pub(crate) fn float(&self, i: usize) -> Read<f64> {
+        self.read(i, my_float)
+    }
+    #[inline]
+    pub(crate) fn string(&self, i: usize) -> Read<String> {
+        self.read(i, my_string)
+    }
+    /// The cell as a wire value, whatever its type; `None` when there is no such column.
+    pub(crate) fn wire(&self, i: usize) -> Result<Option<WireValue>, SqlFailure> {
+        let cell = self.read(i, |kind, raw| match kind {
+            MyKind::Unsigned if my_int(kind, raw).is_none() => {
+                Some(WireValue::Str(little_endian(raw).to_string().into()))
+            } // above an i64
+            MyKind::Int | MyKind::Unsigned => my_int(kind, raw).map(WireValue::int),
+            MyKind::Float | MyKind::Double => my_float(kind, raw).map(WireValue::float),
+            _ => my_string(kind, raw).map(|s| WireValue::Str(s.into())),
+        });
+        match cell {
+            Read::Value(v) => Ok(Some(v)),
+            Read::Null => Ok(Some(WireValue::Null)),
+            Read::Other => match self.row.columns().get(i) {
+                Some(column) => Err(SqlFailure::new(format!(
+                    "mysql decode col {}: the type {} is not supported",
+                    column.name(),
+                    column.type_info().name()
+                ))),
+                None => Ok(None),
+            },
+        }
+    }
+}
+fn little_endian(raw: &[u8]) -> u64 {
+    raw.iter()
+        .rev()
+        .fold(0, |n, byte| n << 8 | u64::from(*byte))
+}
+fn my_int(kind: MyKind, raw: &[u8]) -> Option<i64> {
+    let n = little_endian(raw);
+    match kind {
+        MyKind::Int => {
+            let unused = 64 - 8 * raw.len().clamp(1, 8);
+            Some((n << unused) as i64 >> unused) // extends the sign
+        }
+        MyKind::Unsigned => i64::try_from(n).ok(),
+        _ => None,
+    }
+}
+fn my_float(kind: MyKind, raw: &[u8]) -> Option<f64> {
+    match kind {
+        MyKind::Float => raw.try_into().ok().map(f32::from_le_bytes).map(widen),
+        MyKind::Double => raw.try_into().ok().map(f64::from_le_bytes),
+        _ => None,
+    }
+}
+fn my_string(kind: MyKind, raw: &[u8]) -> Option<String> {
+    match kind {
+        MyKind::Text => utf8(raw),
+        MyKind::Date => temporal::my_datetime(raw, true, 0),
+        MyKind::DateTime(digits) => temporal::my_datetime(raw, false, digits),
+        MyKind::Time(digits) => temporal::my_time(raw, digits),
+        _ => None,
+    }
+}
+
+// ── MySQL: RETURNING ─────────────────────────────────────────────────────────
 
 /// A bind source for the MySQL RETURNING re-select — the driver-side SSoT that revives the retired
 /// codegen `mysqlWriteReselect` binds vocabulary (MySQL 8 has no native RETURNING). A write that
@@ -1376,7 +1333,7 @@ fn check_recovered(
     write_sql: &str,
 ) -> Result<(), SqlFailure> {
     match written {
-        Some(n) if recovered as i64 != n => Err(driver_failure(format!(
+        Some(n) if recovered as i64 != n => Err(SqlFailure::new(format!(
             "scp write(mysql): the write wrote {n} row(s) but its RETURNING recovery found {recovered} — refusing to return rows it cannot attribute to this write ('{write_sql}')"
         ))),
         _ => Ok(()),
@@ -1527,7 +1484,7 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
     }
     let wl = write_sql.to_ascii_lowercase();
     let Some(table) = table_of(&write_sql) else {
-        return Err(driver_failure(format!(
+        return Err(SqlFailure::new(format!(
             "scp write(mysql): cannot parse the target table of '{write_sql}'"
         )));
     };
@@ -1551,14 +1508,14 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
                        what: &str|
      -> Result<(String, Vec<ReselectBind>), SqlFailure> {
         let Some((source, read_of)) = batch_reads(&write_sql, &insert_cols) else {
-            return Err(driver_failure(format!(
+            return Err(SqlFailure::new(format!(
                 "scp write(mysql): cannot parse the JSON_TABLE source of '{write_sql}'"
             )));
         };
         let mut reads: Vec<&str> = Vec::with_capacity(keys.len());
         for k in keys {
             let Some((_, read)) = read_of.iter().find(|(c, _)| c == k) else {
-                return Err(driver_failure(format!(
+                return Err(SqlFailure::new(format!(
                     "scp write(mysql): {what} column '{k}' has no read expression in '{write_sql}', so its rows cannot be matched the way it wrote them"
                 )));
             };
@@ -1582,7 +1539,7 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
         let mut positions: Vec<usize> = Vec::new();
         for k in keys {
             let Some(idx) = insert_cols.iter().position(|c| c == k) else {
-                return Err(driver_failure(format!(
+                return Err(SqlFailure::new(format!(
                     "scp write(mysql): {what} column '{k}' is not among the INSERT columns of '{write_sql}'"
                 )));
             };
@@ -1590,7 +1547,7 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
         }
         let ncols = insert_cols.len();
         let Some(rows) = values_rows(&write_sql, ncols) else {
-            return Err(driver_failure(format!(
+            return Err(SqlFailure::new(format!(
                 "scp write(mysql): the {what} of '{write_sql}' cannot be bound from its params — a VALUES value that is not a bare `?` moves the param of every column after it"
             )));
         };
@@ -1633,7 +1590,7 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
     };
     let upsert = wl.contains("on duplicate key update");
     if duplicate_is_skip && is_batch {
-        return Err(driver_failure(format!(
+        return Err(SqlFailure::new(format!(
             "scp write(mysql): a batch insert-or-ignore…RETURNING is an INSERT IGNORE, not an ON DUPLICATE KEY UPDATE ('{write_sql}')"
         )));
     }
@@ -1642,7 +1599,7 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
     // row an ON DUPLICATE KEY UPDATE touched, so the AUTO_INCREMENT range is wrong once a row was updated.
     if is_insert && upsert {
         if conflict_cols.is_empty() {
-            return Err(driver_failure(format!(
+            return Err(SqlFailure::new(format!(
                 "scp write(mysql): an upsert…RETURNING needs its conflict key in the pk hint ('{write_sql}')"
             )));
         }
@@ -1691,7 +1648,7 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
             }));
         }
         if pk_cols.is_empty() {
-            return Err(driver_failure(format!(
+            return Err(SqlFailure::new(format!(
                 "scp write(mysql): an INSERT…RETURNING carries no pk hint, so its written rows cannot be identified ('{write_sql}'). The producer must pass the model's declared primary key"
             )));
         }
@@ -1710,7 +1667,7 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
     // write bound.
     if wl.starts_with("update") && is_batch {
         let Some(keys) = update_batch_keys(&write_sql) else {
-            return Err(driver_failure(format!(
+            return Err(SqlFailure::new(format!(
                 "scp write(mysql): cannot parse the batch JOIN key of '{write_sql}'"
             )));
         };
@@ -1721,7 +1678,7 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
     // update / delete — the rows the write's OWN WHERE predicate names, bound from the write's own
     // params. The DELETE re-selects BEFORE it, since afterwards there is nothing left to describe.
     let Some(wpos) = wl.rfind(" where ") else {
-        return Err(driver_failure(format!(
+        return Err(SqlFailure::new(format!(
             "scp write(mysql): a write…RETURNING needs a WHERE to recover its rows ('{write_sql}')"
         )));
     };
@@ -1749,7 +1706,7 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
     // The UPDATE: lock the rows its WHERE names and read their keys BEFORE the write, then recover the
     // written rows (carrying their new values) by those keys — never by the WHERE re-evaluated after it.
     if pk_cols.is_empty() {
-        return Err(driver_failure(format!(
+        return Err(SqlFailure::new(format!(
             "scp write(mysql): an UPDATE…RETURNING carries no pk hint, so the rows it writes cannot be keyed ('{write_sql}'). The producer must pass the model's declared primary key"
         )));
     }
@@ -1974,515 +1931,111 @@ fn parse_insert_cols(insert: &str) -> Vec<String> {
     Vec::new()
 }
 
-/// Run one `all` (SELECT / RETURNING) on a single MySQL connection — the SHARED body used by BOTH the
-/// pooled read path ([`MyPrepared::all`], on a per-call acquired connection) and the tx-owned path
-/// ([`MyTx::execute`], on the tx's owned connection). Byte-identical to the pre-seam logic; the ONLY
-/// change is that WHICH connection it runs on is decided by the caller (per-execution ownership §3),
-/// not a driver-global writer slot. Includes the MySQL RETURNING emulation (strip → INSERT →
-/// re-select by the real PK) — all statements of one `all` run on the SAME `conn` so the re-select
-/// sees the insert (crucial inside a tx before COMMIT).
-///
-/// `in_tx` says whether `conn` is inside a transaction: the tx-owned connection ([`MyTx`]) is, a
-/// per-call pooled / session connection ([`MyPrepared`] / [`MySession`]) is not. (sqlx keeps the
-/// server's `SERVER_STATUS_IN_TRANS` flag crate-private, and the runtime issues BEGIN as raw SQL, so the
-/// connection's OWNER is what knows.)
-async fn my_all_on_conn(
-    conn: &mut MyConn,
-    sql: &str,
-    params: &[Value],
-    in_tx: bool,
-) -> Result<Vec<WireValue>, SqlFailure> {
-    // MySQL RETURNING emulation (the ONE reselect path — [`build_mysql_reselect`] is the driver SSoT):
-    // execute the write, then re-select the written row(s) by their REAL key on THIS connection (so a
-    // re-select inside a tx sees the not-yet-committed write). The strip-before-execute
-    // `/*scp:pk=…;conflict=…*/` hint (tx.ts mysqlPkHint) supplies the real key. Both the native-codegen
-    // path and the mode-2 interpreter path run RETURNING writes through here, so both return the SAME
-    // rows. The steps run ATOMICALLY: inside the open transaction, or in their own BEGIN … COMMIT
-    // (ROLLBACK when a step — the fail-closed recovery included — fails, so its write does not survive).
-    if let Some(rs) = build_mysql_reselect(sql)? {
-        if in_tx {
-            return my_returning_on_conn(conn, &rs, params).await;
-        }
-        my_tx_control(conn, "BEGIN").await?;
-        let out = my_returning_on_conn(conn, &rs, params).await;
-        if out.is_err() {
-            // The step's own error is the one to surface; a failed ROLLBACK ends the session anyway.
-            let _ = my_tx_control(conn, "ROLLBACK").await;
-            return out;
-        }
-        my_tx_control(conn, "COMMIT").await?;
-        return out;
-    }
-
-    let q = bind_my(sqlx::query(sqlx::AssertSqlSafe(sql)), params)?;
-    let rows = q
-        .fetch_all(&mut conn.raw)
-        .await
-        .map_err(|e| conn.fail(&format!("mysql query [{sql}]"), e))?;
-    my_rows_to_wire(&rows)
-}
-
-/// One RETURNING emulation's steps on `conn` (the caller makes them atomic).
-async fn my_returning_on_conn(
-    conn: &mut MyConn,
-    rs: &MysqlReselect,
-    params: &[Value],
-) -> Result<Vec<WireValue>, SqlFailure> {
-    // A DELETE's rows are gone once it runs, so its recovering SELECT goes FIRST (still on this
-    // connection, inside the same transaction as the delete it describes). Every other write
-    // re-selects AFTER, keyed on what the write itself produced (insert id range / conflict key).
-    if rs.before {
-        let mut sel_params: Vec<Value> = Vec::with_capacity(rs.binds.len());
-        for b in &rs.binds {
-            sel_params.push(match b {
-                ReselectBind::JsonParam => params.first().cloned().unwrap_or(Value::Null),
-                ReselectBind::Param(i) => params.get(*i).cloned().unwrap_or(Value::Null),
-                // An insert-id bind cannot occur on a pre-image select (no write has run yet).
-                ReselectBind::LastId | ReselectBind::HighId => Value::Null,
-            });
-        }
-        let rows = bind_my(
-            sqlx::query(sqlx::AssertSqlSafe(rs.select_sql.as_str())),
-            &sel_params,
-        )?
-        .fetch_all(&mut conn.raw)
-        .await
-        .map_err(|e| conn.fail(&format!("mysql pre-select [{}]", rs.select_sql), e))?;
-        let out = my_rows_to_wire(&rows)?;
-        let deleted = bind_my(
-            sqlx::query(sqlx::AssertSqlSafe(rs.write_sql.as_str())),
-            params,
-        )?
-        .execute(&mut conn.raw)
-        .await
-        .map_err(|e| conn.fail(&format!("mysql write [{}]", rs.write_sql), e))?;
-        // The DELETE must have removed exactly the locked pre-image.
-        let written = written_row_count(rs.written, deleted.rows_affected() as i64);
-        check_recovered(out.len(), written, &rs.write_sql)?;
-        return Ok(out);
-    }
-    if !rs.lock_sql.is_empty() {
-        // UPDATE…RETURNING: recover the written rows by the keys locked BEFORE the write (never by the
-        // WHERE re-evaluated after it).
-        let lock_params: Vec<Value> = rs
-            .lock_binds
-            .iter()
-            .map(|b| match b {
-                ReselectBind::Param(i) => params.get(*i).cloned().unwrap_or(Value::Null),
-                // A lock is bound from the WHERE params only (no write has run yet).
-                _ => Value::Null,
-            })
-            .collect();
-        let keys = bind_my(
-            sqlx::query(sqlx::AssertSqlSafe(rs.lock_sql.as_str())),
-            &lock_params,
-        )?
-        .fetch_all(&mut conn.raw)
-        .await
-        .map_err(|e| conn.fail(&format!("mysql lock [{}]", rs.lock_sql), e))?;
-        bind_my(
-            sqlx::query(sqlx::AssertSqlSafe(rs.write_sql.as_str())),
-            params,
-        )?
-        .execute(&mut conn.raw)
-        .await
-        .map_err(|e| conn.fail(&format!("mysql write [{}]", rs.write_sql), e))?;
-        if keys.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut key_values: Vec<Value> = Vec::with_capacity(keys.len() * rs.key_cols.len());
-        for key in my_rows_to_wire(&keys)? {
-            let WireValue::Row(row) = key else {
-                return Err(driver_failure(format!(
-                    "mysql lock [{}]: not a row",
-                    rs.lock_sql
-                )));
-            };
-            key_values.extend(
-                row.entries
-                    .iter()
-                    .map(|(_, v)| crate::leaves::wire_to_value(v)),
-            );
-        }
-        let select_sql = keyed_select_sql(rs, keys.len());
-        let rows = bind_my(
-            sqlx::query(sqlx::AssertSqlSafe(select_sql.as_str())),
-            &key_values,
-        )?
-        .fetch_all(&mut conn.raw)
-        .await
-        .map_err(|e| conn.fail(&format!("mysql re-select [{select_sql}]"), e))?;
-        check_recovered(rows.len(), Some(keys.len() as i64), &rs.write_sql)?;
-        return my_rows_to_wire(&rows);
-    }
-    if !rs.anchor_sql.is_empty() {
-        sqlx::query(sqlx::AssertSqlSafe(rs.anchor_sql.as_str()))
-            .fetch_all(&mut conn.raw)
-            .await
-            .map_err(|e| conn.fail(&format!("mysql anchor [{}]", rs.anchor_sql), e))?;
-    }
-    let exec_res = match bind_my(
-        sqlx::query(sqlx::AssertSqlSafe(rs.write_sql.as_str())),
-        params,
-    )?
-    .execute(&mut conn.raw)
-    .await
-    {
-        Ok(r) => r,
-        // An insert-or-ignore's duplicate key: the conflict it skips — it wrote nothing (only the
-        // statement rolled back).
-        Err(e)
-            if rs.duplicate_is_skip
-                && e.as_database_error()
-                    .and_then(|d| d.try_downcast_ref::<sqlx::mysql::MySqlDatabaseError>())
-                    .is_some_and(|m| m.number() == MYSQL_ER_DUP_ENTRY) =>
-        {
-            return Ok(Vec::new());
-        }
-        Err(e) => return Err(conn.fail(&format!("mysql write [{}]", rs.write_sql), e)),
-    };
-    let last_id = exec_res.last_insert_id() as i64;
-    let affected = exec_res.rows_affected() as i64;
-    // A write that wrote no row (an INSERT IGNORE that hit a conflict) returns nothing.
-    let written = written_row_count(rs.written, affected);
-    if written == Some(0) {
-        return Ok(Vec::new());
-    }
-    let mut sel_params: Vec<Value> = Vec::with_capacity(rs.binds.len());
-    for b in &rs.binds {
-        let param_at = |i: usize| {
-            params.get(i).cloned().ok_or_else(|| {
-                driver_failure(format!(
+impl MyConn {
+    /// The statements that stand for a write with RETURNING, on this connection and in one transaction.
+    async fn returning(
+        &mut self,
+        rs: &MysqlReselect,
+        params: &[&dyn Param],
+    ) -> Result<MyRows, SqlFailure> {
+        let given = |i: usize| {
+            params.get(i).copied().ok_or_else(|| {
+                SqlFailure::new(format!(
                     "mysql re-select: bind param {i} out of range for [{}]",
                     rs.select_sql
                 ))
             })
         };
-        sel_params.push(match b {
-            ReselectBind::LastId => Value::Int(last_id),
-            // A write that wrote no row is never re-selected (written 0 ⇒ []), so affected ≥ 1.
-            ReselectBind::HighId => Value::Int(last_id + affected),
-            ReselectBind::JsonParam => param_at(0)?,
-            ReselectBind::Param(i) => param_at(*i)?,
-        });
-    }
-    let rows = bind_my(
-        sqlx::query(sqlx::AssertSqlSafe(rs.select_sql.as_str())),
-        &sel_params,
-    )?
-    .fetch_all(&mut conn.raw)
-    .await
-    .map_err(|e| conn.fail(&format!("mysql re-select [{}]", rs.select_sql), e))?;
-    check_recovered(rows.len(), written, &rs.write_sql)?;
-    my_rows_to_wire(&rows)
-}
-
-/// Run a tx-control literal on `conn` (raw_sql: MySQL rejects it in the prepared protocol, error 1295).
-async fn my_tx_control(conn: &mut MyConn, sql: &str) -> Result<(), SqlFailure> {
-    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
-        .execute(&mut conn.raw)
-        .await
-        .map(|_| ())
-        .map_err(|e| conn.fail(&format!("mysql tx-control [{sql}]"), e))
-}
-
-/// Is `sql` a tx-control / SET statement MySQL rejects in the prepared-statement protocol (error
-/// 1295) and must run via `raw_sql`? BEGIN / START TRANSACTION / COMMIT / ROLLBACK / SET … (#93: the
-/// seam-issued tx-control on the tx-owned connection resolves through `MyTx::run` → here, so it MUST
-/// take the `raw_sql` path exactly as the pre-#93 driver-issued BEGIN/COMMIT/ROLLBACK did).
-fn my_is_raw_sql_stmt(sql: &str) -> bool {
-    let head = sql.trim_start().to_ascii_uppercase();
-    head.starts_with("BEGIN")
-        || head.starts_with("START TRANSACTION")
-        || head.starts_with("COMMIT")
-        || head.starts_with("ROLLBACK")
-        || head.starts_with("SET ")
-        || head.starts_with("SET\t")
-}
-
-/// Run one `run` (non-returning write) on a single MySQL connection — the SHARED body for the pooled
-/// write path and the tx-owned path (§3). A tx-control / SET literal (seam-issued BEGIN/COMMIT/ROLLBACK
-/// on the tx-owned connection, #93) takes the `raw_sql` path — MySQL rejects those in the
-/// prepared-statement protocol (error 1295).
-async fn my_run_on_conn(
-    conn: &mut MyConn,
-    sql: &str,
-    params: &[Value],
-) -> Result<RunInfo, SqlFailure> {
-    if my_is_raw_sql_stmt(sql) {
-        // BEGIN/COMMIT/ROLLBACK/SET carry no params; run via raw_sql (the pre-#93 driver path). The
-        // affected-row summary is irrelevant for tx-control (the tx runtime ignores it).
-        debug_assert!(params.is_empty(), "tx-control statement carries no params");
-        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
-            .execute(&mut conn.raw)
-            .await
-            .map_err(|e| conn.fail(&format!("mysql tx-control [{sql}]"), e))?;
-        return Ok(RunInfo {
-            changes: 0,
-            last_insert_rowid: 0,
-        });
-    }
-    let q = bind_my(sqlx::query(sqlx::AssertSqlSafe(sql)), params)?;
-    let res = q
-        .execute(&mut conn.raw)
-        .await
-        .map_err(|e| conn.fail(&format!("mysql exec [{sql}]"), e))?;
-    Ok(RunInfo {
-        changes: res.rows_affected() as i64,
-        last_insert_rowid: res.last_insert_id() as i64,
-    })
-}
-
-impl PreparedStatement for MyPrepared<'_> {
-    fn all(&mut self, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-        // Pooled read: check out a connection per call (parallel-safe). In-tx statements never reach
-        // here — the seam resolves the tx-owned `MyTx` connection for those.
-        let sql = self.sql.clone();
-        let driver = self.driver;
-        let params = params.to_vec();
-        driver.rt.block_on(async move {
-            let mut conn = driver
-                .pool
-                .get()
+        let bound = |binds: &[ReselectBind]| -> Result<Vec<&dyn Param>, SqlFailure> {
+            binds
+                .iter()
+                .map(|b| match b {
+                    ReselectBind::JsonParam => given(0),
+                    ReselectBind::Param(i) => given(*i),
+                    _ => Err(SqlFailure::new(
+                        "mysql re-select: no row has been inserted yet",
+                    )),
+                })
+                .collect()
+        };
+        // The rows of a DELETE are gone once it has run: they are read, and locked, before it.
+        if rs.before {
+            let rows = self.receive(&rs.select_sql, &bound(&rs.binds)?).await?;
+            let deleted = self
+                .execute(&rs.write_sql, params)
                 .await
-                .map_err(|e| driver_failure(format!("mysql acquire: {e}")))?;
-            my_all_on_conn(&mut conn, &sql, &params, false).await
-        })
-    }
-
-    fn run(&mut self, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-        // Pooled write. Tx-control literals (BEGIN/COMMIT/ROLLBACK) no longer flow through here — they
-        // are issued by `begin_tx` / `MyTx::commit` / `MyTx::rollback` on the OWNED connection (§3).
-        let sql = self.sql.clone();
-        let driver = self.driver;
-        let params = params.to_vec();
-        driver.rt.block_on(async move {
-            let mut conn = driver
-                .pool
-                .get()
+                .map_err(|e| self.fail("write", &rs.write_sql, e))?;
+            check_recovered(
+                rows.len(),
+                written_row_count(rs.written, deleted.rows_affected() as i64),
+                &rs.write_sql,
+            )?;
+            return Ok(rows);
+        }
+        // Those of an UPDATE are found by their keys, locked before it: its WHERE may not match them any more after it.
+        if !rs.lock_sql.is_empty() {
+            let keys = self.receive(&rs.lock_sql, &bound(&rs.lock_binds)?).await?;
+            self.execute(&rs.write_sql, params)
                 .await
-                .map_err(|e| driver_failure(format!("mysql acquire: {e}")))?;
-            my_run_on_conn(&mut conn, &sql, &params).await
-        })
-    }
-}
-
-impl Driver for MysqlDriver {
-    fn dialect(&self) -> &'static str {
-        "mysql"
-    }
-
-    fn prepare(&self, sql: &str) -> Box<dyn PreparedStatement + '_> {
-        Box::new(MyPrepared {
-            driver: self,
-            sql: sql.to_string(),
-        })
-    }
-
-    /// Begin a transaction OWNING one pooled connection (§3): check out a connection, `BEGIN` on
-    /// it (via `raw_sql` — MySQL rejects BEGIN/COMMIT/ROLLBACK in the prepared-statement protocol,
-    /// error 1295), and hand back a [`MyTx`] that runs every tx statement + COMMIT/ROLLBACK on THAT
-    /// owned connection. Concurrent `begin_tx` calls get DISTINCT connections ⇒ isolated.
-    fn begin_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-        self.begin_tx_isolated(&[], &[])
-    }
-
-    /// MySQL isolation prelude (Phase B / #82): `SET TRANSACTION ISOLATION LEVEL …` scopes ONLY the
-    /// NEXT transaction, so it MUST run on the owned connection BEFORE `BEGIN` — hence the override
-    /// (the default trait impl runs it after BEGIN, which MySQL would apply to the tx AFTER this one).
-    /// `after_begin` is unused for MySQL (isolation always rides `before_begin`); it is run post-BEGIN
-    /// for completeness so the contract stays uniform.
-    fn begin_tx_isolated(
-        &self,
-        before_begin: &[String],
-        after_begin: &[String],
-    ) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-        let conn = self.rt.block_on(async {
-            let mut conn = self
-                .pool
-                .get()
-                .await
-                .map_err(|e| driver_failure(format!("mysql acquire (tx): {e}")))?;
-            // Isolation SET (if any) BEFORE BEGIN — it scopes the immediately-following transaction.
-            for sql in before_begin {
-                sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))
-                    .execute(&mut conn.raw)
-                    .await
-                    .map_err(|e| conn.fail(&format!("mysql tx prelude [{sql}]"), e))?;
+                .map_err(|e| self.fail("write", &rs.write_sql, e))?;
+            if keys.len() == 0 {
+                return Ok(keys);
             }
-            // BEGIN via raw_sql (MySQL rejects BEGIN/COMMIT/ROLLBACK in the prepared-statement
-            // protocol, error 1295).
-            sqlx::raw_sql("BEGIN")
-                .execute(&mut conn.raw)
-                .await
-                .map_err(|e| conn.fail("mysql BEGIN", e))?;
-            for sql in after_begin {
-                sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))
-                    .execute(&mut conn.raw)
-                    .await
-                    .map_err(|e| conn.fail(&format!("mysql tx post-begin [{sql}]"), e))?;
-            }
-            Ok::<_, SqlFailure>(conn)
-        })?;
-        Ok(Box::new(MyTx { rt: &self.rt, conn }))
-    }
-
-    /// Check out ONE pooled connection WITHOUT issuing BEGIN or the isolation SET (#93 seam-routed tx
-    /// control): the tx runtime pins THIS connection then seam-issues the SET + `BEGIN` + `COMMIT`/
-    /// `ROLLBACK` on it (via `MyTx::run` → `my_run_on_conn`'s raw_sql path for tx-control) so a
-    /// registered middleware observes them. Concurrent `acquire_tx` calls get DISTINCT connections ⇒ the
-    /// concurrent-tx isolation is UNCHANGED. NB the MySQL isolation SET-before-BEGIN order is preserved
-    /// because the tx runtime issues `before_begin` (the SET) THEN `BEGIN` through the seam in that order.
-    fn acquire_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-        let conn = self.rt.block_on(async {
-            self.pool
-                .get()
-                .await
-                .map_err(|e| driver_failure(format!("mysql acquire (tx): {e}")))
-        })?;
-        Ok(Box::new(MyTx { rt: &self.rt, conn }))
-    }
-
-    /// Acquire ONE pooled connection with the SESSION-config `setup` statements applied (Phase C / #88
-    /// `configuredPool`): NOT wrapped in a transaction. `finish` runs the RESET statements (clean) or
-    /// drops the connection (poison). SET statements run via `raw_sql` (session SETs).
-    fn session_connection(
-        &self,
-        setup: &[String],
-        reset: &[String],
-    ) -> Result<Box<dyn SessionConnection + '_>, SqlFailure> {
-        let conn = self.rt.block_on(async {
-            let mut conn = self
-                .pool
-                .get()
-                .await
-                .map_err(|e| driver_failure(format!("mysql acquire (session): {e}")))?;
-            for sql in setup {
-                sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))
-                    .execute(&mut conn.raw)
-                    .await
-                    .map_err(|e| conn.fail(&format!("mysql session setup [{sql}]"), e))?;
-            }
-            Ok::<_, SqlFailure>(conn)
-        })?;
-        Ok(Box::new(MySession {
-            rt: &self.rt,
-            conn: Some(conn),
-            reset: reset.to_vec(),
-        }))
-    }
-}
-
-/// A session-configured MySQL owned connection (Phase C / #88): SET applied at acquisition; `finish`
-/// runs RESET (clean) or drops (poison). Reuses [`my_all_on_conn`] / [`my_run_on_conn`] for statements.
-struct MySession<'a> {
-    rt: &'a Runtime,
-    conn: Option<MyObject>,
-    reset: Vec<String>,
-}
-
-impl SessionConnection for MySession<'_> {
-    fn execute(&mut self, sql: &str, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-        let conn = self.conn.as_mut().expect("mysql session conn present");
-        self.rt
-            .block_on(async move { my_all_on_conn(conn, sql, params, false).await })
-    }
-    fn run(&mut self, sql: &str, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-        let conn = self.conn.as_mut().expect("mysql session conn present");
-        self.rt
-            .block_on(async move { my_run_on_conn(conn, sql, params).await })
-    }
-    fn finish(mut self: Box<Self>, poison: bool) -> Result<(), SqlFailure> {
-        let mut conn = self.conn.take().expect("mysql session conn present");
-        let reset = std::mem::take(&mut self.reset);
-        self.rt.block_on(async move {
-            let mut result = Ok(());
-            if !poison {
-                for sql in &reset {
-                    if let Err(e) = sqlx::raw_sql(sqlx::AssertSqlSafe(sql.as_str()))
-                        .execute(&mut conn.raw)
-                        .await
-                    {
-                        result = Err(conn.fail(&format!("mysql session reset [{sql}]"), e));
-                        break;
-                    }
+            let mut values = Vec::with_capacity(keys.len() * rs.key_cols.len());
+            for key in keys.iter() {
+                for i in 0..rs.key_cols.len() {
+                    values.push(crate::leaves::wire_to_value(
+                        &key.wire(i)?.unwrap_or(WireValue::Null),
+                    ));
                 }
             }
-            drop(conn); // returned to the pool; one a failed call marked broken is closed at checkout.
-            result
-        })
-    }
-}
-
-/// An OWNED MySQL transaction connection (§3 per-execution ownership — the rust analogue of v1
-/// `PoolTransaction::Mysql`). Holds ONE `deadpool` connection for the tx's whole span; every
-/// statement + the final COMMIT/ROLLBACK run on it. Dropping the connection returns it to the pool.
-struct MyTx<'a> {
-    rt: &'a Runtime,
-    conn: MyObject,
-}
-
-impl TxConnection for MyTx<'_> {
-    fn execute(&mut self, sql: &str, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-        let conn = &mut self.conn;
-        self.rt
-            .block_on(async move { my_all_on_conn(conn, sql, params, true).await })
-    }
-
-    fn run(&mut self, sql: &str, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-        let conn = &mut self.conn;
-        self.rt
-            .block_on(async move { my_run_on_conn(conn, sql, params).await })
-    }
-
-    fn release(self: Box<Self>, poison: bool) -> Result<(), SqlFailure> {
-        // The COMMIT/ROLLBACK was already seam-issued on this connection. Release = drop the pooled
-        // Object (deadpool returns it to the pool). `poison` ⇒ DESTROY it (do not return a
-        // possibly-broken connection): deadpool's `Object::take` detaches it so its Drop closes the
-        // connection instead of recycling. Dropped inside the runtime, as the Postgres `PgTx` does.
-        let MyTx { rt, conn } = *self;
-        rt.block_on(async move {
-            if poison {
-                drop(MyObject::take(conn)); // detached from the pool ⇒ closed, never recycled.
-            } else {
-                drop(conn); // returned to the pool clean.
+            let values: Vec<&dyn Param> = values.iter().map(|v| v as &dyn Param).collect();
+            let rows = self
+                .receive(&keyed_select_sql(rs, keys.len()), &values)
+                .await?;
+            check_recovered(rows.len(), Some(keys.len() as i64), &rs.write_sql)?;
+            return Ok(rows);
+        }
+        if !rs.anchor_sql.is_empty() {
+            self.receive(&rs.anchor_sql, &[]).await?;
+        }
+        let done = match self.execute(&rs.write_sql, params).await {
+            Ok(done) => done,
+            // An insert-or-ignore met the row it leaves alone, and wrote nothing.
+            Err(sqlx::Error::Database(e))
+                if rs.duplicate_is_skip
+                    && e.try_downcast_ref::<MySqlDatabaseError>()
+                        .is_some_and(|e| e.number() == MYSQL_ER_DUP_ENTRY) =>
+            {
+                return Ok(MyRows::new(Vec::new()));
             }
-        });
-        Ok(())
-    }
-
-    fn commit(self: Box<Self>) -> Result<(), SqlFailure> {
-        let MyTx { rt, mut conn } = *self;
-        rt.block_on(async move {
-            let r = sqlx::raw_sql("COMMIT")
-                .execute(&mut conn.raw)
-                .await
-                .map_err(|e| conn.fail("mysql COMMIT", e))
-                .map(|_| ());
-            drop(conn); // returned to the pool
-            r
-        })
-    }
-
-    fn rollback(self: Box<Self>) -> Result<(), SqlFailure> {
-        let MyTx { rt, mut conn } = *self;
-        rt.block_on(async move {
-            let r = sqlx::raw_sql("ROLLBACK")
-                .execute(&mut conn.raw)
-                .await
-                .map_err(|e| conn.fail("mysql ROLLBACK", e))
-                .map(|_| ());
-            drop(conn); // returned to the pool
-            r
-        })
+            Err(e) => return Err(self.fail("write", &rs.write_sql, e)),
+        };
+        let (first, affected) = (done.last_insert_id() as i64, done.rows_affected() as i64);
+        let written = written_row_count(rs.written, affected);
+        if written == Some(0) {
+            return Ok(MyRows::new(Vec::new()));
+        }
+        let end = first + affected;
+        let mut binds: Vec<&dyn Param> = Vec::with_capacity(rs.binds.len());
+        for b in &rs.binds {
+            binds.push(match b {
+                ReselectBind::LastId => &first,
+                ReselectBind::HighId => &end,
+                ReselectBind::JsonParam => given(0)?,
+                ReselectBind::Param(i) => given(*i)?,
+            });
+        }
+        let rows = self.receive(&rs.select_sql, &binds).await?;
+        check_recovered(rows.len(), written, &rs.write_sql)?;
+        Ok(rows)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio_postgres::types::private::BytesMut;
-    use tokio_postgres::types::{FromSql, IsNull};
+    use behavior_contracts::Value;
 
     /// The MySQL RETURNING recovery binds the placeholders of the write's WHERE, and only those.
     #[test]
@@ -2497,246 +2050,279 @@ mod tests {
             let bound: Vec<usize> = rs
                 .lock_binds
                 .iter()
-                .map(|b| match b {
-                    ReselectBind::Param(i) => *i,
-                    _ => panic!("{text}: not a param bind"),
+                .map(|b| {
+                    if let ReselectBind::Param(i) = b {
+                        *i
+                    } else {
+                        panic!("{text}: not a param bind")
+                    }
                 })
                 .collect();
             assert_eq!(bound, (1..=count).collect::<Vec<_>>(), "{text}");
         }
     }
 
-    #[test]
-    fn pg_pool_config_keeps_the_conn_string_sslmode() {
-        let base = "host=localhost port=5433 user=u password=p dbname=d";
-        let mode = |extra: &str| pg_pool_config(&format!("{base}{extra}")).unwrap().ssl_mode;
-        assert_eq!(
-            mode(" sslmode=require"),
-            Some(deadpool_postgres::SslMode::Require)
-        );
-        assert_eq!(
-            mode(" sslmode=disable"),
-            Some(deadpool_postgres::SslMode::Disable)
-        );
-        assert_eq!(
-            mode(" sslmode=prefer"),
-            Some(deadpool_postgres::SslMode::Prefer)
-        );
-        // libpq's default when the conn string names none.
-        assert_eq!(mode(""), Some(deadpool_postgres::SslMode::Prefer));
-    }
-
-    /// Encode `p` for a parameter of type `ty` through `to_sql_checked` — the entry tokio-postgres
-    /// calls when it builds the Bind message — returning the wire bytes, `None` for a NULL.
-    fn encode(p: &PgParam, ty: &PgType) -> Result<Option<Vec<u8>>, String> {
-        let mut buf = BytesMut::new();
-        match p.to_sql_checked(ty, &mut buf) {
-            Ok(IsNull::Yes) => Ok(None),
-            Ok(IsNull::No) => Ok(Some(buf.to_vec())),
+    /// What is sent for `v` as a parameter of type `ty`: the format and the bytes, `None` for NULL.
+    fn sent(v: &dyn Param, ty: &PgType) -> Result<(char, Option<Vec<u8>>), String> {
+        let (mut out, bound) = (PgOut::new(), PgBound(v));
+        let format = if matches!(bound.encode_format(ty), PgFormat::Binary) {
+            'b'
+        } else {
+            't'
+        };
+        match bound.to_sql_checked(ty, &mut out) {
+            Ok(IsNull::Yes) => Ok((format, None)),
+            Ok(IsNull::No) => Ok((format, Some(out.to_vec()))),
             Err(e) => Err(e.to_string()),
         }
     }
-
-    /// What the SERVER reads back from those bytes: decode them as the parameter's own type with
-    /// tokio-postgres's `FromSql`, the same binary format PG parses.
-    fn bound<T: for<'a> FromSql<'a>>(p: &PgParam, ty: &PgType) -> T {
-        let raw = encode(p, ty)
-            .unwrap_or_else(|e| panic!("{p:?} as {ty} must bind: {e}"))
-            .unwrap_or_else(|| panic!("{p:?} as {ty} bound NULL"));
-        T::from_sql(ty, &raw).unwrap_or_else(|e| panic!("{p:?} as {ty} is not valid {ty}: {e}"))
+    /// The binary form, read back as the server reads it.
+    fn binary<T: for<'a> FromSql<'a>>(v: impl Param, ty: PgType) -> T {
+        let (format, bytes) = sent(&v, &ty).unwrap();
+        assert_eq!(format, 'b');
+        T::from_sql(&ty, &bytes.unwrap()).unwrap()
+    }
+    fn text(v: impl Param, ty: PgType) -> String {
+        let (format, bytes) = sent(&v, &ty).unwrap();
+        assert_eq!(format, 't', "{ty}");
+        String::from_utf8(bytes.unwrap()).unwrap()
     }
 
-    fn rejected(p: &PgParam, ty: &PgType) {
-        if let Ok(raw) = encode(p, ty) {
-            panic!("{p:?} as {ty} must fail, but bound {raw:?}");
+    /// #349: a number the parameter's type cannot hold exactly fails. Narrowed, 4294967298 would hit row 2.
+    #[test]
+    fn a_number_that_does_not_fit_fails() {
+        for (n, ty) in [
+            (4_294_967_298, PgType::INT4),
+            (-2_147_483_649, PgType::INT4),
+            (70_000, PgType::INT2),
+            ((1 << 53) + 1, PgType::FLOAT8),
+            ((1 << 24) + 1, PgType::FLOAT4),
+            (i64::MAX, PgType::FLOAT8),
+        ] {
+            assert!(sent(&n, &ty).is_err(), "{n} as {ty}");
         }
+        for (f, ty) in [
+            (1.5, PgType::INT8),
+            (f64::NAN, PgType::INT4),
+            (f64::INFINITY, PgType::INT8),
+            (9_223_372_036_854_775_808.0, PgType::INT8),
+            (3_000_000_000.0, PgType::INT4),
+            (1e300, PgType::FLOAT4),
+            (1e-300, PgType::FLOAT4),
+        ] {
+            assert!(sent(&f, &ty).is_err(), "{f} as {ty}");
+        }
+        assert!(sent(&vec![4_294_967_297], &PgType::INT4_ARRAY).is_err());
     }
 
-    /// #349: a value the parameter's type cannot hold EXACTLY fails the bind. It used to be
-    /// truncated (`as i32` made id 4294967298 hit row 2) or written in another type's encoding (an
-    /// i64 into NUMERIC / FLOAT8, an f64 into BIGINT).
     #[test]
-    fn pg_bind_fails_instead_of_truncating_or_reinterpreting() {
-        rejected(&PgParam::Int(4_294_967_298), &PgType::INT4);
-        rejected(&PgParam::Int(-2_147_483_649), &PgType::INT4);
-        rejected(&PgParam::Int(70_000), &PgType::INT2);
-        rejected(&PgParam::Int((1 << 53) + 1), &PgType::FLOAT8);
-        rejected(&PgParam::Int((1 << 24) + 1), &PgType::FLOAT4);
-        rejected(&PgParam::Int(i64::MAX), &PgType::FLOAT8);
-        rejected(&PgParam::Float(1.5), &PgType::INT8);
-        rejected(&PgParam::Float(f64::NAN), &PgType::INT4);
-        rejected(&PgParam::Float(f64::INFINITY), &PgType::INT8);
-        rejected(&PgParam::Float(9_223_372_036_854_775_808.0), &PgType::INT8);
-        rejected(&PgParam::Float(3_000_000_000.0), &PgType::INT4);
-        rejected(&PgParam::Float(1e300), &PgType::FLOAT4);
-        rejected(&PgParam::Float(1e-300), &PgType::FLOAT4);
-        // A type no arm encodes: an error, never another type's bytes (or a panic).
-        rejected(&PgParam::Bool(true), &PgType::INT4);
-        rejected(&PgParam::Str("1".into()), &PgType::INT4);
-        rejected(&PgParam::Str("{}".into()), &PgType::JSONB);
-        rejected(&PgParam::Float(1.0), &PgType::TEXT);
-        rejected(&PgParam::Int(1), &PgType::BYTEA);
-        rejected(&PgParam::Array(vec![PgParam::Int(1)]), &PgType::INT4);
-        rejected(
-            &PgParam::Array(vec![PgParam::Int(4_294_967_297)]),
-            &PgType::INT4_ARRAY,
-        );
-    }
-
-    /// #350: malformed uuid text — non-ASCII included — is `None` (so the bind fails with
-    /// "malformed uuid text"), never a panic. A 32-BYTE string of multi-byte characters used to put a
-    /// byte-offset slice inside a character and panic mid-Bind, poisoning the pooled connection.
-    #[test]
-    fn uuid_text_to_bytes_rejects_malformed_text_without_panicking() {
-        let multibyte = format!("a{}a", "é".repeat(15));
-        assert_eq!(multibyte.len(), 32);
-        assert_eq!(uuid_text_to_bytes(&multibyte), None);
-        assert_eq!(uuid_text_to_bytes(&"é".repeat(16)), None);
-        assert_eq!(uuid_text_to_bytes(&format!("{}é", "0".repeat(30))), None);
-        // A sign is not a hex digit (`from_str_radix` accepted "+f").
-        assert_eq!(uuid_text_to_bytes(&format!("+f{}", "0".repeat(30))), None);
-        assert_eq!(uuid_text_to_bytes(&"0".repeat(31)), None);
-        assert_eq!(uuid_text_to_bytes(&"0".repeat(33)), None);
-        assert_eq!(uuid_text_to_bytes(&format!("{}g", "0".repeat(31))), None);
+    fn a_number_that_fits_is_that_number() {
+        assert_eq!(binary::<i16>(-32_768, PgType::INT2), -32_768);
+        assert_eq!(binary::<i32>(2, PgType::INT4), 2);
+        assert_eq!(binary::<i64>(i64::MAX, PgType::INT8), i64::MAX);
         assert_eq!(
-            uuid_text_to_bytes("0123ABCD-0000-4000-8000-00000000beef"),
-            Some([0x01, 0x23, 0xab, 0xcd, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0xbe, 0xef])
-        );
-        assert_eq!(
-            uuid_text_to_bytes("0123abcd000040008000000000000001"),
-            Some([0x01, 0x23, 0xab, 0xcd, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 0x01])
-        );
-        assert!(encode(&PgParam::Str(multibyte), &PgType::UUID)
-            .unwrap_err()
-            .contains("malformed uuid text"));
-    }
-
-    /// #349: a value the parameter's type CAN hold binds as exactly that value.
-    #[test]
-    fn pg_bind_converts_exactly_to_the_parameter_type() {
-        assert_eq!(bound::<i16>(&PgParam::Int(-32_768), &PgType::INT2), -32_768);
-        assert_eq!(bound::<i32>(&PgParam::Int(2), &PgType::INT4), 2);
-        assert_eq!(
-            bound::<i64>(&PgParam::Int(i64::MAX), &PgType::INT8),
-            i64::MAX
-        );
-        assert_eq!(
-            bound::<rust_decimal::Decimal>(&PgParam::Int(500), &PgType::NUMERIC),
-            rust_decimal::Decimal::from(500)
-        );
-        assert_eq!(
-            bound::<rust_decimal::Decimal>(&PgParam::Int(i64::MIN), &PgType::NUMERIC),
-            rust_decimal::Decimal::from(i64::MIN)
-        );
-        assert_eq!(bound::<f64>(&PgParam::Int(5), &PgType::FLOAT8), 5.0);
-        assert_eq!(
-            bound::<f64>(&PgParam::Int(1 << 53), &PgType::FLOAT8),
+            binary::<f64>(1 << 53, PgType::FLOAT8),
             9_007_199_254_740_992.0
         );
-        assert_eq!(bound::<f32>(&PgParam::Int(-7), &PgType::FLOAT4), -7.0);
-        assert_eq!(bound::<String>(&PgParam::Int(-42), &PgType::TEXT), "-42");
-        assert_eq!(bound::<i64>(&PgParam::Float(1.0), &PgType::INT8), 1);
-        assert_eq!(bound::<i32>(&PgParam::Float(-3.0), &PgType::INT4), -3);
-        assert_eq!(bound::<i16>(&PgParam::Float(0.0), &PgType::INT2), 0);
-        assert_eq!(bound::<f64>(&PgParam::Float(0.1), &PgType::FLOAT8), 0.1);
-        assert_eq!(bound::<f32>(&PgParam::Float(0.5), &PgType::FLOAT4), 0.5);
-        assert!(bound::<f64>(&PgParam::Float(f64::NAN), &PgType::FLOAT8).is_nan());
+        assert_eq!(binary::<f32>(-7, PgType::FLOAT4), -7.0);
+        assert_eq!(binary::<i64>(1.0, PgType::INT8), 1);
+        assert_eq!(binary::<i32>(-3.0, PgType::INT4), -3);
+        assert_eq!(binary::<f64>(0.1, PgType::FLOAT8), 0.1);
+        assert_eq!(binary::<f32>(0.5, PgType::FLOAT4), 0.5);
+        assert!(binary::<f64>(f64::NAN, PgType::FLOAT8).is_nan());
+        assert!(binary::<bool>(true, PgType::BOOL));
+        assert_eq!(binary::<Vec<i32>>(vec![1, 2], PgType::INT4_ARRAY), [1, 2]);
         assert_eq!(
-            bound::<rust_decimal::Decimal>(&PgParam::Float(12.5), &PgType::NUMERIC),
-            rust_decimal::Decimal::new(125, 1)
-        );
-        assert!(bound::<bool>(&PgParam::Bool(true), &PgType::BOOL));
-        assert_eq!(encode(&PgParam::Null, &PgType::INT4), Ok(None));
-        assert_eq!(encode(&PgParam::Null, &PgType::BYTEA), Ok(None));
-    }
-
-    /// The text-carried shapes keep binding as before: text-like / json, uuid, timestamp, date, and
-    /// the `= ANY($1)` arrays whose elements recurse through the same `to_sql`.
-    #[test]
-    fn pg_bind_keeps_the_text_and_array_shapes() {
-        for ty in [
-            PgType::TEXT,
-            PgType::VARCHAR,
-            PgType::BPCHAR,
-            PgType::NAME,
-            PgType::JSON,
-        ] {
-            assert_eq!(
-                bound::<String>(&PgParam::Str("{\"a\":1}".into()), &ty),
-                "{\"a\":1}"
-            );
-        }
-        let mood = PgType::new(
-            "mood".into(),
-            90_001,
-            Kind::Enum(vec!["ok".into()]),
-            "public".into(),
+            binary::<Vec<i64>>(vec![i64::MIN], PgType::INT8_ARRAY),
+            [i64::MIN]
         );
         assert_eq!(
-            encode(&PgParam::Str("ok".into()), &mood),
-            Ok(Some(b"ok".to_vec()))
-        );
-        assert_eq!(
-            encode(
-                &PgParam::Str("0123abcd-0000-4000-8000-00000000beef".into()),
-                &PgType::UUID
-            ),
-            Ok(Some(vec![
-                0x01, 0x23, 0xab, 0xcd, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0xbe, 0xef
-            ]))
-        );
-        assert_eq!(
-            bound::<chrono::NaiveDateTime>(
-                &PgParam::Str("2024-01-02 03:04:05".into()),
-                &PgType::TIMESTAMP
-            )
-            .to_string(),
-            "2024-01-02 03:04:05"
-        );
-        assert_eq!(
-            bound::<chrono::NaiveDateTime>(
-                &PgParam::Str("2024-01-02 03:04:05.0607".into()),
-                &PgType::TIMESTAMP
-            )
-            .to_string(),
-            "2024-01-02 03:04:05.060700"
-        );
-        assert_eq!(
-            bound::<chrono::NaiveDate>(&PgParam::Str("2024-01-02".into()), &PgType::DATE)
-                .to_string(),
-            "2024-01-02"
-        );
-        assert_eq!(
-            bound::<Vec<i32>>(
-                &PgParam::Array(vec![PgParam::Int(1), PgParam::Int(2)]),
-                &PgType::INT4_ARRAY
-            ),
-            vec![1, 2]
-        );
-        assert_eq!(
-            bound::<Vec<i64>>(
-                &PgParam::Array(vec![PgParam::Int(i64::MIN)]),
-                &PgType::INT8_ARRAY
-            ),
-            vec![i64::MIN]
-        );
-        assert_eq!(
-            bound::<Vec<String>>(
-                &PgParam::Array(vec![PgParam::Str("x".into())]),
-                &PgType::TEXT_ARRAY
-            ),
-            vec!["x".to_string()]
-        );
-        assert_eq!(
-            bound::<Vec<rust_decimal::Decimal>>(
-                &PgParam::Array(vec![PgParam::Float(1.25)]),
-                &PgType::NUMERIC_ARRAY
-            ),
-            vec![rust_decimal::Decimal::new(125, 2)]
-        );
-        assert_eq!(
-            bound::<Vec<i32>>(&PgParam::Array(vec![]), &PgType::INT4_ARRAY),
+            binary::<Vec<i32>>(Vec::<i64>::new(), PgType::INT4_ARRAY),
             Vec::<i32>::new()
         );
+        assert_eq!(
+            binary::<Vec<String>>(vec!["x".to_string()], PgType::TEXT_ARRAY),
+            ["x"]
+        );
+    }
+
+    /// What has no exact binary form here goes as text, which the server converts as a literal.
+    #[test]
+    fn other_types_get_the_text() {
+        for ty in [
+            PgType::NUMERIC,
+            PgType::UUID,
+            PgType::JSONB,
+            PgType::TIMESTAMPTZ,
+            PgType::TIME,
+            PgType::MONEY,
+            PgType::INT4,
+        ] {
+            assert_eq!(text("a\"b".to_string(), ty), "a\"b");
+        }
+        assert_eq!(text(i64::MIN, PgType::NUMERIC), "-9223372036854775808");
+        assert_eq!(text(12.5, PgType::NUMERIC), "12.5");
+        assert_eq!(text(f64::NEG_INFINITY, PgType::NUMERIC), "-Infinity");
+        assert_eq!(text(-42, PgType::TEXT), "-42");
+        assert_eq!(text(true, PgType::TEXT), "true");
+        assert_eq!(
+            text(vec![1.25, 2.0], PgType::NUMERIC_ARRAY),
+            r#"{"1.25","2"}"#
+        );
+        assert_eq!(
+            text(
+                vec!["a\"\\".to_string(), "NULL".to_string()],
+                PgType::UUID_ARRAY
+            ),
+            r#"{"a\"\\","NULL"}"#
+        );
+        // `json_array_elements(?::json)`: the list is one JSON text, an empty one too.
+        assert_eq!(text(vec![1, 2], PgType::JSON), "[1,2]");
+        assert_eq!(text(Vec::<i64>::new(), PgType::JSON), "[]");
+        assert_eq!(
+            text(
+                vec![(1i64, "a".to_string()), (2, "b".to_string())],
+                PgType::JSON
+            ),
+            r#"[[1,"a"],[2,"b"]]"#
+        );
+        assert_eq!(
+            text(vec![(1i64, 2.5, true, "c".to_string())], PgType::JSON),
+            r#"[[1,2.5,true,"c"]]"#
+        );
+    }
+
+    #[test]
+    fn a_list_may_hold_nulls() {
+        let ids = vec![Some(1i64), None];
+        assert_eq!(
+            binary::<Vec<Option<i64>>>(ids.clone(), PgType::INT8_ARRAY),
+            ids
+        );
+        let names = vec![Some("NULL".to_string()), None];
+        assert_eq!(
+            binary::<Vec<Option<String>>>(names.clone(), PgType::TEXT_ARRAY),
+            names
+        );
+        assert_eq!(
+            text(
+                vec![Some("1.5".to_string()), None, Some("a\"b".into())],
+                PgType::NUMERIC_ARRAY
+            ),
+            r#"{"1.5",NULL,"a\"b"}"#
+        );
+        assert_eq!(
+            text(vec![Some(true), None], PgType::NUMERIC_ARRAY),
+            r#"{"true",NULL}"#
+        );
+        assert_eq!(text("live", PgType::JSONB), "live");
+    }
+
+    #[test]
+    fn a_null_fits_every_type() {
+        for ty in [PgType::INT4, PgType::BYTEA, PgType::JSONB] {
+            assert_eq!(sent(&None::<i64>, &ty).unwrap().1, None);
+            assert_eq!(sent(&Value::Null, &ty).unwrap().1, None);
+        }
+    }
+
+    #[test]
+    fn a_value_of_a_statement_of_your_own_is_sent_as_its_type() {
+        assert_eq!(
+            sent(&Value::Int(2), &PgType::INT4),
+            sent(&2i64, &PgType::INT4)
+        );
+        assert_eq!(
+            sent(&Value::Str("x".into()), &PgType::UUID),
+            sent(&"x".to_string(), &PgType::UUID)
+        );
+        let list = Value::Arr(vec![Value::Int(1), Value::Int(2)]);
+        assert_eq!(
+            sent(&list, &PgType::INT4_ARRAY),
+            sent(&vec![1i64, 2], &PgType::INT4_ARRAY)
+        );
+        let mixed = Value::Arr(vec![Value::Int(1), Value::Str("b".into())]);
+        assert_eq!(
+            sent(&mixed, &PgType::TEXT_ARRAY).unwrap().1.unwrap(),
+            br#"{"1","b"}"#
+        );
+        assert_eq!(
+            sent(&mixed, &PgType::JSON).unwrap().1.unwrap(),
+            br#"[1,"b"]"#
+        );
+    }
+
+    #[test]
+    fn texts_of_the_binary_forms() {
+        let numeric = |groups: &[u16], weight: i16, sign: u16, scale: u16| {
+            let head = [groups.len() as u16, weight as u16, sign, scale];
+            numeric_text(
+                &head
+                    .iter()
+                    .chain(groups)
+                    .flat_map(|v| v.to_be_bytes())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(numeric(&[500], 0, 0, 2).unwrap(), "500.00");
+        assert_eq!(
+            numeric(&[1, 2345, 6700], 1, 0x4000, 2).unwrap(),
+            "-12345.67"
+        );
+        assert_eq!(numeric(&[5], -2, 0, 8).unwrap(), "0.00000005");
+        assert_eq!(numeric(&[1], 2, 0, 0).unwrap(), "100000000");
+        assert_eq!(numeric(&[], 0, 0xC000, 0).unwrap(), "NaN");
+        assert_eq!(numeric_text(&[0, 1]), None);
+        assert_eq!(
+            uuid_text(&[
+                0x6b, 0xa7, 0xb8, 0x10, 0x9d, 0xad, 0x11, 0xd1, 0x80, 0xb4, 0, 0xc0, 0x4f, 0xd4,
+                0x30, 0xc8
+            ])
+            .unwrap(),
+            "6ba7b810-9dad-11d1-80b4-00c04fd430c8"
+        );
+        assert_eq!(
+            (money_text(123_450), money_text(-5), money_text(100_000_000)),
+            ("$1,234.50".into(), "-$0.05".into(), "$1,000,000.00".into())
+        );
+        assert_eq!((widen(1.1), widen(16_777_216.0)), (1.1, 16_777_216.0));
+    }
+
+    #[test]
+    fn mysql_integers_keep_their_sign() {
+        assert_eq!(my_int(MyKind::Int, &[0xFF]), Some(-1));
+        assert_eq!(my_int(MyKind::Int, &i64::MIN.to_le_bytes()), Some(i64::MIN));
+        assert_eq!(my_int(MyKind::Unsigned, &[0xFF]), Some(255));
+        assert_eq!(my_int(MyKind::Unsigned, &u64::MAX.to_le_bytes()), None);
+    }
+
+    /// The statement names its floats, so that the server does not reuse the types it first saw.
+    #[test]
+    fn a_mysql_statement_with_a_float_is_another_statement() {
+        assert_eq!(
+            my_statement("SELECT ?, ?", &[&1i64, &"x".to_string()]),
+            "SELECT ?, ?"
+        );
+        assert_eq!(
+            my_statement("SELECT ?, ?", &[&1i64, &1.5]),
+            "SELECT ?, ? /* floats 1 */"
+        );
+    }
+
+    #[test]
+    fn the_session_is_controlled_by_its_first_word() {
+        for sql in [
+            "BEGIN",
+            "commit",
+            " ROLLBACK",
+            "SET x = 1",
+            "START TRANSACTION",
+            "RESET ALL",
+        ] {
+            assert!(controls_session(sql), "{sql}");
+        }
+        for sql in ["SELECT 1", "SETVAL", "INSERT INTO t VALUES (1)", ""] {
+            assert!(!controls_session(sql), "{sql}");
+        }
     }
 }

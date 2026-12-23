@@ -1,73 +1,180 @@
 # litedbmodel_runtime (Rust)
 
-The Rust leg of the litedbmodel v2 SCP multi-language runtime. Interprets the language-neutral §8
-published bundle (`SqlBundle`) and executes it against a SQL driver, semantics-identical to the TS
-reference (`src/scp`) and the Python/PHP sibling ports.
+The Rust leg of the litedbmodel v2 multi-language runtime: what the module that `bc generate --lang rust-typed-native`
+writes from your endpoints calls. A generated function is an `async fn` that takes ordinary values and returns your
+types. The runtime runs its SQL on PostgreSQL, MySQL (feature `livedb`) or SQLite.
 
-**Status: WS7e — implemented (#34).** The runtime consumes the published §8 bundle + the
-`behavior-contracts` common core and executes it against an in-process SQLite driver, passing the
-frozen 49-vector conformance corpus byte-for-byte across all three dialects and agreeing with the
-TS/Python/PHP runtimes.
-
-## behavior-contracts dependency
-
-The runtime delegates the CLOSED Expression-IR evaluation and the plan/map/wire/output
-orchestration to the shared common core
-[`behavior-contracts`](https://crates.io/crates/behavior-contracts) crate (`run_behavior` /
-`evaluate_expression`), **consumed from crates.io** (`behavior-contracts = "0.2.0"`), mirroring the
-TS reference's npm dependency. No local `path = "../.."` escaping the repo — the
-`check-no-local-deps` gate forbids it (the `vectors_runner → litedbmodel_runtime` path is an in-repo
-workspace member, which is allowed). The runtime re-implements **no** generic evaluator and **no**
-SQL generation: the SQL text comes wholly from the published bundle.
-
-## Layout
-
-```
-rust/
-  Cargo.toml                          # workspace (crates.io behavior-contracts + rusqlite bundled)
-  litedbmodel_runtime/
-    Cargo.toml                        # published crate (litedbmodel_runtime), version-synced
-    src/lib.rs                        # public surface + module map
-    src/dialect.rs                    # ?→$N finalize + orderByNulls (spec §4/§8/§10)
-    src/render.rs                     # NORMATIVE fragment-tree render + param assembly
-    src/driver.rs                     # SQL-driver seam (in-proc rusqlite; PG/MySQL plug in later)
-    src/errors.rs                     # SQLite error → structured SqlFailure (kind + bc Policy)
-    src/value.rs                      # JSON ⇄ bc Value + the $bigint conformance codec
-    src/runtime.rs                    # render → execute → assembly; gate-first write transaction
-    tests/conformance.rs              # crate-local cargo-test gate (render/exec/tx)
-  vectors_runner/
-    Cargo.toml
-    src/main.rs                       # runs the frozen vector corpus, emits the lang="rust" summary
+```toml
+[dependencies]
+litedbmodel_runtime = { version = "2", features = ["livedb"] } # without the feature: SQLite only
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 ```
 
-## Conformance
+- `rt` — what generated code calls: `query`, `query_opt`, `query_one`, `run` and the column readers of `Row`.
+- `exec_context` — `ExecutionContext` (which database, which transaction) and `transaction`.
+- `blocking` — the same for code that is not async.
+- `connection_routing` — reader and writer, named connections, pool settings.
+- `middleware` — `SqlHook`, which sees and may change every statement.
+- `errors` — `SqlFailure` and `sql_failure_of`.
+- `driver` — `Driver` and `Connection`, to run on a database client of your own.
+
+## Calling generated code
+
+Take the generated modules in through a `mod` that allows what their names, types and argument lists can set off in rustc
+and in clippy:
+
+```rust
+#[allow(non_camel_case_types, clippy::too_many_arguments, clippy::type_complexity)]
+mod gen {
+    pub mod postgres; // src/gen/postgres.rs, written by `bc generate`
+}
+use gen::postgres::users_with_posts;
+```
+
+The functions run in the context that you set around them:
+
+```rust
+use litedbmodel_runtime::{for_driver, with_ambient_context, PostgresDriver};
+use std::sync::Arc;
+
+let ctx = for_driver(Arc::new(PostgresDriver::connect(&url)?));
+let users = with_ambient_context(&ctx, users_with_posts()).await?;
+```
+
+A context is a value that costs one reference count to clone. A task started with `tokio::spawn` does not inherit it:
+call `with_ambient_context` inside the task.
+
+Without async, `blocking` does the same, and needs no tokio of yours:
+
+```rust
+use litedbmodel_runtime::blocking;
+
+let users = blocking::run(&ctx, users_with_posts())?;
+let rows = blocking::wait(raw_query(&ctx, sql, &params))??; // any other async function of this crate
+```
+
+It works in every thread that may wait, `tokio::task::spawn_blocking` and `block_in_place` included. Called inside an
+async task it returns an error that says what to do instead.
+
+## Transactions
+
+A write of generated code runs only in a transaction. Outside one it fails before any SQL is sent, with the `kind`
+`write_outside_transaction`.
+
+```rust
+let id = transaction(&ctx, TxDialect::Postgres, &TransactionOptions::default(), |_| async {
+    create_user(email.clone(), name.clone()).await?;
+    Ok::<_, BehaviorError>(find_user(email.clone()).await?.map(|user| user.id))
+}).await?;
+```
+
+- `Ok` commits, `Err` rolls back. A deadlock, a serialization failure or a broken connection runs the function again
+  from the start, so that it must not change anything outside the database.
+- Generated code inside takes part by itself. The argument is the context of the transaction, for statements of your
+  own: `|tx| async move { raw_execute(&tx, sql, &params, true).await }`.
+- A context of the same database takes part in the open transaction, also when it is the original `ctx`: a `transaction`
+  inside another one joins it, and is committed or rolled back with it.
+- To commit something by itself, use another driver, or another task (`tokio::spawn`).
+- The error may be `BehaviorError`, `SqlFailure`, `anyhow::Error`, `Box<dyn Error + Send + Sync>` or a type of your own:
+  see `TxError` for the three conversions it needs. Its `source()` has to lead to the original error, or the transaction
+  is never retried.
+
+## In a web application
+
+Make one context per request. After a commit, the reads of that context go to the writer for a while (5 seconds unless
+you set another time), so that a request sees what it wrote; a context shared by all requests would send everybody's
+reads there.
+
+```rust
+async fn sign_up(State(app): State<App>, Json(new): Json<NewUser>) -> Result<Json<User>, AppError> {
+    let ctx = for_routing(app.routing.clone())?; // app.routing: Arc<RoutingConfig>
+    let user = transaction(&ctx, TxDialect::Postgres, &TransactionOptions::default(), |_| async {
+        create_user(new.email.clone(), new.name.clone()).await?;
+        Ok::<_, AppError>(find_user(new.email.clone()).await?)
+    }).await?;
+    Ok(Json(user))
+}
+```
+
+The same with threads:
+
+```rust
+let routing = blocking::wait(build_routing_config(setups, StickyOptions::default()))??;
+for request in requests {
+    let routing = routing.clone();
+    pool.execute(move || {
+        let ctx = for_routing(routing)?; // per request, not per thread
+        blocking::run(&ctx, find_user(request.email))
+    });
+}
+```
+
+## Failures
+
+`sql_failure_of(&e)` finds the failure of the database in an error, with its `kind` and the violated `constraint` (see
+"Database Failures" in the [README](../README.md)); `source()` leads on to the driver's own error.
+
+```rust
+match create_user(email, name).await {
+    Err(e) if sql_failure_of(&e).is_some_and(|f| f.constraint == Some(ConstraintKind::Unique)) => Err(AppError::EmailTaken),
+    other => other.map_err(Into::into),
+}
+```
+
+`#[error(transparent)]` of `thiserror` hides the error it wraps from `source()`. Where you want its `kind`, wrap it with a
+text of your own: `#[error("database error")] Database(#[from] BehaviorError)`.
+
+## Values
+
+They are those of "Values in generated code" in the [README](../README.md). A `TIMESTAMPTZ` is the text the server
+gives, with the offset of the session's time zone. When the server reports a time zone whose name is not in the time
+zone database of this crate, the text names the same instant in UTC, with `+00`: the string is then another one than in
+the other languages.
+
+## What to know
+
+- **Connections per tokio.** `max_pool` (16 unless you set it) is the limit of one tokio runtime, so that a process opens
+  up to `max_pool` × the number of its runtimes; `blocking` has one of its own, which counts too. A connection answers
+  only on the runtime that opened it. With one runtime, as in axum, it is the limit of the process. actix-web makes a
+  runtime for each worker: with 8 workers up to 128 connections are opened, more than the 100 that PostgreSQL allows by
+  default. Set `max_pool` to what the database may have, divided by the number of runtimes.
+- **SQLite runs in the calling thread.** While a statement runs, or waits for another process to write (5 seconds at
+  most), the other tasks of that thread wait too. Run long statements in `spawn_blocking`.
+- **A dropped future.** When a timeout or a disconnected client drops a call, its connection is closed, and an open
+  transaction is rolled back. The database still finishes the statement it is running, and keeps its locks until then.
+  Whether a write outside a transaction or a `COMMIT` took effect is not known when it was dropped before the answer.
+  `query_timeout` limits the time of a statement: of every statement on PostgreSQL, only of reads on MySQL.
+- **`tokio::task::unconstrained`.** Inside a task wrapped in it, `blocking` cannot tell that it is in an async task, and
+  tokio panics for PostgreSQL and MySQL.
+- **No TLS for PostgreSQL.** `sslmode=require` fails instead of connecting in plain text.
+- **A changed table.** A prepared statement of a table whose columns changed since fails with
+  `cached plan must not change result type` until its connection is closed. Restart the application after such a change.
+
+## Statements of your own, and middleware
+
+`raw_query(&ctx, sql, &params)` and `raw_execute(&ctx, sql, &params, write)` run SQL you wrote. They are not checked for a
+transaction.
+
+```rust
+struct Slow;
+impl SqlHook for Slow {
+    async fn wrap(&self, sql: &str, params: &[Value], next: Next<'_>) -> Result<SeamResult, SqlFailure> {
+        let started = Instant::now();
+        let out = next.run(sql, params).await;
+        log::info!("{:?} {sql}", started.elapsed());
+        out
+    }
+}
+use_middleware(&create_middleware(Some(Slow), None::<fn()>));
+```
+
+`next` can be called again, or not at all. `with_middleware_scope(async { … })` limits a registration to a block.
+
+## Tests
 
 ```
-cargo run --quiet --bin vectors_runner   # 49/49 across render/exec/tx/dialect (real in-proc sqlite)
-cargo test                                # crate-local integration tests
+cargo test -p litedbmodel_runtime                      # SQLite
+npm run docker:livedb:up && set -a && . ./livedb-gates.env && set +a
+cargo test -p litedbmodel_runtime --features livedb    # and PostgreSQL, MySQL
 cargo clippy --all-targets -- -D warnings
-cargo fmt --check
 ```
-
-The cross-language gate is `npm run conformance:livedb`, which replays the live-DB corpus through
-each language's runner against real PostgreSQL and MySQL. The Rust leg is not wired to it yet
-(#163); the run reports Rust as `NOT RUN` rather than omitting it.
-
-## SQL-handler seam (PG/MySQL)
-
-The conformance bar executes against an **in-process `rusqlite`** connection — the sanctioned
-in-proc substitute for a docker integration DB (#34 AC). Live PostgreSQL/MySQL execution is
-**deferred to the coordinated cross-language docker pass**; a `tokio-postgres` / `mysql_async`
-driver plugs into the same `Driver` trait (over the `$N` / `?` paramstyle the bundle's dialect
-already emits) with no runtime change. PG/MySQL **SQL-text** conformance is already proven on the
-render axis (all three dialects reproduced byte-for-byte).
-
-## Migration note: `foo-ogawa/litedbmodel.rs` → archive (WS8)
-
-This crate is the monorepo consolidation of the previously standalone `foo-ogawa/litedbmodel.rs`
-repository (v0.4.5). That repo carried its **own** SQL generation; here it is fully **retired** —
-the SQL comes wholly from the published §8 bundle rendered by `render.rs`, and Expression-IR
-evaluation is delegated to `behavior-contracts`. The old `foo-ogawa/litedbmodel.rs` repository is
-to be **archived (read-only) at the WS8 release**, once this consolidated crate is published to
-crates.io. It is intentionally **not** archived now — the archive is a WS8 release-time step so the
-old repo stays available as a reference until the v2 Rust crate ships.

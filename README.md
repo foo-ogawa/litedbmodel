@@ -371,12 +371,11 @@ that is a schema decision no client-side conversion can substitute for.
 ### Values in generated code
 
 `find()` returns the values of the table above. The code generated from declared endpoints returns the values
-below, in TypeScript, Go, Python and PHP. (For Rust, see
-[docs/architecture.md](./docs/architecture.md), §10 and §13.)
+below, in every language.
 
 | Declared type | Returned as | PostgreSQL | MySQL | SQLite |
 |---|---|---|---|---|
-| `INTEGER`, `BIGINT`, `SERIAL` … | an integer (`bigint` in TypeScript, `int64` in Go) | `9223372036854775807` | the same; a `BIGINT UNSIGNED` above that fails | the same |
+| `INTEGER`, `BIGINT`, `SERIAL` … | an integer (`bigint` in TypeScript, `int64` in Go, `i64` in Rust) | `9223372036854775807` | the same; a `BIGINT UNSIGNED` above that fails | the same |
 | `REAL`, `FLOAT`, `DOUBLE` | a float | `1.1` | `1.1`; see `FLOAT` below | `1.1` |
 | `NUMERIC`, `DECIMAL` | a string | `"500.00"` | `"500.00"` | the stored number: `500.00` reads `"500"`, `12.50` reads `"12.5"` |
 | `MONEY` | a string | `"$1,234.50"` | – | – |
@@ -395,12 +394,12 @@ A SQL `NULL` is `null` (`nil`, `None`). A value of another type than the declare
 `TYPE_MISMATCH`. What differs in spite of the table:
 
 - **MySQL `FLOAT` with more than 6 digits.** MySQL writes a `FLOAT` as text with 6 digits, so TypeScript,
-  Python and PHP read `16777216` as `16777200`. Go reads `16777216`. Declare the column `DOUBLE` or `DECIMAL`
+  Python and PHP read `16777216` as `16777200`. Go and Rust read `16777216`. Declare the column `DOUBLE` or `DECIMAL`
   when you need the digits.
 - **A whole float in a MySQL expression you write yourself.** TypeScript, Go and PHP send `2.0` as `2`, so
-  `? / 3` is a decimal division (`0.6667`); Python sends a float (`0.6666666666666666`). Write the constant as a
+  `? / 3` is a decimal division (`0.6667`); Python and Rust send a float (`0.6666666666666666`). Write the constant as a
   float, `? / 3E0`, to get the same result everywhere. A value written to a column is the same in every language.
-- **Booleans in a list bound on MySQL.** The list is bound as JSON. TypeScript writes its booleans as `1` / `0`,
+- **Booleans in a list bound on MySQL.** The list is bound as JSON. TypeScript and Rust write its booleans as `1` / `0`,
   the others as `true` / `false`. Generated code declares the type of the elements, so its result is the same;
   it matters only in SQL of your own that reads the elements without a type.
 - **`SUM` and `AVG`.** A database widens the result: `SUM` of a PostgreSQL `BIGINT`, a MySQL `SUM` of integers,
@@ -1741,6 +1740,7 @@ the database's own code (SQLSTATE, error number, SQLite code).
 | Go | `SqlFailureOf(err)` | `nil` | `errors.As(err, &pgErr)` |
 | Python | `sql_failure_of(e)` | `None` | `cause` |
 | PHP | `SqlFailure::of($e)` | `null` | `wrapped` |
+| Rust | `sql_failure_of(&e)` | `None` | `source()` |
 
 ```typescript
 import { sqlFailureOf } from 'litedbmodel';
@@ -1776,7 +1776,9 @@ except repo.BehaviorError as e:
 }
 ```
 
-In Rust, a failure of generated code carries only the driver's message.
+```rust
+Err(e) if sql_failure_of(&e).is_some_and(|f| f.constraint == Some(ConstraintKind::Unique)) => conflict(),
+```
 
 > **The message of a database failure can hold values of your data.** PostgreSQL writes the key into it
 > (`Key (email)=(a@b.c) already exists.`), and MySQL the duplicate entry. Do not return it to a client, and

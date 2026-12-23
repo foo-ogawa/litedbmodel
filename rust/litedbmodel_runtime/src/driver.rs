@@ -1,679 +1,393 @@
-//! litedbmodel v2 SCP — SQL driver seam (Rust, WS7e).
+//! Where the connections come from, and one borrowed connection.
 //!
-//! The minimal SQL-driver surface the runtime needs, mirroring the TS `SqliteDb` seam
-//! (`prepare(sql).all(...) / .run(...)`) and the audited Python/PHP `Driver` seams. The conformance
-//! bar executes against an in-process `rusqlite` connection ([`SqliteDriver`]) — the sanctioned
-//! in-proc substitute for a docker integration DB (#34 AC).
-//!
-//! ## Sync seam, async pools underneath (#40)
-//!
-//! This [`Driver`] trait is a SYNCHRONOUS FACADE: `prepare(sql).all(...) / .run(...)` return
-//! eagerly. The in-proc [`SqliteDriver`] is genuinely synchronous (rusqlite, in-process, no I/O
-//! wait). The LIVE PostgreSQL / MySQL drivers ([`crate::livedb`], `livedb` feature) implement this
-//! SAME trait but are backed by ASYNC connection POOLS — `tokio-postgres` + `deadpool-postgres`
-//! (PG) and `sqlx` (MySQL/SQLite) on a shared tokio runtime, restoring the old `litedbmodel.rs`
-//! execution model. Each pooled driver is `Send + Sync` (the pool is `Clone`-cheap and internally
-//! synchronized), so the facade's `all()`/`run()` block-on the pooled future while DISTINCT threads
-//! checking out DISTINCT pooled connections run REAL parallel DB I/O. That is what lets the plan's
-//! `concurrency` (default 16) become concurrent sibling-relation dispatch at the executor layer
-//! without changing the generated SQL text or
-//! the trait: the seam is dialect- and execution-model-agnostic. The runtime only ever binds
-//! already-rendered scalar params (a bc [`Value`] → the driver's native param type).
-
-use behavior_contracts::Value;
-use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::Connection;
-
-use std::sync::Arc;
+//! A [`Driver`] hands out connections and knows nothing of statements or transactions. A [`Lease`] is one borrowed
+//! connection: it runs one statement at a time, and decides, when it is dropped, whether the connection goes back to
+//! its pool.
 
 use crate::connection_routing::{
     session_reset_statements, session_statements, ResolvedConnectionConfig,
 };
-use crate::errors::{map_sqlite_error, SqlFailure};
-use crate::exec_context::{SessionConnection, TxConnection};
+use crate::errors::SqlFailure;
+#[cfg(feature = "livedb")]
+use crate::livedb::{LiveRows, MyObject, MysqlDriver, PgObject, PostgresDriver};
+use crate::rt::Param;
 use crate::wire::{WireRow, WireValue};
+use behavior_contracts::Value;
+use rusqlite::types::ValueRef;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
-/// The summary of a non-returning write: affected-row count + last insert rowid.
-#[derive(Debug, Clone, Copy)]
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// What a statement that returns no rows did. `last_insert_rowid` is 0 on PostgreSQL, which has none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RunInfo {
     pub changes: i64,
     pub last_insert_rowid: i64,
 }
 
-/// A prepared statement: `all` returns the row list (SELECT/RETURNING) as raw [`WireValue`] rows;
-/// `run` a write summary. The read result is materialized DIRECTLY into the BC-owned wire model — one
-/// pass, no bc [`Value`] detour — so the leaf transport ([`crate::leaves::execute_sql`]) returns the
-/// driver's rows verbatim (no second per-cell conversion). Params stay bc [`Value`] (the bind values).
-pub trait PreparedStatement {
-    fn all(&mut self, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure>;
-    fn run(&mut self, params: &[Value]) -> Result<RunInfo, SqlFailure>;
-}
-
-/// The synchronous SQL-driver seam (mirrors the TS `SqliteDb`).
-pub trait Driver {
-    fn prepare(&self, sql: &str) -> Box<dyn PreparedStatement + '_>;
-
-    /// The connection's SQL dialect (`"sqlite"` / `"postgres"` / `"mysql"`) — a CONNECTION property,
-    /// not a per-op flag. The native-codegen exec seam reads it (via the ctx's driver) to resolve the
-    /// dialect placeholder style (`?`→`$N` for postgres, via [`crate::sql_render::render_placeholders`])
-    /// AT RUNTIME, after the final SQL is assembled — so the generated modules bake dialect-NEUTRAL `?`
-    /// and the ONE runtime exec point does the renumber (no per-op / generation-time split). Defaults to
-    /// `"sqlite"` (the in-proc conformance driver); the live PG/MySQL drivers + wrappers override.
+/// A source of connections. Implement it, with [`Connection`], to run generated code on a client of your own.
+pub trait Driver: Send + Sync {
+    /// `postgres`, `mysql` or `sqlite`.
     fn dialect(&self) -> &'static str {
         "sqlite"
     }
-
-    /// Begin a transaction, returning an OWNED [`TxConnection`] handle (§3 per-execution connection
-    /// ownership — the rust analogue of v1 `PoolTransaction`). BEGIN is issued when the handle is
-    /// built. A single-connection driver (the in-proc `rusqlite` seam) forwards every tx statement +
-    /// the final COMMIT/ROLLBACK to its one connection (`forwarding_tx`). A POOLED live driver
-    /// (PG/MySQL) checks out ONE pooled connection and pins it in the handle, so concurrent
-    /// transactions each own a DISTINCT connection ⇒ isolated (the old driver-global `writer` slot is
-    /// gone). Every implementor MUST issue BEGIN in this method so the returned handle is live.
-    fn begin_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure>;
-
-    /// Begin a transaction with an isolation-level prelude (Phase B / #82). `before_begin` statements
-    /// run on the newly-acquired OWNED connection BEFORE its `BEGIN` (MySQL `SET TRANSACTION
-    /// ISOLATION LEVEL …`, which scopes the very next tx); `after_begin` statements run as the FIRST
-    /// statements inside the just-opened tx (Postgres `SET TRANSACTION ISOLATION LEVEL …`, valid as
-    /// the leading statement). Both empty ⇒ identical to [`Driver::begin_tx`] (the Phase A path).
-    ///
-    /// The default implementation composes it from the primitives already every driver has: the
-    /// `before_begin` statements ride the (soon-to-own) connection via a throwaway prepared run — but
-    /// since a pooled driver has no way to run a statement on a specific not-yet-owned connection, the
-    /// robust default acquires the tx first (plain BEGIN), then runs BOTH slots on the OWNED handle.
-    /// For MySQL this is WRONG (its SET must precede BEGIN), so [`crate::livedb::MysqlDriver`]
-    /// OVERRIDES this to acquire → SET → BEGIN in the right order. The single-connection
-    /// `forwarding_tx` and Postgres use the default (PG's isolation SET is valid post-BEGIN).
-    fn begin_tx_isolated(
-        &self,
-        before_begin: &[String],
-        after_begin: &[String],
-    ) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-        // Default: BEGIN (via begin_tx), then run before_begin + after_begin on the OWNED handle.
-        // Correct for PG (SET ISOLATION valid as the first in-tx statement) and for the
-        // single-connection sqlite seam (which ignores isolation — the caller never passes it there).
-        let mut tx = self.begin_tx()?;
-        for sql in before_begin.iter().chain(after_begin.iter()) {
-            tx.run(sql, &[])?;
-        }
-        Ok(tx)
-    }
-
-    /// Acquire an OWNED tx connection WITHOUT issuing BEGIN (#93 / owner option A). The Phase D tx
-    /// runtime pins THIS connection, then issues the isolation SET + `BEGIN` + `COMMIT`/`ROLLBACK`
-    /// THROUGH the central seam (`run(txctx, …)`), so a registered middleware observes the tx-control —
-    /// full TS parity (TS issues `runAsync(txCtx, 'BEGIN'/'COMMIT'/…)`). The connection is the SAME one
-    /// every body statement of the tx's own database (and the seam-issued tx-control) resolves via
-    /// `connection_for` — one naming a DIFFERENT database is rejected there instead — so
-    /// per-execution ownership + the concurrent-tx isolation are UNCHANGED — only WHERE the BEGIN/COMMIT
-    /// text is issued from moved (into the seam), not which connection runs it.
-    ///
-    /// The default acquires the SAME owned connection [`Driver::begin_tx`] does, but SUPPRESSES the
-    /// BEGIN: it wraps a freshly-acquired connection in a handle that runs no BEGIN. A single-connection
-    /// driver (sqlite) has nothing to acquire — it returns a bare forwarding handle (no BEGIN). Pooled
-    /// live drivers (PG/MySQL) OVERRIDE this to check out one pooled connection with NO BEGIN.
-    fn acquire_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure>;
-
-    /// Acquire an OWNED connection with the SESSION-config `setup` statements already applied, plus the
-    /// `reset` statements to run when the returned handle is `finish`ed (Phase C / #88 — the rust
-    /// analogue of the TS `configuredPool` acquire/release). This is the primitive
-    /// [`ConfiguredDriver`] uses so a whole seam call (one `prepare(sql).all()/run()`) runs on ONE
-    /// pooled connection carrying the session knobs, and the knobs are RESET before the connection
-    /// returns to the pool — so they never leak to the next caller. A `setup` statement failure poisons
-    /// the connection (dropped, not returned).
-    ///
-    /// The default implementation acquires an owned connection via [`Driver::begin_tx`] (a transaction
-    /// handle IS an owned connection), runs `setup`, and wraps it in a [`SessionOverTx`] that runs
-    /// `reset` + COMMITs (a clean release) or ROLLBACKs (poison) on `finish`. Live pooled drivers
-    /// (PG/MySQL) OVERRIDE this to hold a plain pooled connection WITHOUT a transaction (a session SET +
-    /// a bare statement + a session RESET must NOT be wrapped in a tx — a fired statement_timeout mid-tx
-    /// would abort the tx, and a session SET is a connection property, not a tx one). The
-    /// single-connection sqlite seam uses this default (no server session ⇒ `setup`/`reset` are empty in
-    /// practice — sqlite emits no session statements).
-    fn session_connection(
-        &self,
-        setup: &[String],
-        reset: &[String],
-    ) -> Result<Box<dyn SessionConnection + '_>, SqlFailure> {
-        let mut tx = self.begin_tx()?;
-        for sql in setup {
-            if let Err(e) = tx.run(sql, &[]) {
-                let _ = tx.rollback(); // a failed session setup poisons the connection — drop it.
-                return Err(e);
-            }
-        }
-        Ok(Box::new(SessionOverTx {
-            tx: Some(tx),
-            reset: reset.to_vec(),
-        }))
+    /// Borrows one connection, for one statement or one transaction.
+    fn acquire(&self) -> BoxFuture<'_, Result<Box<dyn Connection>, SqlFailure>>;
+    /// The drivers of this crate are used through this instead of [`Driver::acquire`]: their rows are read in the form
+    /// the database client returns.
+    #[doc(hidden)]
+    fn native(&self) -> Option<Native<'_>> {
+        None
     }
 }
 
-/// Build the single-connection [`TxConnection`] for a driver that is genuinely ONE connection (the
-/// in-proc `rusqlite` seam): issue BEGIN, then forward every statement (and COMMIT/ROLLBACK) to that
-/// driver. There is no per-execution ownership to enforce — a tx runs BEGIN…COMMIT on the one
-/// connection — but it satisfies the SAME [`TxConnection`] contract the seam threads. Shared by any
-/// `Driver::begin_tx` impl over a single-connection driver.
+/// One borrowed connection. Dropping it gives it back; [`Connection::discard`] closes it instead.
+pub trait Connection: Send {
+    fn execute<'a>(
+        &'a mut self,
+        sql: &'a str,
+        params: &'a [Value],
+    ) -> BoxFuture<'a, Result<Vec<WireValue>, SqlFailure>>;
+    fn run<'a>(
+        &'a mut self,
+        sql: &'a str,
+        params: &'a [Value],
+    ) -> BoxFuture<'a, Result<RunInfo, SqlFailure>>;
+    /// The connection was given up half way: a statement may still run on it, or a transaction be open.
+    fn discard(self: Box<Self>);
+}
+
+#[doc(hidden)]
+pub enum Native<'a> {
+    Sqlite(&'a SqliteDriver),
+    #[cfg(feature = "livedb")]
+    Postgres(&'a PostgresDriver),
+    #[cfg(feature = "livedb")]
+    Mysql(&'a MysqlDriver),
+    Configured(&'a ConfiguredDriver),
+}
+
+// ── One borrowed connection ──────────────────────────────────────────────────
+
+enum Conn {
+    Sqlite(OwnedMutexGuard<rusqlite::Connection>),
+    #[cfg(feature = "livedb")]
+    Postgres(PgObject),
+    #[cfg(feature = "livedb")]
+    Mysql(MyObject),
+    Custom(Box<dyn Connection>),
+}
+
+/// A borrowed connection, and whether it may go back.
 ///
-/// CRATE-PRIVATE on purpose (#238): applied to a POOLED driver it silently breaks the tx. It owns no
-/// connection, so each forwarded statement re-enters `Driver::prepare` and checks out a DIFFERENT
-/// pooled connection — BEGIN lands on one that then goes back to the pool holding an open transaction
-/// (blocking every later statement) while COMMIT lands on another. A pooled driver must pin ONE
-/// connection in its own `begin_tx`/`acquire_tx` instead ([`crate::livedb::MysqlDriver`] /
-/// [`crate::livedb::PostgresDriver`] do). Keeping this out of the public surface makes the mistake a
-/// compile error rather than a lock-wait timeout.
-pub(crate) fn forwarding_tx(driver: &dyn Driver) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-    driver.prepare("BEGIN").run(&[])?;
-    Ok(Box::new(ForwardingTx { driver }))
+/// A future can be dropped at any `.await`. A connection dropped while a statement runs (`busy`), inside a transaction
+/// (`pinned`), or before its session settings are put back (`session`) is closed: nobody else gets it in that state,
+/// and the server rolls back what was open on it.
+pub(crate) struct Lease {
+    conn: Option<Conn>, // None only while it is dropped
+    busy: bool,
+    pinned: bool,
+    session: Option<Arc<Session>>,
 }
 
-/// Build the single-connection [`TxConnection`] WITHOUT issuing BEGIN (#93 seam-routed tx control): the
-/// tx runtime seam-issues BEGIN on the forwarded connection. The object-safe default `acquire_tx` for a
-/// single-connection [`Driver`] that has no override (it takes `&dyn Driver`, so a concrete impl calls
-/// `forwarding_tx_no_begin(self)`).
-pub(crate) fn forwarding_tx_no_begin(
-    driver: &dyn Driver,
-) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-    Ok(Box::new(ForwardingTx { driver }))
+/// The rows of a statement, in the form its client returned them.
+pub(crate) enum Rows {
+    #[cfg(feature = "livedb")]
+    Live(LiveRows),
+    Wire(Vec<WireValue>),
 }
-
-/// The single-connection [`TxConnection`]: forward every statement (and COMMIT/ROLLBACK) to the
-/// driver it borrows. Built via [`forwarding_tx`] (which issues BEGIN first).
-pub(crate) struct ForwardingTx<'a> {
-    driver: &'a dyn Driver,
-}
-
-impl TxConnection for ForwardingTx<'_> {
-    fn execute(&mut self, sql: &str, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-        self.driver.prepare(sql).all(params)
-    }
-    fn run(&mut self, sql: &str, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-        self.driver.prepare(sql).run(params)
-    }
-    fn release(self: Box<Self>, _poison: bool) -> Result<(), SqlFailure> {
-        // Single-connection sqlite seam: nothing to release (the one connection is the driver itself).
-        // The COMMIT/ROLLBACK was already seam-issued; dropping the handle is a no-op.
-        Ok(())
-    }
-    fn commit(self: Box<Self>) -> Result<(), SqlFailure> {
-        self.driver.prepare("COMMIT").run(&[]).map(|_| ())
-    }
-    fn rollback(self: Box<Self>) -> Result<(), SqlFailure> {
-        self.driver.prepare("ROLLBACK").run(&[]).map(|_| ())
-    }
-}
-
-/// The default [`SessionConnection`] built over a [`TxConnection`] owned handle (used by the
-/// single-connection sqlite seam + any driver that does not override [`Driver::session_connection`]).
-/// It runs the seam statement on the tx-owned connection and, on `finish`, runs the RESET statements
-/// then COMMITs (clean) / ROLLBACKs (poison). For sqlite the session `setup`/`reset` are empty in
-/// practice (no server session), so this collapses to a bare BEGIN…COMMIT around one statement —
-/// harmless (a single autocommit statement wrapped in a tx is byte-identical result-wise).
-struct SessionOverTx<'a> {
-    tx: Option<Box<dyn TxConnection + 'a>>,
-    reset: Vec<String>,
-}
-
-impl SessionConnection for SessionOverTx<'_> {
-    fn execute(&mut self, sql: &str, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-        self.tx
-            .as_mut()
-            .expect("session tx present")
-            .execute(sql, params)
-    }
-    fn run(&mut self, sql: &str, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-        self.tx
-            .as_mut()
-            .expect("session tx present")
-            .run(sql, params)
-    }
-    fn finish(mut self: Box<Self>, poison: bool) -> Result<(), SqlFailure> {
-        let tx = self.tx.take().expect("session tx present");
-        if poison {
-            let _ = tx.rollback(); // poisoned: drop without resetting.
-            return Ok(());
+impl Rows {
+    pub(crate) fn into_wire(self) -> Result<Vec<WireValue>, SqlFailure> {
+        match self {
+            #[cfg(feature = "livedb")]
+            Rows::Live(rows) => rows.into_wire(),
+            Rows::Wire(rows) => Ok(rows),
         }
-        // Clean: run the RESET statements on the owned connection, then COMMIT (release).
-        // A reset here forwards through the tx handle (single-connection). If a reset fails, roll back.
-        // NB: the resets are issued via a fresh execute on the owned handle.
-        let mut tx = tx;
-        for sql in &self.reset {
-            if let Err(e) = tx.run(sql, &[]) {
-                let _ = tx.rollback();
-                return Err(e);
-            }
-        }
-        tx.commit()
     }
 }
 
-/// A session-CONFIGURED [`Driver`] wrapper (Phase C / #88 — the rust analogue of the TS
-/// `configuredPool`). Every `prepare(sql).all()/run()` acquires ONE owned connection via
-/// [`Driver::session_connection`] (with the SESSION `setup` SET statements applied), runs the target
-/// statement on it, then `finish`es the handle (running the RESET statements + releasing) — so a
-/// session knob (statement_timeout / search_path / charset) set for THIS configured connection does
-/// NOT leak to the next caller that draws the SAME pooled connection.
-///
-/// A config with NO session knobs (all defaults) ⇒ `setup`/`reset` are EMPTY ⇒ [`ConfiguredDriver`] is
-/// a transparent passthrough (byte-identical to the wrapped driver — backward-compat). Held as an
-/// `Arc<dyn Driver>` because a routing registry owns its drivers behind `Arc`.
-pub struct ConfiguredDriver {
-    inner: Arc<dyn Driver + Send + Sync>,
+/// The statements that set a connection up when it is borrowed, and those that undo them before it goes back.
+struct Session {
     setup: Vec<String>,
     reset: Vec<String>,
 }
 
-impl ConfiguredDriver {
-    /// Wrap `inner` with the SESSION statements derived from `config`. If `config` sets no session
-    /// knobs the wrapper is a transparent passthrough — but the caller ([`crate::connection_routing`]'s
-    /// build path) can skip wrapping entirely in that case for a true byte-identical zero-overhead path.
-    pub fn new(inner: Arc<dyn Driver + Send + Sync>, config: &ResolvedConnectionConfig) -> Self {
-        ConfiguredDriver {
-            inner,
-            setup: session_statements(config),
-            reset: session_reset_statements(config),
+impl Lease {
+    pub(crate) async fn open(driver: &dyn Driver) -> Result<Lease, SqlFailure> {
+        let (mut driver, mut native, mut session) = (driver, driver.native(), None);
+        if let Some(Native::Configured(c)) = native {
+            (driver, native, session) = (&*c.inner, c.inner.native(), Some(&c.session));
+        }
+        let conn = match native {
+            Some(Native::Sqlite(d)) => Conn::Sqlite(match d.conn.clone().try_lock_owned() {
+                Ok(free) => free,
+                Err(_) => d.conn.clone().lock_owned().await,
+            }),
+            #[cfg(feature = "livedb")]
+            Some(Native::Postgres(d)) => Conn::Postgres(d.get().await?),
+            #[cfg(feature = "livedb")]
+            Some(Native::Mysql(d)) => Conn::Mysql(d.get().await?),
+            _ => Conn::Custom(driver.acquire().await?),
+        };
+        let mut lease = Lease {
+            conn: Some(conn),
+            busy: false,
+            pinned: false,
+            session: session.cloned(),
+        };
+        for sql in session.iter().flat_map(|s| &s.setup) {
+            lease.run(sql, &[], false).await?;
+        }
+        Ok(lease)
+    }
+
+    /// Marks the connection as inside a transaction, or, once COMMIT or ROLLBACK has succeeded, as outside again.
+    pub(crate) fn pin(&mut self, pinned: bool) {
+        self.pinned = pinned;
+    }
+
+    /// Gives the connection back after its last statement has succeeded.
+    pub(crate) async fn finish(mut self) -> Result<(), SqlFailure> {
+        if let Some(session) = self.session.clone() {
+            for sql in &session.reset {
+                self.run(sql, &[], false).await?;
+            }
+            self.session = None;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn sqlite(&self) -> Option<&rusqlite::Connection> {
+        match &self.conn {
+            Some(Conn::Sqlite(c)) => Some(c),
+            _ => None,
         }
     }
 
-    /// The session SET statements this configured driver applies at each checkout (diagnostics/tests).
-    pub fn session(&self) -> &[String] {
-        &self.setup
+    /// Runs a BEGIN, COMMIT or ROLLBACK.
+    pub(crate) async fn control(&mut self, sql: &str) -> Result<(), SqlFailure> {
+        match self.sqlite() {
+            Some(c) => c
+                .prepare_cached(sql)
+                .and_then(|mut stmt| stmt.raw_execute())
+                .map(|_| ())
+                .map_err(|e| SqlFailure::from_driver("", e)),
+            None => self.run(sql, &[], false).await.map(|_| ()),
+        }
+    }
+
+    #[cfg_attr(not(feature = "livedb"), allow(unused_variables))]
+    /// Runs a statement that returns rows. The placeholders of a `generated` one are `?` on every database.
+    pub(crate) async fn rows(
+        &mut self,
+        sql: &str,
+        params: &[&dyn Param],
+        generated: bool,
+    ) -> Result<Rows, SqlFailure> {
+        self.busy = true;
+        let rows = match self.conn.as_mut() {
+            // On SQLite and MySQL `?` is the native form.
+            Some(Conn::Sqlite(c)) => sqlite_all(c, sql, params)
+                .map(Rows::Wire)
+                .map_err(|e| SqlFailure::from_driver("", e)),
+            #[cfg(feature = "livedb")]
+            Some(Conn::Postgres(c)) => c.rows(sql, params, generated).await.map(Rows::Live),
+            #[cfg(feature = "livedb")]
+            Some(Conn::Mysql(c)) => c.rows(sql, params, self.pinned).await.map(Rows::Live),
+            Some(Conn::Custom(c)) => c.execute(sql, &values(params)).await.map(Rows::Wire),
+            None => Err(SqlFailure::new("the connection has been released")),
+        };
+        self.busy = false; // the whole answer has arrived; after an error the connection takes the next statement too
+        rows
+    }
+
+    #[cfg_attr(not(feature = "livedb"), allow(unused_variables))]
+    /// Runs a statement that returns none; see [`Lease::rows`].
+    pub(crate) async fn run(
+        &mut self,
+        sql: &str,
+        params: &[&dyn Param],
+        generated: bool,
+    ) -> Result<RunInfo, SqlFailure> {
+        self.busy = true;
+        let info = match self.conn.as_mut() {
+            Some(Conn::Sqlite(c)) => {
+                sqlite_run(c, sql, params).map_err(|e| SqlFailure::from_driver("", e))
+            }
+            #[cfg(feature = "livedb")]
+            Some(Conn::Postgres(c)) => c.run(sql, params, generated).await,
+            #[cfg(feature = "livedb")]
+            Some(Conn::Mysql(c)) => c.run(sql, params).await,
+            Some(Conn::Custom(c)) => c.run(sql, &values(params)).await,
+            None => Err(SqlFailure::new("the connection has been released")),
+        };
+        self.busy = false;
+        info
     }
 }
 
+impl Drop for Lease {
+    fn drop(&mut self) {
+        let clean = !self.busy && !self.pinned && self.session.is_none();
+        match self.conn.take() {
+            // Closing an in-memory database would lose it: only the transaction is undone.
+            Some(Conn::Sqlite(c)) if self.pinned => drop(c.execute_batch("ROLLBACK")),
+            #[cfg(feature = "livedb")]
+            Some(Conn::Postgres(c)) if !clean => drop(PgObject::take(c)), // taken out of the pool, then closed
+            #[cfg(feature = "livedb")]
+            Some(Conn::Mysql(c)) if !clean => drop(MyObject::take(c)),
+            Some(Conn::Custom(c)) if !clean => c.discard(),
+            other => drop(other),
+        }
+    }
+}
+
+pub(crate) fn values(params: &[&dyn Param]) -> Vec<Value> {
+    params.iter().map(|p| p.to_value()).collect()
+}
+
+// ── Session settings (statement_timeout, search_path, charset) ───────────────
+
+/// A driver that sets every connection up when it is borrowed, and undoes that before it goes back.
+pub struct ConfiguredDriver {
+    inner: Arc<dyn Driver>,
+    session: Arc<Session>,
+}
+impl ConfiguredDriver {
+    pub fn new(inner: Arc<dyn Driver>, config: &ResolvedConnectionConfig) -> Self {
+        let session = Session {
+            setup: session_statements(config),
+            reset: session_reset_statements(config),
+        };
+        ConfiguredDriver {
+            inner,
+            session: Arc::new(session),
+        }
+    }
+    /// The statements a borrowed connection runs first.
+    pub fn session(&self) -> &[String] {
+        &self.session.setup
+    }
+}
 impl Driver for ConfiguredDriver {
     fn dialect(&self) -> &'static str {
         self.inner.dialect()
     }
+    fn acquire(&self) -> BoxFuture<'_, Result<Box<dyn Connection>, SqlFailure>> {
+        self.inner.acquire()
+    }
+    fn native(&self) -> Option<Native<'_>> {
+        Some(Native::Configured(self))
+    }
+}
 
-    fn prepare(&self, sql: &str) -> Box<dyn PreparedStatement + '_> {
-        Box::new(ConfiguredPrepared {
-            driver: self,
-            sql: sql.to_string(),
+// ── SQLite ───────────────────────────────────────────────────────────────────
+
+/// One SQLite connection. A statement runs in the calling task, on its thread: other tasks of that thread wait for it.
+pub struct SqliteDriver {
+    conn: Arc<Mutex<rusqlite::Connection>>,
+}
+const SQLITE_STATEMENTS: usize = 128;
+impl SqliteDriver {
+    pub fn open(path: &str) -> Result<Self, SqlFailure> {
+        rusqlite::Connection::open(path)
+            .and_then(Self::configured)
+            .map_err(|e| SqlFailure::from_driver("", e))
+    }
+    /// A database in memory, after the statements of `schema`.
+    pub fn in_memory(schema: &[String]) -> Result<Self, SqlFailure> {
+        let open = || {
+            let conn = rusqlite::Connection::open_in_memory()?;
+            schema.iter().try_for_each(|sql| conn.execute_batch(sql))?;
+            Self::configured(conn)
+        };
+        open().map_err(|e| SqlFailure::from_driver("", e))
+    }
+    fn configured(conn: rusqlite::Connection) -> rusqlite::Result<Self> {
+        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        conn.set_prepared_statement_cache_capacity(SQLITE_STATEMENTS);
+        Ok(SqliteDriver {
+            conn: Arc::new(Mutex::new(conn)),
         })
     }
-
-    /// A tx on a configured driver acquires a session-configured owned connection (SET applied), issues
-    /// BEGIN on it, and delegates every statement of the tx's own database + COMMIT/ROLLBACK to it. The isolation prelude is
-    /// forwarded to the inner driver's `begin_tx_isolated`, and the SESSION setup/reset ride the owned
-    /// connection around the whole tx (finish runs the resets after COMMIT/ROLLBACK).
-    fn begin_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-        self.begin_tx_isolated(&[], &[])
+}
+impl Driver for SqliteDriver {
+    fn acquire(&self) -> BoxFuture<'_, Result<Box<dyn Connection>, SqlFailure>> {
+        native_only("SqliteDriver")
     }
-
-    fn begin_tx_isolated(
-        &self,
-        before_begin: &[String],
-        after_begin: &[String],
-    ) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-        // The tx owns one inner connection; the session SET statements run as part of the tx prelude
-        // (before the isolation SET and BEGIN), and the reset statements run just before COMMIT/ROLLBACK
-        // via the ConfiguredTx wrapper. Compose the session setup with the isolation before_begin.
-        let mut before: Vec<String> = self.setup.clone();
-        before.extend_from_slice(before_begin);
-        let tx = self.inner.begin_tx_isolated(&before, after_begin)?;
-        Ok(Box::new(ConfiguredTx {
-            inner: Some(tx),
-            reset: self.reset.clone(),
-        }))
-    }
-
-    /// Acquire a session-configured owned tx connection WITHOUT issuing BEGIN (#93 seam-routed tx
-    /// control): the session SET statements are applied at acquisition (on the owned inner connection),
-    /// but the isolation SET + BEGIN are seam-issued by the tx runtime. The RESET statements run on
-    /// [`ConfiguredTx::release`] (clean) before the connection returns to the pool.
-    fn acquire_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-        // Acquire the inner owned tx connection (no BEGIN) and apply ONLY the session setup on it now —
-        // the isolation SET + BEGIN come through the seam. `acquire_tx` on the inner suppresses BEGIN;
-        // the session setup runs on the owned connection immediately (a connection property, not a tx
-        // statement — matches the pre-#93 order where setup rode the tx prelude before BEGIN).
-        let mut tx = self.inner.acquire_tx()?;
-        for sql in &self.setup {
-            if let Err(e) = tx.run(sql, &[]) {
-                let _ = tx.release(true); // a failed session setup poisons the connection.
-                return Err(e);
-            }
-        }
-        Ok(Box::new(ConfiguredTx {
-            inner: Some(tx),
-            reset: self.reset.clone(),
-        }))
+    fn native(&self) -> Option<Native<'_>> {
+        Some(Native::Sqlite(self))
     }
 }
-
-/// A prepared statement on a [`ConfiguredDriver`]: acquire a session-configured owned connection, run
-/// the statement, then finish (reset + release). One connection per seam call — the session knobs
-/// apply to exactly this statement and are reset before the connection returns to the pool.
-struct ConfiguredPrepared<'a> {
-    driver: &'a ConfiguredDriver,
-    sql: String,
+pub(crate) fn native_only(
+    driver: &'static str,
+) -> BoxFuture<'static, Result<Box<dyn Connection>, SqlFailure>> {
+    Box::pin(async move {
+        Err(SqlFailure::new(format!(
+            "{driver} lends its connections to this crate only"
+        )))
+    })
 }
 
-impl PreparedStatement for ConfiguredPrepared<'_> {
-    fn all(&mut self, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-        let mut conn = self
-            .driver
-            .inner
-            .session_connection(&self.driver.setup, &self.driver.reset)?;
-        match conn.execute(&self.sql, params) {
-            Ok(rows) => {
-                conn.finish(false)?; // clean: reset + release
-                Ok(rows)
-            }
-            Err(e) => {
-                // Poisoned (e.g. a fired statement_timeout aborts the connection): skip reset, drop it.
-                let _ = conn.finish(true);
-                Err(e)
-            }
-        }
-    }
-    fn run(&mut self, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-        let mut conn = self
-            .driver
-            .inner
-            .session_connection(&self.driver.setup, &self.driver.reset)?;
-        match conn.run(&self.sql, params) {
-            Ok(info) => {
-                conn.finish(false)?;
-                Ok(info)
-            }
-            Err(e) => {
-                let _ = conn.finish(true);
-                Err(e)
-            }
-        }
-    }
-}
-
-/// The tx handle over a [`ConfiguredDriver`]: it delegates every statement to the inner tx-owned
-/// connection and, on commit/rollback, runs the RESET statements first (so the session knobs do not
-/// leak when the connection returns to the pool), then COMMIT/ROLLBACK.
-struct ConfiguredTx<'a> {
-    inner: Option<Box<dyn TxConnection + 'a>>,
-    reset: Vec<String>,
-}
-
-impl TxConnection for ConfiguredTx<'_> {
-    fn execute(&mut self, sql: &str, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-        self.inner
-            .as_mut()
-            .expect("configured tx present")
-            .execute(sql, params)
-    }
-    fn run(&mut self, sql: &str, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-        self.inner
-            .as_mut()
-            .expect("configured tx present")
-            .run(sql, params)
-    }
-    fn release(mut self: Box<Self>, poison: bool) -> Result<(), SqlFailure> {
-        let mut inner = self.inner.take().expect("configured tx present");
-        if poison {
-            // Poisoned: skip the reset (would fail on an aborted connection), destroy the connection.
-            return inner.release(true);
-        }
-        // Clean: run the RESET statements (so session knobs don't leak) on the owned connection BEFORE
-        // releasing it. A reset failure poisons the connection. The COMMIT/ROLLBACK was seam-issued.
-        for sql in &self.reset {
-            if let Err(e) = inner.run(sql, &[]) {
-                let _ = inner.release(true);
-                return Err(e);
-            }
-        }
-        inner.release(false)
-    }
-    fn commit(mut self: Box<Self>) -> Result<(), SqlFailure> {
-        let mut inner = self.inner.take().expect("configured tx present");
-        // Reset the session knobs BEFORE COMMIT (still on the owned connection).
-        for sql in &self.reset {
-            if let Err(e) = inner.run(sql, &[]) {
-                let _ = inner.rollback();
-                return Err(e);
-            }
-        }
-        inner.commit()
-    }
-    fn rollback(mut self: Box<Self>) -> Result<(), SqlFailure> {
-        let inner = self.inner.take().expect("configured tx present");
-        // On rollback the connection state is discarded anyway; skip the reset and just roll back.
-        inner.rollback()
-    }
-}
-
-/// Convert a rendered bc [`Value`] param to a `rusqlite` bindable value.
-///
-/// Only scalar shapes reach the driver: the write path serializes emit `{obj:…}` payloads to a
-/// compact JSON string upstream (`to_driver_param`), and IN-list arrays are flattened during
-/// render. An unexpected array/object here is a bug — surface it loudly rather than fabricate.
-fn to_sql_value(v: &Value) -> Result<SqlValue, SqlFailure> {
-    match v {
-        Value::Null => Ok(SqlValue::Null),
-        Value::Bool(b) => Ok(SqlValue::Integer(if *b { 1 } else { 0 })),
-        Value::Int(i) => Ok(SqlValue::Integer(*i)),
-        Value::Float(f) => Ok(SqlValue::Real(*f)),
-        Value::Str(s) => Ok(SqlValue::Text(s.clone())),
-        // A scalar-array IN-list / relation-key param: SQLite has no native array — bind the
-        // `json_each(?)` JSON string (the array-bind SSoT; the Postgres driver binds a native array).
-        // SQLite's `json_each` coerces JSON booleans natively, so keep `true`/`false`. The render sites
-        // pass the raw `Value::Arr` and never branch on dialect.
-        Value::Arr(elems) => Ok(SqlValue::Text(crate::value_codec::array_param_json(
-            elems, false,
-        ))),
-        Value::Obj(_) => Err(SqlFailure {
-            kind: "driver_error".into(),
-            policy: "fail".into(),
-            sqlite_code: None,
-            message: format!(
-                "scp driver: a {} reached the param binder (expected a scalar or array)",
-                v.type_name()
-            ),
-        }),
-    }
-}
-
-/// Decode a fetched SQLite cell DIRECTLY into the BC-owned [`WireValue`] (one-pass row assembly — no
-/// bc [`Value`] detour). The canonicalization is byte-identical to the retired `value_to_wire ∘
-/// from_sql_ref`: an `INTEGER`/`REAL` rides as raw decimal text ([`WireValue::int`]/[`WireValue::float`]
-/// = `i.to_string()` / `f.to_string()`), `TEXT`/`BLOB` as [`WireValue::Str`], `NULL` as [`WireValue::Null`].
-fn from_sql_ref(r: ValueRef<'_>) -> WireValue {
-    match r {
+pub(crate) fn sqlite_wire(cell: ValueRef<'_>) -> WireValue {
+    match cell {
         ValueRef::Null => WireValue::Null,
         ValueRef::Integer(i) => WireValue::int(i),
         ValueRef::Real(f) => WireValue::float(f),
-        ValueRef::Text(bytes) => WireValue::Str(String::from_utf8_lossy(bytes).into_owned().into()),
-        ValueRef::Blob(bytes) => WireValue::Str(String::from_utf8_lossy(bytes).into_owned().into()),
+        ValueRef::Text(b) | ValueRef::Blob(b) => {
+            WireValue::Str(String::from_utf8_lossy(b).into_owned().into())
+        }
     }
 }
+fn sqlite_all(
+    c: &rusqlite::Connection,
+    sql: &str,
+    params: &[&dyn Param],
+) -> rusqlite::Result<Vec<WireValue>> {
+    let mut stmt = c.prepare_cached(sql)?;
+    crate::rt::bind(&mut stmt, params)?;
+    let names: Vec<&'static str> = stmt.column_names().map(intern_wire_key).collect();
+    let mut rows = stmt.raw_query();
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        let cells = names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| Ok(((*name).into(), sqlite_wire(row.get_ref(i)?))));
+        out.push(WireValue::Row(WireRow {
+            entries: cells.collect::<rusqlite::Result<_>>()?,
+        }));
+    }
+    Ok(out)
+}
+pub(crate) fn sqlite_run(
+    c: &rusqlite::Connection,
+    sql: &str,
+    params: &[&dyn Param],
+) -> rusqlite::Result<RunInfo> {
+    let mut stmt = c.prepare_cached(sql)?;
+    crate::rt::bind(&mut stmt, params)?;
+    let changes = stmt.raw_execute()?;
+    Ok(RunInfo {
+        changes: changes as i64,
+        last_insert_rowid: c.last_insert_rowid(),
+    })
+}
 
-/// Intern a wire ROW KEY to a `&'static str` — the ONE interner in this crate.
-///
-/// A [`WireRow`] key is `Cow<'static, str>`, so a name known only at run time can only ride as
-/// `Cow::Owned` — one `String` allocation per key WRITTEN, for a name that repeats on every row of a
-/// result set (rows × columns of them: 33,300 for one 11,100-row relation op) or on every parent of a
-/// relation level. Interning makes it `Cow::Borrowed`: allocation-free from the second use on, and free
-/// across statements and ops since the same names recur.
-///
-/// Both writers of a wire key reach it here: the driver's result-set column names ([`SqlitePrepared`])
-/// and the relation leaf's nesting key (`crate::leaves::group_children`'s `into`).
-///
-/// The set of column and relation names an application declares is finite and small, so the leak is
-/// bounded — it is the standard interning trade, not an unbounded one.
+/// The process-wide copy of a column name. A program reads a bounded set of columns, so each name is stored once and
+/// every row borrows it.
 pub(crate) fn intern_wire_key(name: &str) -> &'static str {
     use std::collections::HashSet;
-    use std::sync::{Mutex, OnceLock};
-    static NAMES: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
-    let set = NAMES.get_or_init(|| Mutex::new(HashSet::new()));
-    let mut set = set.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(n) = set.get(name) {
-        return n;
+    static NAMES: std::sync::Mutex<Option<HashSet<&'static str>>> = std::sync::Mutex::new(None);
+    let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    let names = names.get_or_insert_with(HashSet::new);
+    if let Some(name) = names.get(name) {
+        return name;
     }
-    let leaked: &'static str = Box::leak(name.to_string().into_boxed_str());
-    set.insert(leaked);
-    leaked
-}
-
-/// An in-process `rusqlite` driver implementing the [`Driver`] seam.
-///
-/// This is the runnable conformance seam: it binds `?` placeholders positionally, so a
-/// Postgres-tagged bundle's `$N` text is NOT what runs here — the exec/tx vectors run only the
-/// SQLite-tagged bundles (the §10 promise: same IR + input → same RESULT regardless of dialect
-/// text). PG/MySQL SQL-text conformance is proven on the render axis; live PG/MySQL execution is
-/// the coordinated docker pass.
-pub struct SqliteDriver {
-    conn: Connection,
-}
-
-/// How many distinct prepared statements ONE connection keeps compiled ([`SqliteDriver::configured`]).
-///
-/// A declared-endpoint ORM issues a BOUNDED set of statement texts — one per endpoint, plus the
-/// seam-issued tx control — so the whole working set fits in the cache and every statement is parsed
-/// ONCE per connection. `rusqlite`'s own default is 16, which a model of even modest size evicts on
-/// every pass (the ORM-comparison bench alone declares 20 distinct statements), turning the cache into
-/// pure thrash. 128 is the SAME capacity the python leg gets for free from the stdlib `sqlite3`
-/// (`cached_statements=128`), so the two in-proc SQLite runtimes compile each statement the same
-/// number of times.
-///
-/// ## One op is SLOWER for it, measured — and the reuse is still right
-///
-/// Median µs/call, rust native cell, in-memory SQLite, 800 reps
-/// (`LM_ONLY_OP=findFirst,findUnique cargo run … -- 800 100`):
-///
-/// | op         | SQL                                    | plain `prepare` | cached, 128 | cached, cap 0 |
-/// |------------|----------------------------------------|-----------------|-------------|---------------|
-/// | findUnique | `WHERE email = ? LIMIT 1`              | 3               | **2**       | 7             |
-/// | findFirst  | `WHERE name LIKE ? ORDER BY id LIMIT 1`| 6               | **8**       | 14            |
-///
-/// `findFirst` costs 2µs MORE reused than freshly prepared, and it is the only op that does. The
-/// correlation is the predicate: every `=`/`IN` op gets faster, the one `LIKE ?` op gets slower.
-/// SQLite's LIKE optimisation rewrites `x LIKE 'prefix%'` into a range scan, and when the pattern is a
-/// BOUND PARAMETER that plan is only valid for the value bound — so the statement carries a
-/// parameter-dependent plan that a reset-and-rebind has to re-derive, which a fresh
-/// `sqlite3_prepare_v2` was doing anyway. Reuse therefore buys nothing there and pays the recheck.
-///
-/// It is kept because the trade is not close: seven ops are claimably faster (findUnique −67%, upsert
-/// −55%, update −50%, nestedFindUnique −47%, delete −47%, nestedUpsert −25%, updateMany −22%, all
-/// non-overlapping against a control that moved ≤14%), one is 2µs slower, and the cap-0 column shows
-/// what removing the cache actually costs. Not special-cased on the predicate: a second path that
-/// inspected the SQL to decide whether to cache would be a fallback branch for 2µs on one op.
-const SQLITE_STATEMENT_CACHE_CAPACITY: usize = 128;
-
-impl SqliteDriver {
-    /// The ONE place a `rusqlite` connection this seam owns is configured: foreign keys enforced and
-    /// the prepared-statement cache sized. Both constructors funnel through it, so an in-memory and an
-    /// on-disk connection can never drift apart on connection-level settings.
-    fn configured(conn: Connection) -> Result<Self, SqlFailure> {
-        conn.execute_batch("PRAGMA foreign_keys = ON;")
-            .map_err(|e| map_sqlite_error(&e))?;
-        conn.set_prepared_statement_cache_capacity(SQLITE_STATEMENT_CACHE_CAPACITY);
-        Ok(SqliteDriver { conn })
-    }
-
-    /// Open an in-memory database with foreign keys enforced and the given schema applied.
-    pub fn in_memory(schema: &[String]) -> Result<Self, SqlFailure> {
-        let driver =
-            Self::configured(Connection::open_in_memory().map_err(|e| map_sqlite_error(&e))?)?;
-        for stmt in schema {
-            driver
-                .conn
-                .execute_batch(stmt)
-                .map_err(|e| map_sqlite_error(&e))?;
-        }
-        Ok(driver)
-    }
-
-    /// Open an on-disk database FILE with foreign keys enforced (the schema is already present — an
-    /// already-seeded file). The in-proc conformance seam over a persisted DB (used by the
-    /// native-codegen proof cell, which reads/mutates a seeded file to compare byte-for-byte with the
-    /// mode-2 oracle over the SAME file).
-    pub fn open(path: &str) -> Result<Self, SqlFailure> {
-        Self::configured(Connection::open(path).map_err(|e| map_sqlite_error(&e))?)
-    }
-}
-
-impl Driver for SqliteDriver {
-    fn prepare(&self, sql: &str) -> Box<dyn PreparedStatement + '_> {
-        Box::new(SqlitePrepared {
-            conn: &self.conn,
-            sql: sql.to_string(),
-        })
-    }
-
-    /// The in-proc `rusqlite` seam is a single connection: a tx runs BEGIN…COMMIT/ROLLBACK on it via
-    /// the forwarding handle (byte-identical to the pre-seam `prepare("BEGIN").run()` path).
-    fn begin_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-        forwarding_tx(self)
-    }
-
-    /// Acquire the single-connection tx handle WITHOUT BEGIN (#93 seam-routed tx control): the tx
-    /// runtime seam-issues BEGIN/COMMIT/ROLLBACK on this one connection — byte-identical SQL to the
-    /// pre-#93 forwarding path, only issued from the seam (so a middleware observes it).
-    fn acquire_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
-        forwarding_tx_no_begin(self)
-    }
-}
-
-struct SqlitePrepared<'a> {
-    conn: &'a Connection,
-    sql: String,
-}
-
-impl SqlitePrepared<'_> {
-    fn bind(&self, params: &[Value]) -> Result<Vec<SqlValue>, SqlFailure> {
-        params.iter().map(to_sql_value).collect()
-    }
-}
-
-impl PreparedStatement for SqlitePrepared<'_> {
-    fn all(&mut self, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
-        let bound = self.bind(params)?;
-        let mut stmt = self
-            .conn
-            .prepare_cached(&self.sql)
-            .map_err(|e| map_sqlite_error(&e))?;
-        // Interned ONCE per statement: the per-cell key is then a borrow, not an allocation.
-        let col_names: Vec<&'static str> =
-            stmt.column_names().map(|c| intern_wire_key(c)).collect();
-        let param_refs: Vec<&dyn rusqlite::ToSql> =
-            bound.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
-        let mut rows = stmt
-            .query(param_refs.as_slice())
-            .map_err(|e| map_sqlite_error(&e))?;
-        let mut out: Vec<WireValue> = Vec::new();
-        loop {
-            match rows.next() {
-                Ok(Some(row)) => {
-                    // Materialize the row DIRECTLY as a `WireValue::Row` (one pass): decode each cell to
-                    // wire on read — no intermediate `Value::Obj` that a second per-cell pass re-converts.
-                    let mut entries: Vec<(std::borrow::Cow<'static, str>, WireValue)> =
-                        Vec::with_capacity(col_names.len());
-                    for (i, name) in col_names.iter().enumerate() {
-                        let cell = row.get_ref(i).map_err(|e| map_sqlite_error(&e))?;
-                        entries.push((std::borrow::Cow::Borrowed(*name), from_sql_ref(cell)));
-                    }
-                    out.push(WireValue::Row(WireRow { entries }));
-                }
-                Ok(None) => break,
-                Err(e) => return Err(map_sqlite_error(&e)),
-            }
-        }
-        Ok(out)
-    }
-
-    fn run(&mut self, params: &[Value]) -> Result<RunInfo, SqlFailure> {
-        let bound = self.bind(params)?;
-        let param_refs: Vec<&dyn rusqlite::ToSql> =
-            bound.iter().map(|v| v as &dyn rusqlite::ToSql).collect();
-        let mut stmt = self
-            .conn
-            .prepare_cached(&self.sql)
-            .map_err(|e| map_sqlite_error(&e))?;
-        let changes = stmt
-            .execute(param_refs.as_slice())
-            .map_err(|e| map_sqlite_error(&e))?;
-        Ok(RunInfo {
-            changes: changes as i64,
-            last_insert_rowid: self.conn.last_insert_rowid(),
-        })
-    }
+    let name: &'static str = Box::leak(name.to_string().into_boxed_str());
+    names.insert(name);
+    name
 }

@@ -13,38 +13,30 @@ keywords = ["orm", "sql", "runtime", "database"]
 categories = ["database", "api-bindings"]
 
 [dependencies]
-# Native-codegen runtime uses only behavior-contracts value/plan primitives. rust is native-codegen
-# ONLY — there is no IR-exec interpreter.
 behavior-contracts = { workspace = true, default-features = false }
-# In-process SQLite driver for the conformance bar (real execution — the sanctioned in-proc
-# substitute for docker; #34 AC). `bundled` builds the SQLite amalgamation so no system libsqlite
-# is required. This is the runnable seam; PG/MySQL drivers plug into the same `Driver` trait later.
 rusqlite = { workspace = true }
-# WS7g (#36) live-DB drivers — ASYNC + connection-pool clients that plug into the SAME `Driver`
-# trait (#40: restore the old `litedbmodel.rs` async+pool execution model; the v2 migration had
-# regressed to the synchronous `postgres`/`mysql` crates + single connection). Postgres rides
-# `tokio-postgres` + `deadpool-postgres` (the PG pool), MySQL rides `sqlx` connections in a `deadpool`
-# pool, on the tokio runtime. A shared tokio runtime blocks the sync `Driver` seam on each pooled call, so
-# concurrent `all()` calls from different threads each check out a DISTINCT pooled connection → real
-# parallel DB I/O. Feature-gated so the default conformance build (SQLite bar via rusqlite) pulls
-# none of these; the livedb_runner binary enables `--features livedb`.
-tokio-postgres = { version = "0.7.18", optional = true, features = ["with-chrono-0_4"] }
-# NUMERIC / DECIMAL array-element binding for the no-cast `= ANY($1)` IN-list (#46 item 4): PG
-# infers `numeric[]` from the column and expects each element in NUMERIC binary — a bare f64 into a
-# numeric slot fails ("db error"). `rust_decimal` with the tokio-postgres integration encodes the
-# exact NUMERIC binary; `chrono` (already via tokio-postgres with-chrono-0_4) covers timestamp[].
-# Lower bound: rust_decimal before 1.10.0 requires tokio-postgres 0.6 or older (RUSTSEC-2026-0178, fixed in 0.7.18).
-rust_decimal = { version = "1.10.0", optional = true, features = ["db-tokio-postgres"] }
-chrono = { version = "0.4.20", optional = true, default-features = false }
-deadpool-postgres = { version = "0.14", optional = true, features = ["rt_tokio_1"] }
+# The execution context lives in a task-local, and the statements of one SQLite connection wait for each other: `rt`
+# and `sync` only. The clock and the network come with `livedb`.
+tokio = { version = "1.53.3", default-features = false, features = ["rt", "sync"] }
+
+# The PostgreSQL and MySQL drivers (`livedb`).
+# 0.7.18: the fix of RUSTSEC-2026-0178.
+tokio-postgres = { version = "0.7.18", optional = true }
+sqlx = { version = "0.9.1", optional = true, default-features = false, features = ["runtime-tokio", "mysql", "mysql-rsa"] }
 deadpool = { version = "0.13.1", optional = true, default-features = false, features = ["managed", "rt_tokio_1"] }
-sqlx = { version = "0.9.1", optional = true, default-features = false, features = ["runtime-tokio", "mysql", "mysql-rsa", "chrono"] }
-# Lower bound for the URL parser pulled in by sqlx-core (RUSTSEC-2026-0592, fixed in 2.5.9).
+# The offset of a time zone at an instant, for the text of a `timestamptz`; the time zone database is built in.
+jiff = { version = "1.1", optional = true, default-features = false, features = ["std", "tzdb-bundle-always"] }
+# 0.3.7: the fixes of RUSTSEC-2020-0062 and RUSTSEC-2020-0059.
+futures-util = { version = "0.3.7", optional = true, default-features = false, features = ["std"] }
+# Only a lower bound for the URL parser of sqlx-core: 2.5.9 is the fix of RUSTSEC-2026-0592.
 url = { version = "2.5.9", optional = true }
-tokio = { version = "1.53.3", optional = true, features = ["rt-multi-thread", "sync", "macros"] }
-# Lower bound: 0.3.0–0.3.6 are affected by RUSTSEC-2020-0062 (fixed in 0.3.2) and RUSTSEC-2020-0059 (fixed in 0.3.7).
-futures-util = { version = "0.3.7", optional = true }
+
+[dev-dependencies]
+anyhow = "1"
+axum = { version = "0.8", default-features = false }
+tower = { version = "0.5", default-features = false, features = ["util"] }
+tokio = { version = "1.53.3", features = ["macros", "rt-multi-thread", "time"] }
 
 [features]
 default = []
-livedb = ["dep:tokio-postgres", "dep:deadpool-postgres", "dep:deadpool", "dep:sqlx", "dep:url", "dep:tokio", "dep:futures-util", "dep:rust_decimal", "dep:chrono"]
+livedb = ["dep:tokio-postgres", "dep:deadpool", "dep:sqlx", "dep:url", "dep:jiff", "dep:futures-util", "tokio/time"]
