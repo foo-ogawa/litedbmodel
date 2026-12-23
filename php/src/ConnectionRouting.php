@@ -1066,7 +1066,14 @@ final class PdoPoolFactory implements PoolFactory
     public function build(ResolvedConnectionConfig $config, string $role): array
     {
         $open = fn (): \PDO => $this->connect !== null ? ($this->connect)($config, $role) : self::connectFromConfig($config);
-        $driver = new PdoDriver($open(), $open);
+        // A transaction retry replaces a dead connection within one checkout, so the new one gets the session here.
+        $driver = new PdoDriver($open(), static function () use ($open, $config): \PDO {
+            $pdo = $open();
+            foreach (sessionStatements($config) as $stmt) {
+                $pdo->exec($stmt);
+            }
+            return $pdo;
+        });
         $pool = new ConfiguredPdoPool($driver, $config);
         // \PDO has no explicit close; dropping the last ref closes it. The closer holds the driver ref
         // (keeping the \PDO alive) and drops it on close() → GC closes the connection.
