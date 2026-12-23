@@ -354,6 +354,12 @@ var dispatch = map[string]entryFn{
 		}
 		return my.UsersWithPosts(ctx)
 	},
+	"racksWithBins": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
+		if postgres {
+			return pg.RacksWithBins(ctx, i64(in, "siteId"))
+		}
+		return my.RacksWithBins(ctx, i64(in, "siteId"))
+	},
 	"postsWithAuthor": func(ctx context.Context, postgres bool, in map[string]any) (any, error) {
 		if postgres {
 			return pg.PostsWithAuthor(ctx)

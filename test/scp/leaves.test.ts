@@ -95,6 +95,18 @@ test('postgres: key array binds raw, deferred cast resolves to ::int[], placehol
   expect(Array.isArray(calls[1].params[0])).toBe(true);
 });
 
+test('postgres: a composite key set binds as JSON even when EMPTY; an empty scalar key array binds raw', () => {
+  const bound = (sql: string, params: unknown[]) => {
+    const calls: Call[] = [];
+    executeSQL({ sql, params, write: null }, { exec: contextForConnection(recordingConn(calls)), dialect: 'postgres' });
+    return calls[0].params;
+  };
+  const composite = 'SELECT 1 FROM t WHERE a = ? AND (b, c) IN (SELECT _t->>0, _t->>1 FROM json_array_elements(?::json) AS _t)';
+  expect(bound(composite, [[], []])).toEqual([[], '[]']);
+  expect(bound(composite, [[], [[1, 2]]])).toEqual([[], '[[1,2]]']);
+  expect(bound('SELECT 1 FROM t WHERE a = ANY(?::int[])', [[]])).toEqual([[]]);
+});
+
 test('write routes through the run seam and returns the affected summary', () => {
   const calls: Call[] = [];
   const ctx: LeafContext = { exec: contextForConnection(recordingConn(calls)), dialect: 'sqlite' };

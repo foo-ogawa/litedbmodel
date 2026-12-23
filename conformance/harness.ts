@@ -291,6 +291,47 @@ class ConfLine {
   @column.text() sku?: string;
 }
 
+/**
+ * The COMPOSITE-KEY RELATION fixture: racks → bins → items, each level keyed by two columns. The seed has a
+ * rack with bins but no items and a rack with no bins, so a level that collects no key tuple is a vector.
+ */
+@model('conf_racks')
+class ConfRack {
+  declare static site_id: Column<number, ConfRack>;
+  declare static rack_no: Column<number, ConfRack>;
+
+  @column.number({ primaryKey: true }) site_id?: number;
+  @column.number({ primaryKey: true }) rack_no?: number;
+
+  @hasMany(() => [[ConfRack.site_id, ConfBin.site_id], [ConfRack.rack_no, ConfBin.rack_no]], { order: () => ConfBin.bin_no.asc() })
+  declare bins: Promise<ConfBin[]>;
+}
+
+@model('conf_bins')
+class ConfBin {
+  declare static site_id: Column<number, ConfBin>;
+  declare static bin_no: Column<number, ConfBin>;
+  declare static rack_no: Column<number, ConfBin>;
+
+  @column.number({ primaryKey: true }) site_id?: number;
+  @column.number({ primaryKey: true }) bin_no?: number;
+  @column.number() rack_no?: number;
+
+  @hasMany(() => [[ConfBin.site_id, ConfItem.site_id], [ConfBin.bin_no, ConfItem.bin_no]], { order: () => ConfItem.item_no.asc() })
+  declare items: Promise<ConfItem[]>;
+}
+
+@model('conf_items')
+class ConfItem {
+  declare static site_id: Column<number, ConfItem>;
+  declare static item_no: Column<number, ConfItem>;
+  declare static bin_no: Column<number, ConfItem>;
+
+  @column.number({ primaryKey: true }) site_id?: number;
+  @column.number({ primaryKey: true }) item_no?: number;
+  @column.number() bin_no?: number;
+}
+
 /** A `@column.datetime()` written in batches and looked up: the bound value takes the COLUMN's own type. */
 @model('conf_stamps')
 class ConfStamp {
@@ -300,7 +341,7 @@ class ConfStamp {
   @column.datetime() at?: string;
 }
 
-const MODEL_REGISTRY: Record<string, unknown> = { ConfUser, ConfPost, ConfTag, ConfTyped, ConfDoc, ConfLine, ConfNote, ConfStamp };
+const MODEL_REGISTRY: Record<string, unknown> = { ConfUser, ConfPost, ConfTag, ConfTyped, ConfDoc, ConfLine, ConfNote, ConfStamp, ConfRack, ConfBin, ConfItem };
 
 /** Model NAME → class, as `relationDeclOf` resolves a relation's target model. */
 const conformanceModels = (name: string): ModelClassLike => MODEL_REGISTRY[name] as ModelClassLike;
@@ -323,8 +364,7 @@ const BEHAVIOR = 'Conformance';
 /**
  * The DECLARED endpoints. Read / SKIP / IN-list / two relation levels / belongsTo / single writes /
  * batch writes — declared without one character of SQL, and expressible on ALL THREE dialects (no
- * RETURNING write, which MySQL loud-rejects; no composite-key relation, which PostgreSQL
- * loud-rejects — both rejections are pinned by `test/scp/emitter.test.ts`).
+ * RETURNING write, which MySQL loud-rejects — pinned by `test/scp/emitter.test.ts`).
  */
 const ENDPOINTS: EndpointSet = {
   /** A plain author page — the find hard-limit guard TARGET (it declares no limit of its own). */
@@ -460,6 +500,14 @@ const ENDPOINTS: EndpointSet = {
     select: ['id', 'name'],
     order: 'id ASC',
     with: [{ name: 'posts', with: ['tags'] }],
+  },
+  /** Two COMPOSITE-key relation levels: racks → bins → items. */
+  racksWithBins: {
+    kind: 'read',
+    model: ConfRack,
+    where: [{ column: 'site_id', op: 'eq', param: 'siteId' }],
+    order: 'rack_no ASC',
+    with: [{ name: 'bins', with: ['items'] }],
   },
   /** A belongsTo relation — the single-child nesting shape. */
   postsWithAuthor: { kind: 'read', model: ConfPost, order: 'id ASC', with: ['author'] },
@@ -622,6 +670,9 @@ const ENDPOINTS: EndpointSet = {
  * the evidence that a divergent result is the dialect SQL diverging, never the fixture.
  */
 export const SCHEMA: readonly string[] = [
+  'DROP TABLE IF EXISTS conf_items',
+  'DROP TABLE IF EXISTS conf_bins',
+  'DROP TABLE IF EXISTS conf_racks',
   'DROP TABLE IF EXISTS conf_notes',
   'DROP TABLE IF EXISTS conf_stamps',
   'DROP TABLE IF EXISTS conf_lines',
@@ -657,6 +708,16 @@ export const SCHEMA: readonly string[] = [
   // column alone observable (it would answer with the seeded line too).
   'CREATE TABLE conf_lines (order_id INT NOT NULL, line_no INT NOT NULL, sku TEXT NOT NULL, PRIMARY KEY (order_id, line_no))',
   "INSERT INTO conf_lines (order_id, line_no, sku) VALUES (10, 1, 'SKU-1')",
+  'CREATE TABLE conf_racks (site_id INT NOT NULL, rack_no INT NOT NULL, PRIMARY KEY (site_id, rack_no))',
+  'CREATE TABLE conf_bins (site_id INT NOT NULL, bin_no INT NOT NULL, rack_no INT NOT NULL, PRIMARY KEY (site_id, bin_no))',
+  'CREATE TABLE conf_items (site_id INT NOT NULL, item_no INT NOT NULL, bin_no INT NOT NULL, PRIMARY KEY (site_id, item_no))',
+  'INSERT INTO conf_racks (site_id, rack_no) VALUES (1, 1)',
+  'INSERT INTO conf_racks (site_id, rack_no) VALUES (1, 2)',
+  'INSERT INTO conf_racks (site_id, rack_no) VALUES (2, 1)',
+  'INSERT INTO conf_bins (site_id, bin_no, rack_no) VALUES (1, 10, 1)',
+  'INSERT INTO conf_bins (site_id, bin_no, rack_no) VALUES (1, 11, 1)',
+  'INSERT INTO conf_items (site_id, item_no, bin_no) VALUES (1, 100, 10)',
+  'INSERT INTO conf_items (site_id, item_no, bin_no) VALUES (1, 101, 10)',
   'CREATE TABLE conf_notes (id INT PRIMARY KEY, author_id INT NOT NULL, body TEXT NOT NULL, archived INT NOT NULL)',
   "INSERT INTO conf_notes (id, author_id, body, archived) VALUES (1, 1, 'n1', 0)",
   "INSERT INTO conf_notes (id, author_id, body, archived) VALUES (2, 1, 'n2 archived', 1)",
@@ -1217,6 +1278,16 @@ const EXEC_CASES: readonly ExecCase[] = [
       'posts.tags': ['id', 'post_id', 'label'],
     },
   },
+  // Site 1 fills every level. Site 2 has a rack with no bins, so the ITEMS batch collects no key tuple;
+  // site 3 has no racks, so neither batch does. An empty key set answers no rows, never an error.
+  {
+    id: 'racksWithBins: two COMPOSITE-key relation levels',
+    entry: 'racksWithBins',
+    input: { siteId: 1 },
+    relationFields: { bins: ['site_id', 'bin_no', 'rack_no', 'items'], 'bins.items': ['site_id', 'item_no', 'bin_no'] },
+  },
+  { id: 'racksWithBins: a level with no children (EMPTY composite key set below it)', entry: 'racksWithBins', input: { siteId: 2 } },
+  { id: 'racksWithBins: no parents (EMPTY composite key set)', entry: 'racksWithBins', input: { siteId: 3 } },
   {
     id: 'postsWithAuthor: belongsTo nests ONE child WITH ITS FIELDS',
     entry: 'postsWithAuthor',

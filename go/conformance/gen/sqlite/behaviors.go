@@ -205,6 +205,25 @@ type UsersWithPostsRow_posts_tags struct {
 	Post_id *int64  // "post_id"
 }
 
+type RacksWithBinsRow struct {
+	Bins    []RacksWithBinsRow_bins // "bins"
+	Rack_no *int64                  // "rack_no"
+	Site_id *int64                  // "site_id"
+}
+
+type RacksWithBinsRow_bins struct {
+	Bin_no  *int64                        // "bin_no"
+	Items   []RacksWithBinsRow_bins_items // "items"
+	Rack_no *int64                        // "rack_no"
+	Site_id *int64                        // "site_id"
+}
+
+type RacksWithBinsRow_bins_items struct {
+	Bin_no  *int64 // "bin_no"
+	Item_no *int64 // "item_no"
+	Site_id *int64 // "site_id"
+}
+
 type PostsWithAuthorRow struct {
 	Author     *PostsWithAuthorRow_author // "author"
 	Author_id  *int64                     // "author_id"
@@ -1985,6 +2004,336 @@ func UsersWithPosts(ctx context.Context) ([]UsersWithPostsRow, error) {
 			return nil, deTypeMismatch("n6", "n6", "arr(obj{id:opt(int),name:opt(string),posts:arr(obj{author_id:opt(int),created_at:opt(string),id:opt(int),status:opt(string),tags:arr(obj{id:opt(int),label:opt(string),post_id:opt(int)}),title:opt(string)})})", p6.ActualWireType, p6.Raw)
 		} else {
 			return nil, deMissingField("n6", "n6", "arr(obj{id:opt(int),name:opt(string),posts:arr(obj{author_id:opt(int),created_at:opt(string),id:opt(int),status:opt(string),tags:arr(obj{id:opt(int),label:opt(string),post_id:opt(int)}),title:opt(string)})})")
+		}
+		produced_n6 = true
+	}
+	return t_n6, nil
+}
+
+// RacksWithBins — the STRUCT-RETURNING combined read (bc#77/#87): the fully
+// de-plumbed path. Ports are a native struct (direct field assignment); the handler
+// result is materialized straight into the node's outType struct. Node results are typed
+// struct locals; a relation child reads the parent's REAL struct result via direct field
+// access (child-present decision from the real parent value — relation / connection
+// converge). A strictly-sequential plan is a plain statement list (no plan driver); a
+// real-concurrency stage (bc#87) is EXPLICIT static parallel orchestration — one goroutine
+// per statically-known parallel op, bounded by the static plan.concurrency via a semaphore
+// of known size, with a sync.WaitGroup; preflight + interpret are committed in ascending
+// index order so the observed value / op multiset / failure precedence byte-match run_behavior
+// (the goroutine spawn is the ONLY runtime element — the WHAT is baked). The output is a typed
+// struct/value assembled by struct literal + field access — the consumer keeps it native.
+func RacksWithBins(ctx context.Context, siteId int64) ([]RacksWithBinsRow, error) {
+	var t_n0 []wire.WireValue
+	produced_n0 := false
+	_ = t_n0
+	_ = produced_n0
+	var t_n1 []wire.WireValue
+	produced_n1 := false
+	_ = t_n1
+	_ = produced_n1
+	var t_n2 []wire.WireValue
+	produced_n2 := false
+	_ = t_n2
+	_ = produced_n2
+	var t_n3 []wire.WireValue
+	produced_n3 := false
+	_ = t_n3
+	_ = produced_n3
+	var t_n4 []wire.WireValue
+	produced_n4 := false
+	_ = t_n4
+	_ = produced_n4
+	var t_n5 []wire.WireValue
+	produced_n5 := false
+	_ = t_n5
+	_ = produced_n5
+	var t_n6 []RacksWithBinsRow
+	produced_n6 := false
+	_ = t_n6
+	_ = produced_n6
+	// ── op 'n0' (executeSQL) ──
+	payload_n0 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireInt(siteId)})}, wire.WireField{Key: "sql", Val: wire.WireStr("SELECT site_id, rack_no FROM conf_racks WHERE site_id = ? ORDER BY rack_no ASC")}})
+	wire_n0, wire_n0Err := litedbmodel_runtime.ExecuteSQL(ctx, payload_n0)
+	if wire_n0Err != nil {
+		return nil, opFailed("n0", "fail", wire_n0Err)
+	}
+	p0 := wire_n0.AsList()
+	if p0.Kind == probeGot {
+		t_n0 = wire_n0.Items
+	} else if p0.Kind == probeWrong {
+		return nil, deTypeMismatch("n0", "n0", "arr(value)", p0.ActualWireType, p0.Raw)
+	} else if p0.Kind == probeNull {
+		return nil, deTypeMismatch("n0", "n0", "arr(value)", p0.ActualWireType, p0.Raw)
+	} else {
+		return nil, deMissingField("n0", "n0", "arr(value)")
+	}
+	produced_n0 = true
+	// ── op 'n1' (pluck, parent:n0) ──
+	if produced_n0 {
+		payload_n1 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"site_id", "rack_no"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n0)}})
+		wire_n1, wire_n1Err := litedbmodel_runtime.PluckKeys(ctx, payload_n1)
+		if wire_n1Err != nil {
+			return nil, opFailed("n1", "fail", wire_n1Err)
+		}
+		p1 := wire_n1.AsList()
+		if p1.Kind == probeGot {
+			t_n1 = wire_n1.Items
+		} else if p1.Kind == probeWrong {
+			return nil, deTypeMismatch("n1", "n1", "arr(value)", p1.ActualWireType, p1.Raw)
+		} else if p1.Kind == probeNull {
+			return nil, deTypeMismatch("n1", "n1", "arr(value)", p1.ActualWireType, p1.Raw)
+		} else {
+			return nil, deMissingField("n1", "n1", "arr(value)")
+		}
+		produced_n1 = true
+	}
+	// ── op 'n2' (executeSQL, parent:n1) ──
+	if produced_n1 {
+		payload_n2 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireListOf(t_n1)})}, wire.WireField{Key: "sql", Val: wire.WireStr("SELECT site_id, bin_no, rack_no FROM conf_bins WHERE (conf_bins.site_id, conf_bins.rack_no) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY bin_no ASC")}})
+		wire_n2, wire_n2Err := litedbmodel_runtime.ExecuteSQL(ctx, payload_n2)
+		if wire_n2Err != nil {
+			return nil, opFailed("n2", "fail", wire_n2Err)
+		}
+		p2 := wire_n2.AsList()
+		if p2.Kind == probeGot {
+			t_n2 = wire_n2.Items
+		} else if p2.Kind == probeWrong {
+			return nil, deTypeMismatch("n2", "n2", "arr(value)", p2.ActualWireType, p2.Raw)
+		} else if p2.Kind == probeNull {
+			return nil, deTypeMismatch("n2", "n2", "arr(value)", p2.ActualWireType, p2.Raw)
+		} else {
+			return nil, deMissingField("n2", "n2", "arr(value)")
+		}
+		produced_n2 = true
+	}
+	// ── op 'n3' (pluck, parent:n2) ──
+	if produced_n2 {
+		payload_n3 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "col", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"site_id", "bin_no"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "rows", Val: wire.WireListOf(t_n2)}})
+		wire_n3, wire_n3Err := litedbmodel_runtime.PluckKeys(ctx, payload_n3)
+		if wire_n3Err != nil {
+			return nil, opFailed("n3", "fail", wire_n3Err)
+		}
+		p3 := wire_n3.AsList()
+		if p3.Kind == probeGot {
+			t_n3 = wire_n3.Items
+		} else if p3.Kind == probeWrong {
+			return nil, deTypeMismatch("n3", "n3", "arr(value)", p3.ActualWireType, p3.Raw)
+		} else if p3.Kind == probeNull {
+			return nil, deTypeMismatch("n3", "n3", "arr(value)", p3.ActualWireType, p3.Raw)
+		} else {
+			return nil, deMissingField("n3", "n3", "arr(value)")
+		}
+		produced_n3 = true
+	}
+	// ── op 'n4' (executeSQL, parent:n3) ──
+	if produced_n3 {
+		payload_n4 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireListOf(t_n3)})}, wire.WireField{Key: "sql", Val: wire.WireStr("SELECT site_id, item_no, bin_no FROM conf_items WHERE (conf_items.site_id, conf_items.bin_no) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY item_no ASC")}})
+		wire_n4, wire_n4Err := litedbmodel_runtime.ExecuteSQL(ctx, payload_n4)
+		if wire_n4Err != nil {
+			return nil, opFailed("n4", "fail", wire_n4Err)
+		}
+		p4 := wire_n4.AsList()
+		if p4.Kind == probeGot {
+			t_n4 = wire_n4.Items
+		} else if p4.Kind == probeWrong {
+			return nil, deTypeMismatch("n4", "n4", "arr(value)", p4.ActualWireType, p4.Raw)
+		} else if p4.Kind == probeNull {
+			return nil, deTypeMismatch("n4", "n4", "arr(value)", p4.ActualWireType, p4.Raw)
+		} else {
+			return nil, deMissingField("n4", "n4", "arr(value)")
+		}
+		produced_n4 = true
+	}
+	// ── op 'n5' (group, parent:n2) ──
+	if produced_n2 {
+		payload_n5 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n4)}, wire.WireField{Key: "fk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"site_id", "bin_no"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "into", Val: wire.WireStr("items")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n2)}, wire.WireField{Key: "pk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"site_id", "bin_no"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
+		wire_n5, wire_n5Err := litedbmodel_runtime.GroupChildren(ctx, payload_n5)
+		if wire_n5Err != nil {
+			return nil, opFailed("n5", "fail", wire_n5Err)
+		}
+		p5 := wire_n5.AsList()
+		if p5.Kind == probeGot {
+			t_n5 = wire_n5.Items
+		} else if p5.Kind == probeWrong {
+			return nil, deTypeMismatch("n5", "n5", "arr(value)", p5.ActualWireType, p5.Raw)
+		} else if p5.Kind == probeNull {
+			return nil, deTypeMismatch("n5", "n5", "arr(value)", p5.ActualWireType, p5.Raw)
+		} else {
+			return nil, deMissingField("n5", "n5", "arr(value)")
+		}
+		produced_n5 = true
+	}
+	// ── op 'n6' (group, parent:n0) ──
+	if produced_n0 {
+		payload_n6 := wire.WireRowOfFields([]wire.WireField{wire.WireField{Key: "children", Val: wire.WireListOf(t_n5)}, wire.WireField{Key: "fk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"site_id", "rack_no"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "into", Val: wire.WireStr("bins")}, wire.WireField{Key: "parents", Val: wire.WireListOf(t_n0)}, wire.WireField{Key: "pk", Val: func() wire.WireValue {
+			it0 := []wire.WireValue{}
+			for _, e0 := range []string{"site_id", "rack_no"} {
+				it0 = append(it0, wire.WireStr(e0))
+			}
+			return wire.WireListOf(it0)
+		}()}, wire.WireField{Key: "single", Val: wire.WireBool(false)}})
+		wire_n6, wire_n6Err := litedbmodel_runtime.GroupChildren(ctx, payload_n6)
+		if wire_n6Err != nil {
+			return nil, opFailed("n6", "fail", wire_n6Err)
+		}
+		p6 := wire_n6.AsList()
+		if p6.Kind == probeGot {
+			var at7 [3]int
+			var at9 [4]int
+			var at12 [3]int
+			list6 := make([]RacksWithBinsRow, 0, p6.Got.Len())
+			for i6 := 0; i6 < p6.Got.Len(); i6++ {
+				var el6 RacksWithBinsRow
+				p7 := p6.Got.ElemRow(i6)
+				if p7.Kind == probeGot {
+					var rec7 RacksWithBinsRow
+					p8 := p7.Got.ProbeListAt("bins", &at7[0])
+					if p8.Kind == probeGot {
+						list8 := make([]RacksWithBinsRow_bins, 0, p8.Got.Len())
+						for i8 := 0; i8 < p8.Got.Len(); i8++ {
+							var el8 RacksWithBinsRow_bins
+							p9 := p8.Got.ElemRow(i8)
+							if p9.Kind == probeGot {
+								var rec9 RacksWithBinsRow_bins
+								p10 := p9.Got.ProbeIntAt("bin_no", &at9[0])
+								if p10.Kind == probeGot {
+									rec9.Bin_no = &p10.Got
+								} else if p10.Kind == probeWrong {
+									return nil, deTypeMismatch("RacksWithBinsRow_bins", "bin_no", "opt(int)", p10.ActualWireType, p10.Raw)
+								}
+								p11 := p9.Got.ProbeListAt("items", &at9[1])
+								if p11.Kind == probeGot {
+									list11 := make([]RacksWithBinsRow_bins_items, 0, p11.Got.Len())
+									for i11 := 0; i11 < p11.Got.Len(); i11++ {
+										var el11 RacksWithBinsRow_bins_items
+										p12 := p11.Got.ElemRow(i11)
+										if p12.Kind == probeGot {
+											var rec12 RacksWithBinsRow_bins_items
+											p13 := p12.Got.ProbeIntAt("bin_no", &at12[0])
+											if p13.Kind == probeGot {
+												rec12.Bin_no = &p13.Got
+											} else if p13.Kind == probeWrong {
+												return nil, deTypeMismatch("RacksWithBinsRow_bins_items", "bin_no", "opt(int)", p13.ActualWireType, p13.Raw)
+											}
+											p14 := p12.Got.ProbeIntAt("item_no", &at12[1])
+											if p14.Kind == probeGot {
+												rec12.Item_no = &p14.Got
+											} else if p14.Kind == probeWrong {
+												return nil, deTypeMismatch("RacksWithBinsRow_bins_items", "item_no", "opt(int)", p14.ActualWireType, p14.Raw)
+											}
+											p15 := p12.Got.ProbeIntAt("site_id", &at12[2])
+											if p15.Kind == probeGot {
+												rec12.Site_id = &p15.Got
+											} else if p15.Kind == probeWrong {
+												return nil, deTypeMismatch("RacksWithBinsRow_bins_items", "site_id", "opt(int)", p15.ActualWireType, p15.Raw)
+											}
+											el11 = rec12
+										} else if p12.Kind == probeWrong {
+											return nil, deTypeMismatch("RacksWithBinsRow_bins", "items", "obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}", p12.ActualWireType, p12.Raw)
+										} else if p12.Kind == probeNull {
+											return nil, deTypeMismatch("RacksWithBinsRow_bins", "items", "obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}", p12.ActualWireType, p12.Raw)
+										} else {
+											return nil, deMissingField("RacksWithBinsRow_bins", "items", "obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}")
+										}
+										list11 = append(list11, el11)
+									}
+									rec9.Items = list11
+								} else if p11.Kind == probeWrong {
+									return nil, deTypeMismatch("RacksWithBinsRow_bins", "items", "arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)})", p11.ActualWireType, p11.Raw)
+								} else if p11.Kind == probeNull {
+									return nil, deTypeMismatch("RacksWithBinsRow_bins", "items", "arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)})", p11.ActualWireType, p11.Raw)
+								} else {
+									return nil, deMissingField("RacksWithBinsRow_bins", "items", "arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)})")
+								}
+								p16 := p9.Got.ProbeIntAt("rack_no", &at9[2])
+								if p16.Kind == probeGot {
+									rec9.Rack_no = &p16.Got
+								} else if p16.Kind == probeWrong {
+									return nil, deTypeMismatch("RacksWithBinsRow_bins", "rack_no", "opt(int)", p16.ActualWireType, p16.Raw)
+								}
+								p17 := p9.Got.ProbeIntAt("site_id", &at9[3])
+								if p17.Kind == probeGot {
+									rec9.Site_id = &p17.Got
+								} else if p17.Kind == probeWrong {
+									return nil, deTypeMismatch("RacksWithBinsRow_bins", "site_id", "opt(int)", p17.ActualWireType, p17.Raw)
+								}
+								el8 = rec9
+							} else if p9.Kind == probeWrong {
+								return nil, deTypeMismatch("RacksWithBinsRow", "bins", "obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}", p9.ActualWireType, p9.Raw)
+							} else if p9.Kind == probeNull {
+								return nil, deTypeMismatch("RacksWithBinsRow", "bins", "obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}", p9.ActualWireType, p9.Raw)
+							} else {
+								return nil, deMissingField("RacksWithBinsRow", "bins", "obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}")
+							}
+							list8 = append(list8, el8)
+						}
+						rec7.Bins = list8
+					} else if p8.Kind == probeWrong {
+						return nil, deTypeMismatch("RacksWithBinsRow", "bins", "arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})", p8.ActualWireType, p8.Raw)
+					} else if p8.Kind == probeNull {
+						return nil, deTypeMismatch("RacksWithBinsRow", "bins", "arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})", p8.ActualWireType, p8.Raw)
+					} else {
+						return nil, deMissingField("RacksWithBinsRow", "bins", "arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})")
+					}
+					p18 := p7.Got.ProbeIntAt("rack_no", &at7[1])
+					if p18.Kind == probeGot {
+						rec7.Rack_no = &p18.Got
+					} else if p18.Kind == probeWrong {
+						return nil, deTypeMismatch("RacksWithBinsRow", "rack_no", "opt(int)", p18.ActualWireType, p18.Raw)
+					}
+					p19 := p7.Got.ProbeIntAt("site_id", &at7[2])
+					if p19.Kind == probeGot {
+						rec7.Site_id = &p19.Got
+					} else if p19.Kind == probeWrong {
+						return nil, deTypeMismatch("RacksWithBinsRow", "site_id", "opt(int)", p19.ActualWireType, p19.Raw)
+					}
+					el6 = rec7
+				} else if p7.Kind == probeWrong {
+					return nil, deTypeMismatch("n6", "n6", "obj{bins:arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}", p7.ActualWireType, p7.Raw)
+				} else if p7.Kind == probeNull {
+					return nil, deTypeMismatch("n6", "n6", "obj{bins:arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}", p7.ActualWireType, p7.Raw)
+				} else {
+					return nil, deMissingField("n6", "n6", "obj{bins:arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}")
+				}
+				list6 = append(list6, el6)
+			}
+			t_n6 = list6
+		} else if p6.Kind == probeWrong {
+			return nil, deTypeMismatch("n6", "n6", "arr(obj{bins:arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})", p6.ActualWireType, p6.Raw)
+		} else if p6.Kind == probeNull {
+			return nil, deTypeMismatch("n6", "n6", "arr(obj{bins:arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})", p6.ActualWireType, p6.Raw)
+		} else {
+			return nil, deMissingField("n6", "n6", "arr(obj{bins:arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})")
 		}
 		produced_n6 = true
 	}
@@ -6818,4 +7167,4 @@ func StampsIn(ctx context.Context, times []string) ([]StampsInRow, error) {
 // Each is a 1:1 entry <Method>(<positional params>) -> (T, error): a native return; the consumer keeps the
 // model native (no Value serialization on the read hot path — the boxing residue bc#77 removes) and
 // supplies the op-agnostic leaf transport symbols the entry calls. See INTEGRATION.md §6.
-var ComponentNamesNativeRaw = []string{"posts", "postsTop", "page", "postsByIds", "feed", "pagedFeed", "optionalOnlyFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersWithPosts", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "createPost", "renamePost", "removePost", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "typedRows", "createTags", "removeTags", "createDoc", "createLine", "createTagsReturning", "relabelTagsReturning", "removeTagsReturning", "renameNote", "removeNote", "removeNotes", "renameNotes", "createStamps", "moveStamps", "stampsAt", "stampsIn"}
+var ComponentNamesNativeRaw = []string{"posts", "postsTop", "page", "postsByIds", "feed", "pagedFeed", "optionalOnlyFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersWithPosts", "racksWithBins", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "createPost", "renamePost", "removePost", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "typedRows", "createTags", "removeTags", "createDoc", "createLine", "createTagsReturning", "relabelTagsReturning", "removeTagsReturning", "renameNote", "removeNote", "removeNotes", "renameNotes", "createStamps", "moveStamps", "stampsAt", "stampsIn"}

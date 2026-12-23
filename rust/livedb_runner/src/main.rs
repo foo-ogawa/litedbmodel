@@ -223,6 +223,38 @@ mod imp {
         status,
         title
     });
+    impl_to_compare!(pg::RacksWithBinsRow {
+        site_id,
+        rack_no,
+        bins
+    });
+    impl_to_compare!(my::RacksWithBinsRow {
+        site_id,
+        rack_no,
+        bins
+    });
+    impl_to_compare!(pg::RacksWithBinsRow_bins {
+        site_id,
+        bin_no,
+        rack_no,
+        items
+    });
+    impl_to_compare!(my::RacksWithBinsRow_bins {
+        site_id,
+        bin_no,
+        rack_no,
+        items
+    });
+    impl_to_compare!(pg::RacksWithBinsRow_bins_items {
+        site_id,
+        item_no,
+        bin_no
+    });
+    impl_to_compare!(my::RacksWithBinsRow_bins_items {
+        site_id,
+        item_no,
+        bin_no
+    });
     impl_to_compare!(pg::PageRow { id, title });
     impl_to_compare!(my::PageRow { id, title });
     impl_to_compare!(pg::PostsByIdsRow { id, title });
@@ -645,6 +677,14 @@ mod imp {
                 pg::usersWithPosts().map(|r| r.to_compare())
             } else {
                 my::usersWithPosts().map(|r| r.to_compare())
+            }
+        }),
+        ("racksWithBins", |pg, input| {
+            let s = in_i64(input, "siteId");
+            if pg {
+                pg::racksWithBins(s).map(|r| r.to_compare())
+            } else {
+                my::racksWithBins(s).map(|r| r.to_compare())
             }
         }),
         ("postsWithAuthor", |pg, _input| {

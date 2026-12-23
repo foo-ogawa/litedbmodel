@@ -199,25 +199,31 @@ final class Leaves
      * @param list<mixed> $params
      * @return list<mixed>
      */
-    private static function bindParams(array $params, string $dialect): array
+    private static function bindParams(array $params, string $dialect, string $sql): array
     {
         $json = static fn (array $p): string => (string) json_encode($p, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         // A composite key set — its first element is itself an array. No column class de-boxes to a
-        // nested list, so every other array param is a list of scalar cells.
-        $isTupleSet = static fn (array $p): bool => count($p) > 0 && is_array(array_values($p)[0]);
+        // nested list, so every other array param is a list of scalar cells. An EMPTY set has no element
+        // to tell, so the rendered statement tells: a composite batch expands its param with
+        // `json_array_elements`, which rejects PostgreSQL's own empty array text `{}`.
+        $isTupleSet = static fn (array $p, int $i): bool => count($p) > 0
+            ? is_array(array_values($p)[0])
+            : str_contains($sql, 'json_array_elements($' . ($i + 1) . '::json)');
+        $params = array_values($params);
         return array_map(
-            static function ($p) use ($dialect, $json, $isTupleSet) {
+            static function ($p, int $i) use ($dialect, $json, $isTupleSet) {
                 if (!is_array($p)) {
                     return $p;
                 }
-                if ($dialect === 'postgres' && !$isTupleSet($p)) {
+                if ($dialect === 'postgres' && !$isTupleSet($p, $i)) {
                     // PDO binds SCALARS only, so a PG array param rides as the `{…}` array-literal TEXT —
                     // the SAME conversion the imperative paths use ({@see StaticBundle::pgArrayLiteral}).
                     return StaticBundle::pgArrayLiteral($p);
                 }
                 return $json($p);
             },
-            array_values($params),
+            $params,
+            array_keys($params),
         );
     }
 
@@ -309,7 +315,7 @@ final class Leaves
             }
         }
         $sql = StaticBundle::renderPlaceholders($effectiveSql, $dialect);
-        $params = self::bindParams($effectiveParams, $dialect);
+        $params = self::bindParams($effectiveParams, $dialect, $sql);
         // `write` is the statement's RUN MODE: null ⇒ a read; an object ⇒ a write carrying
         // its OWN `returning` (ONE field, three values — "returns rows but is not a write" is
         // not a state the ABI can hold, #206).

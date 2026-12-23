@@ -694,6 +694,190 @@ def users_with_posts():
     return t_n6
 
 
+def racks_with_bins(siteId):
+    t_n0 = None
+    produced_n0 = False
+    t_n1 = None
+    produced_n1 = False
+    t_n2 = None
+    produced_n2 = False
+    t_n3 = None
+    produced_n3 = False
+    t_n4 = None
+    produced_n4 = False
+    t_n5 = None
+    produced_n5 = False
+    t_n6 = None
+    produced_n6 = False
+    # op 'n0' (executeSQL)
+    payload_n0 = {"params": [siteId], "sql": "SELECT site_id, rack_no FROM conf_racks WHERE site_id = ? ORDER BY rack_no ASC"}
+    try:
+        w_n0 = _bc_leaf_execute_sql(payload_n0)
+    except Exception as err_n0:
+        raise _bc_op_failed("n0", "fail", err_n0) from err_n0
+    if (not _bc_isinstance(w_n0, _bc_list)):
+        raise _bc_mismatch("n0", "n0", "arr(value)", w_n0)
+    d1 = []
+    for d2 in w_n0:
+        d1.append(d2)
+    t_n0 = d1
+    produced_n0 = True
+    # op 'n1' (pluck, parent:n0)
+    if produced_n0:
+        payload_n1 = {"col": ["site_id", "rack_no"], "rows": t_n0}
+        try:
+            w_n1 = _bc_leaf_pluck_keys(payload_n1)
+        except Exception as err_n1:
+            raise _bc_op_failed("n1", "fail", err_n1) from err_n1
+        if (not _bc_isinstance(w_n1, _bc_list)):
+            raise _bc_mismatch("n1", "n1", "arr(value)", w_n1)
+        d3 = []
+        for d4 in w_n1:
+            d3.append(d4)
+        t_n1 = d3
+        produced_n1 = True
+    # op 'n2' (executeSQL, parent:n1)
+    if produced_n1:
+        payload_n2 = {"params": [t_n1], "sql": "SELECT site_id, bin_no, rack_no FROM conf_bins JOIN (SELECT (_t->>0)::bigint AS key0, (_t->>1)::bigint AS key1 FROM json_array_elements(?::json) AS _t) AS _keys ON conf_bins.site_id = _keys.key0 AND conf_bins.rack_no = _keys.key1 ORDER BY bin_no ASC"}
+        try:
+            w_n2 = _bc_leaf_execute_sql(payload_n2)
+        except Exception as err_n2:
+            raise _bc_op_failed("n2", "fail", err_n2) from err_n2
+        if (not _bc_isinstance(w_n2, _bc_list)):
+            raise _bc_mismatch("n2", "n2", "arr(value)", w_n2)
+        d5 = []
+        for d6 in w_n2:
+            d5.append(d6)
+        t_n2 = d5
+        produced_n2 = True
+    # op 'n3' (pluck, parent:n2)
+    if produced_n2:
+        payload_n3 = {"col": ["site_id", "bin_no"], "rows": t_n2}
+        try:
+            w_n3 = _bc_leaf_pluck_keys(payload_n3)
+        except Exception as err_n3:
+            raise _bc_op_failed("n3", "fail", err_n3) from err_n3
+        if (not _bc_isinstance(w_n3, _bc_list)):
+            raise _bc_mismatch("n3", "n3", "arr(value)", w_n3)
+        d7 = []
+        for d8 in w_n3:
+            d7.append(d8)
+        t_n3 = d7
+        produced_n3 = True
+    # op 'n4' (executeSQL, parent:n3)
+    if produced_n3:
+        payload_n4 = {"params": [t_n3], "sql": "SELECT site_id, item_no, bin_no FROM conf_items JOIN (SELECT (_t->>0)::bigint AS key0, (_t->>1)::bigint AS key1 FROM json_array_elements(?::json) AS _t) AS _keys ON conf_items.site_id = _keys.key0 AND conf_items.bin_no = _keys.key1 ORDER BY item_no ASC"}
+        try:
+            w_n4 = _bc_leaf_execute_sql(payload_n4)
+        except Exception as err_n4:
+            raise _bc_op_failed("n4", "fail", err_n4) from err_n4
+        if (not _bc_isinstance(w_n4, _bc_list)):
+            raise _bc_mismatch("n4", "n4", "arr(value)", w_n4)
+        d9 = []
+        for d10 in w_n4:
+            d9.append(d10)
+        t_n4 = d9
+        produced_n4 = True
+    # op 'n5' (group, parent:n2)
+    if produced_n2:
+        payload_n5 = {"children": t_n4, "fk": ["site_id", "bin_no"], "into": "items", "parents": t_n2, "pk": ["site_id", "bin_no"], "single": False}
+        try:
+            w_n5 = _bc_leaf_group_children(payload_n5)
+        except Exception as err_n5:
+            raise _bc_op_failed("n5", "fail", err_n5) from err_n5
+        if (not _bc_isinstance(w_n5, _bc_list)):
+            raise _bc_mismatch("n5", "n5", "arr(value)", w_n5)
+        d11 = []
+        for d12 in w_n5:
+            d11.append(d12)
+        t_n5 = d11
+        produced_n5 = True
+    # op 'n6' (group, parent:n0)
+    if produced_n0:
+        payload_n6 = {"children": t_n5, "fk": ["site_id", "rack_no"], "into": "bins", "parents": t_n0, "pk": ["site_id", "rack_no"], "single": False}
+        try:
+            w_n6 = _bc_leaf_group_children(payload_n6)
+        except Exception as err_n6:
+            raise _bc_op_failed("n6", "fail", err_n6) from err_n6
+        if (not _bc_isinstance(w_n6, _bc_list)):
+            raise _bc_mismatch("n6", "n6", "arr(obj{bins:arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})", w_n6)
+        d13 = []
+        for d14 in w_n6:
+            if (not _bc_isinstance(d14, _bc_dict)):
+                raise _bc_mismatch("n6", "n6", "obj{bins:arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}", d14)
+            d15 = {}
+            if ("bins" in d14):
+                d16 = d14["bins"]
+                if (not _bc_isinstance(d16, _bc_list)):
+                    raise _bc_mismatch("RacksWithBinsRow", "bins", "arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})", d16)
+                d17 = []
+                for d18 in d16:
+                    if (not _bc_isinstance(d18, _bc_dict)):
+                        raise _bc_mismatch("RacksWithBinsRow", "bins", "obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}", d18)
+                    d19 = {}
+                    if ("bin_no" in d18):
+                        d20 = d18["bin_no"]
+                        d19["bin_no"] = (None if (d20 is None) else _bc_de_int(d20, "RacksWithBinsRow_bins", "bin_no", "opt(int)"))
+                    else:
+                        d19["bin_no"] = None
+                    if ("items" in d18):
+                        d21 = d18["items"]
+                        if (not _bc_isinstance(d21, _bc_list)):
+                            raise _bc_mismatch("RacksWithBinsRow_bins", "items", "arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)})", d21)
+                        d22 = []
+                        for d23 in d21:
+                            if (not _bc_isinstance(d23, _bc_dict)):
+                                raise _bc_mismatch("RacksWithBinsRow_bins", "items", "obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}", d23)
+                            d24 = {}
+                            if ("bin_no" in d23):
+                                d25 = d23["bin_no"]
+                                d24["bin_no"] = (None if (d25 is None) else _bc_de_int(d25, "RacksWithBinsRow_bins_items", "bin_no", "opt(int)"))
+                            else:
+                                d24["bin_no"] = None
+                            if ("item_no" in d23):
+                                d26 = d23["item_no"]
+                                d24["item_no"] = (None if (d26 is None) else _bc_de_int(d26, "RacksWithBinsRow_bins_items", "item_no", "opt(int)"))
+                            else:
+                                d24["item_no"] = None
+                            if ("site_id" in d23):
+                                d27 = d23["site_id"]
+                                d24["site_id"] = (None if (d27 is None) else _bc_de_int(d27, "RacksWithBinsRow_bins_items", "site_id", "opt(int)"))
+                            else:
+                                d24["site_id"] = None
+                            d22.append(d24)
+                        d19["items"] = d22
+                    else:
+                        raise _bc_missing("RacksWithBinsRow_bins", "items", "arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)})")
+                    if ("rack_no" in d18):
+                        d28 = d18["rack_no"]
+                        d19["rack_no"] = (None if (d28 is None) else _bc_de_int(d28, "RacksWithBinsRow_bins", "rack_no", "opt(int)"))
+                    else:
+                        d19["rack_no"] = None
+                    if ("site_id" in d18):
+                        d29 = d18["site_id"]
+                        d19["site_id"] = (None if (d29 is None) else _bc_de_int(d29, "RacksWithBinsRow_bins", "site_id", "opt(int)"))
+                    else:
+                        d19["site_id"] = None
+                    d17.append(d19)
+                d15["bins"] = d17
+            else:
+                raise _bc_missing("RacksWithBinsRow", "bins", "arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})")
+            if ("rack_no" in d14):
+                d30 = d14["rack_no"]
+                d15["rack_no"] = (None if (d30 is None) else _bc_de_int(d30, "RacksWithBinsRow", "rack_no", "opt(int)"))
+            else:
+                d15["rack_no"] = None
+            if ("site_id" in d14):
+                d31 = d14["site_id"]
+                d15["site_id"] = (None if (d31 is None) else _bc_de_int(d31, "RacksWithBinsRow", "site_id", "opt(int)"))
+            else:
+                d15["site_id"] = None
+            d13.append(d15)
+        t_n6 = d13
+        produced_n6 = True
+    return t_n6
+
+
 def posts_with_author():
     t_n0 = None
     produced_n0 = False
@@ -2286,4 +2470,4 @@ def stamps_in(times):
 
 
 # The components on the native path (declaration order) — each a 1:1 entry <name>(<positional params>).
-COMPONENT_NAMES_NATIVE = ("posts", "postsTop", "page", "postsByIds", "feed", "pagedFeed", "optionalOnlyFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersWithPosts", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "createPost", "renamePost", "removePost", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "typedRows", "createTags", "removeTags", "createDoc", "createLine", "createTagsReturning", "relabelTagsReturning", "removeTagsReturning", "renameNote", "removeNote", "removeNotes", "renameNotes", "createStamps", "moveStamps", "stampsAt", "stampsIn")
+COMPONENT_NAMES_NATIVE = ("posts", "postsTop", "page", "postsByIds", "feed", "pagedFeed", "optionalOnlyFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersWithPosts", "racksWithBins", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "createPost", "renamePost", "removePost", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "typedRows", "createTags", "removeTags", "createDoc", "createLine", "createTagsReturning", "relabelTagsReturning", "removeTagsReturning", "renameNote", "removeNote", "removeNotes", "renameNotes", "createStamps", "moveStamps", "stampsAt", "stampsIn")

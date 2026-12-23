@@ -37,7 +37,7 @@ namespace {
         public const EXPECTED_SPEC_VERSIONS = ['behavior' => 6, 'expression' => 2, 'plan' => 1];
 
         /** The components on the native path (declaration order) — each a 1:1 entry <name>(<positional params>). */
-        public const COMPONENT_NAMES_NATIVE = ["posts", "postsTop", "page", "postsByIds", "feed", "pagedFeed", "optionalOnlyFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersWithPosts", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "createPost", "renamePost", "removePost", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "typedRows", "createTags", "removeTags", "createDoc", "createLine", "createTagsReturning", "relabelTagsReturning", "removeTagsReturning", "renameNote", "removeNote", "removeNotes", "renameNotes", "createStamps", "moveStamps", "stampsAt", "stampsIn"];
+        public const COMPONENT_NAMES_NATIVE = ["posts", "postsTop", "page", "postsByIds", "feed", "pagedFeed", "optionalOnlyFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersWithPosts", "racksWithBins", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "createPost", "renamePost", "removePost", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "typedRows", "createTags", "removeTags", "createDoc", "createLine", "createTagsReturning", "relabelTagsReturning", "removeTagsReturning", "renameNote", "removeNote", "removeNotes", "renameNotes", "createStamps", "moveStamps", "stampsAt", "stampsIn"];
 
         public static function posts(mixed $authorId): mixed
         {
@@ -757,6 +757,235 @@ namespace {
                         $d15->posts = $d19;
                     } else {
                         throw self::missing("UsersWithPostsRow", "posts", "arr(obj{author_id:opt(int),created_at:opt(string),id:opt(int),status:opt(string),tags:arr(obj{id:opt(int),label:opt(string),post_id:opt(int)}),title:opt(string)})");
+                    }
+                    $d13[] = $d15;
+                }
+                $t_n6 = $d13;
+                $produced_n6 = true;
+            }
+            return $t_n6;
+        }
+
+        public static function racksWithBins(mixed $siteId): mixed
+        {
+            $t_n0 = null;
+            $produced_n0 = false;
+            $t_n1 = null;
+            $produced_n1 = false;
+            $t_n2 = null;
+            $produced_n2 = false;
+            $t_n3 = null;
+            $produced_n3 = false;
+            $t_n4 = null;
+            $produced_n4 = false;
+            $t_n5 = null;
+            $produced_n5 = false;
+            $t_n6 = null;
+            $produced_n6 = false;
+            // op 'n0' (executeSQL)
+            $payload_n0 = ["params" => [$siteId], "sql" => "SELECT site_id, rack_no FROM conf_racks WHERE site_id = ? ORDER BY rack_no ASC"];
+            try {
+                $w_n0 = \LiteDbModel\Runtime\Leaves::executeSQL($payload_n0);
+            } catch (\Exception $err_n0) {
+                throw self::opFailed("n0", "fail", $err_n0);
+            }
+            if ((!(\is_array($w_n0) && \array_is_list($w_n0)))) {
+                throw self::mismatch("n0", "n0", "arr(value)", $w_n0);
+            }
+            $d1 = [];
+            foreach ($w_n0 as $d2) {
+                $d1[] = $d2;
+            }
+            $t_n0 = $d1;
+            $produced_n0 = true;
+            // op 'n1' (pluck, parent:n0)
+            if ($produced_n0) {
+                $payload_n1 = ["col" => ["site_id", "rack_no"], "rows" => $t_n0];
+                try {
+                    $w_n1 = \LiteDbModel\Runtime\Leaves::pluckKeys($payload_n1);
+                } catch (\Exception $err_n1) {
+                    throw self::opFailed("n1", "fail", $err_n1);
+                }
+                if ((!(\is_array($w_n1) && \array_is_list($w_n1)))) {
+                    throw self::mismatch("n1", "n1", "arr(value)", $w_n1);
+                }
+                $d3 = [];
+                foreach ($w_n1 as $d4) {
+                    $d3[] = $d4;
+                }
+                $t_n1 = $d3;
+                $produced_n1 = true;
+            }
+            // op 'n2' (executeSQL, parent:n1)
+            if ($produced_n1) {
+                $payload_n2 = ["params" => [$t_n1], "sql" => "SELECT site_id, bin_no, rack_no FROM conf_bins JOIN (SELECT (_t->>0)::bigint AS key0, (_t->>1)::bigint AS key1 FROM json_array_elements(?::json) AS _t) AS _keys ON conf_bins.site_id = _keys.key0 AND conf_bins.rack_no = _keys.key1 ORDER BY bin_no ASC"];
+                try {
+                    $w_n2 = \LiteDbModel\Runtime\Leaves::executeSQL($payload_n2);
+                } catch (\Exception $err_n2) {
+                    throw self::opFailed("n2", "fail", $err_n2);
+                }
+                if ((!(\is_array($w_n2) && \array_is_list($w_n2)))) {
+                    throw self::mismatch("n2", "n2", "arr(value)", $w_n2);
+                }
+                $d5 = [];
+                foreach ($w_n2 as $d6) {
+                    $d5[] = $d6;
+                }
+                $t_n2 = $d5;
+                $produced_n2 = true;
+            }
+            // op 'n3' (pluck, parent:n2)
+            if ($produced_n2) {
+                $payload_n3 = ["col" => ["site_id", "bin_no"], "rows" => $t_n2];
+                try {
+                    $w_n3 = \LiteDbModel\Runtime\Leaves::pluckKeys($payload_n3);
+                } catch (\Exception $err_n3) {
+                    throw self::opFailed("n3", "fail", $err_n3);
+                }
+                if ((!(\is_array($w_n3) && \array_is_list($w_n3)))) {
+                    throw self::mismatch("n3", "n3", "arr(value)", $w_n3);
+                }
+                $d7 = [];
+                foreach ($w_n3 as $d8) {
+                    $d7[] = $d8;
+                }
+                $t_n3 = $d7;
+                $produced_n3 = true;
+            }
+            // op 'n4' (executeSQL, parent:n3)
+            if ($produced_n3) {
+                $payload_n4 = ["params" => [$t_n3], "sql" => "SELECT site_id, item_no, bin_no FROM conf_items JOIN (SELECT (_t->>0)::bigint AS key0, (_t->>1)::bigint AS key1 FROM json_array_elements(?::json) AS _t) AS _keys ON conf_items.site_id = _keys.key0 AND conf_items.bin_no = _keys.key1 ORDER BY item_no ASC"];
+                try {
+                    $w_n4 = \LiteDbModel\Runtime\Leaves::executeSQL($payload_n4);
+                } catch (\Exception $err_n4) {
+                    throw self::opFailed("n4", "fail", $err_n4);
+                }
+                if ((!(\is_array($w_n4) && \array_is_list($w_n4)))) {
+                    throw self::mismatch("n4", "n4", "arr(value)", $w_n4);
+                }
+                $d9 = [];
+                foreach ($w_n4 as $d10) {
+                    $d9[] = $d10;
+                }
+                $t_n4 = $d9;
+                $produced_n4 = true;
+            }
+            // op 'n5' (group, parent:n2)
+            if ($produced_n2) {
+                $payload_n5 = ["children" => $t_n4, "fk" => ["site_id", "bin_no"], "into" => "items", "parents" => $t_n2, "pk" => ["site_id", "bin_no"], "single" => false];
+                try {
+                    $w_n5 = \LiteDbModel\Runtime\Leaves::groupChildren($payload_n5);
+                } catch (\Exception $err_n5) {
+                    throw self::opFailed("n5", "fail", $err_n5);
+                }
+                if ((!(\is_array($w_n5) && \array_is_list($w_n5)))) {
+                    throw self::mismatch("n5", "n5", "arr(value)", $w_n5);
+                }
+                $d11 = [];
+                foreach ($w_n5 as $d12) {
+                    $d11[] = $d12;
+                }
+                $t_n5 = $d11;
+                $produced_n5 = true;
+            }
+            // op 'n6' (group, parent:n0)
+            if ($produced_n0) {
+                $payload_n6 = ["children" => $t_n5, "fk" => ["site_id", "rack_no"], "into" => "bins", "parents" => $t_n0, "pk" => ["site_id", "rack_no"], "single" => false];
+                try {
+                    $w_n6 = \LiteDbModel\Runtime\Leaves::groupChildren($payload_n6);
+                } catch (\Exception $err_n6) {
+                    throw self::opFailed("n6", "fail", $err_n6);
+                }
+                if ((!(\is_array($w_n6) && \array_is_list($w_n6)))) {
+                    throw self::mismatch("n6", "n6", "arr(obj{bins:arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})", $w_n6);
+                }
+                $d13 = [];
+                foreach ($w_n6 as $d14) {
+                    if ((!($d14 instanceof \stdClass))) {
+                        throw self::mismatch("n6", "n6", "obj{bins:arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}", $d14);
+                    }
+                    $d15 = new \stdClass();
+                    if (\property_exists($d14, "bins")) {
+                        $d16 = $d14->bins;
+                        if ((!(\is_array($d16) && \array_is_list($d16)))) {
+                            throw self::mismatch("RacksWithBinsRow", "bins", "arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})", $d16);
+                        }
+                        $d17 = [];
+                        foreach ($d16 as $d18) {
+                            if ((!($d18 instanceof \stdClass))) {
+                                throw self::mismatch("RacksWithBinsRow", "bins", "obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}", $d18);
+                            }
+                            $d19 = new \stdClass();
+                            if (\property_exists($d18, "bin_no")) {
+                                $d20 = $d18->bin_no;
+                                $d19->bin_no = (($d20 === null) ? null : self::deInt($d20, "RacksWithBinsRow_bins", "bin_no", "opt(int)"));
+                            } else {
+                                $d19->bin_no = null;
+                            }
+                            if (\property_exists($d18, "items")) {
+                                $d21 = $d18->items;
+                                if ((!(\is_array($d21) && \array_is_list($d21)))) {
+                                    throw self::mismatch("RacksWithBinsRow_bins", "items", "arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)})", $d21);
+                                }
+                                $d22 = [];
+                                foreach ($d21 as $d23) {
+                                    if ((!($d23 instanceof \stdClass))) {
+                                        throw self::mismatch("RacksWithBinsRow_bins", "items", "obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}", $d23);
+                                    }
+                                    $d24 = new \stdClass();
+                                    if (\property_exists($d23, "bin_no")) {
+                                        $d25 = $d23->bin_no;
+                                        $d24->bin_no = (($d25 === null) ? null : self::deInt($d25, "RacksWithBinsRow_bins_items", "bin_no", "opt(int)"));
+                                    } else {
+                                        $d24->bin_no = null;
+                                    }
+                                    if (\property_exists($d23, "item_no")) {
+                                        $d26 = $d23->item_no;
+                                        $d24->item_no = (($d26 === null) ? null : self::deInt($d26, "RacksWithBinsRow_bins_items", "item_no", "opt(int)"));
+                                    } else {
+                                        $d24->item_no = null;
+                                    }
+                                    if (\property_exists($d23, "site_id")) {
+                                        $d27 = $d23->site_id;
+                                        $d24->site_id = (($d27 === null) ? null : self::deInt($d27, "RacksWithBinsRow_bins_items", "site_id", "opt(int)"));
+                                    } else {
+                                        $d24->site_id = null;
+                                    }
+                                    $d22[] = $d24;
+                                }
+                                $d19->items = $d22;
+                            } else {
+                                throw self::missing("RacksWithBinsRow_bins", "items", "arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)})");
+                            }
+                            if (\property_exists($d18, "rack_no")) {
+                                $d28 = $d18->rack_no;
+                                $d19->rack_no = (($d28 === null) ? null : self::deInt($d28, "RacksWithBinsRow_bins", "rack_no", "opt(int)"));
+                            } else {
+                                $d19->rack_no = null;
+                            }
+                            if (\property_exists($d18, "site_id")) {
+                                $d29 = $d18->site_id;
+                                $d19->site_id = (($d29 === null) ? null : self::deInt($d29, "RacksWithBinsRow_bins", "site_id", "opt(int)"));
+                            } else {
+                                $d19->site_id = null;
+                            }
+                            $d17[] = $d19;
+                        }
+                        $d15->bins = $d17;
+                    } else {
+                        throw self::missing("RacksWithBinsRow", "bins", "arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})");
+                    }
+                    if (\property_exists($d14, "rack_no")) {
+                        $d30 = $d14->rack_no;
+                        $d15->rack_no = (($d30 === null) ? null : self::deInt($d30, "RacksWithBinsRow", "rack_no", "opt(int)"));
+                    } else {
+                        $d15->rack_no = null;
+                    }
+                    if (\property_exists($d14, "site_id")) {
+                        $d31 = $d14->site_id;
+                        $d15->site_id = (($d31 === null) ? null : self::deInt($d31, "RacksWithBinsRow", "site_id", "opt(int)"));
+                    } else {
+                        $d15->site_id = null;
                     }
                     $d13[] = $d15;
                 }

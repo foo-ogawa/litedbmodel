@@ -201,13 +201,17 @@ def _effective_statement(ports: Mapping[str, Any], plan: Any) -> Tuple[str, List
     return sql_port + clause + tail, params + where_params + tail_params
 
 
-def _is_tuple_set(param: Sequence[Any]) -> bool:
+def _is_tuple_set(param: Sequence[Any], sql: str, index: int) -> bool:
     """A COMPOSITE relation key set: a bound array whose elements are the key TUPLES. Every other array
-    param is a list of SCALAR cells, because no column class de-boxes to a nested list."""
-    return len(param) > 0 and isinstance(param[0], list)
+    param is a list of SCALAR cells, because no column class de-boxes to a nested list. An EMPTY set has
+    no element to tell, so the rendered statement tells: a composite batch expands its param with
+    ``json_array_elements``, which rejects PostgreSQL's own empty array text ``{}``."""
+    if param:
+        return isinstance(param[0], list)
+    return f"json_array_elements(${index + 1}::json)" in sql
 
 
-def _bind_params(params: Sequence[Any], dialect: str) -> List[Any]:
+def _bind_params(params: Sequence[Any], dialect: str, sql: str) -> List[Any]:
     """Bind a leaf's resolved param list for the driver per dialect (the SAME rule as TS
     ``leaves.encodeParams``, mirrored by the rust / go leaf transports).
 
@@ -217,10 +221,10 @@ def _bind_params(params: Sequence[Any], dialect: str) -> List[Any]:
     it natively (``= ANY($1)``), sqlite/mysql JSON-encode it as ONE scalar string
     (``json_each`` / ``JSON_TABLE``). A scalar param binds unchanged."""
     out: List[Any] = []
-    for p in params:
+    for i, p in enumerate(params):
         if not isinstance(p, list):
             out.append(p)
-        elif dialect == "postgres" and not _is_tuple_set(p):
+        elif dialect == "postgres" and not _is_tuple_set(p, sql, i):
             out.append(p)
         else:
             out.append(json.dumps(p, separators=(",", ":"), ensure_ascii=False))
@@ -263,7 +267,7 @@ def execute_sql(ports: Mapping[str, Any]) -> List[Any]:
             if isinstance(p, list):
                 effective_sql = resolve_pg_array_cast(effective_sql, p)
     sql = render_placeholders(effective_sql, dialect)
-    params = _bind_params(effective_params, dialect)
+    params = _bind_params(effective_params, dialect, sql)
     # ``write`` is the statement's RUN MODE: None ⇒ a read; a mapping ⇒ a write carrying its
     # OWN ``returning`` (ONE field, three values — "returns rows but is not a write" is not a
     # state the ABI can hold, #206).

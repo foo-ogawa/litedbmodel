@@ -280,6 +280,34 @@ pub struct UsersWithPostsRow_posts_tags {
 #[rustfmt::skip]
 #[derive(Clone, Default)]
 #[allow(dead_code)]
+pub struct RacksWithBinsRow {
+    pub bins: Vec<RacksWithBinsRow_bins>, // "bins"
+    pub rack_no: Option<i64>, // "rack_no"
+    pub site_id: Option<i64>, // "site_id"
+}
+
+#[rustfmt::skip]
+#[derive(Clone, Default)]
+#[allow(dead_code)]
+pub struct RacksWithBinsRow_bins {
+    pub bin_no: Option<i64>, // "bin_no"
+    pub items: Vec<RacksWithBinsRow_bins_items>, // "items"
+    pub rack_no: Option<i64>, // "rack_no"
+    pub site_id: Option<i64>, // "site_id"
+}
+
+#[rustfmt::skip]
+#[derive(Clone, Default)]
+#[allow(dead_code)]
+pub struct RacksWithBinsRow_bins_items {
+    pub bin_no: Option<i64>, // "bin_no"
+    pub item_no: Option<i64>, // "item_no"
+    pub site_id: Option<i64>, // "site_id"
+}
+
+#[rustfmt::skip]
+#[derive(Clone, Default)]
+#[allow(dead_code)]
 pub struct PostsWithAuthorRow {
     pub author: Option<PostsWithAuthorRow_author>, // "author"
     pub author_id: Option<i64>, // "author_id"
@@ -1515,6 +1543,241 @@ pub fn usersWithPosts(
             Probe::Wrong { actual_wire_type, raw_value }
             | Probe::Null { actual_wire_type, raw_value } => return Err(de_type_mismatch("n6", "n6", "arr(obj{id:opt(int),name:opt(string),posts:arr(obj{author_id:opt(int),created_at:opt(string),id:opt(int),status:opt(string),tags:arr(obj{id:opt(int),label:opt(string),post_id:opt(int)}),title:opt(string)})})", actual_wire_type, raw_value)),
             Probe::Absent => return Err(de_missing_field("n6", "n6", "arr(obj{id:opt(int),name:opt(string),posts:arr(obj{author_id:opt(int),created_at:opt(string),id:opt(int),status:opt(string),tags:arr(obj{id:opt(int),label:opt(string),post_id:opt(int)}),title:opt(string)})})")),
+        };
+        produced_n6.set(true);
+    }
+    let __out = cell_n6.take();
+    Ok(__out)
+}
+
+#[rustfmt::skip]
+// racksWithBins — the STRUCT-RETURNING combined read (bc#77/#87/#94): the fully
+// de-plumbed CONCRETE path. At each covered node's execution point it calls the op-agnostic leaf
+// TRANSPORT symbol DIRECTLY (the node's port fields spread — no per-node handler indirection) and
+// de-boxes the returned wire INLINE (match wire.as_*() { … } fully unrolled — no decode helper) into
+// the node's outType struct cell — no boxed handler result, no generic enum crossing, no dispatch on a dynamic value on the covered plane. Node
+// results are typed struct cells; a relation child reads the parent's REAL struct result via
+// direct field access (child-present decision from the real parent value — relation /
+// connection converge). A real-concurrency stage (bc#87) is static parallel orchestration —
+// scoped worker threads (bounded by the static plan.concurrency) call the transport; preflight +
+// interpret are committed in ascending index order so the value / op multiset / failure
+// precedence byte-match run_behavior. The output is a typed struct/value assembled by struct
+// literal + field access — the consumer keeps it native.
+pub fn racksWithBins(
+    siteId: i64,
+) -> Result<Vec<RacksWithBinsRow>, BehaviorError> {
+    let cell_n0: RefCell<Vec<WireValue>> = RefCell::new(Default::default());
+    let produced_n0 = std::cell::Cell::new(false);
+    let _ = &produced_n0;
+    let cell_n1: RefCell<Vec<WireValue>> = RefCell::new(Default::default());
+    let produced_n1 = std::cell::Cell::new(false);
+    let _ = &produced_n1;
+    let cell_n2: RefCell<Vec<WireValue>> = RefCell::new(Default::default());
+    let produced_n2 = std::cell::Cell::new(false);
+    let _ = &produced_n2;
+    let cell_n3: RefCell<Vec<WireValue>> = RefCell::new(Default::default());
+    let produced_n3 = std::cell::Cell::new(false);
+    let _ = &produced_n3;
+    let cell_n4: RefCell<Vec<WireValue>> = RefCell::new(Default::default());
+    let produced_n4 = std::cell::Cell::new(false);
+    let _ = &produced_n4;
+    let cell_n5: RefCell<Vec<WireValue>> = RefCell::new(Default::default());
+    let produced_n5 = std::cell::Cell::new(false);
+    let _ = &produced_n5;
+    let cell_n6: RefCell<Vec<RacksWithBinsRow>> = RefCell::new(Default::default());
+    let produced_n6 = std::cell::Cell::new(false);
+    let _ = &produced_n6;
+    // ── op 'n0' (executeSQL) ──
+    let payload_n0 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::Int(siteId)] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT site_id, rack_no FROM conf_racks WHERE site_id = ? ORDER BY rack_no ASC")))] };
+    let wire_n0 = match execute_sql(payload_n0) {
+        Ok(r) => r,
+        Err(e) => return Err(op_failed("n0", "fail", e)),
+    };
+    *cell_n0.borrow_mut() = match probe_list_at(Some(wire_n0)) {
+        Probe::Got(l0) => l0.items,
+        Probe::Wrong { actual_wire_type, raw_value }
+        | Probe::Null { actual_wire_type, raw_value } => return Err(de_type_mismatch("n0", "n0", "arr(value)", actual_wire_type, raw_value)),
+        Probe::Absent => return Err(de_missing_field("n0", "n0", "arr(value)")),
+    };
+    produced_n0.set(true);
+    // ── op 'n1' (pluck, parent:n0) ──
+    if produced_n0.get() {
+        let payload_n1 = WireRow { entries: vec![(Cow::Borrowed("col"), WireValue::List(WireList { items: { let __v: Vec<String> = vec!["site_id".to_string(), "rack_no".to_string()]; __v }.into_iter().map(|e0| WireValue::Str(e0.into())).collect() })), (Cow::Borrowed("rows"), WireValue::List(WireList { items: cell_n0.borrow().clone() }))] };
+        let wire_n1 = match pluck_keys(payload_n1) {
+            Ok(r) => r,
+            Err(e) => return Err(op_failed("n1", "fail", e)),
+        };
+        *cell_n1.borrow_mut() = match probe_list_at(Some(wire_n1)) {
+            Probe::Got(l0) => l0.items,
+            Probe::Wrong { actual_wire_type, raw_value }
+            | Probe::Null { actual_wire_type, raw_value } => return Err(de_type_mismatch("n1", "n1", "arr(value)", actual_wire_type, raw_value)),
+            Probe::Absent => return Err(de_missing_field("n1", "n1", "arr(value)")),
+        };
+        produced_n1.set(true);
+    }
+    // ── op 'n2' (executeSQL, parent:n1) ──
+    if produced_n1.get() {
+        let payload_n2 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n1.take() })] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT site_id, bin_no, rack_no FROM conf_bins WHERE (conf_bins.site_id, conf_bins.rack_no) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 DECIMAL(65,30) PATH '$[1]')) jt) ORDER BY bin_no ASC")))] };
+        let wire_n2 = match execute_sql(payload_n2) {
+            Ok(r) => r,
+            Err(e) => return Err(op_failed("n2", "fail", e)),
+        };
+        *cell_n2.borrow_mut() = match probe_list_at(Some(wire_n2)) {
+            Probe::Got(l0) => l0.items,
+            Probe::Wrong { actual_wire_type, raw_value }
+            | Probe::Null { actual_wire_type, raw_value } => return Err(de_type_mismatch("n2", "n2", "arr(value)", actual_wire_type, raw_value)),
+            Probe::Absent => return Err(de_missing_field("n2", "n2", "arr(value)")),
+        };
+        produced_n2.set(true);
+    }
+    // ── op 'n3' (pluck, parent:n2) ──
+    if produced_n2.get() {
+        let payload_n3 = WireRow { entries: vec![(Cow::Borrowed("col"), WireValue::List(WireList { items: { let __v: Vec<String> = vec!["site_id".to_string(), "bin_no".to_string()]; __v }.into_iter().map(|e0| WireValue::Str(e0.into())).collect() })), (Cow::Borrowed("rows"), WireValue::List(WireList { items: cell_n2.borrow().clone() }))] };
+        let wire_n3 = match pluck_keys(payload_n3) {
+            Ok(r) => r,
+            Err(e) => return Err(op_failed("n3", "fail", e)),
+        };
+        *cell_n3.borrow_mut() = match probe_list_at(Some(wire_n3)) {
+            Probe::Got(l0) => l0.items,
+            Probe::Wrong { actual_wire_type, raw_value }
+            | Probe::Null { actual_wire_type, raw_value } => return Err(de_type_mismatch("n3", "n3", "arr(value)", actual_wire_type, raw_value)),
+            Probe::Absent => return Err(de_missing_field("n3", "n3", "arr(value)")),
+        };
+        produced_n3.set(true);
+    }
+    // ── op 'n4' (executeSQL, parent:n3) ──
+    if produced_n3.get() {
+        let payload_n4 = WireRow { entries: vec![(Cow::Borrowed("params"), WireValue::List(WireList { items: vec![WireValue::List(WireList { items: cell_n3.take() })] })), (Cow::Borrowed("sql"), WireValue::Str(Cow::Borrowed("SELECT site_id, item_no, bin_no FROM conf_items WHERE (conf_items.site_id, conf_items.bin_no) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 DECIMAL(65,30) PATH '$[1]')) jt) ORDER BY item_no ASC")))] };
+        let wire_n4 = match execute_sql(payload_n4) {
+            Ok(r) => r,
+            Err(e) => return Err(op_failed("n4", "fail", e)),
+        };
+        *cell_n4.borrow_mut() = match probe_list_at(Some(wire_n4)) {
+            Probe::Got(l0) => l0.items,
+            Probe::Wrong { actual_wire_type, raw_value }
+            | Probe::Null { actual_wire_type, raw_value } => return Err(de_type_mismatch("n4", "n4", "arr(value)", actual_wire_type, raw_value)),
+            Probe::Absent => return Err(de_missing_field("n4", "n4", "arr(value)")),
+        };
+        produced_n4.set(true);
+    }
+    // ── op 'n5' (group, parent:n2) ──
+    if produced_n2.get() {
+        let payload_n5 = WireRow { entries: vec![(Cow::Borrowed("children"), WireValue::List(WireList { items: cell_n4.take() })), (Cow::Borrowed("fk"), WireValue::List(WireList { items: { let __v: Vec<String> = vec!["site_id".to_string(), "bin_no".to_string()]; __v }.into_iter().map(|e0| WireValue::Str(e0.into())).collect() })), (Cow::Borrowed("into"), WireValue::Str(Cow::Borrowed("items"))), (Cow::Borrowed("parents"), WireValue::List(WireList { items: cell_n2.take() })), (Cow::Borrowed("pk"), WireValue::List(WireList { items: { let __v: Vec<String> = vec!["site_id".to_string(), "bin_no".to_string()]; __v }.into_iter().map(|e0| WireValue::Str(e0.into())).collect() })), (Cow::Borrowed("single"), WireValue::Bool(false))] };
+        let wire_n5 = match group_children(payload_n5) {
+            Ok(r) => r,
+            Err(e) => return Err(op_failed("n5", "fail", e)),
+        };
+        *cell_n5.borrow_mut() = match probe_list_at(Some(wire_n5)) {
+            Probe::Got(l0) => l0.items,
+            Probe::Wrong { actual_wire_type, raw_value }
+            | Probe::Null { actual_wire_type, raw_value } => return Err(de_type_mismatch("n5", "n5", "arr(value)", actual_wire_type, raw_value)),
+            Probe::Absent => return Err(de_missing_field("n5", "n5", "arr(value)")),
+        };
+        produced_n5.set(true);
+    }
+    // ── op 'n6' (group, parent:n0) ──
+    if produced_n0.get() {
+        let payload_n6 = WireRow { entries: vec![(Cow::Borrowed("children"), WireValue::List(WireList { items: cell_n5.take() })), (Cow::Borrowed("fk"), WireValue::List(WireList { items: { let __v: Vec<String> = vec!["site_id".to_string(), "rack_no".to_string()]; __v }.into_iter().map(|e0| WireValue::Str(e0.into())).collect() })), (Cow::Borrowed("into"), WireValue::Str(Cow::Borrowed("bins"))), (Cow::Borrowed("parents"), WireValue::List(WireList { items: cell_n0.take() })), (Cow::Borrowed("pk"), WireValue::List(WireList { items: { let __v: Vec<String> = vec!["site_id".to_string(), "rack_no".to_string()]; __v }.into_iter().map(|e0| WireValue::Str(e0.into())).collect() })), (Cow::Borrowed("single"), WireValue::Bool(false))] };
+        let wire_n6 = match group_children(payload_n6) {
+            Ok(r) => r,
+            Err(e) => return Err(op_failed("n6", "fail", e)),
+        };
+        *cell_n6.borrow_mut() = match probe_list_at(Some(wire_n6)) {
+            Probe::Got(l0) => {
+                let mut at1 = [0usize; 3];
+                let mut at3 = [0usize; 4];
+                let mut at6 = [0usize; 3];
+                let mut acc0 = Vec::with_capacity(l0.items.len());
+                for e0 in l0.items {
+                    acc0.push(match probe_row_at(Some(e0)) {
+                        Probe::Got(mut sub1) => RacksWithBinsRow {
+                            bins: match probe_list_at(sub1.take_at("bins", &mut at1[0])) {
+                                Probe::Got(l2) => {
+                                    let mut acc2 = Vec::with_capacity(l2.items.len());
+                                    for e2 in l2.items {
+                                        acc2.push(match probe_row_at(Some(e2)) {
+                                            Probe::Got(mut sub3) => RacksWithBinsRow_bins {
+                                                bin_no: match probe_int_at(sub3.take_at("bin_no", &mut at3[0])) {
+                                                    Probe::Got(v) => Some(v),
+                                                    Probe::Wrong { actual_wire_type, raw_value } => return Err(de_type_mismatch("RacksWithBinsRow_bins", "bin_no", "opt(int)", actual_wire_type, raw_value)),
+                                                    Probe::Null { .. } | Probe::Absent => None,
+                                                },
+                                                items: match probe_list_at(sub3.take_at("items", &mut at3[1])) {
+                                                    Probe::Got(l5) => {
+                                                        let mut acc5 = Vec::with_capacity(l5.items.len());
+                                                        for e5 in l5.items {
+                                                            acc5.push(match probe_row_at(Some(e5)) {
+                                                                Probe::Got(mut sub6) => RacksWithBinsRow_bins_items {
+                                                                    bin_no: match probe_int_at(sub6.take_at("bin_no", &mut at6[0])) {
+                                                                        Probe::Got(v) => Some(v),
+                                                                        Probe::Wrong { actual_wire_type, raw_value } => return Err(de_type_mismatch("RacksWithBinsRow_bins_items", "bin_no", "opt(int)", actual_wire_type, raw_value)),
+                                                                        Probe::Null { .. } | Probe::Absent => None,
+                                                                    },
+                                                                    item_no: match probe_int_at(sub6.take_at("item_no", &mut at6[1])) {
+                                                                        Probe::Got(v) => Some(v),
+                                                                        Probe::Wrong { actual_wire_type, raw_value } => return Err(de_type_mismatch("RacksWithBinsRow_bins_items", "item_no", "opt(int)", actual_wire_type, raw_value)),
+                                                                        Probe::Null { .. } | Probe::Absent => None,
+                                                                    },
+                                                                    site_id: match probe_int_at(sub6.take_at("site_id", &mut at6[2])) {
+                                                                        Probe::Got(v) => Some(v),
+                                                                        Probe::Wrong { actual_wire_type, raw_value } => return Err(de_type_mismatch("RacksWithBinsRow_bins_items", "site_id", "opt(int)", actual_wire_type, raw_value)),
+                                                                        Probe::Null { .. } | Probe::Absent => None,
+                                                                    },
+                                                                },
+                                                                Probe::Wrong { actual_wire_type, raw_value }
+                                                                | Probe::Null { actual_wire_type, raw_value } => return Err(de_type_mismatch("RacksWithBinsRow_bins", "items", "obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}", actual_wire_type, raw_value)),
+                                                                Probe::Absent => return Err(de_missing_field("RacksWithBinsRow_bins", "items", "obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}")),
+                                                            });
+                                                        }
+                                                        acc5
+                                                    },
+                                                    Probe::Wrong { actual_wire_type, raw_value }
+                                                    | Probe::Null { actual_wire_type, raw_value } => return Err(de_type_mismatch("RacksWithBinsRow_bins", "items", "arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)})", actual_wire_type, raw_value)),
+                                                    Probe::Absent => return Err(de_missing_field("RacksWithBinsRow_bins", "items", "arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)})")),
+                                                },
+                                                rack_no: match probe_int_at(sub3.take_at("rack_no", &mut at3[2])) {
+                                                    Probe::Got(v) => Some(v),
+                                                    Probe::Wrong { actual_wire_type, raw_value } => return Err(de_type_mismatch("RacksWithBinsRow_bins", "rack_no", "opt(int)", actual_wire_type, raw_value)),
+                                                    Probe::Null { .. } | Probe::Absent => None,
+                                                },
+                                                site_id: match probe_int_at(sub3.take_at("site_id", &mut at3[3])) {
+                                                    Probe::Got(v) => Some(v),
+                                                    Probe::Wrong { actual_wire_type, raw_value } => return Err(de_type_mismatch("RacksWithBinsRow_bins", "site_id", "opt(int)", actual_wire_type, raw_value)),
+                                                    Probe::Null { .. } | Probe::Absent => None,
+                                                },
+                                            },
+                                            Probe::Wrong { actual_wire_type, raw_value }
+                                            | Probe::Null { actual_wire_type, raw_value } => return Err(de_type_mismatch("RacksWithBinsRow", "bins", "obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}", actual_wire_type, raw_value)),
+                                            Probe::Absent => return Err(de_missing_field("RacksWithBinsRow", "bins", "obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}")),
+                                        });
+                                    }
+                                    acc2
+                                },
+                                Probe::Wrong { actual_wire_type, raw_value }
+                                | Probe::Null { actual_wire_type, raw_value } => return Err(de_type_mismatch("RacksWithBinsRow", "bins", "arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})", actual_wire_type, raw_value)),
+                                Probe::Absent => return Err(de_missing_field("RacksWithBinsRow", "bins", "arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})")),
+                            },
+                            rack_no: match probe_int_at(sub1.take_at("rack_no", &mut at1[1])) {
+                                Probe::Got(v) => Some(v),
+                                Probe::Wrong { actual_wire_type, raw_value } => return Err(de_type_mismatch("RacksWithBinsRow", "rack_no", "opt(int)", actual_wire_type, raw_value)),
+                                Probe::Null { .. } | Probe::Absent => None,
+                            },
+                            site_id: match probe_int_at(sub1.take_at("site_id", &mut at1[2])) {
+                                Probe::Got(v) => Some(v),
+                                Probe::Wrong { actual_wire_type, raw_value } => return Err(de_type_mismatch("RacksWithBinsRow", "site_id", "opt(int)", actual_wire_type, raw_value)),
+                                Probe::Null { .. } | Probe::Absent => None,
+                            },
+                        },
+                        Probe::Wrong { actual_wire_type, raw_value }
+                        | Probe::Null { actual_wire_type, raw_value } => return Err(de_type_mismatch("n6", "n6", "obj{bins:arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}", actual_wire_type, raw_value)),
+                        Probe::Absent => return Err(de_missing_field("n6", "n6", "obj{bins:arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}")),
+                    });
+                }
+                acc0
+            },
+            Probe::Wrong { actual_wire_type, raw_value }
+            | Probe::Null { actual_wire_type, raw_value } => return Err(de_type_mismatch("n6", "n6", "arr(obj{bins:arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})", actual_wire_type, raw_value)),
+            Probe::Absent => return Err(de_missing_field("n6", "n6", "arr(obj{bins:arr(obj{bin_no:opt(int),items:arr(obj{bin_no:opt(int),item_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)}),rack_no:opt(int),site_id:opt(int)})")),
         };
         produced_n6.set(true);
     }
@@ -4080,4 +4343,4 @@ pub fn stampsIn(
 // 1:1 entry <method>(<positional params>) -> Result<T, BehaviorError>: a STRUCT return (the consumer calls
 // it with the authored args + supplies the op-agnostic leaf transport symbols the entry calls).
 // See INTEGRATION.md §6.
-pub const COMPONENT_NAMES_NATIVE_RAW: [&str; 42] = ["posts", "postsTop", "page", "postsByIds", "feed", "pagedFeed", "optionalOnlyFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersWithPosts", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "createPost", "renamePost", "removePost", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "typedRows", "createTags", "removeTags", "createDoc", "createLine", "createTagsReturning", "relabelTagsReturning", "removeTagsReturning", "renameNote", "removeNote", "removeNotes", "renameNotes", "createStamps", "moveStamps", "stampsAt", "stampsIn"];
+pub const COMPONENT_NAMES_NATIVE_RAW: [&str; 43] = ["posts", "postsTop", "page", "postsByIds", "feed", "pagedFeed", "optionalOnlyFeed", "quotedOrderFeed", "quotedWhereOrderFeed", "viewFeed", "usersWithPosts", "racksWithBins", "postsWithAuthor", "notes", "notesByAuthor", "usersWithFilteredRelations", "usersWithCappedPosts", "usersWithUncappedPosts", "usersWithTopPosts", "createPost", "renamePost", "removePost", "createPostReturning", "renamePostReturning", "removePostReturning", "restatusPostsReturning", "removePostsByAuthorReturning", "typedRows", "createTags", "removeTags", "createDoc", "createLine", "createTagsReturning", "relabelTagsReturning", "removeTagsReturning", "renameNote", "removeNote", "removeNotes", "renameNotes", "createStamps", "moveStamps", "stampsAt", "stampsIn"];

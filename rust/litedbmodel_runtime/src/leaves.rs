@@ -582,7 +582,7 @@ pub fn execute_sql(mut payload: WireRow) -> Result<WireValue, BehaviorError> {
     // `int[][]` no cast can turn into json. Every other array is a list of SCALAR cells: PostgreSQL
     // binds it natively (`= ANY($1)`) and the MySQL / SQLite binders already JSON-encode it. Same
     // rule as TS `leaves.encodeParams`.
-    let value_params: Vec<Value> = params
+    let mut value_params: Vec<Value> = params
         .iter()
         .map(|p| {
             let v = wire_to_value(p);
@@ -597,6 +597,15 @@ pub fn execute_sql(mut payload: WireRow) -> Result<WireValue, BehaviorError> {
     // The placeholder style is a CONNECTION property, read off the ctx's driver (the spelling
     // [`Driver::dialect`] documents for this seam).
     let rendered = finalize_sql(&sql, &value_params, ctx.driver().dialect());
+    // An EMPTY key set has no element to tell a tuple set, so the rendered statement tells: a composite
+    // batch expands its param with `json_array_elements` on PostgreSQL.
+    for (i, v) in value_params.iter_mut().enumerate() {
+        if matches!(v, Value::Arr(items) if items.is_empty())
+            && rendered.contains(&format!("json_array_elements(${}::json)", i + 1))
+        {
+            *v = Value::Str("[]".into());
+        }
+    }
     let intent = statement_intent(opts.write.as_ref(), opts.db.as_deref());
     if opts.write.as_ref().is_some_and(|w| !w.returning) {
         let info = exec_context::run(ctx, &rendered, &value_params, &intent)

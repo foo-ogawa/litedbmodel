@@ -175,10 +175,10 @@ function toBcInt(v: number | bigint): bigint {
  * `inListJson` path uses, so the generated and imperative paths cannot drift on bigint / boolean
  * element handling.
  */
-function encodeParams(params: readonly unknown[], dialect: Dialect): unknown[] {
-  return params.map((p) => {
+function encodeParams(params: readonly unknown[], dialect: Dialect, sql: string): unknown[] {
+  return params.map((p, i) => {
     if (!Array.isArray(p)) return p;
-    if (dialect === 'postgres' && !isTupleSet(p)) return p;
+    if (dialect === 'postgres' && !isTupleSet(p, sql, i)) return p;
     return encodeJsonArrayParam(dialect, p);
   });
 }
@@ -188,9 +188,12 @@ function encodeParams(params: readonly unknown[], dialect: Dialect): unknown[] {
  * library's type system — every OTHER array param is a list of SCALAR cells (a single-key set, an
  * IN-list, a batch write's per-column array), because every non-scalar column class (json / uuid /
  * decimal) de-boxes to a bc STRING ({@link import('./coltype').keyArrayElemScalar}), never a JS array.
+ *
+ * An EMPTY set has no element to tell, so the rendered statement tells: a composite batch expands its
+ * param with `json_array_elements`, which rejects PostgreSQL's own empty array text `{}`.
  */
-function isTupleSet(param: readonly unknown[]): boolean {
-  return param.length > 0 && Array.isArray(param[0]);
+function isTupleSet(param: readonly unknown[], sql: string, index: number): boolean {
+  return param.length > 0 ? Array.isArray(param[0]) : sql.includes(`json_array_elements($${index + 1}::json)`);
 }
 
 /**
@@ -207,7 +210,7 @@ export function prepareSql(p: { sql: string; params: unknown[]; write: boolean; 
     for (const param of p.params) if (Array.isArray(param)) sql = resolvePgArrayCast(sql, param);
   }
   sql = renderPlaceholders(sql, dialect);
-  const bound = encodeParams(p.params, dialect);
+  const bound = encodeParams(p.params, dialect, sql);
   // The NAMED database rides on the SAME intent as the write mode, because it is resolved by the same
   // function: `resolvePool` picks the named connection's reader/writer PAIR first, then applies the
   // write/sticky split within it. Absent ⇒ the key is omitted (the default connection), which keeps a
