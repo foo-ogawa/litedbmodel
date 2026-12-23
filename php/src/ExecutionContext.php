@@ -112,6 +112,17 @@ final class RunInfo
         public readonly int|string $lastInsertRowid,
     ) {
     }
+
+    /**
+     * The summary of the write `$stmt` just ran on `$pdo`. PostgreSQL has no last insert id: PDO reads it with
+     * `lastval()`, which raises for a write that touched no sequence, and the raise aborts the transaction
+     * (25P02 on the next statement). It reports 0 there, as the other languages do.
+     */
+    public static function of(\PDO $pdo, \PDOStatement $stmt): self
+    {
+        $insertId = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'pgsql' ? 0 : (int) $pdo->lastInsertId();
+        return new self($stmt->rowCount(), $insertId);
+    }
 }
 
 /**
@@ -205,12 +216,7 @@ final class PdoConnection implements Connection
     {
         $stmt = $this->stmts->for($sql);
         $stmt->execute(array_values($params));
-        // NB: lastInsertRowid is NOT eagerly resolved. The PHP runtime never consumes it (only
-        // `changes` is read), and PDO::lastInsertId() on Postgres calls lastval() — which RAISES
-        // `lastval is not yet defined` for a write that touched no sequence AND, worse, that raise
-        // ABORTS the whole PG transaction (25P02 on the next statement). The pre-seam write path read
-        // only rowCount(), so leaving lastInsertRowid at 0 is byte-identical and tx-safe.
-        return new RunInfo($stmt->rowCount(), 0);
+        return RunInfo::of($this->pdo, $stmt);
     }
 
     public function control(string $sql): void
@@ -406,8 +412,7 @@ final class PdoTxConnection
     {
         $stmt = $this->stmts->for($sql);
         $stmt->execute(array_values($params));
-        // lastInsertRowid left at 0 — see PdoConnection::run (never consumed; lastval() poisons a PG tx).
-        return new RunInfo($stmt->rowCount(), 0);
+        return RunInfo::of($this->pdo, $stmt);
     }
 
     /**

@@ -275,11 +275,9 @@ final class DynamicWhereTest extends TestCase
             'opts' => (object) ['db' => null, 'write' => (object) ['returning' => false], 'whereDynamic' => null, 'guard' => null],
         ]);
         self::assertSame(['reader', 'writer', 'writer'], $log->getArrayCopy());
-        // The affected-rows summary, not rows (`lastInsertRowid` is deliberately 0 on this plane — see
-        // {@see \LiteDbModel\Runtime\PdoConnection::run()}), so the seam it took is unambiguous.
+        // The affected-rows summary, not rows, so the seam it took is unambiguous.
         $row = (array) $summary[0];
-        self::assertSame(['changes', 'lastInsertRowid'], array_keys($row));
-        self::assertSame(1, $row['changes']);
+        self::assertSame(['changes' => 1, 'lastInsertRowid' => 2], $row);
     }
 
 
