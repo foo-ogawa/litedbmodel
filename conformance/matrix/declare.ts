@@ -8,7 +8,7 @@ import type { DeriveColumnsOptions, DialectName, EmitSpec, Endpoint, EndpointSet
 import { emitSpecFor } from '../harness';
 import { linkDdl, linkDeclarations, linkTables } from './keys';
 import { createSites, dropSites, handWritten } from './routes';
-import { KEY_TYPES, typesOf, type TypeRow } from './values';
+import { isApart, KEY_TYPES, typesOf, type TypeRow } from './values';
 
 /** 部品。名前は一意、数量は NOT NULL と CHECK。 */
 @model('confm_items')
@@ -254,6 +254,21 @@ export function specFor(dialect: DialectName): EmitSpec {
     endpoints[`find_${t.name}`] = { kind: 'read', model: Value, select: ['k'], where: [eq(t.name)], order: 'k ASC' };
     endpoints[`among_${t.name}`] = { kind: 'read', model: Value, select: ['k'], where: [{ kind: 'in', column: t.name, param: 'list' }], order: 'k ASC' };
   }
+  // 値の往復: 1 行に、全部の型の列を持つ。別にする型は、その列だけの入口を持つ。
+  const written = types.filter((t) => !t.declared.endsWith('[]'));
+  const together = written.filter((t) => !isApart(t)).map((t) => t.name);
+  endpoints.tripRead = { kind: 'read', model: Value, select: ['id', ...together], where: [eq('k')], order: 'id ASC' };
+  for (const [suffix, columns] of [['', together], ...written.filter(isApart).map((t) => [`_${t.name}`, [t.name]] as const)] as const) {
+    const row = values('id', 'k', ...columns);
+    Object.assign(endpoints, {
+      [`tripCreate${suffix}`]: { kind: 'create', model: Value, values: row },
+      [`tripUpdate${suffix}`]: { kind: 'update', model: Value, set: values(...columns), where: [eq('id')] },
+      [`tripPut${suffix}`]: { kind: 'create', model: Value, values: row, onConflict: ['id'], onConflictAction: 'update' },
+      [`tripCreateMany${suffix}`]: { kind: 'createMany', model: Value, columns: ['id', 'k', ...columns], param: 'rows' },
+      [`tripUpdateMany${suffix}`]: { kind: 'updateMany', model: Value, keyColumns: ['id'], columns, param: 'rows' },
+      [`tripPutMany${suffix}`]: { kind: 'createMany', model: Value, columns: ['id', 'k', ...columns], param: 'rows', onConflict: ['id'], onConflictAction: 'update' },
+    } satisfies Record<string, Endpoint>);
+  }
   for (const name of KEY_TYPES[dialect]) {
     const { parent, child } = keyModels(name, types.find((t) => t.name === name)!);
     models[(parent as unknown as { name: string }).name] = parent;
@@ -331,7 +346,7 @@ export function ddl(dialect: DialectName): string[] {
 
 /** 部品・子・孫・組・採番の表を、決めた行に戻す文。 */
 export const RESET: readonly string[] = [
-  'DELETE FROM confm_values WHERE id = 0', 'INSERT INTO confm_values (id, k) VALUES (0, 0)',
+  'DELETE FROM confm_values WHERE id = 0 OR id >= 100', 'INSERT INTO confm_values (id, k) VALUES (0, 0)',
   'DELETE FROM confm_tags', 'DELETE FROM confm_parts', 'DELETE FROM confm_items', 'DELETE FROM confm_pairs', 'DELETE FROM confm_autos', 'DELETE FROM confm_dropped',
   "INSERT INTO confm_items (id, grp, name, qty) VALUES (1, 1, 'one', 10), (2, 1, 'two', 20), (3, 2, 'three', 30)",
   "INSERT INTO confm_parts (id, item_id, label) VALUES (11, 1, 'p11'), (12, 1, 'p12'), (21, 2, 'p21')",

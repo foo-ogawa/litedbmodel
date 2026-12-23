@@ -28,7 +28,8 @@ function same(want: Value, got: unknown): boolean {
   if (typeof want === 'bigint') return (got as { i?: string } | null)?.i === String(want);
   if (typeof want === 'number') {
     const f = (got as { f?: string } | null)?.f;
-    return f !== undefined && Object.is(Number(f), want);
+    // -0 と 0 は同じ値。
+    return f !== undefined && (Number(f) === want || (Number.isNaN(want) && Number.isNaN(Number(f))));
   }
   if (Array.isArray(want)) return Array.isArray(got) && got.length === want.length && want.every((w, i) => same(w, got[i]));
   if (want !== null && typeof want === 'object') {
@@ -41,6 +42,16 @@ function same(want: Value, got: unknown): boolean {
   return got === want;
 }
 const show = (v: unknown): string => JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? { i: String(x) } : typeof x === 'number' ? { f: String(x) } : x)) ?? '無し';
+/** 行の一覧の、違う欄だけ。形が違う時は、その全体。 */
+function differences(want: Value, got: unknown, at = ''): string[] {
+  if (same(want, got)) return [];
+  if (Array.isArray(want) && Array.isArray(got) && want.length === got.length) return want.flatMap((w, i) => differences(w, got[i], `${at}[${i}]`));
+  const fields = (got as { o?: Record<string, unknown> } | null | undefined)?.o;
+  if (want !== null && typeof want === 'object' && !Array.isArray(want) && fields !== undefined && Object.keys(want).every((k) => k in fields)) {
+    return Object.entries(want).flatMap(([k, w]) => differences(w as Value, fields[k], `${at}.${k}`));
+  }
+  return [`${at === '' ? '' : `${at} `}期待 ${show(want)}、実際 ${show(got)}`];
+}
 
 /** 1 つの結果を期待と照らす。合えば `undefined`、違えばその説明。 */
 function check(expect: Expect, got: Outcome | undefined, lang: Lang): string | undefined {
@@ -62,7 +73,7 @@ function check(expect: Expect, got: Outcome | undefined, lang: Lang): string | u
   }
   const want = 'perLang' in expect ? expect.perLang[lang] : expect.value;
   if (got.e !== undefined) return `失敗した。${show(got.e)}`;
-  return same(want, got.v) ? undefined : `期待 ${show(want)}、実際 ${show(got.v)}`;
+  return same(want, got.v) ? undefined : differences(want, got.v).join('／') || `欄が違う。実際 ${show(got.v)}`;
 }
 
 function compare(steps: readonly Step[], got: readonly Got[], lang: Lang, path = ''): string[] {
@@ -89,17 +100,19 @@ interface Cell {
   /** 成功した細目と、1 つでも成功しなかった細目。 */
   readonly passed: Set<string>;
   readonly broken: Set<string>;
+  /** 失敗すると分かっていて、そのとおり失敗した手順と、その理由。 */
+  readonly known: Map<string, string>;
 }
 const cells = new Map<string, Cell>();
 function cellOf(lang: Lang, d: Dialect, item: Item): Cell {
   const key = `${lang}/${d}/${item}`;
-  const cell = cells.get(key) ?? { pass: 0, fail: 0, missing: 0, passed: new Set<string>(), broken: new Set<string>() };
+  const cell = cells.get(key) ?? { pass: 0, fail: 0, missing: 0, passed: new Set<string>(), broken: new Set<string>(), known: new Map<string, string>() };
   cells.set(key, cell);
   return cell;
 }
 
 const versions = new Map<string, { driver: string; db: string; runtime: string }>();
-const verdicts: { case: number; id: string; dialect: Dialect; lang: Lang; verdict: 'pass' | 'fail' | 'missing' }[] = [];
+const verdicts: { case: number; id: string; dialect: Dialect; lang: Lang; verdict: 'pass' | 'fail' | 'missing' | 'known' }[] = [];
 for (const lang of LANGS) {
   const results = new Map<string, readonly Got[]>();
   const file = join(out, `${lang}.jsonl`);
@@ -113,11 +126,15 @@ for (const lang of LANGS) {
     for (const d of c.on ?? DIALECTS) {
       if (exceptOf(c.except, lang, d) !== undefined) continue;
       const got = results.get(`${d}/${n}`);
-      const problems = got === undefined ? ['実行されていない'] : compare(c.steps(d), got, lang);
-      const verdict = got === undefined ? 'missing' : problems.length === 0 ? 'pass' : 'fail';
+      const reason = exceptOf(c.known, lang, d);
+      const found = got === undefined ? ['実行されていない'] : compare(c.steps(d), got, lang);
+      const asKnown = reason !== undefined && got !== undefined && found.length > 0;
+      const problems = asKnown ? [] : reason !== undefined && got !== undefined ? ['成功した。既知の失敗の印（known）を外す'] : found;
+      const verdict = got === undefined ? 'missing' : asKnown ? 'known' : problems.length === 0 ? 'pass' : 'fail';
       const cell = cellOf(lang, d, c.item);
-      cell[verdict]++;
-      (verdict === 'pass' ? cell.passed : cell.broken).add(c.detail);
+      if (verdict === 'known') cell.known.set(c.id, reason!);
+      else cell[verdict]++;
+      if (verdict !== 'known') (verdict === 'pass' ? cell.passed : cell.broken).add(c.detail);
       verdicts.push({ case: n, id: c.id, dialect: d, lang, verdict });
       for (const p of problems) console.error(`  XX ${lang} × ${d}「${c.id}」${p.length > 600 ? `${p.slice(0, 600)}…` : p}`);
     }
@@ -138,7 +155,7 @@ for (const line of livedb === undefined ? [] : readFileSync(livedb, 'utf8').spli
 
 let complete = true;
 const table = [
-  '# driver × 項目の表', '', '実際の DB で流した結果から作った。○ は、その項目の細目の試験が全部成功した事、数は成功した件数。', '',
+  '# driver × 項目の表', '', '実際の DB で流した結果から作った。○ は、その項目の細目の試験が全部成功した事、数は成功した件数。小数の -0 と 0 は、同じ値として比べる。', '',
   `| 言語・driver | DB | ${ITEMS.map((n, i) => `${i + 1} ${n}`).join(' | ')} |`, `|---|---|${ITEMS.map(() => '---').join('|')}|`,
 ];
 for (const lang of LANGS) {
@@ -156,7 +173,8 @@ for (const lang of LANGS) {
       const reasons = outside.map((x) => `${x.name}（${(x.on ?? DIALECTS).includes(d) ? exceptOf(x.except, lang, d) : x.why}）`);
       const remarks = inside.flatMap((x) => (x.note?.[lang] === undefined ? [] : [`${x.name}は、${x.note[lang]}`]));
       const mark = inside.length === 0 ? '対象外' : `${notes.length === 0 ? '○' : '×'} ${cell.pass}`;
-      return `${mark}${notes.length === 0 ? '' : `。${notes.join('。')}`}${reasons.length === 0 ? '' : `。対象外: ${reasons.join('、')}`}${remarks.length === 0 ? '' : `。注: ${remarks.join('、')}`}`;
+      const known = [...cell.known].map(([id, why]) => `${id}（${why}）`);
+      return `${mark}${notes.length === 0 ? '' : `。${notes.join('。')}`}${reasons.length === 0 ? '' : `。対象外: ${reasons.join('、')}`}${remarks.length === 0 ? '' : `。注: ${remarks.join('、')}`}${known.length === 0 ? '' : `。既知の失敗: ${known.join('、')}`}`;
     });
     const db = v === undefined ? '' : v.db.replace(/^PostgreSQL (\S+).*/, '$1');
     table.push(`| ${lang} ${v === undefined ? '（未実行）' : `${v.driver}（${v.runtime}）`} | ${d} ${db} | ${row.join(' | ')} |`);
@@ -166,11 +184,11 @@ const file = option('--write');
 if (file !== undefined) writeFileSync(file, `${table.join('\n')}\n`);
 writeFileSync(join(out, 'verdicts.json'), JSON.stringify(verdicts));
 // 要件ごとの結果（speckeeper の check の results）。testcase の名前は、要件の ID の `-` を `_` にした形で始める。
-const testcases = verdicts.flatMap((v) => (CASES[v.case].verifies?.match(/[A-Z]+-\d+/g) ?? []).map((requirement) => {
+const testcases = verdicts.filter((v) => v.verdict !== 'known').flatMap((v) => (CASES[v.case].verifies?.match(/[A-Z]+-\d+/g) ?? []).map((requirement) => {
   const name = `${requirement.replace('-', '_')} ${v.id} [${v.lang}/${v.dialect}]`.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   return v.verdict === 'pass' ? `<testcase name="${name}"/>` : `<testcase name="${name}"><failure/></testcase>`;
 }));
 writeFileSync(join(out, 'junit.xml'), `<testsuite name="matrix">\n${testcases.join('\n')}\n</testsuite>\n`);
 const count = (v: string): number => verdicts.filter((x) => x.verdict === v).length;
-console.log(`matrix: 成功 ${count('pass')}・失敗 ${count('fail')}・未実行 ${count('missing')}（手順 ${CASES.length} 件）。表は${complete ? '全部 ○' : '埋まっていない'}`);
+console.log(`matrix: 成功 ${count('pass')}・失敗 ${count('fail')}・未実行 ${count('missing')}・既知の失敗 ${count('known')}（手順 ${CASES.length} 件）。表は${complete ? '全部 ○' : '埋まっていない'}`);
 process.exit(count('fail') + count('missing') > 0 || (!complete && process.argv.includes('--require-complete')) ? 1 : 0);

@@ -2,7 +2,9 @@ id: litedbmodel.value-type
 version: 1.0.0
 typeName: ValueType
 authority: |
-  DB と列の型ごとの、書き込む定数と読み戻す値（値の表）。conformance の matrix の値の試験の期待値は、この表だけから来る。
+  DB と列の型ごとの、書き込む定数と読み戻す値（値の表）。samples は、書いた値がそのまま読める値。writes は、書くと型の決めで別の値（want）になる値と、書く時に失敗する値（want が無い）。unreadable は、列には入るが、宣言した型では読めない値と、その失敗の code。
+  known は、今は失敗すると分かっている使い方と、言語ごとの理由。試験は流して失敗を確かめ、成功したら印を外すまで失敗になる。
+  conformance の matrix の値の試験の期待値は、この表だけから来る。
   キーに使う型の行は、verifiesTargets に親子を結ぶ要件（FR-202）を持つ。
 schema:
   type: object
@@ -16,7 +18,7 @@ schema:
     declared: { type: string }
     samples:
       type: array
-      minItems: 1
+      minItems: 0
       items:
         type: object
         additionalProperties: false
@@ -28,7 +30,7 @@ schema:
             additionalProperties: false
             required: [kind, text]
             properties:
-              kind: { type: string, enum: ["null", bool, int, float, string] }
+              kind: { type: string, enum: ["null", bool, int, float, string, bools, ints, floats, strings] }
               text: { type: string }
           text: { type: string }
           perLang:
@@ -41,6 +43,47 @@ schema:
               py: { $ref: "#/properties/samples/items/properties/want" }
               php: { $ref: "#/properties/samples/items/properties/want" }
               rust: { $ref: "#/properties/samples/items/properties/want" }
+    unreadable:
+      type: array
+      minItems: 1
+      items:
+        type: object
+        additionalProperties: false
+        required: [lit, code]
+        properties:
+          lit: { type: string }
+          code: { type: string }
+    writes:
+      type: array
+      minItems: 1
+      items:
+        type: object
+        additionalProperties: false
+        required: [give]
+        properties:
+          give: { $ref: "#/properties/samples/items/properties/want" }
+          want: { $ref: "#/properties/samples/items/properties/want" }
+    known:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        read:
+          type: object
+          additionalProperties: false
+          minProperties: 1
+          properties:
+            ts: { type: string, minLength: 1 }
+            go: { type: string, minLength: 1 }
+            rust: { type: string, minLength: 1 }
+            py: { type: string, minLength: 1 }
+            php: { type: string, minLength: 1 }
+        write: { $ref: "#/properties/known/properties/read" }
+        list: { $ref: "#/properties/known/properties/read" }
+        find: { $ref: "#/properties/known/properties/read" }
+        refuse: { $ref: "#/properties/known/properties/read" }
+        within64: { $ref: "#/properties/known/properties/read" }
+        beyond64: { $ref: "#/properties/known/properties/read" }
     verifiesTargets: { type: array, minItems: 1, items: { type: string } }
 relations:
   verifiesTargets:

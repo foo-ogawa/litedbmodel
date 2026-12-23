@@ -1,4 +1,4 @@
-# DB × 列の型ごとの、書き込む定数（lit）と読み戻す値（want）。conformance の matrix の値の試験はこの表を読む。
+# DB × 列の型ごとの、書き込む定数（lit）と読み戻す値（want）。writes は、書くと want の値になる値と、書く時に失敗する値（want が無い）。conformance の matrix の値の試験はこの表を読む。
 id: VAL-postgres-i2
 dialect: postgres
 name: "i2"
@@ -9,6 +9,13 @@ samples:
     want: { kind: "int", text: "32767" }
   - lit: "-32768"
     want: { kind: "int", text: "-32768" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+  - lit: "-1"
+    want: { kind: "int", text: "-1" }
+writes:
+  - give: { kind: "int", text: "32768" }
+  - give: { kind: "int", text: "-32769" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-postgres-i4
@@ -21,6 +28,13 @@ samples:
     want: { kind: "int", text: "2147483647" }
   - lit: "-2147483648"
     want: { kind: "int", text: "-2147483648" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+  - lit: "-1"
+    want: { kind: "int", text: "-1" }
+writes:
+  - give: { kind: "int", text: "2147483648" }
+  - give: { kind: "int", text: "-2147483649" }
 verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-postgres-i8
@@ -37,6 +51,8 @@ samples:
     want: { kind: "int", text: "9007199254740993" }
   - lit: "0"
     want: { kind: "int", text: "0" }
+  - lit: "-1"
+    want: { kind: "int", text: "-1" }
 verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-postgres-tx
@@ -55,6 +71,16 @@ samples:
     want: { kind: "string", text: " 前後の空白 " }
   - lit: "'引用符 '' \" \\ 改行\n'"
     want: { kind: "string", text: "引用符 ' \" \\ 改行\n" }
+  - lit: "' '"
+    want: { kind: "string", text: " " }
+  - lit: "'0'"
+    want: { kind: "string", text: "0" }
+  - lit: "'null'"
+    want: { kind: "string", text: "null" }
+  - lit: "'%_'"
+    want: { kind: "string", text: "%_" }
+  - lit: "'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'"
+    want: { kind: "string", text: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" }
 verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-postgres-vc
@@ -73,6 +99,10 @@ samples:
     want: { kind: "string", text: " 前後の空白 " }
   - lit: "'引用符 '' \" \\ 改行\n'"
     want: { kind: "string", text: "引用符 ' \" \\ 改行\n" }
+  - lit: "'1234567890123456789012345678901234567890'"
+    want: { kind: "string", text: "1234567890123456789012345678901234567890" }
+writes:
+  - give: { kind: "string", text: "12345678901234567890123456789012345678901" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-postgres-ch
@@ -84,6 +114,10 @@ samples:
   - lit: "'ab'"
     want: { kind: "string", text: "ab " }
     text: "ab"
+  - lit: "'abc'"
+    want: { kind: "string", text: "abc" }
+writes:
+  - give: { kind: "string", text: "abcd" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-postgres-uu
@@ -96,7 +130,9 @@ samples:
     want: { kind: "string", text: "6ba7b810-9dad-11d1-80b4-00c04fd430c8" }
   - lit: "'00000000-0000-0000-0000-000000000000'"
     want: { kind: "string", text: "00000000-0000-0000-0000-000000000000" }
-verifiesTargets: [FR-201]
+writes:
+  - give: { kind: "string", text: "not-a-uuid" }
+verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-postgres-bo
 dialect: postgres
@@ -122,6 +158,8 @@ samples:
     want: { kind: "string", text: "0001-01-01" }
   - lit: "'9999-12-31'"
     want: { kind: "string", text: "9999-12-31" }
+writes:
+  - give: { kind: "string", text: "2026-02-30" }
 verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-postgres-ts
@@ -136,7 +174,454 @@ samples:
     want: { kind: "string", text: "2026-06-01 04:30:00.5" }
   - lit: "'2026-06-01 04:30:00.123456'"
     want: { kind: "string", text: "2026-06-01 04:30:00.123456" }
+  - lit: "'0001-01-01 00:00:00'"
+    want: { kind: "string", text: "0001-01-01 00:00:00" }
+  - lit: "'9999-12-31 23:59:59.999999'"
+    want: { kind: "string", text: "9999-12-31 23:59:59.999999" }
+  - lit: "'infinity'"
+    want: { kind: "string", text: "infinity" }
+writes:
+  - give: { kind: "string", text: "2026-02-30 00:00:00" }
 verifiesTargets: [FR-201, FR-202]
+---
+id: VAL-postgres-f4
+dialect: postgres
+name: "f4"
+ddl: "REAL"
+declared: REAL
+samples:
+  - lit: "1.5"
+    want: { kind: "float", text: "1.5" }
+  - lit: "-0.25"
+    want: { kind: "float", text: "-0.25" }
+  - lit: "0"
+    want: { kind: "float", text: "0" }
+  - lit: "3.4028234663852886e38"
+    want: { kind: "float", text: "3.4028235e38" }
+    text: "3.4028235e+38"
+  - lit: "16777216"
+    want: { kind: "float", text: "16777216" }
+    text: "1.6777216e+07"
+writes:
+  - give: { kind: "float", text: "-0" }
+    want: { kind: "float", text: "0" }
+  - give: { kind: "float", text: "1e39" }
+known:
+  refuse: { go: "範囲を超える値が、無限大として入る" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-f8
+dialect: postgres
+name: "f8"
+ddl: "DOUBLE PRECISION"
+declared: DOUBLE
+samples:
+  - lit: "1.1"
+    want: { kind: "float", text: "1.1" }
+  - lit: "-2.5"
+    want: { kind: "float", text: "-2.5" }
+  - lit: "0"
+    want: { kind: "float", text: "0" }
+  - lit: "0.30000000000000004"
+    want: { kind: "float", text: "0.30000000000000004" }
+  - lit: "0.3333333333333333"
+    want: { kind: "float", text: "0.3333333333333333" }
+  - lit: "1.5"
+    want: { kind: "float", text: "1.5" }
+  - lit: "1.7976931348623157e308"
+    want: { kind: "float", text: "1.7976931348623157e308" }
+    text: "1.7976931348623157e+308"
+  - lit: "-1.7976931348623157e308"
+    want: { kind: "float", text: "-1.7976931348623157e308" }
+    text: "-1.7976931348623157e+308"
+  - lit: "5e-324"
+    want: { kind: "float", text: "5e-324" }
+    text: "5e-324"
+  - lit: "6.62607015e-34"
+    want: { kind: "float", text: "6.62607015e-34" }
+    text: "6.62607015e-34"
+  - lit: "1.2345678901234567e-20"
+    want: { kind: "float", text: "1.2345678901234567e-20" }
+    text: "1.2345678901234567e-20"
+  - lit: "1e19"
+    want: { kind: "float", text: "1e19" }
+    text: "1e+19"
+  - lit: "-1e36"
+    want: { kind: "float", text: "-1e36" }
+    text: "-1e+36"
+  - lit: "9223372036854775808"
+    want: { kind: "float", text: "9223372036854775808" }
+    text: "9.223372036854776e+18"
+  - lit: "123456789012345.67"
+    want: { kind: "float", text: "123456789012345.67" }
+writes:
+  - give: { kind: "float", text: "-0" }
+    want: { kind: "float", text: "0" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-dc
+dialect: postgres
+name: "dc"
+ddl: "NUMERIC(12,2)"
+declared: DECIMAL
+samples:
+  - lit: "'500.00'"
+    want: { kind: "string", text: "500.00" }
+  - lit: "'-0.50'"
+    want: { kind: "string", text: "-0.50" }
+  - lit: "'0.00'"
+    want: { kind: "string", text: "0.00" }
+  - lit: "'9999999999.99'"
+    want: { kind: "string", text: "9999999999.99" }
+writes:
+  - give: { kind: "string", text: "1.005" }
+    want: { kind: "string", text: "1.01" }
+  - give: { kind: "string", text: "10000000000.00" }
+  - give: { kind: "string", text: "-0" }
+    want: { kind: "string", text: "0.00" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-nu
+dialect: postgres
+name: "nu"
+ddl: "NUMERIC"
+declared: NUMERIC
+samples:
+  - lit: "'500.00'"
+    want: { kind: "string", text: "500.00" }
+  - lit: "'0.5'"
+    want: { kind: "string", text: "0.5" }
+  - lit: "'-1.25'"
+    want: { kind: "string", text: "-1.25" }
+  - lit: "'0'"
+    want: { kind: "string", text: "0" }
+  - lit: "'12345678901234567890.1234567890'"
+    want: { kind: "string", text: "12345678901234567890.1234567890" }
+  - lit: "'0.000000000000000000000000000001'"
+    want: { kind: "string", text: "0.000000000000000000000000000001" }
+writes:
+  - give: { kind: "string", text: "-0" }
+    want: { kind: "string", text: "0" }
+verifiesTargets: [FR-201, FR-202]
+---
+id: VAL-postgres-mo
+dialect: postgres
+name: "mo"
+ddl: "MONEY"
+declared: MONEY
+samples:
+  - lit: "'$500.00'"
+    want: { kind: "string", text: "$500.00" }
+  - lit: "'-$0.50'"
+    want: { kind: "string", text: "-$0.50" }
+known:
+  list: { go: "driver が MONEY の一覧を送れない" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-tz
+dialect: postgres
+name: "tz"
+ddl: "TIMESTAMPTZ"
+declared: TIMESTAMPTZ
+samples:
+  - lit: "'2026-05-31 19:30:00+00'"
+    want: { kind: "string", text: "2026-05-31 19:30:00+00" }
+  - lit: "'2026-05-31 19:30:00.5+00'"
+    want: { kind: "string", text: "2026-05-31 19:30:00.5+00" }
+  - lit: "'9999-12-31 23:59:59.999999+00'"
+    want: { kind: "string", text: "9999-12-31 23:59:59.999999+00" }
+verifiesTargets: [FR-201, FR-202]
+---
+id: VAL-postgres-tm
+dialect: postgres
+name: "tm"
+ddl: "TIME"
+declared: TIME
+samples:
+  - lit: "'08:05:00'"
+    want: { kind: "string", text: "08:05:00" }
+  - lit: "'23:59:59.999999'"
+    want: { kind: "string", text: "23:59:59.999999" }
+  - lit: "'00:00:00'"
+    want: { kind: "string", text: "00:00:00" }
+  - lit: "'24:00:00'"
+    want: { kind: "string", text: "24:00:00" }
+writes:
+  - give: { kind: "string", text: "25:00:00" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-js
+dialect: postgres
+name: "js"
+ddl: "JSON"
+declared: JSON
+samples:
+  - lit: "'{\"a\": 1, \"b\": [true, null, \"日本語\"], \"c\": {\"d\": 1.5}}'"
+    want: { kind: "string", text: "{\"a\": 1, \"b\": [true, null, \"日本語\"], \"c\": {\"d\": 1.5}}" }
+  - lit: "'null'"
+    want: { kind: "string", text: "null" }
+  - lit: "'\"s\"'"
+    want: { kind: "string", text: "\"s\"" }
+  - lit: "'[1, 2]'"
+    want: { kind: "string", text: "[1, 2]" }
+  - lit: "'12'"
+    want: { kind: "string", text: "12" }
+  - lit: "'12345678901234567890'"
+    want: { kind: "string", text: "12345678901234567890" }
+writes:
+  - give: { kind: "string", text: "{" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-jb
+dialect: postgres
+name: "jb"
+ddl: "JSONB"
+declared: JSONB
+samples:
+  - lit: "'{\"a\": 1, \"b\": [true, null, \"日本語\"], \"c\": {\"d\": 1.5}}'"
+    want: { kind: "string", text: "{\"a\": 1, \"b\": [true, null, \"日本語\"], \"c\": {\"d\": 1.5}}" }
+  - lit: "'null'"
+    want: { kind: "string", text: "null" }
+  - lit: "'\"s\"'"
+    want: { kind: "string", text: "\"s\"" }
+  - lit: "'[1, 2]'"
+    want: { kind: "string", text: "[1, 2]" }
+  - lit: "'12'"
+    want: { kind: "string", text: "12" }
+  - lit: "'12345678901234567890'"
+    want: { kind: "string", text: "12345678901234567890" }
+writes:
+  - give: { kind: "string", text: "{" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-s2
+dialect: postgres
+name: "s2"
+ddl: "INT2"
+declared: INT2
+samples:
+  - lit: "32767"
+    want: { kind: "int", text: "32767" }
+  - lit: "-32768"
+    want: { kind: "int", text: "-32768" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-s4
+dialect: postgres
+name: "s4"
+ddl: "INT4"
+declared: INT4
+samples:
+  - lit: "2147483647"
+    want: { kind: "int", text: "2147483647" }
+  - lit: "-2147483648"
+    want: { kind: "int", text: "-2147483648" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-s8
+dialect: postgres
+name: "s8"
+ddl: "INT8"
+declared: INT8
+samples:
+  - lit: "9223372036854775807"
+    want: { kind: "int", text: "9223372036854775807" }
+  - lit: "-9223372036854775808"
+    want: { kind: "int", text: "-9223372036854775808" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-e4
+dialect: postgres
+name: "e4"
+ddl: "FLOAT4"
+declared: FLOAT4
+samples:
+  - lit: "1.5"
+    want: { kind: "float", text: "1.5" }
+  - lit: "-0.25"
+    want: { kind: "float", text: "-0.25" }
+  - lit: "0"
+    want: { kind: "float", text: "0" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-e8
+dialect: postgres
+name: "e8"
+ddl: "FLOAT8"
+declared: FLOAT8
+samples:
+  - lit: "1.1"
+    want: { kind: "float", text: "1.1" }
+  - lit: "-2.5"
+    want: { kind: "float", text: "-2.5" }
+  - lit: "0"
+    want: { kind: "float", text: "0" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-bl
+dialect: postgres
+name: "bl"
+ddl: "BOOL"
+declared: BOOL
+samples:
+  - lit: "TRUE"
+    want: { kind: "bool", text: "true" }
+  - lit: "FALSE"
+    want: { kind: "bool", text: "false" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-ca
+dialect: postgres
+name: "ca"
+ddl: "CHARACTER(3)"
+declared: CHARACTER
+samples:
+  - lit: "'abc'"
+    want: { kind: "string", text: "abc" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-cv
+dialect: postgres
+name: "cv"
+ddl: "CHARACTER VARYING(40)"
+declared: "CHARACTER VARYING"
+samples:
+  - lit: "'日本語'"
+    want: { kind: "string", text: "日本語" }
+  - lit: "''"
+    want: { kind: "string", text: "" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-q1
+dialect: postgres
+name: "q1"
+ddl: "INT4"
+declared: SERIAL
+samples:
+  - lit: "2147483647"
+    want: { kind: "int", text: "2147483647" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-q2
+dialect: postgres
+name: "q2"
+ddl: "INT4"
+declared: SERIAL4
+samples:
+  - lit: "2147483647"
+    want: { kind: "int", text: "2147483647" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-q3
+dialect: postgres
+name: "q3"
+ddl: "INT8"
+declared: BIGSERIAL
+samples:
+  - lit: "9223372036854775807"
+    want: { kind: "int", text: "9223372036854775807" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-q4
+dialect: postgres
+name: "q4"
+ddl: "INT8"
+declared: SERIAL8
+samples:
+  - lit: "9223372036854775807"
+    want: { kind: "int", text: "9223372036854775807" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-q5
+dialect: postgres
+name: "q5"
+ddl: "INT2"
+declared: SMALLSERIAL
+samples:
+  - lit: "32767"
+    want: { kind: "int", text: "32767" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-q6
+dialect: postgres
+name: "q6"
+ddl: "INT2"
+declared: SERIAL2
+samples:
+  - lit: "32767"
+    want: { kind: "int", text: "32767" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-dz
+dialect: postgres
+name: "dz"
+ddl: "NUMERIC(65,0)"
+declared: NUMERIC
+samples:
+  - lit: "'0'"
+    want: { kind: "string", text: "0" }
+  - lit: "'99999999999999999999999999999999999999999999999999999999999999999'"
+    want: { kind: "string", text: "99999999999999999999999999999999999999999999999999999999999999999" }
+  - lit: "'-99999999999999999999999999999999999999999999999999999999999999999'"
+    want: { kind: "string", text: "-99999999999999999999999999999999999999999999999999999999999999999" }
+  - lit: "'12345678901234567890123'"
+    want: { kind: "string", text: "12345678901234567890123" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-dy
+dialect: postgres
+name: "dy"
+ddl: "NUMERIC(65,30)"
+declared: DECIMAL
+samples:
+  - lit: "'0.000000000000000000000000000000'"
+    want: { kind: "string", text: "0.000000000000000000000000000000" }
+  - lit: "'99999999999999999999999999999999999.999999999999999999999999999999'"
+    want: { kind: "string", text: "99999999999999999999999999999999999.999999999999999999999999999999" }
+  - lit: "'-99999999999999999999999999999999999.999999999999999999999999999999'"
+    want: { kind: "string", text: "-99999999999999999999999999999999999.999999999999999999999999999999" }
+  - lit: "'0.000000000000000000000000000001'"
+    want: { kind: "string", text: "0.000000000000000000000000000001" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-di
+dialect: postgres
+name: "di"
+ddl: "NUMERIC(40,0)"
+declared: BIGINT
+samples: []
+unreadable:
+  - lit: "5"
+    code: TYPE_MISMATCH
+  - lit: "9223372036854775807"
+    code: TYPE_MISMATCH
+  - lit: "-9223372036854775808"
+    code: TYPE_MISMATCH
+  - lit: "9223372036854775808"
+    code: TYPE_MISMATCH
+  - lit: "10000000000000000000000000"
+    code: TYPE_MISMATCH
+known:
+  beyond64: { ts: "一覧を BIGINT の配列として送る", py: "一覧を BIGINT の配列として送る" }
+verifiesTargets: [FR-201]
 ---
 id: VAL-mysql-i1
 dialect: mysql
@@ -148,6 +633,13 @@ samples:
     want: { kind: "int", text: "127" }
   - lit: "-128"
     want: { kind: "int", text: "-128" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+  - lit: "-1"
+    want: { kind: "int", text: "-1" }
+writes:
+  - give: { kind: "int", text: "128" }
+  - give: { kind: "int", text: "-129" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-mysql-b1
@@ -160,6 +652,10 @@ samples:
     want: { kind: "int", text: "0" }
   - lit: "1"
     want: { kind: "int", text: "1" }
+  - lit: "127"
+    want: { kind: "int", text: "127" }
+  - lit: "-128"
+    want: { kind: "int", text: "-128" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-mysql-i2
@@ -172,6 +668,13 @@ samples:
     want: { kind: "int", text: "32767" }
   - lit: "-32768"
     want: { kind: "int", text: "-32768" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+  - lit: "-1"
+    want: { kind: "int", text: "-1" }
+writes:
+  - give: { kind: "int", text: "32768" }
+  - give: { kind: "int", text: "-32769" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-mysql-i3
@@ -184,6 +687,13 @@ samples:
     want: { kind: "int", text: "8388607" }
   - lit: "-8388608"
     want: { kind: "int", text: "-8388608" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+  - lit: "-1"
+    want: { kind: "int", text: "-1" }
+writes:
+  - give: { kind: "int", text: "8388608" }
+  - give: { kind: "int", text: "-8388609" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-mysql-i4
@@ -196,6 +706,13 @@ samples:
     want: { kind: "int", text: "2147483647" }
   - lit: "-2147483648"
     want: { kind: "int", text: "-2147483648" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+  - lit: "-1"
+    want: { kind: "int", text: "-1" }
+writes:
+  - give: { kind: "int", text: "2147483648" }
+  - give: { kind: "int", text: "-2147483649" }
 verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-mysql-u4
@@ -206,6 +723,11 @@ declared: INT
 samples:
   - lit: "4294967295"
     want: { kind: "int", text: "4294967295" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+writes:
+  - give: { kind: "int", text: "-1" }
+  - give: { kind: "int", text: "4294967296" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-mysql-i8
@@ -222,6 +744,8 @@ samples:
     want: { kind: "int", text: "9007199254740993" }
   - lit: "0"
     want: { kind: "int", text: "0" }
+  - lit: "-1"
+    want: { kind: "int", text: "-1" }
 verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-mysql-u8
@@ -234,6 +758,15 @@ samples:
     want: { kind: "int", text: "5" }
   - lit: "9223372036854775807"
     want: { kind: "int", text: "9223372036854775807" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+writes:
+  - give: { kind: "int", text: "-1" }
+unreadable:
+  - lit: "9223372036854775808"
+    code: TYPE_MISMATCH
+  - lit: "18446744073709551615"
+    code: TYPE_MISMATCH
 verifiesTargets: [FR-201]
 ---
 id: VAL-mysql-f4
@@ -252,6 +785,34 @@ samples:
       rust: { kind: "float", text: "16777216" }
       py: { kind: "float", text: "16777200" }
       php: { kind: "float", text: "16777200" }
+  - lit: "0"
+    want: { kind: "float", text: "0" }
+  - lit: "-0.5"
+    want: { kind: "float", text: "-0.5" }
+  - lit: "1.5"
+    want: { kind: "float", text: "1.5" }
+  - lit: "3.4028234e38"
+    want: { kind: "float", text: "3.4028234e38" }
+    perLang:
+      ts: { kind: "float", text: "3.40282e38" }
+      go: { kind: "float", text: "3.4028235e38" }
+      rust: { kind: "float", text: "3.4028235e38" }
+      py: { kind: "float", text: "3.40282e38" }
+      php: { kind: "float", text: "3.40282e38" }
+    text: "3.40282e38"
+  - lit: "1.17549435e-38"
+    want: { kind: "float", text: "1.17549435e-38" }
+    perLang:
+      ts: { kind: "float", text: "1.17549e-38" }
+      go: { kind: "float", text: "1.1754944e-38" }
+      rust: { kind: "float", text: "1.1754944e-38" }
+      py: { kind: "float", text: "1.17549e-38" }
+      php: { kind: "float", text: "1.17549e-38" }
+    text: "1.17549e-38"
+writes:
+  - give: { kind: "float", text: "-0" }
+    want: { kind: "float", text: "0" }
+  - give: { kind: "float", text: "1e39" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-mysql-f8
@@ -265,6 +826,45 @@ samples:
   - lit: "2"
     want: { kind: "float", text: "2" }
     text: "2"
+  - lit: "0"
+    want: { kind: "float", text: "0" }
+  - lit: "-2.5"
+    want: { kind: "float", text: "-2.5" }
+  - lit: "0.30000000000000004"
+    want: { kind: "float", text: "0.30000000000000004" }
+  - lit: "0.3333333333333333"
+    want: { kind: "float", text: "0.3333333333333333" }
+  - lit: "1.5"
+    want: { kind: "float", text: "1.5" }
+  - lit: "1.7976931348623157e308"
+    want: { kind: "float", text: "1.7976931348623157e308" }
+    text: "1.7976931348623157e308"
+  - lit: "-1.7976931348623157e308"
+    want: { kind: "float", text: "-1.7976931348623157e308" }
+    text: "-1.7976931348623157e308"
+  - lit: "5e-324"
+    want: { kind: "float", text: "5e-324" }
+    text: "5e-324"
+  - lit: "6.62607015e-34"
+    want: { kind: "float", text: "6.62607015e-34" }
+    text: "6.62607015e-34"
+  - lit: "1.2345678901234567e-20"
+    want: { kind: "float", text: "1.2345678901234567e-20" }
+    text: "1.2345678901234567e-20"
+  - lit: "1e19"
+    want: { kind: "float", text: "1e19" }
+    text: "1e19"
+  - lit: "-1e36"
+    want: { kind: "float", text: "-1e36" }
+    text: "-1e36"
+  - lit: "9223372036854775808"
+    want: { kind: "float", text: "9223372036854775808" }
+    text: "9.223372036854776e18"
+  - lit: "123456789012345.67"
+    want: { kind: "float", text: "123456789012345.67" }
+writes:
+  - give: { kind: "float", text: "-0" }
+    want: { kind: "float", text: "0" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-mysql-dc
@@ -279,6 +879,16 @@ samples:
     want: { kind: "string", text: "-0.50" }
   - lit: "'123.45'"
     want: { kind: "string", text: "123.45" }
+  - lit: "'0.00'"
+    want: { kind: "string", text: "0.00" }
+  - lit: "'9999999999.99'"
+    want: { kind: "string", text: "9999999999.99" }
+writes:
+  - give: { kind: "string", text: "1.005" }
+    want: { kind: "string", text: "1.01" }
+  - give: { kind: "string", text: "10000000000.00" }
+  - give: { kind: "string", text: "-0" }
+    want: { kind: "string", text: "0.00" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-mysql-nu
@@ -291,6 +901,13 @@ samples:
     want: { kind: "string", text: "12345678901234567890.1234567890" }
   - lit: "'500.0000000000'"
     want: { kind: "string", text: "500.0000000000" }
+  - lit: "'999999999999999999999999999999.9999999999'"
+    want: { kind: "string", text: "999999999999999999999999999999.9999999999" }
+  - lit: "'-0.0000000001'"
+    want: { kind: "string", text: "-0.0000000001" }
+writes:
+  - give: { kind: "string", text: "-0" }
+    want: { kind: "string", text: "0.0000000000" }
 verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-mysql-tx
@@ -309,6 +926,16 @@ samples:
     want: { kind: "string", text: " 前後の空白 " }
   - lit: "'引用符 '' \" \\\\ 改行\n'"
     want: { kind: "string", text: "引用符 ' \" \\ 改行\n" }
+  - lit: "' '"
+    want: { kind: "string", text: " " }
+  - lit: "'0'"
+    want: { kind: "string", text: "0" }
+  - lit: "'null'"
+    want: { kind: "string", text: "null" }
+  - lit: "'%_'"
+    want: { kind: "string", text: "%_" }
+  - lit: "'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'"
+    want: { kind: "string", text: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" }
 verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-mysql-vc
@@ -323,6 +950,12 @@ samples:
     want: { kind: "string", text: "😀 絵文字" }
   - lit: "''"
     want: { kind: "string", text: "" }
+  - lit: "' 前後の空白 '"
+    want: { kind: "string", text: " 前後の空白 " }
+  - lit: "'1234567890123456789012345678901234567890'"
+    want: { kind: "string", text: "1234567890123456789012345678901234567890" }
+writes:
+  - give: { kind: "string", text: "12345678901234567890123456789012345678901" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-mysql-ch
@@ -333,6 +966,10 @@ declared: CHAR
 samples:
   - lit: "'ab'"
     want: { kind: "string", text: "ab" }
+  - lit: "'日本語'"
+    want: { kind: "string", text: "日本語" }
+writes:
+  - give: { kind: "string", text: "abcd" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-mysql-uu
@@ -343,7 +980,9 @@ declared: UUID
 samples:
   - lit: "'6ba7b810-9dad-11d1-80b4-00c04fd430c8'"
     want: { kind: "string", text: "6ba7b810-9dad-11d1-80b4-00c04fd430c8" }
-verifiesTargets: [FR-201]
+  - lit: "'00000000-0000-0000-0000-000000000000'"
+    want: { kind: "string", text: "00000000-0000-0000-0000-000000000000" }
+verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-mysql-da
 dialect: mysql
@@ -357,6 +996,8 @@ samples:
     want: { kind: "string", text: "1000-01-01" }
   - lit: "'9999-12-31'"
     want: { kind: "string", text: "9999-12-31" }
+writes:
+  - give: { kind: "string", text: "2026-02-30" }
 verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-mysql-dt
@@ -369,7 +1010,15 @@ samples:
     want: { kind: "string", text: "2026-06-01 04:30:00" }
   - lit: "'2026-06-01 00:00:00'"
     want: { kind: "string", text: "2026-06-01 00:00:00" }
-verifiesTargets: [FR-201]
+  - lit: "'1000-01-01 00:00:00'"
+    want: { kind: "string", text: "1000-01-01 00:00:00" }
+  - lit: "'9999-12-31 23:59:59'"
+    want: { kind: "string", text: "9999-12-31 23:59:59" }
+writes:
+  - give: { kind: "string", text: "2026-06-01 04:30:00.5" }
+    want: { kind: "string", text: "2026-06-01 04:30:01" }
+  - give: { kind: "string", text: "2026-02-30 00:00:00" }
+verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-mysql-ts
 dialect: mysql
@@ -379,6 +1028,288 @@ declared: TIMESTAMP
 samples:
   - lit: "'2026-06-01 04:30:00'"
     want: { kind: "string", text: "2026-06-01 04:30:00" }
+  - lit: "'1970-01-01 00:00:01'"
+    want: { kind: "string", text: "1970-01-01 00:00:01" }
+  - lit: "'2038-01-19 03:14:07'"
+    want: { kind: "string", text: "2038-01-19 03:14:07" }
+writes:
+  - give: { kind: "string", text: "2038-01-19 03:14:08" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-d6
+dialect: mysql
+name: "d6"
+ddl: "DATETIME(6)"
+declared: DATETIME
+samples:
+  - lit: "'2026-06-01 04:30:00.123456'"
+    want: { kind: "string", text: "2026-06-01 04:30:00.123456" }
+  - lit: "'2026-06-01 04:30:00.000000'"
+    want: { kind: "string", text: "2026-06-01 04:30:00.000000" }
+  - lit: "'1000-01-01 00:00:00.000000'"
+    want: { kind: "string", text: "1000-01-01 00:00:00.000000" }
+  - lit: "'9999-12-31 23:59:59.999999'"
+    want: { kind: "string", text: "9999-12-31 23:59:59.999999" }
+  - lit: "'2024-02-29 12:00:00.500000'"
+    want: { kind: "string", text: "2024-02-29 12:00:00.500000" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-tm
+dialect: mysql
+name: "tm"
+ddl: "TIME"
+declared: TIME
+samples:
+  - lit: "'08:05:00'"
+    want: { kind: "string", text: "08:05:00" }
+  - lit: "'838:59:59'"
+    want: { kind: "string", text: "838:59:59" }
+  - lit: "'-838:59:59'"
+    want: { kind: "string", text: "-838:59:59" }
+  - lit: "'00:00:00'"
+    want: { kind: "string", text: "00:00:00" }
+writes:
+  - give: { kind: "string", text: "839:00:00" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-bo
+dialect: mysql
+name: "bo"
+ddl: "BOOLEAN"
+declared: BOOLEAN
+samples:
+  - lit: "TRUE"
+    want: { kind: "bool", text: "true" }
+    text: "1"
+  - lit: "FALSE"
+    want: { kind: "bool", text: "false" }
+    text: "0"
+verifiesTargets: [FR-201, FR-202]
+---
+id: VAL-mysql-js
+dialect: mysql
+name: "js"
+ddl: "JSON"
+declared: JSON
+samples:
+  - lit: "'{\"a\": 1, \"b\": [true, null, \"日本語\"], \"c\": {\"d\": 1.5}}'"
+    want: { kind: "string", text: "{\"a\": 1, \"b\": [true, null, \"日本語\"], \"c\": {\"d\": 1.5}}" }
+  - lit: "'null'"
+    want: { kind: "string", text: "null" }
+  - lit: "'\"s\"'"
+    want: { kind: "string", text: "\"s\"" }
+  - lit: "'[1, 2]'"
+    want: { kind: "string", text: "[1, 2]" }
+  - lit: "'12'"
+    want: { kind: "string", text: "12" }
+  - lit: "'12345678901234567890'"
+    want: { kind: "string", text: "12345678901234567890" }
+writes:
+  - give: { kind: "string", text: "{" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-ye
+dialect: mysql
+name: "ye"
+ddl: "YEAR"
+declared: INT
+samples:
+  - lit: "1901"
+    want: { kind: "int", text: "1901" }
+  - lit: "2155"
+    want: { kind: "int", text: "2155" }
+writes:
+  - give: { kind: "int", text: "1900" }
+  - give: { kind: "int", text: "2156" }
+known:
+  read: { php: "driver が YEAR を文字列で返し、整数として読めない" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-bn
+dialect: mysql
+name: "bn"
+ddl: "BINARY(3)"
+declared: TEXT
+samples:
+  - lit: "'abc'"
+    want: { kind: "string", text: "abc" }
+known:
+  read: { ts: "driver が BINARY を bytes で返し、文字列として読めない", rust: "BINARY の列を読めない" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-en
+dialect: mysql
+name: "en"
+ddl: "ENUM('a','b','1')"
+declared: TEXT
+samples:
+  - lit: "'a'"
+    want: { kind: "string", text: "a" }
+  - lit: "'1'"
+    want: { kind: "string", text: "1" }
+writes:
+  - give: { kind: "string", text: "c" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-se
+dialect: mysql
+name: "se"
+ddl: "SET('a','b')"
+declared: TEXT
+samples:
+  - lit: "'a'"
+    want: { kind: "string", text: "a" }
+  - lit: "'a,b'"
+    want: { kind: "string", text: "a,b" }
+writes:
+  - give: { kind: "string", text: "c" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-t6
+dialect: mysql
+name: "t6"
+ddl: "TIMESTAMP(6) NULL"
+declared: TIMESTAMP
+samples:
+  - lit: "'1970-01-01 00:00:01.000000'"
+    want: { kind: "string", text: "1970-01-01 00:00:01.000000" }
+  - lit: "'2038-01-19 03:14:07.999999'"
+    want: { kind: "string", text: "2038-01-19 03:14:07.999999" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-m6
+dialect: mysql
+name: "m6"
+ddl: "TIME(6)"
+declared: TIME
+samples:
+  - lit: "'08:05:00.250000'"
+    want: { kind: "string", text: "08:05:00.250000" }
+  - lit: "'-838:59:59.000000'"
+    want: { kind: "string", text: "-838:59:59.000000" }
+  - lit: "'838:59:59.000000'"
+    want: { kind: "string", text: "838:59:59.000000" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-dz
+dialect: mysql
+name: "dz"
+ddl: "DECIMAL(65,0)"
+declared: NUMERIC
+samples:
+  - lit: "'0'"
+    want: { kind: "string", text: "0" }
+  - lit: "'99999999999999999999999999999999999999999999999999999999999999999'"
+    want: { kind: "string", text: "99999999999999999999999999999999999999999999999999999999999999999" }
+  - lit: "'-99999999999999999999999999999999999999999999999999999999999999999'"
+    want: { kind: "string", text: "-99999999999999999999999999999999999999999999999999999999999999999" }
+  - lit: "'12345678901234567890123'"
+    want: { kind: "string", text: "12345678901234567890123" }
+known:
+  find: { ts: "一覧の値を DECIMAL(65,30) として読むので、整数の部分が 36 桁以上の値は合わない", go: "一覧の値を DECIMAL(65,30) として読むので、整数の部分が 36 桁以上の値は合わない", rust: "一覧の値を DECIMAL(65,30) として読むので、整数の部分が 36 桁以上の値は合わない", py: "一覧の値を DECIMAL(65,30) として読むので、整数の部分が 36 桁以上の値は合わない", php: "一覧の値を DECIMAL(65,30) として読むので、整数の部分が 36 桁以上の値は合わない" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-dy
+dialect: mysql
+name: "dy"
+ddl: "DECIMAL(65,30)"
+declared: DECIMAL
+samples:
+  - lit: "'0.000000000000000000000000000000'"
+    want: { kind: "string", text: "0.000000000000000000000000000000" }
+  - lit: "'99999999999999999999999999999999999.999999999999999999999999999999'"
+    want: { kind: "string", text: "99999999999999999999999999999999999.999999999999999999999999999999" }
+  - lit: "'-99999999999999999999999999999999999.999999999999999999999999999999'"
+    want: { kind: "string", text: "-99999999999999999999999999999999999.999999999999999999999999999999" }
+  - lit: "'0.000000000000000000000000000001'"
+    want: { kind: "string", text: "0.000000000000000000000000000001" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-bt
+dialect: mysql
+name: "bt"
+ddl: "BIT(1)"
+declared: INT
+samples:
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+  - lit: "1"
+    want: { kind: "int", text: "1" }
+known:
+  read: { ts: "driver が BIT を bytes で返し、整数として読めない", go: "driver が BIT を bytes で返し、整数として読めない", rust: "BIT の列を読めない", py: "driver が BIT を bytes で返し、整数として読めない" }
+  write: { php: "整数を文字列として送り、BIT には文字の番号が入る" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-b8
+dialect: mysql
+name: "b8"
+ddl: "BIT(8)"
+declared: BIGINT
+samples:
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+  - lit: "5"
+    want: { kind: "int", text: "5" }
+  - lit: "53"
+    want: { kind: "int", text: "53" }
+  - lit: "255"
+    want: { kind: "int", text: "255" }
+writes:
+  - give: { kind: "int", text: "256" }
+known:
+  read: { ts: "driver が BIT を bytes で返し、整数として読めない", go: "driver が BIT を bytes で返し、整数として読めない", rust: "BIT の列を読めない", py: "driver が BIT を bytes で返し、整数として読めない" }
+  write: { php: "整数を文字列として送り、BIT には文字の番号が入る" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-b6
+dialect: mysql
+name: "b6"
+ddl: "BIT(64)"
+declared: BIGINT
+samples:
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+  - lit: "9223372036854775807"
+    want: { kind: "int", text: "9223372036854775807" }
+known:
+  read: { ts: "driver が BIT を bytes で返し、整数として読めない", go: "driver が BIT を bytes で返し、整数として読めない", rust: "BIT の列を読めない", py: "driver が BIT を bytes で返し、整数として読めない" }
+  write: { php: "整数を文字列として送り、BIT には文字の番号が入る" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-bb
+dialect: mysql
+name: "bb"
+ddl: "BIT(1)"
+declared: BOOLEAN
+samples:
+  - lit: "TRUE"
+    want: { kind: "bool", text: "true" }
+    text: "1"
+  - lit: "FALSE"
+    want: { kind: "bool", text: "false" }
+    text: "0"
+known:
+  read: { ts: "driver が BIT を bytes で返し、整数として読めない", go: "driver が BIT を bytes で返し、整数として読めない", rust: "BIT の列を読めない", py: "driver が BIT を bytes で返し、整数として読めない" }
+  write: { php: "整数を文字列として送り、BIT には文字の番号が入る" }
+verifiesTargets: [FR-201]
+---
+id: VAL-mysql-di
+dialect: mysql
+name: "di"
+ddl: "DECIMAL(40,0)"
+declared: BIGINT
+samples: []
+unreadable:
+  - lit: "5"
+    code: TYPE_MISMATCH
+  - lit: "9223372036854775807"
+    code: TYPE_MISMATCH
+  - lit: "-9223372036854775808"
+    code: TYPE_MISMATCH
+  - lit: "9223372036854775808"
+    code: TYPE_MISMATCH
+  - lit: "10000000000000000000000000"
+    code: TYPE_MISMATCH
 verifiesTargets: [FR-201]
 ---
 id: VAL-sqlite-i4
@@ -395,6 +1326,8 @@ samples:
     want: { kind: "int", text: "9007199254740993" }
   - lit: "0"
     want: { kind: "int", text: "0" }
+  - lit: "-1"
+    want: { kind: "int", text: "-1" }
 verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-sqlite-i8
@@ -411,6 +1344,8 @@ samples:
     want: { kind: "int", text: "9007199254740993" }
   - lit: "0"
     want: { kind: "int", text: "0" }
+  - lit: "-1"
+    want: { kind: "int", text: "-1" }
 verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-sqlite-f8
@@ -423,7 +1358,37 @@ samples:
     want: { kind: "float", text: "1.1" }
   - lit: "2"
     want: { kind: "float", text: "2" }
-    text: "2.0"
+  - lit: "0"
+    want: { kind: "float", text: "0" }
+  - lit: "-2.5"
+    want: { kind: "float", text: "-2.5" }
+  - lit: "0.30000000000000004"
+    want: { kind: "float", text: "0.30000000000000004" }
+  - lit: "0.3333333333333333"
+    want: { kind: "float", text: "0.3333333333333333" }
+  - lit: "1.5"
+    want: { kind: "float", text: "1.5" }
+  - lit: "1.7976931348623157e308"
+    want: { kind: "float", text: "1.7976931348623157e308" }
+  - lit: "-1.7976931348623157e308"
+    want: { kind: "float", text: "-1.7976931348623157e308" }
+  - lit: "5e-324"
+    want: { kind: "float", text: "5e-324" }
+  - lit: "6.62607015e-34"
+    want: { kind: "float", text: "6.62607015e-34" }
+  - lit: "1.2345678901234567e-20"
+    want: { kind: "float", text: "1.2345678901234567e-20" }
+  - lit: "1e19"
+    want: { kind: "float", text: "1e19" }
+  - lit: "-1e36"
+    want: { kind: "float", text: "-1e36" }
+  - lit: "9223372036854775808.0"
+    want: { kind: "float", text: "9223372036854775808.0" }
+  - lit: "123456789012345.67"
+    want: { kind: "float", text: "123456789012345.67" }
+writes:
+  - give: { kind: "float", text: "-0" }
+    want: { kind: "float", text: "0" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-sqlite-tx
@@ -442,6 +1407,16 @@ samples:
     want: { kind: "string", text: " 前後の空白 " }
   - lit: "'引用符 '' \" \\ 改行\n'"
     want: { kind: "string", text: "引用符 ' \" \\ 改行\n" }
+  - lit: "' '"
+    want: { kind: "string", text: " " }
+  - lit: "'0'"
+    want: { kind: "string", text: "0" }
+  - lit: "'null'"
+    want: { kind: "string", text: "null" }
+  - lit: "'%_'"
+    want: { kind: "string", text: "%_" }
+  - lit: "'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'"
+    want: { kind: "string", text: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" }
 verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-sqlite-vc
@@ -482,6 +1457,8 @@ samples:
     want: { kind: "string", text: "2026-06-01" }
   - lit: "'9999-12-31'"
     want: { kind: "string", text: "9999-12-31" }
+  - lit: "'0001-01-01'"
+    want: { kind: "string", text: "0001-01-01" }
 verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-sqlite-dt
@@ -492,6 +1469,12 @@ declared: DATETIME
 samples:
   - lit: "'2026-06-01 04:30:00'"
     want: { kind: "string", text: "2026-06-01 04:30:00" }
+  - lit: "'2026-06-01 04:30:00.123456'"
+    want: { kind: "string", text: "2026-06-01 04:30:00.123456" }
+  - lit: "'0001-01-01 00:00:00'"
+    want: { kind: "string", text: "0001-01-01 00:00:00" }
+  - lit: "'9999-12-31 23:59:59.999999'"
+    want: { kind: "string", text: "9999-12-31 23:59:59.999999" }
 verifiesTargets: [FR-201]
 ---
 id: VAL-sqlite-ts
@@ -502,7 +1485,7 @@ declared: TIMESTAMP
 samples:
   - lit: "'2026-06-01 04:30:00'"
     want: { kind: "string", text: "2026-06-01 04:30:00" }
-verifiesTargets: [FR-201]
+verifiesTargets: [FR-201, FR-202]
 ---
 id: VAL-sqlite-tz
 dialect: sqlite
@@ -540,4 +1523,157 @@ samples:
     want: { kind: "string", text: "\"s\"" }
   - lit: "'[1, 2]'"
     want: { kind: "string", text: "[1, 2]" }
+  - lit: "'12'"
+    want: { kind: "string", text: "12" }
+writes:
+  - give: { kind: "string", text: "12345678901234567890" }
+    want: { kind: "string", text: "12345678901234567000" }
+verifiesTargets: [FR-201]
+---
+id: VAL-sqlite-dc
+dialect: sqlite
+name: "dc"
+ddl: "DECIMAL(12,2)"
+declared: DECIMAL
+samples:
+  - lit: "'500'"
+    want: { kind: "string", text: "500" }
+  - lit: "'12.5'"
+    want: { kind: "string", text: "12.5" }
+  - lit: "'-0.5'"
+    want: { kind: "string", text: "-0.5" }
+  - lit: "'0'"
+    want: { kind: "string", text: "0" }
+writes:
+  - give: { kind: "string", text: "-0" }
+    want: { kind: "string", text: "0" }
+verifiesTargets: [FR-201]
+---
+id: VAL-sqlite-nu
+dialect: sqlite
+name: "nu"
+ddl: "NUMERIC"
+declared: NUMERIC
+samples:
+  - lit: "'500'"
+    want: { kind: "string", text: "500" }
+  - lit: "'12.5'"
+    want: { kind: "string", text: "12.5" }
+  - lit: "'-0.5'"
+    want: { kind: "string", text: "-0.5" }
+  - lit: "'0'"
+    want: { kind: "string", text: "0" }
+writes:
+  - give: { kind: "string", text: "-0" }
+    want: { kind: "string", text: "0" }
+verifiesTargets: [FR-201, FR-202]
+---
+id: VAL-sqlite-bo
+dialect: sqlite
+name: "bo"
+ddl: "BOOLEAN"
+declared: BOOLEAN
+samples:
+  - lit: "TRUE"
+    want: { kind: "bool", text: "true" }
+    text: "1"
+  - lit: "FALSE"
+    want: { kind: "bool", text: "false" }
+    text: "0"
+verifiesTargets: [FR-201, FR-202]
+---
+id: VAL-sqlite-cl
+dialect: sqlite
+name: "cl"
+ddl: "CLOB"
+declared: CLOB
+samples:
+  - lit: "'日本語'"
+    want: { kind: "string", text: "日本語" }
+  - lit: "''"
+    want: { kind: "string", text: "" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-at
+dialect: postgres
+name: "at"
+ddl: "TEXT[]"
+declared: "TEXT[]"
+samples:
+  - lit: "'{a,\"b c\",日本語}'"
+    want: { kind: "strings", text: "[\"a\", \"b c\", \"日本語\"]" }
+  - lit: "'{}'"
+    want: { kind: "strings", text: "[]" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-ai
+dialect: postgres
+name: "ai"
+ddl: "INTEGER[]"
+declared: "INT[]"
+samples:
+  - lit: "'{2147483647,-2147483648}'"
+    want: { kind: "ints", text: "[\"2147483647\", \"-2147483648\"]" }
+  - lit: "'{}'"
+    want: { kind: "ints", text: "[]" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-al
+dialect: postgres
+name: "al"
+ddl: "BIGINT[]"
+declared: "BIGINT[]"
+samples:
+  - lit: "'{9223372036854775807,-9223372036854775808}'"
+    want: { kind: "ints", text: "[\"9223372036854775807\", \"-9223372036854775808\"]" }
+  - lit: "'{}'"
+    want: { kind: "ints", text: "[]" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-an
+dialect: postgres
+name: "an"
+ddl: "NUMERIC[]"
+declared: "NUMERIC[]"
+samples:
+  - lit: "'{500.00,1.5}'"
+    want: { kind: "strings", text: "[\"500.00\", \"1.5\"]" }
+  - lit: "'{}'"
+    want: { kind: "strings", text: "[]" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-ab
+dialect: postgres
+name: "ab"
+ddl: "BOOLEAN[]"
+declared: "BOOLEAN[]"
+samples:
+  - lit: "'{t,f}'"
+    want: { kind: "bools", text: "[true, false]" }
+  - lit: "'{}'"
+    want: { kind: "bools", text: "[]" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-af
+dialect: postgres
+name: "af"
+ddl: "DOUBLE PRECISION[]"
+declared: "DOUBLE[]"
+samples:
+  - lit: "'{1.1,-2.5}'"
+    want: { kind: "floats", text: "[1.1, -2.5]" }
+  - lit: "'{}'"
+    want: { kind: "floats", text: "[]" }
+verifiesTargets: [FR-201]
+---
+id: VAL-postgres-aw
+dialect: postgres
+name: "aw"
+ddl: "TIMESTAMP[]"
+declared: "TIMESTAMP[]"
+samples:
+  - lit: "'{\"2026-06-01 04:30:00.5\",\"0099-01-01 00:00:00\"}'"
+    want: { kind: "strings", text: "[\"2026-06-01 04:30:00.5\", \"0099-01-01 00:00:00\"]" }
+  - lit: "'{}'"
+    want: { kind: "strings", text: "[]" }
 verifiesTargets: [FR-201]

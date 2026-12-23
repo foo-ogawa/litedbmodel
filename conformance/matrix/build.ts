@@ -26,7 +26,7 @@ const GO_RT = `${GO_MODULE}/litedbmodel_runtime`;
 type Wire = null | boolean | string | { i: string } | { f: string } | { o: Record<string, Wire> } | Wire[];
 function wire(v: Value): Wire {
   if (typeof v === 'bigint') return { i: String(v) };
-  if (typeof v === 'number') return { f: String(v) };
+  if (typeof v === 'number') return { f: Object.is(v, -0) ? '-0' : String(v) };
   if (Array.isArray(v)) return v.map(wire);
   if (v !== null && typeof v === 'object') return { o: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, wire(x as Value)])) };
   return v as null | boolean | string;
@@ -69,6 +69,9 @@ const nullable = (t: string): string | undefined => (/ \| null$/.test(t) ? t.rep
 const element = (t: string): string | undefined => (t.endsWith('[]') ? t.slice(0, -2).replace(/^\((.*)\)$/, '$1') : undefined);
 const upper = (s: string): string => s[0].toUpperCase() + s.slice(1);
 
+/** 64 bit に入らない整数。Go・Rust には渡せないので、その手順は流さず、呼び出しには 0 を書く。 */
+const int64 = (v: bigint): bigint => (v === BigInt.asIntN(64, v) ? v : 0n);
+
 function goType(t: string, pkg: string): string {
   const n = nullable(t);
   if (n !== undefined) return `*${goType(n, pkg)}`;
@@ -84,6 +87,8 @@ function goValue(v: Value, t: string, pkg: string, e: Emitted): string {
   if (typeof v === 'string') return JSON.stringify(v);
   const record = e.records.get(t);
   if (record !== undefined) return `${pkg}.${t}{${record.map((f) => `${upper(f.name)}: ${goValue((v as Record<string, Value>)[f.name], f.type, pkg, e)}`).join(', ')}}`;
+  if (typeof v === 'bigint') return String(int64(v));
+  if (Object.is(v, -0)) return '-zero'; // 定数の -0 は 0 になる
   return String(v);
 }
 function rustValue(v: Value, t: string, mod: string, e: Emitted): string {
@@ -92,7 +97,8 @@ function rustValue(v: Value, t: string, mod: string, e: Emitted): string {
   const el = element(t);
   if (el !== undefined) return `vec![${(v as Value[]).map((x) => rustValue(x, el, mod, e)).join(', ')}]`;
   if (typeof v === 'string') return `${JSON.stringify(v)}.to_string()`;
-  if (typeof v === 'bigint') return v === -(2n ** 63n) ? 'i64::MIN' : `${v}i64`;
+  if (typeof v === 'bigint') return v === -(2n ** 63n) ? 'i64::MIN' : `${int64(v)}i64`;
+  if (Object.is(v, -0)) return '-0.0f64';
   if (typeof v === 'number') return `${Number.isInteger(v) && Math.abs(v) < 1e15 ? `${v}.0` : String(v).replace('e+', 'e')}f64`;
   const record = e.records.get(t);
   if (record !== undefined) return `${mod}::${t} { ${record.map((f) => `${f.name}: ${rustValue((v as Record<string, Value>)[f.name], f.type, mod, e)}`).join(', ')} }`;
@@ -112,7 +118,7 @@ rmSync(OUT, { recursive: true, force: true });
 for (const d of ['ts', 'py', 'php', 'go', 'rust/src']) mkdirSync(join(OUT, d), { recursive: true });
 
 const plan: Record<string, unknown> = {};
-let go = `package main\n\nimport (\n\t"context"\n\n${DIALECTS.map((d) => `\t"matrix/${d}"\n`).join('')})\n\nfunc ptr[T any](v T) *T { return &v }\n\ntype entry func(ctx context.Context) (any, error)\n\nvar calls = map[string][]entry{\n`;
+let go = `package main\n\nimport (\n\t"context"\n\n${DIALECTS.map((d) => `\t"matrix/${d}"\n`).join('')})\n\nfunc ptr[T any](v T) *T { return &v }\n\nvar zero float64\n\ntype entry func(ctx context.Context) (any, error)\n\nvar calls = map[string][]entry{\n`;
 let rust = '';
 let goNames = '';
 const rustTable: string[] = [];
@@ -163,7 +169,7 @@ for (const { dialect, spec, emitted } of made) {
     if (!/Row(_|$)|^(Write|Hand)Summary$/.test(name)) continue; // 入口が返す型だけ
     rust += `impl Show for ${dialect}::${name} { fn show(&self) -> Json { object(vec![${[...body.matchAll(/^\s+pub (\w+): .*?\/\/ "(.*)"$/gm)].map(([, f, wireName]) => `(${JSON.stringify(wireName)}, self.${f}.show())`).join(', ')}]) } }\n`;
   }
-  rust += `fn call_${dialect}(n: usize) -> BoxFuture<'static, Outcome> {\n    match n {\n${calls.map((c) => `        ${c.n} => Box::pin(async { ${rustCall(c, `${dialect}::${c.entry}(${args(c, (v, t) => rustValue(v, t, dialect, types)).join(', ')})`)} }),\n`).join('')}        _ => unreachable!(),\n    }\n}\n`;
+  rust += `fn call_${dialect}(n: usize) -> BoxFuture<'static, Outcome> {\n    const CALLS: &[fn() -> BoxFuture<'static, Outcome>] = &[\n${calls.map((c) => `        || Box::pin(async { ${rustCall(c, `${dialect}::${c.entry}(${args(c, (v, t) => rustValue(v, t, dialect, types)).join(', ')})`)} }),\n`).join('')}    ];\n    CALLS[n]()\n}\n`;
   rustTable.push(`        "${dialect}" => call_${dialect}(n),`);
 }
 writeFileSync(join(OUT, 'plan.json'), JSON.stringify(plan));

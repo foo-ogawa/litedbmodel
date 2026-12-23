@@ -128,5 +128,6 @@ middleware と振り分け）の表を `.generated-livedb/matrix/table.md` に�
 | `report.ts` | 期待値との照らし合わせと、表 |
 
 - 失敗か未実行が 1 つでもあれば、`conformance:livedb` は失敗する。飛ばす指定は無い。その driver に無い機能は、理由を書いて対象外にする。
+- 失敗すると分かっている使い方は、値の表の `known` に言語ごとの理由を書く。流して失敗を確かめ、表に「既知の失敗」として載せる。成功したら、`known` を外すまで `conformance:livedb` は失敗する。
 - `npx tsx conformance/matrix/run.ts --require-complete` は、試験の無い欄があっても失敗にする（公開の前の確認）。
 - 言語ごとに期待値を分けるのは、MySQL の FLOAT の 6 桁を超える値だけ。

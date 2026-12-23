@@ -71,6 +71,8 @@ export interface Case {
   readonly on?: readonly Dialect[];
   /** その driver に無い機能。 */
   readonly except?: Except;
+  /** 今は失敗すると分かっている言語と、その理由。流して、失敗を確かめる。成功したら、印を外すまで表は失敗になる。 */
+  readonly known?: Except;
   /** 読み取り用・書き込み用と、名前付きの DB（main）の読み取り用・書き込み用を、別々の DB につなぐ（`routes.ts`）。 */
   readonly routes?: true;
   /** 利用者が、driver の普通の作り方で開いた接続を渡す。 */

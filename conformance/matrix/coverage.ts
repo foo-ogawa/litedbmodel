@@ -27,12 +27,14 @@ const TYPE_NAMES: Readonly<Record<Dialect, readonly string[]>> = {
 const KEY_NAMES: Readonly<Record<Dialect, readonly string[]>> = {
   sqlite: ['INTEGER', 'BIGINT', 'NUMERIC', 'TEXT', 'UUID', 'BOOLEAN', 'DATE', 'TIMESTAMP'],
   postgres: ['INTEGER', 'BIGINT', 'NUMERIC', 'TEXT', 'UUID', 'BOOLEAN', 'DATE', 'TIMESTAMP', 'TIMESTAMPTZ'],
-  mysql: ['INT', 'BIGINT', 'NUMERIC', 'TEXT', 'BOOLEAN', 'DATE', 'DATETIME'],
+  mysql: ['INT', 'BIGINT', 'NUMERIC', 'TEXT', 'UUID', 'BOOLEAN', 'DATE', 'DATETIME'],
 };
 
 const DETAILS: Readonly<Record<Item, readonly Detail[]>> = {
   1: [{ name: '宣言した入口の vectors', on: ['sqlite'], why: 'livedb-run が流す' }, { name: '戻り値の形' }, { name: '一覧のままの入口' }, { name: 'upsert' }, { name: 'まとめて書く' }, { name: '件数' }, { name: '同じ子の値' }, { name: 'キーが重なる親' }, { name: '型の違うキー' }, { name: '同じ型のキー' }, { name: 'NULL のキー' }, { name: '関連の上限' }, { name: '番号の引数', on: ['postgres'], why: '$N を書けない' }],
-  2: [{ name: '時間帯', on: SERVERS, why: 'セッションの時間帯が無い' }], // 型は detailsOf が足す
+  2: [
+    { name: '時間帯', on: SERVERS, why: 'セッションの時間帯が無い' }, ...['create', 'createMany（1 件）', 'createMany', 'update', 'updateMany', 'upsert', 'upsert（一覧）'].map((way) => ({ name: `値の往復 ${way}` })),
+  ], // 型は detailsOf が足す
   3: [
     { name: '一意' }, { name: '外部キー' }, { name: 'NOT NULL' }, { name: 'CHECK' }, { name: '文法' }, { name: '型違い' }, { name: '2 行以上' }, { name: '0 行' },
     { name: 'やり直しの判定', on: SERVERS, why: 'SQLite の失敗の文面に、番号が入らない' },
@@ -55,7 +57,11 @@ const DETAILS: Readonly<Record<Item, readonly Detail[]>> = {
   ],
 };
 
+const BEYOND_INT64 = 'BIGINT UNSIGNED の 2^63 以上の値を、引数の型（64 bit の整数）で渡せない';
+const UNSIGNED: Detail['note'] = { go: BEYOND_INT64, rust: BEYOND_INT64, php: BEYOND_INT64 };
+
 /** その DB の、項目の細目。 */
 export const detailsOf = (item: Item, dialect: Dialect): readonly Detail[] => [
-  ...DETAILS[item], ...(item === 2 ? [...TYPE_NAMES[dialect], ...KEY_NAMES[dialect].map((t) => `キー ${t}`)].map((name) => ({ name })) : []),
+  ...DETAILS[item],
+  ...(item === 2 ? [...TYPE_NAMES[dialect], ...KEY_NAMES[dialect].map((t) => `キー ${t}`)].map((name) => (dialect === 'mysql' && name === 'BIGINT' ? { name, note: UNSIGNED } : { name })) : []),
 ];

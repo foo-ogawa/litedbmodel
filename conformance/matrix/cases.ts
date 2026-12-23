@@ -2,7 +2,7 @@
 import { CONNECTIONS } from './route-cases';
 import { writesOf } from './declare';
 import { LINK_CASES } from './keys';
-import { textOf, typesOf, KEY_TYPES } from './values';
+import { isApart, textOf, typesOf, KEY_TYPES, type Known, type Sample, type TypeRow } from './values';
 import { VECTORS } from './vectors';
 import {
   anyOrder, batch, call, DIALECTS, fails, NONE, one, query, row, rows, sql, tx, value, wrote,
@@ -153,21 +153,46 @@ const POOL: readonly Case[] = [
   ] },
 ];
 
+const knownFor = (t: TypeRow, use: keyof Known): Pick<Case, 'known'> => (t.known?.[use] === undefined ? {} : { known: t.known[use] });
+/** 書いた値を DB が文字にする式。BIT は、数にしてから文字にする。SQLite の REAL は、文字にした時の桁が版で違うので、型だけを見る。 */
+const storedAs = (d: Dialect, t: TypeRow): string =>
+  d === 'sqlite' && t.declared === 'REAL' ? `typeof(${t.name})` : t.ddl === 'CHAR(3)' && d === 'postgres' ? `RTRIM(CAST(${t.name} AS TEXT))` : text(d, t.ddl.startsWith('BIT') ? `${t.name}+0` : t.name);
+const storedText = (d: Dialect, t: TypeRow, s: Sample | null): string | null => (d === 'sqlite' && t.declared === 'REAL' ? (s === null ? 'null' : 'real') : s === null ? null : textOf(s));
+/** `t` の列に値を書く行と、その入口の名前。別にする型は、その列だけの入口を使う。 */
+const wideRow = (d: Dialect, t: TypeRow, id: bigint, value: Value): Record<string, Value> =>
+  ({ id, k: 100n, ...Object.fromEntries((isApart(t) ? [t] : typesOf(d).filter((x) => !x.declared.endsWith('[]') && !isApart(x))).map((x) => [x.name, x === t ? value : null])) });
+const entryOf = (t: TypeRow, way: string): string => (isApart(t) ? `${way}_${t.name}` : way);
+const withoutK = (w: Readonly<Record<string, Value>>): Record<string, Value> => Object.fromEntries(Object.entries(w).filter(([column]) => column !== 'k'));
+
 /** 型ごとの読み・書き・検索・親子のキー。 */
 const valueCases = (d: Dialect): Case[] => typesOf(d).flatMap((t): Case[] => {
   const array = t.declared.endsWith('[]');
   const cell = (v: Value): Expect => rows({ [t.name]: v });
   const reading = (s: (typeof t.samples)[number], k: number): Step =>
     call(`read_${t.name}`, { k: BigInt(k) }, s.perLang === undefined ? cell(s.want) : { perLang: Object.fromEntries(Object.entries(s.perLang).map(([l, v]) => [l, [{ [t.name]: v }]])) as never });
-  const name = `${t.ddl}`;
+  const name = t.ddl;
   const same = t.samples.filter((s) => s.perLang === undefined);
+  const apart = isApart(t);
+  const stored = (id: bigint, s: Sample | null): Step => query(`SELECT ${storedAs(d, t)} AS v FROM confm_values WHERE id = ${id}`, [{ v: storedText(d, t, s) }]);
+  const base = { verifies: '@verifies FR-201', item: 2, detail: t.declared, on: [d] } as const;
   return [
-    { id: `${name} を読む`, verifies: '@verifies FR-201', item: 2, detail: t.declared, on: [d], steps: () => [...t.samples.map((s, i) => reading(s, i + 1)), call(`read_${t.name}`, { k: 0n }, cell(null))] },
-    ...(array ? [] : [{ id: `${name} に書く`, verifies: '@verifies FR-201', item: 2, detail: t.declared, on: [d], steps: () => [
-      ...same.flatMap((s) => [call(`write_${t.name}`, { [t.name]: s.want, id: 0n }, wrote(1)), query(`SELECT ${d === 'postgres' && t.name === 'ch' ? 'RTRIM(CAST(ch AS TEXT))' : text(d, t.name)} AS v FROM confm_values WHERE id = 0`, [{ v: textOf(s) }]), call(`read_${t.name}`, { k: 0n }, cell(s.want))]),
-      call(`write_${t.name}`, { [t.name]: null, id: 0n }, wrote(1)), query(`SELECT ${text(d, t.name)} AS v FROM confm_values WHERE id = 0`, [{ v: null }]),
+    { ...base, ...knownFor(t, 'read'), id: `${name} を読む`, steps: () => [...t.samples.map((s, i) => reading(s, i + 1)), call(`read_${t.name}`, { k: 0n }, cell(null))] },
+    ...(array ? [] : [{ ...base, ...knownFor(t, 'write'), id: `${name} に書く`, steps: () => [
+      ...same.flatMap((s, i) => [
+        call(`write_${t.name}`, { [t.name]: s.want, id: 0n }, wrote(1)), stored(0n, s),
+        ...(apart ? [call(entryOf(t, 'tripCreate'), wideRow(d, t, 100n + BigInt(i), s.want), wrote(1)), stored(100n + BigInt(i), s)] : [call(`read_${t.name}`, { k: 0n }, cell(s.want))]),
+      ]),
+      call(`write_${t.name}`, { [t.name]: null, id: 0n }, wrote(1)), stored(0n, null),
     ] } as Case]),
-    ...(['JSON', 'JSON[]'].includes(t.ddl) || array || (d === 'mysql' && t.ddl === 'FLOAT') ? [] : [{ id: `${name} で探す`, verifies: '@verifies FR-201', item: 2, detail: t.declared, on: [d], steps: () => [
+    ...(apart ? [{ ...base, ...knownFor(t, 'list'), id: `${name} を一覧で書く`, steps: () => {
+      const lines = (from: number): Record<string, Value>[] => [...same, null].map((_, i, all) => wideRow(d, t, 100n + BigInt(i), all[(i + from) % all.length]?.want ?? null));
+      const seen = (from: number): Step[] => [...same, null].map((_, i, all) => stored(100n + BigInt(i), all[(i + from) % all.length]));
+      const [n, changed] = [same.length + 1, d === 'mysql' ? 2 : 1];
+      return [
+        call(entryOf(t, 'tripCreateMany'), batch(d, lines(0)), wrote(n)), ...seen(0), call(entryOf(t, 'tripUpdateMany'), batch(d, lines(1).map(withoutK)), wrote(n)), ...seen(1), call(entryOf(t, 'tripPutMany'), batch(d, lines(0)), wrote(n * changed)), ...seen(0),
+      ];
+    } } as Case] : []),
+    ...(['JSON', 'JSON[]'].includes(t.ddl) || array || same.length === 0 || (d === 'mysql' && t.ddl === 'FLOAT') ? [] : [{ ...base, ...knownFor(t, 'find'), id: `${name} で探す`, steps: () => [
       call(`find_${t.name}`, { [t.name]: same[0].want }, rows({ k: 1n })), call(`among_${t.name}`, { list: same.slice(0, 2).map((s) => s.want) }, rows(...same.slice(0, 2).map((_, i) => ({ k: BigInt(i + 1) })))), call(`among_${t.name}`, { list: [] }, rows()),
     ] } as Case]),
   ];
@@ -177,11 +202,88 @@ const keyCases = (d: Dialect): Case[] => KEY_TYPES[d].map((name): Case => {
   return { id: `${t.ddl} の列でつなぐ親子`, verifies: '@verifies FR-202', item: 2, detail: `キー ${t.declared}`, on: [d], steps: () => [call(`tree_${name}`, {}, rows(...t.samples.slice(0, 2).map((s, i) => ({ id: BigInt(i + 1), [name]: s.want, children: [{ id: BigInt(i + 1), [name]: s.want }] }))))] };
 });
 
+const INT64_ONLY = '引数の型が 64 bit の整数で、渡せない';
+const beyondInt64 = (v: bigint): boolean => v !== BigInt.asIntN(64, v);
+/** 列には入るが、宣言した型では読めない値。表の定数で入れて読むと失敗し、書く時は、どの書き方でも同じ値が入る。 */
+const unreadableCases = (d: Dialect): Case[] => typesOf(d).flatMap((t): Case[] => {
+  if (t.unreadable.length === 0) return [];
+  const kept = (id: bigint, v: string): Step => query(`SELECT ${text(d, t.name)} AS v FROM confm_values WHERE id = ${id}`, [{ v }]);
+  const writing = (id: string, lits: readonly string[], use: keyof Known, except?: Case['except']): Case => ({
+    id: `${t.ddl} を ${t.declared} と宣言した列に${id}を書く`, verifies: '@verifies FR-201', item: 2, detail: t.declared, on: [d], ...knownFor(t, use), ...(except === undefined ? {} : { except }),
+    steps: () => lits.flatMap((lit, i) => {
+      const at = 100n + 10n * BigInt(i);
+      const wide = (id: bigint, value: Value): Record<string, Value> => wideRow(d, t, id, value);
+      const [v, w] = [BigInt(lit), 1n];
+      return [
+        call('tripCreate', wide(at, v), wrote(1)), kept(at, lit), call('tripUpdate', { id: at, [t.name]: w }, wrote(1)), kept(at, '1'), call('tripUpdate', { id: at, [t.name]: v }, wrote(1)), kept(at, lit),
+        call('tripCreateMany', batch(d, [wide(at + 1n, v), wide(at + 2n, null)]), wrote(2)), kept(at + 1n, lit), call('tripUpdateMany', batch(d, [withoutK(wide(at + 1n, w)), withoutK(wide(at + 2n, v))]), wrote(2)), kept(at + 1n, '1'), kept(at + 2n, lit),
+        call('tripPut', wide(at + 1n, v), wrote(d === 'mysql' ? 2 : 1)), kept(at + 1n, lit), call('tripPutMany', batch(d, [wide(at + 3n, v), wide(at + 1n, w)]), wrote(d === 'mysql' ? 3 : 2)), kept(at + 3n, lit), kept(at + 1n, '1'),
+      ];
+    }),
+  });
+  const lits = t.unreadable.map((u) => u.lit);
+  const [large, small] = [true, false].map((want) => lits.filter((lit) => beyondInt64(BigInt(lit)) === want));
+  return [
+    { id: `${t.ddl} を ${t.declared} と宣言した列の、読めない値`, verifies: '@verifies FR-201', item: 2, detail: t.declared, on: [d], steps: () => t.unreadable.flatMap(({ lit, code }) => [sql(`UPDATE confm_values SET ${t.name} = ${lit} WHERE id = 0`), call(`read_${t.name}`, { k: 0n }, fails({ code }))]) },
+    ...(small.length === 0 ? [] : [writing('、64 bit に入る整数', small, 'within64')]),
+    ...(large.length === 0 ? [] : [writing('、64 bit に入らない整数', large, 'beyond64', { go: INT64_ONLY, rust: INT64_ONLY, php: INT64_ONLY })]),
+  ];
+});
+
+/** 書いた値を読み戻す。全部の型の値を 1 行ずつ並べた表を、書き方ごとに 1 回書いて、1 回読む。最後の行は全部 NULL。 */
+type Wide = { readonly [column: string]: Value };
+const tripCases = (d: Dialect): Case[] => {
+  const types = typesOf(d).filter((t) => !t.declared.endsWith('[]') && !isApart(t));
+  // 言語で値が違うと決めた値は、読むだけ。
+  const pairs = types.map((t) => [...t.samples.filter((s) => s.perLang === undefined).map((s) => ({ give: s.want, want: s.want })), ...t.writes.flatMap(({ give, want }) => (want === undefined ? [] : [{ give, want }]))]);
+  const count = Math.max(...pairs.map((p) => p.length)) + 1;
+  const line = (i: number, side: 'give' | 'want'): Wide => Object.fromEntries(types.map((t, j) => [t.name, pairs[j][i]?.[side] ?? null]));
+  const ids = Array.from({ length: count }, (_, i) => ({ id: 100n + BigInt(i), k: 100n }));
+  const given = ids.map((id, i): Wide => ({ ...id, ...line(i, 'give') }));
+  const other = ids.map((id, i): Wide => ({ ...id, ...line((i + 1) % count, 'give') }));
+  const blank = ids.map((id): Wide => ({ ...id, ...line(count, 'give') }));
+  const read = call('tripRead', { k: 100n }, rows(...ids.map(({ id }, i) => ({ id, ...line(i, 'want') }))));
+
+  const written = (fresh: number, changed: number): Expect => wrote(d === 'mysql' ? fresh + 2 * changed : fresh + changed);
+  const half = Math.floor(count / 2);
+  const trip = (way: string, steps: readonly Step[]): Case => ({ id: `値の往復: ${way}`, verifies: '@verifies FR-201', item: 2, detail: `値の往復 ${way}`, on: [d], steps: () => [...steps, read] });
+
+  return [
+    trip('create', given.map((r) => call('tripCreate', r, wrote(1)))),
+    trip('createMany（1 件）', given.map((r) => call('tripCreateMany', batch(d, [r]), wrote(1)))),
+    trip('createMany', [call('tripCreateMany', batch(d, given), wrote(count))]),
+    trip('update', [call('tripCreateMany', batch(d, blank), wrote(count)), ...given.map((r) => call('tripUpdate', withoutK(r), wrote(1)))]),
+    trip('updateMany', [call('tripCreateMany', batch(d, other), wrote(count)), call('tripUpdateMany', batch(d, given.map(withoutK)), wrote(count))]),
+    trip('upsert', [...other.map((r) => call('tripPut', r, wrote(1))), ...given.map((r) => call('tripPut', r, written(0, 1)))]),
+    trip('upsert（一覧）', [call('tripPutMany', batch(d, other.slice(0, half)), wrote(half)), call('tripPutMany', batch(d, given), written(count - half, half))]),
+  ];
+};
+/** 範囲の外の値は、どの書き方でも失敗し、行は変わらない。 */
+const refusedCases = (d: Dialect): Case[] => typesOf(d).flatMap((t): Case[] => {
+  const refused = t.writes.flatMap((w) => (w.want === undefined ? [w.give] : []));
+  if (refused.length === 0) return [];
+  const failing = (entry: string, input: Input): Step => call(entry, input, fails({}));
+  return [{ id: `${t.ddl} に、書けない値を書く`, verifies: '@verifies FR-201', item: 2, detail: t.declared, on: [d], ...knownFor(t, 'refuse'), steps: () => [
+    ...refused.flatMap((v) => {
+      const [first, second] = [wideRow(d, t, 100n, null), wideRow(d, t, 101n, v)];
+      return [
+        failing(entryOf(t, 'tripCreate'), second), failing(entryOf(t, 'tripPut'), second), failing(`write_${t.name}`, { [t.name]: v, id: 0n }), failing(entryOf(t, 'tripCreateMany'), batch(d, [first, second])), failing(entryOf(t, 'tripPutMany'), batch(d, [first, second])),
+        failing(entryOf(t, 'tripUpdateMany'), batch(d, [withoutK({ ...second, id: 0n })])),
+      ];
+    }),
+    call('tripRead', { k: 100n }, rows()), query(`SELECT ${storedAs(d, t)} AS v FROM confm_values WHERE id = 0`, [{ v: storedText(d, t, null) }]),
+  ] }];
+});
+
 /** セッションの timezone が UTC でない時。 */
 const TIMEZONES: readonly Case[] = [
   { id: 'TIMESTAMP（+09:00 のセッション）', item: 2, detail: '時間帯', on: ['mysql'], steps: () => [tx([
     sql("SET time_zone = '+09:00'"), call('write_ts', { ts: '2026-06-01 04:30:00', id: 0n }, wrote(1)), call('read_ts', { k: 0n }, rows({ ts: '2026-06-01 04:30:00' })),
     query('SELECT CAST(UNIX_TIMESTAMP(ts) AS CHAR) AS v FROM confm_values WHERE id = 0', [{ v: '1780255800' }]), sql('SET time_zone = DEFAULT'),
+  ])] },
+  { id: 'TIMESTAMPTZ（+09:00 のセッション）', item: 2, detail: '時間帯', on: ['postgres'], steps: () => [tx([
+    sql("SET LOCAL TIME ZONE 'Asia/Tokyo'"), call('write_tz', { tz: '2026-06-01 04:30:00+09', id: 0n }, wrote(1)), call('read_tz', { k: 0n }, rows({ tz: '2026-06-01 04:30:00+09' })),
+    query('SELECT CAST(CAST(EXTRACT(EPOCH FROM tz) AS BIGINT) AS TEXT) AS v FROM confm_values WHERE id = 0', [{ v: '1780255800' }]),
   ])] },
 ];
 
@@ -210,5 +312,5 @@ const WRITES_OF = Object.fromEntries(DIALECTS.map((d) => [d, writesOf(d)])) as R
 
 /** 全部の手順。 */
 export const CASES: readonly Case[] = ([
-  ...SHAPES, ...SHARED, ...DOUBLED, ...LINK_CASES, ...WRITES, ...DIALECTS.flatMap((d) => [...valueCases(d), ...keyCases(d)]), ...TIMEZONES, ...COUNTS, ...FAILURES, ...TRANSACTIONS, ...OUTSIDE, ...POOL, ...CONNECTIONS, ...VECTORS,
+  ...SHAPES, ...SHARED, ...DOUBLED, ...LINK_CASES, ...WRITES, ...DIALECTS.flatMap((d) => [...valueCases(d), ...unreadableCases(d), ...tripCases(d), ...refusedCases(d), ...keyCases(d)]), ...TIMEZONES, ...COUNTS, ...FAILURES, ...TRANSACTIONS, ...OUTSIDE, ...POOL, ...CONNECTIONS, ...VECTORS,
 ] as readonly Case[]).map((c) => ({ ...c, steps: (d) => inTransactions(c.steps(d), WRITES_OF[d]) }));
