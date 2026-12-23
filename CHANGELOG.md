@@ -15,6 +15,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
   golang.org/x/sys を 0.44.0（GO-2026-5024 の修正版。Windows の文字列の長さの桁あふれ）に引き上げた。
 - Rust の `livedb` の feature の futures-util の下限を 0.3.7 に引き上げた（RUSTSEC-2020-0059・RUSTSEC-2020-0062 の修正版。データ競合）。
 - Rust の `livedb` の feature の rust_decimal の下限を 1.10.0 に引き上げ、RUSTSEC-2026-0178 に該当する tokio-postgres 0.6 以前を範囲から除外した（サービス停止）。
+- Python の extra `test` の pytest の下限を 9.0.3 に引き上げた（GHSA-6w46-j5rx-g56g の修正版。一時ディレクトリの扱いの不備）。
+  pytest 9.0.3 は Python 3.10 以上を要求するため、Python 3.9 では extra `test` を導入できない。ランタイム本体は、これまでどおり
+  Python 3.9 で使用できる。
 
 ### Changed
 
