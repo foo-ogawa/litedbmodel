@@ -35,7 +35,7 @@ func TestDriverValueKeepsAFloatOutsideInt64(t *testing.T) {
 
 func readCells(t *testing.T, db *sql.DB, query string, args ...any) []string {
 	t.Helper()
-	rows, err := queryRows(db, query, args)
+	rows, err := executeOn(asRuntimeStatement(nil), newDBConnection(db), query, args)
 	if err != nil {
 		t.Fatalf("%s: %v", query, err)
 	}
@@ -94,8 +94,8 @@ func (uncountedResult) LastInsertId() (int64, error) {
 
 func (uncountedDB) Exec(string, ...any) (sql.Result, error) { return uncountedResult{}, nil }
 
-func TestExecWriteReturnsTheFailureToCountTheRows(t *testing.T) {
-	if _, _, err := execWrite(uncountedDB{}, "UPDATE t SET a = 1", nil); err == nil || !strings.Contains(err.Error(), errUncounted.Error()) {
+func TestRunReturnsTheFailureToCountTheRows(t *testing.T) {
+	if _, err := newDBConnection(uncountedDB{}).Run("UPDATE t SET a = 1", nil); err == nil || !strings.Contains(err.Error(), errUncounted.Error()) {
 		t.Fatalf("want the RowsAffected failure, got %v", err)
 	}
 }

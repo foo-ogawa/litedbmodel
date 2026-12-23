@@ -26,8 +26,8 @@
 //	③ execute on that connection (the ONLY driver contact point).
 //
 // Every direct db.Query / db.Exec in the read / tx / relation path is replaced by a call through
-// this seam. A grep for `.Query(` / `.Exec(` outside the connection adapters (queryRows / execWrite,
-// which ARE the ONE driver contact) comes up empty in the runtime SQL path — that is the AC.
+// this seam. A grep for `.Query(` / `.Exec(` outside the connection adapters ([dbStmtCache],
+// [ownedConnection], which ARE the ONE driver contact) comes up empty in the runtime SQL path — that is the AC.
 //
 // # ONE interface, not sync/async-bifurcated (contract flag)
 //
@@ -58,7 +58,6 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -96,7 +95,7 @@ type RunInfo struct {
 
 // Connection is the ONE driver contact point (§5): a resolved connection a statement runs on.
 // Outside a tx this wraps the primary SQLDB (a *sql.DB — a pooled connection per call); inside a tx
-// it wraps the tx-owned *sql.Conn (via connSQLDB). The seam is the ONLY caller; the runtime SQL path
+// it wraps the tx-owned *sql.Conn ([ownedConnection]). The seam is the ONLY caller; the runtime SQL path
 // never touches a db.Query / db.Exec directly.
 type Connection interface {
 	// Execute runs a SELECT / RETURNING statement; returns the raw rows.
@@ -105,25 +104,40 @@ type Connection interface {
 	Run(sql string, args []any) (RunInfo, error)
 }
 
-// dbConnection adapts a raw SQLDB (the primary db — a *sql.DB, the NON-tx path; the tx path pins a
-// *sql.Conn via connSQLDB instead) to the [Connection] seam. Execute/Run are the SAME queryRows /
-// execWrite the runtime used directly before the seam — so a ctx built via [ContextForDB] is
-// byte-identical to the old raw-db path (the
-// backward-compat wrapper, §6). It is the ONE place a db.Query / db.Exec is issued.
+// dbConnection is the primary db as a [Connection]: a *sql.DB, whose statements are kept ([dbStmtCache]), or a SQLDB of
+// the host's, which has only Query and Exec.
 type dbConnection struct {
-	db SQLDB
+	db    SQLDB
+	stmts *dbStmtCache // nil for a SQLDB of the host's
+}
+
+func newDBConnection(db SQLDB) dbConnection {
+	if sqlDB, ok := db.(*sql.DB); ok {
+		return dbConnection{db: db, stmts: cacheForDB(sqlDB)}
+	}
+	return dbConnection{db: db}
 }
 
 func (c dbConnection) Execute(sql string, args []any) ([]wire.WireValue, error) {
-	return queryRows(cacheWrapDB(c.db), sql, args)
+	return executeOn(context.Background(), c, sql, args)
 }
 
 func (c dbConnection) Run(sql string, args []any) (RunInfo, error) {
-	changes, lastInsert, err := execWrite(cacheWrapDB(c.db), sql, args)
-	if err != nil {
-		return RunInfo{}, err
+	return c.exec(context.Background(), sql, "", args)
+}
+
+func (c dbConnection) query(ctx context.Context, query, dialect string, args []any) (result, error) {
+	if c.stmts != nil {
+		return c.stmts.query(ctx, query, dialect, args)
 	}
-	return RunInfo{Changes: changes, LastInsertRowid: lastInsert}, nil
+	return rowsOf(c.db.Query(renderPlaceholders(query, dialect), args...))
+}
+
+func (c dbConnection) exec(ctx context.Context, query, dialect string, args []any) (RunInfo, error) {
+	if c.stmts != nil {
+		return c.stmts.exec(ctx, query, dialect, args)
+	}
+	return writeSummary(c.db.Exec(renderPlaceholders(query, dialect), args...))
 }
 
 // ── Middleware chain (§4) — the hook point (empty in Phase A) ──────────────────
@@ -151,6 +165,8 @@ type MiddlewareChain struct {
 	// nil ⇒ a guaranteed-empty passthrough chain (Phase A). Set by [ContextForDB] et al. to read the
 	// per-scope registry carried on the ctx's Go context.Context (Phase D).
 	source middlewareSource
+	// registry is what source reads; a statement asks it first whether there is anything to read.
+	registry *Registry
 }
 
 // middlewareSource resolves the live SQL-level middlewares (read + write slices, index 0 = outermost)
@@ -172,6 +188,14 @@ func (m *MiddlewareChain) resolve() (read []ReadMiddleware, write []WriteMiddlew
 		return nil, nil
 	}
 	return m.source()
+}
+
+// mayHook is false only when no middleware sees the next statement.
+func (m *MiddlewareChain) mayHook() bool {
+	if m.registry != nil {
+		return m.registry.hooked.Load()
+	}
+	return m.source != nil
 }
 
 // IsEmpty reports whether the chain is empty RIGHT NOW (⇒ this wrap is a guaranteed passthrough).
@@ -277,9 +301,10 @@ var sharedEmptyChain = NewMiddlewareChain()
 // TS `new MiddlewareChain(activeSqlMiddlewares)` — the chain reads the LIVE ambient/scope stack, not a
 // snapshot, so a register-then-query order and per-scope isolation both resolve correctly.
 func registryChainFor(goCtx context.Context) *MiddlewareChain {
-	return newSourcedChain(func() ([]ReadMiddleware, []WriteMiddleware) {
-		return currentRegistry(goCtx).sqlMiddlewares()
-	})
+	registry := currentRegistry(goCtx) // a context's registry is fixed
+	chain := newSourcedChain(registry.sqlMiddlewares)
+	chain.registry = registry
+	return chain
 }
 
 // ContextForDB is the **backward-compat wrapper (§6)**: wrap a raw SQLDB in a thin [ExecutionContext]
@@ -287,10 +312,10 @@ func registryChainFor(goCtx context.Context) *MiddlewareChain {
 // resolves the ambient/scope registry (Phase D) at wrap time — so a middleware registered via
 // [RegisterMiddleware] under a [WithMiddlewareScope] intercepts the SQL, and, when NO middleware is
 // registered (the conformance / livedb / bench runners), the chain is empty and the seam is a pure
-// **byte-identical** passthrough to queryRows / execWrite. Go analogue of the TS contextForDriver.
+// **byte-identical** passthrough to the driver. Go analogue of the TS contextForDriver.
 func ContextForDB(db SQLDB) *ExecutionContext {
 	goCtx := context.Background()
-	return &ExecutionContext{ctx: goCtx, db: db, middleware: registryChainFor(goCtx), sticky: &StickyScope{}}
+	return &ExecutionContext{ctx: asRuntimeStatement(goCtx), db: db, middleware: registryChainFor(goCtx), sticky: &StickyScope{}}
 }
 
 // ContextForDBCtx wraps a raw SQLDB riding a caller-supplied context.Context (Phase D: a scoped Go
@@ -301,7 +326,7 @@ func ContextForDBCtx(goCtx context.Context, db SQLDB) *ExecutionContext {
 	if goCtx == nil {
 		goCtx = context.Background()
 	}
-	return &ExecutionContext{ctx: goCtx, db: db, middleware: registryChainFor(goCtx), sticky: &StickyScope{}}
+	return &ExecutionContext{ctx: asRuntimeStatement(goCtx), db: db, middleware: registryChainFor(goCtx), sticky: &StickyScope{}}
 }
 
 // ContextForDBWith wraps a raw SQLDB with a caller-supplied context.Context + an explicit
@@ -316,7 +341,7 @@ func ContextForDBWith(ctx context.Context, db SQLDB, middleware *MiddlewareChain
 	if middleware == nil {
 		middleware = registryChainFor(ctx)
 	}
-	return &ExecutionContext{ctx: ctx, db: db, middleware: middleware, sticky: &StickyScope{}}
+	return &ExecutionContext{ctx: asRuntimeStatement(ctx), db: db, middleware: middleware, sticky: &StickyScope{}}
 }
 
 // ContextForRouting builds a Phase C (#89) routed [ExecutionContext] over a [RoutingConfig] (the
@@ -331,7 +356,7 @@ func ContextForRouting(routing RoutingConfig, middleware *MiddlewareChain) *Exec
 	if middleware == nil {
 		middleware = registryChainFor(goCtx)
 	}
-	return &ExecutionContext{ctx: goCtx, middleware: middleware, routing: &routing, sticky: &StickyScope{}}
+	return &ExecutionContext{ctx: asRuntimeStatement(goCtx), middleware: middleware, routing: &routing, sticky: &StickyScope{}}
 }
 
 // ContextForRoutingCtx is [ContextForRouting] riding a caller-supplied (scoped) context.Context, so
@@ -340,7 +365,7 @@ func ContextForRoutingCtx(goCtx context.Context, routing RoutingConfig) *Executi
 	if goCtx == nil {
 		goCtx = context.Background()
 	}
-	return &ExecutionContext{ctx: goCtx, middleware: registryChainFor(goCtx), routing: &routing, sticky: &StickyScope{}}
+	return &ExecutionContext{ctx: asRuntimeStatement(goCtx), middleware: registryChainFor(goCtx), routing: &routing, sticky: &StickyScope{}}
 }
 
 // Routing returns the Phase C routing config this ctx carries (nil for the Phase A/B primary-db path).
@@ -348,6 +373,14 @@ func (c *ExecutionContext) Routing() *RoutingConfig { return c.routing }
 
 // Context returns the Go context.Context this ExecutionContext rides.
 func (c *ExecutionContext) Context() context.Context { return c.ctx }
+
+// goContext is the context the ctx's statements run on.
+func (c *ExecutionContext) goContext() context.Context {
+	if c.ctx == nil {
+		return context.Background()
+	}
+	return c.ctx
+}
 
 // Middleware returns the middleware chain this ctx carries (§4).
 func (c *ExecutionContext) Middleware() *MiddlewareChain { return c.middleware }
@@ -424,7 +457,7 @@ func (c *ExecutionContext) WithConnectionName(name string) *ExecutionContext {
 // ConnectionFor, so the error is carried by a [failingConnection] whose Execute/Run surface it — the
 // seam propagates it uniformly (mirrors the TS synchronous throw inside connectionFor being surfaced
 // through the seam). Handing back a dbConnection over a nil db instead made that wiring bug a SIGSEGV
-// inside queryRows, which names no port, no ctx and no reason — and takes the whole test binary with
+// inside database/sql, which names no port, no ctx and no reason — and takes the whole test binary with
 // it (#216).
 func (c *ExecutionContext) ConnectionFor(intent StatementIntent) Connection {
 	if c.pinned != nil {
@@ -456,7 +489,7 @@ func (c *ExecutionContext) ConnectionFor(intent StatementIntent) Connection {
 	if err := namedDBUnroutable(intent.DB, "a single-primary-db (non-routed) execution context"); err != nil {
 		return failingConnection{err: err}
 	}
-	return dbConnection{db: c.db}
+	return newDBConnection(c.db)
 }
 
 // WithTxConnection derives a tx-scoped ctx pinning `conn` (every statement of the tx's own database (an unnamed one, or one naming that database) resolves it while this ctx
@@ -504,7 +537,7 @@ func (c *ExecutionContext) acquireTxConnection(checkAttempts int) (Connection, f
 		if err != nil || checkAttempts == 0 {
 			return conn, release, err
 		}
-		_, probeErr := conn.Execute("SELECT 1", nil)
+		_, probeErr := executeOn(c.goContext(), conn, "SELECT 1", nil)
 		if probeErr == nil {
 			return conn, release, nil
 		}
@@ -536,10 +569,7 @@ func (c *ExecutionContext) checkoutTxConnection() (Connection, func(poisoned boo
 				"config and its primary db is not transaction-capable (a *sql.DB is). Build it with " +
 				"ContextForDB/ContextForRouting."}
 	}
-	goCtx := c.ctx
-	if goCtx == nil {
-		goCtx = context.Background()
-	}
+	goCtx := c.goContext()
 	conn, err := txDB.Conn(goCtx)
 	if err != nil {
 		return nil, nil, mapSqliteError(err)
@@ -547,8 +577,8 @@ func (c *ExecutionContext) checkoutTxConnection() (Connection, func(poisoned boo
 	// The tx carries a per-connection prepared-statement cache (prepare-once, reuse across the tx
 	// body); its stmts are bound to THIS *sql.Conn and are closed at release (before the conn returns
 	// to the pool).
-	stmtCache := newTxStmtCache(conn)
-	return txConnection{sqldb: connSQLDB{conn: conn, ctx: goCtx, cache: stmtCache}},
+	stmtCache := newTxStmtCache(txDB, conn)
+	return &ownedConnection{conn: conn, cache: stmtCache},
 		func(poisoned bool) {
 			stmtCache.closeAll()
 			_ = releaseSQLConn(conn, poisoned)
@@ -566,23 +596,35 @@ type pooledStatementConnection struct {
 }
 
 func (c pooledStatementConnection) Execute(sql string, args []any) ([]wire.WireValue, error) {
-	conn, err := c.pool.Acquire()
-	if err != nil {
-		return nil, err
-	}
-	rows, execErr := conn.Execute(sql, args)
-	_ = c.pool.Release(conn, execErr != nil)
-	return rows, execErr
+	return executeOn(context.Background(), c, sql, args)
 }
 
 func (c pooledStatementConnection) Run(sql string, args []any) (RunInfo, error) {
+	return c.exec(context.Background(), sql, "", args)
+}
+
+func (c pooledStatementConnection) query(ctx context.Context, sql, dialect string, args []any) (result, error) {
+	conn, err := c.pool.Acquire()
+	if err != nil {
+		return result{}, err
+	}
+	res, err := queryOn(ctx, conn, sql, dialect, args)
+	if err != nil || res.rows == nil {
+		_ = c.pool.Release(conn, err != nil)
+		return res, err
+	}
+	res.release = func(failed bool) { _ = c.pool.Release(conn, failed) }
+	return res, nil
+}
+
+func (c pooledStatementConnection) exec(ctx context.Context, sql, dialect string, args []any) (RunInfo, error) {
 	conn, err := c.pool.Acquire()
 	if err != nil {
 		return RunInfo{}, err
 	}
-	info, runErr := conn.Run(sql, args)
-	_ = c.pool.Release(conn, runErr != nil)
-	return info, runErr
+	info, err := execOn(ctx, conn, sql, dialect, args)
+	_ = c.pool.Release(conn, err != nil)
+	return info, err
 }
 
 // failingConnection carries a ConnectionFor resolution error (an unknown named DB) to the seam: its
@@ -600,18 +642,28 @@ func (c failingConnection) Run(string, []any) (RunInfo, error)              { re
 // Execute is the central READ seam: ① middleware chain, ② resolve the connection, ③ execute. Every
 // read (primary read node, relation batch, tx-body SELECT/RETURNING) funnels through here.
 func Execute(ctx *ExecutionContext, sql string, args []any, intent StatementIntent) ([]wire.WireValue, error) {
+	return execute(ctx.goContext(), ctx, sql, args, intent)
+}
+
+// execute is [Execute] for a statement whose caller has a context of its own.
+func execute(goCtx context.Context, ctx *ExecutionContext, sql string, args []any, intent StatementIntent) ([]wire.WireValue, error) {
 	conn := ctx.ConnectionFor(intent)
 	return ctx.middleware.wrapRead(sql, args, func(s string, p []any) ([]wire.WireValue, error) {
-		return conn.Execute(s, p)
+		return executeOn(goCtx, conn, s, p)
 	})
 }
 
 // Run is the central WRITE seam: ① middleware chain, ② resolve the connection, ③ run. Every write and
 // every tx-control statement (BEGIN/COMMIT/ROLLBACK on the non-tx db path) funnels through here.
 func Run(ctx *ExecutionContext, sql string, args []any, intent StatementIntent) (RunInfo, error) {
+	return run(ctx.goContext(), ctx, sql, args, intent)
+}
+
+// run is [Run] for a statement whose caller has a context of its own.
+func run(goCtx context.Context, ctx *ExecutionContext, sql string, args []any, intent StatementIntent) (RunInfo, error) {
 	conn := ctx.ConnectionFor(intent)
 	return ctx.middleware.wrapWrite(sql, args, func(s string, p []any) (RunInfo, error) {
-		return conn.Run(s, p)
+		return execOn(goCtx, conn, s, "", p)
 	})
 }
 
@@ -631,80 +683,85 @@ func RunGuarded(ctx *ExecutionContext, sql string, args []any, operation string,
 
 // ── Per-execution transaction ownership (§3) — the concurrent-tx fix ──────────
 
-// txConnection is the OWNED transaction connection — the Go analogue of v1 `PoolTransaction`. It wraps
-// ONE *sql.Conn (Go's connection-owning primitive that keeps tx-control as OBSERVABLE SQL: db.Conn()
-// checks out exactly one pooled connection held for the whole transaction; the runtime issues its OWN
-// BEGIN/COMMIT/ROLLBACK/SET on it as REAL SQL strings THROUGH the seam — middleware-visible — unlike a
-// *sql.Tx whose BEGIN/Commit/Rollback are opaque method calls). Because the *sql.Conn satisfies SQLDB
-// (via connSQLDB) every statement in the tx body of the tx's own database (an unnamed one, or one naming that database) — data writes AND
-// tx-control — runs on it through the SAME queryRows / execWrite as the non-tx path, but pinned so
-// ConnectionFor returns THIS connection. Concurrent transactions each own a DISTINCT *sql.Conn over a DISTINCT pooled connection,
-// so their writes never cross-talk (the isolation the shared-slot model would violate).
-type txConnection struct {
-	sqldb connSQLDB
+// settleGuard is the turn a transaction's statements take on its connection, and the end of them. A connection takes
+// one statement at a time — a second one while the first one's rows are open fails, or breaks the connection — so a
+// statement waits for its turn and holds it until its rows are closed. [settleGuard.settle] takes a turn too: it waits
+// for the statement in flight, and every later one is refused with [TransactionClosed].
+type settleGuard struct {
+	turn       chan struct{} // capacity 1: the statement whose value is in it has the connection
+	closed     bool          // read and written while holding the turn
+	started    atomic.Int64  // statements that began (waiting included) and have not finished
+	unfinished atomic.Bool   // a statement had not finished when settle began
 }
 
-func (c txConnection) Execute(sql string, args []any) ([]wire.WireValue, error) {
-	return queryRows(c.sqldb, sql, args)
-}
-
-func (c txConnection) Run(sql string, args []any) (RunInfo, error) {
-	changes, lastInsert, err := execWrite(c.sqldb, sql, args)
-	if err != nil {
-		return RunInfo{}, err
+// begin waits for the statement's turn. A caller whose ctx ends while waiting fails alone: the transaction goes on.
+func (g *settleGuard) begin(ctx context.Context) error {
+	g.started.Add(1)
+	select {
+	case g.turn <- struct{}{}:
+	case <-ctx.Done():
+		g.started.Add(-1)
+		return mapSqliteError(ctx.Err())
 	}
-	return RunInfo{Changes: changes, LastInsertRowid: lastInsert}, nil
+	if g.closed {
+		g.end()
+		return TransactionClosed()
+	}
+	return nil
 }
 
-// settleGuardConnection is the [Connection] the transaction BODY's ctx pins: it forwards to the owned
-// connection until [settleGuardConnection.settle], then refuses every statement with
-// [TransactionClosed]. settle takes the write lock, so it waits for statements already in flight
-// (read-locked) and no statement can slip in after it returns; it reports whether any statement was
-// still unfinished when it began.
+func (g *settleGuard) end() {
+	<-g.turn
+	g.started.Add(-1)
+}
+
+// settle closes the guard (idempotent), waits for the statement in flight, and reports whether any statement had not
+// finished when it began (a query the body did not wait for).
+func (g *settleGuard) settle() bool {
+	if g.started.Load() > 0 {
+		g.unfinished.Store(true)
+	}
+	g.turn <- struct{}{}
+	g.closed = true
+	<-g.turn
+	return g.unfinished.Load()
+}
+
+// settleGuardConnection is the [Connection] the transaction BODY's ctx pins: the owned connection, one statement at a
+// time, until the body has returned.
 type settleGuardConnection struct {
-	mu         sync.RWMutex
-	closed     bool
-	conn       Connection
-	settling   atomic.Bool // set by settle before it waits for the write lock
-	unfinished atomic.Bool // a statement was still executing when settle began
+	settleGuard
+	conn Connection
 }
 
 func (g *settleGuardConnection) Execute(sql string, args []any) ([]wire.WireValue, error) {
-	g.mu.RLock()
-	defer g.mu.RUnlock()
-	if g.closed {
-		return nil, TransactionClosed()
-	}
-	defer g.noteFinished()
-	return g.conn.Execute(sql, args)
+	return executeOn(context.Background(), g, sql, args)
 }
 
 func (g *settleGuardConnection) Run(sql string, args []any) (RunInfo, error) {
-	g.mu.RLock()
-	defer g.mu.RUnlock()
-	if g.closed {
-		return RunInfo{}, TransactionClosed()
-	}
-	defer g.noteFinished()
-	return g.conn.Run(sql, args)
+	return g.exec(context.Background(), sql, "", args)
 }
 
-// noteFinished runs when a statement completes: finishing after settle began means it was unfinished
-// at settle.
-func (g *settleGuardConnection) noteFinished() {
-	if g.settling.Load() {
-		g.unfinished.Store(true)
+// query holds the turn until the rows are closed.
+func (g *settleGuardConnection) query(ctx context.Context, sql, dialect string, args []any) (result, error) {
+	if err := g.begin(ctx); err != nil {
+		return result{}, err
 	}
+	res, err := queryOn(ctx, g.conn, sql, dialect, args)
+	if err != nil || res.rows == nil {
+		g.end()
+		return res, err
+	}
+	res.release = func(bool) { g.end() }
+	return res, nil
 }
 
-// settle closes the guard (idempotent), waits for statements in flight, and reports whether any of them
-// had not finished when it began (a query the body did not wait for).
-func (g *settleGuardConnection) settle() bool {
-	g.settling.Store(true)
-	g.mu.Lock()
-	g.closed = true
-	g.mu.Unlock()
-	return g.unfinished.Load()
+func (g *settleGuardConnection) exec(ctx context.Context, sql, dialect string, args []any) (RunInfo, error) {
+	if err := g.begin(ctx); err != nil {
+		return RunInfo{}, err
+	}
+	defer g.end()
+	return execOn(ctx, g.conn, sql, dialect, args)
 }
 
 // TxDecision is the body's decision about how to end the transaction — so a body can legitimately
@@ -807,7 +864,7 @@ func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLev
 	// connection — in the ROLLBACK/COMMIT window it would run outside the transaction, after the release
 	// the connection may already serve another request. The runtime's OWN tx-control uses ctlCtx (the raw
 	// pin), still through the seam.
-	guard := &settleGuardConnection{conn: conn}
+	guard := &settleGuardConnection{settleGuard: settleGuard{turn: make(chan struct{}, 1)}, conn: conn}
 	txCtx := ctx.WithTxConnection(guard)
 	ctlCtx := ctx.WithTxConnection(conn)
 	// poisoned ⇒ the connection is in an unknown state, so release DESTROYS it instead of pooling it. It

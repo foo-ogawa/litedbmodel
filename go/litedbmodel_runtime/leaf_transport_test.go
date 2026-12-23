@@ -539,7 +539,7 @@ func TestResolvePgArrayCasts(t *testing.T) {
 		{[]wire.WireValue{wire.WireNull(), i(1)}, "::text[]"},
 	} {
 		params := []wire.WireValue{i(1), wire.WireListOf(c.items)}
-		got := resolvePgArrayCasts("a = ? AND x = ANY(?::"+pgArrayCastToken+")", params)
+		got := resolvePgArrayCasts("a = ? AND x = ANY(?::"+pgArrayCastToken+")", leafParams(params, "postgres"))
 		if want := "a = ? AND x = ANY(?" + c.want + ")"; got != want {
 			t.Errorf("%s: got %s, want %s", appendJSON(nil, params[1]), got, want)
 		}

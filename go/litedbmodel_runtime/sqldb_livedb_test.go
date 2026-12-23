@@ -34,9 +34,9 @@ func TestTimeCellTextRoundTripsLivePg(t *testing.T) {
 			t.Errorf("reading back by %q: got %q", got[i:i+2], back)
 		}
 	}
-	// An instant reads as its UTC wall clock.
+	// An instant reads with the offset of the session.
 	at := time.Date(2024, 6, 1, 3, 0, 0, 120_000_000, time.FixedZone("", 9*3600))
-	if got := readCells(t, db, "SELECT $1::timestamptz", at); !reflect.DeepEqual(got, []string{"2024-05-31 18:00:00.12"}) {
+	if got := readCells(t, db, "SELECT $1::timestamptz", at); !reflect.DeepEqual(got, []string{"2024-05-31 18:00:00.12+00"}) {
 		t.Errorf("timestamptz: got %q", got)
 	}
 }

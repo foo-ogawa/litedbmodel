@@ -50,8 +50,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
 // ── The runtime config (C3) — mirrors v1 DBConfig/DBConfigOptions ──────────────
@@ -244,8 +242,8 @@ func SessionResetStatements(config ResolvedConnectionConfig) []string {
 
 // ── The owned-connection pool seam (C1 substrate) ──────────────────────────────
 
-// PooledConn is ONE acquired, owned connection — a [Connection] (Execute/Run through the SAME
-// queryRows / execWrite the seam uses) plus the release hook the pool needs. Outside a tx the routing
+// PooledConn is ONE acquired, owned connection — a [Connection] ([ownedConnection] for the pools of this
+// package) plus the release hook the pool needs. Outside a tx the routing
 // path acquires one per statement (acquire → run → release), mirroring the TS per-statement owned
 // wrapper. It wraps a *sql.Conn (a pinned physical connection) so session statements apply + reset on
 // THIS connection.
@@ -262,38 +260,6 @@ type Pool interface {
 	Acquire() (PooledConn, error)
 	// Release returns a connection to the pool. destroy ⇒ drop it (a poisoned/aborted connection).
 	Release(conn PooledConn, destroy bool) error
-}
-
-// sqlConnPooled adapts a pinned *sql.Conn to [PooledConn]: Execute/Run route through the SAME
-// queryRows / execWrite as the primary db path (byte-identical), scoped to this ONE physical
-// connection.
-type sqlConnPooled struct {
-	conn *sql.Conn
-}
-
-func (c *sqlConnPooled) Execute(query string, args []any) ([]wire.WireValue, error) {
-	return queryRows(sqlConnDB{c.conn}, query, args)
-}
-
-func (c *sqlConnPooled) Run(query string, args []any) (RunInfo, error) {
-	changes, lastInsert, err := execWrite(sqlConnDB{c.conn}, query, args)
-	if err != nil {
-		return RunInfo{}, err
-	}
-	return RunInfo{Changes: changes, LastInsertRowid: lastInsert}, nil
-}
-
-// sqlConnDB adapts a *sql.Conn to the minimal [SQLDB] surface (Query/Exec) so queryRows / execWrite
-// run on the pinned connection. It uses the non-Context Query/Exec forms (via context.Background)
-// to stay byte-identical to the primary-db path (which likewise uses *sql.DB.Query/Exec).
-type sqlConnDB struct{ conn *sql.Conn }
-
-func (c sqlConnDB) Query(query string, args ...any) (*sql.Rows, error) {
-	return c.conn.QueryContext(context.Background(), query, args...)
-}
-
-func (c sqlConnDB) Exec(query string, args ...any) (sql.Result, error) {
-	return c.conn.ExecContext(context.Background(), query, args...)
 }
 
 // SQLDBPool is a [Pool] over a *sql.DB (go's built-in pool). Acquire pins a fresh *sql.Conn
@@ -334,7 +300,7 @@ func (p *SQLDBPool) Acquire() (PooledConn, error) {
 	if err != nil {
 		return nil, mapSqliteError(err)
 	}
-	return &sqlConnPooled{conn: conn}, nil
+	return &ownedConnection{conn: conn}, nil
 }
 
 // ping opens (or reuses) one connection under the connect timeout — the construction-time liveness
@@ -350,7 +316,7 @@ func (p *SQLDBPool) ping() error {
 // may still be inside a transaction or carry an aborted session; closing it rolls that back
 // server-side.
 func (p *SQLDBPool) Release(conn PooledConn, destroy bool) error {
-	sc, ok := conn.(*sqlConnPooled)
+	sc, ok := conn.(*ownedConnection)
 	if !ok {
 		return nil
 	}

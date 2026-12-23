@@ -106,7 +106,7 @@ func PgPoolFactory() PoolFactory {
 		if err != nil {
 			return BuiltPool{}, mapSqliteError(err)
 		}
-		db := stdlib.OpenDB(*connConfig)
+		db := sql.OpenDB(pgConnector{stdlib.GetConnector(*connConfig)})
 		applyPoolSizing(db, config)
 		pool := NewSQLDBPool(db, config.ConnectTimeoutMillis)
 		if err := pool.ping(); err != nil {

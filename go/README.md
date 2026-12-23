@@ -12,8 +12,10 @@ live PG/MySQL cross-language pass.
 ## What it does
 
 - **`litedbmodel_runtime/`** — the shared runtime the generated native module binds to:
+  - `query.go` / `row.go` — what a generated module calls with ordinary arguments: `Query` (rows one at a time),
+    `QueryRow` (at most one), `QueryOne` (exactly one), `Exec`, and the column readers of `Row` (`Int`, `OptText`, …).
   - `leaf_transport.go` — the op-agnostic leaf transport (`executeSQL` / `pluck` / `group`), the
-    SOLE leaf catalog, plus the render-layer placeholder resolution (`finalizeSQL` — `?`→`$N`
+    leaf catalog of the wire plane, plus the render-layer placeholder resolution (`?`→`$N`
     quote-aware + the deferred PG array-cast) that a statement's final SQL passes through.
   - `exec_context.go` / `middleware.go` — the `ExecutionContext` + the central `Execute`/`Run`/
     `RunGuarded` seam every SQL funnels through, and the middleware chain.
@@ -22,8 +24,11 @@ live PG/MySQL cross-language pass.
   - `dialect.go` — the closed dialect strategy (SSoT): `orderByNulls` (native NULLS for PG/SQLite,
     `IS NULL` emulation for MySQL), the placeholder finalize form — ported from `src/scp/dialect.ts`.
   - `grouping.go` / `wire/` — the shared grouping SSoT + the de-box wire layer.
-  - `errors.go` / `sqldb.go` / `value.go` — SQLite→SqlFailure mapping, the `database/sql` seam +
-    value marshalling, and the bigint-safe conformance value codec.
+  - `postgres.go` / `mysqlstmt.go` / `sqldb.go` — what makes the drivers answer alike: the PostgreSQL connections that
+    read the server's text, the MySQL statements prepared per argument types, the `database/sql` seam and value
+    marshalling.
+  - `errors.go` / `value.go` — the mapping of a database's error codes to `SqlFailure` (`SqlFailureOf`), and the
+    whole-number test.
   - `runtime.go` — the package doc + the `Version` constant (the in-source version mirror).
 
 ## bc runtime-core is CONSUMED, not reimplemented

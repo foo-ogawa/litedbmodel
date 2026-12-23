@@ -10,7 +10,10 @@ package litedbmodel_runtime
 import (
 	"errors"
 	"fmt"
+	"strconv"
 
+	gomysql "github.com/go-sql-driver/mysql"
+	"github.com/jackc/pgx/v5/pgconn"
 	sqlite "modernc.org/sqlite"
 )
 
@@ -27,7 +30,9 @@ const (
 // SqlFailure is a mapped SCP failure: the SCP Kind, the honored bc Policy, the original SQLite
 // code, and a human message (errors.ts SqlFailure).
 type SqlFailure struct {
-	Kind       SqlFailureKind
+	Kind SqlFailureKind
+	// Constraint is the constraint a write violated; "" when the failure is not one, or names none.
+	Constraint ConstraintKind
 	Policy     string // bc PolicyKind: "fail" / "retry" / "continue"
 	SqliteCode string
 	Msg        string
@@ -145,6 +150,74 @@ func CheckFindHardLimit(limit, count int, model string) error {
 // string fallback). Returns nil when no driver error was wrapped.
 func (e *SqlFailure) Unwrap() error { return e.wrapped }
 
+// driverCode is the stable code of the database error in err's chain — "pg 23505" (SQLSTATE), "mysql 1062" (errno),
+// "sqlite 2067" (the extended result code, or the primary one when it says no more) — or "" when there is none. A failure is told apart by its code only:
+// its text may hold any value a statement was given.
+func driverCode(err error) string {
+	var pg *pgconn.PgError
+	var my *gomysql.MySQLError
+	var lite *sqlite.Error
+	switch {
+	case errors.As(err, &pg):
+		return "pg " + pg.Code
+	case errors.As(err, &my):
+		return "mysql " + strconv.Itoa(int(my.Number))
+	case errors.As(err, &lite):
+		if code := "sqlite " + strconv.Itoa(lite.Code()); failureClasses[code].kind != "" {
+			return code
+		}
+		return "sqlite " + strconv.Itoa(lite.Code()&0xFF)
+	}
+	return ""
+}
+
+// ConstraintKind says which constraint a write violated.
+type ConstraintKind string
+
+const (
+	ConstraintUnique     ConstraintKind = "unique" // a primary key too
+	ConstraintForeignKey ConstraintKind = "foreign_key"
+	ConstraintNotNull    ConstraintKind = "not_null"
+	ConstraintCheck      ConstraintKind = "check"
+)
+
+type failureClass struct {
+	kind       SqlFailureKind
+	constraint ConstraintKind
+}
+
+// failureClasses is what the databases' codes mean; a code that is not here is a [KindDriverError].
+var failureClasses map[string]failureClass
+
+func init() {
+	failureClasses = map[string]failureClass{}
+	for class, codes := range map[failureClass][]string{
+		{KindConstraintViolation, ConstraintUnique}:     {"pg 23505", "mysql 1062", "mysql 1022", "mysql 1169", "mysql 1586", "sqlite 2067", "sqlite 1555"},
+		{KindForeignKeyViolation, ConstraintForeignKey}: {"pg 23503", "pg 23001", "mysql 1451", "mysql 1452", "mysql 1216", "mysql 1217", "sqlite 787"},
+		{KindConstraintViolation, ConstraintNotNull}:    {"pg 23502", "mysql 1048", "mysql 1364", "sqlite 1299"},
+		{KindConstraintViolation, ConstraintCheck}:      {"pg 23514", "mysql 3819", "mysql 4025", "sqlite 275"},
+		{KindConstraintViolation, ""}:                   {"pg 23P01", "pg 23000", "sqlite 19"},
+		{KindRetryable, ""}:                             {"pg 40001", "pg 40P01", "mysql 1213", "mysql 1205", "sqlite 5", "sqlite 6"},
+	} {
+		for _, code := range codes {
+			failureClasses[code] = class
+		}
+	}
+}
+
+// SqlFailureOf is the SQL failure in err's chain: what kind it is, which constraint it violated, and — through
+// errors.As — the driver's own error (*pgconn.PgError, *mysql.MySQLError, *sqlite.Error). nil when err is not one.
+func SqlFailureOf(err error) *SqlFailure {
+	var f *SqlFailure
+	if errors.As(err, &f) {
+		return f
+	}
+	if driverCode(err) == "" {
+		return nil
+	}
+	return mapSqliteError(err)
+}
+
 // primary result codes (code & 0xFF). Ported to the `SQLITE_*` string family errors.ts branches on.
 const (
 	rcConstraint = 19
@@ -178,26 +251,21 @@ func sqliteCodeString(err error) string {
 	return fmt.Sprintf("SQLITE_%d", ext)
 }
 
-// mapSqliteError maps a caught driver error to an SqlFailure (errors.ts mapSqliteError, byte-true
-// on kind/policy). The message embeds the `[SQLITE_*]` code so it survives being wrapped.
+// mapSqliteError maps a caught driver error to an SqlFailure (errors.ts mapSqliteError). The message is the
+// driver's; a SQLite one embeds the `[SQLITE_*]` code so it survives being wrapped.
 func mapSqliteError(err error) *SqlFailure {
-	code := sqliteCodeString(err)
-	if code == "" {
-		// A live-DB (non-modernc-SQLite) driver error — e.g. a live *pgconn.PgError / *mysql.MySQLError.
-		// Retain the concrete error (wrapped) so errors.As can reach its SQLSTATE/errno through the
-		// mapped failure (Phase B / #83 typed-retryable path). This is the branch a PG 40001 raised at
-		// tx.Commit() lands in.
-		return &SqlFailure{Kind: KindDriverError, Policy: "fail", SqliteCode: "", Msg: fmt.Sprintf("non-SQLite driver error: %s", err.Error()), wrapped: err}
+	class, known := failureClasses[driverCode(err)]
+	if !known {
+		class.kind = KindDriverError
 	}
-	tagged := fmt.Sprintf("[%s] %s", code, err.Error())
-	if code == "SQLITE_CONSTRAINT_FOREIGNKEY" {
-		return &SqlFailure{Kind: KindForeignKeyViolation, Policy: "fail", SqliteCode: code, Msg: tagged, wrapped: err}
+	f := &SqlFailure{Kind: class.kind, Constraint: class.constraint, Policy: "fail", SqliteCode: sqliteCodeString(err), wrapped: err}
+	if f.Kind == KindRetryable {
+		f.Policy = "retry"
 	}
-	if len(code) >= len("SQLITE_CONSTRAINT") && code[:len("SQLITE_CONSTRAINT")] == "SQLITE_CONSTRAINT" {
-		return &SqlFailure{Kind: KindConstraintViolation, Policy: "fail", SqliteCode: code, Msg: tagged, wrapped: err}
+	if f.SqliteCode == "" {
+		f.Msg = "non-SQLite driver error: " + err.Error()
+	} else {
+		f.Msg = "[" + f.SqliteCode + "] " + err.Error()
 	}
-	if code == "SQLITE_BUSY" || code == "SQLITE_LOCKED" {
-		return &SqlFailure{Kind: KindRetryable, Policy: "retry", SqliteCode: code, Msg: tagged, wrapped: err}
-	}
-	return &SqlFailure{Kind: KindDriverError, Policy: "fail", SqliteCode: code, Msg: tagged, wrapped: err}
+	return f
 }

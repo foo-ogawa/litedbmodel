@@ -18,9 +18,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-
-	gomysql "github.com/go-sql-driver/mysql"
-	pgconn "github.com/jackc/pgx/v5/pgconn"
 )
 
 // ── Isolation level (the portable enum + per-dialect SQL) ─────────────────────
@@ -206,27 +203,17 @@ func DefaultTransactionOptions() TransactionOptions {
 
 // IsRetryableTxError reports whether `err` is a RETRYABLE transaction failure — a deadlock, a
 // serialization failure, or a broken connection — for which re-running the whole transaction can
-// succeed. Classification is by the driver's stable error CODE first (PG SQLSTATE via
-// *pgconn.PgError.Code, MySQL errno via *mysql.MySQLError.Number), with the v1 message substrings as
-// a fallback (mirrors TS `isRetryableTxError` / rust `is_retryable_tx_error`). A data conflict
-// (unique/FK/check) is NOT retryable — re-running would fail identically.
+// succeed. An error the database answered is told apart by its code alone ([driverCode]): its text may hold
+// a value that reads like one. A data conflict (unique/FK/check) is NOT retryable — re-running would fail identically.
 //
-// Codes (per dialect):
-//   - postgres SQLSTATE: `40001` serialization_failure, `40P01` deadlock_detected.
+//   - postgres SQLSTATE: `40001` serialization_failure, `40P01` deadlock_detected, `57P01` admin_shutdown
+//     ([IsConnectionError]).
 //   - mysql errno: `1213` ER_LOCK_DEADLOCK, `1205` ER_LOCK_WAIT_TIMEOUT.
 //   - connection errors (either dialect): via [IsConnectionError] — a dropped/reset/refused
 //     connection is retryable (reconnect on the next attempt).
 //
-// The typed-code extraction (errors.As on the concrete driver error) is the PRIMARY, load-bearing
-// mechanism — NOT dead code behind the string match. The live drivers' errors reach here wrapped in a
-// [SqlFailure] (mapSqliteError flattens the driver TEXT into Msg), but SqlFailure.Unwrap() re-exposes
-// the ORIGINAL concrete error, so errors.As traverses to the *pgconn.PgError / *mysql.MySQLError even
-// for a serialization failure raised at tx.Commit() time. The string match is a belt-and-suspenders
-// FALLBACK for an error that lost its type (e.g. a doubly-wrapped or re-constructed failure) — it is
-// deliberately EXERCISE-DISABLABLE (disableRetryStringFallback) so a live regression test can prove
-// the typed path alone still catches PG 40001 + MySQL 1213 (guarding against the typed block silently
-// rotting back to dead code). Mirrors TS `isRetryableTxError` / rust `is_retryable_tx_error`. A data
-// conflict (unique/FK/check) is NOT retryable — re-running would fail identically.
+// An error without a code in its chain is told apart by its text: a generated module's failure carries only the
+// message of the statement's.
 func IsRetryableTxError(err error) bool {
 	if err == nil {
 		return false
@@ -244,75 +231,38 @@ func IsRetryableTxError(err error) bool {
 	if IsConnectionError(err) {
 		return true
 	}
-	// PRIMARY: stable CODE via the concrete driver error type (reachable through SqlFailure.Unwrap()).
-	if retryableByTypedCode(err) {
+	switch driverCode(err) {
+	case "pg 40001", "pg 40P01", "mysql 1213", "mysql 1205":
 		return true
-	}
-	// FALLBACK: the code / v1 message substrings (driver-version-independent phrasing) — belt-and-
-	// suspenders for a type-erased error. Disablable in tests to prove the typed path is load-bearing.
-	if disableRetryStringFallback {
+	case "":
+	default:
 		return false
 	}
 	m := err.Error()
-	if strings.Contains(m, "40001") || strings.Contains(m, "40P01") {
-		return true
-	}
-	if strings.Contains(m, "1213") || strings.Contains(m, "1205") {
-		return true
-	}
-	return strings.Contains(m, "The transaction might succeed if retried") ||
+	return strings.Contains(m, "40001") || strings.Contains(m, "40P01") ||
+		strings.Contains(m, "1213") || strings.Contains(m, "1205") ||
+		strings.Contains(m, "The transaction might succeed if retried") ||
 		strings.Contains(m, "try restarting transaction") ||
-		strings.Contains(m, "could not serialize access due to concurrent update") ||
 		strings.Contains(m, "could not serialize access") ||
 		strings.Contains(m, "Deadlock found") ||
 		strings.Contains(m, "deadlock detected") ||
 		strings.Contains(m, "Lock wait timeout exceeded")
 }
 
-// disableRetryStringFallback, when set, makes [IsRetryableTxError] skip the message-substring
-// FALLBACK so the PRIMARY typed-code path ([retryableByTypedCode] via errors.As on the concrete
-// driver error) must stand on its own. It exists ONLY for the live regression test that proves the
-// typed extraction is genuinely load-bearing (the concrete *pgconn.PgError / *mysql.MySQLError is
-// reachable through SqlFailure.Unwrap()); production never sets it. Package-level (not concurrency-
-// safe) — the regression test runs it serially.
-var disableRetryStringFallback bool
-
-// retryableByTypedCode reports whether `err` (traversed via errors.As, so a mapped [SqlFailure]
-// reaches its wrapped concrete driver error through Unwrap()) carries a retryable PG SQLSTATE
-// (40001/40P01) or MySQL errno (1213/1205). This is the driver-version-independent PRIMARY classifier
-// — it does NOT string-match. It is the load-bearing live path: a PG 40001 raised at tx.Commit() is
-// wrapped by mapSqliteError into a SqlFailure whose Unwrap() re-exposes the *pgconn.PgError, and this
-// errors.As reaches its .Code.
-func retryableByTypedCode(err error) bool {
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) {
-		if pg.Code == "40001" || pg.Code == "40P01" {
-			return true // serialization_failure / deadlock_detected
-		}
-	}
-	var my *gomysql.MySQLError
-	if errors.As(err, &my) {
-		if my.Number == 1213 || my.Number == 1205 {
-			return true // ER_LOCK_DEADLOCK / ER_LOCK_WAIT_TIMEOUT
-		}
-	}
-	return false
-}
-
 // IsConnectionError reports whether `err` is a broken/stale connection (retryable via reconnect) — a
 // message/-code heuristic matching `src/connection-errors.ts` (`isConnectionError`) plus the go
 // driver-closed phrasings. A dropped/reset/refused connection reconnects on the next attempt (a
-// fresh pooled connection / *sql.Tx). database/sql's own sentinels (sql.ErrConnDone / driver.ErrBadConn)
+// fresh pooled connection). database/sql's own sentinels (sql.ErrConnDone / driver.ErrBadConn)
 // are also treated as connection errors.
 func IsConnectionError(err error) bool {
 	if err == nil {
 		return false
 	}
 	// PG SQLSTATE 57P01 admin_shutdown: the server ended this connection (pg_terminate_backend, a
-	// shutdown, a failover) and answers the statement in flight with it before closing.
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) && pg.Code == "57P01" {
-		return true
+	// shutdown, a failover) and answers the statement in flight with it before closing. Any other code came over a
+	// connection that works.
+	if code := driverCode(err); code != "" {
+		return code == "pg 57P01"
 	}
 	m := err.Error()
 	return strings.Contains(m, "Connection terminated") ||

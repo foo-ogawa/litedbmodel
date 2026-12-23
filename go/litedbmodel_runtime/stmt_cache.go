@@ -1,38 +1,25 @@
-// litedbmodel v2 SCP — prepared-statement caching (Go perf, #perf-go-stmt-cache).
+// Prepared statements. database/sql prepares a statement on every db.Query / db.Exec and discards it, one more
+// round trip each time (a re-parse on SQLite); these tables keep the *sql.Stmt instead. The SQL and the rows are the
+// same either way.
 //
-// Go's database/sql PREPAREs a fresh server-side statement on EVERY db.Query / db.Exec /
-// tx.Exec call and discards it immediately after — an extra network round-trip per statement on
-// Postgres/MySQL, and a re-parse on SQLite. A real Go program prepares each unique SQL ONCE and
-// reuses the *sql.Stmt handle (prepare-once, execute-many). This file adds that cache WITHOUT
-// changing the SQL executed or the rows returned: the SAME statement text runs, only the prepared
-// handle is reused, so conformance / livedb stay BYTE-IDENTICAL.
-//
-// Scoping (correctness — a prepared *sql.Stmt is bound to the handle it was prepared on):
-//
-//   - non-tx primary path (a *sql.DB): the cache lives for the *sql.DB's lifetime, keyed by SQL
-//     text. A *sql.DB-level *sql.Stmt is goroutine-safe and database/sql re-prepares it per pooled
-//     connection under the hood + caches per-conn — so the concurrent read fan-out (independent
-//     sibling relations on distinct pooled conns, #40) shares ONE logical cache entry safely.
-//
-//   - tx-owned path (a *sql.Conn held for the whole transaction, Phase D #94): the cache lives for
-//     the TX's lifetime (one owned connection), keyed by SQL text, prepared via conn.PrepareContext
-//     so the handle is bound to THAT pinned connection. It is CLOSED when the tx connection is
-//     released (the stmts must not outlive the conn) — see [txStmtCache.closeAll] wired into the tx
-//     teardown. Concurrent transactions each own a DISTINCT *sql.Conn ⇒ a DISTINCT cache ⇒ no
-//     cross-tx statement sharing (the Phase A-F concurrent-tx isolation is untouched).
-//
-//   - per-statement routing pool path (acquire → run → release a fresh *sql.Conn per statement,
-//     Phase C #89): a stmt prepared there could not outlive the immediately-released connection, so
-//     that path is left prepare-per-call (unchanged). It is NOT the hot path (the read fan-out and
-//     the tx body are).
+//   - The statements that run on a *sql.DB share one table per *sql.DB ([dbStmtCache]). A *sql.DB-level *sql.Stmt is
+//     goroutine-safe, and database/sql re-prepares it on each pooled connection.
+//   - The statements of a transaction run on one *sql.Conn, which the *sql.DB's handles cannot be bound to. PostgreSQL's
+//     and MySQL's connections keep them themselves (pgx; [scpMysqlConn]); for a driver that does not (SQLite) the
+//     transaction has its own table ([txStmtCache]).
 
 package litedbmodel_runtime
 
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"maps"
 	"strings"
 	"sync"
+	"sync/atomic"
+
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 // cacheableStmt reports whether a rendered statement may be prepared+cached. A statement carrying
@@ -84,48 +71,48 @@ func hasSuffixFold(s, suffix string) bool {
 	return strings.EqualFold(s[len(s)-len(suffix):], suffix)
 }
 
-// dbStmtCache is the process-lifetime prepared-statement cache for ONE *sql.DB (the non-tx primary
-// path). It is goroutine-safe (the read fan-out prepares/looks-up concurrently). Entries are never
-// evicted: the bundle's SQL set is bounded (a fixed set of rendered statements per model/op), so the
-// cache size is bounded by the app's distinct SQL — exactly the prepare-once, reuse-forever contract.
+// dbStmtCache is the statement table of ONE *sql.DB. A reader takes no lock: preparing swaps in a copy of the map
+// with the new entry. The app's SQL set is bounded (a fixed set of rendered statements per model/op), so entries are
+// never evicted.
 type dbStmtCache struct {
-	db    *sql.DB
-	mu    sync.RWMutex
-	stmts map[string]*sql.Stmt
+	db     *sql.DB
+	mu     sync.Mutex // taken to prepare and to close, not to look up
+	closed bool
+	stmts  atomic.Pointer[map[stmtKey]*cachedStmt]
 }
 
-// dbCaches maps a *sql.DB to its statement cache so a fresh dbConnection{db} built per ConnectionFor
-// call (the non-tx path builds one each statement) still shares ONE cache per underlying *sql.DB.
+// stmtKey is a statement's text and the dialect its placeholders are still to be rendered for ("" when they are).
+type stmtKey struct{ sql, dialect string }
+
+// cachedStmt is one statement ready to run. stmt is nil for one that runs un-prepared ([cacheableStmt]); text is the
+// SQL as the driver takes it.
+type cachedStmt struct {
+	stmt *sql.Stmt
+	text string
+}
+
 var (
 	dbCachesMu sync.Mutex
 	dbCaches   = map[*sql.DB]*dbStmtCache{}
 )
 
-// cacheForDB returns the shared [dbStmtCache] for db, creating it on first use. A nil db (or a
-// non-*sql.DB SQLDB) has no cache — the caller falls back to the prepare-per-call path.
-func cacheForDB(db SQLDB) *dbStmtCache {
-	sqlDB, ok := db.(*sql.DB)
-	if !ok || sqlDB == nil {
-		return nil
-	}
+// cacheForDB returns the shared table of db, creating it on first use.
+func cacheForDB(db *sql.DB) *dbStmtCache {
 	dbCachesMu.Lock()
 	defer dbCachesMu.Unlock()
-	c := dbCaches[sqlDB]
+	c := dbCaches[db]
 	if c == nil {
-		c = &dbStmtCache{db: sqlDB, stmts: map[string]*sql.Stmt{}}
-		dbCaches[sqlDB] = c
+		c = &dbStmtCache{db: db}
+		c.stmts.Store(&map[stmtKey]*cachedStmt{})
+		dbCaches[db] = c
 	}
 	return c
 }
 
-// CloseDBStmtCache drops (and closes every prepared *sql.Stmt in) the statement cache for db. Call it
-// when a *sql.DB is being Close()d so the cache does not retain a dead handle / leak the map entry
-// (database/sql closes the underlying stmts on db.Close anyway, but this releases the Go-side cache).
-// A no-op for a db that has no cache. Safe to call more than once.
+// CloseDBStmtCache drops the statement table of db and closes every *sql.Stmt in it. Call it when a *sql.DB is
+// being Close()d, so the table does not outlive it. A context bound before the call stays usable: its next statement
+// starts a new table. A no-op for a db that has none. Safe to call more than once.
 func CloseDBStmtCache(db *sql.DB) {
-	if db == nil {
-		return
-	}
 	dbCachesMu.Lock()
 	c := dbCaches[db]
 	delete(dbCaches, db)
@@ -134,179 +121,131 @@ func CloseDBStmtCache(db *sql.DB) {
 		return
 	}
 	c.mu.Lock()
-	for k, st := range c.stmts {
-		_ = st.Close()
-		delete(c.stmts, k)
-	}
+	c.closed = true
+	stmts := *c.stmts.Swap(&map[stmtKey]*cachedStmt{})
 	c.mu.Unlock()
+	for _, s := range stmts {
+		s.close()
+	}
 }
 
-// stmtFor returns the cached *sql.Stmt for query, preparing + caching it on first use, or nil when the
-// statement is one that runs un-prepared ([cacheableStmt]). The cache is asked first: it holds cacheable
-// statements only, so a hit needs no classification. Concurrent callers that race to prepare the same NEW
-// query both prepare, but only one entry is kept (the loser closes its extra handle) — so the map holds
-// exactly one live stmt per SQL.
-func (c *dbStmtCache) stmtFor(ctx context.Context, query string) (*sql.Stmt, error) {
-	c.mu.RLock()
-	st := c.stmts[query]
-	c.mu.RUnlock()
-	if st != nil {
-		return st, nil
+// entry returns the statement of query, preparing it on first use. The placeholders are rendered here, once per
+// statement. Callers that race to prepare the same statement both prepare it, and one of the two is kept.
+func (c *dbStmtCache) entry(ctx context.Context, query, dialect string) (*cachedStmt, error) {
+	key := stmtKey{sql: query, dialect: dialect}
+	if s := (*c.stmts.Load())[key]; s != nil {
+		return s, nil
 	}
-	if !cacheableStmt(query) {
-		return nil, nil
+	s := &cachedStmt{text: renderPlaceholders(query, dialect)}
+	if cacheableStmt(s.text) {
+		stmt, err := c.db.PrepareContext(ctx, s.text)
+		if err != nil {
+			return nil, mapSqliteError(err)
+		}
+		s.stmt = stmt
 	}
-	st, err := c.db.PrepareContext(ctx, query)
-	if err != nil {
-		return nil, err
+	if kept := c.keep(key, s); kept != s {
+		s.close()
+		if kept == nil {
+			return cacheForDB(c.db).entry(ctx, query, dialect)
+		}
+		return kept, nil
 	}
+	return s, nil
+}
+
+// keep puts s in the table and returns the statement that is there: another caller's when it was first, nil when
+// the table is closed.
+func (c *dbStmtCache) keep(key stmtKey, s *cachedStmt) *cachedStmt {
 	c.mu.Lock()
-	if existing := c.stmts[query]; existing != nil {
-		// A concurrent caller won the race — keep theirs, drop ours.
-		c.mu.Unlock()
-		_ = st.Close()
-		return existing, nil
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil
 	}
-	c.stmts[query] = st
-	c.mu.Unlock()
-	return st, nil
-}
-
-// cacheWrapDB wraps the non-tx primary SQLDB (a *sql.DB) in a [cachedSQLDB] backed by the *sql.DB's
-// shared statement cache. For a non-*sql.DB SQLDB (should not occur on the primary path) it returns
-// the db unchanged, so queryRows / execWrite fall back to the uncached path (byte-identical).
-func cacheWrapDB(db SQLDB) SQLDB {
-	c := cacheForDB(db)
-	if c == nil {
-		return db
+	stmts := *c.stmts.Load()
+	if first := stmts[key]; first != nil {
+		return first
 	}
-	return dbCachedSQLDB{db: db.(*sql.DB), cache: c}
+	next := maps.Clone(stmts)
+	next[key] = s
+	c.stmts.Store(&next)
+	return s
 }
 
-// dbCachedSQLDB is the non-tx primary connection as a [cachedSQLDB]: queryCached / execCached prepare
-// (once) + reuse a *sql.DB-level *sql.Stmt for the SQL. The plain Query / Exec (the [SQLDB] surface)
-// forward to the raw *sql.DB for any caller that does not take the cached branch.
-type dbCachedSQLDB struct {
-	db    *sql.DB
-	cache *dbStmtCache
+func (s *cachedStmt) close() {
+	if s.stmt != nil {
+		_ = s.stmt.Close()
+	}
 }
 
-func (d dbCachedSQLDB) Query(query string, args ...any) (*sql.Rows, error) {
-	return d.db.Query(query, args...)
-}
-
-func (d dbCachedSQLDB) Exec(query string, args ...any) (sql.Result, error) {
-	return d.db.Exec(query, args...)
-}
-
-func (d dbCachedSQLDB) queryCached(query string, args []any) (*sql.Rows, error) {
-	st, err := d.cache.stmtFor(context.Background(), query)
+// query and exec run a statement of the table; they are the *sql.DB's half of [dbConnection].
+func (c *dbStmtCache) query(ctx context.Context, query, dialect string, args []any) (result, error) {
+	s, err := c.entry(ctx, query, dialect)
 	if err != nil {
-		return nil, mapSqliteError(err)
+		return result{}, err
 	}
-	if st == nil {
-		rows, err := d.db.Query(query, args...) // RETURNING etc. — run un-prepared (byte-identical)
-		if err != nil {
-			return nil, mapSqliteError(err)
-		}
-		return rows, nil
+	if s.stmt != nil {
+		return rowsOf(s.stmt.QueryContext(ctx, args...))
 	}
-	rows, err := st.Query(args...)
-	if err != nil {
-		return nil, mapSqliteError(err)
-	}
-	return rows, nil
+	return rowsOf(c.db.QueryContext(ctx, s.text, args...))
 }
 
-func (d dbCachedSQLDB) execCached(query string, args []any) (sql.Result, error) {
-	st, err := d.cache.stmtFor(context.Background(), query)
+func (c *dbStmtCache) exec(ctx context.Context, query, dialect string, args []any) (RunInfo, error) {
+	s, err := c.entry(ctx, query, dialect)
 	if err != nil {
-		return nil, mapSqliteError(err)
+		return RunInfo{}, err
 	}
-	if st == nil {
-		res, err := d.db.Exec(query, args...) // RETURNING etc. — run un-prepared (byte-identical)
-		if err != nil {
-			return nil, mapSqliteError(err)
-		}
-		return res, nil
+	if s.stmt != nil {
+		return writeSummary(s.stmt.ExecContext(ctx, args...))
 	}
-	res, err := st.Exec(args...)
-	if err != nil {
-		return nil, mapSqliteError(err)
-	}
-	return res, nil
+	return writeSummary(c.db.ExecContext(ctx, s.text, args...))
 }
 
-// txStmtCache is the per-transaction prepared-statement cache with PREPARE-ON-REPEAT: ONE owned
-// *sql.Conn, statements prepared on it (conn.PrepareContext) so every handle is bound to the pinned
-// connection. It is goroutine-safe: the settle guard admits a tx body's statements CONCURRENTLY on one
-// txCtx (a shared RLock — goroutines the body joins before returning), so its maps are guarded by mu
-// (an unguarded map aborted the whole process on concurrent statements, #348). database/sql itself
-// serializes the statements on the one *sql.Conn. A concurrent tx owns a DIFFERENT *sql.Conn + a
-// DIFFERENT cache.
-//
-// Why prepare-on-repeat: a tx is short-lived (its owned conn returns to the pool at COMMIT/ROLLBACK),
-// so a prepared stmt CANNOT be reused across transactions — only WITHIN the tx body. A statement used
-// ONCE in the tx would pay a NET EXTRA round-trip if prepared (PrepareContext + Exec vs a pipelined
-// ExecContext). So a statement runs DIRECTLY (uncached) on first sight and is only PREPARED+cached when
-// it REPEATS within the same tx — zero regression for one-shot writes, the reuse win for an intra-tx
-// loop of identical statements. Every cached stmt is CLOSED via [closeAll] at tx teardown (the handles
-// must not outlive the connection they were prepared on).
+// txStmtCache is a transaction's statement table, with PREPARE-ON-REPEAT: it lives as long as the transaction, so a
+// statement that runs once in it would pay for a prepare it never reuses. The settle guard lets one statement at a
+// time onto the connection, so the table needs no lock.
 type txStmtCache struct {
 	conn  *sql.Conn
-	mu    sync.Mutex // guards seen + stmts
-	seen  map[string]bool
-	stmts map[string]*sql.Stmt
+	stmts map[string]*sql.Stmt // nil value: the statement has run once
 }
 
-func newTxStmtCache(conn *sql.Conn) *txStmtCache {
-	return &txStmtCache{conn: conn, seen: map[string]bool{}, stmts: map[string]*sql.Stmt{}}
-}
-
-// lookup returns the tx-cached *sql.Stmt for query if one is already prepared (a prior repeat within
-// this tx), else (nil, false) — the caller then runs the statement DIRECTLY and records the sighting
-// via [markSeen], so the NEXT occurrence prepares. This is the prepare-on-repeat gate.
-func (c *txStmtCache) lookup(query string) (*sql.Stmt, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	st, ok := c.stmts[query]
-	return st, ok
-}
-
-// prepareRepeat records a sighting of query and, if it has been seen BEFORE in this tx, prepares +
-// caches it (returning the stmt); on first sight it records the sighting and returns (nil, nil) so the
-// caller runs it directly. A prepare error is returned (the caller falls back to a direct exec). The
-// lock is held across the prepare, so two concurrent repeats of one query prepare it ONCE (no
-// overwritten handle escapes closeAll); the one *sql.Conn serializes the prepare anyway.
-func (c *txStmtCache) prepareRepeat(ctx context.Context, query string) (*sql.Stmt, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if st := c.stmts[query]; st != nil {
-		return st, nil // a concurrent repeat prepared it since this caller's lookup
+// newTxStmtCache is the table of a transaction on conn, a connection of db; nil when the driver keeps its statements
+// itself.
+func newTxStmtCache(db TxDB, conn *sql.Conn) *txStmtCache {
+	if d, ok := db.(interface{ Driver() driver.Driver }); ok {
+		switch d.Driver().(type) {
+		case *stdlib.Driver, scpMysqlDriver:
+			return nil
+		}
 	}
-	if !c.seen[query] {
-		c.seen[query] = true
-		return nil, nil // first sight — caller runs it directly
+	return &txStmtCache{conn: conn, stmts: map[string]*sql.Stmt{}}
+}
+
+// stmtFor is the prepared statement query runs on; nil runs it directly — on its first sight, or because it is not
+// one to prepare.
+func (c *txStmtCache) stmtFor(ctx context.Context, query string) *sql.Stmt {
+	if c == nil {
+		return nil
 	}
-	st, err := c.conn.PrepareContext(ctx, query)
-	if err != nil {
-		return nil, err
+	st, seen := c.stmts[query]
+	if st != nil || !cacheableStmt(query) {
+		return st
+	}
+	if seen {
+		st, _ = c.conn.PrepareContext(ctx, query) // a statement that cannot be prepared runs directly
 	}
 	c.stmts[query] = st
-	return st, nil
+	return st
 }
 
-// closeAll closes every cached prepared statement (called at tx teardown, BEFORE the owned *sql.Conn
-// is released to the pool — the stmts are bound to that conn and must not leak). Errors are ignored
-// (a poisoned connection's stmt-close can fail; the connection is being torn down regardless).
+// closeAll closes the statements, before their connection goes back to the pool.
 func (c *txStmtCache) closeAll() {
 	if c == nil {
 		return
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for k, st := range c.stmts {
-		_ = st.Close()
-		delete(c.stmts, k)
+	for _, st := range c.stmts {
+		if st != nil {
+			_ = st.Close()
+		}
 	}
 }

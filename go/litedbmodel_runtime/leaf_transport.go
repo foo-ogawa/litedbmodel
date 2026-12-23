@@ -32,6 +32,7 @@ import (
 	"fmt"
 	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 	"math"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -48,6 +49,8 @@ const wireProbeGot uint8 = 0
 type leafBinding struct {
 	exec    *ExecutionContext
 	dialect string
+	// conn is the connection the statements run on when it is the same for all of them ([fixedConnection]).
+	conn Connection
 }
 
 // leafBindingKey is the private context key the binding rides under.
@@ -67,6 +70,7 @@ func BindLeafTransport(exec *ExecutionContext, dialect string) context.Context {
 }
 
 func bindLeaf(goCtx context.Context, b leafBinding) context.Context {
+	b.conn = fixedConnection(b.exec)
 	return context.WithValue(goCtx, leafBindingKey{}, b)
 }
 
@@ -167,22 +171,11 @@ func optRowField(row wire.WireRow, name string) (wire.WireRow, bool, error) {
 	}
 }
 
-// relationGuard is the unboxed `guard` port: the relation runaway cap the emitter baked onto a guarded
-// relation child fetch, together with the identity the raised error reports (Go twin of the litedbmodel
-// `RelationGuard` record). On the WIRE `model`'s key is always spelled — bc types a port by the literal
-// wired into it and rejects a partial struct — so "no model" rides as a wire null ("" ⇒ "unknown" in the
-// error), and the key itself is read fail-closed rather than defaulted when absent.
-type relationGuard struct {
-	limit    int
-	model    string
-	relation string
-}
-
 // portRelationGuard reads the `guard` field of the control record. A wire NULL ⇒ nil ⇒ the statement is
 // uncapped and NO check runs; an ABSENT KEY is LOUD ([optRowField]), because a guard read as "no cap" is
 // the runaway the cap exists to stop. PRESENT but malformed is equally loud, never a silently dropped
 // guard — a guard that fails to unbox is a runaway that would otherwise sail through.
-func portRelationGuard(opts wire.WireRow) (*relationGuard, error) {
+func portRelationGuard(opts wire.WireRow) (*RelationCap, error) {
 	row, present, err := optRowField(opts, "guard")
 	if err != nil {
 		return nil, err
@@ -199,41 +192,17 @@ func portRelationGuard(opts wire.WireRow) (*relationGuard, error) {
 	if rel.Kind != wireProbeGot {
 		return nil, portErr("guard.relation", "string", rel.Kind, rel.ActualWireType)
 	}
-	g := &relationGuard{limit: limit, relation: rel.Got}
+	g := &RelationCap{Limit: limit, Relation: rel.Got}
 	// `model` is a NULLABLE field, so a wire null is its declared absence ("" ⇒ "unknown" in the error)
 	// — but the KEY must be there, exactly like every other field of a struct the generator wrote.
 	switch model := row.ProbeString("model"); model.Kind {
 	case wireProbeGot:
-		g.model = model.Got
+		g.Model = model.Got
 	case wireProbeNull:
 	default:
 		return nil, portErr("guard.model", "string", model.Kind, model.ActualWireType)
 	}
 	return g, nil
-}
-
-// dynamicWhereFrag is one unboxed dynamic-WHERE fragment: its SQL text, its bound params (wire), and the
-// per-call SKIP flag. The homogeneous fragment vocabulary the leaf assembles at run (CLAUDE.md §2: SQL
-// text + params + a SKIP flag) — a skipped fragment is PRESENT with `skipped` true, never a null
-// element. Go twin of the TS `DynamicWhereFrag`.
-type dynamicWhereFrag struct {
-	skipped bool
-	sql     string
-	params  []wire.WireValue
-}
-
-// dynamicWherePlan is the unboxed `whereDynamic` plan: the fragments plus the three facts that FINISH
-// the statement. `lead` is the connector the first surviving fragment joins the head with ("AND" when
-// the head already ends in a static WHERE, "WHERE" when it does not); `tail` is the text that follows
-// the WHERE region (` ORDER BY …` / the page / the row lock, "" when the statement ends there) and
-// `tailParams` its own bound values. They come from the emitter's SELECT builder, which is what put the
-// WHERE in the statement — so assembly is a CONCATENATION and no scan of the base SQL is involved. Go
-// twin of the TS `DynamicWherePlan`.
-type dynamicWherePlan struct {
-	frags      []dynamicWhereFrag
-	lead       string
-	tail       string
-	tailParams []wire.WireValue
 }
 
 // portDynamicWhere reads the `whereDynamic` field of the control record — a wire row
@@ -243,7 +212,7 @@ type dynamicWherePlan struct {
 // PRESENT but wrong-variant, or a malformed fragment, is equally loud — and so is a missing `lead` /
 // `tail` / `tailParams`: defaulting `lead` opens a second WHERE (or continues an absent one), and
 // defaulting the tail DROPS the statement's ORDER BY and page while still returning rows.
-func portDynamicWhere(opts wire.WireRow) (*dynamicWherePlan, error) {
+func portDynamicWhere(opts wire.WireRow, dialect string) (*DynamicWhere, error) {
 	row, present, err := optRowField(opts, "whereDynamic")
 	if err != nil {
 		return nil, err
@@ -255,8 +224,8 @@ func portDynamicWhere(opts wire.WireRow) (*dynamicWherePlan, error) {
 	if fl.Kind != wireProbeGot {
 		return nil, portErr("whereDynamic.frags", "list", fl.Kind, fl.ActualWireType)
 	}
-	frags := make([]dynamicWhereFrag, fl.Got.Len())
-	for i := range frags {
+	predicates := make([]Predicate, fl.Got.Len())
+	for i := range predicates {
 		row := fl.Got.ElemRow(i)
 		if row.Kind != wireProbeGot {
 			return nil, portErr("whereDynamic.frags element", "row", row.Kind, row.ActualWireType)
@@ -273,7 +242,7 @@ func portDynamicWhere(opts wire.WireRow) (*dynamicWherePlan, error) {
 		if fp.Kind != wireProbeGot {
 			return nil, portErr("whereDynamic.frags.params", "list", fp.Kind, fp.ActualWireType)
 		}
-		frags[i] = dynamicWhereFrag{skipped: skipped.Got, sql: sql.Got, params: fp.Got.Items()}
+		predicates[i] = Predicate{Skip: skipped.Got, SQL: sql.Got, Args: leafParams(fp.Got.Items(), dialect)}
 	}
 	lead := row.ProbeString("lead")
 	if lead.Kind != wireProbeGot {
@@ -287,20 +256,7 @@ func portDynamicWhere(opts wire.WireRow) (*dynamicWherePlan, error) {
 	if tp.Kind != wireProbeGot {
 		return nil, portErr("whereDynamic.tailParams", "list", tp.Kind, tp.ActualWireType)
 	}
-	return &dynamicWherePlan{frags: frags, lead: lead.Got, tail: tail.Got, tailParams: tp.Got.Items()}, nil
-}
-
-// execOptions is the UNBOXED control record of one statement (the `opts` port — the TS `ExecOptions`):
-// how to run it plus the two optional control structs. Everything the transport branches on besides the
-// statement itself lives here, so a new fact is a new FIELD and no call site's arguments shift (#193).
-type execOptions struct {
-	// db is the NAMED connection (database) the statement runs on — "" ⇒ the DEFAULT connection. Baked
-	// at emit from the statement's model (the litedbmodel `connectionOf`), or, for a relation child
-	// fetch, from the compiled op's TARGET model. It reaches the router as [StatementIntent.DB].
-	db        string
-	write     *writeMode
-	wherePlan *dynamicWherePlan
-	guard     *relationGuard
+	return &DynamicWhere{Predicates: predicates, Lead: lead.Got, Tail: tail.Got, TailArgs: leafParams(tp.Got.Items(), dialect)}, nil
 }
 
 // writeMode is the unboxed `write` field: nil ⇒ the statement is a READ, non-nil ⇒ a write carrying its
@@ -332,31 +288,31 @@ func portWriteMode(opts wire.WireRow) (*writeMode, error) {
 // READ with no dynamic WHERE and no cap, which is the ONE statement shape that omits the port (its
 // payload is `sql` + `params` and nothing else). PRESENT ⇒ every field is read FAIL-CLOSED: the record
 // is what says whether the statement writes, so a missing field is an ABI break, never a default.
-func portExecOptions(payload wire.WireRow) (execOptions, error) {
+func portExecOptions(payload wire.WireRow, dialect string) (Options, *writeMode, error) {
 	p := payload.ProbeRow("opts")
 	if p.Kind == wireProbeAbsent || p.Kind == wireProbeNull {
-		return execOptions{}, nil
+		return Options{}, nil, nil
 	}
 	if p.Kind != wireProbeGot {
-		return execOptions{}, portErr("opts", "row", p.Kind, p.ActualWireType)
+		return Options{}, nil, portErr("opts", "row", p.Kind, p.ActualWireType)
 	}
 	db, err := portNamedDB(p.Got)
 	if err != nil {
-		return execOptions{}, err
+		return Options{}, nil, err
 	}
 	write, err := portWriteMode(p.Got)
 	if err != nil {
-		return execOptions{}, err
+		return Options{}, nil, err
 	}
-	plan, err := portDynamicWhere(p.Got)
+	plan, err := portDynamicWhere(p.Got, dialect)
 	if err != nil {
-		return execOptions{}, err
+		return Options{}, nil, err
 	}
 	guard, err := portRelationGuard(p.Got)
 	if err != nil {
-		return execOptions{}, err
+		return Options{}, nil, err
 	}
-	return execOptions{db: db, write: write, wherePlan: plan, guard: guard}, nil
+	return Options{DB: db, Write: write != nil, Where: plan, Limit: guard}, write, nil
 }
 
 // portNamedDB reads the `db` field of the control record — the NAMED connection the statement runs on.
@@ -375,43 +331,10 @@ func portNamedDB(opts wire.WireRow) (string, error) {
 	}
 }
 
-// ── the DYNAMIC (SKIP) WHERE: assembled by the transport, at execution time (leaves.ts) ─────────────
-
-// assembleDynamicWhere assembles the effective (sql, params) from the dynamic-WHERE plan: DROP the
-// skipped fragments, join the survivors with " AND ", and CONCATENATE the three pieces already in hand —
-// the statement's HEAD (which ends at its WHERE region), the assembled clause, and the plan's tail. The
-// params follow the same order: the head's, the survivors', the tail's.
-//
-// Nothing is LOCATED here. The emitter's SELECT builder is what puts the WHERE in the statement, so it
-// hands the boundary over on the plan (`lead` says whether the head already ends in a WHERE, `tail` /
-// `tailParams` are what follows it) instead of leaving five transports to rediscover it by scanning: a
-// scan took a NESTED statement's tail keyword for the outer statement's (#198), counted a QUOTED `?` the
-// placeholder render skips (#202), and produced a byte offset that is not the same number in five
-// languages. Port of leaves.ts `assembleDynamicWhere`; a plan whose fragments are all skipped leaves the
-// emitted statement exactly as it was compiled (head + tail, no clause).
-func assembleDynamicWhere(head string, headParams []wire.WireValue, plan *dynamicWherePlan) (string, []wire.WireValue) {
-	clause := ""
-	params := make([]wire.WireValue, 0, len(headParams)+len(plan.tailParams))
-	params = append(params, headParams...)
-	for _, f := range plan.frags {
-		if f.skipped {
-			continue
-		}
-		if clause == "" {
-			clause = " " + plan.lead + " "
-		} else {
-			clause += " AND "
-		}
-		clause += f.sql
-		params = append(params, f.params...)
-	}
-	return head + clause + plan.tail, append(params, plan.tailParams...)
-}
-
 // ExecuteSQL runs ONE SQL node and returns its rows as a wire list of wire rows (empty list for a
 // non-RETURNING write). The DYNAMIC (SKIP) WHERE is assembled FIRST when a plan is present
-// (assembleDynamicWhere): the final statement shape is only known here, so the placeholder render
-// (finalizeSQL) must follow it (CLAUDE.md §2). Params ride as wire values: a scalar binds directly
+// ([DynamicWhere]): the final statement shape is only known here, so the placeholder render
+// ([renderPlaceholders]) must follow it (CLAUDE.md §2). Params ride as wire values: a scalar binds directly
 // ([driverValue]); a wire LIST param binds as ONE JSON array string (the `json_each(?)` batch-key
 // contract — SAME rendering as the runtime relation bindKeys). `opts.guard` is the RELATION runaway cap
 // of a guarded relation child fetch (absent ⇒ uncapped): the raw rows are asserted against it HERE (the
@@ -427,26 +350,19 @@ func ExecuteSQL(ctx context.Context, payload wire.WireRow) (wire.WireValue, erro
 	if err != nil {
 		return wire.WireNull(), err
 	}
-	opts, err := portExecOptions(payload)
-	if err != nil {
-		return wire.WireNull(), err
-	}
 	bound, err := leafBindingOf(ctx)
 	if err != nil {
 		return wire.WireNull(), err
 	}
-	// Assemble the DYNAMIC (SKIP) WHERE FIRST when a plan is present: the final statement shape is only
-	// known here, so the placeholder render (finalizeSQL, below) must follow it (CLAUDE.md §2). With a
-	// plan the `sql` port is the statement's HEAD and the plan carries what finishes it; an ABSENT plan
-	// (wherePlan nil) means `sql`/`params` are the WHOLE statement and pass through untouched.
-	if opts.wherePlan != nil {
-		sql, params = assembleDynamicWhere(sql, params, opts.wherePlan)
+	opts, write, err := portExecOptions(payload, bound.dialect)
+	if err != nil {
+		return wire.WireNull(), err
 	}
-	args := make([]any, len(params))
-	for i, p := range params {
-		args[i] = leafParam(p, bound.dialect)
+	sql, args, err := finish(&opts, sql, leafParams(params, bound.dialect), bound.dialect)
+	if err != nil {
+		return wire.WireNull(), err
 	}
-	text := finalizeSQL(sql, params, bound.dialect)
+	sql = renderPlaceholders(sql, bound.dialect)
 	// The seam INTENT the statement's RUN MODE reduces to: a write mode PRESENT ⇒ a WRITE (the writer /
 	// tx connection), absent ⇒ a READ. Derived ONCE, BEFORE the branch, because the branch selects the
 	// SEAM (`returning` ⇒ the row seam) while the intent selects the CONNECTION: a RETURNING write runs
@@ -455,9 +371,9 @@ func ExecuteSQL(ctx context.Context, payload wire.WireRow) (wire.WireValue, erro
 	// The NAMED database rides on the SAME intent, because [resolvePool] resolves both together: it picks
 	// the named connection's reader/writer PAIR first, then the write/sticky split within it. "" ⇒ the
 	// default connection, i.e. the intent every single-DB statement has always carried.
-	intent := StatementIntent{Write: opts.write != nil, DB: opts.db}
-	if opts.write != nil && !opts.write.returning {
-		info, err := Run(bound.exec, text, args, intent)
+	intent := StatementIntent{Write: opts.Write, DB: opts.DB}
+	if write != nil && !write.returning {
+		info, err := run(ctx, bound.exec, sql, args, intent)
 		if err != nil {
 			return wire.WireNull(), err
 		}
@@ -469,7 +385,7 @@ func ExecuteSQL(ctx context.Context, payload wire.WireRow) (wire.WireValue, erro
 		})
 		return wire.WireListOf([]wire.WireValue{summary}), nil
 	}
-	rows, err := Execute(bound.exec, text, args, intent)
+	rows, err := execute(ctx, bound.exec, sql, args, intent)
 	if err != nil {
 		return wire.WireNull(), err
 	}
@@ -477,8 +393,8 @@ func ExecuteSQL(ctx context.Context, payload wire.WireRow) (wire.WireValue, erro
 	// GroupChildren the graph is already nested) and the reason the cap rides on this transport at all.
 	// The comparison + error assembly are the shared [checkHardLimit] SSoT, so this path cannot drift
 	// from the TS reference.
-	if opts.guard != nil {
-		if err := checkHardLimit(opts.guard.limit, len(rows), LimitContextRelation, opts.guard.model, opts.guard.relation); err != nil {
+	if opts.Limit != nil {
+		if err := checkHardLimit(opts.Limit.Limit, len(rows), LimitContextRelation, opts.Limit.Model, opts.Limit.Relation); err != nil {
 			return wire.WireNull(), err
 		}
 	}
@@ -694,6 +610,15 @@ func leafParam(p wire.WireValue, dialect string) any {
 	return out
 }
 
+// leafParams is [leafParam] of each of a statement's params.
+func leafParams(params []wire.WireValue, dialect string) []any {
+	args := make([]any, len(params))
+	for i, p := range params {
+		args[i] = leafParam(p, dialect)
+	}
+	return args
+}
+
 // isTupleSet reports whether a bound array is a composite key set (its elements are key TUPLES). Every
 // other array param is a list of SCALAR cells, because no column class de-boxes to a nested list.
 func isTupleSet(items []wire.WireValue) bool {
@@ -728,7 +653,7 @@ func wireToValue(w wire.WireValue) bc.Value {
 // The final render-layer steps that can only run once a statement's SQL text AND its bound params
 // are final: resolve each deferred PG array-cast token from the array param that fills it, then
 // rewrite `?` → the dialect placeholder form. The leaf transport ([ExecuteSQL]) is the SOLE caller —
-// the DYNAMIC (SKIP) WHERE is assembled FIRST (assembleDynamicWhere), so this placeholder render must
+// the DYNAMIC (SKIP) WHERE is assembled FIRST ([DynamicWhere]), so this placeholder render must
 // follow it (CLAUDE.md §2: `?`→`$N` after the final SQL is known).
 
 // pgArrayCastToken is the DEFERRED PG array-cast placeholder: emitted in the STATIC SQL where the
@@ -736,47 +661,57 @@ func wireToValue(w wire.WireValue) bc.Value {
 // at render from the BOUND array via inferPgArrayType — the same render-layer step as `?`→`$N`.
 const pgArrayCastToken = "@@PG_ARRAY_CAST@@"
 
-// inferPgArrayType is the PG array type of a list bind, inferred from its cells: the statement declares no
+// pgArrayType is the PostgreSQL array type of a bound list, inferred from its elements: the statement declares no
 // type for this list. An integer is 64-bit on this plane, so whole numbers are `bigint[]`, which PG compares
 // with and assigns to a narrower integer column. One fraction makes the list `numeric[]`: as an integer
-// element it would bind as another number.
-func inferPgArrayType(items []wire.WireValue) string {
-	if len(items) == 0 {
+// element it would bind as another number. "" is not a list.
+func pgArrayType(arg any) string {
+	switch t := arg.(type) {
+	case []int64:
+		return "bigint[]"
+	case []string:
+		return "text[]"
+	case []bool:
+		return "boolean[]"
+	case []any:
+		if len(t) == 0 {
+			return "text[]"
+		}
+		switch t[0].(type) {
+		case bool:
+			return "boolean[]"
+		case int64, float64:
+			for _, e := range t {
+				if _, fraction := e.(float64); fraction {
+					return "numeric[]"
+				}
+			}
+			return "bigint[]"
+		}
 		return "text[]"
 	}
-	switch items[0].WireType() {
-	case "boolean":
-		return "boolean[]"
-	case "number":
-		for _, e := range items {
-			if e.WireType() == "number" && e.AsInt().Kind != wireProbeGot {
-				return "numeric[]"
-			}
-		}
-		return "bigint[]"
-	}
-	return "text[]"
+	return ""
 }
 
-// resolvePgArrayCasts resolves the deferred cast tokens left to right, each from the array param that
-// fills it: the list binds and the tokens are in the same order. SQL with no token is unchanged.
+// resolvePgArrayCasts resolves the deferred cast tokens left to right, each from the list that fills it: the lists
+// and the tokens are in the same order. SQL with no token is unchanged.
 // An EMPTY list tells no type, and a guessed text[] does not compare with a non-text column, so `= ANY(?)` is
 // left uncast: PostgreSQL then types the param from the column.
-func resolvePgArrayCasts(sql string, params []wire.WireValue) string {
-	for _, p := range params {
+func resolvePgArrayCasts(sql string, args []any) string {
+	for _, arg := range args {
 		at := strings.Index(sql, pgArrayCastToken)
 		if at < 0 {
 			break
 		}
-		if p.WireType() != "array" {
+		arrayType := pgArrayType(arg)
+		if arrayType == "" {
 			continue
 		}
-		items := p.AsList().Got.Items()
 		head, after := sql[:at], sql[at+len(pgArrayCastToken):]
-		if uncast, ok := strings.CutSuffix(head, "::"); ok && len(items) == 0 && strings.HasSuffix(uncast, "ANY(?") {
+		if uncast, ok := strings.CutSuffix(head, "::"); ok && reflect.ValueOf(arg).Len() == 0 && strings.HasSuffix(uncast, "ANY(?") {
 			sql = uncast + after
 		} else {
-			sql = head + inferPgArrayType(items) + after
+			sql = head + arrayType + after
 		}
 	}
 	return sql
@@ -892,14 +827,4 @@ func renderPlaceholders(sql, dialectName string) string {
 	}
 	out.WriteString(sql[start:])
 	return out.String()
-}
-
-// finalizeSQL runs the render-layer steps that can only happen once a statement's SQL text AND its
-// bound params are final (spec §8): resolve each deferred PG array-cast token from the array param
-// that fills it, then rewrite `?` → `$N`.
-func finalizeSQL(sql string, params []wire.WireValue, dialectName string) string {
-	if dialectName == "postgres" {
-		sql = resolvePgArrayCasts(sql, params)
-	}
-	return renderPlaceholders(sql, dialectName)
 }

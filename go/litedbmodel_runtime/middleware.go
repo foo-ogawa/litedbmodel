@@ -48,7 +48,9 @@ package litedbmodel_runtime
 import (
 	"context"
 	"regexp"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	bc "github.com/foo-ogawa/behavior-contracts/go"
@@ -132,6 +134,8 @@ type MiddlewareDescriptor struct {
 type Registry struct {
 	mu    sync.Mutex
 	stack []*MiddlewareDescriptor
+	// hooked says whether any of the stack sees SQL; it follows the stack, and a statement reads only it when none does.
+	hooked atomic.Bool
 	// states holds THIS scope's per-middleware state, keyed by the state-owning token a [NewMiddleware]
 	// handle carries. Because a scope Registry is a COPY that seeds ONLY the stack (states starts empty),
 	// each scope lazily builds its OWN state instances — isolated across concurrent scopes with no
@@ -148,17 +152,25 @@ type stateToken struct{}
 // newRegistry returns an empty scope registry (its state map starts empty).
 func newRegistry() *Registry { return &Registry{states: map[*stateToken]any{}} }
 
+// setStack replaces the stack. The caller holds mu.
+func (r *Registry) setStack(stack []*MiddlewareDescriptor) {
+	r.stack = stack
+	r.hooked.Store(slices.ContainsFunc(stack, func(mw *MiddlewareDescriptor) bool {
+		return mw.SQLRead != nil || mw.SQLReadState != nil || mw.SQLWrite != nil || mw.SQLWriteState != nil
+	}))
+}
+
 // register appends `mw` (⇒ outermost) and returns an idempotent un-register fn.
 func (r *Registry) register(mw *MiddlewareDescriptor) func() {
 	r.mu.Lock()
-	r.stack = append(r.stack, mw)
+	r.setStack(append(r.stack, mw))
 	r.mu.Unlock()
 	return func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		for i, m := range r.stack {
 			if m == mw {
-				r.stack = append(r.stack[:i:i], r.stack[i+1:]...)
+				r.setStack(append(r.stack[:i:i], r.stack[i+1:]...))
 				return
 			}
 		}
@@ -168,7 +180,7 @@ func (r *Registry) register(mw *MiddlewareDescriptor) func() {
 // clear drops every registration (testing — the process-global reset).
 func (r *Registry) clear() {
 	r.mu.Lock()
-	r.stack = nil
+	r.setStack(nil)
 	r.mu.Unlock()
 }
 
@@ -267,10 +279,7 @@ func (r *Registry) copyStackOnly() *Registry {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	child := newRegistry()
-	if len(r.stack) > 0 {
-		child.stack = make([]*MiddlewareDescriptor, len(r.stack))
-		copy(child.stack, r.stack)
-	}
+	child.setStack(slices.Clone(r.stack))
 	// child.states deliberately starts EMPTY — NOT copied.
 	return child
 }

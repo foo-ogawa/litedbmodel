@@ -29,7 +29,8 @@ import (
 	"sync"
 
 	gomysql "github.com/go-sql-driver/mysql"
-	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 // DefaultPoolSize aligns the *sql.DB pool ceiling with the read plan's default concurrency (spec).
@@ -43,10 +44,11 @@ const DefaultPoolSize = 16
 // native). dsn e.g. "postgres://user:pass@host:port/db?sslmode=disable". The pool is sized to the
 // default plan concurrency so parallel read-relation dispatch (bc#23) has connections to spend.
 func OpenPostgres(dsn string) (*sql.DB, error) {
-	db, err := sql.Open("pgx", dsn)
+	config, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return nil, err
 	}
+	db := sql.OpenDB(pgConnector{stdlib.GetConnector(*config)})
 	db.SetMaxOpenConns(DefaultPoolSize)
 	if err := db.Ping(); err != nil {
 		return nil, err
@@ -124,6 +126,8 @@ func (d scpMysqlDriver) OpenConnector(name string) (driver.Connector, error) {
 // newScpMysqlConnector is the one constructor of a "mysql-scp" connector: from a DSN
 // ([scpMysqlDriver.OpenConnector]) or from a config the pool factory builds ([mysqlConfig]).
 func newScpMysqlConnector(cfg *gomysql.Config) (driver.Connector, error) {
+	// An UPDATE counts the rows its WHERE matched, as the other databases do, not the ones whose values changed.
+	cfg.ClientFoundRows = true
 	base, err := gomysql.NewConnector(cfg)
 	if err != nil {
 		return nil, err
@@ -160,10 +164,23 @@ type scpMysqlConn struct {
 	// unended: a COMMIT / ROLLBACK of this connection's own transaction failed, so the transaction may still
 	// be open. The pool drops such a connection ([scpMysqlConn.IsValid]).
 	unended bool
+	// stmts are the statements the connection keeps prepared ([scpMysqlConn.kept]), the least recently used first.
+	stmts []*mysqlStmt
 }
 
-func (c *scpMysqlConn) Prepare(query string) (driver.Stmt, error) { return c.base.Prepare(query) }
-func (c *scpMysqlConn) Close() error                              { return c.base.Close() }
+func (c *scpMysqlConn) Close() error { return c.base.Close() }
+
+func (c *scpMysqlConn) Prepare(query string) (driver.Stmt, error) {
+	return c.PrepareContext(context.Background(), query)
+}
+
+func (c *scpMysqlConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
+	s, err := c.prepare(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
 
 // ResetSession is what database/sql calls before it hands out a pooled connection: go-sql-driver answers
 // ErrBadConn there for one the server has closed, and the pool opens another.
@@ -287,7 +304,7 @@ func (c *scpMysqlConn) end(ctx context.Context, control string) error {
 // QueryContext intercepts ANY write that declares a RETURNING — create/createMany, upsert, update,
 // updateMany, delete — running it stripped and recovering its written rows with the SELECT
 // [buildMysqlReselect] derives (id range / conflict key / batch JSON key / the write's own WHERE),
-// atomically with the write. A non-RETURNING query forwards to the base driver.
+// atomically with the write. Any other runs prepared ([scpMysqlConn.kept]).
 func (c *scpMysqlConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	rs, err := buildMysqlReselect(query)
 	if err != nil {
@@ -296,14 +313,20 @@ func (c *scpMysqlConn) QueryContext(ctx context.Context, query string, args []dr
 	if rs != nil {
 		return c.atomically(ctx, func() (*memRows, error) { return c.returning(ctx, rs, args) })
 	}
-	if q, ok := c.base.(driver.QueryerContext); ok {
-		rows, err := q.QueryContext(ctx, query, args)
-		if err == driver.ErrSkip {
-			return c.queryViaStmt(ctx, query, args)
-		}
-		return rows, err
+	// go-sql-driver reads the result of a statement without arguments as text, where the server rounds a FLOAT to six
+	// digits; the runtime's statements all run prepared, so that a value does not depend on having arguments.
+	if len(args) == 0 && ctx.Value(runtimeStatement{}) == nil {
+		return c.base.(driver.QueryerContext).QueryContext(ctx, query, nil)
 	}
-	return c.queryViaStmt(ctx, query, args)
+	s, err := c.kept(ctx, query)
+	var refused *gomysql.MySQLError
+	if len(args) == 0 && errors.As(err, &refused) {
+		return c.base.(driver.QueryerContext).QueryContext(ctx, query, args) // one that cannot be prepared
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.QueryContext(ctx, args)
 }
 
 // returning runs one RETURNING emulation's steps (the caller makes them atomic).
@@ -312,7 +335,7 @@ func (c *scpMysqlConn) returning(ctx context.Context, rs *mysqlReselect, args []
 	// connection, inside the same transaction as the delete it describes). Every other write
 	// re-selects AFTER, keyed on what the write itself produced (id range / conflict key).
 	if rs.before {
-		rows, err := c.queryViaStmt(ctx, rs.selectSQL, bindReselect(rs.binds, args, 0, 0))
+		rows, err := c.queryKept(ctx, rs.selectSQL, bindReselect(rs.binds, args, 0, 0))
 		if err != nil {
 			return nil, err
 		}
@@ -320,7 +343,7 @@ func (c *scpMysqlConn) returning(ctx context.Context, rs *mysqlReselect, args []
 		if err != nil {
 			return nil, err
 		}
-		_, affected, err := c.execViaStmtWithAffected(ctx, rs.writeSQL, args)
+		_, affected, err := c.execCounted(ctx, rs.writeSQL, args)
 		if err != nil {
 			return nil, err
 		}
@@ -333,7 +356,7 @@ func (c *scpMysqlConn) returning(ctx context.Context, rs *mysqlReselect, args []
 	if rs.lockSQL != "" {
 		// UPDATE…RETURNING: recover the written rows by the keys locked BEFORE the write (never by the
 		// WHERE re-evaluated after it).
-		lockRows, err := c.queryViaStmt(ctx, rs.lockSQL, bindReselect(rs.lockBinds, args, 0, 0))
+		lockRows, err := c.queryKept(ctx, rs.lockSQL, bindReselect(rs.lockBinds, args, 0, 0))
 		if err != nil {
 			return nil, err
 		}
@@ -341,7 +364,7 @@ func (c *scpMysqlConn) returning(ctx context.Context, rs *mysqlReselect, args []
 		if err != nil {
 			return nil, err
 		}
-		if _, _, err := c.execViaStmtWithAffected(ctx, rs.writeSQL, args); err != nil {
+		if _, _, err := c.execCounted(ctx, rs.writeSQL, args); err != nil {
 			return nil, err
 		}
 		if len(keys.rows) == 0 {
@@ -353,7 +376,7 @@ func (c *scpMysqlConn) returning(ctx context.Context, rs *mysqlReselect, args []
 				keyArgs = append(keyArgs, driver.NamedValue{Ordinal: len(keyArgs) + 1, Value: v})
 			}
 		}
-		rows, err := c.queryViaStmt(ctx, keyedSelectSQL(rs, len(keys.rows)), keyArgs)
+		rows, err := c.queryKept(ctx, keyedSelectSQL(rs, len(keys.rows)), keyArgs)
 		if err != nil {
 			return nil, err
 		}
@@ -367,7 +390,7 @@ func (c *scpMysqlConn) returning(ctx context.Context, rs *mysqlReselect, args []
 		return recovered, nil
 	}
 	if rs.anchorSQL != "" {
-		anchor, err := c.queryViaStmt(ctx, rs.anchorSQL, nil)
+		anchor, err := c.queryKept(ctx, rs.anchorSQL, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -375,9 +398,7 @@ func (c *scpMysqlConn) returning(ctx context.Context, rs *mysqlReselect, args []
 			return nil, err
 		}
 	}
-	// go-sql-driver's ExecerContext returns driver.ErrSkip for a parameterized statement (it
-	// wants the prepared-statement path), so run the stripped write via a prepared statement.
-	lastID, affected, err := c.execViaStmtWithAffected(ctx, rs.writeSQL, args)
+	lastID, affected, err := c.execCounted(ctx, rs.writeSQL, args)
 	var dup *gomysql.MySQLError
 	if err != nil && rs.duplicateIsSkip && errors.As(err, &dup) && dup.Number == mysqlErDupEntry {
 		// An insert-or-ignore's duplicate key: the conflict it skips — it wrote nothing (only the
@@ -392,7 +413,7 @@ func (c *scpMysqlConn) returning(ctx context.Context, rs *mysqlReselect, args []
 	if written == 0 {
 		return &memRows{cols: []string{}}, nil
 	}
-	rows, err := c.queryViaStmt(ctx, rs.selectSQL, bindReselect(rs.binds, args, lastID, affected))
+	rows, err := c.queryKept(ctx, rs.selectSQL, bindReselect(rs.binds, args, lastID, affected))
 	if err != nil {
 		return nil, err
 	}
@@ -406,14 +427,13 @@ func (c *scpMysqlConn) returning(ctx context.Context, rs *mysqlReselect, args []
 	return recovered, nil
 }
 
-// ExecContext forwards to the base driver (writes never carry RETURNING on the exec/tx path), and
-// tracks the transaction state a tx-control statement changes ([scpMysqlConn.inTx]).
+// ExecContext runs a write that yields no rows (writes never carry RETURNING on the exec/tx path): prepared when it has
+// arguments, else as text. It tracks the transaction state a tx-control statement changes ([scpMysqlConn.inTx]).
 func (c *scpMysqlConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
-	e, ok := c.base.(driver.ExecerContext)
-	if !ok {
-		return nil, driver.ErrSkip
+	if len(args) > 0 {
+		return c.execKept(ctx, query, args)
 	}
-	res, err := e.ExecContext(ctx, query, args)
+	res, err := c.base.(driver.ExecerContext).ExecContext(ctx, query, nil)
 	switch effect := txControlEffect(query); {
 	case effect > 0 && err == nil:
 		c.inTx = true
@@ -425,21 +445,10 @@ func (c *scpMysqlConn) ExecContext(ctx context.Context, query string, args []dri
 	return res, err
 }
 
-// execViaStmtWithAffected prepares + executes a parameterized statement via the base driver's
-// statement path (used for the RETURNING-emulation INSERT, which the base ExecerContext skips),
-// returning the LAST_INSERT_ID and the affected-row count (for the AUTO_INCREMENT range re-select).
-func (c *scpMysqlConn) execViaStmtWithAffected(ctx context.Context, query string, args []driver.NamedValue) (int64, int64, error) {
-	stmt, err := c.prepareStmt(ctx, query)
-	if err != nil {
-		return 0, 0, err
-	}
-	defer stmt.Close()
-	var res driver.Result
-	if se, ok := stmt.(driver.StmtExecContext); ok {
-		res, err = se.ExecContext(ctx, args)
-	} else {
-		res, err = stmt.Exec(namedToValues(args)) //nolint:staticcheck
-	}
+// execCounted runs the write of a RETURNING, and returns the LAST_INSERT_ID and the affected-row count (for the
+// AUTO_INCREMENT range re-select).
+func (c *scpMysqlConn) execCounted(ctx context.Context, query string, args []driver.NamedValue) (int64, int64, error) {
+	res, err := c.execKept(ctx, query, args)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -994,58 +1003,6 @@ func (m *memRows) Next(dest []driver.Value) error {
 	copy(dest, m.rows[m.i])
 	m.i++
 	return nil
-}
-
-// queryViaStmt prepares + queries a parameterized statement via the base driver's statement path.
-func (c *scpMysqlConn) queryViaStmt(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
-	stmt, err := c.prepareStmt(ctx, query)
-	if err != nil {
-		return nil, err
-	}
-	// The statement must outlive the returned Rows; wrap so Close() releases both.
-	if sq, ok := stmt.(driver.StmtQueryContext); ok {
-		rows, err := sq.QueryContext(ctx, args)
-		if err != nil {
-			stmt.Close()
-			return nil, err
-		}
-		return &stmtRows{Rows: rows, stmt: stmt}, nil
-	}
-	rows, err := stmt.Query(namedToValues(args)) //nolint:staticcheck
-	if err != nil {
-		stmt.Close()
-		return nil, err
-	}
-	return &stmtRows{Rows: rows, stmt: stmt}, nil
-}
-
-func (c *scpMysqlConn) prepareStmt(ctx context.Context, query string) (driver.Stmt, error) {
-	if pc, ok := c.base.(driver.ConnPrepareContext); ok {
-		return pc.PrepareContext(ctx, query)
-	}
-	return c.base.Prepare(query)
-}
-
-func namedToValues(args []driver.NamedValue) []driver.Value {
-	out := make([]driver.Value, len(args))
-	for i, a := range args {
-		out[i] = a.Value
-	}
-	return out
-}
-
-// stmtRows keeps the owning prepared statement alive for the lifetime of the rows, closing both.
-type stmtRows struct {
-	driver.Rows
-	stmt driver.Stmt
-}
-
-func (r *stmtRows) Close() error {
-	err := r.Rows.Close()
-	if cerr := r.stmt.Close(); err == nil {
-		err = cerr
-	}
-	return err
 }
 
 // Ensure the base's resource cleanup is reachable (defensive; go-sql-driver implements io.Closer).

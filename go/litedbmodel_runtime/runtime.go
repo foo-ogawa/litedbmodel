@@ -6,7 +6,7 @@
 // seam + middleware (exec_context.go / middleware.go), connection routing / reader-writer pool /
 // writer-sticky / per-execution tx ownership (connection_routing.go / exec_context.go), de-box +
 // grouping (wire / grouping.go), the dialect strategy table (dialect.go) and the render-layer
-// placeholder resolution (leaf_transport.go finalizeSQL). Execution is NATIVE: a `bc generate`d
+// placeholder resolution (leaf_transport.go renderPlaceholders). Execution is NATIVE: a `bc generate`d
 // module drives the closed-set orchestration and calls the leaf handlers directly — there is no
 // generic IR interpreter and no litedbmodel-owned bundle/read-graph execution path.
 

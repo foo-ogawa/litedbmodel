@@ -6,11 +6,12 @@
 // pgx/mysql driver plugs into the same seam later, spec §10 language-axis + the deferred live
 // PG/MySQL cross-language pass).
 //
+//
 // Value marshalling at the boundary mirrors the TS reference:
-//   - a wire param is converted ONCE to a driver-bindable arg (driverValue); a record or a list is
+//   - a param is converted ONCE to a driver-bindable arg (bindArg / driverValue); a record or a list is
 //     JSON-serialized to a text param, preserving key order.
-//   - a result row column is read back as a bc Value (int64 for integers, float64, string, []byte
-//     → string, bool, nil) so the assembled result encodes identically to better-sqlite3's rows.
+//   - a result row column is read back in the driver's own type (row.go); the difference between the drivers is
+//     removed where the driver hands the value over (postgres.go), or in [scanCell].
 
 package litedbmodel_runtime
 
@@ -19,7 +20,6 @@ import (
 	"database/sql"
 	"fmt"
 	"strconv"
-	"time"
 	"unicode/utf8"
 
 	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
@@ -74,87 +74,217 @@ type TxDB interface {
 	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
 }
 
-// connSQLDB adapts an OWNED *sql.Conn to the [SQLDB] surface (Phase D / #94 tx restructure): every
-// statement — including the runtime's OWN BEGIN/COMMIT/ROLLBACK/SET tx-control — runs on the SAME one
-// owned pooled connection via the connection-bound ExecContext/QueryContext. This is what lets the
-// runtime issue tx-control as REAL SQL strings THROUGH the seam (middleware-visible), on the pinned
-// connection, without a *sql.Tx handle (whose BEGIN/Commit/Rollback are opaque method calls the seam
-// can't observe). A *sql.Conn is exactly ONE pooled connection held for its lifetime — the same
-// ownership guarantee a *sql.Tx gives — so concurrent transactions each own a DISTINCT connection.
-type connSQLDB struct {
-	conn *sql.Conn
-	ctx  context.Context //nolint:containedctx // the owned-conn seam rides the tx's Go ctx (§3)
-	// cache is the tx's per-connection prepared-statement cache (present ⇒ the tx-owned path reuses a
-	// *sql.Stmt bound to THIS *sql.Conn across the tx body; nil ⇒ prepare-per-call, byte-identical).
-	// Every cached stmt is closed at tx teardown (the handles are bound to conn and must not outlive it).
-	cache *txStmtCache
-}
+// runtimeStatement marks the context of a statement the runtime runs, as opposed to one the host runs on the same *sql.DB.
+type runtimeStatement struct{}
 
-func (c connSQLDB) Query(query string, args ...any) (*sql.Rows, error) {
-	return c.conn.QueryContext(c.ctx, query, args...)
-}
-
-func (c connSQLDB) Exec(query string, args ...any) (sql.Result, error) {
-	return c.conn.ExecContext(c.ctx, query, args...)
-}
-
-// queryCached reuses a tx-cached *sql.Stmt via PREPARE-ON-REPEAT (see [txStmtCache]): a statement runs
-// DIRECTLY on first sight and is prepared+reused only when it REPEATS within the tx. A prepare failure
-// (e.g. a driver that refuses to PREPARE a tx-control verb) FALLS BACK to a direct QueryContext — it
-// never fails a statement the direct path would have run (byte-identical).
-func (c connSQLDB) queryCached(query string, args []any) (*sql.Rows, error) {
-	if c.cache != nil {
-		if st, ok := c.cache.lookup(query); ok {
-			rows, qerr := st.QueryContext(c.ctx, args...)
-			if qerr != nil {
-				return nil, mapSqliteError(qerr)
-			}
-			return rows, nil
-		}
-		if cacheableStmt(query) {
-			if st, err := c.cache.prepareRepeat(c.ctx, query); err == nil && st != nil {
-				rows, qerr := st.QueryContext(c.ctx, args...)
-				if qerr != nil {
-					return nil, mapSqliteError(qerr)
-				}
-				return rows, nil
-			}
-		}
+// asRuntimeStatement marks goCtx (nil: a background one) as the context of the runtime's statements.
+func asRuntimeStatement(goCtx context.Context) context.Context {
+	if goCtx == nil {
+		goCtx = context.Background()
 	}
-	rows, err := c.conn.QueryContext(c.ctx, query, args...)
+	if goCtx.Value(runtimeStatement{}) != nil {
+		return goCtx
+	}
+	return context.WithValue(goCtx, runtimeStatement{}, true)
+}
+
+// statementConn is a connection of this package: it hands back the driver's own result. dialect names the placeholder
+// form the text is still to be rendered to; "" is a text that is final. The errors are already mapped
+// ([mapSqliteError]).
+type statementConn interface {
+	query(ctx context.Context, sql, dialect string, args []any) (result, error)
+	exec(ctx context.Context, sql, dialect string, args []any) (RunInfo, error)
+}
+
+// result is what a statement that yields rows answered: the driver's rows, or — a [Connection] the host supplied has
+// no other — rows received already. release gives the connection back once the rows are closed; failed says the
+// statement did not end well.
+type result struct {
+	rows     *sql.Rows
+	release  func(failed bool)
+	answered []wire.WireValue
+}
+
+func nothingToRelease(bool) {}
+
+// queryOn runs a statement that yields rows on conn.
+func queryOn(ctx context.Context, conn Connection, query, dialect string, args []any) (result, error) {
+	if s, ok := conn.(statementConn); ok {
+		return s.query(ctx, query, dialect, args)
+	}
+	rows, err := conn.Execute(renderPlaceholders(query, dialect), args)
+	return result{answered: rows}, err
+}
+
+// execOn runs a statement that yields no rows on conn.
+func execOn(ctx context.Context, conn Connection, query, dialect string, args []any) (RunInfo, error) {
+	if s, ok := conn.(statementConn); ok {
+		return s.exec(ctx, query, dialect, args)
+	}
+	return conn.Run(renderPlaceholders(query, dialect), args)
+}
+
+// executeOn runs a statement on conn and receives every row; the connection is free again when it returns.
+func executeOn(ctx context.Context, conn Connection, query string, args []any) ([]wire.WireValue, error) {
+	res, err := queryOn(ctx, conn, query, "", args)
+	if err != nil || res.rows == nil {
+		return res.answered, err
+	}
+	return scanRows(res)
+}
+
+// ownedConnection is ONE checked-out *sql.Conn: a transaction's, or a routed statement's.
+type ownedConnection struct {
+	conn  *sql.Conn
+	cache *txStmtCache // the statements prepared on conn; nil when there are none to keep
+}
+
+func (c *ownedConnection) Execute(query string, args []any) ([]wire.WireValue, error) {
+	return executeOn(context.Background(), c, query, args)
+}
+
+func (c *ownedConnection) Run(query string, args []any) (RunInfo, error) {
+	return c.exec(context.Background(), query, "", args)
+}
+
+func (c *ownedConnection) query(ctx context.Context, query, dialect string, args []any) (result, error) {
+	query = renderPlaceholders(query, dialect)
+	if st := c.cache.stmtFor(ctx, query); st != nil {
+		return rowsOf(st.QueryContext(ctx, args...))
+	}
+	return rowsOf(c.conn.QueryContext(ctx, query, args...))
+}
+
+func (c *ownedConnection) exec(ctx context.Context, query, dialect string, args []any) (RunInfo, error) {
+	query = renderPlaceholders(query, dialect)
+	if st := c.cache.stmtFor(ctx, query); st != nil {
+		return writeSummary(st.ExecContext(ctx, args...))
+	}
+	return writeSummary(c.conn.ExecContext(ctx, query, args...))
+}
+
+// rowsOf and writeSummary are a driver call's outcome in the runtime's terms.
+func rowsOf(rows *sql.Rows, err error) (result, error) {
 	if err != nil {
-		return nil, mapSqliteError(err)
+		return result{}, mapSqliteError(err)
 	}
-	return rows, nil
+	return result{rows: rows, release: nothingToRelease}, nil
 }
 
-// execCached reuses a tx-cached *sql.Stmt via PREPARE-ON-REPEAT for a write; on first sight (or a
-// prepare failure) it runs directly via ExecContext (byte-identical). Tx-control (BEGIN/COMMIT/
-// ROLLBACK/SET) is excluded by cacheableStmt and always runs directly.
-func (c connSQLDB) execCached(query string, args []any) (sql.Result, error) {
-	if c.cache != nil {
-		if st, ok := c.cache.lookup(query); ok {
-			res, eerr := st.ExecContext(c.ctx, args...)
-			if eerr != nil {
-				return nil, mapSqliteError(eerr)
-			}
-			return res, nil
-		}
-		if cacheableStmt(query) {
-			if st, err := c.cache.prepareRepeat(c.ctx, query); err == nil && st != nil {
-				res, eerr := st.ExecContext(c.ctx, args...)
-				if eerr != nil {
-					return nil, mapSqliteError(eerr)
-				}
-				return res, nil
-			}
-		}
-	}
-	res, err := c.conn.ExecContext(c.ctx, query, args...)
+// LastInsertId fails on a driver without one (PostgreSQL), which is not a failure of the write: its value is then 0.
+func writeSummary(res sql.Result, err error) (RunInfo, error) {
 	if err != nil {
-		return nil, mapSqliteError(err)
+		return RunInfo{}, mapSqliteError(err)
 	}
-	return res, nil
+	changes, err := res.RowsAffected()
+	if err != nil {
+		return RunInfo{}, mapSqliteError(err)
+	}
+	lastInsert, _ := res.LastInsertId()
+	return RunInfo{Changes: changes, LastInsertRowid: lastInsert}, nil
+}
+
+// bindArgs converts a statement's params to the args the driver binds, in place. A list is a PostgreSQL array
+// there and one JSON array text elsewhere; a list of tuples (a composite key set) is one JSON text on every dialect,
+// because PostgreSQL expands it with json_array_elements. A nil list is an empty one. arrays says whether an arg is a
+// PostgreSQL array.
+func bindArgs(args []any, dialect string) (arrays bool, err error) {
+	for i, v := range args {
+		switch t := v.(type) {
+		case nil, string, int64, bool:
+			continue
+		case float64:
+			args[i] = wholeAsInt(t)
+			continue
+		case *float64:
+			args[i] = nil
+			if t != nil {
+				args[i] = wholeAsInt(*t)
+			}
+			continue
+		case wire.WireValue:
+			args[i] = leafParam(t, dialect)
+		case []int64:
+			args[i], err = bindList(t, dialect)
+		case []string:
+			args[i], err = bindList(t, dialect)
+		case []bool:
+			args[i], err = bindList(t, dialect)
+		case []float64:
+			list := make([]any, len(t))
+			for j, f := range t {
+				list[j] = wholeAsInt(f)
+			}
+			args[i], err = bindList(list, dialect)
+		case []any:
+			args[i], err = bindList(t, dialect)
+		case [][]any:
+			args[i], err = jsonList(t)
+		}
+		if err != nil {
+			return false, err
+		}
+		arrays = arrays || pgArrayType(args[i]) != ""
+	}
+	return arrays, nil
+}
+
+// wholeAsInt binds a whole number as int64 whichever numeric kind carries it ([driverValue]).
+func wholeAsInt(f float64) any {
+	if n, ok := wholeInt64(f); ok {
+		return n
+	}
+	return f
+}
+
+func bindList[E any](list []E, dialect string) (any, error) {
+	if dialect != "postgres" {
+		return jsonList(list)
+	}
+	if list == nil {
+		return []E{}, nil
+	}
+	return list, nil
+}
+
+func jsonList[E any](list []E) (any, error) {
+	text, err := appendJSONList(nil, list)
+	return string(text), err
+}
+
+func appendJSONList[E any](b []byte, list []E) (_ []byte, err error) {
+	b = append(b, '[')
+	for i, e := range list {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		if b, err = appendJSONArg(b, e); err != nil {
+			return nil, err
+		}
+	}
+	return append(b, ']'), nil
+}
+
+// appendJSONArg appends a list's element in the form [appendJSON] gives its wire value.
+func appendJSONArg(b []byte, v any) ([]byte, error) {
+	switch t := v.(type) {
+	case nil:
+		return append(b, "null"...), nil
+	case string:
+		return appendJSONString(b, t), nil
+	case int64:
+		return strconv.AppendInt(b, t, 10), nil
+	case float64:
+		if n, ok := wholeInt64(t); ok {
+			return strconv.AppendInt(b, n, 10), nil
+		}
+		return strconv.AppendFloat(b, t, 'g', -1, 64), nil
+	case bool:
+		return strconv.AppendBool(b, t), nil
+	case []any:
+		return appendJSONList(b, t)
+	}
+	return nil, fmt.Errorf("a list param holds a %T, which has no JSON form", v)
 }
 
 // driverValue converts one wire value to the arg the driver binds, once. A scalar binds as its Go value;
@@ -217,161 +347,4 @@ func appendJSON(b []byte, w wire.WireValue) []byte {
 		return append(b, '}')
 	}
 	return append(b, "null"...)
-}
-
-// scanCell converts one scanned column (database/sql's dynamic type) to its wire cell, matching the
-// TS row encoding: an INTEGER column stays an exact int64 (the wire carries int and float as DISTINCT
-// kinds, so a column declared `Int` cannot be satisfied by a float), real → float, bool → bool,
-// text/[]byte → string, NULL → null. (The bc-int / `$bigint` encoding is reserved for render-path
-// arithmetic values, not rows.) A time cell depends on its column too, so scanRows renders it ([timeText]).
-func scanCell(v any) wire.WireValue {
-	switch t := v.(type) {
-	case nil:
-		return wire.WireNull()
-	case int64:
-		return wire.WireInt(t)
-	case float64:
-		return wire.WireFloat(t)
-	case bool:
-		return wire.WireBool(t)
-	case []byte:
-		return wire.WireStr(string(t))
-	case string:
-		return wire.WireStr(t)
-	default:
-		return wire.WireStr(fmt.Sprintf("%v", t))
-	}
-}
-
-// timeText is the canonical text of a time cell, the SAME one the rust driver's pg_cell_to_wire emits and
-// PostgreSQL prints: the UTC wall clock `YYYY-MM-DD HH:MM:SS`, with its sub-second digits (at most 6, no
-// trailing zero) when it has any — NOT Go's default `%v` (`… +0000 UTC`), a driver-native rendering below
-// the v2 date→canonical-string read contract. A DATE column's cell is its date; SQLite types no value, so
-// one that holds a time of day keeps it.
-func timeText(t time.Time, isDate bool) string {
-	t = t.UTC()
-	if isDate && t.Equal(t.Truncate(24*time.Hour)) {
-		return t.Format("2006-01-02")
-	}
-	return t.Format("2006-01-02 15:04:05.999999")
-}
-
-// dateColumns reports which columns of the result set the driver types as DATE.
-func dateColumns(rows *sql.Rows) ([]bool, error) {
-	types, err := rows.ColumnTypes()
-	if err != nil {
-		return nil, mapSqliteError(err)
-	}
-	out := make([]bool, len(types))
-	for i, ct := range types {
-		out[i] = ct.DatabaseTypeName() == "DATE"
-	}
-	return out, nil
-}
-
-// queryRows runs a SELECT/RETURNING statement and returns the rows as wire rows (column order
-// preserved), or a mapped SqlFailure. db.Query PREPAREs a fresh statement per call; the cached seam
-// ([cachedSQLDB]) reuses a prepared *sql.Stmt instead (byte-identical rows, one fewer prepare
-// round-trip).
-func queryRows(db SQLDB, query string, args []any) ([]wire.WireValue, error) {
-	if c, ok := db.(cachedSQLDB); ok {
-		rows, err := c.queryCached(query, args)
-		if err != nil {
-			return nil, err // already mapped by queryCached
-		}
-		return scanRows(rows)
-	}
-	rows, err := db.Query(query, args...)
-	if err != nil {
-		return nil, mapSqliteError(err)
-	}
-	return scanRows(rows)
-}
-
-// scanRows drains a *sql.Rows into wire rows (the shared scan the cached + uncached paths use). It
-// closes rows before returning (both paths hand it ownership).
-func scanRows(rows *sql.Rows) ([]wire.WireValue, error) {
-	defer rows.Close()
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil, mapSqliteError(err)
-	}
-	// One reusable scan-target pair for the whole result set (raw cells + their pointers): rows.Scan
-	// overwrites raw[i] each row, and scanCell copies the cell out into the wire row immediately, so the
-	// same backing arrays serve every row.
-	raw := make([]any, len(cols))
-	ptrs := make([]any, len(cols))
-	for i := range raw {
-		ptrs[i] = &raw[i]
-	}
-	var isDate []bool // which columns are DATE, looked up at the first time cell
-	var out []wire.WireValue
-	for rows.Next() {
-		if err := rows.Scan(ptrs...); err != nil {
-			return nil, mapSqliteError(err)
-		}
-		fields := make([]wire.WireField, len(cols))
-		for i, c := range cols {
-			// The pgx and SQLite drivers scan a TIMESTAMP/DATE column as a native time.Time (MySQL returns
-			// these as text).
-			if t, ok := raw[i].(time.Time); ok {
-				if isDate == nil {
-					if isDate, err = dateColumns(rows); err != nil {
-						return nil, err
-					}
-				}
-				fields[i] = wire.WireField{Key: c, Val: wire.WireStr(timeText(t, isDate[i]))}
-				continue
-			}
-			fields[i] = wire.WireField{Key: c, Val: scanCell(raw[i])}
-		}
-		out = append(out, wire.WireRowOf(fields))
-	}
-	if err := rows.Err(); err != nil {
-		return nil, mapSqliteError(err)
-	}
-	if out == nil {
-		out = []wire.WireValue{}
-	}
-	return out, nil
-}
-
-// execWrite runs a non-returning write and returns (rowsAffected, lastInsertRowid), or a mapped
-// SqlFailure. Mirrors better-sqlite3's `run` → {changes, lastInsertRowid}. db.Exec PREPAREs a fresh
-// statement per call; the cached seam ([cachedSQLDB]) reuses a prepared *sql.Stmt instead.
-func execWrite(db SQLDB, query string, args []any) (changes int64, lastInsert int64, err error) {
-	if c, ok := db.(cachedSQLDB); ok {
-		res, e := c.execCached(query, args)
-		if e != nil {
-			return 0, 0, e
-		}
-		return writeSummary(res)
-	}
-	res, e := db.Exec(query, args...)
-	if e != nil {
-		return 0, 0, mapSqliteError(e)
-	}
-	return writeSummary(res)
-}
-
-// writeSummary reads a write's counts. LastInsertId fails on a driver without one (PostgreSQL), which is not a
-// failure of the write: its value is then 0.
-func writeSummary(res sql.Result) (changes int64, lastInsert int64, err error) {
-	changes, err = res.RowsAffected()
-	if err != nil {
-		return 0, 0, mapSqliteError(err)
-	}
-	lastInsert, _ = res.LastInsertId()
-	return changes, lastInsert, nil
-}
-
-// cachedSQLDB is a [SQLDB] that ALSO offers prepared-statement-cached execution: queryCached /
-// execCached reuse a cached *sql.Stmt for the SQL instead of re-preparing per call. The connection
-// adapters that own a stmt cache (the non-tx *sql.DB path, the tx-owned *sql.Conn path) implement it;
-// queryRows / execWrite prefer it and map driver errors themselves. Returned errors are ALREADY
-// mapped (mapSqliteError) so the seam surfaces the SAME failure shape as the uncached path.
-type cachedSQLDB interface {
-	SQLDB
-	queryCached(query string, args []any) (*sql.Rows, error)
-	execCached(query string, args []any) (sql.Result, error)
 }

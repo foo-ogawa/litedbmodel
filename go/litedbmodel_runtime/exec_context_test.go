@@ -191,7 +191,7 @@ func TestWithTransactionDecidedRollbackReturnsValue(t *testing.T) {
 // #216 — a ctx that reaches ConnectionFor's LAST step with no primary db is a WIRING bug, and it fails
 // closed like every other resolution failure in this seam: the [failingConnection] the function already
 // carries an unknown-named-DB error on. Handing back a dbConnection over a nil db instead deferred the
-// bug to a nil-pointer dereference inside queryRows — a SIGSEGV that names neither the ctx nor the
+// bug to a nil-pointer dereference inside database/sql — a SIGSEGV that names neither the ctx nor the
 // reason and, being a panic, takes the whole test binary down with it, so every gate after it stops
 // reporting. This drives the PRODUCTION seam ([Execute] / [Run] → ConnectionFor), not the resolver in
 // isolation, because the surfacing is what the fix is about: the error must arrive as a return value.
@@ -237,8 +237,8 @@ func TestConnectionForResolution(t *testing.T) {
 		if !ok {
 			t.Fatalf("tx ctx ConnectionFor must be the settle guard")
 		}
-		if _, ok := g.conn.(txConnection); !ok {
-			t.Errorf("the settle guard must wrap the owned txConnection")
+		if _, ok := g.conn.(*ownedConnection); !ok {
+			t.Errorf("the settle guard must wrap the owned connection")
 		}
 		return 0, nil
 	})

@@ -147,7 +147,7 @@ func resetIso(t *testing.T, db *sql.DB, intType string) {
 // readIsoRows reads (id, worker) rows sorted by id (worker != 999, filtering any pre-seed).
 func readIsoRows(t *testing.T, db SQLDB) [][2]int64 {
 	t.Helper()
-	rows, err := queryRows(db, fmt.Sprintf("SELECT id, worker FROM %s WHERE worker <> 999", isoTbl), nil)
+	rows, err := executeOn(asRuntimeStatement(nil), newDBConnection(db), fmt.Sprintf("SELECT id, worker FROM %s WHERE worker <> 999", isoTbl), nil)
 	if err != nil {
 		t.Fatalf("read rows: %v", err)
 	}
@@ -375,14 +375,7 @@ func isolationBehavior(t *testing.T, db *sql.DB, dialect string) {
 // retryPgWriteSkew — two concurrent SERIALIZABLE txs each read the sum then write their own row;
 // PG raises 40001 on the loser. With retryOnError the loser re-runs the WHOLE boundary and BOTH
 // eventually commit. Proven behaviorally (both rows present) + the retry actually fired (>2 BeginTx).
-// `typedOnly` disables the message-substring fallback in IsRetryableTxError so the run PROVES the
-// typed-code path (errors.As on the concrete *pgconn.PgError, reachable via SqlFailure.Unwrap())
-// classifies the live 40001 on its own — the regression guard the audit demanded.
-func retryPgWriteSkew(t *testing.T, db *sql.DB, sink *recSink, typedOnly bool) {
-	if typedOnly {
-		disableRetryStringFallback = true
-		defer func() { disableRetryStringFallback = false }()
-	}
+func retryPgWriteSkew(t *testing.T, db *sql.DB, sink *recSink) {
 	if _, err := db.Exec(fmt.Sprintf("DELETE FROM %s", isoTbl)); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
@@ -432,18 +425,12 @@ func retryPgWriteSkew(t *testing.T, db *sql.DB, sink *recSink, typedOnly bool) {
 	if begins <= 2 {
 		t.Errorf("PG retry: the retry must have fired (>2 BEGIN for 2 workers), got begins=%d", begins)
 	}
-	t.Logf("PG write-skew retry (typedOnly=%v): both committed after %d BEGIN (retry absorbed 40001)", typedOnly, begins)
+	t.Logf("PG write-skew retry: both committed after %d BEGIN (retry absorbed 40001)", begins)
 }
 
 // retryMysqlDeadlock — two concurrent txs update two rows in OPPOSITE order → InnoDB deadlock (1213);
-// the loser retries and BOTH commit. `typedOnly` disables the string fallback so the run PROVES the
-// typed-code path (errors.As on the concrete *mysql.MySQLError via SqlFailure.Unwrap()) classifies
-// the live 1213 on its own.
-func retryMysqlDeadlock(t *testing.T, db *sql.DB, sink *recSink, typedOnly bool) {
-	if typedOnly {
-		disableRetryStringFallback = true
-		defer func() { disableRetryStringFallback = false }()
-	}
+// the loser retries and BOTH commit. The deadlock must fire: it is what the classification by errno is shown on.
+func retryMysqlDeadlock(t *testing.T, db *sql.DB, sink *recSink) {
 	if _, err := db.Exec(fmt.Sprintf("DELETE FROM %s", isoTbl)); err != nil {
 		t.Fatalf("clear: %v", err)
 	}
@@ -458,8 +445,7 @@ func retryMysqlDeadlock(t *testing.T, db *sql.DB, sink *recSink, typedOnly bool)
 
 	// Run the deadlock scenario, repeating up to N rounds until a retry actually fires (a deadlock
 	// raced). A two-party barrier (firstDone) ensures BOTH workers hold their first row-lock before
-	// either grabs the second → InnoDB detects the cycle and raises 1213 on the loser. When typedOnly,
-	// a genuine deadlock MUST race so the typed classifier is truly exercised.
+	// either grabs the second → InnoDB detects the cycle and raises 1213 on the loser.
 	deadlockFired := false
 	for round := 0; round < 25 && !deadlockFired; round++ {
 		sink.reset()
@@ -507,14 +493,11 @@ func retryMysqlDeadlock(t *testing.T, db *sql.DB, sink *recSink, typedOnly bool)
 		begins, _, _ := sink.txControlCounts()
 		if begins > 2 {
 			deadlockFired = true
-			t.Logf("MySQL deadlock retry (typedOnly=%v): both committed after %d BEGIN (retry absorbed 1213)", typedOnly, begins)
+			t.Logf("MySQL deadlock retry: both committed after %d BEGIN (retry absorbed 1213)", begins)
 		}
 	}
-	if typedOnly && !deadlockFired {
-		t.Errorf("MySQL typed-path proof inconclusive: no deadlock raced in 25 rounds (cannot confirm the typed 1213 classifier fired)")
-	}
 	if !deadlockFired {
-		t.Logf("MySQL deadlock retry: no deadlock raced (both committed serially); typed path unexercised this run")
+		t.Errorf("no deadlock raced in 25 rounds")
 	}
 }
 
@@ -615,11 +598,7 @@ func TestTxBoundaryPostgres(t *testing.T) {
 	resetIso(t, db, "INTEGER")
 	isolationBehavior(t, db, "postgres")
 	resetIso(t, db, "INTEGER")
-	retryPgWriteSkew(t, db, sink, false)
-	resetIso(t, db, "INTEGER")
-	// REGRESSION (audit #83): the TYPED-code path alone (string fallback disabled) must classify the
-	// live 40001 — proving errors.As reaches the concrete *pgconn.PgError through SqlFailure.Unwrap().
-	retryPgWriteSkew(t, db, sink, true)
+	retryPgWriteSkew(t, db, sink)
 	resetIso(t, db, "INTEGER")
 	nonRetryableDoesNotRetry(t, db, sink, "postgres")
 	resetIso(t, db, "INTEGER")
@@ -642,11 +621,7 @@ func TestTxBoundaryMysql(t *testing.T) {
 	resetIso(t, db, "INT")
 	isolationBehavior(t, db, "mysql")
 	resetIso(t, db, "INT")
-	retryMysqlDeadlock(t, db, sink, false)
-	resetIso(t, db, "INT")
-	// REGRESSION (audit #83): the TYPED-code path alone (string fallback disabled) must classify the
-	// live 1213 — proving errors.As reaches the concrete *mysql.MySQLError through SqlFailure.Unwrap().
-	retryMysqlDeadlock(t, db, sink, true)
+	retryMysqlDeadlock(t, db, sink)
 	resetIso(t, db, "INT")
 	nonRetryableDoesNotRetry(t, db, sink, "mysql")
 	resetIso(t, db, "INT")
