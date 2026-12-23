@@ -507,7 +507,6 @@ function returnsRows(sql: string): boolean {
  * Whether a statement may be re-sent after a connection error is a different question:
  * {@link isResendableStatement}.
  */
-// @implements FR-406
 export function isReadOnlyStatement(sql: string): boolean {
   if (/\bfor\s+(update|share|no\s+key\s+update|key\s+share)\b|\block\s+in\s+share\s+mode\b|\binto\b/i.test(sql)) return false;
   if (/^\s*(with|explain)\b/i.test(sql)) return !/\b(insert|update|delete|merge)\b/i.test(sql);
@@ -533,6 +532,7 @@ const PAREN_KEYWORDS = new Set([
  * `"quoted"` or `` `backticked` `` — followed by `(`, other than a bare {@link PAREN_KEYWORDS} word. When
  * unsure the answer is "not resendable" (a `(` after a name inside a string literal or comment also counts).
  */
+// @implements FR-406
 export function isResendableStatement(sql: string): boolean {
   if (!isReadOnlyStatement(sql)) return false;
   for (const m of sql.matchAll(/(\.\s*)?("(?:[^"]|"")*"|`(?:[^`]|``)*`|[A-Za-z_][A-Za-z0-9_$]*)\s*\(/g)) {

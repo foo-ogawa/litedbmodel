@@ -125,7 +125,6 @@ class SqliteConnection implements DBConnection {
     return runStatement(this.db, sql, convertParams(params || []));
   }
 
-  // @implements FR-312
   release(_error?: Error | boolean): void {
     this.giveBack();
   }
@@ -219,6 +218,7 @@ export class SqliteDriver implements DBDriver {
    * Take the connection. SQLite has one, so callers get it one at a time in the order they ask (overlapping
    * transactions run one after the other), and wait as long as for a pooled one: `DBConfig.timeout`.
    */
+  // @implements FR-312
   async getConnection(): Promise<DBConnection> {
     const ahead = this.queue;
     let settle!: () => void;

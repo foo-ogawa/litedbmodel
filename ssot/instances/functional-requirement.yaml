@@ -972,7 +972,7 @@ relationNotes: []
 id: FR-511
 level: L1
 name: "prepared statement は指定のとおりに使う"
-description: "PostgreSQL の DBModel は同じ文の 2 回目から prepared statement を使い、preparedStatements: false で使わない。生成コードは preparedStatements: true の時だけ使う。"
+description: "PostgreSQL の DBModel は同じ文の 2 回目から prepared statement を使い、preparedStatements: false で使わない。準備するのは 1000 種類の文までで、複数の文をつないだ物は準備しない。生成コードは preparedStatements: true の時だけ使う。"
 type: functional
 priority: must
 category: connection
@@ -1252,7 +1252,7 @@ priority: must
 category: condition
 acceptanceCriteria:
   - id: FR-704-01
-    description: "特殊文字を含む語が、その文字を含む行だけに一致する"
+    description: "特殊文字を含む語が、その文字を含む行だけに一致する。SQLite では条件に ESCAPE を書いた時に限る"
     verificationMethod: test
 implementsTargets: []
 satisfiesTargets: []
