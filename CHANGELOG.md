@@ -346,7 +346,8 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 - 生成（2.2.0〜2.3.12）: `select` に関連のキー列が無いと、`with` で指定した関連がエラーにならず空で返っていた。生成の時にエラーにするよう修正した。
   エラーになった場合は、表示されたキー列を `select` に加えて生成し直す（#448）。
 - 生成したコードの関連（生成し直した後、#455）:
-  - PostgreSQL: NUMERIC の列を子の側のキーにした関連が、`operator does not exist: numeric = text` で失敗していた。読めるよう修正した。
+  - PostgreSQL（2.3.12）: UUID・NUMERIC（DECIMAL）の列をキーにした関連が、`operator does not exist: uuid = text`・`numeric = text` のエラーになっていた。
+    読めるよう修正した。誤った値は返していないので、データの確認は不要（#457）。
   - Go・Python: 端数のある小数と文字列のキー（`1.5` と `"1.5"`）の子が、付いていなかった。ほかの言語と同じく付くよう修正した。
   - 数・真偽の列を親、文字列の列を子にした関連は、DB と言語によって子が付かないか失敗する。生成の時に、その関連の名前を挙げて警告する。
     2 つの列を同じ型で宣言する。
