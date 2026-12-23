@@ -301,12 +301,14 @@ def _retry_pg_write_skew(driver, sink, wrapped):
     errs = [None, None]
 
     def worker(i):
+        waited = False
+
         def body():
+            nonlocal waited
             execute(current_context(ctx), f"SELECT COALESCE(SUM(seq),0) AS s FROM {ISO_TBL}", [])  # write-skew read set
-            try:
+            if not waited:  # a retry runs alone
+                waited = True
                 barrier.wait(timeout=10)
-            except Exception:
-                pass
             _statement(wrapped, current_context(ctx), f"UPDATE {ISO_TBL} SET seq = seq + 1 WHERE id = $1", [i + 1])
             return 0
         try:

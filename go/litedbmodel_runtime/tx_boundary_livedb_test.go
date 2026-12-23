@@ -389,14 +389,17 @@ func retryPgWriteSkew(t *testing.T, db *sql.DB, sink *recSink) {
 	o.Isolation = IsolationSerializable
 	o.RetryDurationMs = 5
 
-	barrier := make(chan struct{})
-	var once sync.Once
+	// Neither worker writes before both have read: only then does each miss the write of the other. A retry does not wait.
+	var bothRead sync.WaitGroup
+	bothRead.Add(2)
 	var wg sync.WaitGroup
 	errs := make([]error, 2)
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
+			read := sync.OnceFunc(bothRead.Done)
+			defer read() // a worker that fails before it reads does not hold the other up
 			_, e := Transaction(ctx, "postgres", o, func(txCtx *ExecutionContext) (int, error) {
 				// Read the sum of both rows (the write-skew read set).
 				rows, err := Execute(txCtx, fmt.Sprintf("SELECT COALESCE(SUM(seq),0) AS s FROM %s", isoTbl), nil, ReadIntent())
@@ -404,8 +407,8 @@ func retryPgWriteSkew(t *testing.T, db *sql.DB, sink *recSink) {
 					return 0, err
 				}
 				_ = rows
-				once.Do(func() { close(barrier) })
-				<-barrier
+				read()
+				bothRead.Wait()
 				// Write our own row based on the read set → write-skew (PG placeholder = $1).
 				_, err = Run(txCtx, fmt.Sprintf("UPDATE %s SET seq = seq + 1 WHERE id = $1", isoTbl), []any{int64(i + 1)}, WriteIntent())
 				return 0, err
