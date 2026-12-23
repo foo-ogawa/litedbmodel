@@ -1,7 +1,7 @@
 //! litedbmodel v2 SCP — the **tx-completeness contract** (Phase B / #82, rust port of
 //! `src/scp/tx-options.ts`): the [`TransactionOptions`] shape + defaults, the [`IsolationLevel`]
 //! enum + per-dialect isolation-level SQL, the retryable-error classifier, and the write=tx guard
-//! errors ([`WriteOutsideTransactionError`] / [`WriteInReadOnlyContextError`]).
+//! failures (`write_outside_transaction`, `write_in_read_only_context`; [`check_write_allowed`]).
 //!
 //! This is the rust mirror of the Phase B **API REFERENCE** (`tx-options.ts`, #81): the option
 //! field names + defaults, guard-error semantics, isolation-level→SQL mapping per dialect,
@@ -9,7 +9,7 @@
 //! dialect-neutral and driver-agnostic on purpose: [`crate::exec_context::transaction`] consumes it;
 //! nothing here touches a connection. It layers the options/guards/retry/isolation on top of the
 //! Phase A [`crate::exec_context::ExecutionContext`] + owned-connection ownership
-//! ([`crate::exec_context::with_transaction_decided`]); it does NOT re-implement connection
+//! ([`crate::exec_context::transaction_decided`]); it does NOT re-implement connection
 //! ownership. It mirrors v1 `litedbmodel.rs` `transaction_with_options` (`handler.rs:216`) + the v1
 //! `TransactionOptions` (`types.rs:299`) + the write=tx guard (`model.rs:1045`) but on the SCP seam.
 
@@ -78,7 +78,7 @@ impl Dialect {
 ///
 /// With no `isolation`, every dialect emits a single bare `BEGIN` (the Phase A behavior).
 ///
-/// NB: the actual `BEGIN` is issued by the driver's [`crate::driver::Driver::begin_tx`] (which owns
+/// NB: the actual `BEGIN` is issued by [`crate::exec_context::transaction`] (which owns
 /// the connection). So this returns the PRELUDE statements to run on the owned connection BEFORE the
 /// tx body — for PG the isolation-aware BEGIN REPLACES the plain BEGIN, for MySQL the SET precedes
 /// the plain BEGIN. The runtime uses [`isolation_prelude`] (the driver-facing split) to bridge the
@@ -107,9 +107,9 @@ pub fn begin_statements(
     }
 }
 
-/// The isolation prelude split into (before-BEGIN, after-BEGIN) statements the driver runs around
-/// its own `BEGIN` (Phase B / #82). This is the DRIVER-facing form of [`begin_statements`]: because
-/// each driver's [`crate::driver::Driver::begin_tx`] issues the plain `BEGIN` itself, the isolation
+/// The isolation prelude split into (before-BEGIN, after-BEGIN) statements that run around
+/// the `BEGIN` (Phase B / #82). This is the split form of [`begin_statements`]: because
+/// [`crate::exec_context::transaction`] issues the plain `BEGIN` itself, the isolation
 /// SET is delivered as prelude statements it runs BEFORE (MySQL — the SET scopes the next tx) or
 /// AFTER (Postgres — the SET is valid as the first in-tx statement) that `BEGIN`.
 ///

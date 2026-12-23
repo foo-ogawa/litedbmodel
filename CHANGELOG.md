@@ -185,7 +185,7 @@ let users = blocking::run(&ctx, find_users())?;                  // 新（同期
 | `ExecutionContext<'a, 't>` | `ExecutionContext`（値。複製して thread・task に渡せる） |
 | `with_ambient_transaction`・`with_transaction`・`with_transaction_decided`・`with_transaction_decided_isolated`・`transaction_on`・`transaction_decided_on` | `transaction`・`transaction_decided`（名前付きの DB は `ctx.with_connection_name(…)`） |
 | `transaction(&ctx, dialect, &options, \|tx\| …)` | 本体が future を返す。同期のコードからは `blocking::transaction` |
-| `seam_execute`・`seam_run`・`raw_execute`・`raw_query`・`execute_sql`・`exec_ddl`・`build_routing_config`・`MysqlDriver::connect` | 同じ引数で `async` |
+| `seam_execute`・`seam_run`・`raw_execute`・`raw_query`・`exec_ddl`・`build_routing_config`・`MysqlDriver::connect` | 同じ引数で `async` |
 | `run_guarded` | 無し。書き込みの確認は、生成コードの関数が行う |
 | `trait SqlHook` の `fn wrap(…, next: &SqlNext)` | `async fn wrap(…, next: Next<'_>)`。中で `next.run(sql, params).await` を呼ぶ |
 | `SqlHookFn`・`Middleware`・`MiddlewareChain`・`MiddlewareDescriptor`・`register_middleware` | `SqlHook` を実装した型を、`create_middleware`・`use_middleware` に渡す |
@@ -197,7 +197,8 @@ let users = blocking::run(&ctx, find_users())?;                  // 新（同期
 
 - tokio が、SQLite だけを使う場合にも必要になる（機能は `rt` と `sync` だけ）。`livedb` を付けた時の依存から、chrono・rust_decimal・
   deadpool-postgres が無くなり、jiff が増えた。
-- 接続の上限（`max_pool`、既定 16）は、tokio の runtime ごとになる。actix-web のように worker の数だけ runtime を作る場合は、
+- 接続の上限（`max_pool`。既定は、接続の文字列から作ると 16、`ConnectionConfig` から作ると 10）は、tokio の runtime ごとになる。
+  actix-web のように worker の数だけ runtime を作る場合は、
   「DB に許す本数 ÷ runtime の数」を `max_pool` にする。runtime が 1 つのアプリ（axum など）では変わらない。
 - COMMIT の後の読み取りを書き込み用の DB に送る範囲が、thread ごとから、`for_routing` が返す文脈ごとになる。`for_routing` は、
   アプリで 1 回でなく、要求ごとに呼ぶ。

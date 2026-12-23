@@ -84,7 +84,7 @@ pub(crate) fn placeholder_positions(sql: &str) -> impl Iterator<Item = usize> + 
     })
 }
 
-/// Rewrite each placeholder ([`placeholder_positions`]) to the dialect placeholder form: PostgreSQL `$N`,
+/// Rewrite each placeholder to the dialect placeholder form: PostgreSQL `$N`,
 /// MySQL/SQLite keep `?`.
 pub fn render_placeholders(sql: &str, dialect_name: &str) -> String {
     if dialect_name != "postgres" {
@@ -141,10 +141,7 @@ fn resolve_pg_array_cast(sql: &str, values: &[Value]) -> String {
 /// final (spec §8): resolve each deferred PostgreSQL array-cast token from the array param that fills
 /// it, left-to-right, then rewrite `?` → `$N`.
 ///
-/// Every execution path renders through here so none can skip a step. The native leaf transport used
-/// to call [`render_placeholders`] alone and [`resolve_pg_array_cast`] was reachable from nowhere at
-/// all, so every relation child read on PostgreSQL reached the server with a literal
-/// `= ANY($1::@@PG_ARRAY_CAST@@)`.
+/// Every execution path renders through here so none can skip a step.
 pub fn finalize_sql(sql: &str, params: &[Value], dialect_name: &str) -> String {
     render_placeholders(
         &resolve_pg_array_casts(sql, params, dialect_name),

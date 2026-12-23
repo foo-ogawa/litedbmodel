@@ -1,6 +1,6 @@
 //! Where the connections come from, and one borrowed connection.
 //!
-//! A [`Driver`] hands out connections and knows nothing of statements or transactions. A [`Lease`] is one borrowed
+//! A [`Driver`] hands out connections and knows nothing of statements or transactions. A `Lease` is one borrowed
 //! connection: it runs one statement at a time, and decides, when it is dropped, whether the connection goes back to
 //! its pool.
 

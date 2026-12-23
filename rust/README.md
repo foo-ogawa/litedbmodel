@@ -92,7 +92,7 @@ you set another time), so that a request sees what it wrote; a context shared by
 reads there.
 
 ```rust
-async fn sign_up(State(app): State<App>, Json(new): Json<NewUser>) -> Result<Json<User>, AppError> {
+async fn sign_up(State(app): State<App>, Json(new): Json<NewUser>) -> Result<Json<Option<User>>, AppError> {
     let ctx = for_routing(app.routing.clone())?; // app.routing: Arc<RoutingConfig>
     let user = transaction(&ctx, TxDialect::Postgres, &TransactionOptions::default(), |_| async {
         create_user(new.email.clone(), new.name.clone()).await?;
@@ -108,7 +108,7 @@ The same with threads:
 let routing = blocking::wait(build_routing_config(setups, StickyOptions::default()))??;
 for request in requests {
     let routing = routing.clone();
-    pool.execute(move || {
+    std::thread::spawn(move || -> Result<Option<User>, BehaviorError> {
         let ctx = for_routing(routing)?; // per request, not per thread
         blocking::run(&ctx, find_user(request.email))
     });
@@ -139,8 +139,9 @@ the other languages.
 
 ## What to know
 
-- **Connections per tokio.** `max_pool` (16 unless you set it) is the limit of one tokio runtime, so that a process opens
-  up to `max_pool` × the number of its runtimes; `blocking` has one of its own, which counts too. A connection answers
+- **Connections per tokio.** `max_pool` is the limit of one tokio runtime, so that a process opens up to `max_pool` × the
+  number of its runtimes; `blocking` has one of its own, which counts too. Unless you set it, it is 16 for a driver made
+  from a connection string, and 10 for one made from a `ConnectionConfig`. A connection answers
   only on the runtime that opened it. With one runtime, as in axum, it is the limit of the process. actix-web makes a
   runtime for each worker: with 8 workers up to 128 connections are opened, more than the 100 that PostgreSQL allows by
   default. Set `max_pool` to what the database may have, divided by the number of runtimes.

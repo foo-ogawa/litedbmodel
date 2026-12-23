@@ -295,8 +295,8 @@ impl LimitExceededError {
     }
 
     /// The SHARED post-fetch runaway check (SSoT) — the ONE `count > limit ⇒ throw` primitive both
-    /// the FIND-context guard and the native-codegen read guard [`check_find_hard_limit`], plus the RELATION-context guard
-    /// ([`crate::relation`] `run_relation_op`) call — so no path re-implements the comparison or the
+    /// the FIND-context guard and the native-codegen read guard [`check_find_hard_limit`], plus the limit of a relation
+    /// ([`crate::rt::query_relation`]) call — so no path re-implements the comparison or the
     /// error assembly. The caller supplies the resolved `limit` (the cap baked onto the compiled
     /// artifact at generation time), the fetched `count`, and the context/model/relation identity; the
     /// byte-identical message is rendered by [`LimitExceededError::new`]. `Ok(())` when within the cap.
