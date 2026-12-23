@@ -60,6 +60,7 @@ use it, start with the [API Guide](../api-guide.md).
 - [SqlTypedFragment](interfaces/SqlTypedFragment.md)
 - [SqlCondition](interfaces/SqlCondition.md)
 - [ColumnOptions](interfaces/ColumnOptions.md)
+- [SqlFailureInfo](interfaces/SqlFailureInfo.md)
 - [Mysql2ConnectionOptions](interfaces/Mysql2ConnectionOptions.md)
 - [DBConfig](interfaces/DBConfig.md)
 - [SelectOptions](interfaces/SelectOptions.md)
@@ -314,6 +315,7 @@ await User.update(conds, [
 - [model](functions/model.md)
 - [createPostgresDriver](functions/createPostgresDriver.md)
 - [createSqliteDriver](functions/createSqliteDriver.md)
+- [sqlFailureOf](functions/sqlFailureOf.md)
 
 ## References
 

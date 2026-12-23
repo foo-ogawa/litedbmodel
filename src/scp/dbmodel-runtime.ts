@@ -215,7 +215,7 @@ const liveClosers = new Set<PoolCloser>();
 
 /**
  * Bumped every time {@link closeAllScpRuntimes} closes the pools. `DBModel` caches its `RuntimeContext`
- * per (sub)class; that cache holds pools this generation counter invalidates — after a `closeAllPools()`,
+ * once per config; that cache holds pools this generation counter invalidates — after a `closeAllPools()`,
  * a cached runtime points at a CLOSED pool, and the next op must rebuild rather than reuse it (#182). The
  * counter is the seam: the closer lives here (this module owns the pools), the cache lives on `DBModel`,
  * and they agree through this monotonically increasing token.
