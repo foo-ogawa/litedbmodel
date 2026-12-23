@@ -812,19 +812,30 @@ def rollback(value: _T) -> TxDecision:
     return TxDecision(rollback=True, value=value)
 
 
-def _tx_control(ctx: ExecutionContext, tx: TxConnection, sql: str) -> None:
+def _tx_control(ctx: ExecutionContext, tx: TxConnection, sql: str) -> bool:
     """Run a tx-control statement on the owned connection, where a registered middleware observes it (Phase D / #95).
-    It is not a write of the body, so :func:`check_write_allowed` has no say in it."""
+    It is not a write of the body, so :func:`check_write_allowed` has no say in it. Did it run? A middleware can answer
+    in its place."""
     if middleware_registered or not ctx.middleware.only_registered:
-        ctx.middleware.wrap(sql, [], tx.run)
-    else:
-        tx.run(sql, [])
+        ran = False
+
+        def send(sql: str, params: Sequence[Any]) -> RunInfo:
+            nonlocal ran
+            info = tx.run(sql, params)
+            ran = True
+            return info
+
+        ctx.middleware.wrap(sql, [], send)
+        return ran
+    tx.run(sql, [])
+    return True
 
 
 def _roll_back(ctx: ExecutionContext, tx: TxConnection, body: _TxBodyConnection) -> None:
     """ROLLBACK. After the database did it already, SQLite refuses one, on a connection that is fine."""
     try:
-        _tx_control(ctx, tx, "ROLLBACK")
+        if not _tx_control(ctx, tx, "ROLLBACK"):
+            tx.run("ROLLBACK", [])
     except Exception as error:
         if not body.rolled_back or is_connection_error(error):
             raise
@@ -938,7 +949,8 @@ def with_transaction_decided(
                 raise TransactionRolledBackError(failure)
             aborted = guard.aborted()
         try:
-            _tx_control(ctx, tx, "COMMIT")
+            if not _tx_control(ctx, tx, "COMMIT"):
+                tx.run("ROLLBACK", [])  # the connection must not go back with the transaction open
         except BaseException:
             # A refused COMMIT can leave the tx open (SQLite: a deferred constraint), and the driver may
             # keep the connection: end it, BEST-EFFORT, then re-raise the ORIGINAL failure. destroy

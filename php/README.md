@@ -42,6 +42,9 @@ Leaves::withTransport($ctx, 'postgres', static fn () => transaction($ctx, static
 The transaction must be open on the same `\PDO` or context; with a routed context use `routedTransaction()`. SQL you run
 yourself with `rawExecute()` or `rawQuery()` is not checked.
 
+A middleware sees every statement, `BEGIN`, `COMMIT` and `ROLLBACK` included, and need not call `$next`. A transaction whose
+`COMMIT` is not passed on is not committed: it is rolled back, although `transaction()` returns the value of its function.
+
 When the connection is lost, `transaction()` connects again and runs its body again from the start. If the body catches the
 lost connection and goes on, its next statement fails and the body runs a second time. The server has undone the writes of
 the first run, so they are not doubled.

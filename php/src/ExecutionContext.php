@@ -1071,20 +1071,25 @@ function run(ExecutionContext $ctx, string $sql, array $params, ?StatementIntent
  * live PG/MySQL). Intent is `write` so it resolves the pinned tx connection (STEP 1 of `connectionFor`);
  * it is NOT run through the write=tx GUARD ({@see runGuarded()}) — tx-control is the machinery that
  * OPENS the very scope the guard checks, never a user write (guard-exempt, mirror the TS `runAsync`).
+ *
+ * @return bool did it run? A middleware can answer in its place.
  */
-function runControl(ExecutionContext $ctx, string $sql): void
+function runControl(ExecutionContext $ctx, string $sql): bool
 {
     $conn = $ctx->connectionFor(CONTROL_INTENT);
     if ($ctx->middleware->isEmpty()) {
         $conn->control($sql);
-        return;
+        return true;
     }
-    $ctx->middleware->wrap($sql, [], static function (string $s, array $p) use ($conn): RunInfo {
+    $ran = false;
+    $ctx->middleware->wrap($sql, [], static function (string $s, array $p) use ($conn, &$ran): RunInfo {
         $conn->control($s);
+        $ran = true;
         // The chain terminal returns a uniform RunInfo (tx-control affects no reportable rows); the
         // combinator ignores the value — it only needs the middleware to have SEEN the statement.
         return new RunInfo(0, 0);
     });
+    return $ran;
 }
 
 // ── Backward-compat wrappers (§6) ──────────────────────────────────────────────
@@ -1348,7 +1353,9 @@ function transactionAttempt(ExecutionContext $ctx, callable $body, array $before
             throw new TransactionRolledBackError($failure);
         }
         $aborted = $failure !== null && $tx->aborted();
-        runControl($txCtx, 'COMMIT');
+        if (!runControl($txCtx, 'COMMIT')) {
+            $tx->control('ROLLBACK'); // the connection must not go on with the transaction open
+        }
         $destroy = false;
         if ($aborted) {
             throw new TransactionRolledBackError($failure, savepoint: true);
@@ -1370,7 +1377,9 @@ function transactionAttempt(ExecutionContext $ctx, callable $body, array $before
 function rollBack(ExecutionContext $txCtx, PdoTxConnection $tx): void
 {
     try {
-        runControl($txCtx, 'ROLLBACK');
+        if (!runControl($txCtx, 'ROLLBACK')) {
+            $tx->control('ROLLBACK');
+        }
     } catch (\Throwable $e) {
         if (isConnectionError($e) || !$tx->rolledBack()) {
             throw $e;

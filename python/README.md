@@ -43,6 +43,9 @@ with_leaf_transport(ctx, "postgres", lambda: transaction(ctx, lambda: repo.creat
 The transaction must be open on the same driver or context. SQL you run yourself with `raw_execute()` or `raw_query()` is
 not checked.
 
+A middleware sees every statement, `BEGIN`, `COMMIT` and `ROLLBACK` included, and need not call `next`. A transaction whose
+`COMMIT` is not passed on is not committed: it is rolled back, although `transaction()` returns the value of its function.
+
 `SqliteDriver(conn)` takes a `sqlite3` connection as you opened it, and does not change its settings:
 
 - A write of a generated module also runs in a transaction you started with `conn.execute("BEGIN")`. Nothing is committed
