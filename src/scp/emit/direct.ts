@@ -82,10 +82,9 @@ interface Language {
   identityReaders?(dialect: DialectName): readonly string[];
   /**
    * The call of a statement: every field of bc's declaration but the readers. `values` are the ports of its values;
-   * a statement with optional predicates has the ones of {@link whereValues} besides. `undefined` where the
-   * runtime cannot be told what the statement asks; bc then refuses to generate the endpoint for this language.
+   * a statement with optional predicates has the ones of {@link whereValues} besides.
    */
-  target(statement: Statement, count: RowCount | undefined, ports: readonly Port[], dialect: DialectName): string | undefined;
+  target(statement: Statement, count: RowCount | undefined, ports: readonly Port[], dialect: DialectName): string;
 }
 
 type Port = BoundValue & { readonly name: string };
@@ -279,12 +278,10 @@ export class DirectLeaves {
     const values = statement.values.map((v, i) => ({ ...v, name: `value${i}` }));
     const options = goOptions(statement);
     const ports = [...values, ...(where === undefined ? [] : whereValues(statement.values, where)), ...(options === undefined ? [] : [options])];
-    const targets = Object.entries(LANGUAGES).flatMap(([name, language]) => {
-      const target = language.target(statement, count, values, this.dialect);
-      if (target === undefined) return [];
+    const targets = Object.entries(LANGUAGES).map(([name, language]) => {
       const identity = language.identityReaders === undefined ? '' : `, identityReaders: ${name}IdentityReaders`;
       const result = count === undefined ? `result: 'complete'` : `result: 'rows', readers: ${name}Readers, optionalReaders: ${name}OptionalReaders${identity}`;
-      return [`    ${name}: { ${target}, ${result} },`];
+      return `    ${name}: { ${language.target(statement, count, values, this.dialect)}, ${result} },`;
     });
     const name = this.declare(base, `{\n${targets.join('\n')}\n  }`, [`text: string`, ...ports.map((p) => `${p.name}: ${p.type}`)], `Promise<${type}>`, 'async ');
     return {
@@ -361,6 +358,7 @@ const ARGUMENT_TYPES: readonly string[] = [
   'interface GoLimit { Limit: Int; Model: string; Relation: string }',
 ];
 
-function propertyName(name: string): string {
+/** An object-literal property name: bare when it is an identifier, quoted otherwise. */
+export function propertyName(name: string): string {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : JSON.stringify(name);
 }

@@ -548,7 +548,8 @@ function compileWriteNodeSql(node: WriteNodeLike, dialect: MakeSQLDialect, resol
           if (resolveColumnType === undefined) throw new Error(`compileWriteNode: batch insert on postgres needs the column-type resolver (schema SoT) to derive the UNNEST element casts — pass it through compileCreateManyBundle (the decorator-adapter batch write path).`);
           return pgBatchInsert(table, sorted, values, ports, resolveColumnType, dialect);
         }
-        const shapeOpts = { tableName: table, columns: sorted, records: [] as Record<string, unknown>[], ...onConflictJsonOpts(ports, sorted), ...(stringPort(ports, 'returning') !== undefined ? { returning: stringPort(ports, 'returning') } : {}) };
+        const columnTypes = resolveColumnType === undefined ? undefined : declaredColumnTypes(resolveColumnType, table, sorted);
+        const shapeOpts = { tableName: table, columns: sorted, records: [] as Record<string, unknown>[], ...(columnTypes !== undefined ? { columnTypes } : {}), ...onConflictJsonOpts(ports, sorted), ...(stringPort(ports, 'returning') !== undefined ? { returning: stringPort(ports, 'returning') } : {}) };
         const shape = dialect === 'mysql' ? mysqlInsertJson(shapeOpts) : sqliteInsertJson(shapeOpts);
         // The ONE json param = a deferred marker carrying the columns + their parallel array refs.
         const marker = { __batchRows: { columns: sorted, refs: sorted.map((c) => values[c]), dialect } };

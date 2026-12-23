@@ -13,9 +13,8 @@
 // the reproducible run; `results/aggregate.mjs` renders the report from those CSVs.
 //
 // This file is pure constants — the op/dialect axes only. It carries NO SQL and NO
-// artifact: the per-op, per-dialect SQL is emitted by BC codegen as native literals
-// (see benchmark/crosslang/REBUILD.md, epic #107). It must never import a baked-SQL
-// plan artifact.
+// artifact: the per-op, per-dialect SQL is in the modules `bc generate` writes. It must
+// never import a baked-SQL plan artifact.
 
 // ── Dialects (the three real targets) ─────────────────────────────────────────
 export const ORM_DIALECTS = ['sqlite', 'mysql', 'postgres'] as const;

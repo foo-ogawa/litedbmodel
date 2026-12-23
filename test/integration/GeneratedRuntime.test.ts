@@ -93,9 +93,9 @@ describe('values', () => {
     const saved = async (): Promise<unknown> => (await myPool.query(`SELECT ok, CAST(d AS CHAR) AS d, f FROM ${T2} ORDER BY id`))[0];
     await myPool.query(`CREATE TABLE ${T2} (id INT PRIMARY KEY, ok BOOLEAN, d DECIMAL(65,0), f DOUBLE)`);
     await myPool.query(insert, [`[{"id":1,"ok":true,"d":"${WIDE}","f":0.1},{"id":2,"ok":null,"d":null,"f":null}]`]);
-    expect(await saved()).toEqual([{ ok: 1, d: WIDE, f: 0.1 }, { ok: null, d: null, f: null }]);
+    expect(await saved()).toEqual([{ ok: 1n, d: WIDE, f: 0.1 }, { ok: null, d: null, f: null }]);
     await myPool.query(update, [`[{"id":1,"ok":false,"d":"${OTHER}","f":1e-7},{"id":2,"ok":true,"d":"3","f":2}]`]);
-    expect(await saved()).toEqual([{ ok: 0, d: OTHER, f: 1e-7 }, { ok: 1, d: '3', f: 2 }]);
+    expect(await saved()).toEqual([{ ok: 0n, d: OTHER, f: 1e-7 }, { ok: 1n, d: '3', f: 2 }]);
   });
 
   it('postgres arrays: every element in the form of its declared type', async () => {

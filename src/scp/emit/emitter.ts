@@ -91,7 +91,7 @@ import {
 } from '../decorator-adapter';
 import { getPrimaryKey, getRelationMeta } from '../../decorators';
 import type { DialectName } from '../dialect';
-import { DirectLeaves, resultType, type BoundValue, type OptionalWhere, type RowCount, type RowsOf, type Statement } from './direct';
+import { DirectLeaves, propertyName, resultType, type BoundValue, type OptionalWhere, type RowCount, type RowsOf, type Statement } from './direct';
 import type {
   ComparePredicate,
   CorrelationTerm,
@@ -626,7 +626,7 @@ class EmitContext {
       const { call, site } = this.direct.summary(name, statement, type);
       return { name, params, returnType: type, lines: [`return ${call};`], sites: { return: site } };
     }
-    const columns = (returning ?? []).map((c) => ({ name: c, sqlType: this.sqlTypeOf(model, c) }));
+    const columns = returning.map((c) => ({ name: c, sqlType: this.sqlTypeOf(model, c) }));
     return this.single(name, params, statement, { type, count, columns });
   }
 
@@ -899,7 +899,7 @@ class EmitContext {
   /** Declare (or reuse) a row interface. Two declarations of the same name must be structurally equal. */
   private declareInterface(name: string, obj: Record<string, PortableType>): string {
     const body = Object.entries(obj)
-      .map(([k, t]) => `  ${propName(k)}: ${this.tsType(t, `${name}_${k}`)};`)
+      .map(([k, t]) => `  ${propertyName(k)}: ${this.tsType(t, `${name}_${k}`)};`)
       .join('\n');
     const existing = this.interfaces.get(name);
     if (existing !== undefined && existing !== body) {
@@ -991,17 +991,30 @@ function missesText(key: string, column: string, dialect: DialectName, composite
 /** The values a statement binds, each with the type of the parameter or the constant it is. */
 function boundValues(slots: readonly unknown[], params: readonly ParamDecl[]): BoundValue[] {
   return slots.map((slot) => {
-    const expr = renderSlot(slot);
-    const type = params.find((p) => p.name === expr)?.type ?? constantType(slot);
-    return { expr, type };
+    const param = paramOf(slot);
+    return param === undefined ? constant(slot) : { expr: param.expr, type: params.find((p) => p.name === param.expr)!.type };
   });
 }
 
-function constantType(slot: unknown): string {
-  if (slot === null) return 'string | null';
-  if (typeof slot === 'bigint') return 'Int';
-  if (typeof slot === 'number') return Number.isInteger(slot) ? 'Int' : 'Float';
-  return typeof slot;
+/**
+ * A CONSTANT bound value (a declared relation `where`, a model's default filter, a view's own params) as JSON writes it:
+ * a `Date` is its ISO text. bc types a bare numeric literal as a float, so a whole number is spelled an `Int`, as every
+ * other integer the emitter bakes is.
+ */
+function constant(value: unknown): BoundValue {
+  if (value === null || value === undefined) return { expr: 'null', type: 'string | null' };
+  if (typeof value === 'bigint' || (typeof value === 'number' && Number.isInteger(value))) return { expr: `${String(value)} as Int`, type: 'Int' };
+  if (typeof value === 'number') return { expr: String(value), type: 'Float' };
+  if (value instanceof Date) return constant(value.toJSON());
+  if (Array.isArray(value)) {
+    const items = value.map(constant);
+    const present = [...new Set(items.filter((item) => item.expr !== 'null').map((item) => item.type))];
+    const element = present.length > 1 ? 'WireValue' : (present[0] ?? 'string');
+    return { expr: `[${items.map((item) => item.expr).join(', ')}]`, type: items.some((item) => item.expr === 'null') ? `(${element} | null)[]` : `${element}[]` };
+  }
+  // An object is what a JSON column is compared with: its text
+  if (typeof value === 'object') return constant(JSON.stringify(value));
+  return { expr: JSON.stringify(value), type: typeof value };
 }
 
 /** A table's name as a binding of the emitted source. */
@@ -1034,22 +1047,16 @@ function isOptional(p: Predicate): p is OptionalPredicate {
 }
 
 /**
- * Render ONE bound slot: a parameter sentinel becomes its identifier, anything else a TS literal.
+ * The parameter a bound slot stands for, if it is one.
  *
  * A batch write's slot is one of `compileWriteNode`'s BATCH MARKERS rather than a bare sentinel: the
  * PostgreSQL `UNNEST` form binds one `{__batchArray:{column, ref}}` per column (the sentinel is its
  * `ref`), the MySQL/SQLite JSON form binds the SAME `{__batchRows:{…}}` to every `?` (see
  * {@link batchRowsSlot}). Both are unwrapped to the parameter they stand for.
  */
-function renderSlot(slot: unknown): string {
-  if (slot instanceof ParamRef) return slot.expr;
-  const ref = (slot as { __batchArray?: { ref?: unknown } })?.__batchArray?.ref;
-  if (ref instanceof ParamRef) return ref.expr;
-  // A CONSTANT bound value (a declared relation `where`, a model's default filter, a view's own params).
-  // bc types a bare numeric literal as a float, so a whole number is spelled an `Int`, as every other
-  // integer the emitter bakes is.
-  if (typeof slot === 'bigint' || (typeof slot === 'number' && Number.isInteger(slot))) return `${String(slot)} as Int`;
-  return JSON.stringify(slot);
+function paramOf(slot: unknown): ParamRef | undefined {
+  const ref = (slot as { __batchArray?: { ref?: unknown } } | null)?.__batchArray?.ref ?? slot;
+  return ref instanceof ParamRef ? ref : undefined;
 }
 
 /** The MySQL/SQLite batch marker `compileWriteNode` binds to every `?` of a batch statement. */
@@ -1115,11 +1122,6 @@ function quote(s: string): string {
 
 function cap1(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1).replace(/[^A-Za-z0-9_]/g, '_');
-}
-
-/** An object-literal property name: bare when it is an identifier, quoted otherwise. */
-function propName(k: string): string {
-  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(k) ? k : quote(k);
 }
 
 function assertIdentifier(name: string, at: string): void {

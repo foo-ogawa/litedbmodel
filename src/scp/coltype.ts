@@ -227,13 +227,9 @@ export function sqlTypeToMaterializeClass(sqlType: string): MaterializeClass {
 }
 
 /**
- * The bc scalar of a de-boxed READ KEY value — the element type a relation key-array (`pluck` → `.as`)
- * carries when it is bound to `= ANY($1)` / `json_each(?)` (#141, spec §4.1). A key array is an opaque
- * transport value list, so its bc element tag is the JS type of the READ-materialized key cell, NOT the
- * column's `sqlTypeToBcScalar` outType: an integer column materializes to a JS `bigint` (bc `int`),
- * a `date` to a string, a `bool` to a boolean.
- * Derived by composing {@link sqlTypeToMaterializeClass} (the read de-box class) with the base scalar,
- * so it stays the SINGLE type-system SoT — no hand-rolled type table at the relation call site.
+ * The bc scalar of the value a READ gives for a column (spec §4.1), which is also the element type of the key list a
+ * relation binds to `= ANY($1)` / `json_each(?)`: an integer column gives a JS `bigint` (bc `int`), a `date` a string,
+ * a `bool` a boolean. Composed of {@link sqlTypeToMaterializeClass} and the base scalar.
  */
 export function keyArrayElemScalar(sqlType: string): BcScalar {
   switch (sqlTypeToMaterializeClass(sqlType)) {

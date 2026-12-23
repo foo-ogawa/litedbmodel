@@ -22,6 +22,7 @@
 
 import { DBToken } from '../../DBValues';
 import { encodeJsonParam, mysqlJsonRead, mysqlKeyRead, type ColumnTypes } from './json-array';
+import { sqlTypeToBcScalar } from '../coltype';
 import type { Dialect } from './handler';
 import type { MakeSQL } from './makesql';
 import { takeScope, type ScopeFragment } from '../../drivers/types';
@@ -39,14 +40,17 @@ export function rowsHaveDbToken(rows: Record<string, unknown>[], columns: string
   return false;
 }
 
+/** Reads a JSON element as its text. */
+const MYSQL_TEXT = { colType: 'JSON', selectExpr: (ref: string): string => `JSON_UNQUOTE(${ref})` };
+
 /**
  * The MySQL `JSON_TABLE` COLUMNS type + SELECT expression for a column — the ONE typing point of the
  * batch rows. Two sources, one rule:
  *
  * - the column's DECLARED SQL type, when the caller has the schema (the codegen batch write,
- *   `tx.ts` `compileWriteNode`, which compiles with NO records): typed exactly as the membership
- *   predicates type it ({@link mysqlJsonRead}) — so a BIGINT / DECIMAL key is matched as a decimal, never
- *   as `JSON_UNQUOTE` text MySQL would compare with the column as DOUBLE (#381);
+ *   `tx.ts` `compileWriteNode`, which compiles with NO records): a boolean is read as a number, for its text is
+ *   `true`; every other value as its text, which the column takes as it is — also a DECIMAL of more digits than a
+ *   `JSON_TABLE` column of numbers holds;
  * - otherwise EVERY non-null serialized value in the group — never the first one alone (#378): a key
  *   column typed `BIGINT` from a leading `1` made MySQL silently round a later `1.5` to `2`, so the batch
  *   UPDATE's JOIN wrote a row no record named. Chosen so the extracted value coerces to the target
@@ -66,8 +70,8 @@ export function mysqlJsonTableColumn(
   declaredType?: string,
 ): { colType: string; selectExpr: (ref: string) => string } {
   if (declaredType !== undefined) {
-    const read = mysqlJsonRead(declaredType);
-    return { colType: read.type, selectExpr: read.text ? (ref) => `JSON_UNQUOTE(${ref})` : (ref) => ref };
+    if (sqlTypeToBcScalar(declaredType) !== 'bool') return MYSQL_TEXT;
+    return { colType: mysqlJsonRead(declaredType).type, selectExpr: (ref) => ref };
   }
   let kind: 'none' | 'int' | 'number' | 'object' | 'text' = 'none';
   for (const r of rows) {
@@ -90,7 +94,7 @@ export function mysqlJsonTableColumn(
   // Object/array serialized value (e.g. a json column) — keep as JSON.
   if (kind === 'object') return { colType: 'JSON', selectExpr: (ref) => ref };
   // string, date-as-string, json-string, a mix of kinds, or all-null column → text via JSON_UNQUOTE.
-  return { colType: 'JSON', selectExpr: (ref) => `JSON_UNQUOTE(${ref})` };
+  return MYSQL_TEXT;
 }
 
 /**
@@ -120,6 +124,8 @@ export interface JsonInsertOptions {
   onConflict?: string[];
   onConflictIgnore?: boolean;
   onConflictUpdate?: 'all' | string[];
+  /** The DECLARED SQL types of the columns, when the caller has the schema (MySQL). */
+  columnTypes?: ColumnTypes;
   returning?: string;
 }
 
@@ -128,11 +134,11 @@ export interface JsonInsertOptions {
  * SELECT <typed exprs> FROM JSON_TABLE(?, '$[*]' COLUMNS(…)) jt [ON DUPLICATE KEY …]`.
  */
 export function mysqlInsertJson(opts: JsonInsertOptions): MakeSQL {
-  const { tableName, columns, records, onConflict, onConflictIgnore, onConflictUpdate, returning } = opts;
+  const { tableName, columns, records, onConflict, onConflictIgnore, onConflictUpdate, columnTypes, returning } = opts;
   const jtCols: string[] = [];
   const selectExprs: string[] = [];
   for (const col of columns) {
-    const { colType, selectExpr } = mysqlJsonTableColumn(col, records);
+    const { colType, selectExpr } = mysqlJsonTableColumn(col, records, columnTypes?.[col]);
     jtCols.push(`${col} ${colType} PATH '$.${col}'`);
     selectExprs.push(selectExpr(`jt.${col}`));
   }

@@ -339,12 +339,11 @@ export {
   compileUpdateBundle,
   compileDeleteBundle,
   modelColumnResolver,
-  relationKeyTypeResolver,
   deriveRelationDecls,
   relationDeclOf,
   compileRelationOps,
 } from './decorator-adapter';
-export type { ModelClassLike, DeriveColumnsOptions, ModelColumns, KeyTypeResolver } from './decorator-adapter';
+export type { ModelClassLike, DeriveColumnsOptions, ModelColumns } from './decorator-adapter';
 
 // The bc AUTHORING markers, re-exported so a consumer declares its endpoints from one import. The
 // bodies are ordinary TypeScript; `bc generate --from <file> --behavior <Class>` reads the source.

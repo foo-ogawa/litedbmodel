@@ -32,7 +32,7 @@ import {
   type SqlBundle,
 } from './write-bundle';
 import { compileRelationOp, type RelationDecl, type RelationKind, type RelationOp } from './relation';
-import { sqlTypeToMaterializeClass, keyArrayElemScalar, columnTypeResolverFromColumnMap, type BcScalar, type ColumnTypeResolver } from './coltype';
+import { sqlTypeToMaterializeClass, columnTypeResolverFromColumnMap, type ColumnTypeResolver } from './coltype';
 import type { DialectName } from './dialect';
 import type { InsertManyBuildOptions } from './makesql/compile-crud';
 import type { UpdateManyBuildOptions } from '../drivers/types';
@@ -48,13 +48,6 @@ import { getTypeCast } from '../drivers';
  * `DATE`/`TIMESTAMP`/`JSON`/`JSONB`/`UUID`/…).
  */
 export type ModelColumns = Readonly<Record<string, Readonly<Record<string, string>>>>;
-
-/**
- * Resolve the de-box bc element scalar of a relation's parent-key column ((table, column) → bc scalar),
- * so a relation key array carries the type the READ-materialized key value actually holds
- * (INT→`float` / BIGINT→`string` / text/uuid→`string`) — see {@link keyArrayElemScalar}.
- */
-export type KeyTypeResolver = (table: string, column: string) => BcScalar;
 
 // ── 1. Column-type mapping (decorator ColumnMeta → the SCP column SQL type) ─────────────────────
 
@@ -272,30 +265,6 @@ export function compileDeleteBundle(
   columnsOptions?: DeriveColumnsOptions,
 ): SqlBundle {
   return compileDeleteManyBundle(name, options, dialect, modelColumnResolver(modelClass, columnsOptions));
-}
-
-/**
- * Build a {@link KeyTypeResolver} from a decorated model's `static columns` SoT — `(table, column) →`
- * the de-box bc scalar of that key column ({@link import('./coltype').keyArrayElemScalar}). Threaded into
- * {@link relationReadAuthoring} so each relation's `pluck` key array is stamped with the type its
- * READ-materialized key value carries. Returns `undefined` when the model declares no columns.
- */
-export function relationKeyTypeResolver(
-  modelClass: ModelClassLike,
-  columnsOptions?: DeriveColumnsOptions,
-): KeyTypeResolver | undefined {
-  const columns = deriveModelColumns(modelClass, columnsOptions);
-  if (Object.keys(columns).length === 0) return undefined;
-  return (table: string, column: string) => {
-    const sqlType = columns[table]?.[column];
-    if (sqlType === undefined) {
-      throw new Error(
-        `decorator-adapter: relation key column '${table}.${column}' has no declared type in the model's ` +
-          `static columns — cannot stamp the key array's de-box element type (no-assume, no-fallback).`,
-      );
-    }
-    return keyArrayElemScalar(sqlType);
-  };
 }
 
 /** The fail-closed column-type resolver for a decorated model (its `static columns` SoT), or `undefined` if it has no columns. */

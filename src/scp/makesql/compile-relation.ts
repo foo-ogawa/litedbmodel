@@ -182,7 +182,7 @@ function pgCompositeKeyRows(opts: { tableName: string; targetKeys: readonly stri
  * The STATIC composite-key batch forms (#47 item 1) — length-INDEPENDENT so the compiled `op.sql`
  * is fixed (ONE JSON array-of-tuples param on EVERY dialect), the SAME static-op property the
  * single-key relation forms have. Every dialect now consumes the SAME single key param the relation
- * key set is produced as (`pluck` — one array of key TUPLES): MySQL/SQLite expand it with
+ * key set is (one array of key TUPLES): MySQL/SQLite expand it with
  * `JSON_TABLE`/`json_each`, PostgreSQL with {@link pgCompositeKeyRows} (#159). This is the
  * owner-approved deviation the single-key IN-list and the batch UPDATE composite already use —
  * RESULT parity, NOT byte-identity with v1; the v1 literal `(k1,k2) IN ((?,?),…)` /
@@ -473,7 +473,7 @@ export function compileCompositeKeyLimited(
  *   - **PG**: `CROSS JOIN LATERAL` over the typed key rows of {@link pgCompositeKeyRows} — v1's
  *     `batchLoadWithLateralComposite` window verbatim, with its per-column `unnest(?::t1[], ?::t2[])`
  *     key source replaced by the single-JSON-tuple expansion (#159), so the key set binds as the ONE
- *     array `pluck` yields.
+ *     array of key tuples.
  *   - **MySQL/SQLite**: the SAME `ROW_NUMBER() OVER (PARTITION BY <keys> ORDER BY <order>)` CTE +
  *     `_rn <= limit` filter v1's `batchLoadWithRowNumberComposite` emits — but the CTE membership
  *     WHERE is the STATIC JSON-tuple predicate ({@link compositeJsonMembership}) instead of v1's
