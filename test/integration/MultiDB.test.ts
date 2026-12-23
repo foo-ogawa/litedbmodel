@@ -875,3 +875,44 @@ describe.skipIf(skipIntegrationTests)('Backwards Compatibility', () => {
   });
 });
 
+
+// ============================================
+// setConfig() called again
+// ============================================
+
+describe.skipIf(skipIntegrationTests)('setConfig() called again', () => {
+  const earlier: DBConfig = { ...testConfig, database: 'litedbmodel_earlier_writer' };
+  const database = async (): Promise<unknown> => (await DBModel.execute('SELECT current_database() AS name')).rows[0].name;
+
+  beforeAll(async () => {
+    DBModel.setConfig(testConfig);
+    await DBModel.execute(`DROP DATABASE IF EXISTS ${earlier.database}`);
+    await DBModel.execute(`CREATE DATABASE ${earlier.database}`);
+  });
+
+  afterAll(async () => {
+    await closeAllPools(); // no session is left on the database to drop
+    DBModel.setConfig(testConfig);
+    await DBModel.execute(`DROP DATABASE IF EXISTS ${earlier.database}`);
+    await closeAllPools();
+  });
+
+  it('should read and write the new database when the earlier call gave a writerConfig', async () => {
+    DBModel.setConfig(testConfig, { writerConfig: earlier });
+    expect(await database()).toBe(testConfig.database);
+    expect(await DBModel.transaction(database)).toBe(earlier.database);
+
+    DBModel.setConfig(testConfig);
+    expect(await database()).toBe(testConfig.database);
+    expect(await DBModel.transaction(database)).toBe(testConfig.database);
+    expect(await DBModel.withWriter(database)).toBe(testConfig.database);
+  });
+
+  it('should return every other option that is not given to its default', async () => {
+    DBModel.setConfig(testConfig, { writerConfig: earlier, useWriterAfterTransaction: false, writerStickyDuration: 1, findHardLimit: 1 });
+    DBModel.setConfig(testConfig, { writerConfig: { ...earlier } });
+    expect(DBModel.getLimitConfig()).toEqual({ findHardLimit: undefined, hasManyHardLimit: undefined });
+    await DBModel.transaction(database);
+    expect(await database()).toBe(earlier.database); // the reads that follow a commit stay on the writer
+  });
+});

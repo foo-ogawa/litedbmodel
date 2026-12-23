@@ -116,6 +116,8 @@ const PROVIDERS = [
   'LiteDbModel\\Runtime\\Tests\\ConnRetryLiveTest::dialects',
   'LiteDbModel\\Runtime\\Tests\\ConnRetryLiveTest::withSettings',
   'LiteDbModel\\Runtime\\Tests\\FieldLiveTest::dialects',
+  'LiteDbModel\\Runtime\\Tests\\MiddlewareEndsTransactionLiveTest::cases',
+  'LiteDbModel\\Runtime\\Tests\\MiddlewareEndsTransactionLiveTest::dialects',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::liveDrivers',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareTest::rawExecuteRoutingCases',
   'LiteDbModel\\Runtime\\Tests\\PlainPdoLiveTest::connections',
@@ -127,6 +129,9 @@ const PROVIDERS = [
   'LiteDbModel\\Runtime\\Tests\\RtLiveTest::routed',
   'LiteDbModel\\Runtime\\Tests\\SqlFailureLiveTest::dialects',
   'LiteDbModel\\Runtime\\Tests\\SqlFailureLiveTest::servers',
+  'LiteDbModel\\Runtime\\Tests\\TransactionRolledBackLiveTest::deadlocks',
+  'LiteDbModel\\Runtime\\Tests\\TransactionRolledBackLiveTest::dialects',
+  'LiteDbModel\\Runtime\\Tests\\TransactionRolledBackLiveTest::sqliteModes',
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::dialects',
   'LiteDbModel\\Runtime\\Tests\\WriteTransactionLiveTest::dialects',
 ];

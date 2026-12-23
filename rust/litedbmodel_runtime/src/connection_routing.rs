@@ -652,15 +652,28 @@ pub(crate) mod test_support {
 
     /// Records each statement as `label:all` (rows) or `label:run`, and `label:checkout` for the connection of a
     /// transaction; one made by [`sql_stub`] records the SQL instead. A statement of `fails` fails, once, with the
-    /// message beside it.
+    /// message beside it. `WAIT` is never answered, `SLOW` late, and the end of a transaction lets the other tasks run first.
     #[derive(Clone)]
     struct Stub {
         label: &'static str,
+        dialect: &'static str,
         log: Option<SeamLog>,
         sql: bool,
         fails: Arc<Mutex<Vec<(String, SqlFailure)>>>,
     }
     impl Stub {
+        async fn wait(&self, sql: &str) {
+            match sql {
+                "WAIT" => std::future::pending().await,
+                "SLOW" => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+                "COMMIT" | "ROLLBACK" => {
+                    for _ in 0..3 {
+                        tokio::task::yield_now().await;
+                    }
+                }
+                _ => {}
+            }
+        }
         fn serve(&self, sql: &str, seam: &str) -> Result<(), SqlFailure> {
             let note = |line: String| {
                 self.log
@@ -685,6 +698,9 @@ pub(crate) mod test_support {
         }
     }
     impl Driver for Stub {
+        fn dialect(&self) -> &'static str {
+            self.dialect
+        }
         fn acquire(&self) -> BoxFuture<'_, Result<Box<dyn Connection>, SqlFailure>> {
             Box::pin(async { Ok(Box::new(self.clone()) as Box<dyn Connection>) })
         }
@@ -695,7 +711,11 @@ pub(crate) mod test_support {
             sql: &'a str,
             _: &'a [Value],
         ) -> BoxFuture<'a, Result<Vec<WireValue>, SqlFailure>> {
-            Box::pin(async { self.serve(sql, "all").map(|()| Vec::new()) })
+            Box::pin(async {
+                let done = self.serve(sql, "all");
+                self.wait(sql).await;
+                done.map(|()| Vec::new())
+            })
         }
         fn run<'a>(
             &'a mut self,
@@ -703,7 +723,9 @@ pub(crate) mod test_support {
             _: &'a [Value],
         ) -> BoxFuture<'a, Result<RunInfo, SqlFailure>> {
             Box::pin(async {
-                self.serve(sql, "run").map(|()| RunInfo {
+                let done = self.serve(sql, "run");
+                self.wait(sql).await;
+                done.map(|()| RunInfo {
                     changes: 1,
                     last_insert_rowid: 0,
                 })
@@ -725,6 +747,7 @@ pub(crate) mod test_support {
     ) -> Arc<dyn Driver> {
         Arc::new(Stub {
             label,
+            dialect: "sqlite",
             log: log.cloned(),
             sql,
             fails: Arc::new(Mutex::new(fails)),
@@ -735,6 +758,21 @@ pub(crate) mod test_support {
     }
     pub(crate) fn recording_stub(label: &'static str, log: &SeamLog) -> Arc<dyn Driver> {
         made(label, Some(log), false, vec![])
+    }
+    /// [`sql_stub`] as a PostgreSQL.
+    pub(crate) fn postgres_stub(log: &SeamLog, fails: &[(&str, &str)]) -> Arc<dyn Driver> {
+        Arc::new(Stub {
+            label: "",
+            dialect: "postgres",
+            log: Some(log.clone()),
+            sql: true,
+            fails: Arc::new(Mutex::new(
+                fails
+                    .iter()
+                    .map(|(sql, e)| (sql.to_string(), SqlFailure::new(*e)))
+                    .collect(),
+            )),
+        })
     }
     pub(crate) fn sql_stub(log: &SeamLog, fails: &[(&str, &str)]) -> Arc<dyn Driver> {
         made(

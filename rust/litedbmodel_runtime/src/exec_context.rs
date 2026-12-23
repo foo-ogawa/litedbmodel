@@ -677,7 +677,9 @@ async fn open_probed(driver: &dyn Driver, probes: u32) -> Result<Lease, SqlFailu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::connection_routing::test_support::{recording_stub, sql_stub, SeamLog};
+    use crate::connection_routing::test_support::{
+        postgres_stub, recording_stub, sql_stub, SeamLog,
+    };
     use crate::connection_routing::{
         ConnectionConfig, ConnectionRegistry, ManualClock, ReaderWriterPools, StickyOptions,
         WriterStickyClock,
@@ -1040,6 +1042,368 @@ mod tests {
         });
         both.await.unwrap();
         assert_eq!(take(&log), ["BEGIN", "A", "B", "COMMIT"]);
+    }
+
+    // ── One statement of a transaction fails, or is given up, and the body goes on ──
+
+    const LOST: &str = "transaction_rolled_back";
+
+    #[tokio::test]
+    async fn a_failure_the_body_keeps_to_itself() {
+        let caught = |tx: ExecutionContext| async move {
+            write(&tx, "INSERT 1").await?;
+            assert!(write(&tx, "BAD").await.is_err());
+            Ok::<_, SqlFailure>(())
+        };
+        // One statement was undone, and the rest is kept.
+        let (ctx, log) = stubbed(&[("BAD", "duplicate key")]);
+        transaction(&ctx, SQLITE, &OPTIONS, caught).await.unwrap();
+        assert_eq!(take(&log), ["BEGIN", "INSERT 1", "BAD", "COMMIT"]);
+
+        // PostgreSQL undoes everything, and answers the COMMIT as if it had not.
+        let postgres = Dialect::Postgres;
+        let aborted = [("BAD", "duplicate key"), ("SELECT 1", "aborted")];
+        let ctx = for_driver(postgres_stub(&log, &aborted));
+        let e = transaction(&ctx, postgres, &OPTIONS, caught)
+            .await
+            .unwrap_err();
+        assert_eq!(e.kind, LOST);
+        assert_eq!(e.source().unwrap().to_string(), "aborted");
+        assert_eq!(
+            take(&log),
+            ["BEGIN", "INSERT 1", "BAD", "SELECT 1", "COMMIT"],
+            "the connection goes back, and the body does not run again"
+        );
+        // Unless the body went back to a savepoint: then the connection still takes statements.
+        let ctx = for_driver(postgres_stub(&log, &[("BAD", "duplicate key")]));
+        transaction(&ctx, postgres, &OPTIONS, caught).await.unwrap();
+        assert_eq!(
+            take(&log),
+            ["BEGIN", "INSERT 1", "BAD", "SELECT 1", "COMMIT"]
+        );
+        // Without a failure nothing is asked.
+        let ctx = for_driver(postgres_stub(&log, &[]));
+        transaction(&ctx, postgres, &OPTIONS, |tx| async move {
+            write(&tx, "INSERT 1").await
+        })
+        .await
+        .unwrap();
+        assert_eq!(take(&log), ["BEGIN", "INSERT 1", "COMMIT"]);
+    }
+
+    #[tokio::test]
+    async fn a_transaction_that_sqlite_rolled_back() {
+        type Outcome = Result<(), SqlFailure>;
+        async fn insert(tx: ExecutionContext, generated: bool, sql: &str) -> Outcome {
+            if !generated {
+                return write(&tx, sql).await;
+            }
+            let done = rt::run(sql, &rt::WRITE, &[]).await.map(|_| ());
+            done.map_err(|e| crate::sql_failure_of(&e).unwrap().clone())
+        }
+        for generated in [false, true] {
+            let ctx = for_driver(Arc::new(crate::SqliteDriver::in_memory(&[]).unwrap()));
+            write(&ctx, "CREATE TABLE t (a UNIQUE)").await.unwrap();
+            let rows = || async {
+                let intent = StatementIntent::read();
+                let all = execute(&ctx, "SELECT a FROM t", &[], &intent);
+                all.await.unwrap().len()
+            };
+            let lost = |e: SqlFailure| {
+                assert_eq!(e.kind, LOST);
+                let cause = e.source().unwrap().downcast_ref::<SqlFailure>().unwrap();
+                assert_eq!(cause.constraint, Some(crate::ConstraintKind::Unique));
+            };
+            let out = transaction(&ctx, SQLITE, &OPTIONS, |tx| async move {
+                insert(tx.clone(), generated, "INSERT INTO t VALUES (1)").await?;
+                let twice = "INSERT OR ROLLBACK INTO t VALUES (1)";
+                assert!(insert(tx.clone(), generated, twice).await.is_err());
+                let next = insert(tx, generated, "INSERT INTO t VALUES (2)").await;
+                lost(next.unwrap_err()); // it would have been committed alone
+                Ok::<_, SqlFailure>(())
+            });
+            lost(out.await.unwrap_err());
+            assert_eq!(rows().await, 0);
+            // The body passes the failure on: the same, and it is that failure which comes out.
+            let out = transaction(&ctx, SQLITE, &OPTIONS, |tx| async move {
+                insert(tx.clone(), generated, "INSERT INTO t VALUES (1)").await?;
+                insert(tx, generated, "INSERT OR ROLLBACK INTO t VALUES (1)").await
+            });
+            assert_eq!(out.await.unwrap_err().kind, "constraint_violation");
+            assert_eq!(rows().await, 0);
+            // A failure that undoes its statement alone may be caught; and the connection is as good as before.
+            transaction(&ctx, SQLITE, &OPTIONS, |tx| async move {
+                insert(tx.clone(), generated, "INSERT INTO t VALUES (1)").await?;
+                let twice = insert(tx, generated, "INSERT INTO t VALUES (1)").await;
+                assert!(twice.is_err());
+                Ok::<_, SqlFailure>(())
+            })
+            .await
+            .unwrap();
+            assert_eq!(rows().await, 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_statement_that_is_given_up() {
+        let (ctx, log) = stubbed(&[]);
+        let soon = std::time::Duration::from_millis(5);
+        let given_up = |tx: ExecutionContext| async move {
+            assert!(tokio::time::timeout(soon, write(&tx, "WAIT"))
+                .await
+                .is_err());
+        };
+        // What the connection answers next is not known: nothing more is sent on it.
+        let e = transaction(&ctx, SQLITE, &OPTIONS, |tx| async move {
+            given_up(tx.clone()).await;
+            write(&tx, "INSERT").await
+        });
+        assert_eq!(e.await.unwrap_err().kind, LOST);
+        assert_eq!(take(&log), ["BEGIN", "WAIT", "[closed]"]);
+        let e = transaction(&ctx, SQLITE, &OPTIONS, |tx| async move {
+            given_up(tx).await;
+            Ok::<_, SqlFailure>(())
+        });
+        assert_eq!(e.await.unwrap_err().kind, LOST);
+        assert_eq!(take(&log), ["BEGIN", "WAIT", "[closed]"]);
+        // One that was to be rolled back is.
+        transaction_decided(&ctx, SQLITE, &OPTIONS, |tx| async move {
+            given_up(tx).await;
+            Ok::<_, SqlFailure>(TxDecision::Rollback(()))
+        })
+        .await
+        .unwrap();
+        assert_eq!(take(&log), ["BEGIN", "WAIT", "[closed]"]);
+    }
+
+    /// The whole transaction is given up while another task still runs a statement of it, and keeps the context.
+    #[tokio::test]
+    async fn a_transaction_that_is_given_up_beside_a_statement() {
+        let (ctx, log) = stubbed(&[]);
+        let task = std::sync::Mutex::new(None);
+        let whole = transaction(&ctx, SQLITE, &OPTIONS, |tx| {
+            *task.lock().unwrap() = Some(tokio::spawn(async move {
+                write(&tx, "SLOW").await.unwrap();
+                tx
+            }));
+            std::future::pending::<Result<(), SqlFailure>>()
+        });
+        let soon = std::time::Duration::from_millis(5);
+        assert!(tokio::time::timeout(soon, whole).await.is_err());
+        let task = task.lock().unwrap().take().unwrap();
+        let kept = task.await.unwrap();
+        assert_eq!(
+            take(&log),
+            ["BEGIN", "SLOW", "[closed]"],
+            "while the context is kept"
+        );
+        assert_eq!(
+            write(&kept, "LATE").await.unwrap_err().kind,
+            "transaction_closed"
+        );
+        assert!(take(&log).is_empty());
+    }
+
+    struct Pass;
+    impl middleware::SqlHook for Pass {
+        async fn wrap(
+            &self,
+            sql: &str,
+            params: &[Value],
+            next: Next<'_>,
+        ) -> Result<SeamResult, SqlFailure> {
+            let out = next.run(sql, params).await;
+            tokio::task::yield_now().await; // as one that writes a log does
+            out
+        }
+    }
+    struct NoCommit;
+    impl middleware::SqlHook for NoCommit {
+        async fn wrap(
+            &self,
+            sql: &str,
+            params: &[Value],
+            next: Next<'_>,
+        ) -> Result<SeamResult, SqlFailure> {
+            match sql {
+                "COMMIT" => Ok(SeamResult::Run(RunInfo {
+                    changes: 0,
+                    last_insert_rowid: 0,
+                })),
+                _ => next.run(sql, params).await,
+            }
+        }
+    }
+
+    /// A task that the body has started writes while the COMMIT runs: neither inside the transaction nor after it.
+    #[tokio::test]
+    async fn nothing_runs_after_the_end() {
+        for (hooked, refused) in [(false, false), (false, true), (true, false), (true, true)] {
+            let fails: &[(&str, &str)] = if refused {
+                &[("COMMIT", "deferred")]
+            } else {
+                &[]
+            };
+            let (ctx, log) = stubbed(fails);
+            let late = std::sync::Mutex::new(None);
+            let run = async {
+                if hooked {
+                    middleware::use_middleware(&middleware::create_middleware(
+                        Some(Pass),
+                        None::<fn()>,
+                    ));
+                }
+                transaction(&ctx, SQLITE, &OPTIONS, |tx| {
+                    let log = log.clone();
+                    let task = tokio::spawn(async move {
+                        while !log.lock().unwrap().iter().any(|sql| sql == "COMMIT") {
+                            tokio::task::yield_now().await;
+                        }
+                        write(&tx, "LATE").await
+                    });
+                    *late.lock().unwrap() = Some(task);
+                    async { Ok::<_, SqlFailure>(()) }
+                })
+                .await
+            };
+            let out = middleware::with_middleware_scope(run).await;
+            assert_eq!(out.is_err(), refused, "{hooked}");
+            let task = late.lock().unwrap().take().unwrap();
+            assert_eq!(
+                task.await.unwrap().unwrap_err().kind,
+                "transaction_closed",
+                "{hooked} {refused}"
+            );
+            let end: &[&str] = if refused {
+                &["BEGIN", "COMMIT", "[closed]"]
+            } else {
+                &["BEGIN", "COMMIT"]
+            };
+            assert_eq!(take(&log), end, "{hooked} {refused}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_middleware_that_does_not_run_the_commit() {
+        let (ctx, log) = stubbed(&[]);
+        middleware::with_middleware_scope(async {
+            middleware::use_middleware(&middleware::create_middleware(
+                Some(NoCommit),
+                None::<fn()>,
+            ));
+            transaction(&ctx, SQLITE, &OPTIONS, |tx| async move {
+                write(&tx, "INSERT").await
+            })
+            .await
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            take(&log),
+            ["BEGIN", "INSERT", "[closed]"],
+            "nobody gets the connection with the transaction open"
+        );
+    }
+
+    // ── A failure of the body's own ──
+
+    #[tokio::test]
+    async fn a_failure_that_is_not_of_the_database_is_not_tried_again() {
+        let begins = |log: &SeamLog| take(log).iter().filter(|sql| *sql == "BEGIN").count();
+        let (ctx, log) = stubbed(&[]);
+        for own in [
+            || anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::NotFound)),
+            || anyhow::anyhow!("the mail server: connection closed"),
+        ] {
+            let out = transaction(
+                &ctx,
+                SQLITE,
+                &OPTIONS,
+                |_| async move { Err::<(), _>(own()) },
+            );
+            assert!(out.await.is_err());
+            assert_eq!(begins(&log), 1);
+        }
+        // The same behind a statement is a broken connection.
+        let runs = AtomicU32::new(0);
+        transaction(&ctx, SQLITE, &OPTIONS, |_| {
+            let first = runs.fetch_add(1, Ordering::Relaxed) == 0;
+            async move {
+                match first {
+                    true => {
+                        let reset = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+                        Err(anyhow::Error::new(SqlFailure::from_driver("", reset)).context("x"))
+                    }
+                    false => Ok(()),
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(begins(&log), 2);
+    }
+
+    // ── A transaction on another database, from within one ──
+
+    #[tokio::test]
+    async fn the_name_of_the_context_decides_where_an_inner_transaction_runs() {
+        let log = SeamLog::default();
+        let single = |label| ReaderWriterPools::single(recording_stub(label, &log));
+        let registry = ConnectionRegistry::from_default(single("A"))
+            .add("b", single("B"))
+            .build()
+            .unwrap();
+        let ctx = for_routing(Arc::new(RoutingConfig {
+            registry,
+            sticky: WriterStickyClock::disabled(),
+        }))
+        .unwrap();
+        transaction(&ctx, SQLITE, &OPTIONS, |tx| async move {
+            let b = tx.with_connection_name(Some("b"));
+            transaction(&b, SQLITE, &OPTIONS, |inner| async move {
+                write(&inner, "INSERT").await?;
+                // Back on the first one, whose transaction is still open.
+                let a = inner.with_connection_name(None);
+                transaction(&a, SQLITE, &OPTIONS, |a| async move {
+                    write(&a, "INSERT").await
+                })
+                .await
+            })
+            .await?;
+            transaction(&tx, SQLITE, &OPTIONS, |same| async move {
+                write(&same, "INSERT").await
+            })
+            .await
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            take(&log),
+            [
+                "A:checkout",
+                "A:run",
+                "B:checkout",
+                "B:run",
+                "B:run",
+                "A:run",
+                "B:run",
+                "A:run",
+                "A:run"
+            ]
+        );
+        // With one database there is no other to go to: a second transaction would wait for this one for ever.
+        let one = for_driver(Arc::new(crate::SqliteDriver::in_memory(&[]).unwrap()));
+        let inner = transaction(&one, SQLITE, &OPTIONS, |tx| async move {
+            let named = tx.with_connection_name(Some("b"));
+            transaction(&named, SQLITE, &OPTIONS, |tx| async move {
+                write(&tx, "CREATE TABLE t (a)").await
+            })
+            .await
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(5), inner)
+            .await
+            .expect("it waits for itself")
+            .unwrap();
     }
 
     // ── Routing and session settings ──

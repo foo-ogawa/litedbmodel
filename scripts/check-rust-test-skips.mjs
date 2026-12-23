@@ -132,6 +132,11 @@ const EXPECTED_EMPTY = ['litedbmodel_runtime --doc', 'livedb_runner --bin livedb
  * Removing a name is a decision about coverage, not a formality: say which test and why.
  */
 const LIVE_TESTS = [
+  'a_caught_deadlock_mysql',
+  'a_caught_failure_mysql',
+  'a_caught_failure_postgres',
+  'a_dropped_statement_mysql',
+  'a_dropped_statement_postgres',
   'arrays_postgres',
   'at_the_same_time_mysql',
   'at_the_same_time_postgres',

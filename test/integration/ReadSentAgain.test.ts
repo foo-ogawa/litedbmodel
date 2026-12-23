@@ -109,6 +109,14 @@ describe.skipIf(skipIntegrationTests).each([
       ['a write', () => DBModel.execute("UPDATE sent_again SET name = 'a'")],
       ['a function call', () => DBModel.execute('SELECT COUNT(*) FROM sent_again')],
       ['a row lock', () => DBModel.execute('SELECT * FROM sent_again FOR UPDATE')],
+      ['a function call with a comment before its parenthesis', () => DBModel.execute('SELECT UPPER /* name */ (name) FROM sent_again')],
+      ['a function call in a comment MySQL runs', () => DBModel.execute('SELECT /*! UPPER */ (name) FROM sent_again')],
+      ['a call of a function whose name is not ASCII', () => DBModel.execute('SELECT 採番(name) FROM sent_again')],
+      ['a call of a function whose name is written in escapes', () => DBModel.execute(`SELECT U&"!007Af" UESCAPE '!' (name) FROM sent_again`)],
+      ['a call of a function whose name is $ and a digit', () => DBModel.execute('SELECT $1(name) FROM sent_again')],
+      ['a call of a function whose name is a digit and $', () => DBModel.execute('SELECT 1$(name) FROM sent_again')],
+      ['two statements', () => DBModel.execute("SELECT * FROM sent_again; UPDATE sent_again SET name = 'a'")],
+      ['a function call, by getDBHandler()', () => getDBHandler().execute('SELECT UPPER /* name */ (name) FROM sent_again')],
       ['a read in a transaction', () => DBModel.transaction(() => Row.find([]), { retryOnError: false })],
     ] as [string, () => Promise<unknown>][])('%s is sent once', async (_what, run) => {
       const { sent, result } = await proxy.count(1, run);
