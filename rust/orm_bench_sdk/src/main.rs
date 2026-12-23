@@ -767,13 +767,7 @@ fn run_op(op: &str, it: u64, db: &mut dyn Db, setup: &Setup) {
             db.exec(&sql[0], &[P::S(text("name")), P::I(int("id"))]);
         }
         "upsert" => {
-            // The captured statement declares ` RETURNING id`, so the baseline reads the id back too.
-            let _ = db.write_returning_id(
-                &sql[0],
-                &[P::S(text("email")), P::S(text("name"))],
-                rec(0).as_ref(),
-                false,
-            );
+            db.exec(&sql[0], &[P::S(text("email")), P::S(text("name"))]);
         }
         "createMany" | "upsertMany" | "updateMany" => {
             // The SAME 10 records the native module writes, bound the way the statement asks for them.

@@ -255,19 +255,15 @@ export async function openRuntime(dialect: Dialect): Promise<Cell> {
         await User.transaction(async () => User.update([[User.id, input.id]], [[User.name, input.name]]));
         return;
       case 'upsert':
-        // `returning: true` is not decoration. The generated module's statement is
-        // `… ON CONFLICT … DO UPDATE … RETURNING id`, so omitting it makes this cell run a DIFFERENT
-        // statement and move one row fewer than every other cell — i.e. less work, in runtime's favour.
-        await User.transaction(async () => {
-          const upserted = await User.create(
+        await User.transaction(async () =>
+          User.create(
             [
               [User.email, input.email],
               [User.name, input.name],
             ],
-            { onConflict: User.email, onConflictUpdate: [User.name], returning: true },
-          );
-          rows += upserted === null ? 0 : upserted.values.length;
-        });
+            { onConflict: User.email, onConflictUpdate: [User.name] },
+          ),
+        );
         return;
       case 'createMany':
       case 'upsertMany': {
@@ -333,7 +329,7 @@ export async function openRuntime(dialect: Dialect): Promise<Cell> {
       case 'nestedUpdate':
         await User.transaction(async () => {
           // The generated module's first statement is `UPDATE … SET name = ? WHERE id = ? RETURNING id`.
-          // Same reason as `upsert`: without `returning` this arm runs a different statement.
+          // Without `returning` this arm would run a different statement and move one row fewer than the other cells.
           const updated = await User.update([[User.id, input.id]], [[User.name, input.name]], {
             returning: true,
           });

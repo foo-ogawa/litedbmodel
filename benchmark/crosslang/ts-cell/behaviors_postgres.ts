@@ -61,10 +61,10 @@ const type$20: PortableType = {"arr":{"name":"TenantCommentRow","obj":{"body":{"
 const type$21: PortableType = {"name":"TenantCommentRow","obj":{"body":{"opt":"string"},"comment_id":{"opt":"int"},"post_id":{"opt":"int"},"tenant_id":{"opt":"int"}}};
 const type$22: PortableType = {"arr":{"name":"WriteSummary","obj":{"changes":"int","lastInsertRowid":"int"}}};
 const type$23: PortableType = {"name":"WriteSummary","obj":{"changes":"int","lastInsertRowid":"int"}};
-const type$24: PortableType = {"arr":{"name":"IdRow","obj":{"id":"int"}}};
-const type$25: PortableType = {"name":"IdRow","obj":{"id":"int"}};
-const type$26: PortableType = {"arr":"string"};
-const type$27: PortableType = {"arr":"int"};
+const type$24: PortableType = {"arr":"string"};
+const type$25: PortableType = {"arr":"int"};
+const type$26: PortableType = {"arr":{"name":"IdRow","obj":{"id":"int"}}};
+const type$27: PortableType = {"name":"IdRow","obj":{"id":"int"}};
 const type$28: PortableType = {"arr":{"arr":{"name":"WriteSummary","obj":{"changes":"int","lastInsertRowid":"int"}}}};
 const type$29: PortableType = {"arr":{"name":"NewUser","obj":{"email":"string","name":"string"}}};
 const type$30: PortableType = {"arr":{"name":"UserPatch","obj":{"id":"int","name":"string"}}};
@@ -376,11 +376,21 @@ function cf$22(n: string, v: Value, f: string): Value {
 
 function cf$23(n: string, v: Value, f: string): Value {
   if (!Array.isArray(v)) return cgp_conformShapeFail(n, f, type$24, v);
-  return (v as Value[]).map((e: Value, i: number): Value => cf$24(n, e, f + "[" + i + "]"));
+  return (v as Value[]).map((e: Value, i: number): Value => (typeof e === "string" ? e : cgp_conformScalar(n, e, "string", f, i)));
 }
 
 function cf$24(n: string, v: Value, f: string): Value {
-  if (v === null || typeof v !== "object" || Array.isArray(v)) return cgp_conformShapeFail(n, f, type$25, v);
+  if (!Array.isArray(v)) return cgp_conformShapeFail(n, f, type$25, v);
+  return (v as Value[]).map((e: Value, i: number): Value => cgp_conformScalar(n, e, "int", f, i));
+}
+
+function cf$25(n: string, v: Value, f: string): Value {
+  if (!Array.isArray(v)) return cgp_conformShapeFail(n, f, type$26, v);
+  return (v as Value[]).map((e: Value, i: number): Value => cf$26(n, e, f + "[" + i + "]"));
+}
+
+function cf$26(n: string, v: Value, f: string): Value {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return cgp_conformShapeFail(n, f, type$27, v);
   const o = v as Record<string, Value>;
   let m0: Value;
   if (Object.prototype.hasOwnProperty.call(o, "id")) {
@@ -388,16 +398,6 @@ function cf$24(n: string, v: Value, f: string): Value {
     m0 = cgp_conformScalar(n, e, "int", f, "id");
   } else return cgp_conformMissingProp(n, f, "id", type$2);
   return { "id": m0 };
-}
-
-function cf$25(n: string, v: Value, f: string): Value {
-  if (!Array.isArray(v)) return cgp_conformShapeFail(n, f, type$26, v);
-  return (v as Value[]).map((e: Value, i: number): Value => (typeof e === "string" ? e : cgp_conformScalar(n, e, "string", f, i)));
-}
-
-function cf$26(n: string, v: Value, f: string): Value {
-  if (!Array.isArray(v)) return cgp_conformShapeFail(n, f, type$27, v);
-  return (v as Value[]).map((e: Value, i: number): Value => cgp_conformScalar(n, e, "int", f, i));
 }
 
 function cf$27(n: string, v: Value, f: string): Value {
@@ -1184,13 +1184,13 @@ function run_upsert(h$executeSQL: Handler | undefined, input: Scope): Value {
   // ── op 'n0' (executeSQL) ──
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n0: Record<string, Value> = {
-    "opts": ({ "db": null, "guard": null, "whereDynamic": null, "write": ({ "returning": true }) }),
+    "opts": ({ "db": null, "guard": null, "whereDynamic": null, "write": ({ "returning": false }) }),
     "params": [cgp_slBind(input, "email"), cgp_slBind(input, "name")],
-    "sql": "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name RETURNING id",
+    "sql": "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name",
   };
   const o_n0 = h$executeSQL(ports_n0, { nodeId: "n0", component: "executeSQL" });
   if ("error" in o_n0) throw new PlanFailure("OP_FAILED", `operation 'n0' failed under 'fail' policy: ${o_n0.error}`);
-  const r_n0: Value = cf$23("n0", o_n0.ok, "result");
+  const r_n0: Value = cf$21("n0", o_n0.ok, "result");
   return r_n0;
 }
 
@@ -1198,13 +1198,13 @@ async function run_upsert_async(h$executeSQL: AsyncHandler | undefined, input: S
   // ── op 'n0' (executeSQL) ──
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n0: Record<string, Value> = {
-    "opts": ({ "db": null, "guard": null, "whereDynamic": null, "write": ({ "returning": true }) }),
+    "opts": ({ "db": null, "guard": null, "whereDynamic": null, "write": ({ "returning": false }) }),
     "params": [cgp_slBind(input, "email"), cgp_slBind(input, "name")],
-    "sql": "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name RETURNING id",
+    "sql": "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name",
   };
   const o_n0 = await h$executeSQL(ports_n0, { nodeId: "n0", component: "executeSQL" });
   if ("error" in o_n0) throw new PlanFailure("OP_FAILED", `operation 'n0' failed under 'fail' policy: ${o_n0.error}`);
-  const r_n0: Value = cf$23("n0", o_n0.ok, "result");
+  const r_n0: Value = cf$21("n0", o_n0.ok, "result");
   return r_n0;
 }
 
@@ -1217,7 +1217,7 @@ function run_createMany(h$executeSQL: Handler | undefined, input: Scope): Value 
     const el_n0 = (over_n0 as Value[])[mi_n0] as Value;
     collected_n0.push(cgp_slField("ref", el_n0, "email"));
   }
-  const r_n0: Value = cf$25("n0", collected_n0, "result");
+  const r_n0: Value = cf$23("n0", collected_n0, "result");
   // ── op 'n1' (map undefined) ──
   const over_n1 = cgp_slBind(input, "rows");
   if (!Array.isArray(over_n1)) throw new BehaviorFailure("MAP_OVER_NOT_ARRAY", "map 'n1': 'over' did not evaluate to an array");
@@ -1226,7 +1226,7 @@ function run_createMany(h$executeSQL: Handler | undefined, input: Scope): Value 
     const el_n1 = (over_n1 as Value[])[mi_n1] as Value;
     collected_n1.push(cgp_slField("ref", el_n1, "name"));
   }
-  const r_n1: Value = cf$25("n1", collected_n1, "result");
+  const r_n1: Value = cf$23("n1", collected_n1, "result");
   // ── op 'n2' (executeSQL) ──
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n2: Record<string, Value> = {
@@ -1248,8 +1248,8 @@ async function run_createMany_async(h$executeSQL: AsyncHandler | undefined, inpu
   ];
   const results: Record<string, Value> = {};
   const conforms: Record<string, (v: Value) => Value> = {
-    "n0": (v: Value): Value => cf$25("n0", v, "result"),
-    "n1": (v: Value): Value => cf$25("n1", v, "result"),
+    "n0": (v: Value): Value => cf$23("n0", v, "result"),
+    "n1": (v: Value): Value => cf$23("n1", v, "result"),
     "n2": (v: Value): Value => cf$21("n2", v, "result"),
   };
   // per-op exec は事前解決した関数表で引く（線形 ID 探索は無い — bc#75）。
@@ -1327,7 +1327,7 @@ function run_upsertMany(h$executeSQL: Handler | undefined, input: Scope): Value 
     const el_n0 = (over_n0 as Value[])[mi_n0] as Value;
     collected_n0.push(cgp_slField("ref", el_n0, "email"));
   }
-  const r_n0: Value = cf$25("n0", collected_n0, "result");
+  const r_n0: Value = cf$23("n0", collected_n0, "result");
   // ── op 'n1' (map undefined) ──
   const over_n1 = cgp_slBind(input, "rows");
   if (!Array.isArray(over_n1)) throw new BehaviorFailure("MAP_OVER_NOT_ARRAY", "map 'n1': 'over' did not evaluate to an array");
@@ -1336,7 +1336,7 @@ function run_upsertMany(h$executeSQL: Handler | undefined, input: Scope): Value 
     const el_n1 = (over_n1 as Value[])[mi_n1] as Value;
     collected_n1.push(cgp_slField("ref", el_n1, "name"));
   }
-  const r_n1: Value = cf$25("n1", collected_n1, "result");
+  const r_n1: Value = cf$23("n1", collected_n1, "result");
   // ── op 'n2' (executeSQL) ──
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n2: Record<string, Value> = {
@@ -1358,8 +1358,8 @@ async function run_upsertMany_async(h$executeSQL: AsyncHandler | undefined, inpu
   ];
   const results: Record<string, Value> = {};
   const conforms: Record<string, (v: Value) => Value> = {
-    "n0": (v: Value): Value => cf$25("n0", v, "result"),
-    "n1": (v: Value): Value => cf$25("n1", v, "result"),
+    "n0": (v: Value): Value => cf$23("n0", v, "result"),
+    "n1": (v: Value): Value => cf$23("n1", v, "result"),
     "n2": (v: Value): Value => cf$21("n2", v, "result"),
   };
   // per-op exec は事前解決した関数表で引く（線形 ID 探索は無い — bc#75）。
@@ -1437,7 +1437,7 @@ function run_updateMany(h$executeSQL: Handler | undefined, input: Scope): Value 
     const el_n0 = (over_n0 as Value[])[mi_n0] as Value;
     collected_n0.push(cgp_slField("ref", el_n0, "id"));
   }
-  const r_n0: Value = cf$26("n0", collected_n0, "result");
+  const r_n0: Value = cf$24("n0", collected_n0, "result");
   // ── op 'n1' (map undefined) ──
   const over_n1 = cgp_slBind(input, "rows");
   if (!Array.isArray(over_n1)) throw new BehaviorFailure("MAP_OVER_NOT_ARRAY", "map 'n1': 'over' did not evaluate to an array");
@@ -1446,7 +1446,7 @@ function run_updateMany(h$executeSQL: Handler | undefined, input: Scope): Value 
     const el_n1 = (over_n1 as Value[])[mi_n1] as Value;
     collected_n1.push(cgp_slField("ref", el_n1, "name"));
   }
-  const r_n1: Value = cf$25("n1", collected_n1, "result");
+  const r_n1: Value = cf$23("n1", collected_n1, "result");
   // ── op 'n2' (executeSQL) ──
   if (!h$executeSQL) throw new BehaviorFailure("UNKNOWN_COMPONENT", "component 'executeSQL' has no handler (fail-closed)");
   const ports_n2: Record<string, Value> = {
@@ -1468,8 +1468,8 @@ async function run_updateMany_async(h$executeSQL: AsyncHandler | undefined, inpu
   ];
   const results: Record<string, Value> = {};
   const conforms: Record<string, (v: Value) => Value> = {
-    "n0": (v: Value): Value => cf$26("n0", v, "result"),
-    "n1": (v: Value): Value => cf$25("n1", v, "result"),
+    "n0": (v: Value): Value => cf$24("n0", v, "result"),
+    "n1": (v: Value): Value => cf$23("n1", v, "result"),
     "n2": (v: Value): Value => cf$21("n2", v, "result"),
   };
   // per-op exec は事前解決した関数表で引く（線形 ID 探索は無い — bc#75）。
@@ -1548,7 +1548,7 @@ function run_nestedCreate(h$executeSQL: Handler | undefined, input: Scope): Valu
   };
   const o_n0 = h$executeSQL(ports_n0, { nodeId: "n0", component: "executeSQL" });
   if ("error" in o_n0) throw new PlanFailure("OP_FAILED", `operation 'n0' failed under 'fail' policy: ${o_n0.error}`);
-  const r_n0: Value = cf$23("n0", o_n0.ok, "result");
+  const r_n0: Value = cf$25("n0", o_n0.ok, "result");
   // ── op 'n1' (map executeSQL) ──
   const over_n1 = r_n0;
   const kept_n1: number[] = [];
@@ -1580,7 +1580,7 @@ async function run_nestedCreate_async(h$executeSQL: AsyncHandler | undefined, in
   };
   const o_n0 = await h$executeSQL(ports_n0, { nodeId: "n0", component: "executeSQL" });
   if ("error" in o_n0) throw new PlanFailure("OP_FAILED", `operation 'n0' failed under 'fail' policy: ${o_n0.error}`);
-  const r_n0: Value = cf$23("n0", o_n0.ok, "result");
+  const r_n0: Value = cf$25("n0", o_n0.ok, "result");
   // ── op 'n1' (map executeSQL) ──
   const over_n1 = r_n0;
   const kept_n1: number[] = [];
@@ -1612,7 +1612,7 @@ function run_nestedUpsert(h$executeSQL: Handler | undefined, input: Scope): Valu
   };
   const o_n0 = h$executeSQL(ports_n0, { nodeId: "n0", component: "executeSQL" });
   if ("error" in o_n0) throw new PlanFailure("OP_FAILED", `operation 'n0' failed under 'fail' policy: ${o_n0.error}`);
-  const r_n0: Value = cf$23("n0", o_n0.ok, "result");
+  const r_n0: Value = cf$25("n0", o_n0.ok, "result");
   // ── op 'n1' (map executeSQL) ──
   const over_n1 = r_n0;
   const kept_n1: number[] = [];
@@ -1644,7 +1644,7 @@ async function run_nestedUpsert_async(h$executeSQL: AsyncHandler | undefined, in
   };
   const o_n0 = await h$executeSQL(ports_n0, { nodeId: "n0", component: "executeSQL" });
   if ("error" in o_n0) throw new PlanFailure("OP_FAILED", `operation 'n0' failed under 'fail' policy: ${o_n0.error}`);
-  const r_n0: Value = cf$23("n0", o_n0.ok, "result");
+  const r_n0: Value = cf$25("n0", o_n0.ok, "result");
   // ── op 'n1' (map executeSQL) ──
   const over_n1 = r_n0;
   const kept_n1: number[] = [];
@@ -1676,7 +1676,7 @@ function run_nestedUpdate(h$executeSQL: Handler | undefined, input: Scope): Valu
   };
   const o_n0 = h$executeSQL(ports_n0, { nodeId: "n0", component: "executeSQL" });
   if ("error" in o_n0) throw new PlanFailure("OP_FAILED", `operation 'n0' failed under 'fail' policy: ${o_n0.error}`);
-  const r_n0: Value = cf$23("n0", o_n0.ok, "result");
+  const r_n0: Value = cf$25("n0", o_n0.ok, "result");
   // ── op 'n1' (map executeSQL) ──
   const over_n1 = r_n0;
   const kept_n1: number[] = [];
@@ -1708,7 +1708,7 @@ async function run_nestedUpdate_async(h$executeSQL: AsyncHandler | undefined, in
   };
   const o_n0 = await h$executeSQL(ports_n0, { nodeId: "n0", component: "executeSQL" });
   if ("error" in o_n0) throw new PlanFailure("OP_FAILED", `operation 'n0' failed under 'fail' policy: ${o_n0.error}`);
-  const r_n0: Value = cf$23("n0", o_n0.ok, "result");
+  const r_n0: Value = cf$25("n0", o_n0.ok, "result");
   // ── op 'n1' (map executeSQL) ──
   const over_n1 = r_n0;
   const kept_n1: number[] = [];
@@ -1740,7 +1740,7 @@ function run_delete(h$executeSQL: Handler | undefined, input: Scope): Value {
   };
   const o_n0 = h$executeSQL(ports_n0, { nodeId: "n0", component: "executeSQL" });
   if ("error" in o_n0) throw new PlanFailure("OP_FAILED", `operation 'n0' failed under 'fail' policy: ${o_n0.error}`);
-  const r_n0: Value = cf$23("n0", o_n0.ok, "result");
+  const r_n0: Value = cf$25("n0", o_n0.ok, "result");
   // ── op 'n1' (map executeSQL) ──
   const over_n1 = r_n0;
   const kept_n1: number[] = [];
@@ -1772,7 +1772,7 @@ async function run_delete_async(h$executeSQL: AsyncHandler | undefined, input: S
   };
   const o_n0 = await h$executeSQL(ports_n0, { nodeId: "n0", component: "executeSQL" });
   if ("error" in o_n0) throw new PlanFailure("OP_FAILED", `operation 'n0' failed under 'fail' policy: ${o_n0.error}`);
-  const r_n0: Value = cf$23("n0", o_n0.ok, "result");
+  const r_n0: Value = cf$25("n0", o_n0.ok, "result");
   // ── op 'n1' (map executeSQL) ──
   const over_n1 = r_n0;
   const kept_n1: number[] = [];
@@ -2698,10 +2698,6 @@ export interface WriteMode {
   "returning": boolean;
 }
 
-export interface IdRow {
-  "id": bigint;
-}
-
 export interface NewUser {
   "email": string;
   "name": string;
@@ -2710,6 +2706,10 @@ export interface NewUser {
 export interface UserPatch {
   "id": bigint;
   "name": string;
+}
+
+export interface IdRow {
+  "id": bigint;
 }
 
 // marshalUserRow — materialize a boxed Value into UserRow by reading each declared field (de-interpreted
@@ -2928,11 +2928,11 @@ export function marshalOutput_update(__raw: Value): WriteSummary[] {
   return (__raw as Value[]).map((__e): WriteSummary => marshalWriteSummary(__e));
 }
 
-// marshalOutput_upsert — materialize component 'upsert' output into its declared outputType (IdRow[]).
+// marshalOutput_upsert — materialize component 'upsert' output into its declared outputType (WriteSummary[]).
 // The straight-line body already produced the canonical Value; this retypes it (tsc-checked shape
 // walk). Runtime-equivalent under erasure (same value, retyped) — the equivalence pin holds.
-export function marshalOutput_upsert(__raw: Value): IdRow[] {
-  return (__raw as Value[]).map((__e): IdRow => marshalIdRow(__e));
+export function marshalOutput_upsert(__raw: Value): WriteSummary[] {
+  return (__raw as Value[]).map((__e): WriteSummary => marshalWriteSummary(__e));
 }
 
 // marshalOutput_createMany — materialize component 'createMany' output into its declared outputType (WriteSummary[]).
@@ -2997,7 +2997,7 @@ export interface BindTyped {
   "compositeRelations": (input?: Scope) => TenantUserWithPosts[];
   "create": (input?: Scope) => WriteSummary[];
   "update": (input?: Scope) => WriteSummary[];
-  "upsert": (input?: Scope) => IdRow[];
+  "upsert": (input?: Scope) => WriteSummary[];
   "createMany": (input?: Scope) => WriteSummary[];
   "upsertMany": (input?: Scope) => WriteSummary[];
   "updateMany": (input?: Scope) => WriteSummary[];
@@ -3020,7 +3020,7 @@ export interface BindTypedAsync {
   "compositeRelations": (input?: Scope) => Promise<TenantUserWithPosts[]>;
   "create": (input?: Scope) => Promise<WriteSummary[]>;
   "update": (input?: Scope) => Promise<WriteSummary[]>;
-  "upsert": (input?: Scope) => Promise<IdRow[]>;
+  "upsert": (input?: Scope) => Promise<WriteSummary[]>;
   "createMany": (input?: Scope) => Promise<WriteSummary[]>;
   "upsertMany": (input?: Scope) => Promise<WriteSummary[]>;
   "updateMany": (input?: Scope) => Promise<WriteSummary[]>;
@@ -3050,7 +3050,7 @@ export function bindTyped(handlers: Handlers): BindTyped {
     "compositeRelations": (input?: Scope): TenantUserWithPosts[] => marshalOutput_compositeRelations(__runners["compositeRelations"](input)),
     "create": (input?: Scope): WriteSummary[] => marshalOutput_create(__runners["create"](input)),
     "update": (input?: Scope): WriteSummary[] => marshalOutput_update(__runners["update"](input)),
-    "upsert": (input?: Scope): IdRow[] => marshalOutput_upsert(__runners["upsert"](input)),
+    "upsert": (input?: Scope): WriteSummary[] => marshalOutput_upsert(__runners["upsert"](input)),
     "createMany": (input?: Scope): WriteSummary[] => marshalOutput_createMany(__runners["createMany"](input)),
     "upsertMany": (input?: Scope): WriteSummary[] => marshalOutput_upsertMany(__runners["upsertMany"](input)),
     "updateMany": (input?: Scope): WriteSummary[] => marshalOutput_updateMany(__runners["updateMany"](input)),
@@ -3079,7 +3079,7 @@ export function bindTypedAsync(handlers: AsyncHandlers): BindTypedAsync {
     "compositeRelations": async (input?: Scope): Promise<TenantUserWithPosts[]> => marshalOutput_compositeRelations(await __runners["compositeRelations"](input)),
     "create": async (input?: Scope): Promise<WriteSummary[]> => marshalOutput_create(await __runners["create"](input)),
     "update": async (input?: Scope): Promise<WriteSummary[]> => marshalOutput_update(await __runners["update"](input)),
-    "upsert": async (input?: Scope): Promise<IdRow[]> => marshalOutput_upsert(await __runners["upsert"](input)),
+    "upsert": async (input?: Scope): Promise<WriteSummary[]> => marshalOutput_upsert(await __runners["upsert"](input)),
     "createMany": async (input?: Scope): Promise<WriteSummary[]> => marshalOutput_createMany(await __runners["createMany"](input)),
     "upsertMany": async (input?: Scope): Promise<WriteSummary[]> => marshalOutput_upsertMany(await __runners["upsertMany"](input)),
     "updateMany": async (input?: Scope): Promise<WriteSummary[]> => marshalOutput_updateMany(await __runners["updateMany"](input)),

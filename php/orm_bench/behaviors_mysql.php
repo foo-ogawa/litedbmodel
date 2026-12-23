@@ -1206,25 +1206,30 @@ namespace {
             $t_n0 = null;
             $produced_n0 = false;
             // op 'n0' (executeSQL)
-            $payload_n0 = ["opts" => (object) ["db" => null, "guard" => null, "whereDynamic" => null, "write" => (object) ["returning" => true]], "params" => [$email, $name], "sql" => "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE email = VALUES(email), name = VALUES(name) RETURNING id /*scp:pk=id;ai=id;conflict=email*/"];
+            $payload_n0 = ["opts" => (object) ["db" => null, "guard" => null, "whereDynamic" => null, "write" => (object) ["returning" => false]], "params" => [$email, $name], "sql" => "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE email = VALUES(email), name = VALUES(name)"];
             try {
                 $w_n0 = \LiteDbModel\Runtime\Leaves::executeSQL($payload_n0);
             } catch (\Exception $err_n0) {
                 throw self::opFailed("n0", "fail", $err_n0);
             }
             if ((!(\is_array($w_n0) && \array_is_list($w_n0)))) {
-                throw self::mismatch("n0", "n0", "arr(obj{id:int})", $w_n0);
+                throw self::mismatch("n0", "n0", "arr(obj{changes:int,lastInsertRowid:int})", $w_n0);
             }
             $d1 = [];
             foreach ($w_n0 as $d2) {
                 if ((!($d2 instanceof \stdClass))) {
-                    throw self::mismatch("n0", "n0", "obj{id:int}", $d2);
+                    throw self::mismatch("n0", "n0", "obj{changes:int,lastInsertRowid:int}", $d2);
                 }
                 $d3 = new \stdClass();
-                if (\property_exists($d2, "id")) {
-                    $d3->id = self::deInt($d2->id, "IdRow", "id", "int");
+                if (\property_exists($d2, "changes")) {
+                    $d3->changes = self::deInt($d2->changes, "WriteSummary", "changes", "int");
                 } else {
-                    throw self::missing("IdRow", "id", "int");
+                    throw self::missing("WriteSummary", "changes", "int");
+                }
+                if (\property_exists($d2, "lastInsertRowid")) {
+                    $d3->lastInsertRowid = self::deInt($d2->lastInsertRowid, "WriteSummary", "lastInsertRowid", "int");
+                } else {
+                    throw self::missing("WriteSummary", "lastInsertRowid", "int");
                 }
                 $d1[] = $d3;
             }

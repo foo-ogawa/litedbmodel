@@ -193,10 +193,6 @@ type WriteMode struct {
 	Returning bool // "returning"
 }
 
-type IdRow struct {
-	Id int64 // "id"
-}
-
 type NewUser struct {
 	Email string // "email"
 	Name  string // "name"
@@ -205,6 +201,10 @@ type NewUser struct {
 type UserPatch struct {
 	Id   int64  // "id"
 	Name string // "name"
+}
+
+type IdRow struct {
+	Id int64 // "id"
 }
 
 // Probe kind consts (the inline de-box compares against these).
@@ -2176,14 +2176,14 @@ func Update(ctx context.Context, id int64, name string) ([]WriteSummary, error) 
 // index order so the observed value / op multiset / failure precedence byte-match run_behavior
 // (the goroutine spawn is the ONLY runtime element — the WHAT is baked). The output is a typed
 // struct/value assembled by struct literal + field access — the consumer keeps it native.
-func Upsert(ctx context.Context, email string, name string) ([]IdRow, error) {
-	var t_n0 []IdRow
+func Upsert(ctx context.Context, email string, name string) ([]WriteSummary, error) {
+	var t_n0 []WriteSummary
 	produced_n0 := false
 	_ = t_n0
 	_ = produced_n0
 	// ── op 'n0' (executeSQL) ──
 	pf_n0, pe_n0 := func() ([]wire.WireField, error) {
-		ex_4 := WriteMode{Returning: true}
+		ex_4 := WriteMode{Returning: false}
 		ex_5 := ExecOptions{Db: nil, Guard: nil, WhereDynamic: nil, Write: &ex_4}
 		return []wire.WireField{wire.WireField{Key: "opts", Val: func() wire.WireValue {
 			o0 := &ex_5
@@ -2239,7 +2239,7 @@ func Upsert(ctx context.Context, email string, name string) ([]IdRow, error) {
 				}
 				return wire.WireRowOf([]wire.WireField{{Key: "returning", Val: wire.WireBool((*o1).Returning)}})
 			}()}})
-		}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(email), wire.WireStr(name)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name RETURNING id")}}, nil
+		}()}, wire.WireField{Key: "params", Val: wire.WireListOf([]wire.WireValue{wire.WireStr(email), wire.WireStr(name)})}, wire.WireField{Key: "sql", Val: wire.WireStr("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name")}}, nil
 	}()
 	if pe_n0 != nil {
 		return nil, pe_n0
@@ -2251,40 +2251,50 @@ func Upsert(ctx context.Context, email string, name string) ([]IdRow, error) {
 	}
 	p0 := wire_n0.AsList()
 	if p0.Kind == probeGot {
-		var at1 [1]int
-		list0 := make([]IdRow, 0, p0.Got.Len())
+		var at1 [2]int
+		list0 := make([]WriteSummary, 0, p0.Got.Len())
 		for i0 := 0; i0 < p0.Got.Len(); i0++ {
-			var el0 IdRow
+			var el0 WriteSummary
 			p1 := p0.Got.ElemRow(i0)
 			if p1.Kind == probeGot {
-				var rec1 IdRow
-				p2 := p1.Got.ProbeIntAt("id", &at1[0])
+				var rec1 WriteSummary
+				p2 := p1.Got.ProbeIntAt("changes", &at1[0])
 				if p2.Kind == probeGot {
-					rec1.Id = p2.Got
+					rec1.Changes = p2.Got
 				} else if p2.Kind == probeWrong {
-					return nil, deTypeMismatch("IdRow", "id", "int", p2.ActualWireType, p2.Raw)
+					return nil, deTypeMismatch("WriteSummary", "changes", "int", p2.ActualWireType, p2.Raw)
 				} else if p2.Kind == probeNull {
-					return nil, deTypeMismatch("IdRow", "id", "int", p2.ActualWireType, p2.Raw)
+					return nil, deTypeMismatch("WriteSummary", "changes", "int", p2.ActualWireType, p2.Raw)
 				} else {
-					return nil, deMissingField("IdRow", "id", "int")
+					return nil, deMissingField("WriteSummary", "changes", "int")
+				}
+				p3 := p1.Got.ProbeIntAt("lastInsertRowid", &at1[1])
+				if p3.Kind == probeGot {
+					rec1.LastInsertRowid = p3.Got
+				} else if p3.Kind == probeWrong {
+					return nil, deTypeMismatch("WriteSummary", "lastInsertRowid", "int", p3.ActualWireType, p3.Raw)
+				} else if p3.Kind == probeNull {
+					return nil, deTypeMismatch("WriteSummary", "lastInsertRowid", "int", p3.ActualWireType, p3.Raw)
+				} else {
+					return nil, deMissingField("WriteSummary", "lastInsertRowid", "int")
 				}
 				el0 = rec1
 			} else if p1.Kind == probeWrong {
-				return nil, deTypeMismatch("n0", "n0", "obj{id:int}", p1.ActualWireType, p1.Raw)
+				return nil, deTypeMismatch("n0", "n0", "obj{changes:int,lastInsertRowid:int}", p1.ActualWireType, p1.Raw)
 			} else if p1.Kind == probeNull {
-				return nil, deTypeMismatch("n0", "n0", "obj{id:int}", p1.ActualWireType, p1.Raw)
+				return nil, deTypeMismatch("n0", "n0", "obj{changes:int,lastInsertRowid:int}", p1.ActualWireType, p1.Raw)
 			} else {
-				return nil, deMissingField("n0", "n0", "obj{id:int}")
+				return nil, deMissingField("n0", "n0", "obj{changes:int,lastInsertRowid:int}")
 			}
 			list0 = append(list0, el0)
 		}
 		t_n0 = list0
 	} else if p0.Kind == probeWrong {
-		return nil, deTypeMismatch("n0", "n0", "arr(obj{id:int})", p0.ActualWireType, p0.Raw)
+		return nil, deTypeMismatch("n0", "n0", "arr(obj{changes:int,lastInsertRowid:int})", p0.ActualWireType, p0.Raw)
 	} else if p0.Kind == probeNull {
-		return nil, deTypeMismatch("n0", "n0", "arr(obj{id:int})", p0.ActualWireType, p0.Raw)
+		return nil, deTypeMismatch("n0", "n0", "arr(obj{changes:int,lastInsertRowid:int})", p0.ActualWireType, p0.Raw)
 	} else {
-		return nil, deMissingField("n0", "n0", "arr(obj{id:int})")
+		return nil, deMissingField("n0", "n0", "arr(obj{changes:int,lastInsertRowid:int})")
 	}
 	produced_n0 = true
 	return t_n0, nil

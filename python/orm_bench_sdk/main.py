@@ -457,8 +457,7 @@ def run_op(db: Db, doc: Dict[str, Any], op: str, it: int) -> None:
     elif op == "update":
         db.exec(sql[0], (inp["name"], inp["id"]))
     elif op == "upsert":
-        # The captured statement declares ` RETURNING id`, so the baseline reads the id back too.
-        _SINK[0] = db.write_returning_id(sql[0], (inp["email"], inp["name"]), rec(0), False)
+        db.exec(sql[0], (inp["email"], inp["name"]))
     elif op in ("createMany", "upsertMany", "updateMany"):
         # The SAME 10 records the native module writes, bound the way the statement asks for them.
         db.exec(sql[0], _batch_params(db, inp["rows"], sql[0], lm_bench_setup.batch_columns(doc, op)))

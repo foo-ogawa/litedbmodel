@@ -3,7 +3,7 @@ import { defineEmbed, renderApiIndex } from 'embedoc';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ORM_SERIES, SUBJECT_SERIES } from '../benchmark/orm-series.js';
+import { OPERATION_NOTES, ORM_SERIES, SUBJECT_SERIES } from '../benchmark/orm-series.js';
 
 // NOTE: `embeds/package.json` (`"type": "module"`) is load-bearing for the bench-docs drift gate.
 // embedoc loads embeds via tsx `tsImport`. Without the ESM marker tsx takes the ESM->CJS bridge, which
@@ -50,7 +50,8 @@ const benchmarkTable = defineEmbed({
     const tableRows: string[][] = [];
     for (const [op, orms] of byOperation) {
       const min = fastestValue(orms);
-      const row: string[] = [op];
+      const note = OPERATION_NOTES[op];
+      const row: string[] = [note === undefined ? op : `${op}<br>${note}`];
       for (const orm of ORM_SERIES) {
         const val = orms.get(orm);
         if (val === undefined) {

@@ -402,8 +402,7 @@ async function runOp(db: Db, setup: Setup, op: string, it: number): Promise<void
       await db.exec(sql[0], [input.name, input.id]);
       return;
     case 'upsert':
-      // The generated statement declares ` RETURNING id`, so the baseline reads the id back too.
-      sink = await db.writeReturningId(sql[0], [input.email, input.name], recovery(0), false);
+      await db.exec(sql[0], [input.email, input.name]);
       return;
     case 'createMany':
     case 'upsertMany':

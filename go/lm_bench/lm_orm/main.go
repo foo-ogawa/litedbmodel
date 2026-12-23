@@ -723,8 +723,7 @@ func (c *cell) op(doc setup.Doc, name string, it int) {
 	case "update":
 		c.exec(sqlList[0], in.Str("name"), in.Int("id"))
 	case "upsert":
-		// The captured statement declares ` RETURNING id`, so the baseline reads the id back too.
-		benchSink = c.writeReturningID(sqlList[0], rec(0), in.Str("email"), in.Str("name"))
+		c.exec(sqlList[0], in.Str("email"), in.Str("name"))
 	case "createMany", "upsertMany", "updateMany":
 		// The SAME 10 records the native module writes, bound the way the statement asks for them.
 		c.exec(sqlList[0], c.batchParams(sqlList[0], doc.Columns(name), in.Records("rows"))...)

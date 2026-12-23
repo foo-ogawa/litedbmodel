@@ -257,6 +257,7 @@
     <line x1="394" y1="1895" x2="397" y2="1907" class="overflow-line" />
     <text x="405" y="1902" dominant-baseline="middle" class="value-overflow">⚠️ 6.65x (9.64ms)</text>
     <text x="-10" y="1984" text-anchor="end" dominant-baseline="middle" class="op-label">Update Many (10 different values)</text>
+    <text x="-10" y="1997" text-anchor="end" dominant-baseline="middle" class="axis-label">litedbmodel: 1 SQL, others: 10 SQL</text>
     <rect x="0" y="1936" width="80" height="12" fill="#3b82f6" rx="2" />
     <text x="85" y="1943" dominant-baseline="middle" class="value-label">1.00x (1.20ms)</text>
     <rect x="0" y="1952" width="29.333333333333332" height="12" fill="#0ea5e9" rx="2" />

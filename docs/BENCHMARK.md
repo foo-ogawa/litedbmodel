@@ -52,12 +52,53 @@ Reference: [Kysely performance comparison article](https://izanami.dev/post/1e3f
 | Delete | 1.24ms | **1.06ms** 🏆 | 1.22ms | 1.28ms | 1.27ms | 1.49ms |
 | Create Many (10 records) | 1.10ms | **0.57ms** 🏆 | 0.94ms | 1.03ms | 1.36ms | 1.19ms |
 | Upsert Many (10 records) | 1.45ms | **0.66ms** 🏆 | 1.07ms | 1.51ms | 1.57ms | 9.64ms |
-| Update Many (10 different values) | 1.20ms | **0.44ms** 🏆 | 2.42ms | 2.42ms | 2.60ms | 4.83ms |
+| Update Many (10 different values)<br>litedbmodel: 1 SQL, others: 10 SQL | 1.20ms | **0.44ms** 🏆 | 2.42ms | 2.42ms | 2.60ms | 4.83ms |
 | Nested relations (100→1000→10000) | **14.83ms** 🏆 | 18.11ms | 20.86ms | 20.51ms | 72.09ms | 82.82ms |
 | Nested relations (composite key) | 29.00ms | **23.26ms** 🏆 | N/A | 78.53ms | 58.94ms | 82.63ms |
 <!--@embedoc:end-->
 
 *All write operations wrapped in transactions for fair comparison across all ORMs.*
+
+### What Each Column Sends
+
+The number of SQL statements of one call, recorded on the PostgreSQL connection. Every statement is one round trip, on one
+connection. **T**: in a transaction (`BEGIN` and `COMMIT` are counted). **R**: a statement with `RETURNING` (**R2**: two of them).
+
+| Operation | litedbmodel (runtime) | litedbmodel (codegen) | Kysely | Drizzle | TypeORM | Prisma |
+| --- | --- | --- | --- | --- | --- | --- |
+| Find all (limit 100) | 1 | 1 | 1 | 1 | 1 | 1 |
+| Filter, paginate & sort | 1 | 1 | 1 | 1 | 1 | 1 |
+| Nested find all (include posts) | 2 | 2 | 2 | 2 | 2 | 2 |
+| Find first | 1 | 1 | 1 | 1 | 1 | 1 |
+| Nested find first (include posts) | 2 | 2 | 2 | 2 | 1 | 2 |
+| Find unique (by email) | 1 | 1 | 1 | 1 | 1 | 1 |
+| Nested find unique (include posts) | 2 | 2 | 2 | 2 | 2 | 2 |
+| Create | 3 T | 3 T | 3 T | 3 T | 3 T | 3 T |
+| Nested create (with post) | 4 T R | 4 T R | 4 T R | 4 T R | 4 T R | 5 T R2 |
+| Update | 3 T | 3 T | 3 T | 3 T | 3 T | 3 T |
+| Nested update (update user + post) | 4 T | 4 T R | 4 T | 4 T | 4 T | 6 T R |
+| Upsert | 3 T | 3 T | 3 T | 3 T | 3 T | 3 T R |
+| Nested upsert (user + post) | 4 T R | 4 T R | 4 T R | 4 T R | 4 T R | 6 T R2 |
+| Delete | 4 T R | 4 T R | 4 T R | 4 T R | 4 T R | 4 T R |
+| Create Many (10 records) | 3 T | 3 T | 3 T | 3 T | 3 T | 3 T |
+| Upsert Many (10 records) | 3 T | 3 T | 3 T | 3 T | 3 T | 12 T R10 |
+| Update Many (10 different values) | 3 T | 3 T | 12 T | 12 T | 12 T | 12 T |
+| Nested relations (100→1000→10000) | 3 | 3 | 3 | 1 | 2 | 3 |
+| Nested relations (composite key) | 3 | 3 | N/A | 1 | 2 | 3 |
+
+The columns differ in these points:
+
+- **Update Many**: litedbmodel updates the 10 rows with 1 statement. The other ORMs have no API that updates rows to different values at once, and send 10.
+- **Upsert Many**: Prisma sends 10 upserts, because `createMany` cannot update on a conflict.
+- **`RETURNING`**: a write returns nothing, or the id when the next statement needs it. Prisma's `upsert` and nested writes always
+  return a row, and Prisma reads the user again after a nested write. In "Nested update", the codegen column returns the id
+  of the updated user.
+- **Nested reads**: TypeORM joins the tables, and Drizzle returns nested relations as JSON in one statement.
+- **Columns read**: the codegen column reads the columns its model declares. For users, posts and comments these are 3 columns
+  without the timestamps, except in "Filter, paginate & sort"; its lists are sorted by the key. The other columns read every
+  column of the table. In "Nested create", the codegen column writes the post without `content`.
+
+Prisma's statements were recorded with its `queryCompiler` preview feature.
 
 ### Analysis
 

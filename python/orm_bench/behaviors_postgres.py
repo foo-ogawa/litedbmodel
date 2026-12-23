@@ -1043,22 +1043,26 @@ def upsert(email, name):
     t_n0 = None
     produced_n0 = False
     # op 'n0' (executeSQL)
-    payload_n0 = {"opts": {"db": None, "guard": None, "whereDynamic": None, "write": {"returning": True}}, "params": [email, name], "sql": "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name RETURNING id"}
+    payload_n0 = {"opts": {"db": None, "guard": None, "whereDynamic": None, "write": {"returning": False}}, "params": [email, name], "sql": "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON CONFLICT (email) DO UPDATE SET email = excluded.email, name = excluded.name"}
     try:
         w_n0 = _bc_leaf_execute_sql(payload_n0)
     except Exception as err_n0:
         raise _bc_op_failed("n0", "fail", err_n0) from err_n0
     if (not _bc_isinstance(w_n0, _bc_list)):
-        raise _bc_mismatch("n0", "n0", "arr(obj{id:int})", w_n0)
+        raise _bc_mismatch("n0", "n0", "arr(obj{changes:int,lastInsertRowid:int})", w_n0)
     d1 = []
     for d2 in w_n0:
         if (not _bc_isinstance(d2, _bc_dict)):
-            raise _bc_mismatch("n0", "n0", "obj{id:int}", d2)
+            raise _bc_mismatch("n0", "n0", "obj{changes:int,lastInsertRowid:int}", d2)
         d3 = {}
-        if ("id" in d2):
-            d3["id"] = _bc_de_int(d2["id"], "IdRow", "id", "int")
+        if ("changes" in d2):
+            d3["changes"] = _bc_de_int(d2["changes"], "WriteSummary", "changes", "int")
         else:
-            raise _bc_missing("IdRow", "id", "int")
+            raise _bc_missing("WriteSummary", "changes", "int")
+        if ("lastInsertRowid" in d2):
+            d3["lastInsertRowid"] = _bc_de_int(d2["lastInsertRowid"], "WriteSummary", "lastInsertRowid", "int")
+        else:
+            raise _bc_missing("WriteSummary", "lastInsertRowid", "int")
         d1.append(d3)
     t_n0 = d1
     produced_n0 = True

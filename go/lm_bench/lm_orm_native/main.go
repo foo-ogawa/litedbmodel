@@ -35,8 +35,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	bc "github.com/foo-ogawa/behavior-contracts/go"
 	rt "github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime"
+	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 	"github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/setup"
 
 	_ "modernc.org/sqlite" // PURE-GO sqlite driver (registered as "sqlite")
@@ -284,9 +284,9 @@ func main() {
 				seenSQL = append(seenSQL, canonicalPlaceholders(sqlText))
 			}
 			out, err := next(sqlText, args)
-			// The read seam hands back `[]bc.Value` (the write seam a run summary, which adds nothing), so
+			// The read seam hands back `[]wire.WireValue` (the write seam a run summary, which adds nothing), so
 			// this ONE hook also totals the rows the op moved — the report's per-row denominator (#170).
-			if rows, ok := out.([]bc.Value); ok {
+			if rows, ok := out.([]wire.WireValue); ok {
 				atomic.AddInt64(&rowCount, int64(len(rows)))
 			}
 			return out, err

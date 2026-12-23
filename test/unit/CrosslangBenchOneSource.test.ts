@@ -146,16 +146,16 @@ describe('cross-lang bench: the MySQL RETURNING recovery is derived, never copie
     const none = { lockSql: '', lockBinds: [], keyCols: [] };
     expect(derived).toEqual([
       {
+        writeSql: 'INSERT INTO benchmark_users (email, name) VALUES (?, ?)',
+        selectSql: 'SELECT id FROM benchmark_users WHERE id >= ? AND id < ? ORDER BY id',
+        binds: [{ kind: 'lastId' }, { kind: 'highId' }],
+        ...none,
+      },
+      {
         writeSql:
           'INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE email = VALUES(email), name = VALUES(name)',
         selectSql: 'SELECT id FROM benchmark_users WHERE email = ? ORDER BY id',
         binds: [{ kind: 'param', index: 0 }],
-        ...none,
-      },
-      {
-        writeSql: 'INSERT INTO benchmark_users (email, name) VALUES (?, ?)',
-        selectSql: 'SELECT id FROM benchmark_users WHERE id >= ? AND id < ? ORDER BY id',
-        binds: [{ kind: 'lastId' }, { kind: 'highId' }],
         ...none,
       },
       {

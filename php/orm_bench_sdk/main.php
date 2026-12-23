@@ -609,9 +609,7 @@ function runOp(Db $db, array $doc, string $op, int $it): void
             $db->exec($sqlList[0], [$inp['name'], $inp['id']]);
             break;
         case 'upsert':
-            // The captured statement declares ` RETURNING id`, so the baseline reads the id back too.
-            $sink = $db->writeReturningId($sqlList[0], [$inp['email'], $inp['name']], $rec(0), false);
-            unset($sink);
+            $db->exec($sqlList[0], [$inp['email'], $inp['name']]);
             break;
         case 'createMany':
         case 'upsertMany':
