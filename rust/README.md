@@ -130,8 +130,9 @@ match createUser(email, name).await {
 `#[error(transparent)]` of `thiserror` hides the error it wraps from `source()`. Where you want its `kind`, wrap it with a
 text of your own: `#[error("database error")] Database(#[from] BehaviorError)`.
 
-The driver's own error may hold values of the row: PostgreSQL's names them in its DETAIL. Log the failure's text
-(`{}`) with its `kind` and `constraint`, not `{:?}` or anyhow's `{:#}`, which print every `source()`.
+A failure may hold values of the row. MySQL names them in the message (`Duplicate entry 'a@b.c' for key …`), which the
+failure's text (`{}`) shows; PostgreSQL names them in the DETAIL of the driver's error, which `{:?}` and anyhow's `{:#}`
+print with every `source()`. Log only the `kind` and the `constraint` where such values must not appear.
 
 ## Values
 
