@@ -63,7 +63,9 @@ attributes are not changed. What depends on how you opened it:
 On MySQL, do not write a `BIT` column one row at a time with an integer or `true`. PDO sends it as text, and the column stores
 the bytes of the digits: writing `5` succeeds and saves 53. A `BIT(1)` column fails instead. Write it with a generated
 `createMany` or `updateMany`, or with `CAST(? AS UNSIGNED)` in SQL of your own. In a condition compare it with
-`CAST(? AS UNSIGNED)` too. `false` is written as 0 by `INSERT … VALUES (?)` and `UPDATE … SET column = ?`.
+`CAST(? AS UNSIGNED)` too. `false` is written as 0 by `VALUES (?)` of an `INSERT`, and by `column = ?` in `UPDATE … SET` and
+`ON DUPLICATE KEY UPDATE`. It is sent as text, like the others, in `INSERT … SET`, and after a comment, a function that holds
+a `?` (`COALESCE(?, 1)`), or a string that holds a `?`, holds a `\`, or is in double quotes.
 
 In the SQL of a statement every `?` outside a string, a quoted name or a comment is a parameter. For the PostgreSQL
 operators `?`, `?|` and `?&` use the functions `jsonb_exists`, `jsonb_exists_any` and `jsonb_exists_all`.

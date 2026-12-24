@@ -76,6 +76,34 @@ final class RenderTest extends TestCase
         }
     }
 
+    /** Which parameters of a statement are only written: never one of a condition. */
+    public function testWrittenValuesStopAtTheFirstPartThatCannotBeTold(): void
+    {
+        $statements = [
+            'INSERT INTO t (a, b) VALUES (?, ?), (?, ?)' => 4,
+            "INSERT INTO t (a, b, c) VALUES (?, CONCAT(UPPER('a'), 'it''s #1'), ?) RETURNING id /*scp:pk=id;ai=*/" => 2,
+            "REPLACE INTO `t` VALUES (?, NOW(), ?)" => 2,
+            "INSERT INTO t (a, b) VALUES (?, ?) ON DUPLICATE KEY UPDATE a = VALUES(a), c = 'x', b = ?" => 3,
+            'INSERT INTO t (a, b) VALUES (?, ?) AS new (c, d) ON DUPLICATE KEY UPDATE a = new.c, b = ?' => 3,
+            "UPDATE t SET at = NOW(), name = 'x', n = n - 1, `b-1` = ?, t.b = ? WHERE c = ?" => 2,
+            'UPDATE t JOIN u ON t.id = u.id SET t.a = ? WHERE u.b = ?' => 1,
+            'UPDATE t SET a = 1 WHERE id IN (1, 2) ORDER BY x, b = ?' => 0,
+            'UPDATE t SET a = ?, b = COALESCE(?, 1), c = ? WHERE d = ?' => 1,
+            "UPDATE t SET a = 'x, b = ?', c = ? WHERE d = ?" => 0,
+            "UPDATE t SET a = 'it\\'s, b = ?', c = ? WHERE d = ?" => 0,
+            'UPDATE t SET a = "x, b = ?", c = ? WHERE d = ?' => 0,
+            'UPDATE t SET a = 1 /* , b = ?, c = ? */, d = ? WHERE e = ?' => 0,
+            "UPDATE t SET a = 1 -- , b = ?, c = ?\n, d = ? WHERE e = ?" => 0,
+            "UPDATE t SET a = 1 # , b = ?, c = ?\n, d = ? WHERE e = ?" => 0,
+            'INSERT INTO t (a) SELECT a FROM u WHERE b IN (VALUES (?))' => 0,
+            'INSERT INTO t SET a = ?' => 0,
+            'SELECT a FROM t WHERE b = ?' => 0,
+        ];
+        foreach ($statements as $sql => $written) {
+            $this->assertSame($written, StaticBundle::writtenValues($sql), $sql);
+        }
+    }
+
     public function testTheNumbersOfAStatement(): void
     {
         foreach (['a = $1 AND b = $2' => null, 'a = 1' => null, 'a = $2 AND b = $1' => [2, 1], 'a = $1 OR b = $1' => [1, 1], 'a = $12 AND b = $$ $3 $$' => [12]] as $sql => $numbers) {

@@ -206,16 +206,33 @@ final class StaticBundle
     }
 
     /**
-     * How many of the first parameters of a statement are only written: the ones of `VALUES (…)`, and of `SET column = ?`
-     * up to the last such assignment. 0 for a statement of another form.
+     * A statement of MySQL from its start to the last parameter that is only written. A part that cannot be told ends it: a
+     * comment, a `"`, a text or a call that holds a `?`, and a text that holds a `\`.
+     */
+    private const WRITTEN = <<<'REGEX'
+        ~(?(DEFINE)
+            (?<quoted> '[^'?\\]*+' | `[^`?]*+` )
+            (?<sign>   -(?!-) | /(?!\*) )
+            (?<call>   \( (?: [^?()'"`\#/-]++ | (?&sign) | (?&quoted) | (?&call) )*+ \) )
+            (?<row>    \( (?: \? | [^?()'"`\#/-]++ | (?&sign) | (?&quoted) | (?&call) )*+ \) )
+            (?<value>  \? | (?: (?!(?:WHERE|ORDER)\b)\w++ | [^\w?,()'"`\#/-] | (?&sign) | (?&quoted) | (?&call) )++ )
+            (?<set>    (?: [\w.\x80-\xff] | `[^`?]*+` )++ \s*+ = \s*+ (?&value) )
+            (?<head>   [^?()'"`\#/-] | (?&sign) | (?&quoted) | (?&call) )
+        )
+        ^\s*+ (?:
+            (?:INSERT|REPLACE)\b (?&head)*? \bVALUES \s*+ (?&row) (?: \s*+ , \s*+ (?&row) )*+
+                (?: (?: \s*+ AS \s++ \w++ (?: \s*+ (?&call) )?+ )?+ \s*+ ON \s++ DUPLICATE \s++ KEY \s++ UPDATE \s++ (?&set) (?: \s*+ , \s*+ (?&set) )*+ )?
+            | UPDATE\b (?&head)*? \bSET \s++ (?&set) (?: \s*+ , \s*+ (?&set) )*+
+        )~xi
+        REGEX;
+
+    /**
+     * How many of the first parameters of a statement are only written: the ones of `VALUES (…)`, and of `column = ?` in
+     * `SET` and `ON DUPLICATE KEY UPDATE`. 0 for a statement of another form.
      */
     public static function writtenValues(string $sql): int
     {
-        $row = '\((?:[^?()\'"]++|\([^?()]*+\)|\?)*+\)';
-        $set = '[\w.`]++\s*+=\s*+(?:\?|[^?,\'"()]++)';
-        $insert = "(?:INSERT|REPLACE)\\b[^?'\"]*?\\bVALUES\\s*+{$row}(?:\\s*+,\\s*+{$row})*+";
-        $update = "UPDATE\\b[^?'\"]*?\\bSET\\s++{$set}(?:\\s*+,\\s*+{$set})*+";
-        return preg_match("/^\\s*+(?:{$insert}|{$update})/i", $sql, $found) === 1 ? substr_count($found[0], '?') : 0;
+        return preg_match(self::WRITTEN, $sql, $found) === 1 ? substr_count($found[0], '?') : 0;
     }
 
     /**

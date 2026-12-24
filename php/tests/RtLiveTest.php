@@ -262,12 +262,14 @@ final class RtLiveTest extends TestCase
             $columns = ['b1', 'b8', 't1', 'name'];
             $saved = static fn (int $id): array => array_map(strval(...), Rt::queryOne("SELECT b1 + 0 AS b1, b8 + 0 AS b8, t1, name FROM {$t} WHERE id = ?", [$id], $columns));
             Rt::exec("INSERT INTO {$t} (id, b1, b8, t1, name) VALUES (?, ?, ?, ?, ?)", [1, false, false, false, false]);
-            Rt::exec("INSERT INTO {$t} (id) VALUES (?), (?)", [2, 3]);
+            Rt::exec("INSERT INTO {$t} (id) VALUES (?), (?), (?), (?)", [2, 3, 6, 7]);
             Rt::exec("UPDATE {$t} SET b1 = ?, b8 = ?, t1 = ?, name = ? WHERE id = ?", [false, false, false, false, 2]);
             Rt::exec("INSERT INTO {$t} (id, b1, b8, t1, name) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE b1 = VALUES(b1), b8 = VALUES(b8), t1 = VALUES(t1), name = VALUES(name)", [3, false, false, false, false]);
+            Rt::exec("UPDATE {$t} SET name = '0', t1 = ABS(0), b8 = ?, b1 = ? WHERE id = ?", [false, false, 6]);
+            Rt::exec("INSERT INTO {$t} (id, name, t1) VALUES (?, '0', ?) ON DUPLICATE KEY UPDATE name = '0', t1 = VALUES(t1), b8 = ?, b1 = ?", [7, false, false, false]);
             $hint = '/*scp:pk=id;ai=*/';
             self::assertSame([[4]], Rt::query("INSERT INTO {$t} (id, b1, b8, t1, name) VALUES (?, ?, ?, ?, ?) RETURNING id {$hint}", [4, false, false, false, false], ['id'], write: true));
-            foreach ([1, 2, 3, 4] as $id) {
+            foreach ([1, 2, 3, 4, 6, 7] as $id) {
                 self::assertSame(['0', '0', '0', '0'], $saved($id), "row {$id}");
             }
             Rt::exec("INSERT INTO {$t} (id, name, e) VALUES (?, ?, ?)", [5, 'abc', true]);
