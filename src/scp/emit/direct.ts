@@ -209,6 +209,8 @@ const LANGUAGES: Readonly<Record<'typescript' | 'go' | 'python' | 'php' | 'rust'
   python: {
     readers: () => ['to_string', 'to_int', 'to_int', 'to_float', 'to_bool', 'to_flag', 'to_decimal', 'to_string_list', 'to_int_list', 'to_float_list', 'to_bool_list'],
     optional: (reader) => reader,
+    // bc asks this of an integer only. One beyond 64 bits arrives as another class (driver.py), and is read by the function
+    identityReaders: () => ['to_int'],
     target(statement, count, ports, dialect) {
       const { guard, where } = statement;
       const counts = [`one: 'exactly_one'`, `optional: 'one_or_none'`, ...(guard !== undefined ? [`many: 'check_limit'`] : [])];
@@ -269,7 +271,7 @@ export class DirectLeaves {
         return [
           `const ${name}Readers = ${table(readers)};`,
           `const ${name}OptionalReaders = ${table(readers.map((r) => language.optional(r)))};`,
-          ...(identity === undefined ? [] : [`const ${name}IdentityReaders = [${quoted(identity.flatMap((r) => [r, language.optional(r)]))}];`]),
+          ...(identity === undefined ? [] : [`const ${name}IdentityReaders = [${quoted([...new Set(identity.flatMap((r) => [r, language.optional(r)]))])}];`]),
         ];
       }),
       `const takeKeys = { role: 'keys', parent: 'rows', key: 'columns' } as const;`,

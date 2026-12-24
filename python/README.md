@@ -43,6 +43,9 @@ not checked.
 A middleware sees every statement, `BEGIN`, `COMMIT` and `ROLLBACK` included, and need not call `next`. A transaction whose
 `COMMIT` is not passed on is not committed: it is rolled back, although `transaction()` returns the value of its function.
 
+An integer beyond 64 bits in an integer column fails with `TYPE_MISMATCH`. `MysqlDriver` tells such a `BIGINT UNSIGNED` apart. With
+a driver of your own, the generated module returns the integer as your driver gives it.
+
 `SqliteDriver(conn)` takes a `sqlite3` connection as you opened it, and does not change its settings:
 
 - A write of a generated module also runs in a transaction you started with `conn.execute("BEGIN")`. Nothing is committed
