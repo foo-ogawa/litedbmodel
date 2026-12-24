@@ -253,6 +253,29 @@ final class RtLiveTest extends TestCase
         }
     }
 
+    /** A BIT column stores the text `0` as its byte, 48; a text compared with the integer 0 is equal to it without a number. */
+    public function testMySqlWritesAFalseThatABitColumnTakesAndComparesATextWithNoZero(): void
+    {
+        $db = self::connect('mysql');
+        $t = self::table($db, 'false_bit', "id INTEGER PRIMARY KEY, b1 BIT(1), b8 BIT(8), t1 TINYINT(1), name VARCHAR(9), e ENUM('0','1')");
+        self::on($db, 'mysql', static fn () => self::tx($db, 'mysql', static function () use ($t): void {
+            $columns = ['b1', 'b8', 't1', 'name'];
+            $saved = static fn (int $id): array => array_map(strval(...), Rt::queryOne("SELECT b1 + 0 AS b1, b8 + 0 AS b8, t1, name FROM {$t} WHERE id = ?", [$id], $columns));
+            Rt::exec("INSERT INTO {$t} (id, b1, b8, t1, name) VALUES (?, ?, ?, ?, ?)", [1, false, false, false, false]);
+            Rt::exec("INSERT INTO {$t} (id) VALUES (?), (?)", [2, 3]);
+            Rt::exec("UPDATE {$t} SET b1 = ?, b8 = ?, t1 = ?, name = ? WHERE id = ?", [false, false, false, false, 2]);
+            Rt::exec("INSERT INTO {$t} (id, b1, b8, t1, name) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE b1 = VALUES(b1), b8 = VALUES(b8), t1 = VALUES(t1), name = VALUES(name)", [3, false, false, false, false]);
+            $hint = '/*scp:pk=id;ai=*/';
+            self::assertSame([[4]], Rt::query("INSERT INTO {$t} (id, b1, b8, t1, name) VALUES (?, ?, ?, ?, ?) RETURNING id {$hint}", [4, false, false, false, false], ['id'], write: true));
+            foreach ([1, 2, 3, 4] as $id) {
+                self::assertSame(['0', '0', '0', '0'], $saved($id), "row {$id}");
+            }
+            Rt::exec("INSERT INTO {$t} (id, name, e) VALUES (?, ?, ?)", [5, 'abc', true]);
+            self::assertSame([['1']], Rt::query("SELECT e FROM {$t} WHERE id = 5", [], ['e']));
+            self::assertSame(0, Rt::exec("UPDATE {$t} SET t1 = ? WHERE name = ? AND id = ?", [false, false, 5])->changes);
+        }));
+    }
+
     /** @dataProvider dialects */
     public function testFalseIsSentAsAFalseTheColumnTakes(string $dialect): void
     {

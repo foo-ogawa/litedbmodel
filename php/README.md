@@ -60,10 +60,10 @@ attributes are not changed. What depends on how you opened it:
 - `\PDO::ATTR_STRINGIFY_FETCHES` turns numbers and booleans into strings, which fail as `TYPE_MISMATCH`.
   `\PDO::ATTR_ORACLE_NULLS` changes empty strings and `NULL` before the runtime sees them.
 
-On MySQL, do not write a `BIT` column one row at a time with an integer or a boolean. PDO sends it as text, and the column
-stores the bytes of the digits: writing `5` succeeds and saves 53. A `BIT(1)` column fails instead. Write it with a generated
+On MySQL, do not write a `BIT` column one row at a time with an integer or `true`. PDO sends it as text, and the column stores
+the bytes of the digits: writing `5` succeeds and saves 53. A `BIT(1)` column fails instead. Write it with a generated
 `createMany` or `updateMany`, or with `CAST(? AS UNSIGNED)` in SQL of your own. In a condition compare it with
-`CAST(? AS UNSIGNED)` too.
+`CAST(? AS UNSIGNED)` too. `false` is written as 0 by `INSERT … VALUES (?)` and `UPDATE … SET column = ?`.
 
 In the SQL of a statement every `?` outside a string, a quoted name or a comment is a parameter. For the PostgreSQL
 operators `?`, `?|` and `?&` use the functions `jsonb_exists`, `jsonb_exists_any` and `jsonb_exists_all`.

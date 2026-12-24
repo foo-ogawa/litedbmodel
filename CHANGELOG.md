@@ -141,6 +141,7 @@ PHP:
 | `false` を真偽の列に書く（PostgreSQL・MySQL） | 失敗 | `false` |
 | `false` を書く（SQLite） | `''` | `0` |
 | `false` を文字列の列に書く（MySQL・SQLite） | `''` | `'0'` |
+| `false` を文字列の列と比べる（MySQL） | `''` の行と一致 | `'0'` の行と一致 |
 
 - SQLite の真偽・整数の列に `''` が残っている場合は、次の SQL で直す: `UPDATE t SET b = 0 WHERE b = ''`
 

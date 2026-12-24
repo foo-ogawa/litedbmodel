@@ -162,6 +162,8 @@ final class PdoConnection implements PositionalConnection
 
     /** @var array<string, list<int>> on PostgreSQL, the numbers of the placeholders of a statement that has them in another order than 1, 2, 3 …. */
     private array $numbers = [];
+    /** @var array<string, int> {@see StaticBundle::writtenValues()} of a statement that was given a `false` */
+    private array $written = [];
 
     private ?string $driver = null;
 
@@ -287,7 +289,12 @@ final class PdoConnection implements PositionalConnection
             $this->failed = false;
         }
         $stmt = $this->stmts[$sql] ?? $this->prepare($sql);
-        $params = self::bound($params);
+        $falses = [];
+        $params = self::bound($params, $falses);
+        if ($falses !== []) {
+            $written = $this->driver() === 'mysql' ? $this->written[$sql] ??= StaticBundle::writtenValues($sql) : 0;
+            $falses = \array_filter($falses, static fn (int $i): bool => $i < $written);
+        }
         if ($this->wanted !== [] && \count($params) < $this->wanted[$sql]) {
             throw self::failed('HY093', null, 'the statement takes ' . $this->wanted[$sql] . ' values, got ' . \count($params));
         }
@@ -295,7 +302,7 @@ final class PdoConnection implements PositionalConnection
             $params = self::numbered($params, $this->numbers[$sql]);
         }
         try {
-            if (!$stmt->execute($params)) {
+            if (!($falses === [] ? $stmt->execute($params) : self::executeFalses($stmt, $params, $falses))) {
                 throw self::failure($stmt);
             }
         } catch (\Throwable $e) {
@@ -309,19 +316,40 @@ final class PdoConnection implements PositionalConnection
      *
      * @internal
      * @param  array<mixed> $params
+     * @param  list<int>    $falses receives where a `false` was
      * @return list<mixed>
      */
-    public static function bound(array $params): array
+    public static function bound(array $params, array &$falses = []): array
     {
         $params = \array_values($params);
         foreach ($params as $i => $value) {
             if ($value === false) {
                 $params[$i] = 0;
+                $falses[] = $i;
             } elseif (\is_float($value)) {
                 $params[$i] = StaticBundle::floatText($value);
             }
         }
         return $params;
+    }
+
+    /**
+     * Execute a statement of MySQL that writes the values at `$falses` as the integer 0: a BIT column stores the text `0` as
+     * its byte. In a condition it stays the text, for every text without a number is equal to the integer.
+     *
+     * @internal
+     * @param list<mixed> $params
+     * @param array<int> $falses
+     */
+    public static function executeFalses(\PDOStatement|MysqlReturningStatement $stmt, array $params, array $falses): bool
+    {
+        if ($stmt instanceof MysqlReturningStatement) {
+            return $stmt->execute($params, $falses);
+        }
+        foreach ($params as $i => $value) {
+            $stmt->bindValue($i + 1, $value, \in_array($i, $falses, true) ? \PDO::PARAM_INT : \PDO::PARAM_STR);
+        }
+        return $stmt->execute();
     }
 
     /** Close the statement that failed with `$e`, and tell the transaction. */
@@ -335,7 +363,7 @@ final class PdoConnection implements PositionalConnection
     private function prepare(string $sql): \PDOStatement|MysqlReturningStatement
     {
         if (count($this->stmts) >= self::MAX) {
-            $this->stmts = $this->wanted = $this->numbers = [];
+            $this->stmts = $this->wanted = $this->numbers = $this->written = [];
         }
         $driver = $this->driver();
         $numbers = null;

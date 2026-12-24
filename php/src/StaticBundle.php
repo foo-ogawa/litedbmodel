@@ -206,6 +206,19 @@ final class StaticBundle
     }
 
     /**
+     * How many of the first parameters of a statement are only written: the ones of `VALUES (…)`, and of `SET column = ?`
+     * up to the last such assignment. 0 for a statement of another form.
+     */
+    public static function writtenValues(string $sql): int
+    {
+        $row = '\((?:[^?()\'"]++|\([^?()]*+\)|\?)*+\)';
+        $set = '[\w.`]++\s*+=\s*+(?:\?|[^?,\'"()]++)';
+        $insert = "(?:INSERT|REPLACE)\\b[^?'\"]*?\\bVALUES\\s*+{$row}(?:\\s*+,\\s*+{$row})*+";
+        $update = "UPDATE\\b[^?'\"]*?\\bSET\\s++{$set}(?:\\s*+,\\s*+{$set})*+";
+        return preg_match("/^\\s*+(?:{$insert}|{$update})/i", $sql, $found) === 1 ? substr_count($found[0], '?') : 0;
+    }
+
+    /**
      * The shortest digits that read back as the float, whatever `precision`, `serialize_precision` and the locale are. A
      * cast to string keeps the 14 digits of `precision`.
      */

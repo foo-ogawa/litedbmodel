@@ -614,14 +614,14 @@ final class MysqlReturningStatement
      *
      * @param array<mixed>|null $params
      */
-    public function execute(?array $params = null): bool
+    public function execute(?array $params = null, array $falses = []): bool
     {
         $bound = array_values($params ?? []);
         $this->closeCursor();
         $mode = $this->pdo->getAttribute(\PDO::ATTR_ERRMODE);
         $this->pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
         try {
-            $this->rows = $this->atomically(fn (): array => $this->returningSteps($bound));
+            $this->rows = $this->atomically(fn (): array => $this->returningSteps($bound, $falses));
         } finally {
             $this->pdo->setAttribute(\PDO::ATTR_ERRMODE, $mode);
         }
@@ -705,13 +705,14 @@ final class MysqlReturningStatement
      * @param  list<mixed> $bound
      * @return list<list<mixed>>
      */
-    private function returningSteps(array $bound): array
+    private function returningSteps(array $bound, array $falses): array
     {
+        $write = fn (): bool => $falses === [] ? $this->write->execute($bound) : PdoConnection::executeFalses($this->write, $bound, $falses);
         if ($this->returning->before) {
             // DELETE…RETURNING: the locked pre-image IS the written row set — capture it, THEN delete,
             // and the DELETE must have removed exactly those rows.
             $pre = $this->reselect($bound, 0, 0);
-            $this->write->execute($bound);
+            $write();
             return MysqlReturning::checkRecovered($pre, MysqlReturning::writtenRowCount($this->returning->written, $this->write->rowCount()), $this->returning->writeSql);
         }
         if ($this->returning->lockSql !== '') {
@@ -720,7 +721,7 @@ final class MysqlReturningStatement
             $lock = $this->pdo->prepare($this->returning->lockSql);
             $lock->execute(MysqlReturning::bind($this->returning->lockBinds, $bound, 0, 0));
             $keys = $lock->fetchAll(\PDO::FETCH_ASSOC);
-            $this->write->execute($bound);
+            $write();
             if ($keys === []) {
                 return [];
             }
@@ -738,7 +739,7 @@ final class MysqlReturningStatement
             $this->pdo->query($this->returning->anchorSql)->fetchAll();
         }
         try {
-            $this->write->execute($bound); // the RETURNING-stripped write
+            $write(); // the RETURNING-stripped write
         } catch (\PDOException $e) {
             // An insert-or-ignore's duplicate key: the conflict it skips — it wrote nothing (only the
             // statement rolled back).
