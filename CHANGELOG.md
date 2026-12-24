@@ -250,6 +250,8 @@ let users = blocking::run(&ctx, findUsers())?;                   // 新（同期
 - Python: UTF-8 でない `bytea`・`VARBINARY` の値を文字列として読んだ時の失敗の `code` が、`OP_FAILED` から `TYPE_MISMATCH` に変わる（生成し直した後）。直し方は同じ。
 - Rust: PostgreSQL の失敗の文に、DB の文と SQLSTATE が入る（前: `… : db error`、新: `… : ERROR: relation "users" does not exist (SQLSTATE 42P01)`）。
 - Rust: 失敗の `source()` をたどると、driver の元の失敗に届く。PostgreSQL では、その文に DB が返す行の値（DETAIL）が入る事がある。`{:#}`・`{:?}` のように全部をたどる書き方でなく、失敗の文と `kind`・`constraint` をログに出す。
+- TypeScript: 関連の子の値が宣言の型と違う時、失敗の文と `detail` が示す位置が、親からの道でなく、読んだ子の一覧の番号になる（生成し直した後）。
+  型の違う子が複数ある時は、文に出る子が変わる場合がある。失敗する事と `code` は変わらない。
 - Python・PHP・Rust: 接続の文脈の外で生成したコードを呼んだ時の失敗の文が変わる。Python・PHP は `scp leaf: a statement ran with no bound execution context` で始まり、削除した関数の名前（`execute_sql` など）が入らない。
 - トランザクションの再試行も DB の番号で判定する。Go・Python・PHP で、やり直しても成功しない失敗までやり直す場合があった。
 - TypeScript: mysql2 の例外の `sql` に、値の入った SQL でなく、placeholder のままの SQL が入る。`DBModel` が列の値を変換できない時の
