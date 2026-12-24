@@ -356,7 +356,7 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
   トランザクションの中の処理は、終わる前に全て待つ。
 - TypeScript: 自作の MySQL の接続（`mysqlConnectionPool` に渡す物）の `query` には、生成コードの読み取りで、SQL の文字列でなく
   `{ sql, typeCast }` が届く。文字列だけを受ける物は、両方を受けるように直す。
-- Python（生成し直した後）: 自作の `Driver` が、整数の列で 64 bit を超える整数を返すと、失敗せずにその整数を返す。`MysqlDriver` では、
+- Python（生成し直した後）: 自作の `Driver`・middleware が、整数の列で 64 bit を超える整数を返すと、失敗せずにその整数を返す。`MysqlDriver` では、
   今までどおり `TYPE_MISMATCH` になる。自作の `Driver` で失敗にする場合は、返す前に範囲を確かめる。
 - Go: `context` の取り消しと期限が、トランザクションの外の文にも届く。取り消された書き込みはエラーになる。
   要求が終わった後も続ける書き込みには、`context.WithoutCancel(ctx)` を渡す。

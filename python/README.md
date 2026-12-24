@@ -44,7 +44,7 @@ A middleware sees every statement, `BEGIN`, `COMMIT` and `ROLLBACK` included, an
 `COMMIT` is not passed on is not committed: it is rolled back, although `transaction()` returns the value of its function.
 
 An integer beyond 64 bits in an integer column fails with `TYPE_MISMATCH`. `MysqlDriver` tells such a `BIGINT UNSIGNED` apart. With
-a driver of your own, the generated module returns the integer as your driver gives it.
+a driver or a middleware of your own, the generated module returns the integer as it is given.
 
 `SqliteDriver(conn)` takes a `sqlite3` connection as you opened it, and does not change its settings:
 
