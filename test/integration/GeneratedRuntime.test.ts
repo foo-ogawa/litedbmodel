@@ -84,7 +84,7 @@ describe('values', () => {
     expect(await inTx(onMysql, () => onMysql.query(insert, [1, '"s"']))).toEqual([{ id: 1n, j: '"s"' }]);
   });
 
-  it('mysql: a batch write saves a boolean the driver writes as `true`, an integer in a BIT column, and every digit of a decimal', async () => {
+  it('mysql: a batch write saves a boolean the driver writes as `true`, an integer in a BIT column, every digit of a decimal, and no text that is not a number', async () => {
     const T2 = `${T}_b`;
     const [WIDE, OTHER] = ['1'.repeat(50), '2'.repeat(60)];
     const columnTypes = { id: 'INTEGER', ok: 'BOOLEAN', d: 'DECIMAL(65,0)', f: 'DOUBLE', bits: 'INTEGER' };
@@ -96,6 +96,10 @@ describe('values', () => {
     expect(await saved()).toEqual([{ ok: 1n, d: WIDE, f: 0.1, bits: 5n }, { ok: null, d: null, f: null, bits: null }]);
     await myPool.query(update, [`[{"id":1,"ok":false,"d":"${OTHER}","f":1e-7,"bits":255},{"id":2,"ok":true,"d":"3","f":2,"bits":0}]`]);
     expect(await saved()).toEqual([{ ok: 0n, d: OTHER, f: 1e-7, bits: 255n }, { ok: 1n, d: '3', f: 2, bits: 0n }]);
+    for (const [sql, id] of [[insert, 3], [update, 1]] as const)
+      for (const text of ['true', 'abc', '', '12abc']) for (const col of ['ok', 'bits'])
+        await expect(myPool.query(sql, [JSON.stringify([{ id, ok: null, d: null, f: null, bits: null, [col]: text }])]), `${col} ${text}`).rejects.toThrow('Invalid JSON value for CAST');
+    expect(await saved()).toMatchObject([{ ok: 0n, bits: 255n }, { ok: 1n, bits: 0n }]);
   });
 
   it('postgres arrays: every element in the form of its declared type', async () => {

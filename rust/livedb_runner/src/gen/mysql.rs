@@ -1342,7 +1342,7 @@ pub async fn typedRows() -> Result<Vec<TypedRowsRow>, BehaviorError> {
 #[rustfmt::skip]
 pub async fn createTags(rows: Vec<CreateTagsRecord>) -> Result<WriteSummary, BehaviorError> {
     let encoded_n0_value0 = rt::json_rows(&rows, |w, r| { w.opt_int("id", r.id); w.opt_int("post_id", r.post_id); w.opt_text("label", r.label.as_deref()); });
-    let written = rt::run("INSERT INTO conf_tags (id, label, post_id) SELECT jt.id, JSON_UNQUOTE(jt.label), jt.post_id FROM JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', label JSON PATH '$.label', post_id DECIMAL(65,30) PATH '$.post_id')) jt", &rt::WRITE, &[&encoded_n0_value0]).await.map_err(|e| op_failed("n0", "fail", e))?;
+    let written = rt::run("INSERT INTO conf_tags (id, label, post_id) SELECT CAST(jt.id AS DECIMAL(65,30)), JSON_UNQUOTE(jt.label), CAST(jt.post_id AS DECIMAL(65,30)) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', label JSON PATH '$.label', post_id JSON PATH '$.post_id')) jt", &rt::WRITE, &[&encoded_n0_value0]).await.map_err(|e| op_failed("n0", "fail", e))?;
     Ok(WriteSummary { changes: written.changes, lastInsertRowid: written.last_insert_rowid })
 }
 
@@ -1376,7 +1376,7 @@ pub async fn createTagsReturning(rows: Vec<CreateTagsReturningRecord>) -> Result
     let encoded_n0_value0 = rt::json_rows(&rows, |w, r| { w.opt_int("id", r.id); w.opt_int("post_id", r.post_id); w.opt_text("label", r.label.as_deref()); });
     let mut n0 = Vec::new();
     // The reader drains rows: statement failures and limits take priority over row errors.
-    rt::query("INSERT INTO conf_tags (id, label, post_id) SELECT jt.id, JSON_UNQUOTE(jt.label), jt.post_id FROM JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', label JSON PATH '$.label', post_id DECIMAL(65,30) PATH '$.post_id')) jt RETURNING id, label /*scp:pk=id;ai=*/", &rt::Options { write: true, ..rt::WRITE }, &["id", "label"], &[&encoded_n0_value0], |row| {
+    rt::query("INSERT INTO conf_tags (id, label, post_id) SELECT CAST(jt.id AS DECIMAL(65,30)), JSON_UNQUOTE(jt.label), CAST(jt.post_id AS DECIMAL(65,30)) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', label JSON PATH '$.label', post_id JSON PATH '$.post_id')) jt RETURNING id, label /*scp:pk=id;ai=*/", &rt::Options { write: true, ..rt::WRITE }, &["id", "label"], &[&encoded_n0_value0], |row| {
         let id = row.opt_int(0, "CreateTagsReturningRow", "id")?;
         let label = row.opt_string(1, "CreateTagsReturningRow", "label")?;
         let item = CreateTagsReturningRow { id, label };
@@ -1443,7 +1443,7 @@ pub async fn renameNotes(rows: Vec<RenameNotesRecord>) -> Result<WriteSummary, B
 #[rustfmt::skip]
 pub async fn createStamps(rows: Vec<CreateStampsRecord>) -> Result<WriteSummary, BehaviorError> {
     let encoded_n0_value0 = rt::json_rows(&rows, |w, r| { w.opt_int("id", r.id); w.opt_text("at", r.at.as_deref()); });
-    let written = rt::run("INSERT INTO conf_stamps (at, id) SELECT JSON_UNQUOTE(jt.at), jt.id FROM JSON_TABLE(?, '$[*]' COLUMNS(at JSON PATH '$.at', id DECIMAL(65,30) PATH '$.id')) jt", &rt::WRITE, &[&encoded_n0_value0]).await.map_err(|e| op_failed("n0", "fail", e))?;
+    let written = rt::run("INSERT INTO conf_stamps (at, id) SELECT JSON_UNQUOTE(jt.at), CAST(jt.id AS DECIMAL(65,30)) FROM JSON_TABLE(?, '$[*]' COLUMNS(at JSON PATH '$.at', id JSON PATH '$.id')) jt", &rt::WRITE, &[&encoded_n0_value0]).await.map_err(|e| op_failed("n0", "fail", e))?;
     Ok(WriteSummary { changes: written.changes, lastInsertRowid: written.last_insert_rowid })
 }
 

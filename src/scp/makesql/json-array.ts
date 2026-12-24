@@ -83,12 +83,11 @@ export function mysqlKeyRead(sqlType: string | undefined): { type: string; text:
 /**
  * How MySQL reads a JSON element for a column of the DECLARED SQL type `sqlType`: the `JSON_TABLE`
  * column type, and whether the read is the element's unquoted text. The ONE rule every MySQL
- * single-JSON-param form types a column by when the schema is known — the keys ({@link mysqlKeyRead})
- * and the integers and booleans of the batch write rows (`json-batch.ts` `mysqlJsonTableColumn`):
+ * single-JSON-param form types a KEY by when the schema is known ({@link mysqlKeyRead}):
  * integer / boolean / DECIMAL / NUMERIC → `DECIMAL(65,30)`, FLOAT / DOUBLE → `DOUBLE`, everything else
  * → `JSON` read as text. An unknown SQL type is a hard error ({@link sqlTypeToBcScalar}).
  */
-export function mysqlJsonRead(sqlType: string): { type: string; text: boolean } {
+function mysqlJsonRead(sqlType: string): { type: string; text: boolean } {
   const scalar = sqlTypeToBcScalar(sqlType);
   const base = normalizeSqlTypeToken(sqlType);
   if (scalar === 'int' || scalar === 'bool' || base === 'DECIMAL' || base === 'NUMERIC') return { type: 'DECIMAL(65,30)', text: false };

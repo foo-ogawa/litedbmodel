@@ -2151,7 +2151,7 @@ func TypedRows(ctx context.Context) ([]TypedRowsRow, error) {
 }
 
 func CreateTags(ctx context.Context, rows []CreateTagsRecord) (WriteSummary, error) {
-	row, err := rt.Exec(ctx, nil, "INSERT INTO conf_tags (id, label, post_id) SELECT jt.id, JSON_UNQUOTE(jt.label), jt.post_id FROM JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', label JSON PATH '$.label', post_id DECIMAL(65,30) PATH '$.post_id')) jt", rt.JSONRows(rows, func(w *rt.JSONRow, r *CreateTagsRecord) { w.OptInt("id", r.Id); w.OptInt("post_id", r.Post_id); w.OptText("label", r.Label) }))
+	row, err := rt.Exec(ctx, nil, "INSERT INTO conf_tags (id, label, post_id) SELECT CAST(jt.id AS DECIMAL(65,30)), JSON_UNQUOTE(jt.label), CAST(jt.post_id AS DECIMAL(65,30)) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', label JSON PATH '$.label', post_id JSON PATH '$.post_id')) jt", rt.JSONRows(rows, func(w *rt.JSONRow, r *CreateTagsRecord) { w.OptInt("id", r.Id); w.OptInt("post_id", r.Post_id); w.OptText("label", r.Label) }))
 	if err != nil {
 		return WriteSummary{}, opFailed("n0", "fail", err)
 	}
@@ -2202,7 +2202,7 @@ func CreateLine(ctx context.Context, orderId *int64, lineNo *int64, sku *string)
 func CreateTagsReturning(ctx context.Context, rows []CreateTagsReturningRecord) ([]CreateTagsReturningRow, error) {
 	result := []CreateTagsReturningRow{}
 	var mismatch error
-	for row, err := range rt.Query(ctx, &rt.Options{Write: true}, "INSERT INTO conf_tags (id, label, post_id) SELECT jt.id, JSON_UNQUOTE(jt.label), jt.post_id FROM JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', label JSON PATH '$.label', post_id DECIMAL(65,30) PATH '$.post_id')) jt RETURNING id, label /*scp:pk=id;ai=*/", columnsCreateTagsReturning_n0, rt.JSONRows(rows, func(w *rt.JSONRow, r *CreateTagsReturningRecord) { w.OptInt("id", r.Id); w.OptInt("post_id", r.Post_id); w.OptText("label", r.Label) })) {
+	for row, err := range rt.Query(ctx, &rt.Options{Write: true}, "INSERT INTO conf_tags (id, label, post_id) SELECT CAST(jt.id AS DECIMAL(65,30)), JSON_UNQUOTE(jt.label), CAST(jt.post_id AS DECIMAL(65,30)) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', label JSON PATH '$.label', post_id JSON PATH '$.post_id')) jt RETURNING id, label /*scp:pk=id;ai=*/", columnsCreateTagsReturning_n0, rt.JSONRows(rows, func(w *rt.JSONRow, r *CreateTagsReturningRecord) { w.OptInt("id", r.Id); w.OptInt("post_id", r.Post_id); w.OptText("label", r.Label) })) {
 		if err != nil {
 			return nil, opFailed("n0", "fail", err)
 		}
@@ -2316,7 +2316,7 @@ func RenameNotes(ctx context.Context, rows []RenameNotesRecord) (WriteSummary, e
 }
 
 func CreateStamps(ctx context.Context, rows []CreateStampsRecord) (WriteSummary, error) {
-	row, err := rt.Exec(ctx, nil, "INSERT INTO conf_stamps (at, id) SELECT JSON_UNQUOTE(jt.at), jt.id FROM JSON_TABLE(?, '$[*]' COLUMNS(at JSON PATH '$.at', id DECIMAL(65,30) PATH '$.id')) jt", rt.JSONRows(rows, func(w *rt.JSONRow, r *CreateStampsRecord) { w.OptInt("id", r.Id); w.OptText("at", r.At) }))
+	row, err := rt.Exec(ctx, nil, "INSERT INTO conf_stamps (at, id) SELECT JSON_UNQUOTE(jt.at), CAST(jt.id AS DECIMAL(65,30)) FROM JSON_TABLE(?, '$[*]' COLUMNS(at JSON PATH '$.at', id JSON PATH '$.id')) jt", rt.JSONRows(rows, func(w *rt.JSONRow, r *CreateStampsRecord) { w.OptInt("id", r.Id); w.OptText("at", r.At) }))
 	if err != nil {
 		return WriteSummary{}, opFailed("n0", "fail", err)
 	}

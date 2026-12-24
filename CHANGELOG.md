@@ -470,6 +470,8 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
   複合キーの関連と `limit` 付きの関連（別名では、単一キーの関連も）を使えるよう修正した（#455）。
 - TypeScript（MySQL・SQLite）: 複合の主キーを持つモデルが `select` に主キーの列を書いていると、`findById` が「列の名前があいまい」のエラーになっていたのを修正した（#455）。
 - MySQL（生成し直した後、#455）: Go・Python・PHP・Rust の生成した `createMany` で、真偽の列があると、値を整数に直せずに失敗していた。書けるよう修正した。
+- MySQL（生成し直した後、#455）: 整数・真偽と宣言した列に、数でない文字列（`'abc'`・空の文字列など）を `updateMany` で書くと、エラーにならずに NULL が入っていた。失敗するよう修正した。
+  `createMany` と一括の upsert は前から失敗するが、文が `Invalid JSON value for CAST …`（エラー番号 3156）に変わる。
 
 ### Added
 

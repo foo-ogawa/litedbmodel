@@ -21,7 +21,7 @@
  */
 
 import { DBToken } from '../../DBValues';
-import { encodeJsonParam, fractionText, isInt64, mysqlJsonRead, mysqlKeyRead, type ColumnTypes } from './json-array';
+import { encodeJsonParam, fractionText, isInt64, mysqlKeyRead, type ColumnTypes } from './json-array';
 import { sqlTypeToBcScalar } from '../coltype';
 import type { Dialect } from './handler';
 import type { MakeSQL } from './makesql';
@@ -42,6 +42,8 @@ export function rowsHaveDbToken(rows: Record<string, unknown>[], columns: string
 
 /** Reads a JSON element as its text. */
 const MYSQL_TEXT = { colType: 'JSON', selectExpr: (ref: string): string => `JSON_UNQUOTE(${ref})` };
+/** Reads a JSON element as a number: a boolean is 1 or 0, and a text that is no number fails the statement. */
+const MYSQL_NUMBER = { colType: 'JSON', selectExpr: (ref: string): string => `CAST(${ref} AS DECIMAL(65,30))` };
 /** Reads a JSON element as the MySQL type `colType`. */
 const mysqlRead = (colType: string): typeof MYSQL_TEXT => ({ colType, selectExpr: (ref) => ref });
 
@@ -69,7 +71,7 @@ export function mysqlJsonTableColumn(
   declaredType?: string,
 ): { colType: string; selectExpr: (ref: string) => string } {
   if (declaredType !== undefined) {
-    return ['int', 'bool'].includes(sqlTypeToBcScalar(declaredType)) ? mysqlRead(mysqlJsonRead(declaredType).type) : MYSQL_TEXT;
+    return ['int', 'bool'].includes(sqlTypeToBcScalar(declaredType)) ? MYSQL_NUMBER : MYSQL_TEXT;
   }
   let kind: 'none' | 'int' | 'number' | 'object' | 'text' = 'none';
   for (const r of rows) {
