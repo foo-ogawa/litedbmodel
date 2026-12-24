@@ -13,6 +13,8 @@ export interface Detail {
 }
 const SERVERS: readonly Dialect[] = ['postgres', 'mysql'];
 const ONE_SQLITE: Except = { 'ts/sqlite': '渡した 1 つの接続だけを使う' };
+/** 引数の型が、無い一覧を受け取らない言語。 */
+export const NO_NULL_LIST: Except = { rust: '引数の型が Vec で、無い一覧を渡せない', php: '引数の型が array で、null を渡せない' };
 
 /** 宣言できる全部の型（`src/scp/coltype.ts`）。型ごとに、読み・書き・検索が成功しなければ ○ にしない。 */
 const TYPE_NAMES: Readonly<Record<Dialect, readonly string[]>> = {
@@ -31,7 +33,7 @@ const KEY_NAMES: Readonly<Record<Dialect, readonly string[]>> = {
 };
 
 const DETAILS: Readonly<Record<Item, readonly Detail[]>> = {
-  1: [{ name: '宣言した入口の vectors', on: ['sqlite'], why: 'livedb-run が流す' }, { name: '戻り値の形' }, { name: '一覧のままの入口' }, { name: 'upsert' }, { name: 'まとめて書く' }, { name: '件数' }, { name: '同じ子の値' }, { name: 'キーが重なる親' }, { name: '型の違うキー' }, { name: '同じ型のキー' }, { name: 'NULL のキー' }, { name: '関連の上限' }, { name: '番号の引数', on: ['postgres'], why: '$N を書けない' }],
+  1: [{ name: '宣言した入口の vectors', on: ['sqlite'], why: 'livedb-run が流す' }, { name: '戻り値の形' }, { name: '一覧のままの入口' }, { name: 'upsert' }, { name: 'まとめて書く' }, { name: '件数' }, { name: '同じ子の値' }, { name: 'キーが重なる親' }, { name: '別の列でつなぐ関連' }, { name: '型の違うキー' }, { name: '同じ型のキー' }, { name: 'NULL のキー' }, { name: '関連の上限' }, { name: '生成したコードの中の名前' }, { name: '空の一覧' }, { name: '無い一覧', except: NO_NULL_LIST }, { name: '番号の引数', on: ['postgres'], why: '$N を書けない' }],
   2: [
     { name: '時間帯', on: SERVERS, why: 'セッションの時間帯が無い' }, ...['create', 'createMany（1 件）', 'createMany', 'update', 'updateMany', 'upsert', 'upsert（一覧）'].map((way) => ({ name: `値の往復 ${way}` })),
   ], // 型は detailsOf が足す

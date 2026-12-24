@@ -1,11 +1,13 @@
 /** 表の手順と期待値。型ごとの値は `values.ts` から作る。 */
 import { CONNECTIONS } from './route-cases';
+import { NO_NULL_LIST } from './coverage';
 import { writesOf } from './declare';
 import { LINK_CASES } from './keys';
 import { isApart, textOf, typesOf, KEY_TYPES, type Known, type Sample, type TypeRow } from './values';
+import { NAME_CASES } from './names';
 import { VECTORS } from './vectors';
 import {
-  anyOrder, batch, call, DIALECTS, fails, NONE, one, query, row, rows, sql, tx, value, wrote,
+  anyOrder, batch, call, DIALECTS, fails, NONE, one, query, row, rows, selects, sql, tx, value, wrote,
   type Case, type Dialect, type Expect, type Input, type Step, type Value,
 } from './model';
 
@@ -81,6 +83,36 @@ const DOUBLED: readonly Case[] = [
   { id: '同じ行を 2 回返す view', item: 1, detail: 'キーが重なる親', steps: () => [call('viewTwice', {}, rows(TREE1, TREE1, TREE2, TREE2, TREE3, TREE3))] },
   { id: '2 つの親が持つ同じ子の、その子', item: 1, detail: 'キーが重なる親', steps: () => [call('partsWithSiblings', {}, rows(...P.map((p) => ({ ...p, item: { ...(p.item_id === 1n ? ITEM1 : ITEM2), parts: P.filter((s) => s.item_id === p.item_id) } }))))] },
   { id: '付ける先の候補が 2 件ある', item: 1, detail: 'キーが重なる親', steps: () => [call('partsWithOwner', {}, rows(...P.map((p) => ({ ...p, owner: { code: p.item_id, label: p.item_id === 1n ? 'x' : 'y' } }))))] },
+];
+
+const PAIRS_OF = (grp: bigint): readonly Value[] => (grp === 1n ? [{ a: 1n, b: 1n, label: 'aa' }, { a: 1n, b: 2n, label: 'ab' }] : [{ a: 2n, b: 1n, label: 'ba' }]);
+const AUTO = { id: 700n, name: 'auto', qty: 20n };
+const autoRow = sql("INSERT INTO confm_autos (id, name, qty) VALUES (700, 'auto', 20)");
+const BOTH = P.map((p, i) => ({ ...p, item: p.item_id === 1n ? ITEM1 : ITEM2, tags: TAGGED[i].tags }));
+const SAME_AND_OTHER = BOTH.map((p) => ({ ...p, owner: { code: p.item_id, label: p.item_id === 1n ? 'x' : 'y' } }));
+const THREE = [ITEM1, ITEM2, ITEM3].map((item) => ({ ...item, parts: P.filter((p) => p.item_id === item.id), pairs: PAIRS_OF(item.grp), auto: item.id === 2n ? AUTO : null }));
+const BOTHS = [ITEM1, ITEM2, ITEM3].map((item) => ({ ...item, parts: BOTH.filter((p) => p.item_id === item.id) }));
+/** 同じ親の関連が、それぞれ別の列でつながる。 */
+const BESIDE: readonly Case[] = [
+  { id: '親と子を並べて読む', item: 1, detail: '別の列でつなぐ関連', steps: () => [selects(3, [call('partsWithItemAndTags', {}, rows(...BOTH))]), selects(3, [call('partWithItemAndTags', { id: 11n }, one(BOTH[0]))]), selects(1, [call('partWithItemAndTags', { id: 99n }, NONE)])] },
+  { id: '同じ列でつなぐ関連 2 つの間に、別の列の関連', item: 1, detail: '別の列でつなぐ関連', steps: () => [selects(4, [call('partsWithSameAndOther', {}, rows(...SAME_AND_OTHER))]), selects(4, [call('partWithSameAndOther', { id: 21n }, one(SAME_AND_OTHER[2]))])] },
+  { id: '別の列でつなぐ関連が 3 つ', item: 1, detail: '別の列でつなぐ関連', steps: () => [autoRow, selects(4, [call('itemsWithThree', {}, rows(...THREE))]), selects(4, [call('itemWithThree', { id: 2n }, one(THREE[1]))]), selects(4, [call('itemWithThree', { id: 3n }, one(THREE[2]))])] },
+  { id: '子に、親と孫を並べて読む', item: 1, detail: '別の列でつなぐ関連', steps: () => [selects(4, [call('itemsWithPartsOfBoth', {}, rows(...BOTHS))]), selects(5, [call('itemWithPartsOfBoth', { id: 1n }, one({ ...BOTHS[0], pairs: PAIRS_OF(1n) }))]), selects(3, [call('itemWithPartsOfBoth', { id: 3n }, one({ ...BOTHS[2], pairs: PAIRS_OF(2n) }))])] },
+];
+
+/** まとめて書く入口と、一覧で探す入口の、空の一覧（`[]`）と無い一覧（`null`）。どちらも 0 行で、表は変わらない。 */
+const emptyLists = (list: Value): Case['steps'] => (d) => {
+  const lists = (...columns: string[]): Input => (d === 'postgres' ? Object.fromEntries(columns.map((c) => [`rows_${c}`, list])) : { rows: list });
+  const ITEM_LISTS = lists('id', 'grp', 'name', 'qty');
+  return [
+    call('createItems', ITEM_LISTS, wrote(0)), call('createItemsBack', ITEM_LISTS, rows()), call('putItems', ITEM_LISTS, wrote(0)), call('keepItems', ITEM_LISTS, wrote(0)),
+    call('updateItems', lists('id', 'qty'), wrote(0)), call('updateItemsBack', lists('id', 'qty'), rows()), call('removeItems', { ids: list }, wrote(0)), call('removeItemsBack', { ids: list }, rows()),
+    call('itemsIn', { ids: list }, rows()), call('pairsIn', d === 'postgres' ? { keys_a: list, keys_b: list } : { keys: list }, rows()), items(d, ...I),
+  ];
+};
+const EMPTY: readonly Case[] = [
+  { id: '空の一覧', item: 1, detail: '空の一覧', steps: emptyLists([]) },
+  { id: '無い一覧', item: 1, detail: '無い一覧', except: NO_NULL_LIST, steps: emptyLists(null) },
 ];
 
 /** upsert とまとめての書き込み。 */
@@ -312,5 +344,5 @@ const WRITES_OF = Object.fromEntries(DIALECTS.map((d) => [d, writesOf(d)])) as R
 
 /** 全部の手順。 */
 export const CASES: readonly Case[] = ([
-  ...SHAPES, ...SHARED, ...DOUBLED, ...LINK_CASES, ...WRITES, ...DIALECTS.flatMap((d) => [...valueCases(d), ...unreadableCases(d), ...tripCases(d), ...refusedCases(d), ...keyCases(d)]), ...TIMEZONES, ...COUNTS, ...FAILURES, ...TRANSACTIONS, ...OUTSIDE, ...POOL, ...CONNECTIONS, ...VECTORS,
+  ...SHAPES, ...SHARED, ...DOUBLED, ...BESIDE, ...LINK_CASES, ...NAME_CASES, ...EMPTY, ...WRITES, ...DIALECTS.flatMap((d) => [...valueCases(d), ...unreadableCases(d), ...tripCases(d), ...refusedCases(d), ...keyCases(d)]), ...TIMEZONES, ...COUNTS, ...FAILURES, ...TRANSACTIONS, ...OUTSIDE, ...POOL, ...CONNECTIONS, ...VECTORS,
 ] as readonly Case[]).map((c) => ({ ...c, steps: (d) => inTransactions(c.steps(d), WRITES_OF[d]) }));

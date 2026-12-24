@@ -83,6 +83,7 @@ function goValue(v: Value, t: string, pkg: string, e: Emitted): string {
   const n = nullable(t);
   if (n !== undefined) return v === null ? 'nil' : `ptr[${goType(n, pkg)}](${goValue(v, n, pkg, e)})`;
   const el = element(t);
+  if (el !== undefined && v === null) return `${goType(t, pkg)}(nil)`;
   if (el !== undefined) return `${goType(t, pkg)}{${(v as Value[]).map((x) => goValue(x, el, pkg, e)).join(', ')}}`;
   if (typeof v === 'string') return JSON.stringify(v);
   const record = e.records.get(t);
@@ -95,6 +96,7 @@ function rustValue(v: Value, t: string, mod: string, e: Emitted): string {
   const n = nullable(t);
   if (n !== undefined) return v === null ? 'None' : `Some(${rustValue(v, n, mod, e)})`;
   const el = element(t);
+  if (el !== undefined && v === null) return 'Vec::new()'; // 無い一覧の手順は、Rust では流さない
   if (el !== undefined) return `vec![${(v as Value[]).map((x) => rustValue(x, el, mod, e)).join(', ')}]`;
   if (typeof v === 'string') return `${JSON.stringify(v)}.to_string()`;
   if (typeof v === 'bigint') return v === -(2n ** 63n) ? 'i64::MIN' : `${int64(v)}i64`;

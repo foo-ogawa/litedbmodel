@@ -7,6 +7,7 @@ import { belongsTo, column, hasMany, hasOne, model } from '../../src/decorators'
 import type { DeriveColumnsOptions, DialectName, EmitSpec, Endpoint, EndpointSet, ModelClassLike } from '../../src/scp/index';
 import { emitSpecFor } from '../harness';
 import { linkDdl, linkDeclarations, linkTables } from './keys';
+import { NAME_TABLES, nameDdl, nameDeclarations } from './names';
 import { createSites, dropSites, handWritten } from './routes';
 import { isApart, KEY_TYPES, typesOf, type TypeRow } from './values';
 
@@ -14,6 +15,8 @@ import { isApart, KEY_TYPES, typesOf, type TypeRow } from './values';
 @model('confm_items')
 class MxItem {
   declare static id: Column<number, MxItem>;
+  declare static grp: Column<number, MxItem>;
+  declare static qty: Column<number, MxItem>;
   @column.number({ primaryKey: true }) id?: number;
   @column.number() grp?: number;
   @column.text() name?: string;
@@ -21,6 +24,12 @@ class MxItem {
 
   @hasMany(() => [MxItem.id, MxPart.item_id], { order: () => MxPart.id.asc() })
   declare parts: Promise<MxPart[]>;
+
+  @hasMany(() => [MxItem.grp, MxPair.a], { order: () => MxPair.b.asc() })
+  declare pairs: Promise<MxPair[]>;
+
+  @hasOne(() => [MxItem.qty, MxAuto.qty])
+  declare auto: Promise<MxAuto | null>;
 }
 
 /** 部品の子。`item_id` は外部キー。 */
@@ -66,6 +75,7 @@ class MxPair {
 /** 自動採番の主キー。 */
 @model('confm_autos')
 class MxAuto {
+  declare static qty: Column<number, MxAuto>;
   @column.number({ primaryKey: true, autoIncrement: true }) id?: number;
   @column.text() name?: string;
   @column.number() qty?: number;
@@ -190,6 +200,16 @@ const COMMON: EndpointSet = {
   viewTwice: { kind: 'read', model: MxItem, select: ['id', 'name'], view: { query: 'SELECT id, name FROM confm_items UNION ALL SELECT id, name FROM confm_items' }, order: 'id ASC', with: [{ name: 'parts', with: ['tags'] }] },
   partsWithSiblings: { kind: 'read', model: MxPart, order: 'id ASC', with: [{ name: 'item', with: ['parts'] }] },
   partsWithOwner: { kind: 'read', model: MxPart, order: 'id ASC', with: ['owner'] },
+  // 同じ親に、別の列でつなぐ関連を並べる
+  partsWithItemAndTags: { kind: 'read', model: MxPart, order: 'id ASC', with: ['item', 'tags'] },
+  partWithItemAndTags: { kind: 'read', model: MxPart, where: [eq('id')], with: ['item', 'tags'] },
+  // item と owner は同じ列、間の tags は別の列でつなぐ
+  partsWithSameAndOther: { kind: 'read', model: MxPart, order: 'id ASC', with: ['item', 'tags', 'owner'] },
+  partWithSameAndOther: { kind: 'read', model: MxPart, where: [eq('id')], with: ['item', 'tags', 'owner'] },
+  itemsWithThree: { kind: 'read', model: MxItem, order: 'id ASC', with: ['parts', 'pairs', 'auto'] },
+  itemWithThree: { kind: 'read', model: MxItem, where: [eq('id')], with: ['auto', 'pairs', 'parts'] },
+  itemsWithPartsOfBoth: { kind: 'read', model: MxItem, order: 'id ASC', with: [{ name: 'parts', with: ['item', 'tags'] }] },
+  itemWithPartsOfBoth: { kind: 'read', model: MxItem, where: [eq('id')], with: [{ name: 'parts', with: ['item', 'tags'] }, 'pairs'] },
   // ── 作成 ──
   createItem: { kind: 'create', model: MxItem, values: values('id', 'grp', 'name', 'qty') },
   createItemBack: { kind: 'create', model: MxItem, values: values('id', 'grp', 'name', 'qty'), returning: ['id', 'name'] },
@@ -279,6 +299,9 @@ export function specFor(dialect: DialectName): EmitSpec {
   Object.assign(endpoints, links.endpoints);
   Object.assign(models, links.models);
   Object.assign(columnTypes, links.columnTypes);
+  const names = nameDeclarations(dialect);
+  Object.assign(endpoints, names.endpoints);
+  Object.assign(models, names.models);
   if (dialect === 'sqlite') {
     const vectors = emitSpecFor('sqlite');
     Object.assign(endpoints, vectors.endpoints);
@@ -298,7 +321,7 @@ export function writesOf(dialect: DialectName): ReadonlyMap<string, string | und
 
 /** 表を消す文と、作る文。どの表も `confm_` で始まる。 */
 export function drop(dialect: DialectName): string[] {
-  const names = ['confm_tags', 'confm_parts', 'confm_items', 'confm_pairs', 'confm_autos', 'confm_loose', 'confm_loose_pairs', 'confm_dropped', 'confm_values', ...KEY_TYPES[dialect].flatMap((k) => [`confm_kc_${k}`, `confm_kp_${k}`]), ...linkTables(dialect)];
+  const names = ['confm_tags', 'confm_parts', 'confm_items', 'confm_pairs', 'confm_autos', 'confm_loose', 'confm_loose_pairs', 'confm_dropped', 'confm_values', ...KEY_TYPES[dialect].flatMap((k) => [`confm_kc_${k}`, `confm_kp_${k}`]), ...linkTables(dialect), ...NAME_TABLES];
   return [...names.map((t) => `DROP TABLE IF EXISTS ${t}`), ...(dialect === 'postgres' ? ['DROP FUNCTION IF EXISTS confm_drop_row'] : []), ...dropSites(dialect)];
 }
 
@@ -334,6 +357,7 @@ export function ddl(dialect: DialectName): string[] {
       return `INSERT INTO confm_values (id, k, ${has.map((t) => t.name).join(', ')}) VALUES (${i + 1}, ${i + 1}, ${has.map((t) => t.samples[i].lit).join(', ')})`;
     }),
     ...linkDdl(dialect),
+    ...nameDdl(dialect),
     ...keys.flatMap((k) => {
       const t = typeOf(k);
       return ['kp', 'kc'].flatMap((p) => [

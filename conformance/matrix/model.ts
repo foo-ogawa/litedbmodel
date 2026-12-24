@@ -89,6 +89,8 @@ export const sql = (text: string): Step => ({ do: 'sql', sql: text });
 export const query = (text: string, rows: Value): Step => ({ do: 'query', sql: text, expect: value(rows) });
 export const tx = (steps: readonly Step[], end: 'commit' | 'rollback' = 'commit', expect?: Expect, connection?: string): Step => ({ do: 'tx', steps, end, ...(expect === undefined ? {} : { expect }), ...(connection === undefined ? {} : { connection }) });
 
+/** 読み取りだけの手順を流し、DB に届いた文の数も照らす。view の最初の文は WITH で始まる。 */
+export const selects = (count: number, steps: readonly Step[], first = 'SELECT'): Step => ({ do: 'watch', steps, sees: Array.from({ length: count }, (_, i) => (i === 0 ? first : 'SELECT')) });
 export const ownTx = (steps: readonly Step[], end: 'commit' | 'rollback'): Step => ({ do: 'ownTx', steps, end });
 
 /** まとめて書く入口の引数。PostgreSQL は列ごとの配列、MySQL・SQLite は行の配列。 */
