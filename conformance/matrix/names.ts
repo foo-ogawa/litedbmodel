@@ -10,10 +10,12 @@ import { anyOrder, call, one, rows, selects, type Case, type Dialect, type Input
 
 const NAMES = ['children', 'child', 'rows', 'row', 'item', 'first', 'entry', 'found', 'owner', 'prior', 'rt', 'err', 'pos', 'list', 'result', 'len'] as const;
 /** 引数の名前。後の 3 つは、表と関連の名前から作る名前と同じ物。 */
-const PARAMS = [...NAMES, 'sync', 'ctx', 'bc_0', 'value0', 'mismatch', 'append', 'str', 'int', 'params', 'confm_itemsKeys', 'confm_itemsByKey', 'subKeys'] as const;
+const PARAMS = [...NAMES, 'constructor', 'sync', 'ctx', 'bc_0', 'value0', 'mismatch', 'append', 'str', 'int', 'params', 'confm_itemsKeys', 'confm_itemsByKey', 'subKeys'] as const;
 /** MySQL の予約語。引用符を付けない別名と列の名前には書けない。 */
 const RESERVED: readonly string[] = ['rows', 'row'];
-const inSql = (d: Dialect): readonly string[] => NAMES.filter((n) => d !== 'mysql' || !RESERVED.includes(n));
+const inSql = (d: Dialect): readonly string[] => [...NAMES, 'constructor'].filter((n) => d !== 'mysql' || !RESERVED.includes(n));
+/** 列の名前。`constructor` は、列の名前には使えない（生成の時に断る）。 */
+const columnNames = (d: Dialect): readonly string[] => inSql(d).filter((n) => n !== 'constructor');
 
 type Declared = { readonly prototype: object };
 type Columns = Record<string, Column<unknown, unknown>>;
@@ -58,17 +60,17 @@ function columnModels(d: Dialect): readonly ModelClassLike[] {
   class Parent {}
   for (const c of [Child, Parent]) {
     number(c, 'id', true);
-    for (const n of inSql(d)) number(c, n);
+    for (const n of columnNames(d)) number(c, n);
   }
-  for (const n of inSql(d)) relate(Parent, `by_${n}`, n, Child, n);
+  for (const n of columnNames(d)) relate(Parent, `by_${n}`, n, Child, n);
   return [declare(Parent, 'MxNamesParent', 'confm_names_p'), declare(Child, 'MxNamesChild', 'confm_names_c')];
 }
 const PARENTS = [1n, 2n];
 const CHILDREN = [1n, 1n, 2n];
 export const NAME_TABLES = ['confm_names_c', 'confm_names_p'] as const;
 export const nameDdl = (d: Dialect): string[] => ([['confm_names_p', PARENTS], ['confm_names_c', CHILDREN]] as const).flatMap(([table, keys]) => [
-  `CREATE TABLE ${table} (id INT PRIMARY KEY, ${inSql(d).map((n) => `${n} INT`).join(', ')})`,
-  `INSERT INTO ${table} (id, ${inSql(d).join(', ')}) VALUES ${keys.map((k, i) => `(${[BigInt(i + 1), ...inSql(d).map(() => k)].join(', ')})`).join(', ')}`,
+  `CREATE TABLE ${table} (id INT PRIMARY KEY, ${columnNames(d).map((n) => `${n} INT`).join(', ')})`,
+  `INSERT INTO ${table} (id, ${columnNames(d).join(', ')}) VALUES ${keys.map((k, i) => `(${[BigInt(i + 1), ...columnNames(d).map(() => k)].join(', ')})`).join(', ')}`,
 ]);
 
 /** 宣言: 入口とモデル。 */
@@ -82,7 +84,7 @@ export function nameDeclarations(d: Dialect): { endpoints: Record<string, Endpoi
     const view = { query: 'SELECT id, name FROM confm_items', alias: n };
     endpoints[`table_${n}`] = { kind: 'read', model: Item, view, order: 'id ASC', with: deep('sub') };
     endpoints[`tableFirst_${n}`] = { kind: 'read', model: Item, view, order: 'id ASC', limit: 1, with: deep('sub') };
-    endpoints[`column_${n}`] = { kind: 'read', model: columns[0], select: ['id', n], order: 'id ASC', with: [`by_${n}`] };
+    if (columnNames(d).includes(n)) endpoints[`column_${n}`] = { kind: 'read', model: columns[0], select: ['id', n], order: 'id ASC', with: [`by_${n}`] };
   }
   for (const n of NAMES) {
     const named = tree(n);
@@ -109,8 +111,8 @@ const batchOf = (d: Dialect, param: string): Input => {
 export const NAME_CASES: readonly Case[] = [
   { id: '表の名前', item: 1, detail: DETAIL, steps: (d) => inSql(d).flatMap((n) => [selects(4, [call(`table_${n}`, {}, rows(...T))], 'WITH'), selects(4, [call(`tableFirst_${n}`, {}, one(T[0]))], 'WITH')]) },
   { id: '関連の名前（3 段とも同じ）', item: 1, detail: DETAIL, steps: () => NAMES.flatMap((n) => [selects(4, [call(`relation_${n}`, {}, rows(...trees(n)))]), selects(4, [call(`relationById_${n}`, { id: 1n }, one(trees(n)[0]))])]) },
-  { id: '列の名前', item: 1, detail: DETAIL, steps: (d) => inSql(d).map((n) => selects(2, [call(`column_${n}`, {}, rows(...PARENTS.map((k) => ({
-    id: k, [n]: k, [`by_${n}`]: CHILDREN.flatMap((c, i) => (c === k ? [{ id: BigInt(i + 1), ...Object.fromEntries(inSql(d).map((m) => [m, c])) }] : [])),
+  { id: '列の名前', item: 1, detail: DETAIL, steps: (d) => columnNames(d).map((n) => selects(2, [call(`column_${n}`, {}, rows(...PARENTS.map((k) => ({
+    id: k, [n]: k, [`by_${n}`]: CHILDREN.flatMap((c, i) => (c === k ? [{ id: BigInt(i + 1), ...Object.fromEntries(columnNames(d).map((m) => [m, c])) }] : [])),
   }))))])) },
   { id: '引数の名前', item: 1, detail: DETAIL, steps: (d) => PARAMS.flatMap((n) => [
     selects(4, [call(`paramEq_${n}`, { [n]: 1n }, one(T[0]))]), selects(4, [call(`paramIn_${n}`, { [n]: [3n, 1n] }, rows(T[0], T[2]))]), call(`paramMaybe_${n}`, { [n]: 2n }, rows(flat[1])), call(`paramMaybe_${n}`, { [n]: null }, rows(...flat)),

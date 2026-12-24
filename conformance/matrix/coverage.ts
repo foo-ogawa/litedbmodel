@@ -36,6 +36,7 @@ const DETAILS: Readonly<Record<Item, readonly Detail[]>> = {
   1: [{ name: '宣言した入口の vectors', on: ['sqlite'], why: 'livedb-run が流す' }, { name: '戻り値の形' }, { name: '一覧のままの入口' }, { name: 'upsert' }, { name: 'まとめて書く' }, { name: '件数' }, { name: '同じ子の値' }, { name: 'キーが重なる親' }, { name: '別の列でつなぐ関連' }, { name: '型の違うキー' }, { name: '同じ型のキー' }, { name: 'NULL のキー' }, { name: '関連の上限' }, { name: '生成したコードの中の名前' }, { name: '空の一覧' }, { name: '無い一覧', except: NO_NULL_LIST }, { name: '番号の引数', on: ['postgres'], why: '$N を書けない' }],
   2: [
     { name: '時間帯', on: SERVERS, why: 'セッションの時間帯が無い' }, ...['create', 'createMany（1 件）', 'createMany', 'update', 'updateMany', 'upsert', 'upsert（一覧）'].map((way) => ({ name: `値の往復 ${way}` })),
+    { name: '比べる条件' }, { name: 'NOT NULL の列' }, { name: '行を返す書き込み' }, { name: '一意の列のキー' }, { name: '自分で書いた SQL' }, { name: '欄の欠け', on: ['mysql', 'sqlite'], why: '列ごとの配列で渡す', except: { go: '行の欄を省けない', rust: '行の欄を省けない' } },
   ], // 型は detailsOf が足す
   3: [
     { name: '一意' }, { name: '外部キー' }, { name: 'NOT NULL' }, { name: 'CHECK' }, { name: '文法' }, { name: '型違い' }, { name: '2 行以上' }, { name: '0 行' },

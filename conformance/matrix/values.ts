@@ -35,7 +35,7 @@ export interface TypeRow {
   readonly known?: Known;
 }
 
-/** 読む、1 行ずつ書く、一覧で書く、探す、範囲の外の値を断る、宣言した型で読めない値（64 bit に入る整数・入らない整数）を書く。 */
+/** 読む、1 行ずつ書く、一覧で書く、探す（条件とキーで比べる）、範囲の外の値を断る、宣言した型で読めない値（64 bit に入る整数・入らない整数）を書く。 */
 export type Known = Readonly<Partial<Record<'read' | 'write' | 'list' | 'find' | 'refuse' | 'within64' | 'beyond64', Except>>>;
 
 /** 表の値の書き方。整数は YAML の数の範囲を超えるので、どの種類も文字列で持つ。一覧は JSON で、整数の一覧の要素は文字列。 */
@@ -111,6 +111,45 @@ export const textOf = (s: Sample): string => s.text ?? (typeof s.want === 'strin
 /** 親子のキーに使う型（表で親子を結ぶ要件 FR-202 を持つ行）。値は 2 つで、それぞれに子が 1 行ある。 */
 const keysOf = (d: Dialect): readonly string[] => INSTANCES.filter((i) => i.dialect === d && i.verifiesTargets.includes('FR-202')).map((i) => i.name);
 export const KEY_TYPES: Readonly<Record<Dialect, readonly string[]>> = { postgres: keysOf('postgres'), mysql: keysOf('mysql'), sqlite: keysOf('sqlite') };
+
+// ── 型ごとの軸（比べる条件・NOT NULL・一意の列）に使う行と、値の順 ──
+const plain = (t: TypeRow): boolean => !t.declared.endsWith('[]') && !isApart(t);
+/** どの言語でも同じ値になる見本。 */
+export const sameOf = (t: TypeRow): readonly Sample[] => t.samples.filter((s) => s.perLang === undefined);
+export const arraysOf = (d: Dialect): readonly TypeRow[] => typesOf(d).filter((t) => t.declared.endsWith('[]'));
+/** 1 行にまとめて読み書きする型。 */
+export const plainOf = (d: Dialect): readonly TypeRow[] => typesOf(d).filter((t) => plain(t) && sameOf(t).length > 0);
+/** DB が `=` で比べられない型と、比べても元の値にならない型。 */
+const unequal = (t: TypeRow): boolean => t.ddl === 'JSON' || (t.on === 'mysql' && t.ddl === 'FLOAT');
+/** 値を条件に書ける型。 */
+export const comparedOf = (d: Dialect): readonly TypeRow[] => plainOf(d).filter((t) => t.ddl !== 'JSON');
+/** 一意の列にできる型。 */
+export const uniqueOf = (d: Dialect): readonly TypeRow[] => plainOf(d).filter((t) => !unequal(t) && !(d === 'mysql' && t.ddl === 'TEXT'));
+/** 必ず値の在る列の型（`NOT NULL`）。 */
+export const requiredDdl = (t: TypeRow): string => `${t.ddl.replace(/ NULL$/, '')} NOT NULL`;
+export const isText = (t: TypeRow): boolean => ['TEXT', 'VARCHAR', 'CHAR', 'CHARACTER', 'CHARACTER VARYING', 'CLOB'].includes(t.declared) && !/^(ENUM|SET)/.test(t.ddl);
+
+/** 日付・時刻の文字を、DB の順に並ぶ文字にする。 */
+const moment = (s: string): string => {
+  if (s === '-infinity') return '0';
+  if (s === 'infinity') return '9';
+  const [, minus, head, rest] = /^(-?)(\d+)(.*)$/.exec(s)!;
+  return minus === '-' || s.endsWith(' BC') ? `1${s}` : `5${head.padStart(6, '0')}${rest}`;
+};
+/** 小数の文字を、桁を揃えた整数にする。NaN は、どの数より大きい。 */
+const digits = (s: string): bigint => {
+  if (s === 'NaN') return 10n ** 200n;
+  const [, minus, whole, part = ''] = /^(-?)(\d+)(?:\.(\d+))?$/.exec(s.replace(/[$,]/g, ''))!;
+  const n = BigInt(whole + part.padEnd(40, '0'));
+  return minus === '-' ? -n : n;
+};
+/** 値の順。文字の順は DB の照合順序で変わるので、持たない。 */
+export function rankOf(t: TypeRow): ((v: Value) => string | number | bigint) | undefined {
+  if (isText(t) || t.declared === 'TEXT' || t.declared.startsWith('JSON')) return undefined;
+  if (['DECIMAL', 'NUMERIC', 'MONEY'].includes(t.declared)) return (v) => digits(String(v));
+  if (['DATE', 'TIME', 'TIMESTAMP', 'TIMESTAMPTZ', 'DATETIME'].includes(t.declared)) return (v) => moment(String(v));
+  return (v) => (typeof v === 'boolean' ? Number(v) : (v as string | number | bigint));
+}
 
 // 宣言できる型は、どれも表に 1 行は要る。
 const DECLARABLE = new Set([...readFileSync(join(process.cwd(), 'src', 'scp', 'coltype.ts'), 'utf8').matchAll(/^ +case '([A-Z][^']*)':$/gm)].map((m) => m[1]));

@@ -16,11 +16,11 @@ const dec = (ddl: string, declared = 'NUMERIC'): Kind => kind(ddl, declared, () 
 
 /** キーの列の型。`n` の後の数は、小数点の後の桁数（`nx` は、値の桁数のまま持つ）。 */
 const KINDS: Readonly<Record<Dialect, Readonly<Record<string, Kind>>>> = {
-  sqlite: { i4: int('INTEGER'), i8: int('BIGINT'), f8: kind('REAL', 'REAL', () => column.number()), nx: dec('NUMERIC'), tx: kind('TEXT', 'TEXT', () => column.text()), bo: kind('BOOLEAN', 'BOOLEAN', () => column.boolean()) },
-  postgres: { i4: int('INTEGER'), i8: int('BIGINT'), f8: kind('DOUBLE PRECISION', 'DOUBLE', () => column.number()), nx: dec('NUMERIC'), n2: dec('NUMERIC(12,2)'), n4: dec('NUMERIC(14,4)'), tx: kind('TEXT', 'TEXT', () => column.text()), bo: kind('BOOLEAN', 'BOOLEAN', () => column.boolean()) },
+  sqlite: { ts: kind('TIMESTAMP', 'TIMESTAMP', () => column.datetime()), i4: int('INTEGER'), i8: int('BIGINT'), f8: kind('REAL', 'REAL', () => column.number()), nx: dec('NUMERIC'), tx: kind('TEXT', 'TEXT', () => column.text()), bo: kind('BOOLEAN', 'BOOLEAN', () => column.boolean()) },
+  postgres: { ts: kind('TIMESTAMP', 'TIMESTAMP', () => column.datetime()), i4: int('INTEGER'), i8: int('BIGINT'), f8: kind('DOUBLE PRECISION', 'DOUBLE', () => column.number()), nx: dec('NUMERIC'), n2: dec('NUMERIC(12,2)'), n4: dec('NUMERIC(14,4)'), ch: kind('CHAR(3)', 'CHAR', () => column.text()), tx: kind('TEXT', 'TEXT', () => column.text()), bo: kind('BOOLEAN', 'BOOLEAN', () => column.boolean()) },
   mysql: {
     i4: int('INT'), i8: int('BIGINT'), f8: kind('DOUBLE', 'DOUBLE', () => column.number()), n0: dec('DECIMAL(12,0)', 'DECIMAL'), n1: dec('DECIMAL(12,1)', 'DECIMAL'), n2: dec('DECIMAL(12,2)', 'DECIMAL'), n4: dec('DECIMAL(14,4)', 'DECIMAL'),
-    tx: kind('VARCHAR(40)', 'VARCHAR', () => column.text()), bo: kind('BOOLEAN', 'BOOLEAN', () => column.boolean()), d3: kind('DATETIME(3)', 'DATETIME', () => column.datetime()), d6: kind('DATETIME(6)', 'DATETIME', () => column.datetime()),
+    tx: kind('VARCHAR(40)', 'VARCHAR', () => column.text()), bo: kind('BOOLEAN', 'BOOLEAN', () => column.boolean()), d3: kind('DATETIME(3)', 'DATETIME', () => column.datetime()), d6: kind('DATETIME(6)', 'DATETIME', () => column.datetime()), ts: kind('DATETIME(6)', 'DATETIME', () => column.datetime()),
   },
 };
 
@@ -96,6 +96,14 @@ const LINKS: readonly Link[] = [
   { id: '小数の秒の桁数の違う DATETIME', name: 'd3_d6', on: ['mysql'], detail: SAME, parent: ['d3'], child: ['d6'], parents: one('2026-06-01 04:30:00.000'), children: one('2026-06-01 04:30:00.000000'), joined: [[]] },
   { id: '文字列の 2 列のキー', name: 'texts', detail: SAME, parent: ['tx', 'tx'], child: ['tx', 'tx'], parents: [['a', 'b c'], ['a b', 'c'], ['a', 'c']], children: [['a b', 'c'], ['a', 'b c']], joined: [[2], [1], []] },
   { id: '3 列のキー', name: 'three', detail: SAME, parent: ['i4', 'i4', 'i4'], child: ['i4', 'i4', 'i4'], parents: [[1n, 2n, 3n], [1n, 2n, 4n], [3n, 2n, 1n]], children: [[3n, 2n, 1n], [1n, 2n, 3n]], joined: [[2], [], [1]] },
+  { id: '整数と小数の 2 列のキー', name: 'pair_f8', detail: SAME, parent: ['i4', 'f8'], child: ['i4', 'f8'], parents: [[1n, 1.5], [1n, 0.1], [2n, 1.5]], children: [[1n, 0.1], [2n, 1.5], [2n, 0.1]], joined: [[], [1], [2]] },
+  { id: '整数と NUMERIC の 2 列のキー', name: 'pair_nx', on: ['postgres', 'sqlite'], detail: SAME, parent: ['i4', 'nx'], child: ['i4', 'nx'], parents: [[1n, '1.5'], [1n, '2.25'], [2n, '1.5']], children: [[1n, '2.25'], [2n, '1.5'], [2n, '2.25']], joined: [[], [1], [2]] },
+  { id: '整数と DECIMAL の 2 列のキー', name: 'pair_n2', on: ['postgres', 'mysql'], detail: SAME, parent: ['i4', 'n2'], child: ['i4', 'n2'], parents: [[1n, '1.50'], [1n, '2.25'], [2n, '1.50']], children: [[1n, '2.25'], [2n, '1.50'], [2n, '2.25']], joined: [[], [1], [2]] },
+  { id: '日時と文字列の 2 列のキー', name: 'pair_ts', detail: SAME, parent: ['ts', 'tx'], child: ['ts', 'tx'], parents: [['2026-06-01 04:30:00.123456', 'a'], ['2026-06-01 04:30:00.123456', 'b'], ['2026-06-02 04:30:00.123456', 'a']], children: [['2026-06-01 04:30:00.123456', 'b'], ['2026-06-02 04:30:00.123456', 'a']], joined: [[], [1], [2]] },
+  { id: '末尾の空白を持つ CHAR', name: 'ch', on: ['postgres'], detail: SAME, parent: ['ch'], child: ['ch'], parents: one('ab ', 'abc', 'xy '), children: one('ab ', 'abc', 'ab '), joined: [[1, 3], [2], []] },
+  { id: '末尾の空白を持つ CHAR の親と文字列の子', name: 'ch_tx', on: ['postgres'], detail: SAME, parent: ['ch'], child: ['tx'], parents: one('ab ', 'abc'), children: one('ab', 'ab ', 'abc'), joined: [[2], [3]] },
+  { id: '文字列の親と末尾の空白を持つ CHAR の子', name: 'tx_ch', on: ['postgres'], detail: SAME, parent: ['tx'], child: ['ch'], parents: one('ab', 'ab ', 'abc'), children: one('ab ', 'abc'), joined: [[], [1], [2]] },
+  { id: '整数と CHAR の 2 列のキー', name: 'pair_ch', on: ['postgres'], detail: SAME, parent: ['i4', 'ch'], child: ['i4', 'ch'], parents: [[1n, 'ab '], [1n, 'abc'], [2n, 'ab ']], children: [[2n, 'ab '], [1n, 'ab '], [1n, 'xyz']], joined: [[2], [], [1]] },
   // ── NULL のキー ──
   { id: 'NULL の親と NULL の子', name: 'null_one', detail: NULLS, parent: ['i4'], child: ['i4'], parents: one(null, 1n), children: one(null, 1n), joined: [[], [2]] },
   { id: '2 列のキーの片方だけ NULL', name: 'null_part', detail: NULLS, parent: ['i4', 'i4'], child: ['i4', 'i4'], parents: [[1n, null], [null, 2n], [1n, 2n]], children: [[1n, null], [1n, 2n]], joined: [[], [], [2]] },

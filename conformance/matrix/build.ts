@@ -81,7 +81,7 @@ function goType(t: string, pkg: string): string {
 }
 function goValue(v: Value, t: string, pkg: string, e: Emitted): string {
   const n = nullable(t);
-  if (n !== undefined) return v === null ? 'nil' : `ptr[${goType(n, pkg)}](${goValue(v, n, pkg, e)})`;
+  if (n !== undefined) return v === null || v === undefined ? 'nil' : `ptr[${goType(n, pkg)}](${goValue(v, n, pkg, e)})`;
   const el = element(t);
   if (el !== undefined && v === null) return `${goType(t, pkg)}(nil)`;
   if (el !== undefined) return `${goType(t, pkg)}{${(v as Value[]).map((x) => goValue(x, el, pkg, e)).join(', ')}}`;
@@ -94,7 +94,7 @@ function goValue(v: Value, t: string, pkg: string, e: Emitted): string {
 }
 function rustValue(v: Value, t: string, mod: string, e: Emitted): string {
   const n = nullable(t);
-  if (n !== undefined) return v === null ? 'None' : `Some(${rustValue(v, n, mod, e)})`;
+  if (n !== undefined) return v === null || v === undefined ? 'None' : `Some(${rustValue(v, n, mod, e)})`;
   const el = element(t);
   if (el !== undefined && v === null) return 'Vec::new()'; // 無い一覧の手順は、Rust では流さない
   if (el !== undefined) return `vec![${(v as Value[]).map((x) => rustValue(x, el, mod, e)).join(', ')}]`;

@@ -9,7 +9,7 @@ import { emitSpecFor } from '../harness';
 import { linkDdl, linkDeclarations, linkTables } from './keys';
 import { NAME_TABLES, nameDdl, nameDeclarations } from './names';
 import { createSites, dropSites, handWritten } from './routes';
-import { isApart, KEY_TYPES, typesOf, type TypeRow } from './values';
+import { arraysOf, comparedOf, isApart, isText, KEY_TYPES, plainOf, rankOf, requiredDdl, typesOf, uniqueOf, type TypeRow } from './values';
 
 /** 部品。名前は一意、数量は NOT NULL と CHECK。 */
 @model('confm_items')
@@ -147,6 +147,69 @@ function valuesModel(types: readonly TypeRow[]): ModelClassLike {
   for (const t of types) t.family()(MxValue.prototype, t.name);
   model('confm_values')(MxValue as never);
   return MxValue as unknown as ModelClassLike;
+}
+
+/** 必ず値の在る列（`n_…`）の表と、型ごとに一意な列の表。 */
+function requiredModel(types: readonly TypeRow[], name: string, table: string): ModelClassLike {
+  class Row {}
+  Object.defineProperty(Row, 'name', { value: name });
+  column.number({ primaryKey: true })(Row.prototype, 'id');
+  column.number()(Row.prototype, 'k');
+  for (const t of types) t.family()(Row.prototype, `n_${t.name}`);
+  model(table)(Row as never);
+  return Row as unknown as ModelClassLike;
+}
+function uniqueModel(types: readonly TypeRow[]): ModelClassLike {
+  class MxUnique {}
+  column.number()(MxUnique.prototype, 'k');
+  for (const t of types) t.family()(MxUnique.prototype, t.name);
+  model('confm_uniques')(MxUnique as never);
+  return MxUnique as unknown as ModelClassLike;
+}
+/** 型ごとの軸: 比べる条件と SKIP、NOT NULL、行を返す書き込み、一意の列をキーにした upsert と更新。 */
+function axes(d: DialectName, Value: ModelClassLike, together: readonly string[]): { endpoints: Record<string, Endpoint>; models: Record<string, unknown>; columnTypes: Record<string, string> } {
+  const endpoints: Record<string, Endpoint> = {
+    valuesAllNull: { kind: 'read', model: Value, select: ['k'], where: typesOf(d).map((t) => ({ kind: 'isNull' as const, column: t.name })), order: 'k ASC' },
+  };
+  for (const t of comparedOf(d)) {
+    const compare = (op: 'ne' | 'lt' | 'le' | 'gt' | 'ge' | 'like') => ({ column: t.name, op, param: op, optional: true });
+    endpoints[`skip_${t.name}`] = {
+      kind: 'read', model: Value, select: ['k'], order: 'k ASC',
+      where: [compare('ne'), compare('lt'), compare('le'), compare('gt'), compare('ge'), { kind: 'in', column: t.name, param: 'among', optional: true }, ...(isText(t) ? [compare('like')] : [])],
+    };
+    if (rankOf(t) !== undefined) endpoints[`after_${t.name}`] = { kind: 'read', model: Value, select: ['k'], where: [{ column: t.name, op: 'gt', param: 'above' }, { kind: 'isNotNull', column: t.name }], order: `${t.name} ASC, k ASC` };
+  }
+  const row = values('id', 'k', ...together);
+  const back = { returning: ['id', ...together] };
+  Object.assign(endpoints, {
+    tripCreateBack: { kind: 'create', model: Value, values: row, ...back },
+    tripCreateManyBack: { kind: 'createMany', model: Value, columns: ['id', 'k', ...together], param: 'rows', ...back },
+    tripUpdateManyBack: { kind: 'updateMany', model: Value, keyColumns: ['id'], columns: together, param: 'rows', ...back },
+    tripPutManyBack: { kind: 'createMany', model: Value, columns: ['id', 'k', ...together], param: 'rows', onConflict: ['id'], onConflictAction: 'update', ...back },
+  } satisfies Record<string, Endpoint>);
+  const required = plainOf(d);
+  const MxRequired = requiredModel(required, 'MxRequired', 'confm_required');
+  const cells = required.map((t) => `n_${t.name}`);
+  Object.assign(endpoints, {
+    needRead: { kind: 'read', model: MxRequired, select: ['id', ...cells], where: [eq('k')], order: 'id ASC' },
+    needCreate: { kind: 'create', model: MxRequired, values: values('id', 'k', ...cells) },
+    needCreateBack: { kind: 'create', model: MxRequired, values: values('id', 'k', ...cells), returning: ['id', ...cells] },
+    needCreateMany: { kind: 'createMany', model: MxRequired, columns: ['id', 'k', ...cells], param: 'rows' },
+    needUpdateMany: { kind: 'updateMany', model: MxRequired, keyColumns: ['id'], columns: cells, param: 'rows' },
+    needPutMany: { kind: 'createMany', model: MxRequired, columns: ['id', 'k', ...cells], param: 'rows', onConflict: ['id'], onConflictAction: 'update' },
+  } satisfies Record<string, Endpoint>);
+  const lists = arraysOf(d);
+  const MxLists = requiredModel(lists, 'MxRequiredLists', 'confm_values');
+  if (lists.length > 0) {
+    endpoints.needLists = { kind: 'read', model: MxLists, select: ['id', ...lists.map((t) => `n_${t.name}`)], view: { query: `SELECT id, ${lists.map((t) => `${t.name} AS n_${t.name}`).join(', ')} FROM confm_values WHERE k IN (1, 2)` }, order: 'id ASC' };
+  }
+  const MxUnique = uniqueModel(uniqueOf(d));
+  for (const { name } of uniqueOf(d)) {
+    endpoints[`putBy_${name}`] = { kind: 'create', model: MxUnique, values: values(name, 'k'), onConflict: [name], onConflictAction: 'update' };
+    endpoints[`putManyBy_${name}`] = { kind: 'createMany', model: MxUnique, columns: [name, 'k'], param: 'rows', onConflict: [name], onConflictAction: 'update' };
+    endpoints[`moveBy_${name}`] = { kind: 'updateMany', model: MxUnique, keyColumns: [name], columns: ['k'], param: 'rows' };
+  }
+  return { endpoints, models: { MxRequired, MxRequiredLists: MxLists, MxUnique }, columnTypes: Object.fromEntries([...required, ...lists].map((t) => [`n_${t.name}`, `${t.declared} NOT NULL`])) };
 }
 
 /** 1 つの型の列をキーにする親子（同じ作りの表 2 つ）。 */
@@ -289,6 +352,10 @@ export function specFor(dialect: DialectName): EmitSpec {
       [`tripPutMany${suffix}`]: { kind: 'createMany', model: Value, columns: ['id', 'k', ...columns], param: 'rows', onConflict: ['id'], onConflictAction: 'update' },
     } satisfies Record<string, Endpoint>);
   }
+  const more = axes(dialect, Value, together);
+  Object.assign(endpoints, more.endpoints);
+  Object.assign(models, more.models);
+  Object.assign(columnTypes, more.columnTypes);
   for (const name of KEY_TYPES[dialect]) {
     const { parent, child } = keyModels(name, types.find((t) => t.name === name)!);
     models[(parent as unknown as { name: string }).name] = parent;
@@ -321,7 +388,7 @@ export function writesOf(dialect: DialectName): ReadonlyMap<string, string | und
 
 /** 表を消す文と、作る文。どの表も `confm_` で始まる。 */
 export function drop(dialect: DialectName): string[] {
-  const names = ['confm_tags', 'confm_parts', 'confm_items', 'confm_pairs', 'confm_autos', 'confm_loose', 'confm_loose_pairs', 'confm_dropped', 'confm_values', ...KEY_TYPES[dialect].flatMap((k) => [`confm_kc_${k}`, `confm_kp_${k}`]), ...linkTables(dialect), ...NAME_TABLES];
+  const names = ['confm_tags', 'confm_parts', 'confm_items', 'confm_pairs', 'confm_autos', 'confm_loose', 'confm_loose_pairs', 'confm_dropped', 'confm_values', 'confm_required', 'confm_uniques', ...KEY_TYPES[dialect].flatMap((k) => [`confm_kc_${k}`, `confm_kp_${k}`]), ...linkTables(dialect), ...NAME_TABLES];
   return [...names.map((t) => `DROP TABLE IF EXISTS ${t}`), ...(dialect === 'postgres' ? ['DROP FUNCTION IF EXISTS confm_drop_row'] : []), ...dropSites(dialect)];
 }
 
@@ -351,6 +418,8 @@ export function ddl(dialect: DialectName): string[] {
       sqlite: ['CREATE TRIGGER confm_drop_row BEFORE INSERT ON confm_dropped BEGIN SELECT RAISE(IGNORE); END'],
     }[dialect],
     `CREATE TABLE confm_values (id INT PRIMARY KEY, k INT, ${types.map((t) => `${t.name} ${t.ddl}`).join(', ')})`,
+    `CREATE TABLE confm_required (id INT PRIMARY KEY, k INT, ${plainOf(dialect).map((t) => `n_${t.name} ${requiredDdl(t)}`).join(', ')})`,
+    `CREATE TABLE confm_uniques (k INT, ${uniqueOf(dialect).map((t) => `${t.name} ${t.ddl} UNIQUE`).join(', ')})`,
     'INSERT INTO confm_values (id, k) VALUES (0, 0)',
     ...Array.from({ length: most }, (_, i) => {
       const has = types.filter((t) => t.samples[i] !== undefined);
@@ -370,7 +439,7 @@ export function ddl(dialect: DialectName): string[] {
 
 /** 部品・子・孫・組・採番の表を、決めた行に戻す文。 */
 export const RESET: readonly string[] = [
-  'DELETE FROM confm_values WHERE id = 0 OR id >= 100', 'INSERT INTO confm_values (id, k) VALUES (0, 0)',
+  'DELETE FROM confm_values WHERE id = 0 OR id >= 100', 'DELETE FROM confm_required', 'DELETE FROM confm_uniques', 'INSERT INTO confm_values (id, k) VALUES (0, 0)',
   'DELETE FROM confm_tags', 'DELETE FROM confm_parts', 'DELETE FROM confm_items', 'DELETE FROM confm_pairs', 'DELETE FROM confm_autos', 'DELETE FROM confm_dropped',
   "INSERT INTO confm_items (id, grp, name, qty) VALUES (1, 1, 'one', 10), (2, 1, 'two', 20), (3, 2, 'three', 30)",
   "INSERT INTO confm_parts (id, item_id, label) VALUES (11, 1, 'p11'), (12, 1, 'p12'), (21, 2, 'p21')",

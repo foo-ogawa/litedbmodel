@@ -3,7 +3,7 @@ import { CONNECTIONS } from './route-cases';
 import { NO_NULL_LIST } from './coverage';
 import { writesOf } from './declare';
 import { LINK_CASES } from './keys';
-import { isApart, textOf, typesOf, KEY_TYPES, type Known, type Sample, type TypeRow } from './values';
+import { arraysOf, comparedOf, isApart, isText, KEY_TYPES, plainOf, rankOf, sameOf, textOf, typesOf, uniqueOf, type Known, type Sample, type TypeRow } from './values';
 import { NAME_CASES } from './names';
 import { VECTORS } from './vectors';
 import {
@@ -280,6 +280,18 @@ const tripCases = (d: Dialect): Case[] => {
   const half = Math.floor(count / 2);
   const trip = (way: string, steps: readonly Step[]): Case => ({ id: `値の往復: ${way}`, verifies: '@verifies FR-201', item: 2, detail: `値の往復 ${way}`, on: [d], steps: () => [...steps, read] });
 
+  // 行を返す書き込みは、書いた後の値を返す。
+  const written1 = (i: number): Wide => ({ id: ids[i].id, ...line(i, 'want') });
+  const backs = given.map((_, i) => written1(i));
+  const back = (way: string, steps: readonly Step[]): Case => ({ id: `行を返す書き込み: ${way}`, verifies: '@verifies FR-201', item: 2, detail: '行を返す書き込み', on: [d], steps: () => [...steps, read] });
+  const names = new Set(['id', 'k', ...plainOf(d).map((t) => t.name)]);
+  const shown = (w: Wide): Wide => Object.fromEntries(Object.entries(w).filter(([column]) => names.has(column)));
+  const backCases: Case[] = [
+    back('create', given.map((r, i) => call('tripCreateBack', r, row(backs[i])))),
+    back('createMany', [call('tripCreateManyBack', batch(d, given), anyOrder(...backs))]),
+    back('updateMany', [call('tripCreateMany', batch(d, other), wrote(count)), call('tripUpdateManyBack', batch(d, given.map(withoutK)), anyOrder(...backs))]),
+    back('upsert（一覧）', [call('tripCreateMany', batch(d, other), wrote(count)), call('tripPutManyBack', batch(d, given), anyOrder(...backs))]),
+  ];
   return [
     trip('create', given.map((r) => call('tripCreate', r, wrote(1)))),
     trip('createMany（1 件）', given.map((r) => call('tripCreateMany', batch(d, [r]), wrote(1)))),
@@ -288,6 +300,12 @@ const tripCases = (d: Dialect): Case[] => {
     trip('updateMany', [call('tripCreateMany', batch(d, other), wrote(count)), call('tripUpdateMany', batch(d, given.map(withoutK)), wrote(count))]),
     trip('upsert', [...other.map((r) => call('tripPut', r, wrote(1))), ...given.map((r) => call('tripPut', r, written(0, 1)))]),
     trip('upsert（一覧）', [call('tripPutMany', batch(d, other.slice(0, half)), wrote(half)), call('tripPutMany', batch(d, given), written(count - half, half))]),
+    ...backCases,
+    { id: '自分で書いた SQL で、全部の型を書いて読む', verifies: '@verifies FR-201', item: 2, detail: '自分で書いた SQL', on: [d], steps: () => [...given.map((r) => call('handValuesInsert', shown(r), wrote(1))), call('handValues', { k: 100n }, rows(...backs.map(shown)))] },
+    ...(d === 'postgres' ? [] : [{ id: '一括の行に欄が無い', verifies: '@verifies FR-201', item: 2, detail: '欄の欠け', on: [d], steps: () => [
+      call('tripCreateMany', { rows: types.slice(0, count).map((t, i) => ({ ...ids[i % count], id: 100n + BigInt(i), [t.name]: pairs[i][0].give })) }, wrote(Math.min(count, types.length))),
+      call('tripRead', { k: 100n }, rows(...types.slice(0, count).map((t, i) => ({ id: 100n + BigInt(i), ...line(count, 'want'), [t.name]: pairs[i][0].want })))),
+    ] } as Case]),
   ];
 };
 /** 範囲の外の値は、どの書き方でも失敗し、行は変わらない。 */
@@ -305,6 +323,74 @@ const refusedCases = (d: Dialect): Case[] => typesOf(d).flatMap((t): Case[] => {
     }),
     call('tripRead', { k: 100n }, rows()), query(`SELECT ${storedAs(d, t)} AS v FROM confm_values WHERE id = 0`, [{ v: storedText(d, t, null) }]),
   ] }];
+});
+
+/** 比べる条件: 1 つの入口に、どれも SKIP できる条件を並べ、1 つずつ値を渡す。何も渡さなければ、全部の行。 */
+const compareCases = (d: Dialect): Case[] => {
+  const most = Math.max(...typesOf(d).map((t) => t.samples.length));
+  const ks = (found: readonly number[]): Expect => rows(...found.map((k) => ({ k: BigInt(k) })));
+  const every = Array.from({ length: most + 1 }, (_, k) => k);
+  return [
+    ...comparedOf(d).map((t): Case => {
+      const rank = rankOf(t);
+      const cells = t.samples.map((s, i) => ({ k: i + 1, want: s.want }));
+      // MySQL の FLOAT は、2 進で正確に表せる値だけが、元の値と等しい。
+      const bounds = sameOf(t).map((s) => s.want).filter((v) => t.ddl !== 'FLOAT' || Math.fround(Number(v)) === Number(v));
+      const order = (a: Value, b: Value): number => { const [x, y] = [rank!(a), rank!(b)]; return x < y ? -1 : x > y ? 1 : 0; };
+      const sorted = rank === undefined ? [...bounds] : [...bounds].sort(order);
+      const bound = sorted[Math.floor((sorted.length - 1) / 2)];
+      const differs = (v: Value): boolean => (rank === undefined ? v !== bound : order(v, bound) !== 0);
+      const where = (test: (v: Value) => boolean): Expect => ks(cells.filter((c) => test(c.want)).map((c) => c.k));
+      const skip = (input: Input, expect: Expect): Step => call(`skip_${t.name}`, input, expect);
+      const word = bounds.map(String).find((s) => /^[A-Za-z]/.test(s))?.[0];
+      return { id: `${t.ddl} を比べる`, verifies: '@verifies FR-201', item: 2, detail: '比べる条件', on: [d], ...knownFor(t, 'find'), steps: () => [
+        skip({}, ks(every)), skip({ ne: bound }, where(differs)), skip({ among: [bound] }, where((v) => !differs(v))), skip({ ne: bound, among: bounds.slice(0, 2) }, where((v) => differs(v) && bounds.slice(0, 2).some((b) => (rank === undefined ? v === b : order(v, b) === 0)))),
+        ...(rank === undefined ? [] : [
+          skip({ lt: bound }, where((v) => order(v, bound) < 0)), skip({ le: bound }, where((v) => order(v, bound) <= 0)), skip({ gt: bound }, where((v) => order(v, bound) > 0)), skip({ ge: bound }, where((v) => order(v, bound) >= 0)),
+          skip({ ge: sorted[0], lt: bound }, where((v) => order(v, sorted[0]) >= 0 && order(v, bound) < 0)),
+          call(`after_${t.name}`, { above: sorted[0] }, ks(cells.filter((c) => order(c.want, sorted[0]) > 0).sort((a, b) => order(a.want, b.want) || a.k - b.k).map((c) => c.k))),
+        ]),
+        ...(isText(t) && word !== undefined ? [skip({ like: `${word}%` }, where((v) => String(v).startsWith(word)))] : []),
+      ] };
+    }),
+    { id: '全部の列が NULL の行', verifies: '@verifies FR-201', item: 2, detail: '比べる条件', on: [d], steps: () => [call('valuesAllNull', {}, ks([0]))] },
+  ];
+};
+
+/** `NOT NULL` と宣言した列: 読む・書く値の型が、NULL の無い形になる。 */
+const requiredCases = (d: Dialect): Case[] => {
+  const types = plainOf(d);
+  const count = Math.max(...types.map((t) => sameOf(t).length));
+  const cells = (i: number): Record<string, Value> => Object.fromEntries(types.map((t) => [`n_${t.name}`, sameOf(t)[i % sameOf(t).length].want]));
+  const line = (i: number, from = i): Record<string, Value> => ({ id: BigInt(i + 1), k: 1n, ...cells(from) });
+  const all = Array.from({ length: count }, (_, i) => i);
+  const given = all.map((i) => line(i));
+  const turned = all.map((i) => line(i, i + 1));
+  const read = (lines: readonly Record<string, Value>[]): Step => call('needRead', { k: 1n }, rows(...lines.map(withoutK)));
+  const base = { verifies: '@verifies FR-201', item: 2, detail: 'NOT NULL の列', on: [d] } as const;
+  const lists = arraysOf(d);
+  return [
+    { ...base, id: 'NOT NULL の列: create', steps: () => [...given.map((r) => call('needCreate', r, wrote(1))), read(given)] },
+    { ...base, id: 'NOT NULL の列: 行を返す create', steps: () => [...given.map((r) => call('needCreateBack', r, row(withoutK(r)))), read(given)] },
+    { ...base, id: 'NOT NULL の列: createMany', steps: () => [call('needCreateMany', batch(d, given), wrote(count)), read(given)] },
+    { ...base, id: 'NOT NULL の列: updateMany', steps: () => [call('needCreateMany', batch(d, turned), wrote(count)), call('needUpdateMany', batch(d, given.map(withoutK)), wrote(count)), read(given)] },
+    { ...base, id: 'NOT NULL の列: upsert（一覧）', steps: () => [call('needCreateMany', batch(d, turned), wrote(count)), call('needPutMany', batch(d, given), wrote(d === 'mysql' ? 2 * count : count)), read(given)] },
+    ...(lists.length === 0 ? [] : [{ ...base, id: 'NOT NULL の列: 配列を読む', steps: () => [
+      call('needLists', {}, rows(...[0, 1].map((i) => ({ id: BigInt(i + 1), ...Object.fromEntries(lists.map((t) => [`n_${t.name}`, t.samples[i].want])) })))),
+    ] }]),
+  ];
+};
+
+/** 一意の列をキーにした upsert と更新。`k` の値で、どの行に書いたかを見る。 */
+const uniqueCases = (d: Dialect): Case[] => uniqueOf(d).map((t): Case => {
+  const [a, b] = sameOf(t).map((s) => s.want);
+  const keys = b === undefined ? [a] : [a, b];
+  const batched = (from: bigint): Input => batch(d, keys.map((v, i) => ({ [t.name]: v, k: from + BigInt(i) })));
+  const saved = (from: bigint): Step => query(`SELECT ${text(d, 'k')} AS v FROM confm_uniques ORDER BY k`, keys.map((_, i) => ({ v: String(from + BigInt(i)) })));
+  return { id: `${t.ddl} の一意の列をキーにして書く`, verifies: '@verifies FR-201', item: 2, detail: '一意の列のキー', on: [d], ...knownFor(t, 'find'), steps: () => [
+    call(`putBy_${t.name}`, { [t.name]: a, k: 1n }, wrote(1)), call(`putBy_${t.name}`, { [t.name]: a, k: 2n }, wrote(d === 'mysql' ? 2 : 1)),
+    call(`putManyBy_${t.name}`, batched(3n), wrote(keys.length + (d === 'mysql' ? 1 : 0))), saved(3n), call(`moveBy_${t.name}`, batched(5n), wrote(keys.length)), saved(5n),
+  ] };
 });
 
 /** セッションの timezone が UTC でない時。 */
@@ -344,5 +430,5 @@ const WRITES_OF = Object.fromEntries(DIALECTS.map((d) => [d, writesOf(d)])) as R
 
 /** 全部の手順。 */
 export const CASES: readonly Case[] = ([
-  ...SHAPES, ...SHARED, ...DOUBLED, ...BESIDE, ...LINK_CASES, ...NAME_CASES, ...EMPTY, ...WRITES, ...DIALECTS.flatMap((d) => [...valueCases(d), ...unreadableCases(d), ...tripCases(d), ...refusedCases(d), ...keyCases(d)]), ...TIMEZONES, ...COUNTS, ...FAILURES, ...TRANSACTIONS, ...OUTSIDE, ...POOL, ...CONNECTIONS, ...VECTORS,
+  ...SHAPES, ...SHARED, ...DOUBLED, ...BESIDE, ...LINK_CASES, ...NAME_CASES, ...EMPTY, ...WRITES, ...DIALECTS.flatMap((d) => [...valueCases(d), ...unreadableCases(d), ...tripCases(d), ...refusedCases(d), ...compareCases(d), ...requiredCases(d), ...uniqueCases(d), ...keyCases(d)]), ...TIMEZONES, ...COUNTS, ...FAILURES, ...TRANSACTIONS, ...OUTSIDE, ...POOL, ...CONNECTIONS, ...VECTORS,
 ] as readonly Case[]).map((c) => ({ ...c, steps: (d) => inTransactions(c.steps(d), WRITES_OF[d]) }));
