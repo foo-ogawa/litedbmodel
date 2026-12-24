@@ -15,7 +15,7 @@ use crate::middleware;
 use crate::sql_render::{finalize_sql, PG_ARRAY_CAST_TOKEN};
 use crate::tx_options::check_write_allowed;
 use crate::value_codec::{js_number_text, write_float, write_json_string, write_value};
-use crate::wire::{BehaviorError, ErrorDetail, ErrorKind, WireValue};
+use crate::wire::{BehaviorError, ErrorDetail, ErrorKind, WireValue, WriteSummary};
 use behavior_contracts::Value;
 use rusqlite::types::{ToSqlOutput, Value as SqliteValue, ValueRef};
 use std::borrow::Cow;
@@ -70,59 +70,68 @@ impl From<SqlFailure> for Failure {
     }
 }
 
+/// The generated function adds the name of its step to the message, and passes the detail and the cause on.
+impl From<Failure> for BehaviorError {
+    fn from(e: Failure) -> Self {
+        let mut error = BehaviorError::new("OP_FAILED", e.to_string());
+        error.cause = Some(std::sync::Arc::new(e));
+        error
+    }
+}
+
 type Outcome<T> = Result<Result<T, BehaviorError>, Failure>;
 
 /// Calls `on_row` for each row. `columns` are the columns in the order the SQL selects them.
 // @implements FR-103, CR-001
 pub async fn query(
     sql: &str,
-    opts: &Options,
+    opts: Options,
     columns: &[&str],
     params: &[&dyn Param],
     on_row: impl FnMut(&mut Row) -> Result<(), BehaviorError> + Send,
 ) -> Outcome<()> {
     Ok(select(sql, opts, columns, params, on_row).await?.read)
 }
-/// At most one row.
-pub async fn query_opt<T: Send>(
+/// At most one row: `on_row` is called for none or one, and more are a failure.
+pub async fn query_opt(
     sql: &str,
-    opts: &Options,
+    opts: Options,
     columns: &[&str],
     params: &[&dyn Param],
-    read: impl FnMut(&mut Row) -> Result<T, BehaviorError> + Send,
-) -> Outcome<Option<T>> {
-    let mut found = None;
-    let received = select(sql, opts, columns, params, keep(&mut found, read)).await?;
-    received.at_most_one(found)
+    on_row: impl FnMut(&mut Row) -> Result<(), BehaviorError> + Send,
+) -> Outcome<()> {
+    select(sql, opts, columns, params, on_row)
+        .await?
+        .at_most_one()
 }
-/// Exactly one row.
-pub async fn query_one<T: Send>(
+/// Exactly one row: any other number is a failure.
+pub async fn query_one(
     sql: &str,
-    opts: &Options,
+    opts: Options,
     columns: &[&str],
     params: &[&dyn Param],
-    read: impl FnMut(&mut Row) -> Result<T, BehaviorError> + Send,
-) -> Outcome<T> {
-    let mut found = None;
-    let received = select(sql, opts, columns, params, keep(&mut found, read)).await?;
-    received.exactly_one(found)
+    on_row: impl FnMut(&mut Row) -> Result<(), BehaviorError> + Send,
+) -> Outcome<()> {
+    select(sql, opts, columns, params, on_row)
+        .await?
+        .exactly_one()
 }
 /// The children of a relation. More than `limit` rows are a failure.
 #[allow(clippy::too_many_arguments)]
 // @implements FR-803
 pub async fn query_relation(
     sql: &str,
-    opts: &Options,
+    opts: Options,
     columns: &[&str],
     params: &[&dyn Param],
-    limit: usize,
+    limit: i64,
     model: Option<&str>,
     relation: &str,
     on_row: impl FnMut(&mut Row) -> Result<(), BehaviorError> + Send,
 ) -> Outcome<()> {
     let received = select(sql, opts, columns, params, on_row).await?;
     LimitExceededError::check(
-        limit as i64,
+        limit,
         received.count as i64,
         LIMIT_CONTEXT_RELATION,
         model.map(str::to_string),
@@ -132,7 +141,14 @@ pub async fn query_relation(
     Ok(received.read)
 }
 /// A write that returns no rows.
-pub async fn run(sql: &str, opts: &Options, params: &[&dyn Param]) -> Result<RunInfo, Failure> {
+pub async fn run(sql: &str, opts: Options, params: &[&dyn Param]) -> Result<WriteSummary, Failure> {
+    let info = write(sql, opts, params).await?;
+    Ok(WriteSummary {
+        changes: info.changes,
+        last_insert_rowid: info.last_insert_rowid,
+    })
+}
+async fn write(sql: &str, opts: Options, params: &[&dyn Param]) -> Result<RunInfo, Failure> {
     let ctx = current_context(opts.db)?;
     opts.check(&ctx)?;
     if middleware::any_sql_hook() {
@@ -169,7 +185,7 @@ pub async fn run(sql: &str, opts: &Options, params: &[&dyn Param]) -> Result<Run
 ///
 /// ```text
 /// let (sql, params) = rt::dynamic_where("SELECT id FROM users", &[], &[(name.is_none(), "name = ?", &[&name])], "WHERE", " ORDER BY id", &[]);
-/// rt::query(&sql, &rt::READ, &["id"], &params, |row| …).await
+/// rt::query(&sql, rt::READ, &["id"], &params, |row| …).await
 /// ```
 // @implements FR-708
 pub fn dynamic_where<'a>(
@@ -282,39 +298,29 @@ impl Received {
         }
     }
     // @implements FR-101, FR-104
-    fn at_most_one<T>(self, found: Option<T>) -> Outcome<Option<T>> {
+    fn at_most_one(self) -> Outcome<()> {
         if self.count > 1 {
             return Err(Failure::RowCount(RowCountError(
                 "expected at most 1 row, got more",
             )));
         }
-        Ok(self.read.map(|()| found))
+        Ok(self.read)
     }
     // @implements FR-102, FR-104
-    fn exactly_one<T>(self, found: Option<T>) -> Outcome<T> {
-        match (self.count, self.read, found) {
-            (0, ..) => Err(Failure::RowCount(RowCountError(
+    fn exactly_one(self) -> Outcome<()> {
+        match self.count {
+            0 => Err(Failure::RowCount(RowCountError(
                 "expected 1 row, got none (the row may have been written)",
             ))),
-            (1, Err(e), _) => Ok(Err(e)),
-            (1, Ok(()), Some(found)) => Ok(Ok(found)),
+            1 => Ok(self.read),
             _ => Err(Failure::RowCount(RowCountError("expected 1 row, got more"))),
         }
-    }
-}
-fn keep<'a, T>(
-    found: &'a mut Option<T>,
-    mut read: impl FnMut(&mut Row) -> Result<T, BehaviorError> + 'a,
-) -> impl FnMut(&mut Row) -> Result<(), BehaviorError> + 'a {
-    move |row| {
-        *found = Some(read(row)?);
-        Ok(())
     }
 }
 
 async fn select(
     sql: &str,
-    opts: &Options,
+    opts: Options,
     columns: &[&str],
     params: &[&dyn Param],
     mut on_row: impl FnMut(&mut Row) -> Result<(), BehaviorError> + Send,
@@ -482,23 +488,24 @@ impl<T> Read<T> {
     }
 }
 
-/// A reader of a NOT NULL column, and its `opt_` twin, which reads NULL as `None`.
+/// A reader of a NOT NULL column, and its `opt_` twin, which reads NULL as `None`: of the row, the position of the column, and
+/// what a failure says of it (the declared row and the field).
 macro_rules! reader {
     ($(#[$doc:meta])* $name:ident, $opt:ident, $read:ident, $else:ident, $type:ty, $expected:literal) => {
         $(#[$doc])*
         #[inline(always)]
-        pub fn $name(&mut self, i: usize, model: &str, field: &str) -> Result<$type, BehaviorError> {
-            match self.$read(i) {
+        pub fn $name(row: &mut Row, i: usize, model: &str, field: &str) -> Result<$type, BehaviorError> {
+            match row.$read(i) {
                 Read::Value(v) => Ok(v),
-                _ => required(self.other(i), $else, model, field, $expected),
+                _ => required(row.other(i), $else, model, field, $expected),
             }
         }
         #[inline(always)]
-        pub fn $opt(&mut self, i: usize, model: &str, field: &str) -> Result<Option<$type>, BehaviorError> {
-            match self.$read(i) {
+        pub fn $opt(row: &mut Row, i: usize, model: &str, field: &str) -> Result<Option<$type>, BehaviorError> {
+            match row.$read(i) {
                 Read::Value(v) => Ok(Some(v)),
                 Read::Null => Ok(None),
-                Read::Other => optional(self.other(i), $else, model, field, concat!("opt(", $expected, ")")),
+                Read::Other => optional(row.other(i), $else, model, field, concat!("opt(", $expected, ")")),
             }
         }
     };
@@ -517,98 +524,98 @@ macro_rules! read_list {
         }
     };
 }
-impl Row<'_> {
-    reader!(
-        /// An integer.
-        int,
-        opt_int,
-        read_int,
-        int_of,
-        i64,
-        "int"
-    );
-    reader!(
-        /// A float.
-        float,
-        opt_float,
-        read_float,
-        float_of,
-        f64,
-        "float"
-    );
-    reader!(
-        /// A text: also a date, a time, a decimal and a JSON column.
-        string,
-        opt_string,
-        read_string,
-        string_of,
-        String,
-        "string"
-    );
-    reader!(
-        /// A text that SQLite may hold as a number: a decimal, or a JSON value that is one.
-        number_text,
-        opt_number_text,
-        read_number_text,
-        number_text_of,
-        String,
-        "string"
-    );
-    reader!(
-        /// A boolean of PostgreSQL.
-        bool,
-        opt_bool,
-        read_bool,
-        bool_of,
-        bool,
-        "bool"
-    );
-    reader!(
-        /// A boolean of MySQL or SQLite, which hold it as an integer: 0 is false, any other is true.
-        bool_from_int,
-        opt_bool_from_int,
-        read_bool_from_int,
-        bool_from_int_of,
-        bool,
-        "bool"
-    );
-    reader!(
-        /// An array of integers.
-        int_list,
-        opt_int_list,
-        read_int_list,
-        int_list_of,
-        Vec<i64>,
-        "arr(int)"
-    );
-    reader!(
-        /// An array of floats.
-        float_list,
-        opt_float_list,
-        read_float_list,
-        float_list_of,
-        Vec<f64>,
-        "arr(float)"
-    );
-    reader!(
-        /// An array of texts, decimals, dates or JSON.
-        string_list,
-        opt_string_list,
-        read_string_list,
-        string_list_of,
-        Vec<String>,
-        "arr(string)"
-    );
-    reader!(
-        /// An array of booleans.
-        bool_list,
-        opt_bool_list,
-        read_bool_list,
-        bool_list_of,
-        Vec<bool>,
-        "arr(bool)"
-    );
+reader!(
+    /// An integer.
+    int,
+    opt_int,
+    read_int,
+    int_of,
+    i64,
+    "int"
+);
+reader!(
+    /// A float.
+    float,
+    opt_float,
+    read_float,
+    float_of,
+    f64,
+    "float"
+);
+reader!(
+    /// A text: also a date, a time, a decimal and a JSON column.
+    string,
+    opt_string,
+    read_string,
+    string_of,
+    String,
+    "string"
+);
+reader!(
+    /// A text that SQLite may hold as a number: a decimal, or a JSON value that is one.
+    number_text,
+    opt_number_text,
+    read_number_text,
+    number_text_of,
+    String,
+    "string"
+);
+reader!(
+    /// A boolean of PostgreSQL.
+    bool,
+    opt_bool,
+    read_bool,
+    bool_of,
+    bool,
+    "bool"
+);
+reader!(
+    /// A boolean of MySQL or SQLite, which hold it as an integer: 0 is false, any other is true.
+    bool_from_int,
+    opt_bool_from_int,
+    read_bool_from_int,
+    bool_from_int_of,
+    bool,
+    "bool"
+);
+reader!(
+    /// An array of integers.
+    int_list,
+    opt_int_list,
+    read_int_list,
+    int_list_of,
+    Vec<i64>,
+    "arr(int)"
+);
+reader!(
+    /// An array of floats.
+    float_list,
+    opt_float_list,
+    read_float_list,
+    float_list_of,
+    Vec<f64>,
+    "arr(float)"
+);
+reader!(
+    /// An array of texts, decimals, dates or JSON.
+    string_list,
+    opt_string_list,
+    read_string_list,
+    string_list_of,
+    Vec<String>,
+    "arr(string)"
+);
+reader!(
+    /// An array of booleans.
+    bool_list,
+    opt_bool_list,
+    read_bool_list,
+    bool_list_of,
+    Vec<bool>,
+    "arr(bool)"
+);
 
+impl Row<'_> {
     read_list!(read_int_list, i64, pg_int);
     read_list!(read_float_list, f64, pg_float);
     read_list!(read_string_list, String, pg_string);

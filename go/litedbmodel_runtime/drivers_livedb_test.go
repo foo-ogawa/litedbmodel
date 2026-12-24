@@ -69,8 +69,7 @@ func onEveryPath(t *testing.T, db *sql.DB, f func(path string, ctx *ExecutionCon
 
 // cellText is a cell with its wire type.
 func cellText(v wire.WireValue) string {
-	p := v.AsList()
-	return p.ActualWireType + " " + p.Raw
+	return v.Kind() + " " + v.WireRaw()
 }
 
 func one(ctx *ExecutionContext, query string, args ...any) string {
@@ -80,7 +79,7 @@ func one(ctx *ExecutionContext, query string, args ...any) string {
 	}
 	var out []string
 	for _, row := range rows {
-		for _, f := range row.Entries {
+		for _, f := range row.Fields() {
 			out = append(out, cellText(f.Val))
 		}
 	}
@@ -96,24 +95,24 @@ func TestValuesLive(t *testing.T) {
 		}
 		for _, c := range map[string][]struct{ columnType, literal, want string }{
 			"postgres": {
-				{"REAL", "1.1", "N 1.1"}, {"REAL", "16777216", "N 1.6777216e+07"}, {"FLOAT8", "1.1", "N 1.1"}, {"REAL", "'NaN'", "N NaN"},
-				{"BIGINT", "9223372036854775807", "N 9223372036854775807"}, {"SMALLINT", "-32768", "N -32768"}, {"INT", "-1", "N -1"},
-				{"NUMERIC", "500.00", "S 500.00"}, {"BOOLEAN", "true", "BOOL true"}, {"TEXT", "'日本語'", "S 日本語"}, {"TEXT", "NULL", "NULL null"},
-				{"TIMESTAMPTZ", "'2026-06-01 04:30:00.5+00'", "S 2026-06-01 04:30:00.5+00"}, {"TIMESTAMP", "'2026-06-01 04:30:00.5'", "S 2026-06-01 04:30:00.5"},
-				{"DATE", "'0044-03-15 BC'", "S 0044-03-15 BC"}, {"TIMESTAMP", "'0044-03-15 10:00:00 BC'", "S 0044-03-15 10:00:00 BC"},
-				{"DATE", "'infinity'", "S infinity"}, {"TIMESTAMPTZ", "'12026-01-01 00:00:00+00'", "S 12026-01-01 00:00:00+00"},
-				{"TIME", "'08:05:00.25'", "S 08:05:00.25"}, {"TIMETZ", "'08:05:00+09'", "S 08:05:00+09"}, {"INTERVAL", "'1 day 2 hours'", "S 1 day 02:00:00"},
-				{"JSONB", `'{"a": [1, null]}'`, `S {"a": [1, null]}`}, {"UUID", "'6BA7B810-9DAD-11D1-80B4-00C04FD430C8'", "S 6ba7b810-9dad-11d1-80b4-00c04fd430c8"},
-				{"BYTEA", `'\x6162'`, "S ab"}, {"INT[]", "'{1,2}'", "S {1,2}"}, {"OID", "4000000000", "N 4000000000"},
+				{"REAL", "1.1", "float 1.1"}, {"REAL", "16777216", "float 16777216"}, {"FLOAT8", "1.1", "float 1.1"}, {"REAL", "'NaN'", "float null"},
+				{"BIGINT", "9223372036854775807", "int 9223372036854775807"}, {"SMALLINT", "-32768", "int -32768"}, {"INT", "-1", "int -1"},
+				{"NUMERIC", "500.00", "string 500.00"}, {"BOOLEAN", "true", "boolean true"}, {"TEXT", "'日本語'", "string 日本語"}, {"TEXT", "NULL", "null null"},
+				{"TIMESTAMPTZ", "'2026-06-01 04:30:00.5+00'", "string 2026-06-01 04:30:00.5+00"}, {"TIMESTAMP", "'2026-06-01 04:30:00.5'", "string 2026-06-01 04:30:00.5"},
+				{"DATE", "'0044-03-15 BC'", "string 0044-03-15 BC"}, {"TIMESTAMP", "'0044-03-15 10:00:00 BC'", "string 0044-03-15 10:00:00 BC"},
+				{"DATE", "'infinity'", "string infinity"}, {"TIMESTAMPTZ", "'12026-01-01 00:00:00+00'", "string 12026-01-01 00:00:00+00"},
+				{"TIME", "'08:05:00.25'", "string 08:05:00.25"}, {"TIMETZ", "'08:05:00+09'", "string 08:05:00+09"}, {"INTERVAL", "'1 day 2 hours'", "string 1 day 02:00:00"},
+				{"JSONB", `'{"a": [1, null]}'`, `string {"a": [1, null]}`}, {"UUID", "'6BA7B810-9DAD-11D1-80B4-00C04FD430C8'", "string 6ba7b810-9dad-11d1-80b4-00c04fd430c8"},
+				{"BYTEA", `'\x6162'`, "string ab"}, {"INT[]", "'{1,2}'", "string {1,2}"}, {"OID", "4000000000", "int 4000000000"},
 			},
 			"mysql": {
-				{"FLOAT", "1.1", "N 1.1"}, {"FLOAT", "16777216", "N 1.6777216e+07"}, {"DOUBLE", "1.1", "N 1.1"},
-				{"BIGINT UNSIGNED", "5", "N 5"}, {"BIGINT UNSIGNED", "9223372036854775807", "N 9223372036854775807"},
-				{"BIGINT UNSIGNED", "18446744073709551615", "S 18446744073709551615"}, {"BIGINT", "-9223372036854775808", "N -9223372036854775808"},
-				{"TINYINT(1)", "2", "N 2"}, {"DECIMAL(10,2)", "500", "S 500.00"}, {"TEXT", "'日本語'", "S 日本語"}, {"TEXT", "NULL", "NULL null"},
-				{"DATETIME(6)", "'2026-06-01 04:30:00.5'", "S 2026-06-01 04:30:00.500000"}, {"DATETIME(3)", "'2026-06-01 04:30:00'", "S 2026-06-01 04:30:00.000"},
-				{"DATE", "'2026-06-01'", "S 2026-06-01"}, {"TIME", "'08:05:00'", "S 08:05:00"}, {"TIME", "'-01:00:00'", "S -01:00:00"}, {"TIME", "'100:05:00'", "S 100:05:00"},
-				{"JSON", `'{"a": [1, null]}'`, `S {"a": [1, null]}`}, {"YEAR", "2026", "N 2026"},
+				{"FLOAT", "1.1", "float 1.1"}, {"FLOAT", "16777216", "float 16777216"}, {"DOUBLE", "1.1", "float 1.1"},
+				{"BIGINT UNSIGNED", "5", "int 5"}, {"BIGINT UNSIGNED", "9223372036854775807", "int 9223372036854775807"},
+				{"BIGINT UNSIGNED", "18446744073709551615", "string 18446744073709551615"}, {"BIGINT", "-9223372036854775808", "int -9223372036854775808"},
+				{"TINYINT(1)", "2", "int 2"}, {"DECIMAL(10,2)", "500", "string 500.00"}, {"TEXT", "'日本語'", "string 日本語"}, {"TEXT", "NULL", "null null"},
+				{"DATETIME(6)", "'2026-06-01 04:30:00.5'", "string 2026-06-01 04:30:00.500000"}, {"DATETIME(3)", "'2026-06-01 04:30:00'", "string 2026-06-01 04:30:00.000"},
+				{"DATE", "'2026-06-01'", "string 2026-06-01"}, {"TIME", "'08:05:00'", "string 08:05:00"}, {"TIME", "'-01:00:00'", "string -01:00:00"}, {"TIME", "'100:05:00'", "string 100:05:00"},
+				{"JSON", `'{"a": [1, null]}'`, `string {"a": [1, null]}`}, {"YEAR", "2026", "int 2026"},
 			},
 		}[dialect] {
 			setUpLive(t, db, table, "CREATE TABLE "+table+" (id INT, v "+c.columnType+")", "INSERT INTO "+table+" VALUES (1, "+c.literal+")")
@@ -175,13 +174,13 @@ func TestANilListIsAnEmptyOneLive(t *testing.T) {
 	keys := map[string]string{"postgres": "= ANY(?)", "mysql": "IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v INT PATH '$')) AS k)", "sqlite": "IN (SELECT value FROM json_each(?))"}
 	for dialect, db := range dbs {
 		setUpLive(t, db, table, "CREATE TABLE "+table+" (id INT, name VARCHAR(9), at TIMESTAMP NULL)")
-		create := func(ctx context.Context, rows []row, ids []*int64, names, ats []*string) (RunInfo, error) {
+		create := func(ctx context.Context, rows []row, ids []*int64, names, ats []*string) (wire.WriteSummary, error) {
 			if dialect == "postgres" {
 				return Exec(ctx, nil, "INSERT INTO "+table+" (at, id, name) SELECT v.at, v.id, v.name FROM UNNEST(COALESCE(?, ARRAY[(NULL::"+table+").at]), ?::bigint[], ?::text[]) AS v(at, id, name)", ats, ids, names)
 			}
 			return Exec(ctx, nil, "INSERT INTO "+table+" (at, id, name) SELECT v.at, v.id, v.name FROM "+fromJSON[dialect], JSONRows(rows, write))
 		}
-		update := func(ctx context.Context, rows []row, ids []*int64, ats []*string) (RunInfo, error) {
+		update := func(ctx context.Context, rows []row, ids []*int64, ats []*string) (wire.WriteSummary, error) {
 			switch dialect {
 			case "postgres":
 				return Exec(ctx, nil, "UPDATE "+table+" AS t SET at = v.at FROM UNNEST(?::bigint[], COALESCE(?, ARRAY[(NULL::"+table+").at])) AS v(id, at) WHERE t.id = v.id", ids, ats)
@@ -208,7 +207,7 @@ func TestANilListIsAnEmptyOneLive(t *testing.T) {
 				{list: "empty", rows: []row{}, ids: []*int64{}, names: []*string{}, ats: []*string{}, keys: []int64{}},
 				{list: "one", rows: []row{{&id, &name, &at}}, ids: []*int64{&id}, names: []*string{&name}, ats: []*string{&at}, keys: []int64{3}, want: 1},
 			} {
-				count := func(what string, info RunInfo, err error) {
+				count := func(what string, info wire.WriteSummary, err error) {
 					if err != nil || info.Changes != c.want {
 						t.Errorf("%s, %s, %s list: %d rows %v, want %d", dialect, what, c.list, info.Changes, err, c.want)
 					}
@@ -226,7 +225,7 @@ func TestANilListIsAnEmptyOneLive(t *testing.T) {
 				info, err = update(ctx, c.rows, c.ids, c.ats)
 				count("update", info, err)
 				found, err := texts(ctx, nil, "SELECT name AS v FROM "+table+" WHERE id "+keys[dialect], c.keys)
-				count("read", RunInfo{Changes: int64(len(found))}, err)
+				count("read", wire.WriteSummary{Changes: int64(len(found))}, err)
 				info, err = Exec(ctx, nil, "DELETE FROM "+table+" WHERE id "+keys[dialect], c.keys)
 				count("delete", info, err)
 			}
@@ -260,10 +259,10 @@ func TestTimestamptzFollowsTheSessionLive(t *testing.T) {
 			return 0, err
 		}
 		const at = "2026-06-01 13:30:00.5+09"
-		if got := one(tx, "SELECT '2026-06-01 04:30:00.5+00'::timestamptz"); got != "S "+at {
+		if got := one(tx, "SELECT '2026-06-01 04:30:00.5+00'::timestamptz"); got != "string "+at {
 			t.Errorf("got %q", got)
 		}
-		if got := one(tx, "SELECT $1::timestamptz = '2026-06-01 04:30:00.5+00'", at); got != "BOOL true" {
+		if got := one(tx, "SELECT $1::timestamptz = '2026-06-01 04:30:00.5+00'", at); got != "boolean true" {
 			t.Errorf("read back: got %q", got)
 		}
 		return 0, nil
@@ -299,12 +298,12 @@ func TestMysqlArgumentTypesDoNotStickLive(t *testing.T) {
 				d, b, f any
 				want    string
 			}{
-				{1.5, 1.5, 1.5, "S 1.5000000000, N 2, N 1.5"},
-				{long, int64(math.MaxInt64), int64(2), "S " + long + ", N 9223372036854775807, N 2"},
-				{nil, nil, nil, "NULL null, NULL null, NULL null"},
-				{int64(7), "9007199254740993", 2.5, "S 7.0000000000, N 9007199254740993, N 2.5"},
-				{long, 1.5, nil, "S " + long + ", N 2, NULL null"},
-				{true, true, true, "S 1.0000000000, N 1, N 1"},
+				{1.5, 1.5, 1.5, "string 1.5000000000, int 2, float 1.5"},
+				{long, int64(math.MaxInt64), int64(2), "string " + long + ", int 9223372036854775807, float 2"},
+				{nil, nil, nil, "null null, null null, null null"},
+				{int64(7), "9007199254740993", 2.5, "string 7.0000000000, int 9007199254740993, float 2.5"},
+				{long, 1.5, nil, "string " + long + ", int 2, null null"},
+				{true, true, true, "string 1.0000000000, int 1, float 1"},
 			} {
 				if got := put(c.d, c.b, c.f); got != c.want {
 					t.Errorf("%s: (%v, %v, %v): got %q, want %q", path, c.d, c.b, c.f, got, c.want)
@@ -323,14 +322,14 @@ func TestMysqlKeepsABoundedNumberOfStatementsLive(t *testing.T) {
 			if err != nil || len(rows) != 1 {
 				t.Fatal(rows, err)
 			}
-			_, err = fmt.Sscan(rows[0].Entries[1].Val.AsString().Got, &n)
+			_, err = fmt.Sscan(*rows[0].Fields()[1].Val.StringOrNil(), &n)
 			if err != nil {
 				t.Fatal(err)
 			}
 			return n
 		}
 		for i := range 3 * maxKeptStmts {
-			if got, want := one(tx, fmt.Sprintf("SELECT %d + ?", i), int64(1)), fmt.Sprintf("N %d", i+1); got != want {
+			if got, want := one(tx, fmt.Sprintf("SELECT %d + ?", i), int64(1)), fmt.Sprintf("int %d", i+1); got != want {
 				t.Fatalf("got %q, want %q", got, want)
 			}
 		}

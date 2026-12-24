@@ -59,7 +59,7 @@ async fn postgres(schema: &str) -> (ExecutionContext, Arc<PostgresDriver>) {
 
 /// A cell of a type the driver does not read fails the statement, as one the server refuses does.
 async fn unreadable_name(ctx: &ExecutionContext, failure: &str) {
-    let e = with_ambient_context(ctx, one_table::lookup::findUnique("a@x".into())).await;
+    let e = with_ambient_context(ctx, one_table::lookup::find_unique("a@x")).await;
     let e = e.err().expect("a failure");
     let message = format!("operation 'n0' failed under 'fail' policy: {failure}");
     assert_eq!(
@@ -140,14 +140,14 @@ async fn relations_postgres() {
     ];
     assert_eq!(
         tree(
-            &send(with_ambient_context(&ctx, tree::usersWithPosts()))
+            &send(with_ambient_context(&ctx, tree::users_with_posts()))
                 .await
                 .unwrap()
         ),
         want
     );
 
-    let all = send(with_ambient_context(&ctx, siblings::usersWithPosts()))
+    let all = send(with_ambient_context(&ctx, siblings::users_with_posts()))
         .await
         .unwrap();
     assert_eq!(
@@ -155,14 +155,14 @@ async fn relations_postgres() {
             .map(|u| (
                 u.posts.len(),
                 u.notes.len(),
-                u.latestNote.as_ref().map(|n| n.id)
+                u.latest_note.as_ref().map(|n| n.id)
             ))
             .collect::<Vec<_>>(),
         [(2, 2, Some(2)), (1, 0, None), (0, 0, None)]
     );
 
     // One parent, or none.
-    let one = send(with_ambient_context(&ctx, single::userWithPosts(1)))
+    let one = send(with_ambient_context(&ctx, single::user_with_posts(1)))
         .await
         .unwrap()
         .expect("a row");
@@ -173,13 +173,13 @@ async fn relations_postgres() {
         ),
         (Some("A"), vec![1, 2])
     );
-    assert!(with_ambient_context(&ctx, single::userWithPosts(3))
+    assert!(with_ambient_context(&ctx, single::user_with_posts(3))
         .await
         .unwrap()
         .expect("a row")
         .posts
         .is_empty());
-    assert!(with_ambient_context(&ctx, single::userWithPosts(9))
+    assert!(with_ambient_context(&ctx, single::user_with_posts(9))
         .await
         .unwrap()
         .is_none());
@@ -193,7 +193,7 @@ async fn relations_postgres() {
         sticky: WriterStickyClock::disabled(),
     }))
     .unwrap();
-    let limited = send(with_ambient_context(&everywhere, limit::usersWithPosts()))
+    let limited = send(with_ambient_context(&everywhere, limit::users_with_posts()))
         .await
         .unwrap();
     assert_eq!(
@@ -201,7 +201,7 @@ async fn relations_postgres() {
         [2, 1, 0]
     );
     assert!(
-        with_ambient_context(&ctx, limit::usersWithPosts())
+        with_ambient_context(&ctx, limit::users_with_posts())
             .await
             .is_err(),
         "no database of that name"
@@ -211,7 +211,7 @@ async fn relations_postgres() {
         &["INSERT INTO posts SELECT g, 3, NULL FROM generate_series(10, 107) g"],
     )
     .await; // 101 with the three
-    let e = with_ambient_context(&everywhere, limit::usersWithPosts())
+    let e = with_ambient_context(&everywhere, limit::users_with_posts())
         .await
         .err()
         .unwrap();
@@ -230,7 +230,7 @@ async fn relations_postgres() {
 
     // The same user twice: both get the posts.
     ddl(&ctx, &["INSERT INTO users VALUES (1, 'A again')"]).await;
-    let twice = send(with_ambient_context(&ctx, duplicate::usersWithPosts()))
+    let twice = send(with_ambient_context(&ctx, duplicate::users_with_posts()))
         .await
         .unwrap();
     let of = |id| {
@@ -244,7 +244,7 @@ async fn relations_postgres() {
 
     // The statement of the last step fails: the step is named.
     ddl(&ctx, &["ALTER TABLE comments DROP COLUMN post_id"]).await;
-    let e = with_ambient_context(&ctx, tree::usersWithPosts())
+    let e = with_ambient_context(&ctx, tree::users_with_posts())
         .await
         .err()
         .unwrap();
@@ -272,7 +272,7 @@ async fn arrays_postgres() {
         "INSERT INTO posts VALUES (1, 'a, \"b\"', '{x,\"y, z\",\"\"}', '{}'), (2, 'a, \"b\"', '{}', '{}')",
     ])
     .await;
-    let users = send(with_ambient_context(&ctx, arrays::usersWithPosts()))
+    let users = send(with_ambient_context(&ctx, arrays::users_with_posts()))
         .await
         .unwrap();
     assert_eq!(
@@ -308,11 +308,11 @@ async fn a_failure_shows_the_sql_postgres_received() {
         "SELECT id FROM missing WHERE id = ?",
         "DELETE FROM missing WHERE id = ?",
     );
-    let read = rt::query(select, &rt::READ, &["id"], &[&1i64], |_| Ok(()));
+    let read = rt::query(select, rt::READ, &["id"], &[&1i64], |_| Ok(()));
     let read = with_ambient_context(&ctx, read).await.unwrap_err();
     let options = TransactionOptions::default();
     let write = transaction(&ctx, TxDialect::Postgres, &options, |_| async {
-        rt::run(delete, &rt::WRITE, &[&1i64]).await?;
+        rt::run(delete, rt::WRITE, &[&1i64]).await?;
         anyhow::Ok(())
     });
     let write = write.await.unwrap_err();

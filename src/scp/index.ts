@@ -6,8 +6,8 @@
  *
  *  1. **The lowering** — `emitBehaviorModule` (`./emit`): declared endpoints over decorated models → the SCP-restricted
  *     TypeScript `bc generate --from` reads, each statement declared as a leaf that names the runtime function to call.
- *  2. **What a generated TS module runs on** — `SqlRuntime` / `AsyncSqlRuntime` (`./runtime`) and the readers of a
- *     column (`./fields`): `bindAsync(new AsyncSqlRuntime({ execAsync, dialect }))`.
+ *  2. **What a generated TS module calls** — the statement functions (`./runtime`) and the readers of a column
+ *     (`./fields`), on the context the caller binds: `withAmbientContext(ctx, () => findById(id))`.
  *  3. **The tuned SQL** — the `./makesql` subtree (dialect SELECT / INSERT / UPDATE / DELETE / relation
  *     / batch builders, byte-true to the v1 builders) and the write bundles + gate-first transaction
  *     plans built on it.
@@ -15,23 +15,17 @@
  *     the relation grouping core, the column-type de-box SoT, and the typed-object read surface.
  *
  * WIRING IS AUTOMATIC. A behavior is declared in TypeScript, bc compiles it, and the only per-language
- * hand-wiring is handing the generated module the runtime above. There is
+ * hand-wiring is the call inside `withAmbientContext`. There is
  * no runtime IR, no programmatic compile, and no runtime behavior dispatch in this package.
  */
 
 // ── CANONICAL: the LOCKED `makeSQL` bc integration (epic #43 / design #45). ──────────
 export {
-  MAKESQL,
-  makeSqlCatalogEntry,
-  LITEDBMODEL_MAKESQL_CATALOG,
   isMakeSQL,
   nestedMakeSQL,
   assembleMakeSQL,
   composeMakeSQL,
   renderPlaceholders,
-  renderPorts,
-  makeSqlHandler,
-  makeSqlHandlerSync,
   compileWhere,
   whereClause,
   andTrailing,
@@ -64,8 +58,6 @@ export type {
   SqlParam,
   AssembledSql,
   Dialect as MakeSQLDialect,
-  SqlExecutor,
-  SqlExecutorSync,
   SelectDesc as MakeSQLSelectDesc,
   RelationCompileBase,
   PgPoolLike,
@@ -75,15 +67,15 @@ export type {
   Mysql2ModuleLike,
 } from './makesql';
 
-// What typed generated code runs on: the statements, the columns of its rows, and the rows themselves.
-export { SqlRuntime, AsyncSqlRuntime, limitConcurrency } from './runtime';
+// What generated code calls: the statements, the columns of its rows, and the rows themselves.
+export { statement, query, queryWhere, exec, querySync, queryWhereSync, execSync, limitConcurrency } from './runtime';
+export { withAmbientContext } from './scope';
 export type { DynamicWhereFrag, DynamicWherePlan, SqlStatement, StatementOptions, WriteSummary } from './runtime';
 export {
   stringField, optString, intField, optInt, int64Field, optInt64, floatField, optFloat, boolField, optBool,
   intBoolField, optIntBool, numericTextField, optNumericText, atMostOneRow, exactlyOneRow,
-  stringListField, optStringList, intListField, optIntList, floatListField, optFloatList, boolListField, optBoolList,
+  listField, optList,
 } from './fields';
-export type { Step } from './fields';
 
 // ── The decorator → SCP LOWERING (CLAUDE.md §1): declared endpoints + `@column`/`@hasMany` metadata
 // → the SCP-restricted TS `bc generate --from` reads. The emitter builds no SQL of its own — it renders
@@ -125,7 +117,7 @@ export type { Dialect, DialectName } from './dialect';
 
 
 // Error Mapping (spec §11 item 5): driver error → SCP Failure + Policy Kind.
-export { mapSqliteError, sqlFailureOf, SqlFailure, LimitExceededError } from './errors';
+export { mapSqliteError, sqlFailureOf, SqlFailure, LimitExceededError, RowCountError } from './errors';
 export type { SqlFailureKind, SqlConstraint, SqlFailureInfo, LimitExceededContext } from './errors';
 
 // Hard-limit runaway prevention (Phase E-2, epic #74; v1 `setLimitConfig`/`LimitExceededError`
@@ -140,8 +132,8 @@ export type { LimitConfig, RelationGuard } from './limit-config';
 
 // Column type system (spec §4.1; #58): SQL type → bc outType scalar, and the schema/DDL SoT
 // resolver that types a SELECT projection for typed (de-boxed) codegen. Fail-closed throughout.
-export { sqlTypeToBcScalar, sqlTypeToMaterializeClass, materializeCell, materializeClassOrUndefined, parseSchemaColumnTypes, schemaColumnTypeResolver, materializeResolverFromColumnMap, failClosedMaterializeResolverFromColumnMap, columnTypeResolverFromColumnMap } from './coltype';
-export type { BcScalar, MaterializeClass, ColumnTypeResolver, MaterializeResolver } from './coltype';
+export { sqlTypeToBcScalar, sqlTypeToMaterializeClass, materializeCell, parseSchemaColumnTypes, schemaColumnTypeResolver, columnTypeResolverFromColumnMap } from './coltype';
+export type { BcScalar, MaterializeClass, ColumnTypeResolver } from './coltype';
 
 // The batch write bundle surface: a compiled createMany/updateMany/deleteMany + its derived,
 // gate-free transaction plan (pure JSON, executed identically by all five language runtimes).
@@ -184,7 +176,6 @@ export type {
   MiddlewareStackSource,
   SeamNext,
   SqliteDriver,
-  TxOptions,
 } from './exec-context';
 
 // ── Phase D (#92): the MIDDLEWARE layer on the Phase A seam. The API REFERENCE the native ports

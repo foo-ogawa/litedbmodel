@@ -3,7 +3,7 @@
  */
 
 import type { SecureContextOptions } from 'node:tls';
-import type { Column, OrderSpec, Conds } from './Column';
+import type { Column, OrderSpec, CondsOf } from './Column';
 import type { DBConnection } from './drivers/types';
 
 // ============================================
@@ -46,8 +46,8 @@ export interface ModelOptions {
   /** DEFAULT_ORDER: Returns OrderSpec for default ordering */
   order?: () => OrderSpec;
 
-  /** FIND_FILTER: Returns Conds applied to every operation on the model's existing rows (find / findById / count / update / delete / updateMany / relations) */
-  filter?: () => Conds;
+  /** FIND_FILTER: Returns the conditions applied to every operation on the model's existing rows (find / findById / count / update / delete / updateMany / relations) */
+  filter?: () => CondsOf<any>;
 
   /** SELECT_COLUMN: Column selection string (default: '*') */
   select?: string;
@@ -222,8 +222,6 @@ export interface InsertOptions<Model = unknown> {
    * If false (default), return null for better performance.
    */
   returning?: boolean;
-  /** @deprecated Use onConflict instead */
-  conflict?: string;
   /**
    * Columns for ON CONFLICT clause (unique constraint columns).
    * Must be Column symbols from the same model for type safety.

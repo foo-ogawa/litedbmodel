@@ -261,17 +261,6 @@ export class DBHandler {
   setLogger(logger: Logger): void {
     this.driver.setLogger(logger);
   }
-
-  /**
-   * Get the underlying PostgreSQL pool (for backward compatibility)
-   * @deprecated Use driver-specific methods instead
-   */
-  getPool(): unknown {
-    if (this.driverType !== 'postgres' && this.driverType !== 'mysql') {
-      throw new Error('getPool() is only available for PostgreSQL and MySQL drivers');
-    }
-    return (this.driver as unknown as { getPool: () => unknown }).getPool();
-  }
 }
 
 // ============================================
@@ -336,6 +325,3 @@ export function createHandlerWithConnection(connection: DBConnection): DBHandler
 export async function closeAllPools(): Promise<void> {
   await closeEach([closeAllPostgresPools, closeAllMysqlPools, () => closeDrivers(openDatabases)]);
 }
-
-// Backward compatibility alias
-export { createHandlerWithConnection as createHandlerWithClient };

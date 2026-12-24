@@ -144,12 +144,116 @@ class BehaviorError(Exception):
         self.detail = detail
 
 
-def to_int(value: Any, model: str, field: str, expected: str) -> Optional[int]:
+# A reader takes a cell, and what a failure says of it: the declared row and the field. The ``to_*`` functions read a
+# required column, the ``opt_*`` ones a nullable one: NULL, and a column the row lacks, are None there.
+
+
+def to_int(value: Any, model: str, field: str) -> int:
     """An integer column's cell. An integral float or Decimal is the same value in another class; an integer
     beyond 64 bits is a mismatch."""
+    return _int(value, model, field, "int")
+
+
+def opt_int(value: Any, model: str, field: str) -> Optional[int]:
+    """:func:`to_int` of a nullable column."""
+    return None if value is None or value is ABSENT else _int(value, model, field, "opt(int)")
+
+
+def to_float(value: Any, model: str, field: str) -> float:
+    """A float column's cell; an integer is widened."""
+    return _float(value, model, field, "float")
+
+
+def opt_float(value: Any, model: str, field: str) -> Optional[float]:
+    """:func:`to_float` of a nullable column."""
+    return None if value is None or value is ABSENT else _float(value, model, field, "opt(float)")
+
+
+def to_string(value: Any, model: str, field: str) -> str:
+    """A string column's cell. The driver's object for a decimal, date/time, UUID, JSON or binary cell is its
+    text. An array of PostgreSQL comes as Python writes the list."""
+    return _string(value, model, field, "string")
+
+
+def opt_string(value: Any, model: str, field: str) -> Optional[str]:
+    """:func:`to_string` of a nullable column."""
+    return None if value is None or value is ABSENT else _string(value, model, field, "opt(string)")
+
+
+def to_bool(value: Any, model: str, field: str) -> bool:
+    """A boolean column's cell where the database has a boolean type (PostgreSQL)."""
+    return _bool(value, model, field, "bool")
+
+
+def opt_bool(value: Any, model: str, field: str) -> Optional[bool]:
+    """:func:`to_bool` of a nullable column."""
+    return None if value is None or value is ABSENT else _bool(value, model, field, "opt(bool)")
+
+
+def to_flag(value: Any, model: str, field: str) -> bool:
+    """A boolean column's cell where the database stores an integer (MySQL, SQLite)."""
+    return value != 0 if type(value) is int else _bool(value, model, field, "bool")
+
+
+def opt_flag(value: Any, model: str, field: str) -> Optional[bool]:
+    """:func:`to_flag` of a nullable column."""
+    return value != 0 if type(value) is int else opt_bool(value, model, field)
+
+
+def to_decimal(value: Any, model: str, field: str) -> str:
+    """A DECIMAL / NUMERIC or JSON column's cell where the database stores a number (SQLite): the text
+    JavaScript's ``String(value)`` gives."""
+    return _decimal(value, model, field, "string")
+
+
+def opt_decimal(value: Any, model: str, field: str) -> Optional[str]:
+    """:func:`to_decimal` of a nullable column."""
+    return None if value is None or value is ABSENT else _decimal(value, model, field, "opt(string)")
+
+
+def to_string_list(value: Any, model: str, field: str) -> List[str]:
+    """An array column's cell (PostgreSQL) whose elements are text: text, decimals, times, UUIDs, JSON. The list is
+    a new one. An element that is NULL is not one of the declared type."""
+    return _list(value, model, field, str, _string, "arr(string)")
+
+
+def opt_string_list(value: Any, model: str, field: str) -> Optional[List[str]]:
+    """:func:`to_string_list` of a nullable column."""
+    return None if value is None or value is ABSENT else _list(value, model, field, str, _string, "opt(arr(string))")
+
+
+def to_int_list(value: Any, model: str, field: str) -> List[int]:
+    """:func:`to_string_list` of integers."""
+    return _list(value, model, field, int, _int, "arr(int)")
+
+
+def opt_int_list(value: Any, model: str, field: str) -> Optional[List[int]]:
+    """:func:`to_int_list` of a nullable column."""
+    return None if value is None or value is ABSENT else _list(value, model, field, int, _int, "opt(arr(int))")
+
+
+def to_float_list(value: Any, model: str, field: str) -> List[float]:
+    """:func:`to_string_list` of floats."""
+    return _list(value, model, field, float, _float, "arr(float)")
+
+
+def opt_float_list(value: Any, model: str, field: str) -> Optional[List[float]]:
+    """:func:`to_float_list` of a nullable column."""
+    return None if value is None or value is ABSENT else _list(value, model, field, float, _float, "opt(arr(float))")
+
+
+def to_bool_list(value: Any, model: str, field: str) -> List[bool]:
+    """:func:`to_string_list` of booleans."""
+    return _list(value, model, field, bool, _bool, "arr(bool)")
+
+
+def opt_bool_list(value: Any, model: str, field: str) -> Optional[List[bool]]:
+    """:func:`to_bool_list` of a nullable column."""
+    return None if value is None or value is ABSENT else _list(value, model, field, bool, _bool, "opt(arr(bool))")
+
+
+def _int(value: Any, model: str, field: str, expected: str) -> int:
     if type(value) is not int:
-        if _is_absent(value, model, field, expected):
-            return None
         if isinstance(value, float):
             integral = value.is_integer()
         else:
@@ -165,50 +269,34 @@ def to_int(value: Any, model: str, field: str, expected: str) -> Optional[int]:
     raise _mismatch(value, model, field, expected)
 
 
-def to_float(value: Any, model: str, field: str, expected: str) -> Optional[float]:
-    """A float column's cell; an integer is widened."""
-    if isinstance(value, int) and type(value) is not bool:
-        return float(value)
-    if _is_absent(value, model, field, expected):
-        return None
+def _float(value: Any, model: str, field: str, expected: str) -> float:
     if isinstance(value, float):
         return value
+    if isinstance(value, int) and type(value) is not bool:
+        return float(value)
     raise _mismatch(value, model, field, expected)
 
 
-def to_string(value: Any, model: str, field: str, expected: str) -> Optional[str]:
-    """A string column's cell that came as another class: the driver's object for a decimal, date/time, UUID,
-    JSON or binary cell, as its text. An array of PostgreSQL comes as Python writes the list."""
-    if _is_absent(value, model, field, expected):
-        return None
-    try:
-        text = str(value) if isinstance(value, list) else _scalar(value)
-    except UnicodeDecodeError:
-        text = None
-    if isinstance(text, str):
-        return text
+def _string(value: Any, model: str, field: str, expected: str) -> str:
+    if type(value) is str:
+        return value
+    if value is not ABSENT:
+        try:
+            text = str(value) if isinstance(value, list) else _scalar(value)
+        except UnicodeDecodeError:
+            text = None
+        if isinstance(text, str):
+            return text
     raise _mismatch(value, model, field, expected)
 
 
-def to_bool(value: Any, model: str, field: str, expected: str) -> Optional[bool]:
-    """A boolean column's cell where the database has a boolean type (PostgreSQL)."""
+def _bool(value: Any, model: str, field: str, expected: str) -> bool:
     if type(value) is bool:
         return value
-    if _is_absent(value, model, field, expected):
-        return None
     raise _mismatch(value, model, field, expected)
 
 
-def to_flag(value: Any, model: str, field: str, expected: str) -> Optional[bool]:
-    """A boolean column's cell where the database stores an integer (MySQL, SQLite)."""
-    if type(value) is int:
-        return value != 0
-    return to_bool(value, model, field, expected)
-
-
-def to_decimal(value: Any, model: str, field: str, expected: str) -> Optional[str]:
-    """A DECIMAL / NUMERIC or JSON column's cell where the database stores a number (SQLite): the text
-    JavaScript's ``String(value)`` gives."""
+def _decimal(value: Any, model: str, field: str, expected: str) -> str:
     if type(value) is float:
         text = repr(value)
         if text[-2:] != ".0" and "e" not in text and "n" not in text:
@@ -218,57 +306,17 @@ def to_decimal(value: Any, model: str, field: str, expected: str) -> Optional[st
         return str(value)
     if type(value) is str:
         return value
-    if _is_absent(value, model, field, expected):
-        return None
     raise _mismatch(value, model, field, expected)
 
 
-def to_string_list(value: Any, model: str, field: str, expected: str) -> Optional[List[str]]:
-    """An array column's cell (PostgreSQL) whose elements are text: text, decimals, times, UUIDs, JSON. The
-    generated module calls the ``to_*_list`` functions for every cell but NULL; the list is a new one. An element
-    that is NULL is not one of the declared type."""
+def _list(value: Any, model: str, field: str, cls: type, convert: Callable[..., Any], expected: str) -> List[Any]:
+    """The column fails when an element does; an array of arrays is not a list of elements."""
     if not isinstance(value, list):
-        return _not_a_list(value, model, field, expected)
-    return [e if type(e) is str else _element(to_string, e, value, model, field, expected) for e in value]
-
-
-def to_int_list(value: Any, model: str, field: str, expected: str) -> Optional[List[int]]:
-    """:func:`to_string_list` of integers."""
-    if not isinstance(value, list):
-        return _not_a_list(value, model, field, expected)
-    return [e if type(e) is int else _element(to_int, e, value, model, field, expected) for e in value]
-
-
-def to_float_list(value: Any, model: str, field: str, expected: str) -> Optional[List[float]]:
-    """:func:`to_string_list` of floats."""
-    if not isinstance(value, list):
-        return _not_a_list(value, model, field, expected)
-    return [e if type(e) is float else _element(to_float, e, value, model, field, expected) for e in value]
-
-
-def to_bool_list(value: Any, model: str, field: str, expected: str) -> Optional[List[bool]]:
-    """:func:`to_string_list` of booleans."""
-    if not isinstance(value, list):
-        return _not_a_list(value, model, field, expected)
-    return [e if type(e) is bool else _element(to_bool, e, value, model, field, expected) for e in value]
-
-
-def _element(
-    convert: Callable[[Any, str, str, str], Any], e: Any, value: Any, model: str, field: str, expected: str
-) -> Any:
-    """An array's element that is not of the declared class yet. The column fails when an element does; an array of
-    arrays is not a list of elements."""
-    if not isinstance(e, list):
-        try:
-            return convert(e, model, field, expected)
-        except BehaviorError:
-            pass
-    raise _mismatch(value, model, field, expected)
-
-
-def _not_a_list(value: Any, model: str, field: str, expected: str) -> None:
-    if not _is_absent(value, model, field, expected):
         raise _mismatch(value, model, field, expected)
+    try:
+        return [e if type(e) is cls else convert(None if isinstance(e, list) else e, model, field, expected) for e in value]
+    except BehaviorError:
+        raise _mismatch(value, model, field, expected) from None
 
 
 def _number_text(value: float, text: str) -> str:
@@ -286,21 +334,14 @@ def _number_text(value: float, text: str) -> str:
     return f"{mantissa}e{int(exponent):+d}"
 
 
-def _is_absent(value: Any, model: str, field: str, expected: str) -> bool:
-    """Does the row lack this column? A nullable one then reads as NULL, any other is a failure."""
-    if value is not ABSENT:
-        return False
-    if expected.startswith("opt("):
-        return True
-    raise BehaviorError(
-        "MISSING_PROP",
-        f"node '{model}': {field}: required field is absent",
-        {"kind": "missingField", "model": model, "field": field, "expectedType": expected},
-    )
-
-
 # @implements FR-204
 def _mismatch(value: Any, model: str, field: str, expected: str) -> BehaviorError:
+    if value is ABSENT:
+        return BehaviorError(
+            "MISSING_PROP",
+            f"node '{model}': {field}: required field is absent",
+            {"kind": "missingField", "model": model, "field": field, "expectedType": expected},
+        )
     # An array is described as the text of the list.
     wire, raw = ("string", str(value)) if isinstance(value, list) else _described(value)
     return BehaviorError(

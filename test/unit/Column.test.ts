@@ -17,7 +17,7 @@ import {
   condsToRecord,
   isOrCond,
   createOrCond,
-  type Conds,
+  type CondsOf,
 } from '../../src/Column';
 import { DBNotNullValue, DBCast, DBCastArray } from '../../src/DBValues';
 
@@ -429,9 +429,9 @@ describe('condsToRecord', () => {
   it('should handle composite key IN condition', () => {
     const tenantCol = createColumn<number, unknown>('tenant_id', 'users', 'User');
     const idCol = createColumn<number, unknown>('id', 'users', 'User');
-    // Typed as `Conds` so the composite tuple-IN arm (`[Column[], unknown[][]]`, Column.ts:811) is
+    // Typed as `CondsOf` so the composite tuple-IN arm (`[Column[], unknown[][]]`, Column.ts:811) is
     // FIXED as a 2-tuple; a bare literal widens to a union array and matches no arm.
-    const conds: Conds = [
+    const conds: CondsOf<any> = [
       [[tenantCol, idCol], [[1, 10], [1, 20], [2, 30]]],
     ];
     const result = condsToRecord(conds);

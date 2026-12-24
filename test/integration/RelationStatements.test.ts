@@ -7,8 +7,9 @@ import Database from 'better-sqlite3';
 import mysql from 'mysql2/promise';
 import pg from 'pg';
 import { mysqlConfig, pgConfig } from '../helpers/setup';
+import { statementsOn, syncStatementsOn } from '../helpers/statements';
 import {
-  AsyncSqlRuntime, PooledAsyncContext, SqlRuntime, compileRelationOp, configurePgDeboxTypeParsers, contextForDriver,
+  PooledAsyncContext, compileRelationOp, configurePgDeboxTypeParsers, contextForDriver,
   mysqlConnectionPool, mysqlDeboxPoolOptions, pgConnectionPool, type RelationDecl,
 } from '../../src/scp';
 import { tupleInPredicate } from '../../src/scp/makesql/json-array';
@@ -31,9 +32,9 @@ beforeAll(async () => {
   pgPool = new pg.Pool({ host, port, database, user, password, max: 2 });
   myPool = mysql.createPool({ host: mysqlConfig.host, port: mysqlConfig.port, database: mysqlConfig.database, user: mysqlConfig.user, password: mysqlConfig.password, allowPublicKeyRetrieval: true, connectionLimit: 2, ...mysqlDeboxPoolOptions });
   const memory = new Database(':memory:');
-  const sqlite = new SqlRuntime({ exec: contextForDriver(memory), dialect: 'sqlite' });
-  const onPg = new AsyncSqlRuntime({ execAsync: new PooledAsyncContext(pgConnectionPool(pgPool)), dialect: 'postgres' });
-  const onMysql = new AsyncSqlRuntime({ execAsync: new PooledAsyncContext(mysqlConnectionPool(myPool)), dialect: 'mysql' });
+  const sqlite = syncStatementsOn(contextForDriver(memory), 'sqlite');
+  const onPg = statementsOn(new PooledAsyncContext(pgConnectionPool(pgPool)), 'postgres');
+  const onMysql = statementsOn(new PooledAsyncContext(mysqlConnectionPool(myPool)), 'mysql');
   query.sqlite = async (sql, params) => sqlite.query(sqlite.statement(sql), params);
   query.postgres = (sql, params) => onPg.query(onPg.statement(sql), params);
   query.mysql = (sql, params) => onMysql.query(onMysql.statement(sql), params);

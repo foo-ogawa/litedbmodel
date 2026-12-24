@@ -33,7 +33,7 @@ use function LiteDbModel\Runtime\routingContext;
 use function LiteDbModel\Runtime\run;
 use function LiteDbModel\Runtime\runGuarded;
 use function LiteDbModel\Runtime\runWithPinnedContext;
-use function LiteDbModel\Runtime\setConfig;
+use function LiteDbModel\Runtime\buildRoutingConfig;
 use function LiteDbModel\Runtime\transaction;
 use function LiteDbModel\Runtime\withWriter;
 
@@ -47,11 +47,6 @@ final class WriteTransactionLiveTest extends TestCase
 
     private const COLUMNS = ['id', 'name'];
     private const BEFORE = [[1, 'a'], [2, 'b']];
-
-    protected function setUp(): void
-    {
-        self::defineBehaviorError();
-    }
 
     /** @return array{0: \PDO, 1: string} a database with rows (1, 'a'), (2, 'b') */
     private static function people(string $dialect): array
@@ -273,7 +268,7 @@ final class WriteTransactionLiveTest extends TestCase
                         driver: $dialect, host: $host, port: $port, user: $user, password: $password,
                         database: $dialect === 'mysql' ? $space : $database, searchPath: $dialect === 'postgres' ? $space : null,
                     );
-                    $pools[$role] = setConfig([new ConnectionSetup(new PdoPoolFactory(), $config)])->routing->registry->pairFor(null)->writer;
+                    $pools[$role] = buildRoutingConfig([new ConnectionSetup(new PdoPoolFactory(), $config)])->routing->registry->pairFor(null)->writer;
                 }
                 $alone = routingContext(new RoutingConfig(ConnectionRegistry::fromDefault(ReaderWriterPools::single($pools[$role]))->build(), new WriterStickyClock()));
                 run($alone, "CREATE TABLE {$t} (id INTEGER PRIMARY KEY, name VARCHAR(40))", []);

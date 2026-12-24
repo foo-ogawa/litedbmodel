@@ -1,6 +1,16 @@
 import { TransactionClosedError, TransactionRolledBackError } from './types';
 
 /**
+ * The error of the statement that failed: a generated function throws a `PlanFailure` that names its step, with that error
+ * as the cause. By name, as an application can load behavior-contracts more than once.
+ */
+export function statementError(error: unknown): unknown {
+  let found = error;
+  while (found instanceof Error && found.name === 'PlanFailure' && found.cause !== undefined) found = found.cause;
+  return found;
+}
+
+/**
  * Check if an error indicates a broken/stale connection.
  * Used by both transaction retry (DBModel) and execute-level retry (drivers).
  */

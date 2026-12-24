@@ -279,7 +279,7 @@ impl Database {
         self.after("receiving rows", New, Some("0"), async {
             assert!(timeout(
                 SOON / 10,
-                with_ambient_context(ctx, rt::query(many, &rt::READ, &["id"], &[], |_| Ok(())))
+                with_ambient_context(ctx, rt::query(many, rt::READ, &["id"], &[], |_| Ok(())))
             )
             .await
             .is_err());
@@ -332,7 +332,7 @@ impl Database {
             self.after(what, next, Some("0"), async {
                 let (ctx, insert) = (ctx.clone(), insert.clone());
                 let read = || async {
-                    rt::query("SELECT 1 AS id", &rt::READ, &["id"], &[], |_| panic!("row"))
+                    rt::query("SELECT 1 AS id", rt::READ, &["id"], &[], |_| panic!("row"))
                         .await
                         .map(|_| ())
                         .map_err(|e| SqlFailure::new(e.to_string()))

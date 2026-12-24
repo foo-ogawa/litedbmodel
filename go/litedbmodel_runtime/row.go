@@ -240,22 +240,23 @@ func (r *Row) timeText(i int, t time.Time) string {
 //	string (a decimal or JSON column)      Text           Text          NumberText
 //	an array                               …List
 //
+// Each takes the row, the position of the column, and what a failure says of it: the declared row and the field.
 // An Opt reader answers nil for NULL.
 
 // Int reads a NOT NULL integer column.
-func (r *Row) Int(i int, model, field string) (int64, error) {
+func Int(r *Row, i int, model, field string) (int64, error) {
 	if v, ok := r.cells[i].(int64); ok {
 		return v, nil
 	}
-	if p := r.wire(i).AsInt(); p.Kind == wireProbeGot {
-		return p.Got, nil
+	if v := r.wire(i).IntOrNil(); v != nil {
+		return *v, nil
 	}
 	return 0, r.reject(i, model, field, "int")
 }
 
 // OptInt reads a nullable integer column.
 // @implements FR-204
-func (r *Row) OptInt(i int, model, field string) (*int64, error) {
+func OptInt(r *Row, i int, model, field string) (*int64, error) {
 	if v, ok := r.cells[i].(int64); ok {
 		value := v // only a value of the declared type is moved to the heap
 		return &value, nil
@@ -263,25 +264,25 @@ func (r *Row) OptInt(i int, model, field string) (*int64, error) {
 	if r.isNull(i) {
 		return nil, nil
 	}
-	if p := r.wire(i).AsInt(); p.Kind == wireProbeGot {
-		return &p.Got, nil
+	if v := r.wire(i).IntOrNil(); v != nil {
+		return v, nil
 	}
 	return nil, r.reject(i, model, field, "opt(int)")
 }
 
 // Float reads a NOT NULL float column.
-func (r *Row) Float(i int, model, field string) (float64, error) {
+func Float(r *Row, i int, model, field string) (float64, error) {
 	if v, ok := r.cells[i].(float64); ok {
 		return v, nil
 	}
-	if p := r.wire(i).AsFloat(); p.Kind == wireProbeGot {
-		return p.Got, nil
+	if v := r.wire(i).FloatOrNil(); v != nil {
+		return *v, nil
 	}
 	return 0, r.reject(i, model, field, "float")
 }
 
 // OptFloat reads a nullable float column.
-func (r *Row) OptFloat(i int, model, field string) (*float64, error) {
+func OptFloat(r *Row, i int, model, field string) (*float64, error) {
 	if v, ok := r.cells[i].(float64); ok {
 		value := v
 		return &value, nil
@@ -289,14 +290,14 @@ func (r *Row) OptFloat(i int, model, field string) (*float64, error) {
 	if r.isNull(i) {
 		return nil, nil
 	}
-	if p := r.wire(i).AsFloat(); p.Kind == wireProbeGot {
-		return &p.Got, nil
+	if v := r.wire(i).FloatOrNil(); v != nil {
+		return v, nil
 	}
 	return nil, r.reject(i, model, field, "opt(float)")
 }
 
 // Text reads a NOT NULL text column.
-func (r *Row) Text(i int, model, field string) (string, error) {
+func Text(r *Row, i int, model, field string) (string, error) {
 	if v, ok := r.text(i); ok {
 		return v, nil
 	}
@@ -304,7 +305,7 @@ func (r *Row) Text(i int, model, field string) (string, error) {
 }
 
 // OptText reads a nullable text column.
-func (r *Row) OptText(i int, model, field string) (*string, error) {
+func OptText(r *Row, i int, model, field string) (*string, error) {
 	if v, ok := r.text(i); ok {
 		value := v
 		return &value, nil
@@ -328,15 +329,15 @@ func (r *Row) text(i int) (string, bool) {
 }
 
 // NumberText reads a NOT NULL text column that SQLite may hold as a number: a decimal, or a JSON value that is one.
-func (r *Row) NumberText(i int, model, field string) (string, error) {
+func NumberText(r *Row, i int, model, field string) (string, error) {
 	if v, ok := r.numberText(i); ok {
 		return v, nil
 	}
 	return "", r.reject(i, model, field, "string")
 }
 
-// OptNumberText is [Row.NumberText] of a nullable column.
-func (r *Row) OptNumberText(i int, model, field string) (*string, error) {
+// OptNumberText is [NumberText] of a nullable column.
+func OptNumberText(r *Row, i int, model, field string) (*string, error) {
 	if v, ok := r.numberText(i); ok {
 		return &v, nil
 	}
@@ -353,14 +354,13 @@ func (r *Row) numberText(i int) (string, bool) {
 	case float64:
 		return jsNumberText(v), true
 	case wire.WireValue:
-		if v.WireType() != "number" {
-			return "", false
+		if v.Kind() == "int" {
+			return strconv.FormatInt(*v.IntOrNil(), 10), true
 		}
-		text := v.AsString().Raw // an integer's digits, or a float in Go's shortest form
-		if n, err := strconv.ParseInt(text, 10, 64); err == nil {
-			return strconv.FormatInt(n, 10), true
+		if f := v.FloatOrNil(); f != nil {
+			return jsNumberText(*f), true
 		}
-		return jsNumberText(v.AsFloat().Got), true
+		return "", false
 	}
 	return r.text(i)
 }
@@ -382,7 +382,7 @@ func jsNumberText(f float64) string {
 }
 
 // Bool reads a NOT NULL boolean column.
-func (r *Row) Bool(i int, model, field string) (bool, error) {
+func Bool(r *Row, i int, model, field string) (bool, error) {
 	if v, ok := r.cells[i].(bool); ok {
 		return v, nil
 	}
@@ -390,7 +390,7 @@ func (r *Row) Bool(i int, model, field string) (bool, error) {
 }
 
 // OptBool reads a nullable boolean column.
-func (r *Row) OptBool(i int, model, field string) (*bool, error) {
+func OptBool(r *Row, i int, model, field string) (*bool, error) {
 	if v, ok := r.cells[i].(bool); ok {
 		return &v, nil
 	}
@@ -402,7 +402,7 @@ func (r *Row) OptBool(i int, model, field string) (*bool, error) {
 
 // BoolFromInt reads a NOT NULL boolean column of a database that holds it as an integer: 0 is false, any other
 // is true.
-func (r *Row) BoolFromInt(i int, model, field string) (bool, error) {
+func BoolFromInt(r *Row, i int, model, field string) (bool, error) {
 	if v, ok := r.flag(i); ok {
 		return v, nil
 	}
@@ -410,7 +410,7 @@ func (r *Row) BoolFromInt(i int, model, field string) (bool, error) {
 }
 
 // OptBoolFromInt is [Row.BoolFromInt] of a nullable column.
-func (r *Row) OptBoolFromInt(i int, model, field string) (*bool, error) {
+func OptBoolFromInt(r *Row, i int, model, field string) (*bool, error) {
 	if v, ok := r.flag(i); ok {
 		return &v, nil
 	}
@@ -427,50 +427,50 @@ func (r *Row) flag(i int) (bool, bool) {
 	case bool: // an answered row's
 		return v, true
 	case wire.WireValue:
-		p := v.AsInt()
-		return p.Got != 0, p.Kind == wireProbeGot
+		n := v.IntOrNil()
+		return n != nil && *n != 0, n != nil
 	}
 	return false, false
 }
 
 // IntList reads a NOT NULL integer array column of PostgreSQL.
-func (r *Row) IntList(i int, model, field string) ([]int64, error) {
-	return requiredList(r, i, model, field, "int", parseInt)
+func IntList(r *Row, i int, model, field string) ([]int64, error) {
+	return requiredList(r, i, model, field, "arr(int)", parseInt)
 }
 
-// OptIntList is [Row.IntList] of a nullable column.
-func (r *Row) OptIntList(i int, model, field string) (*[]int64, error) {
-	return optList(r, i, model, field, "int", parseInt)
+// OptIntList is [IntList] of a nullable column.
+func OptIntList(r *Row, i int, model, field string) (*[]int64, error) {
+	return optList(r, i, model, field, "opt(arr(int))", parseInt)
 }
 
 // FloatList reads a NOT NULL float array column of PostgreSQL.
-func (r *Row) FloatList(i int, model, field string) ([]float64, error) {
-	return requiredList(r, i, model, field, "float", parseFloat)
+func FloatList(r *Row, i int, model, field string) ([]float64, error) {
+	return requiredList(r, i, model, field, "arr(float)", parseFloat)
 }
 
-// OptFloatList is [Row.FloatList] of a nullable column.
-func (r *Row) OptFloatList(i int, model, field string) (*[]float64, error) {
-	return optList(r, i, model, field, "float", parseFloat)
+// OptFloatList is [FloatList] of a nullable column.
+func OptFloatList(r *Row, i int, model, field string) (*[]float64, error) {
+	return optList(r, i, model, field, "opt(arr(float))", parseFloat)
 }
 
 // TextList reads a NOT NULL array column of PostgreSQL whose elements are text: text, decimals, times, JSON.
-func (r *Row) TextList(i int, model, field string) ([]string, error) {
-	return requiredList(r, i, model, field, "string", parseText)
+func TextList(r *Row, i int, model, field string) ([]string, error) {
+	return requiredList(r, i, model, field, "arr(string)", parseText)
 }
 
-// OptTextList is [Row.TextList] of a nullable column.
-func (r *Row) OptTextList(i int, model, field string) (*[]string, error) {
-	return optList(r, i, model, field, "string", parseText)
+// OptTextList is [TextList] of a nullable column.
+func OptTextList(r *Row, i int, model, field string) (*[]string, error) {
+	return optList(r, i, model, field, "opt(arr(string))", parseText)
 }
 
 // BoolList reads a NOT NULL boolean array column of PostgreSQL.
-func (r *Row) BoolList(i int, model, field string) ([]bool, error) {
-	return requiredList(r, i, model, field, "bool", parseBool)
+func BoolList(r *Row, i int, model, field string) ([]bool, error) {
+	return requiredList(r, i, model, field, "arr(bool)", parseBool)
 }
 
-// OptBoolList is [Row.BoolList] of a nullable column.
-func (r *Row) OptBoolList(i int, model, field string) (*[]bool, error) {
-	return optList(r, i, model, field, "bool", parseBool)
+// OptBoolList is [BoolList] of a nullable column.
+func OptBoolList(r *Row, i int, model, field string) (*[]bool, error) {
+	return optList(r, i, model, field, "opt(arr(bool))", parseBool)
 }
 
 func parseInt(s string) (int64, bool)     { v, err := strconv.ParseInt(s, 10, 64); return v, err == nil }
@@ -478,15 +478,15 @@ func parseFloat(s string) (float64, bool) { v, err := strconv.ParseFloat(s, 64);
 func parseText(s string) (string, bool)   { return s, true }
 func parseBool(s string) (bool, bool)     { return s == "t", s == "t" || s == "f" }
 
-func requiredList[E any](r *Row, i int, model, field, element string, parse func(string) (E, bool)) ([]E, error) {
+func requiredList[E any](r *Row, i int, model, field, expected string, parse func(string) (E, bool)) ([]E, error) {
 	list, ok := listOf(r, i, parse)
 	if ok {
 		return list, nil
 	}
-	return nil, r.reject(i, model, field, "arr("+element+")")
+	return nil, r.reject(i, model, field, expected)
 }
 
-func optList[E any](r *Row, i int, model, field, element string, parse func(string) (E, bool)) (*[]E, error) {
+func optList[E any](r *Row, i int, model, field, expected string, parse func(string) (E, bool)) (*[]E, error) {
 	list, ok := listOf(r, i, parse)
 	if ok {
 		return &list, nil
@@ -494,7 +494,7 @@ func optList[E any](r *Row, i int, model, field, element string, parse func(stri
 	if r.isNull(i) {
 		return nil, nil
 	}
-	return nil, r.reject(i, model, field, "opt(arr("+element+"))")
+	return nil, r.reject(i, model, field, expected)
 }
 
 // listOf reads the text of a one-dimensional array, `{a,"b c",…}`. ok is false when the column holds no such text, or when
@@ -558,11 +558,7 @@ func (r *Row) reject(i int, model, field, expected string) error {
 }
 
 func mismatchOf(cell wire.WireValue, model, field, expected string) error {
-	// A probe for a type the cell does not have reports the type it has.
-	actual, raw := cell.AsRow().ActualWireType, cell.AsRow().Raw
-	if cell.WireType() == "object" {
-		actual, raw = cell.AsList().ActualWireType, cell.AsList().Raw
-	}
+	actual := cell.Kind()
 	return &wire.BehaviorError{Code: "TYPE_MISMATCH", Message: "node '" + model + "': " + field + ": expected " + expected + ", got " + actual,
-		Detail: &wire.ErrorDetail{Kind: "typeMismatch", Model: model, Field: field, ExpectedType: expected, ActualWireType: actual, RawValue: raw}}
+		Detail: &wire.ErrorDetail{Kind: "typeMismatch", Model: model, Field: field, ExpectedType: expected, ActualWireType: actual, RawValue: cell.WireRaw()}}
 }

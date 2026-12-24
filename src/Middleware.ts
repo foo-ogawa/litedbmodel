@@ -8,7 +8,7 @@ import { currentRequestScope, runInRequestScope } from './RequestScope';
 import { withMiddlewareScope } from './scp/middleware';
 import type { DBModel } from './DBModel';
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, PkeyResult } from './types';
-import type { Column, Conds } from './Column';
+import type { Column, CondsOf } from './Column';
 
 // ===========================================
 // Execute Result Type
@@ -29,13 +29,13 @@ export interface ExecuteResult {
 
 /** @internal */
 export type NextFind<T extends typeof DBModel> = (
-  conditions: Conds,
+  conditions: CondsOf<any>,
   options?: SelectOptions
 ) => Promise<InstanceType<T>[]>;
 
 /** @internal */
 export type NextFindOne<T extends typeof DBModel> = (
-  conditions: Conds,
+  conditions: CondsOf<any>,
   options?: SelectOptions
 ) => Promise<InstanceType<T> | null>;
 
@@ -47,7 +47,7 @@ export type NextFindById<T extends typeof DBModel> = (
 
 /** @internal */
 export type NextCount = (
-  conditions: Conds
+  conditions: CondsOf<any>
 ) => Promise<number>;
 
 /** @internal */
@@ -64,7 +64,7 @@ export type NextCreateMany = (
 
 /** @internal */
 export type NextUpdate = (
-  conditions: Conds,
+  conditions: CondsOf<any>,
   values: readonly (readonly [Column<any, any>, any])[],
   options?: UpdateOptions
 ) => Promise<PkeyResult | null>;
@@ -77,7 +77,7 @@ export type NextUpdateMany = (
 
 /** @internal */
 export type NextDelete = (
-  conditions: Conds,
+  conditions: CondsOf<any>,
   options?: DeleteOptions
 ) => Promise<PkeyResult | null>;
 
@@ -198,7 +198,7 @@ export abstract class Middleware {
     this: InstanceType<typeof Middleware>,
     model: T,
     next: NextFind<T>,
-    conditions: Conds,
+    conditions: CondsOf<any>,
     options?: SelectOptions
   ): Promise<InstanceType<T>[]>;
   
@@ -207,7 +207,7 @@ export abstract class Middleware {
     this: InstanceType<typeof Middleware>,
     model: T,
     next: NextFindOne<T>,
-    conditions: Conds,
+    conditions: CondsOf<any>,
     options?: SelectOptions
   ): Promise<InstanceType<T> | null>;
   
@@ -225,7 +225,7 @@ export abstract class Middleware {
     this: InstanceType<typeof Middleware>,
     model: T,
     next: NextCount,
-    conditions: Conds
+    conditions: CondsOf<any>
   ): Promise<number>;
   
   /** Intercept create() */
@@ -251,7 +251,7 @@ export abstract class Middleware {
     this: InstanceType<typeof Middleware>,
     model: T,
     next: NextUpdate,
-    conditions: Conds,
+    conditions: CondsOf<any>,
     values: readonly (readonly [Column<any, any>, any])[],
     options?: UpdateOptions
   ): Promise<PkeyResult | null>;
@@ -270,7 +270,7 @@ export abstract class Middleware {
     this: InstanceType<typeof Middleware>,
     model: T,
     next: NextDelete,
-    conditions: Conds,
+    conditions: CondsOf<any>,
     options?: DeleteOptions
   ): Promise<PkeyResult | null>;
   
@@ -340,7 +340,7 @@ export interface MiddlewareConfig<S extends object = Record<string, never>> {
     this: S,
     model: T,
     next: NextFind<T>,
-    conditions: Conds,
+    conditions: CondsOf<any>,
     options?: SelectOptions
   ) => Promise<InstanceType<T>[]>;
   
@@ -349,7 +349,7 @@ export interface MiddlewareConfig<S extends object = Record<string, never>> {
     this: S,
     model: T,
     next: NextFindOne<T>,
-    conditions: Conds,
+    conditions: CondsOf<any>,
     options?: SelectOptions
   ) => Promise<InstanceType<T> | null>;
   
@@ -367,7 +367,7 @@ export interface MiddlewareConfig<S extends object = Record<string, never>> {
     this: S,
     model: T,
     next: NextCount,
-    conditions: Conds
+    conditions: CondsOf<any>
   ) => Promise<number>;
   
   /** Intercept create() */
@@ -393,7 +393,7 @@ export interface MiddlewareConfig<S extends object = Record<string, never>> {
     this: S,
     model: T,
     next: NextUpdate,
-    conditions: Conds,
+    conditions: CondsOf<any>,
     values: readonly (readonly [Column<any, any>, any])[],
     options?: UpdateOptions
   ) => Promise<PkeyResult | null>;
@@ -412,7 +412,7 @@ export interface MiddlewareConfig<S extends object = Record<string, never>> {
     this: S,
     model: T,
     next: NextDelete,
-    conditions: Conds,
+    conditions: CondsOf<any>,
     options?: DeleteOptions
   ) => Promise<PkeyResult | null>;
   

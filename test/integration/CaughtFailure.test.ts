@@ -6,9 +6,10 @@ import mysql from 'mysql2/promise';
 import pg from 'pg';
 import { DBModel, Middleware, TransactionRolledBackError, WriteOutsideTransactionError, closeAllPools, sqlFailureOf, type DBConfig } from '../../src';
 import {
-  PooledAsyncContext, SqlRuntime, contextForDriver, createMiddleware, mysqlConnectionPool, pgConnectionPool, rawExecuteAsync, transaction, use, type AsyncExecutionContext,
+  PooledAsyncContext, contextForDriver, createMiddleware, mysqlConnectionPool, pgConnectionPool, rawExecuteAsync, transaction, use, type AsyncExecutionContext,
 } from '../../src/scp';
 import { mysqlConfig, pgConfig } from '../helpers/setup';
+import { syncStatementsOn } from '../helpers/statements';
 
 class Passing extends Middleware {}
 interface Way { run<R>(body: (sql: (text: string) => Promise<unknown>) => Promise<R>, options?: { retryOnError?: boolean; rollbackOnly?: boolean }): Promise<R>; close(): Promise<unknown> }
@@ -305,8 +306,8 @@ it('sqlite, generated code: better-sqlite3 owns the transaction, and tells that 
   const db = new Database(':memory:');
   db.exec('CREATE TABLE caught_rows (id INTEGER PRIMARY KEY, n INT)');
   db.exec(insert(1));
-  const runtime = new SqlRuntime({ exec: contextForDriver(db), dialect: 'sqlite' });
-  const write = (sql: string): unknown => runtime.run(runtime.statement(sql, { write: true }), []);
+  const runtime = syncStatementsOn(contextForDriver(db), 'sqlite');
+  const write = (sql: string): unknown => runtime.exec(runtime.statement(sql, { write: true }), []);
   let after: unknown;
   expect(() => db.transaction(() => {
     write(insert(2));

@@ -29,9 +29,9 @@ import {
   rawExecute,
   rawQuery,
   clearMiddlewares,
-  SqlRuntime,
   type ExecutionContext,
 } from '../../src/scp';
+import { syncStatementsOn } from '../helpers/statements';
 import { Middleware } from '../../src/Middleware';
 
 function freshDb(): Database.Database {
@@ -191,7 +191,7 @@ function relDb(): Database.Database {
 /** The two statements of a relation read, sent the way generated code sends them: the parents, then the children
  *  of all of their keys. */
 function readParentsWithKids(ctx: ExecutionContext): Record<string, unknown>[] {
-  const rt = new SqlRuntime({ exec: ctx, dialect: 'sqlite' });
+  const rt = syncStatementsOn(ctx, 'sqlite');
   const parents = rt.query(rt.statement('SELECT id, name FROM parent WHERE id = ? ORDER BY id ASC'), [1]);
   const children = rt.query(
     rt.statement('SELECT id, parent_id, label FROM child WHERE parent_id IN (SELECT value FROM json_each(?)) ORDER BY id ASC'),

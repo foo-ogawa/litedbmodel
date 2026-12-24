@@ -13,26 +13,26 @@ import (
 
 // readers are every column reader, as one shape.
 var readers = map[string]func(r *Row) (any, error){
-	"int":         func(r *Row) (any, error) { return r.Int(0, "M", "f") },
-	"int?":        func(r *Row) (any, error) { return deref(r.OptInt(0, "M", "f")) },
-	"float":       func(r *Row) (any, error) { return r.Float(0, "M", "f") },
-	"float?":      func(r *Row) (any, error) { return deref(r.OptFloat(0, "M", "f")) },
-	"text":        func(r *Row) (any, error) { return r.Text(0, "M", "f") },
-	"text?":       func(r *Row) (any, error) { return deref(r.OptText(0, "M", "f")) },
-	"numberText":  func(r *Row) (any, error) { return r.NumberText(0, "M", "f") },
-	"numberText?": func(r *Row) (any, error) { return deref(r.OptNumberText(0, "M", "f")) },
-	"bool":        func(r *Row) (any, error) { return r.Bool(0, "M", "f") },
-	"bool?":       func(r *Row) (any, error) { return deref(r.OptBool(0, "M", "f")) },
-	"flag":        func(r *Row) (any, error) { return r.BoolFromInt(0, "M", "f") },
-	"flag?":       func(r *Row) (any, error) { return deref(r.OptBoolFromInt(0, "M", "f")) },
-	"ints":        func(r *Row) (any, error) { return r.IntList(0, "M", "f") },
-	"ints?":       func(r *Row) (any, error) { return deref(r.OptIntList(0, "M", "f")) },
-	"floats":      func(r *Row) (any, error) { return r.FloatList(0, "M", "f") },
-	"floats?":     func(r *Row) (any, error) { return deref(r.OptFloatList(0, "M", "f")) },
-	"texts":       func(r *Row) (any, error) { return r.TextList(0, "M", "f") },
-	"texts?":      func(r *Row) (any, error) { return deref(r.OptTextList(0, "M", "f")) },
-	"bools":       func(r *Row) (any, error) { return r.BoolList(0, "M", "f") },
-	"bools?":      func(r *Row) (any, error) { return deref(r.OptBoolList(0, "M", "f")) },
+	"int":         func(r *Row) (any, error) { return Int(r, 0, "M", "f") },
+	"int?":        func(r *Row) (any, error) { return deref(OptInt(r, 0, "M", "f")) },
+	"float":       func(r *Row) (any, error) { return Float(r, 0, "M", "f") },
+	"float?":      func(r *Row) (any, error) { return deref(OptFloat(r, 0, "M", "f")) },
+	"text":        func(r *Row) (any, error) { return Text(r, 0, "M", "f") },
+	"text?":       func(r *Row) (any, error) { return deref(OptText(r, 0, "M", "f")) },
+	"numberText":  func(r *Row) (any, error) { return NumberText(r, 0, "M", "f") },
+	"numberText?": func(r *Row) (any, error) { return deref(OptNumberText(r, 0, "M", "f")) },
+	"bool":        func(r *Row) (any, error) { return Bool(r, 0, "M", "f") },
+	"bool?":       func(r *Row) (any, error) { return deref(OptBool(r, 0, "M", "f")) },
+	"flag":        func(r *Row) (any, error) { return BoolFromInt(r, 0, "M", "f") },
+	"flag?":       func(r *Row) (any, error) { return deref(OptBoolFromInt(r, 0, "M", "f")) },
+	"ints":        func(r *Row) (any, error) { return IntList(r, 0, "M", "f") },
+	"ints?":       func(r *Row) (any, error) { return deref(OptIntList(r, 0, "M", "f")) },
+	"floats":      func(r *Row) (any, error) { return FloatList(r, 0, "M", "f") },
+	"floats?":     func(r *Row) (any, error) { return deref(OptFloatList(r, 0, "M", "f")) },
+	"texts":       func(r *Row) (any, error) { return TextList(r, 0, "M", "f") },
+	"texts?":      func(r *Row) (any, error) { return deref(OptTextList(r, 0, "M", "f")) },
+	"bools":       func(r *Row) (any, error) { return BoolList(r, 0, "M", "f") },
+	"bools?":      func(r *Row) (any, error) { return deref(OptBoolList(r, 0, "M", "f")) },
 }
 
 func deref[T any](p *T, err error) (any, error) {
@@ -114,17 +114,17 @@ func TestMismatchFailure(t *testing.T) {
 		cell        any
 		actual, raw string
 	}{
-		{"x", "S", "x"}, {[]byte("x"), "S", "x"}, {1.5, "N", "1.5"}, {true, "BOOL", "true"}, {nil, "NULL", "null"},
-		{uint64(math.MaxUint64), "S", "18446744073709551615"}, {wire.WireRowOf(nil), "M", "[composite]"}, {wire.WireListOf(nil), "L", "[composite]"},
+		{"x", "string", "x"}, {[]byte("x"), "string", "x"}, {1.5, "float", "1.5"}, {true, "boolean", "true"}, {nil, "null", "null"},
+		{uint64(math.MaxUint64), "string", "18446744073709551615"}, {wire.WireRowOf(nil), "obj", "{}"}, {wire.WireListOf(nil), "arr", "[]"},
 	} {
-		_, err := (&Row{cells: []any{c.cell}}).Int(0, "UserRow", "id")
+		_, err := Int(&Row{cells: []any{c.cell}}, 0, "UserRow", "id")
 		want := &wire.BehaviorError{Code: "TYPE_MISMATCH", Message: "node 'UserRow': id: expected int, got " + c.actual,
 			Detail: &wire.ErrorDetail{Kind: "typeMismatch", Model: "UserRow", Field: "id", ExpectedType: "int", ActualWireType: c.actual, RawValue: c.raw}}
 		if !reflect.DeepEqual(err, error(want)) {
 			t.Errorf("%T %v: got %v %+v", c.cell, c.cell, err, err)
 		}
 	}
-	_, err := (&Row{cells: []any{absentCell{}}}).TextList(0, "UserRow", "tags")
+	_, err := TextList(&Row{cells: []any{absentCell{}}}, 0, "UserRow", "tags")
 	want := &wire.BehaviorError{Code: "MISSING_PROP", Message: "node 'UserRow': tags: required field is absent",
 		Detail: &wire.ErrorDetail{Kind: "missingField", Model: "UserRow", Field: "tags", ExpectedType: "arr(string)"}}
 	if !reflect.DeepEqual(err, error(want)) {
@@ -143,9 +143,9 @@ func TestArrayMismatchFailure(t *testing.T) {
 		{"{a,NULL}", texts}, {"{1,NULL,x}", ints}, {"{NULL}", bools}, {"{1,x}", ints}, {`{"1","a,\"b"}`, ints}, {"{1.5}", ints}, {"{t,true}", bools}, {`{"NULL"}`, floats},
 		{"{{1},{2}}", ints}, {"{{NULL}}", texts}, {`{"a`, texts}, {`{"a}`, texts}, {"a", texts}, {int64(1), ints},
 	} {
-		actual, raw := "S", fmt.Sprint(c.cell)
+		actual, raw := "string", fmt.Sprint(c.cell)
 		if _, number := c.cell.(int64); number {
-			actual = "N"
+			actual = "int"
 		}
 		for suffix, expected := range map[string]string{"": "arr(" + c.element + ")", "?": "opt(arr(" + c.element + "))"} {
 			_, err := readers[list[c.element]+suffix](&Row{cells: []any{c.cell}})

@@ -60,7 +60,7 @@ pub use tx_options::{
     isolation_prelude, Dialect as TxDialect, IsolationLevel, TransactionOptions,
 };
 // What a generated module returns, and what `raw_query` does.
-pub use wire::{BehaviorError, ErrorDetail, ErrorKind, WireList, WireRow, WireValue};
+pub use wire::{BehaviorError, ErrorDetail, ErrorKind, WireList, WireRow, WireValue, WriteSummary};
 
 /// A value whose type is known only at run time.
 pub use behavior_contracts::Value;

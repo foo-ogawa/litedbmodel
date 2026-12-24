@@ -9,7 +9,7 @@
  *   → emitBehaviorModule                       the library's lowering (src/scp/emit)
  *   → tsc --strict over the emitted source     bc's authoring requirement
  *   → bc generate --lang typescript-typed      the real CLI; no litedbmodel code in the path
- *   → bind(new SqlRuntime(ctx))                 the ONLY hand-wiring: calling the generated method
+ *   → withAmbientContext(ctx, () => entry(…))    the ONLY hand-wiring: calling the generated function
  *   → SQLite / live PostgreSQL / live MySQL
  * ```
  *
@@ -65,8 +65,6 @@ import {
   emitBehaviorModule,
   executeAsync,
   executeSafe,
-  SqlRuntime,
-  AsyncSqlRuntime,
   LimitExceededError,
   mysqlConnectionPool,
   mysqlDeboxPoolOptions,
@@ -74,6 +72,7 @@ import {
   PooledAsyncContext,
   resetLimitConfig,
   runAsync,
+  withAmbientContext,
   withTransactionAsync,
   setLimitConfig,
   type AsyncConnection,
@@ -86,6 +85,7 @@ import {
   type ModelClassLike,
   type SyncConnection,
 } from '../src/scp/index';
+import { statementError } from '../src/connection-errors';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
@@ -753,14 +753,8 @@ export function emitSpecFor(dialect: DialectName): EmitSpec {
   };
 }
 
-/** The typed facade a generated `typescript-typed` module binds (methods keyed by endpoint name). */
-type SyncFacade = Record<string, (input?: Record<string, unknown>) => unknown>;
-type AsyncFacade = Record<string, (input?: Record<string, unknown>) => Promise<unknown>>;
-
-interface GeneratedModule {
-  bind(runtime: SqlRuntime): SyncFacade;
-  bindAsync(runtime: AsyncSqlRuntime): AsyncFacade;
-}
+/** A generated `typescript-typed` module: one function per endpoint, its arguments in the order of the signature. */
+type GeneratedModule = Record<string, (...args: unknown[]) => unknown>;
 
 /** One built artifact: the emitted source, the per-endpoint call contracts, the generated module. */
 interface Built {
@@ -1013,16 +1007,21 @@ function seamOver(
   };
 }
 
+/** Call one endpoint of a built module on `ctx`, with the input of a vector (by parameter name; one it leaves out is null). */
+function callOn(b: Built, ctx: Parameters<typeof withAmbientContext>[0], entry: string, input?: Record<string, unknown>): unknown {
+  const { params } = b.contracts.find((e) => e.name === entry)!;
+  return withAmbientContext(ctx, () => b.module[entry](...params.map((p) => input?.[p.name] ?? null)));
+}
+
 async function seamFor(dialect: DialectName, config?: LimitConfigSpec): Promise<Seam> {
   const b = await built(dialect, config);
   const log: StatementLog = [];
   if (dialect === 'sqlite') {
     const db = seedDb(SCHEMA);
     const ctx = contextForConnection(tapSync(connectionForDriver(db as never), log));
-    const facade = b.module.bind(new SqlRuntime({ exec: ctx, dialect }));
     return seamOver(
       log,
-      (entry, input) => facade[entry](input),
+      (entry, input) => callOn(b, ctx, entry, input),
       async (body) => {
         db.exec('BEGIN');
         await body();
@@ -1048,10 +1047,9 @@ async function seamFor(dialect: DialectName, config?: LimitConfigSpec): Promise<
       : mysqlConnectionPool((myPool ??= mysql.createPool({ ...MYSQL_CONFIG, ...mysqlDeboxPoolOptions, connectionLimit: 4 })) as never);
   const ctx = new PooledAsyncContext(tapAsyncPool(pool, log));
   for (const stmt of SCHEMA) await runAsync(ctx, stmt, []);
-  const facade = b.module.bindAsync(new AsyncSqlRuntime({ execAsync: ctx, dialect }));
   return seamOver(
     log,
-    (entry, input) => facade[entry](input),
+    (entry, input) => callOn(b, ctx, entry, input),
     (body) => withTransactionAsync(ctx, body, {}, dialect),
     (sql) => executeAsync(ctx, sql, []),
     () => Promise.resolve(),
@@ -1551,7 +1549,7 @@ async function runGuard(
   seam: Seam,
 ): Promise<{ thrown: unknown; statements: EncodedStatement[] }> {
   const called = await seam.call(entry, input, false);
-  if (called.thrown !== undefined) return { thrown: called.thrown, statements: called.statements };
+  if (called.thrown !== undefined) return { thrown: statementError(called.thrown), statements: called.statements };
   try {
     assertFindHardLimit(called.result as unknown[], cap, entry);
   } catch (e) {

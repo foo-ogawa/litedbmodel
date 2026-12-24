@@ -83,7 +83,7 @@ async fn sign_up(
         TxDialect::Sqlite,
         &TransactionOptions::default(),
         |_| async {
-            create::create(email.clone(), None).await?;
+            create::create(&email, None).await?;
             if refuse {
                 return Err(AppError::Refused);
             }
@@ -97,12 +97,10 @@ async fn read(State(routing): State<Arc<RoutingConfig>>) -> Result<String, AppEr
     read_from(&for_routing(routing)?).await
 }
 async fn read_from(ctx: &litedbmodel_runtime::ExecutionContext) -> Result<String, AppError> {
-    Ok(
-        with_ambient_context(ctx, lookup::findUnique("which".into()))
-            .await?
-            .and_then(|row| row.name)
-            .unwrap_or_default(),
-    )
+    Ok(with_ambient_context(ctx, lookup::find_unique("which"))
+        .await?
+        .and_then(|row| row.name)
+        .unwrap_or_default())
 }
 
 async fn requests() {

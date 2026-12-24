@@ -5,7 +5,7 @@
  *     → `emitBehaviorModule`                     (the lowering: the model's connection → `db`)
  *     → `tsc --strict` over the emitted source    (bc's authoring requirement)
  *     → `bc generate --lang typescript-typed`    (the real CLI)
- *     → `bindAsync(new AsyncSqlRuntime(routedCtx))`
+ *     → `withAmbientContext(routedCtx, …)`
  *     → a ROUTED PooledAsyncContext with TWO named connections registered
  *     → LIVE PostgreSQL
  *
@@ -42,13 +42,13 @@ import {
   buildRoutingConfig,
   emitBehaviorModule,
   executeAsync,
-  AsyncSqlRuntime,
   pgPoolFactory,
   PooledAsyncContext,
   transaction,
   type PoolCloser,
 } from '../../src/scp';
 import { EMIT_COLUMN_OPTIONS, NAMED_DB, NAMED_DB_ENDPOINTS, emitModels } from '../scp/emit-models';
+import { callsOn } from '../helpers/statements';
 
 const PG = {
   host: process.env.TEST_DB_HOST || 'localhost',
@@ -70,11 +70,11 @@ interface UserRow { id: number | null; name: string | null }
 interface PostWithAuthor { id: number | null; author_id: number | null; title: string | null; author: UserRow | null }
 interface WriteSummary { changes: bigint; lastInsertRowid: bigint }
 
-/** The generated module's typed facade for {@link NAMED_DB_ENDPOINTS}. */
+/** The functions of the generated module for {@link NAMED_DB_ENDPOINTS}. */
 interface NamedDb {
   postsWithAuthor(): Promise<PostWithAuthor[]>;
   usersOnB(): Promise<UserRow[]>;
-  renameUserOnB(i: { name: string; id: number }): Promise<WriteSummary>;
+  renameUserOnB(name: string, id: number): Promise<WriteSummary>;
 }
 
 let ddl: Pool;
@@ -82,7 +82,7 @@ let workDir: string;
 let emittedSource: string;
 
 /**
- * Lower → typecheck → `bc generate` → import → bind, over a ROUTED ctx with BOTH connections
+ * Lower → typecheck → `bc generate` → import, over a ROUTED ctx with BOTH connections
  * registered. `transform` rewrites the EMITTED SOURCE before it is generated, which is how the negative
  * controls below drop or corrupt the ONE thing under test (the lowered connection name) while every
  * other link in the chain — bc, the runtime, the routing config, the server — stays production.
@@ -122,8 +122,8 @@ async function build(transform: (source: string) => string = (s) => s): Promise<
     { name: NAMED_DB, config: { ...PG_CONN, searchPath: B_SCHEMA }, poolFactory: pgPoolFactory(await import('pg')) },
   ]);
   const execAsync = new PooledAsyncContext(built.routing);
-  const generated = (await import(out)) as { bindAsync: (runtime: AsyncSqlRuntime) => NamedDb };
-  return { facade: generated.bindAsync(new AsyncSqlRuntime({ execAsync, dialect: 'postgres' })), execAsync, close: built.close };
+  const generated = (await import(out)) as NamedDb;
+  return { facade: callsOn(execAsync, generated), execAsync, close: built.close };
 }
 
 describe('#217 named-DB routing — declaration → codegen → TWO live databases', () => {
@@ -188,7 +188,7 @@ describe('#217 named-DB routing — declaration → codegen → TWO live databas
       expect(await facade.usersOnB()).toEqual([{ id: 1n, name: 'Ada' }, { id: 2n, name: 'Bob' }]);
       // The WRITE lands in B too — proven by reading it back through B and by B's own table being the
       // only place the row exists.
-      const summary = await transaction(execAsync, () => facade.renameUserOnB({ name: 'Ada2', id: 1 }), {}, 'postgres', undefined, NAMED_DB);
+      const summary = await transaction(execAsync, () => facade.renameUserOnB('Ada2', 1), {}, 'postgres', undefined, NAMED_DB);
       expect(summary.changes).toBe(1n);
       const back = await ddl.query(`SELECT name FROM ${B_SCHEMA}.scp217_users WHERE id = 1`);
       expect(back.rows[0].name).toBe('Ada2');

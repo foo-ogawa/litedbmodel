@@ -107,7 +107,7 @@ func rowsOf(rows []wire.WireValue) any {
 	out := []any{}
 	for _, r := range rows {
 		o := object{}
-		for _, f := range r.AsRow().Got.Entries() {
+		for _, f := range r.Fields() {
 			if n := f.Val.IntOrNil(); n != nil {
 				o[f.Key] = show(reflect.ValueOf(n))
 			} else {

@@ -41,8 +41,8 @@ func readCells(t *testing.T, db *sql.DB, query string, args ...any) []string {
 	}
 	var out []string
 	for _, row := range rows {
-		for _, f := range row.Entries {
-			out = append(out, f.Val.AsString().Got)
+		for _, f := range row.Fields() {
+			out = append(out, *f.Val.StringOrNil())
 		}
 	}
 	return out

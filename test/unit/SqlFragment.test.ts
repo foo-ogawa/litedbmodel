@@ -15,7 +15,7 @@ import {
   isSqlRaw,
   isSqlRef,
 } from '../../src/SqlFragment';
-import { createColumn, condsToRecord, Conditions, SKIP, type OrCond } from '../../src/Column';
+import { createColumn, condsToRecord, Conditions, SKIP, type OrCondOf } from '../../src/Column';
 import { parentRef } from '../../src/DBValues';
 import { DBConditions, type ConditionObject } from '../../src/DBConditions';
 import { DBModel, model, column } from '../../src';
@@ -599,7 +599,7 @@ describe('Nested SqlCondition / SqlTypedFragment inside general template', () =>
 
 describe('OR conditions with sql tag', () => {
   it('should handle sql tag tuples inside OR conditions via condsToRecord', () => {
-    const orCond: OrCond = {
+    const orCond: OrCondOf<any> = {
       _type: 'or' as const,
       conditions: [
         [[sql`${UserAge} > ?`, 18]],
@@ -614,7 +614,7 @@ describe('OR conditions with sql tag', () => {
   });
 
   it('should handle SqlCondition (Pattern B) inside OR conditions', () => {
-    const orCond: OrCond = {
+    const orCond: OrCondOf<any> = {
       _type: 'or' as const,
       conditions: [
         [sql`${UserStatus} = ${'admin'}`],
@@ -628,7 +628,7 @@ describe('OR conditions with sql tag', () => {
   });
 
   it('should handle value-free SqlTypedFragment inside OR conditions', () => {
-    const orCond: OrCond = {
+    const orCond: OrCondOf<any> = {
       _type: 'or' as const,
       conditions: [
         [sql`${UserDeletedAt} IS NULL`],

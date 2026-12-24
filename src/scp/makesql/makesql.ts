@@ -1,11 +1,9 @@
 /**
- * litedbmodel v2 SCP — the LOCKED minimal bc integration: ONE catalog component
- * **`makeSQL(sql, params, skip?)`** (a behavior-contracts catalog leaf, exactly like
- * graphddb's `GetItem`/`Query`).
+ * litedbmodel v2 SCP — the one piece every SQL is composed of: **`makeSQL(sql, params, skip?)`**.
  *
  * ## The locked model (owner-specified — nothing else exists)
  *
- * - bc integration = ONE catalog component `makeSQL`. Ports:
+ * - One piece, `makeSQL`. Its fields:
  *     - `sql`    — tuned dialect SQL text (a string; `?` placeholders).
  *     - `params` — value list. Each element is EITHER a bound value (an opaque SQL
  *                  value: number/string/bool/null/Date/array/object/…) OR a **nested
@@ -16,7 +14,7 @@
  *                  shape — is a bound value (#345).
  *     - `skip?`  — presence condition. When satisfied, the component contributes
  *                  NOTHING (its `sql` and its `params` both drop).
- * - A query = a composition of `makeSQL` components. bc composes; present ones
+ * - A query = a composition of `makeSQL` components; the present ones
  *   concatenate. There is NO relation-op / operator / "kind" for SQL structure.
  * - `= ANY`, `CROSS JOIN LATERAL`, `UNNEST`, cast, subquery, batch shapes are ALL
  *   TEXT inside `sql`. Never modeled.
@@ -25,18 +23,11 @@
  *   param expanded server-side (`MEMBER OF` / `JSON_TABLE` / `json_each`). There is no
  *   array placeholder-count-expansion anywhere anymore.
  *
- * litedbmodel supplies (spec §11): the `makeSQL` catalog entry, its **handler**
- * (bind params → execute SQL), and the **compile** step that emits the tuned dialect
- * SQL text (by REUSING the original tuned builders — see `compile-*.ts`). bc supplies
- * composition / value-eval / envelope / plan (it comes free once queries are `makeSQL`
- * components). The bundle stays pure JSON (multi-language ready).
+ * litedbmodel supplies the **compile** step that emits the tuned dialect SQL text (by REUSING the original tuned
+ * builders — see `compile-*.ts`). The bundle stays pure JSON (multi-language ready).
  */
 
-import type { CatalogEntry } from 'behavior-contracts/runtime';
 import { splitAtPlaceholders } from '../../DBValues';
-
-/** The single catalog leaf name. Everything SQL is a `makeSQL`. */
-export const MAKESQL = 'makeSQL' as const;
 
 /**
  * A bound SQL param value OR a nested `makeSQL` (subquery / sub-expression).
@@ -88,36 +79,10 @@ export function isMakeSQL(p: SqlParam): p is MakeSQL {
   return typeof p === 'object' && p !== null && (p as { [NESTED_MAKESQL]?: unknown })[NESTED_MAKESQL] === true;
 }
 
-/**
- * The `makeSQL` catalog entry (bc `CatalogEntry`). A leaf Specialty Component: name +
- * Port contract + output shape. The handler implementation is separate (see
- * `handler.ts`) — the IR carries only the reference name + port wiring (C4).
- *
- * `params` is a dynamic-arity port family (the value list length is query-specific),
- * so `additionalPorts` is not needed: `params` is a single arr-typed port, `sql` a
- * string, `skip` an optional bool. `output.shape = 'items'` (a SELECT yields rows; a
- * write yields RETURNING rows or `[]`).
- */
-export const makeSqlCatalogEntry: CatalogEntry = {
-  name: MAKESQL,
-  inputPorts: {
-    sql: { type: 'string', required: true },
-    params: { type: 'arr' },
-    skip: { type: 'bool' },
-  },
-  output: { shape: 'items' },
-  portableToIR: true,
-};
-
-/** The litedbmodel catalog — a single leaf, `makeSQL`. */
-export const LITEDBMODEL_MAKESQL_CATALOG: Record<string, CatalogEntry> = {
-  [MAKESQL]: makeSqlCatalogEntry,
-};
-
 // ============================================================================
 // Assembly — flatten a MakeSQL (with nested-makeSQL params + skip) to `{ sql, params }`.
 //
-// This is the pure, language-portable core the handler and the thin runtime share.
+// This is the pure, language-portable core.
 // It does exactly what the locked model says: drop skipped components, splice nested
 // `makeSQL` text at its `?`, concatenate params in order. No SQL is generated here —
 // the text is already complete; assembly only splices and fills.

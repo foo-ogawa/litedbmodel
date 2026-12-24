@@ -11,8 +11,8 @@ import Database from 'better-sqlite3';
 import mysql from 'mysql2/promise';
 import pg from 'pg';
 import {
-  buildRoutingConfig, connectionForDriver, ConnectionRegistry, contextForConnection, createMiddleware, executeAsync, executeSafe, AsyncSqlRuntime, SqlRuntime,
-  mysqlConnectionPool, mysqlPoolFactory, pgConnectionPool, pgPoolFactory, PooledAsyncContext, runAsync, sqlFailureOf, transaction, use, WriterStickyClock,
+  buildRoutingConfig, connectionForDriver, ConnectionRegistry, contextForConnection, createMiddleware, executeAsync, executeSafe,
+  mysqlConnectionPool, mysqlPoolFactory, pgConnectionPool, pgPoolFactory, PooledAsyncContext, runAsync, sqlFailureOf, transaction, use, withAmbientContext, WriterStickyClock,
 } from '../../../src/scp/index';
 import { Middleware } from '../../../src/Middleware';
 import { run } from '../../../src/scp/exec-context';
@@ -158,14 +158,18 @@ function syncSteps(db: Db, list: readonly Step[], inTx: boolean): unknown[] {
   return got;
 }
 
-interface Module { bind(runtime: SqlRuntime): Facade; bindAsync(runtime: AsyncSqlRuntime): Facade }
+type Module = Record<string, (...args: unknown[]) => unknown>;
 const load = async (dialect: string): Promise<Module> => (await import(join(modules, `${dialect}.mjs`))) as Module;
+
+/** 生成コードの入口。入力は、引数の順に全部が在る（`build.ts`）。 */
+const facadeOf = (mod: Module, ctx: Parameters<typeof withAmbientContext>[0]): Facade =>
+  Object.fromEntries(Object.entries(mod).map(([entry, f]) => [entry, (input) => withAmbientContext(ctx, () => f(...Object.values(input)))]));
 
 type Server = 'postgres' | 'mysql';
 async function onServer(dialect: Server, ctx: PooledAsyncContext, close: () => unknown): Promise<Db> {
   const mod = await load(dialect);
   const db: Db = {
-    facade: mod.bindAsync(new AsyncSqlRuntime({ execAsync: ctx, dialect })),
+    facade: facadeOf(mod, ctx),
     sql: (t) => runAsync(ctx, t, []),
     query: (t) => executeAsync(ctx, t, []),
     tx: (body, connection) => transaction(ctx, async () => { db.late = AsyncResource.bind((call: () => unknown) => call()); await body(); }, {}, dialect, undefined, connection),
@@ -199,9 +203,8 @@ async function openSqlite(): Promise<Db> {
   const raw = new Database(':memory:');
   for (const s of plan.sqlite.ddl) raw.exec(s);
   const ctx = contextForConnection(connectionForDriver(raw as never));
-  const facade = mod.bind(new SqlRuntime({ exec: ctx, dialect: 'sqlite' }));
   const db: Db = {
-    facade,
+    facade: facadeOf(mod, ctx),
     sql: (t) => run(ctx, t, []),
     query: (t) => executeSafe(ctx, t, []),
     // 生成コードの同期の入口には、ライブラリのトランザクションの口が無い。利用者が流す BEGIN・COMMIT と同じ形にする。

@@ -13,7 +13,7 @@ use litedbmodel_runtime::{
     ConnectionConfig, ConnectionRegistry, ConnectionSetup, ConstraintKind, Driver,
     ExecutionContext, Next, ReaderWriterPools, RoutingConfig, SeamResult, SqlFailure, SqlHook,
     SqliteDriver, StatementIntent, StickyOptions, TransactionOptions, TxDialect, Value, WireValue,
-    WriterStickyClock,
+    WriteSummary, WriterStickyClock,
 };
 use serde_json::{json, Map, Value as Json};
 use std::sync::{Arc, Mutex};
@@ -52,6 +52,14 @@ impl<T: Show> Show for Option<T> {
 impl<T: Show> Show for Vec<T> {
     fn show(&self) -> Json {
         Json::Array(self.iter().map(Show::show).collect())
+    }
+}
+impl Show for WriteSummary {
+    fn show(&self) -> Json {
+        object(vec![
+            ("changes", self.changes.show()),
+            ("lastInsertRowid", self.last_insert_rowid.show()),
+        ])
     }
 }
 fn object(fields: Vec<(&str, Json)>) -> Json {
@@ -141,7 +149,10 @@ impl Run {
                 let sql = s["sql"].as_str().unwrap_or_default();
                 match s["do"].as_str().unwrap() {
                     "sql" => got.push(attempt(
-                        exec(ctx, sql).await.map(|()| Json::Null).map_err(Into::into),
+                        exec(ctx, sql)
+                            .await
+                            .map(|()| Json::Null)
+                            .map_err(Into::into),
                     )),
                     "query" => got.push(attempt(rows(ctx, sql).await)),
                     "tx" => got.push(self.tx(ctx, s).await),
@@ -320,13 +331,20 @@ async fn site(dialect: &str, name: &str, folder: &str, table: &str) -> Arc<dyn D
             }
         });
         let routing = routing.await;
-        return routing.registry.pair_for(None).expect("接続").writer.clone();
+        return routing
+            .registry
+            .pair_for(None)
+            .expect("接続")
+            .writer
+            .clone();
     }
     let driver = Arc::new(SqliteDriver::open(&format!("{folder}/{name}")).expect("接続"));
     let ctx = for_driver(driver.clone());
     let attach = SITES.map(|other| format!("ATTACH '{folder}/{other}' AS confm_{other}"));
     for sql in [table.to_string()].iter().chain(&attach) {
-        exec(&ctx, sql).await.unwrap_or_else(|e| panic!("{sql}: {}", e.message));
+        exec(&ctx, sql)
+            .await
+            .unwrap_or_else(|e| panic!("{sql}: {}", e.message));
     }
     driver
 }
@@ -392,7 +410,9 @@ async fn run(out: &str) {
         } else {
             "SELECT version() AS v"
         };
-        let v = rows(&ctx, version).await.unwrap_or_else(|e| panic!("{}", e.message));
+        let v = rows(&ctx, version)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.message));
         let driver = locked(match dialect {
             "sqlite" => "rusqlite",
             "postgres" => "tokio-postgres",
@@ -407,7 +427,9 @@ async fn run(out: &str) {
                 continue;
             }
             for s in texts(&p["reset"]) {
-                exec(&ctx, &s).await.unwrap_or_else(|e| panic!("{s}: {}", e.message));
+                exec(&ctx, &s)
+                    .await
+                    .unwrap_or_else(|e| panic!("{s}: {}", e.message));
             }
             let folder = format!("{out}/rust-sites-{}", c["n"]);
             let own = match c["maxPool"].as_u64() {
@@ -419,7 +441,10 @@ async fn run(out: &str) {
                 Some(n) if dialect != "sqlite" => server(dialect, Some(n as u32)).await,
                 _ => ctx.clone(),
             };
-            let run = Run { dialect, late: Mutex::new(None) };
+            let run = Run {
+                dialect,
+                late: Mutex::new(None),
+            };
             let (got, _) = run.steps(&own, list(&c["steps"]), false).await;
             println!(
                 "{}",

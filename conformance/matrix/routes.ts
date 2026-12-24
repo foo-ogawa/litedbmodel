@@ -48,11 +48,11 @@ function declared(d: Dialect): { readonly entries: readonly Hand[]; readonly lea
   const leaves = new DirectLeaves(d);
   const cells = plainOf(d);
   /** `write` を書いた文は書き込み用へ、書かない文は読み取り用へ行く。`db` は、名前付きの DB。 */
-  const hand = (name: string, row: 'HandRow' | 'HandValuesRow' | 'HandSummary', text: string, params: Hand['params'], order: readonly string[], write: boolean | null = null, db: string | null = null): Hand => {
+  const hand = (name: string, row: 'HandRow' | 'HandValuesRow' | 'WriteSummary', text: string, params: Hand['params'], order: readonly string[], write: boolean | null = null, db: string | null = null): Hand => {
     const values = order.map((o) => ({ expr: o, type: params.find((p) => p.name === o)!.type }));
     const statement = { sql: text, values, ...(db === null ? {} : { db }), ...(write === null ? {} : { write: { returning: write } }) };
-    const { call, site } = row === 'HandSummary' ? leaves.summary(name, statement, row) : leaves.rows(name, statement, { type: row, count: 'many', columns: row === 'HandRow' ? HAND_COLUMNS : [HAND_COLUMNS[0], ...cells.map((t) => ({ name: t.name, sqlType: t.declared }))] });
-    return { name, params, write: write !== null, db, returnType: row === 'HandSummary' ? row : `${row}[]`, body: `return ${call};`, site };
+    const { call, site } = row === 'WriteSummary' ? leaves.summary(name, statement, row) : leaves.rows(name, statement, { type: row, count: 'many', columns: row === 'HandRow' ? HAND_COLUMNS : [HAND_COLUMNS[0], ...cells.map((t) => ({ name: t.name, sqlType: t.declared }))] });
+    return { name, params, write: write !== null, db, returnType: row === 'WriteSummary' ? row : `${row}[]`, body: `return ${call};`, site };
   };
   // MySQL の RETURNING は、主キーを文の終わりの注記で伝える。
   const back = ` RETURNING id, name${d === 'mysql' ? ' /*scp:pk=id;ai=*/' : ''}`;
@@ -64,24 +64,24 @@ function declared(d: Dialect): { readonly entries: readonly Hand[]; readonly lea
   const entries = [
     hand('handRead', 'HandRow', `SELECT id, name FROM ${TABLE} WHERE id = ?`, [ID_NAME[0]], ['id']),
     hand('handReadMain', 'HandRow', `SELECT id, name FROM ${TABLE} WHERE id = ?`, [ID_NAME[0]], ['id'], null, 'main'),
-    hand('handInsert', 'HandSummary', insert, ID_NAME, both, false),
+    hand('handInsert', 'WriteSummary', insert, ID_NAME, both, false),
     hand('handInsertBack', 'HandRow', insert + back, ID_NAME, both, true),
-    hand('handUpdate', 'HandSummary', `UPDATE ${TABLE} SET name = ? WHERE id = ?`, ID_NAME, ['name', 'id'], false),
+    hand('handUpdate', 'WriteSummary', `UPDATE ${TABLE} SET name = ? WHERE id = ?`, ID_NAME, ['name', 'id'], false),
     hand('handUpdateBack', 'HandRow', `UPDATE ${TABLE} SET name = ? WHERE id = ?${back}`, ID_NAME, ['name', 'id'], true),
-    hand('handDelete', 'HandSummary', `DELETE FROM ${TABLE} WHERE id = ?`, [ID_NAME[0]], ['id'], false),
+    hand('handDelete', 'WriteSummary', `DELETE FROM ${TABLE} WHERE id = ?`, [ID_NAME[0]], ['id'], false),
     hand('handDeleteBack', 'HandRow', `DELETE FROM ${TABLE} WHERE id = ?${back}`, [ID_NAME[0]], ['id'], true),
-    hand('handWith', 'HandSummary', withFirst, d === 'mysql' ? [ID_NAME[1]] : ID_NAME, d === 'mysql' ? ['name'] : both, false),
-    hand('handInsertMain', 'HandSummary', insert, ID_NAME, both, false, 'main'),
+    hand('handWith', 'WriteSummary', withFirst, d === 'mysql' ? [ID_NAME[1]] : ID_NAME, d === 'mysql' ? ['name'] : both, false),
+    hand('handInsertMain', 'WriteSummary', insert, ID_NAME, both, false, 'main'),
     hand('handInsertMainBack', 'HandRow', insert + back, ID_NAME, both, true, 'main'),
     // 番号が順でない引数。2 つとも整数なので、取り違えてもエラーにならない。
     ...(d !== 'postgres' ? [] : [
       hand('handNumbered', 'HandRow', 'SELECT id, name FROM confm_items WHERE grp = $2 AND id = $1', ID_GRP, ['id', 'grp']),
-      hand('handNumberedSet', 'HandSummary', 'UPDATE confm_items SET grp = $2 WHERE id = $1 AND qty > $1', ID_GRP, ['id', 'grp'], false),
+      hand('handNumberedSet', 'WriteSummary', 'UPDATE confm_items SET grp = $2 WHERE id = $1 AND qty > $1', ID_GRP, ['id', 'grp'], false),
     ]),
     hand('handInsertUnmarked', 'HandRow', `${insert}${d === 'mysql' ? '' : ' RETURNING id, name'}`, ID_NAME, both),
     // 全部の型の値を、1 つの文で書いて読む。
     hand('handValues', 'HandValuesRow', `SELECT id, ${cells.map((t) => t.name).join(', ')} FROM confm_values WHERE k = ? ORDER BY id`, [{ name: 'k', type: 'Int' }], ['k']),
-    hand('handValuesInsert', 'HandSummary', `INSERT INTO confm_values (id, k, ${cells.map((t) => t.name).join(', ')}) VALUES (?, ?${', ?'.repeat(cells.length)})`, [ID_NAME[0], { name: 'k', type: 'Int' }, ...cells.map((t) => ({ name: t.name, type: handType(t.declared) }))], ['id', 'k', ...cells.map((t) => t.name)], false),
+    hand('handValuesInsert', 'WriteSummary', `INSERT INTO confm_values (id, k, ${cells.map((t) => t.name).join(', ')}) VALUES (?, ?${', ?'.repeat(cells.length)})`, [ID_NAME[0], { name: 'k', type: 'Int' }, ...cells.map((t) => ({ name: t.name, type: handType(t.declared) }))], ['id', 'k', ...cells.map((t) => t.name)], false),
   ];
   return { entries, leaves };
 }
@@ -90,7 +90,7 @@ export function withHandWritten(source: string, d: Dialect): string {
   const { entries, leaves } = declared(d);
   const at = source.lastIndexOf('}');
   const methods = entries.map((h) => `  @behavior({ nativeCalls: { return: ${h.site} } }) static async ${h.name}(${h.params.map((p) => `${p.name}: ${p.type}`).join(', ')}): Promise<${h.returnType}> {\n    ${h.body}\n  }\n`).join('');
-  return `${source.slice(0, at)}${methods}}\ninterface HandRow { id: Int; name: string | null }\ninterface HandSummary { changes: Int; lastInsertRowid: Int }\ninterface HandValuesRow { id: Int; ${plainOf(d).map((t) => `${t.name}: ${handType(t.declared)}`).join('; ')} }\n`
+  return `${source.slice(0, at)}${methods}}\ninterface HandRow { id: Int; name: string | null }\ninterface HandValuesRow { id: Int; ${plainOf(d).map((t) => `${t.name}: ${handType(t.declared)}`).join('; ')} }\n`
     .replace('class Statements {\n', () => `${leaves.render().replace(/\}$/, '')}\n`);
 }
 

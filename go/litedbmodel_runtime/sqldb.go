@@ -391,14 +391,14 @@ func appendJSONArg(b []byte, v any, float func([]byte, float64) []byte) ([]byte,
 func driverValue(w wire.WireValue) any {
 	switch w.WireType() {
 	case "string":
-		return w.AsString().Got
+		return *w.StringOrNil()
 	case "number":
-		if n := w.AsInt(); n.Kind == wireProbeGot {
-			return n.Got
+		if n := w.IntOrNil(); n != nil {
+			return *n
 		}
-		return w.AsFloat().Got
+		return *w.FloatOrNil()
 	case "boolean":
-		return w.AsBool().Got
+		return *w.BoolOrNil()
 	}
 	return nil
 }

@@ -3,6 +3,7 @@ import contextvars
 import json
 import os
 import platform
+import re
 import sqlite3
 import sys
 import tempfile
@@ -32,6 +33,11 @@ SERVER = {
 
 def write(line):
     print(json.dumps(line, ensure_ascii=False), flush=True)
+
+
+def snake(name):
+    """生成した関数と引数の、Python での名前。"""
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name).lower()
 
 
 def read(v):
@@ -83,7 +89,7 @@ def watching(refuse):
             raise RuntimeError("refused")
         return following(sql, params)
 
-    return sees, rt.register_middleware(rt.create_middleware(execute=execute))
+    return sees, rt.use(rt.create_middleware(execute=execute))
 
 
 class Rollback(Exception):
@@ -105,8 +111,8 @@ class Db:
         return ec.current_context(self.ctx) or self.ctx
 
     def call(self, s):
-        entry = getattr(self.module, "".join("_" + c.lower() if c.isupper() else c for c in s["entry"]))
-        return rt.with_leaf_transport(self.ctx, self.dialect, lambda: entry(**{k: read(v) for k, v in s["input"].items()}))
+        entry = getattr(self.module, snake(s["entry"]))
+        return rt.with_leaf_transport(self.ctx, self.dialect, lambda: entry(**{snake(k): read(v) for k, v in s["input"].items()}))
 
     def share(self, s):
         """1 行目の子を書き換えて、2 行目の子を読む。"""

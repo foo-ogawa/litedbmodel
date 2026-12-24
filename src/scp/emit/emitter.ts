@@ -48,7 +48,7 @@
  * declares no optional predicate at all. A read's WHERE therefore splits by that ONE property: the
  * bounded predicates ARE the emitted statement's WHERE, and only the ACTUALLY-optional ones accumulate
  * a plan — one `{skipped, sql, params}` FRAGMENT each, which the runtime continues the static
- * WHERE with when it runs (`runtime.continueWhere` in TypeScript); the `?`→`$N` render
+ * WHERE with when it runs (`continueWhere` of `../runtime` in TypeScript); the `?`→`$N` render
  * happens after that, on the final SQL. There is no intermediate IR vocabulary: a fragment is SQL text
  * + params + a SKIP FLAG (`skipped` = `param === null`). Every fragment is the SAME struct — never a
  * `cond`-to-null element — so the go/rust native-codegen emitters resolve the plan (a variant/nullable
@@ -181,9 +181,6 @@ interface ParamDecl {
  * authoring markers: each `@leaf` it declares names the runtime function a language calls for it.
  */
 export function emitBehaviorModule(spec: EmitSpec): EmitResult {
-  if ((spec as { readonly leafImport?: unknown }).leafImport !== undefined) {
-    throw new Error("emit: 'leafImport' is no longer used: the generated module calls the runtime directly. Remove it from the spec.");
-  }
   const names = Object.keys(spec.endpoints);
   if (names.length === 0) throw new Error(`emit: behavior '${spec.behavior}' declares no endpoints`);
   const ctx = new EmitContext(spec);
@@ -1013,9 +1010,9 @@ function constant(value: unknown): BoundValue {
   if (typeof value === 'number') return { expr: String(value), type: 'Float' };
   if (value instanceof Date) return constant(value.toJSON());
   if (Array.isArray(value)) {
-    // A list has one element type: whole numbers among fractions are fractions too
+    // A list has one element type: whole numbers among fractions are fractions too, and are written as such
     const fractions = value.some((item) => typeof item === 'number' && !Number.isInteger(item));
-    const items = value.map((item) => (fractions && typeof item === 'number' ? { expr: String(item), type: 'Float' } : constant(item)));
+    const items = value.map((item) => (fractions && typeof item === 'number' ? { expr: String(item).replace(/^-?\d+$/, '$&.0'), type: 'Float' } : constant(item)));
     const present = [...new Set(items.filter((item) => item.expr !== 'null').map((item) => item.type))];
     const element = present.length > 1 ? 'WireValue' : (present[0] ?? 'string');
     return { expr: `[${items.map((item) => item.expr).join(', ')}]`, type: items.some((item) => item.expr === 'null') ? `(${element} | null)[]` : `${element}[]`, numbers: fractions ? 'fractions' : undefined };

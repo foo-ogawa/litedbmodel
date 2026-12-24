@@ -61,11 +61,11 @@ final class ConformanceCorpusTest extends TestCase
             $path = "{$root}/php/conformance/behaviors_{$dialect}.php";
             self::assertFileExists($path, 'run `npm run conformance:gen:livedb`');
             // The generated module and the corpus come from ONE declaration, so every vector's entry
-            // must be a component of the module bc emitted — a stale artifact fails here, no DB.
+            // must be a function of the module bc emitted — a stale artifact fails here, no DB.
             $module = require $path;
             foreach (self::corpus()->vectors as $v) {
                 if ($v->dialect === $dialect) {
-                    self::assertContains($v->entry, $module::COMPONENT_NAMES_NATIVE, $v->name);
+                    self::assertTrue(method_exists($module, $v->entry), $v->name);
                 }
             }
         }

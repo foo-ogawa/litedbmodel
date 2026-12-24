@@ -153,7 +153,6 @@ async fn call(setup: &Setup, op: &str, it: u64) -> Result<(), BehaviorError> {
         inp[k]
             .as_str()
             .unwrap_or_else(|| panic!("input {op}.{k} is not a string"))
-            .to_string()
     };
     let int = |k: &str| {
         inp[k]
@@ -162,32 +161,32 @@ async fn call(setup: &Setup, op: &str, it: u64) -> Result<(), BehaviorError> {
     };
     match op {
         "findAll" => {
-            bg::findAll().await?;
+            bg::find_all().await?;
         }
         // `published` is INTEGER, so the generated parameter is `i64`.
         "filterPaginateSort" => {
-            bg::filterPaginateSort(int("published")).await?;
+            bg::filter_paginate_sort(int("published")).await?;
         }
         "findFirst" => {
-            bg::findFirst(text("name")).await?;
+            bg::find_first(text("name")).await?;
         }
         "findUnique" => {
-            bg::findUnique(text("email")).await?;
+            bg::find_unique(text("email")).await?;
         }
         "nestedFindAll" => {
-            bg::nestedFindAll().await?;
+            bg::nested_find_all().await?;
         }
         "nestedFindFirst" => {
-            bg::nestedFindFirst(text("name")).await?;
+            bg::nested_find_first(text("name")).await?;
         }
         "nestedFindUnique" => {
-            bg::nestedFindUnique(text("email")).await?;
+            bg::nested_find_unique(text("email")).await?;
         }
         "nestedRelations" => {
-            bg::nestedRelations().await?;
+            bg::nested_relations().await?;
         }
         "compositeRelations" => {
-            bg::compositeRelations().await?;
+            bg::composite_relations().await?;
         }
         "create" => {
             bg::create(Some(text("email")), Some(text("name"))).await?;
@@ -206,21 +205,21 @@ async fn call(setup: &Setup, op: &str, it: u64) -> Result<(), BehaviorError> {
         "updateMany" => batch::update_many(records(&inp)).await?,
         // ── two statements: the second one uses the id the first one returned ──
         "nestedCreate" => {
-            let user = bg::createUser(Some(text("email")), Some(text("name"))).await?;
-            bg::createPost(Some(user.id), Some(text("title"))).await?;
+            let user = bg::create_user(Some(text("email")), Some(text("name"))).await?;
+            bg::create_post(Some(user.id), Some(text("title"))).await?;
         }
         "nestedUpsert" => {
-            let user = bg::upsertUser(Some(text("email")), Some(text("name"))).await?;
-            bg::createPost(Some(user.id), Some(text("title"))).await?;
+            let user = bg::upsert_user(Some(text("email")), Some(text("name"))).await?;
+            bg::create_post(Some(user.id), Some(text("title"))).await?;
         }
         "nestedUpdate" => {
-            let user = bg::updateUser(Some(text("name")), int("id")).await?;
+            let user = bg::update_user(Some(text("name")), int("id")).await?;
             let user = user.expect("nestedUpdate: the seeded user");
-            bg::retitlePosts(Some(text("title")), user.id).await?;
+            bg::retitle_posts(Some(text("title")), user.id).await?;
         }
         "delete" => {
-            let user = bg::createUser(Some(text("email")), Some(text("name"))).await?;
-            bg::removeUser(user.id).await?;
+            let user = bg::create_user(Some(text("email")), Some(text("name"))).await?;
+            bg::remove_user(user.id).await?;
         }
         other => panic!("unknown op '{other}'"),
     }
@@ -248,15 +247,15 @@ mod batch {
         rows.iter().map(|r| text_of(r, key)).collect()
     }
     pub async fn create_many(rows: &[Value]) -> Result<(), BehaviorError> {
-        bg::createMany(column(rows, "email"), column(rows, "name")).await?;
+        bg::create_many(column(rows, "email"), column(rows, "name")).await?;
         Ok(())
     }
     pub async fn upsert_many(rows: &[Value]) -> Result<(), BehaviorError> {
-        bg::upsertMany(column(rows, "email"), column(rows, "name")).await?;
+        bg::upsert_many(column(rows, "email"), column(rows, "name")).await?;
         Ok(())
     }
     pub async fn update_many(rows: &[Value]) -> Result<(), BehaviorError> {
-        bg::updateMany(rows.iter().map(id_of).collect(), column(rows, "name")).await?;
+        bg::update_many(rows.iter().map(id_of).collect(), column(rows, "name")).await?;
         Ok(())
     }
 }
@@ -270,7 +269,7 @@ mod batch {
             email: text_of(r, "email"),
             name: text_of(r, "name"),
         };
-        bg::createMany(rows.iter().map(record).collect()).await?;
+        bg::create_many(rows.iter().map(record).collect()).await?;
         Ok(())
     }
     pub async fn upsert_many(rows: &[Value]) -> Result<(), BehaviorError> {
@@ -278,7 +277,7 @@ mod batch {
             email: text_of(r, "email"),
             name: text_of(r, "name"),
         };
-        bg::upsertMany(rows.iter().map(record).collect()).await?;
+        bg::upsert_many(rows.iter().map(record).collect()).await?;
         Ok(())
     }
     pub async fn update_many(rows: &[Value]) -> Result<(), BehaviorError> {
@@ -286,7 +285,7 @@ mod batch {
             id: id_of(r),
             name: text_of(r, "name"),
         };
-        bg::updateMany(rows.iter().map(record).collect()).await?;
+        bg::update_many(rows.iter().map(record).collect()).await?;
         Ok(())
     }
 }

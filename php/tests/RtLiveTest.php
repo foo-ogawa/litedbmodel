@@ -27,7 +27,7 @@ use function LiteDbModel\Runtime\routedTransaction;
 use function LiteDbModel\Runtime\routingContext;
 use function LiteDbModel\Runtime\run;
 use function LiteDbModel\Runtime\runControl;
-use function LiteDbModel\Runtime\setConfig;
+use function LiteDbModel\Runtime\buildRoutingConfig;
 use function LiteDbModel\Runtime\transaction;
 use function LiteDbModel\Runtime\withTransaction;
 
@@ -37,11 +37,6 @@ final class RtLiveTest extends TestCase
     use LiveDatabases;
 
     private const COLUMNS = ['name', 'id'];
-
-    protected function setUp(): void
-    {
-        self::defineBehaviorError();
-    }
 
     /** @return array{0: \PDO, 1: string} a database with rows (1, 'a'), (2, 'b'), (3, 'c') */
     private static function people(string $dialect): array
@@ -118,8 +113,7 @@ final class RtLiveTest extends TestCase
     {
         [$db, $t] = self::people($dialect);
         $find = static function (?int $from, ?string $name) use ($t): array {
-            $params = [];
-            $sql = Rt::where("SELECT name, id FROM {$t}", $params, 'WHERE', [
+            [$sql, $params] = Rt::where("SELECT name, id FROM {$t}", [], 'WHERE', [
                 [$from === null, 'id >= ?', [$from]],
                 [$name === null, "name = ?", [$name]],
             ], ' ORDER BY id LIMIT ?', [2]);
@@ -381,7 +375,7 @@ final class RtLiveTest extends TestCase
     }
 
     /**
-     * Every kind of statement on a connection `setConfig()` makes, with and without keepAlive.
+     * Every kind of statement on a connection `buildRoutingConfig()` makes, with and without keepAlive.
      *
      * @dataProvider routed
      */
@@ -391,7 +385,7 @@ final class RtLiveTest extends TestCase
         $t = self::table($db, 'routed', $dialect === 'mysql' ? 'id INTEGER AUTO_INCREMENT PRIMARY KEY, name VARCHAR(40) NOT NULL' : 'id SERIAL PRIMARY KEY, name VARCHAR(40) NOT NULL');
         [$host, $port, $user, $password, $database] = self::server($dialect);
         $config = new ConnectionConfig(driver: $dialect, host: $host, port: $port, user: $user, password: $password, database: $database, keepAlive: $keepAlive, queryTimeout: 20000);
-        $setup = setConfig([new ConnectionSetup(new PdoPoolFactory(), $config), new ConnectionSetup(new PdoPoolFactory(), $config, 'named')]);
+        $setup = buildRoutingConfig([new ConnectionSetup(new PdoPoolFactory(), $config), new ConnectionSetup(new PdoPoolFactory(), $config, 'named')]);
         $ctx = routingContext($setup->routing);
         $hint = $dialect === 'mysql' ? ' /*scp:pk=id;ai=id*/' : '';
         Leaves::withTransport($ctx, $dialect, static function () use ($ctx, $dialect, $t, $hint): void {
@@ -420,7 +414,7 @@ final class RtLiveTest extends TestCase
 
     public function testASqliteConnectionTheRuntimeMakesEnforcesForeignKeys(): void
     {
-        $setup = setConfig([new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(driver: 'sqlite', database: ':memory:'))]);
+        $setup = buildRoutingConfig([new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(driver: 'sqlite', database: ':memory:'))]);
         $pdo = $setup->routing->registry->pairFor(null)->writer->backingDriver()->pdo();
         $pdo->exec('CREATE TABLE parent (id INTEGER PRIMARY KEY)');
         $pdo->exec('CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent(id))');

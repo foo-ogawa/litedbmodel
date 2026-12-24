@@ -109,31 +109,6 @@ export function sqlTypeToBcScalar(sqlType: string): BcScalar {
 }
 
 /**
- * The TS read-path MATERIALIZATION class for a SQL column (issue #59, owner-approved
- * type-honoring de-box). The bc `outType` scalar (`int`/`float`/`string`/`bool`) is the PORTABLE
- * type the native codegen materializes; but on the TS/driver read path we additionally split the
- * `int` scalar by SQL WIDTH and coerce `date`/`bool` to their exact JS form, because a JS `number`
- * cannot hold an i64 and the drivers otherwise return a JS `Date` / `0|1` that violate the
- * declared `string`/`bool` outType. A materialization class is:
- *
- *   - `'int32'`  — 32-bit int family (INT/INTEGER/SMALLINT/TINYINT/MEDIUMINT/INT2/INT4). Its full
- *                  range fits in a JS `number` exactly, so it materializes to `number` (fast,
- *                  arith/JSON-friendly). This is the UNCHANGED, already-correct behavior.
- *   - `'int64'`  — 64-bit int (BIGINT/INT8). Exceeds `Number.MAX_SAFE_INTEGER`, so a JS `number`
- *                  would round it. Materializes to a value-preserving decimal STRING (e.g.
- *                  `"9223372036854775807"`) — EXACT and JSON-safe (a JS `bigint` throws in
- *                  `JSON.stringify`, so string is the JSON-friendly exact form, mirroring the
- *                  decimal→string / date→string mappings). This is the ONLY int class whose JS
- *                  type changes (#59 fix).
- *   - `'date'`   — DATE/TIMESTAMP/TIMESTAMPTZ/DATETIME/TIME. The bc outType is `string`; drivers
- *                  return a JS `Date` (TZ-shifted). Materializes to a TZ-attached STRING (the
- *                  driver's textual form), honoring the `string` outType (#59 fix; overrides the
- *                  old v2 "date→JS Date on TS" mapping).
- *   - `'bool'`   — BOOLEAN/BOOL. Drivers may return `0`/`1`; materializes to a JS `boolean`.
- *   - `'passthrough'` — every other class (float, text, decimal-as-string, json, uuid): the driver
- *                  value already matches the outType, so no coercion.
- */
-/**
  * The JS form a read cell is coerced to. `int` is ONE class, not two: behavior-contracts' value model
  * has a single integer type (`int` = a JS `bigint`, checked i64 — `ts/src/canonical.ts`,
  * `ts/src/behavior.ts`), and this library declares INTEGER *and* BIGINT to it as that same `int`
@@ -377,52 +352,6 @@ export function declaredColumnTypes(resolve: ColumnTypeResolver, table: string, 
 }
 
 /**
- * A resolver that yields the TS read-path {@link MaterializeClass} of a `(table, column)`, or
- * `undefined` when the column's type is unknown/untypeable. Unlike {@link ColumnTypeResolver} this
- * is TOLERANT (never throws for an unknown column) — it drives the ALWAYS-ON production read-path
- * materialization (issue #59), which must degrade to leaving an untyped column as the raw driver
- * value rather than failing a real read. It is derived automatically from the DB's own schema (the
- * live column-type SoT), so it fires for EVERY production read with no caller-supplied resolver.
- */
-export type MaterializeResolver = (table: string, column: string) => MaterializeClass | undefined;
-
-/**
- * A `table → (column → SQL type)` map → a TOLERANT {@link MaterializeResolver}: an unknown
- * `(table, column)` or an un-mappable SQL type resolves to `undefined` (the raw driver value is
- * kept). Retained for callers that WANT tolerance (e.g. optional/introspection contexts). The
- * ALWAYS-ON registration path uses the FAIL-CLOSED variant below instead.
- */
-export function materializeResolverFromColumnMap(
-  columnTypes: ReadonlyMap<string, ReadonlyMap<string, string>>,
-): MaterializeResolver {
-  return (table, column) => {
-    const sqlType = columnTypes.get(table)?.get(column);
-    return sqlType === undefined ? undefined : materializeClassOrUndefined(sqlType);
-  };
-}
-
-/**
- * A `table → (column → SQL type)` map → a FAIL-CLOSED {@link MaterializeResolver} (issue #59 audit):
- * an undeclared `(table, column)` THROWS (naming the model/table/column) — reconciled with the
- * codegen resolver so the TS read path can NEVER silently skip de-box for an undeclared projected
- * column (which would leak a rounded i64). A DECLARED column returns its materialize class (incl.
- * `passthrough` for float/text/decimal/json — a no-op coercion, but it WAS type-checked). This is the
- * resolver the registration precomputes ONCE from the model's INLINE `columns` declaration and
- * carries on the contract — pure in-memory lookups, ZERO per-read DB introspection.
- */
-export function failClosedMaterializeResolverFromColumnMap(
-  columnTypes: ReadonlyMap<string, ReadonlyMap<string, string>>,
-): MaterializeResolver {
-  const resolveSqlType = columnTypeResolverFromColumnMap(columnTypes); // throws on undeclared
-  return (table, column) => {
-    const sqlType = resolveSqlType(table, column); // fail-closed: throws for an undeclared column
-    // A declared column's SQL type must map to a known materialize class (the §4.1 closed set); an
-    // unknown token on a DECLARED column is a hard error too (never a silent skip).
-    return sqlTypeToMaterializeClass(sqlType);
-  };
-}
-
-/**
  * A `table → (column → SQL type)` map → a fail-closed {@link ColumnTypeResolver} (the codegen
  * `outType` SoT). THROWS for an unknown `table`/`column` (no-assume, no-fallback — a typed-native
  * read must not silently box an untyped column). Built from the model's INLINE `columns` declaration
@@ -450,15 +379,6 @@ export function columnTypeResolverFromColumnMap(
     }
     return sqlType;
   };
-}
-
-/** {@link sqlTypeToMaterializeClass} but TOLERANT: returns `undefined` for an unknown SQL type. */
-export function materializeClassOrUndefined(sqlType: string): MaterializeClass | undefined {
-  try {
-    return sqlTypeToMaterializeClass(sqlType);
-  } catch {
-    return undefined;
-  }
 }
 
 /**

@@ -20,7 +20,7 @@ use function LiteDbModel\Runtime\isConnectionError;
 use function LiteDbModel\Runtime\routedTransaction;
 use function LiteDbModel\Runtime\routingContext;
 use function LiteDbModel\Runtime\runGuarded;
-use function LiteDbModel\Runtime\setConfig;
+use function LiteDbModel\Runtime\buildRoutingConfig;
 use function LiteDbModel\Runtime\transaction;
 
 /**
@@ -101,7 +101,7 @@ final class ConnRetryLiveTest extends TestCase
         $this->assertIsResource($proxy);
         try {
             $proxyPort = (int) trim((string) fgets($pipes[1]));
-            $built = setConfig([new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(
+            $built = buildRoutingConfig([new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(
                 driver: $driver,
                 host: '127.0.0.1',
                 port: $proxyPort,
@@ -150,7 +150,7 @@ final class ConnRetryLiveTest extends TestCase
         $admin->exec("DROP TABLE IF EXISTS $tbl");
         $admin->exec("CREATE TABLE $tbl (id serial PRIMARY KEY, label text NOT NULL)");
         try {
-            $built = setConfig([new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(
+            $built = buildRoutingConfig([new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(
                 driver: 'postgres',
                 host: $host,
                 port: $port,
@@ -223,12 +223,12 @@ final class ConnRetryLiveTest extends TestCase
         }
     }
 
-    /** A connection of setConfig() is replaced by the next transaction(). */
+    /** A connection of buildRoutingConfig() is replaced by the next transaction(). */
     #[\PHPUnit\Framework\Attributes\DataProvider('withSettings')]
     public function testATransactionReplacesALostConnection(array $settings, string $driver, string $host, int $port, string $database, string $user, string $password, string $idSql, string $killSql): void
     {
         $admin = new \PDO(($driver === 'postgres' ? 'pgsql' : 'mysql') . ":host=$host;port=$port;dbname=$database", $user, $password);
-        $built = setConfig([new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(...$settings, driver: $driver, host: $host, port: $port, database: $database, user: $user, password: $password))]);
+        $built = buildRoutingConfig([new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(...$settings, driver: $driver, host: $host, port: $port, database: $database, user: $user, password: $password))]);
         $ctx = routingContext($built->routing);
         $id = static fn (): int => (int) transaction($ctx, static fn (): array => execute(currentContext($ctx), $idSql, []), new TransactionOptions(retryDurationMs: 1), $driver)[0]->id;
         $first = $id();
@@ -268,7 +268,7 @@ final class ConnRetryLiveTest extends TestCase
     #[\PHPUnit\Framework\Attributes\DataProvider('dialects')]
     public function testARefusedSettingIsNotALostConnection(string $driver, string $host, int $port, string $database, string $user, string $password): void
     {
-        $built = setConfig([new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(driver: $driver, host: $host, port: $port, database: $database, user: $user, password: $password, charset: 'nonsense'))]);
+        $built = buildRoutingConfig([new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(driver: $driver, host: $host, port: $port, database: $database, user: $user, password: $password, charset: 'nonsense'))]);
         $ctx = routingContext($built->routing);
         $pdo = $ctx->driver()->pdo();
         for ($i = 0; $i < 2; $i++) {

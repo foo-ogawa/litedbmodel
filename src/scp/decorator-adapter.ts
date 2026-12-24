@@ -37,7 +37,7 @@ import type { DialectName } from './dialect';
 import type { InsertManyBuildOptions } from './makesql/compile-crud';
 import type { UpdateManyBuildOptions } from '../drivers/types';
 import { getColumnMeta, getRelationMeta, type ColumnMeta, type RelationMeta } from '../decorators';
-import { orderToString, condsToRecord, type Conds, type OrderSpec } from '../Column';
+import { orderToString, condsToRecord, type CondsOf, type OrderSpec } from '../Column';
 import { withDefaultFilter, type ConditionObject } from '../DBConditions';
 import { getTypeCast } from '../drivers';
 
@@ -165,7 +165,7 @@ export interface ModelClassLike {
    */
   readonly CONNECTION?: string;
   /** The model's default filter — `@model(table, { filter })` (`src/decorators.ts`). See {@link findFilterOf}. */
-  readonly FIND_FILTER?: Conds | null;
+  readonly FIND_FILTER?: CondsOf<any> | null;
 }
 
 /** The effective table name (v1 `@model` rule): explicit `TABLE_NAME`, else the model name lowercased. */

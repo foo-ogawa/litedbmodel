@@ -12,6 +12,7 @@
  * carrying the original code + message for diagnosis.
  */
 
+import { statementError } from '../connection-errors';
 import type { PolicyKind } from 'behavior-contracts/runtime';
 
 /** The SCP failure kinds litedbmodel maps SQL driver errors to (spec §11 item 5). */
@@ -51,6 +52,12 @@ export class SqlFailure extends Error {
  *     full (no N+1), so the reported `count` is the EXACT batch total.
  */
 export type LimitExceededContext = 'find' | 'relation';
+
+/** A statement whose declaration fixes its row count returned another number of rows. */
+// @implements FR-404
+export class RowCountError extends Error {
+  override readonly name = 'RowCountError';
+}
 
 /**
  * The SHARED cross-language runaway-prevention contract (Phase E-2, epic #74; v1 parity —
@@ -159,7 +166,8 @@ function databaseCode(e: Error): string | undefined {
  * of the application).
  */
 // @implements FR-401, FR-402
-export function sqlFailureOf(e: unknown): SqlFailureInfo | undefined {
+export function sqlFailureOf(thrown: unknown): SqlFailureInfo | undefined {
+  const e = statementError(thrown);
   // By name: the package's two entry points carry a copy of the class each
   const cause = e instanceof Error && e.name === 'SqlFailure' ? e.cause : e;
   if (!(cause instanceof Error)) return undefined;

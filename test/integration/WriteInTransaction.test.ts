@@ -8,7 +8,7 @@ import Database from 'better-sqlite3';
 import mysql from 'mysql2/promise';
 import pg from 'pg';
 import {
-  AsyncSqlRuntime, ConnectionRegistry, LimitExceededError, configurePgDeboxTypeParsers, PooledAsyncContext, SqlRuntime, WriteInReadOnlyContextError, WriteOutsideTransactionError,
+  ConnectionRegistry, LimitExceededError, configurePgDeboxTypeParsers, PooledAsyncContext, WriteInReadOnlyContextError, WriteOutsideTransactionError,
   WriterStickyClock, contextForDriver, createMiddleware, mysqlConnectionPool, mysqlDeboxPoolOptions, pgConnectionPool,
   runGuarded, runGuardedAsync, sqlFailureOf, transaction, use, withReadOnly, withWriter, type AsyncConnectionPool,
 } from '../../src/scp';
@@ -16,11 +16,12 @@ import { DBModel, TransactionClosedError, closeAllPools, column, model } from '.
 import { Middleware } from '../../src/Middleware';
 import { mysqlConfig, pgConfig, sqliteConfig } from '../helpers/setup';
 import { postgresPlaces, type Places } from '../helpers/places';
+import { statementsOn, syncStatementsOn, type Statements, type SyncStatements } from '../helpers/statements';
 
 /** Unique per run: other sessions share the databases. */
 const T = `ts_write_${process.pid}`;
 
-type Runtime = SqlRuntime | AsyncSqlRuntime;
+type Runtime = SyncStatements | Statements;
 interface Engine {
   readonly name: 'sqlite' | 'postgres' | 'mysql';
   /** Two runtimes on two contexts. */
@@ -49,7 +50,7 @@ function counting(pool: AsyncConnectionPool, count: () => void): AsyncConnection
 function asyncEngine(name: 'postgres' | 'mysql', pool: AsyncConnectionPool, own: (sql: string) => Promise<unknown>, rows: () => Promise<{ id: unknown; v: unknown }[]>): Engine {
   let count = 0;
   const [ctx, otherCtx] = [0, 1].map(() => new PooledAsyncContext(counting(pool, () => void count++)));
-  const [rt, other] = [ctx, otherCtx].map((execAsync) => new AsyncSqlRuntime({ execAsync, dialect: name }));
+  const [rt, other] = [ctx, otherCtx].map((execAsync) => statementsOn(execAsync, name));
   return {
     name, rt, other, own,
     tx: (body, on = rt) => transaction(on === rt ? ctx : otherCtx, async () => body(), { retryOnError: false }, name),
@@ -62,8 +63,8 @@ function asyncEngine(name: 'postgres' | 'mysql', pool: AsyncConnectionPool, own:
 beforeAll(async () => {
   const [db, otherDb] = [new Database(':memory:'), new Database(':memory:')];
   const exec = contextForDriver(db);
-  const rt = new SqlRuntime({ exec, dialect: 'sqlite' });
-  const other = new SqlRuntime({ exec: contextForDriver(otherDb), dialect: 'sqlite' });
+  const rt = syncStatementsOn(exec, 'sqlite');
+  const other = syncStatementsOn(contextForDriver(otherDb), 'sqlite');
   for (const d of [db, otherDb]) d.exec(`CREATE TABLE ${T} (id INT PRIMARY KEY, v INT NOT NULL)`);
   engines.push({
     name: 'sqlite', rt, other,
@@ -111,7 +112,7 @@ beforeEach(async () => {
   for (const e of engines) {
     await e.own(`DELETE FROM ${T}`);
     if (e.name !== 'sqlite') await e.own(`INSERT INTO ${T} (id, v) VALUES (1, 10)`);
-    else await e.tx(() => (e.rt as SqlRuntime).run(e.rt.statement(`INSERT INTO ${T} (id, v) VALUES (1, 10)`, { write: true }), []));
+    else await e.tx(() => (e.rt as SyncStatements).exec(e.rt.statement(`INSERT INTO ${T} (id, v) VALUES (1, 10)`, { write: true }), []));
     e.taken();
   }
 });
@@ -130,8 +131,8 @@ beforeEach(() => {
 });
 afterEach(() => stop());
 
-const run = (rt: Runtime, sql: string, params: readonly unknown[] = []) => (rt as AsyncSqlRuntime).run(rt.statement(sql, { write: true }), params);
-const query = (rt: Runtime, sql: string, params: readonly unknown[] = []) => (rt as AsyncSqlRuntime).query(rt.statement(sql), params);
+const run = (rt: Runtime, sql: string, params: readonly unknown[] = []) => (rt as Statements).exec(rt.statement(sql, { write: true }), params);
+const query = (rt: Runtime, sql: string, params: readonly unknown[] = []) => (rt as Statements).query(rt.statement(sql), params);
 const outcome = async (body: () => unknown): Promise<unknown> => {
   try {
     return await body();
@@ -156,8 +157,8 @@ const WRITES: readonly (readonly [string, (e: Engine) => unknown, stored: string
   ['update', (e) => run(e.rt, `UPDATE ${T} SET v = ? WHERE id = 1`, [11]), '1=11'],
   ['delete', (e) => run(e.rt, `DELETE FROM ${T} WHERE id = 1`), ''],
   ['upsert', (e) => run(e.rt, e.name === 'mysql' ? `INSERT INTO ${T} (id, v) VALUES (1, 12) ON DUPLICATE KEY UPDATE v = 12` : `INSERT INTO ${T} (id, v) VALUES (1, 12) ON CONFLICT (id) DO UPDATE SET v = 12`), '1=12'],
-  ['returning', (e) => (e.rt as AsyncSqlRuntime).query(e.rt.statement(`INSERT INTO ${T} (id, v) VALUES (?, ?) RETURNING id, v${e.name === 'mysql' ? ' /*scp:pk=id;ai=*/' : ''}`, { write: true }), [4, 40]), '1=10 4=40'],
-  ['queryWhere', (e) => (e.rt as AsyncSqlRuntime).queryWhere(e.rt.statement(`UPDATE ${T} SET v = 13`, { write: true }), [], { frags: [{ skipped: false, sql: 'id = ?', params: [1n] }], lead: 'WHERE', tail: e.name === 'mysql' ? '' : ' RETURNING id', tailParams: [] } as never), '1=13'],
+  ['returning', (e) => (e.rt as Statements).query(e.rt.statement(`INSERT INTO ${T} (id, v) VALUES (?, ?) RETURNING id, v${e.name === 'mysql' ? ' /*scp:pk=id;ai=*/' : ''}`, { write: true }), [4, 40]), '1=10 4=40'],
+  ['queryWhere', (e) => (e.rt as Statements).queryWhere(e.rt.statement(`UPDATE ${T} SET v = 13`, { write: true }), [], { frags: [{ skipped: false, sql: 'id = ?', params: [1n] }], lead: 'WHERE', tail: e.name === 'mysql' ? '' : ' RETURNING id', tailParams: [] } as never), '1=13'],
   ['runGuarded', (e) => e.guarded(`INSERT INTO ${T} (id, v) VALUES (7, 70)`), '1=10 7=70'],
 ];
 
@@ -223,16 +224,16 @@ describe('a transaction the caller began', () => {
   it('better-sqlite3: the driver tells of it, and the caller undoes or keeps the write', () => {
     const db = new Database(':memory:');
     db.exec(`CREATE TABLE ${T} (id INT, v INT)`);
-    const rt = new SqlRuntime({ exec: contextForDriver(db), dialect: 'sqlite' });
+    const rt = syncStatementsOn(contextForDriver(db), 'sqlite');
     const insert = rt.statement(`INSERT INTO ${T} (id, v) VALUES (1, 1)`, { write: true });
     const count = () => rt.query(rt.statement(`SELECT count(*) AS n FROM ${T}`), [])[0].n;
     db.exec('BEGIN');
-    rt.run(insert, []);
+    rt.exec(insert, []);
     db.exec('ROLLBACK');
     expect(count()).toBe(0n);
-    db.transaction(() => rt.run(insert, []))();
+    db.transaction(() => rt.exec(insert, []))();
     expect(count()).toBe(1n);
-    expect(() => rt.run(insert, [])).toThrow(WriteOutsideTransactionError);
+    expect(() => rt.exec(insert, [])).toThrow(WriteOutsideTransactionError);
     db.close();
   });
 });
@@ -276,7 +277,7 @@ describe('inside a transaction (postgres, mysql)', () => {
       const failures: readonly (() => unknown)[] = [
         () => run(e.rt, `INSERT INTO ${T} (id, v) VALUES (1, 1)`), // a constraint
         () => query(e.rt, 'SELECT nothing FROM nowhere'),
-        () => (e.rt as AsyncSqlRuntime).query(e.rt.statement(`SELECT id FROM ${T}`, { guard: { limit: 0, model: 'm', relation: 'r' } }), []),
+        () => (e.rt as Statements).query(e.rt.statement(`SELECT id FROM ${T}`, { guard: { limit: 0, model: 'm', relation: 'r' } }), []),
         () => { throw new TypeError('a row of another type'); },
       ];
       for (const fail of failures) {
@@ -303,8 +304,8 @@ describe('where it goes with a replica (postgres)', () => {
       registry: ConnectionRegistry.fromDefault({ writer: pgConnectionPool(pools[0]), reader: pgConnectionPool(pools[1]) }).build(),
       sticky: new WriterStickyClock({ writerStickyDuration: 1000, now: () => now }),
     });
-    const rt = new AsyncSqlRuntime({ execAsync: ctx, dialect: 'postgres' });
-    const insert = (name: string) => rt.run(rt.statement('INSERT INTO place_rows (name) VALUES (?)', { write: true }), [name]);
+    const rt = statementsOn(ctx, 'postgres');
+    const insert = (name: string) => rt.exec(rt.statement('INSERT INTO place_rows (name) VALUES (?)', { write: true }), [name]);
     const names = async () => (await rt.query(rt.statement('SELECT name FROM place_rows ORDER BY name'), [])).map((r) => r.name);
     await pools[1].query("INSERT INTO place_rows (name) VALUES ('replica')");
 

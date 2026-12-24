@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace LiteDbModel\Runtime\Tests;
 
+use LiteDbModel\Runtime\BehaviorError;
 use LiteDbModel\Runtime\Context;
 use LiteDbModel\Runtime\Leaves;
 use LiteDbModel\Runtime\Rt;
@@ -19,11 +20,6 @@ use function LiteDbModel\Runtime\transaction;
 final class SqlFailureLiveTest extends TestCase
 {
     use LiveDatabases;
-
-    protected function setUp(): void
-    {
-        self::defineBehaviorError();
-    }
 
     /** @dataProvider dialects */
     public function testAViolationNamesItsConstraint(string $dialect): void
@@ -53,7 +49,7 @@ final class SqlFailureLiveTest extends TestCase
             foreach ($cases as [$kind, $constraint, $sql, $params]) {
                 // Through a generated module, a statement on the \PDO, and a transaction.
                 $generated = self::errorOf(static fn () => self::tx($db, $dialect, static fn () => self::step('n0', static fn () => Rt::exec($sql, $params))));
-                self::assertInstanceOf(\BehaviorContractsNative\BehaviorError::class, $generated);
+                self::assertInstanceOf(BehaviorError::class, $generated);
                 $direct = self::errorOf(static fn () => $db->prepare($sql)->execute($params));
                 $inTransaction = self::errorOf(static fn () => transaction($ctx, static fn () => $db->prepare($sql)->execute($params), new TransactionOptions(), $dialect));
                 self::assertInstanceOf(SqlFailure::class, $inTransaction);
@@ -74,7 +70,7 @@ final class SqlFailureLiveTest extends TestCase
     public function testAnErrorThatIsNotADatabaseFailureHasNone(): void
     {
         self::assertNull(SqlFailure::of(new \RuntimeException('UNIQUE constraint failed')));
-        self::assertNull(SqlFailure::of(new \BehaviorContractsNative\BehaviorError('TYPE_MISMATCH', 'm', [])));
+        self::assertNull(SqlFailure::of(new BehaviorError('TYPE_MISMATCH', 'm', [])));
     }
 
     /** A busy SQLite database, and a MySQL lock wait. */

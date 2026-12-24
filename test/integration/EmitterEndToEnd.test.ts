@@ -6,7 +6,7 @@
  *     → `emitBehaviorModule`            (the library's lowering)
  *     → `tsc --strict` over the emitted source   (bc's authoring requirement)
  *     → `bc generate --lang typescript-typed`   (the real CLI; no litedbmodel code in the path)
- *     → `bindAsync(new AsyncSqlRuntime(ctx))`   (the ONLY hand-wiring: the harness calling the method)
+ *     → `withAmbientContext(ctx, () => entry(…))` (the ONLY hand-wiring: the harness calling the function)
  *     → LIVE PostgreSQL
  *
  * The assertions are CONTENT-level, not counts: the #150 defect (a relation returning children with no
@@ -20,7 +20,7 @@ import { join, resolve } from 'node:path';
 import { Pool } from 'pg';
 import { PooledAsyncContext, transaction } from '../../src/scp/exec-context';
 import { pgConnectionPool } from '../../src/scp/makesql/pool-executor';
-import { AsyncSqlRuntime } from '../../src/scp/runtime';
+import { callsOn } from '../helpers/statements';
 import { assertFindHardLimit, emitBehaviorModule, LimitExceededError, type EndpointSet } from '../../src/scp';
 import { EMIT_COLUMN_OPTIONS, EMIT_ENDPOINTS, emitModels } from '../scp/emit-models';
 
@@ -44,22 +44,22 @@ interface ViewRow { id: number | null; title: string | null }
 /** The summary of a write — both fields are bc `int` (BigInt in the TS value model). */
 interface WriteSummary { changes: bigint; lastInsertRowid: bigint }
 
-/** The generated module's typed facade (what `bindAsync` returns for these endpoints). */
+/** The functions of the generated module, for these endpoints. */
 interface Blog {
   usersWithPosts(): Promise<UserGraph[]>;
-  usersByIds(i: { ids: number[] }): Promise<UserRow[]>;
-  feed(i: { authorId: number; title?: string | null; minId?: number | null }): Promise<PostRow[]>;
+  usersByIds(ids: number[]): Promise<UserRow[]>;
+  feed(authorId: number, title: string | null, minId: number | null): Promise<PostRow[]>;
   authorsWithAnyPost(): Promise<UserRow[]>;
-  usersWhoWrote(i: { title: string }): Promise<UserRow[]>;
+  usersWhoWrote(title: string): Promise<UserRow[]>;
   postsOfAuthorView(): Promise<ViewRow[]>;
-  pagedPosts(i: { limit: number; offset: number }): Promise<ViewRow[]>;
-  lockedPosts(i: { authorId: number }): Promise<ViewRow[]>;
-  createUser(i: { name: string }): Promise<UserRow>;
-  renameUser(i: { name: string; id: number }): Promise<WriteSummary>;
-  removeUser(i: { id: number }): Promise<WriteSummary>;
-  createComments(i: { rows_post_id: number[]; rows_body: string[] }): Promise<WriteSummary>;
-  removeComments(i: { ids: number[] }): Promise<WriteSummary>;
-  tenantPostsByKeys(i: { keys_tenant_id: number[]; keys_user_id: number[] }): Promise<TenantPostRow[]>;
+  pagedPosts(limit: number, offset: number): Promise<ViewRow[]>;
+  lockedPosts(authorId: number): Promise<ViewRow[]>;
+  createUser(name: string): Promise<UserRow>;
+  renameUser(name: string, id: number): Promise<WriteSummary>;
+  removeUser(id: number): Promise<WriteSummary>;
+  createComments(rows_post_id: number[], rows_body: string[]): Promise<WriteSummary>;
+  removeComments(ids: number[]): Promise<WriteSummary>;
+  tenantPostsByKeys(keys_tenant_id: number[], keys_user_id: number[]): Promise<TenantPostRow[]>;
   tenantUsersWithPosts(): Promise<TenantUserGraph[]>;
 }
 
@@ -133,11 +133,11 @@ describe('#152 end-to-end — decorated model → emitter → bc generate → li
     await pool.query('CREATE TABLE e2e_tenant_users (tenant_id INT, user_id INT, name TEXT, PRIMARY KEY (tenant_id, user_id))');
     await pool.query("INSERT INTO e2e_tenant_users VALUES (1,100,'Ada'),(1,101,'Alan'),(2,100,'Bob'),(2,102,'Cy')");
 
-    // 4. The ONE piece of hand-wiring: bind the library's runtime to the generated module.
-    const generated = (await import(out)) as { bindAsync: (runtime: AsyncSqlRuntime) => Blog };
+    // 4. The ONE piece of hand-wiring: call the generated functions on the library's context.
+    const generated = (await import(out)) as Blog;
     const execAsync = new PooledAsyncContext(pgConnectionPool(pool as never));
     inTx = (write) => transaction(execAsync, write);
-    blog = generated.bindAsync(new AsyncSqlRuntime({ execAsync, dialect: 'postgres' }));
+    blog = callsOn(execAsync, generated);
   }, 120_000);
 
   afterAll(async () => {
@@ -186,23 +186,23 @@ describe('#152 end-to-end — decorated model → emitter → bc generate → li
   });
 
   it('#46 — the PG `= ANY(?)` IN-list binds a whole key set as ONE param (and an EMPTY one is legal)', async () => {
-    expect(await blog.usersByIds({ ids: [1, 3] })).toEqual([{ id: 1n, name: 'Ada' }, { id: 3n, name: 'Cy' }]);
-    expect(await blog.usersByIds({ ids: [] })).toEqual([]);
+    expect(await blog.usersByIds([1, 3])).toEqual([{ id: 1n, name: 'Ada' }, { id: 3n, name: 'Cy' }]);
+    expect(await blog.usersByIds([])).toEqual([]);
   });
 
   it('SKIP — the runtime assembles the surviving fragments per call (one static base statement)', async () => {
-    expect(await blog.feed({ authorId: 1 })).toEqual([
+    expect(await blog.feed(1, null, null)).toEqual([
       { id: 10n, author_id: 1n, title: 'a1' },
       { id: 11n, author_id: 1n, title: 'a2' },
     ]);
-    expect(await blog.feed({ authorId: 1, title: 'a2' })).toEqual([{ id: 11n, author_id: 1n, title: 'a2' }]);
-    expect(await blog.feed({ authorId: 1, minId: 11 })).toEqual([{ id: 11n, author_id: 1n, title: 'a2' }]);
-    expect(await blog.feed({ authorId: 1, title: 'a%', minId: 11 })).toEqual([{ id: 11n, author_id: 1n, title: 'a2' }]);
+    expect(await blog.feed(1, 'a2', null)).toEqual([{ id: 11n, author_id: 1n, title: 'a2' }]);
+    expect(await blog.feed(1, null, 11)).toEqual([{ id: 11n, author_id: 1n, title: 'a2' }]);
+    expect(await blog.feed(1, 'a%', 11)).toEqual([{ id: 11n, author_id: 1n, title: 'a2' }]);
   });
 
   it('#97 — a correlated EXISTS and a typed IN-subquery both execute', async () => {
     expect(await blog.authorsWithAnyPost()).toEqual([{ id: 1n, name: 'Ada' }, { id: 2n, name: 'Bob' }]);
-    expect(await blog.usersWhoWrote({ title: 'b1' })).toEqual([{ id: 2n, name: 'Bob' }]);
+    expect(await blog.usersWhoWrote('b1')).toEqual([{ id: 2n, name: 'Bob' }]);
   });
 
   it('#98 — a QUERY view reads through the derived CTE (its own param bound first)', async () => {
@@ -211,9 +211,9 @@ describe('#152 end-to-end — decorated model → emitter → bc generate → li
 
   it('#161 — a PAGED read binds its page position: ONE statement, a different window per call', async () => {
     // Three calls, three windows, over the SAME emitted statement — the counts cannot have been baked.
-    expect(await blog.pagedPosts({ limit: 2, offset: 0 })).toEqual([{ id: 10n, title: 'a1' }, { id: 11n, title: 'a2' }]);
-    expect(await blog.pagedPosts({ limit: 2, offset: 1 })).toEqual([{ id: 11n, title: 'a2' }, { id: 12n, title: 'b1' }]);
-    expect(await blog.pagedPosts({ limit: 1, offset: 2 })).toEqual([{ id: 12n, title: 'b1' }]);
+    expect(await blog.pagedPosts(2, 0)).toEqual([{ id: 10n, title: 'a1' }, { id: 11n, title: 'a2' }]);
+    expect(await blog.pagedPosts(2, 1)).toEqual([{ id: 11n, title: 'a2' }, { id: 12n, title: 'b1' }]);
+    expect(await blog.pagedPosts(1, 2)).toEqual([{ id: 12n, title: 'b1' }]);
     // The emitted text carries `?` (the `?`→`$N` render is the runtime's, after final assembly) and
     // NO literal count — PostgreSQL would have rejected an unrendered `?` outright.
     expect(emittedSource).toContain('SELECT id, title FROM e2e_posts ORDER BY id ASC LIMIT ? OFFSET ?", limit, offset)');
@@ -222,36 +222,36 @@ describe('#152 end-to-end — decorated model → emitter → bc generate → li
   it('#132 — a declared SHARE lock: ` FOR SHARE` is baked in and the locking read runs on live PG', async () => {
     // The generated method carries the row-lock tail and PostgreSQL EXECUTES it (a parse error would
     // fail here) — the rows are the ones the unlocked twin returns, the lock being orthogonal.
-    expect(await blog.lockedPosts({ authorId: 1 })).toEqual([{ id: 10n, title: 'a1' }, { id: 11n, title: 'a2' }]);
+    expect(await blog.lockedPosts(1)).toEqual([{ id: 10n, title: 'a1' }, { id: 11n, title: 'a2' }]);
     expect(emittedSource).toContain('SELECT id, title FROM e2e_posts WHERE author_id = ? ORDER BY id ASC FOR SHARE"');
   });
 
   it('writes: INSERT…RETURNING, UPDATE, DELETE and a batch INSERT all execute', async () => {
-    const created = await inTx(() => blog.createUser({ name: 'Dee' }));
+    const created = await inTx(() => blog.createUser('Dee'));
     expect(created).toEqual({ id: expect.any(BigInt), name: 'Dee' });
-    expect((await inTx(() => blog.renameUser({ id: 3, name: 'Cyrus' }))).changes).toBe(1n);
+    expect((await inTx(() => blog.renameUser('Cyrus', 3))).changes).toBe(1n);
     expect((await pool.query('SELECT name FROM e2e_users WHERE id = 3')).rows).toEqual([{ name: 'Cyrus' }]);
 
-    expect((await inTx(() => blog.createComments({ rows_post_id: [11, 11], rows_body: ['c4', 'c5'] }))).changes).toBe(2n);
+    expect((await inTx(() => blog.createComments([11, 11], ['c4', 'c5']))).changes).toBe(2n);
     const added = (await pool.query('SELECT body FROM e2e_comments WHERE post_id = 11 ORDER BY body')).rows;
     expect(added).toEqual([{ body: 'c4' }, { body: 'c5' }]);
 
     const ids = (await pool.query('SELECT id FROM e2e_comments WHERE post_id = 11')).rows.map((r: { id: number }) => r.id);
-    expect((await inTx(() => blog.removeComments({ ids }))).changes).toBe(2n);
+    expect((await inTx(() => blog.removeComments(ids))).changes).toBe(2n);
     expect((await pool.query('SELECT count(*)::int AS n FROM e2e_comments WHERE post_id = 11')).rows[0].n).toBe(0);
 
-    expect((await inTx(() => blog.removeUser({ id: created.id as number }))).changes).toBe(1n);
+    expect((await inTx(() => blog.removeUser(created.id as number))).changes).toBe(1n);
   });
 
   it('#133 — a composite tuple-IN binds ONE ARRAY PER KEY COLUMN and matches by the WHOLE tuple', async () => {
     // Two tenants share both user ids, so a pair of independent per-column IN-lists would return all
     // four rows. The UNNEST form zips the arrays into TUPLES, so only the two requested pairs match —
     // with a CONSTANT two params, whatever the tuple count (v1 bound 2×N).
-    expect(await blog.tenantPostsByKeys({ keys_tenant_id: [1, 2], keys_user_id: [100, 101] })).toEqual([
+    expect(await blog.tenantPostsByKeys([1, 2], [100, 101])).toEqual([
       { tenant_id: 1n, user_id: 100n, title: 't1u100' },
       { tenant_id: 2n, user_id: 101n, title: 't2u101' },
     ]);
-    expect(await blog.tenantPostsByKeys({ keys_tenant_id: [], keys_user_id: [] })).toEqual([]);
+    expect(await blog.tenantPostsByKeys([], [])).toEqual([]);
   });
 
   it('#159 — a COMPOSITE-key relation batch nests the right children WITH THEIR FIELDS on live PG', async () => {

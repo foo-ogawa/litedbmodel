@@ -33,7 +33,7 @@ became the connection OWNER (acquire / release / discard); it no longer issues t
 
 ## Registration + APPLIED ORDER (the 5-language contract — v1 ``DBModel.use`` parity)
 
-:func:`use` / :func:`register_middleware` append to an ordered stack and return an un-register fn. The
+:func:`use` appends to an ordered stack and returns an un-register fn. The
 stack is folded so the FIRST-registered middleware is the OUTERMOST wrapper: given ``use(A); use(B)`` a
 statement runs ``A.before -> B.before -> «execute» -> B.after -> A.after``. This holds identically for
 the SQL-level chain (:meth:`~litedbmodel_runtime.exec_context.MiddlewareChain.wrap`) and the
@@ -54,12 +54,12 @@ ISOLATED registry copy. The isolation has TWO coupled parts:
       scope** — a fresh scope's registry copy copies ONLY the stack, NOT the state map, so each scope
       lazily builds its OWN fresh state instances (isolated across concurrent scopes with no cross-talk).
 
-Absent an explicit scope, :func:`use` / :func:`register_middleware` mutates a process-global default
+Absent an explicit scope, :func:`use` mutates a process-global default
 stack (the app-startup registration path).
 
 ## Native registration (design §4 "native 側でも登録可")
 
-:func:`register_middleware` appends a middleware to the current scope's ctx chain in the native runtime
+:func:`use` appends a middleware to the current scope's ctx chain in the native runtime
 — the CHAIN CONTRACT + ORDER above are shared across the 5 languages; the middleware BODY is that
 language's closure/impl. TS is the reference for the shape.
 """
@@ -105,7 +105,6 @@ __all__ = [
     "active_sql_middlewares",
     "register",
     "use",
-    "register_middleware",
     "create_middleware",
     "run_method",
     "LogEntry",
@@ -178,8 +177,8 @@ class MiddlewareDescriptor:
 
 
 class MiddlewareHandle:
-    """The registration handle returned by :func:`create_middleware`. :func:`use` / :func:`register_middleware`
-    bind its ``descriptor`` to the ambient/scope-local registry, and :meth:`state` reads the CURRENT
+    """The registration handle returned by :func:`create_middleware`. :func:`use`
+    binds its ``descriptor`` to the ambient/scope-local registry, and :meth:`state` reads the CURRENT
     execution scope's state instance (v1 ``getCurrentContext()`` — a fresh per-scope copy of the config's
     ``state``, contextvars-isolated). ``descriptor`` is the underlying :class:`MiddlewareDescriptor`."""
 
@@ -348,15 +347,6 @@ def use(mw: Any) -> Callable[[], None]:
     ``DBModel.use``. Returns an un-register fn."""
     descriptor = mw.descriptor if isinstance(mw, MiddlewareHandle) else mw
     return register(descriptor)
-
-
-def register_middleware(mw: Any) -> Callable[[], None]:
-    """**Native registration** (design §4 "native 側でも登録可"): append ``mw`` (a
-    :func:`create_middleware` handle or a raw :class:`MiddlewareDescriptor`) to the CURRENT scope's ctx
-    chain in the Python runtime. The CHAIN CONTRACT + ORDER are the shared 5-language contract; the
-    middleware BODY is a Python closure. Alias of :func:`use` under the port's native name (rust/go/php
-    expose the same-named entry)."""
-    return use(mw)
 
 
 class MiddlewareConfig:

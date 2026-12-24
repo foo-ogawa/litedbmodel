@@ -1,5 +1,5 @@
 /**
- * One database config, one set of connections: `DBModel`, its transactions, `getDBHandler()` and `getPool()` all run on
+ * One database config, one set of connections: `DBModel`, its transactions, `getDBHandler()` and the pool of its driver all run on
  * the pools of the config, with and without a registered middleware.
  */
 import 'reflect-metadata';
@@ -32,6 +32,9 @@ class RowModel extends DBModel {
 }
 const Row = RowModel.asModel();
 
+/** The pool the driver of a handler runs on. */
+const poolOf = (handler: DBHandler): unknown => (handler.getDriver() as unknown as { getPool(): unknown }).getPool();
+
 class Passing extends Middleware {}
 
 afterEach(async () => {
@@ -47,7 +50,7 @@ describe.skipIf(skipIntegrationTests).each(KINDS)('%s', (kind, base, connectionI
   const ID = `SELECT ${connectionId} AS id`;
   const idOf = async (result: Promise<{ rows: Record<string, unknown>[] }>): Promise<number> => Number((await result).rows[0].id);
   const ofPool = async (handler: DBHandler): Promise<number> => {
-    const answer = await (handler.getPool() as { query(sql: string): Promise<unknown> }).query(ID);
+    const answer = await (poolOf(handler) as { query(sql: string): Promise<unknown> }).query(ID);
     return Number(((kind === 'postgres' ? (answer as { rows: unknown[] }).rows : (answer as unknown[][])[0])[0] as { id: unknown }).id);
   };
   const names = async (): Promise<unknown[]> => (await DBModel.execute('SELECT name FROM one_pool_rows ORDER BY id')).rows.map((row) => row.name);
@@ -77,7 +80,7 @@ describe.skipIf(skipIntegrationTests).each(KINDS)('%s', (kind, base, connectionI
   });
 
   it('a change of the options of the pool counts for the next connection of DBModel', async () => {
-    const pool = configure({ max: 2 }).getPool() as { options: { password: string } } & { pool: { config: { connectionConfig: { password: string } } } };
+    const pool = poolOf(configure({ max: 2 })) as { options: { password: string } } & { pool: { config: { connectionConfig: { password: string } } } };
     (kind === 'postgres' ? pool.options : pool.pool.config.connectionConfig).password = 'not the password';
     await expect(DBModel.execute(ID)).rejects.toThrow(/password|Access denied/i);
   });
@@ -199,7 +202,7 @@ describe.skipIf(skipIntegrationTests)('postgres only', () => {
 
   it("the pool's own listener hears of the lost connection of a statement of DBModel", async () => {
     DBModel.setConfig({ ...pgConfig, max: 1 });
-    const lost = new Promise((resolve) => (getDBHandler().getPool() as pg.Pool).on('error', resolve));
+    const lost = new Promise((resolve) => (poolOf(getDBHandler()) as pg.Pool).on('error', resolve));
     const { rows: [{ id }] } = await DBModel.execute('SELECT pg_backend_pid() AS id');
     await admin.query('SELECT pg_terminate_backend($1)', [id]);
     expect(await lost).toBeInstanceOf(Error);

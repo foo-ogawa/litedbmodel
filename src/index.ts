@@ -14,7 +14,6 @@ export {
   DBModel,
   getTransactionContext,
   getTransactionConnection,
-  getTransactionClient, // @deprecated - use getTransactionConnection
 } from './DBModel';
 export { 
   DBHandler, 
@@ -23,12 +22,11 @@ export {
   getDBHandler,
   getDBConfig,
   createHandlerWithConnection,
-  createHandlerWithClient, // @deprecated - use createHandlerWithConnection
   type DBConfig,
   type DBConnection,
 } from './DBHandler';
 export type { Mysql2ConnectionOptions } from './types';
-export { DBConditions, DBOrConditions, and, or as _legacyOr, normalizeConditions, type ConditionObject, type ConditionValue } from './DBConditions';
+export { DBConditions, DBOrConditions, and, normalizeConditions, type ConditionObject, type ConditionValue } from './DBConditions';
 
 // ============================================
 // Value Wrappers
@@ -99,13 +97,9 @@ export {
   SKIP,
   type SkipType,
   // Type-safe condition tuples
-  type Cond,
   type CondOf,
-  type CondElement,
   type CondElementOf,
-  type Conds,
   type CondsOf,
-  type OrCond,
   type OrCondOf,
   isOrCond,
   condsToRecord,
@@ -184,9 +178,6 @@ export {
   preloadRelations,
   type RelationConfig,
 } from './LazyRelation';
-
-// Backward compatibility: LazyLoadingDBModel is now just DBModel
-export { DBModel as LazyLoadingDBModel } from './DBModel';
 
 // ============================================
 // Middleware

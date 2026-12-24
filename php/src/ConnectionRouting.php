@@ -35,7 +35,7 @@ namespace LiteDbModel\Runtime;
  *
  * Single DB, `reader === writer` (one pool), empty config, unnamed connection ⇒ BYTE-IDENTICAL to the
  * Phase A/B single-PDO behavior. The existing {@see Context::forPdo()} / {@see Context::of()} path is
- * UNCHANGED — routing is an OPT-IN extension via {@see setConfig()} / a {@see RoutingConfig}. A
+ * UNCHANGED — routing is an OPT-IN extension via {@see buildRoutingConfig()} / a {@see RoutingConfig}. A
  * registry built from ONE pool routes every intent to that one pool, and the writer-sticky clock only
  * ever diverts to a pool that is the SAME object — so nothing observable changes.
  *
@@ -368,7 +368,7 @@ final class ConfiguredPdoPool implements PdoPool
     public function close(): void
     {
         // \PDO has no explicit close; dropping the last reference closes it — the PoolCloser drops the
-        // driver ref (setConfig's close()). Nothing to do here.
+        // driver ref (buildRoutingConfig's close()). Nothing to do here.
     }
 
     public function driver(): string
@@ -503,7 +503,7 @@ function assertRoutableNamedDb(?string $db, string $contextDescription): void
     throw new \RuntimeException(
         "scp connection routing: a statement names connection '$db', but it is executing on "
         . "$contextDescription — there is no connection registry to resolve the name against. Build the "
-        . 'context from a RoutingConfig (setConfig/ConnectionRegistry), or drop the connection tag on the model.'
+        . 'context from a RoutingConfig (buildRoutingConfig/ConnectionRegistry), or drop the connection tag on the model.'
     );
 }
 
@@ -557,7 +557,7 @@ final class ConnectionRegistry
             throw new \RuntimeException(
                 "scp connection routing: no connection registered under name '{$key}' "
                 . '(known: ' . ($known !== '' ? $known : '<none>') . '). Register it via '
-                . 'setConfig/ConnectionRegistry, or drop the connection tag on the bundle/model.'
+                . 'buildRoutingConfig/ConnectionRegistry, or drop the connection tag on the bundle/model.'
             );
         }
         return $pair;
@@ -987,7 +987,7 @@ final class RoutedConnection implements PositionalConnection
     }
 }
 
-// ── setConfig / closeAllPools (C3 public surface) ──────────────────────────────────
+// ── buildRoutingConfig / closeAllPools (C3 public surface) ──────────────────────────────────
 
 /**
  * A driver's pool factory: BUILD a {@see PdoPool} from a {@see ResolvedConnectionConfig}, returning the
@@ -1138,8 +1138,8 @@ final class PdoPoolFactory implements PoolFactory
 }
 
 /**
- * One connection's inputs to {@see setConfig()}: its NAME (default when absent), its
- * {@see ConnectionConfig}, and a {@see PoolFactory} that {@see setConfig()} CALLS with the resolved
+ * One connection's inputs to {@see buildRoutingConfig()}: its NAME (default when absent), its
+ * {@see ConnectionConfig}, and a {@see PoolFactory} that {@see buildRoutingConfig()} CALLS with the resolved
  * config to construct the pool(s). Mirrors the TS {@see ConnectionSetup}.
  *
  * `$separateWriter = true` asks the factory for a DISTINCT writer pool (reader/writer replica split);
@@ -1157,7 +1157,7 @@ final class ConnectionSetup
 }
 
 /**
- * The C3 `setConfig` result: the {@see RoutingConfig} a {@see RoutingExecutionContext} runs on, plus a
+ * The C3 `buildRoutingConfig` result: the {@see RoutingConfig} a {@see RoutingExecutionContext} runs on, plus a
  * `close()` that shuts every constructed pool (closeAllPools). Mirrors the TS `buildRoutingConfig`
  * result `{ routing, close }`.
  */
@@ -1177,9 +1177,9 @@ final class RoutingSetup
 }
 
 /**
- * The C3 `setConfig` — {@see buildRoutingConfig()}'s PHP name. Build a {@see RoutingConfig} from one or
- * more {@see ConnectionSetup}s (the one named `default`, or the first unnamed, is the default
- * connection). For each setup: resolve the config, CALL its {@see PoolFactory} to construct the
+ * Build a {@see RoutingConfig} from one or more {@see ConnectionSetup}s (the one named `default`, or the first
+ * unnamed, is the default connection). For each setup: resolve the config, CALL its {@see PoolFactory} to
+ * construct the
  * pool(s) — so `keepAlive` is applied at construction — then the pools carry the SESSION knobs
  * (queryTimeout/searchPath/charset) via {@see ConfiguredPdoPool} on checkout. Mirrors the TS
  * `buildRoutingConfig`.
@@ -1189,14 +1189,14 @@ final class RoutingSetup
  *
  * @param list<ConnectionSetup> $setups
  */
-function setConfig(
+function buildRoutingConfig(
     array $setups,
     bool $useWriterAfterTransaction = true,
     int $writerStickyDuration = 5000,
     ?callable $now = null,
 ): RoutingSetup {
     if (count($setups) === 0) {
-        throw new \RuntimeException('scp setConfig: at least one connection setup is required');
+        throw new \RuntimeException('scp buildRoutingConfig: at least one connection setup is required');
     }
     $builder = new ConnectionRegistryBuilder();
     /** @var list<PoolCloser> $closers */
@@ -1241,21 +1241,6 @@ function setConfig(
         }
     });
     return new RoutingSetup($routing, $close);
-}
-
-/**
- * Alias for {@see setConfig()} under the TS reference's name, for callers mirroring the TS surface
- * (`buildRoutingConfig(setups, stickyOpts)`). Same behavior.
- *
- * @param list<ConnectionSetup> $setups
- */
-function buildRoutingConfig(
-    array $setups,
-    bool $useWriterAfterTransaction = true,
-    int $writerStickyDuration = 5000,
-    ?callable $now = null,
-): RoutingSetup {
-    return setConfig($setups, $useWriterAfterTransaction, $writerStickyDuration, $now);
 }
 
 /**

@@ -75,7 +75,7 @@ import {
 } from './connection-routing';
 import type { Dialect } from './makesql/handler';
 import { activeSqlMiddlewares, registryIn } from './middleware';
-import { isConnectionError as defaultIsConnectionError, isUnretriedConnectionError, assertNestedConnection, createTransactionGuard, acquireCheckedConnection, assertCommitted, type TransactionConnection } from '../connection-errors';
+import { isConnectionError as defaultIsConnectionError, isUnretriedConnectionError, statementError, assertNestedConnection, createTransactionGuard, acquireCheckedConnection, assertCommitted, type TransactionConnection } from '../connection-errors';
 import { defaultLogger } from '../drivers/types';
 
 // ── Statement intent & the driver contact (§5) ────────────────────────────────
@@ -591,11 +591,6 @@ export class PooledAsyncContext implements AsyncExecutionContext {
     return this.routing.registry.pairFor(intent.db).writer;
   }
 
-  /** The default connection's writer pool (backward-compat accessor for the single-DB tx path). */
-  get connectionPool(): AsyncConnectionPool {
-    return this.routing.registry.pairFor(undefined).writer;
-  }
-
   /** The writer-sticky clock (the tx runtime `.mark()`s it on a successful write/commit). */
   get stickyClock(): WriterStickyClock {
     return this.routing.sticky;
@@ -636,15 +631,6 @@ export function currentPinnedAsyncConnection(owner: AsyncExecutionContext): Pinn
 }
 
 // ── The async per-execution-ownership transaction (§3) — the concurrent-tx fix ─
-
-/**
- * Transaction options for {@link withTransactionAsync}. The full Phase B contract (isolation / retry
- * / rollbackOnly) lives in {@link import('./tx-options').TransactionOptions}; this re-exports it so
- * exec-context stays the single tx entry while the option shape + defaults + isolation-SQL mapping +
- * retryable-error classification are defined ONCE in `tx-options.ts` (the file the 4 native ports
- * mirror). `TxOptions` is the historical alias kept for callers; it IS `TransactionOptions`.
- */
-export type TxOptions = TransactionOptions;
 
 /**
  * Run a transaction with **per-execution connection ownership** (§3, the concurrent-tx fix) plus the
@@ -792,12 +778,13 @@ export async function withTransactionAsync<R>(
     }
 
     const error: unknown = attemptResult.error;
+    const failure = statementError(error);
     // A connection error at COMMIT leaves the outcome unknown (the server may have committed before the
     // response was lost): re-running the body could write twice, so it is thrown, not retried.
     // On a given connection a connection error is thrown too: a new connection cannot be taken.
-    const unretried = isUnretriedConnectionError(error, { committing, givenConnection: opts.connection !== undefined }, isConnectionError);
-    if (resolved.retryOnError && attempt < resolved.retryLimit && !unretried && isRetryableTxError(error, isConnectionError)) {
-      afterConnectionError = error instanceof Error && isConnectionError(error);
+    const unretried = isUnretriedConnectionError(failure, { committing, givenConnection: opts.connection !== undefined }, isConnectionError);
+    if (resolved.retryOnError && attempt < resolved.retryLimit && !unretried && isRetryableTxError(failure, isConnectionError)) {
+      afterConnectionError = failure instanceof Error && isConnectionError(failure);
       await sleep(resolved.retryDuration * Math.pow(2, attempt - 1));
       continue; // RETRY the whole transaction on a fresh connection
     }

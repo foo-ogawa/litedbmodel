@@ -68,6 +68,7 @@ function readTypes(source: string, endpoints: readonly { name: string; params: r
 const nullable = (t: string): string | undefined => (/ \| null$/.test(t) ? t.replace(/ \| null$/, '') : undefined);
 const element = (t: string): string | undefined => (t.endsWith('[]') ? t.slice(0, -2).replace(/^\((.*)\)$/, '$1') : undefined);
 const upper = (s: string): string => s[0].toUpperCase() + s.slice(1);
+const snake = (s: string): string => s.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
 /** 64 bit に入らない整数。Go・Rust には渡せないので、その手順は流さず、呼び出しには 0 を書く。 */
 const int64 = (v: bigint): bigint => (v === BigInt.asIntN(64, v) ? v : 0n);
@@ -103,12 +104,15 @@ function rustValue(v: Value, t: string, mod: string, e: Emitted): string {
   if (Object.is(v, -0)) return '-0.0f64';
   if (typeof v === 'number') return `${Number.isInteger(v) && Math.abs(v) < 1e15 ? `${v}.0` : String(v).replace('e+', 'e')}f64`;
   const record = e.records.get(t);
-  if (record !== undefined) return `${mod}::${t} { ${record.map((f) => `${f.name}: ${rustValue((v as Record<string, Value>)[f.name], f.type, mod, e)}`).join(', ')} }`;
+  if (record !== undefined) return `${mod}::${t} { ${record.map((f) => `${snake(f.name)}: ${rustValue((v as Record<string, Value>)[f.name], f.type, mod, e)}`).join(', ')} }`;
   return String(v);
 }
 
+/** 入口の引数。字は、借りて渡す。 */
+const rustArg = (v: Value, t: string, mod: string, e: Emitted): string => (typeof v !== 'string' ? rustValue(v, t, mod, e) : nullable(t) === undefined ? JSON.stringify(v) : `Some(${JSON.stringify(v)})`);
+
 /** 手順 `share` は、書き換えてから 2 行目を読む。型が要るので、ここで書き出す。 */
-const rustCall = (c: Call, called: string): string => (c.share === undefined ? `done(${called}.await)` : `${called}.await.map(|mut r| { r[0].${c.share.field}.as_mut().unwrap().${c.share.column} = Some("changed".to_string()); r[1].${c.share.field}.as_ref().unwrap().${c.share.column}.show() })`);
+const rustCall = (c: Call, called: string): string => (c.share === undefined ? `done(${called}.await)` : `${called}.await.map(|mut r| { r[0].${snake(c.share.field)}.as_mut().unwrap().${snake(c.share.column)} = Some("changed".to_string()); r[1].${snake(c.share.field)}.as_ref().unwrap().${snake(c.share.column)}.show() })`);
 
 /** 生成コードは 15 本あり、互いに独立しているので、同時に作る。 */
 const running: Promise<unknown>[] = [];
@@ -122,7 +126,7 @@ for (const d of ['ts', 'py', 'php', 'go', 'rust/src']) mkdirSync(join(OUT, d), {
 const plan: Record<string, unknown> = {};
 let go = `package main\n\nimport (\n\t"context"\n\n${DIALECTS.map((d) => `\t"matrix/${d}"\n`).join('')})\n\nfunc ptr[T any](v T) *T { return &v }\n\nvar zero float64\n\ntype entry func(ctx context.Context) (any, error)\n\nvar calls = map[string][]entry{\n`;
 let rust = '';
-let goNames = '';
+let goNames = '\t"wire.WriteSummary.Changes": "changes",\n\t"wire.WriteSummary.LastInsertRowid": "lastInsertRowid",\n';
 const rustTable: string[] = [];
 const made = DIALECTS.map((dialect) => {
   const spec = specFor(dialect);
@@ -168,10 +172,10 @@ for (const { dialect, spec, emitted } of made) {
   }
   const generated = readFileSync(join(OUT, 'rust/src', `${dialect}.rs`), 'utf8');
   for (const [, name, body] of generated.matchAll(/^pub struct (\w+) \{\n([\s\S]*?)^\}/gm)) {
-    if (!/Row(_|$)|^(Write|Hand)Summary$/.test(name)) continue; // 入口が返す型だけ
+    if (!/Row(_|$)/.test(name)) continue; // 入口が返す型だけ
     rust += `impl Show for ${dialect}::${name} { fn show(&self) -> Json { object(vec![${[...body.matchAll(/^\s+pub (\w+): .*?\/\/ "(.*)"$/gm)].map(([, f, wireName]) => `(${JSON.stringify(wireName)}, self.${f}.show())`).join(', ')}]) } }\n`;
   }
-  rust += `fn call_${dialect}(n: usize) -> BoxFuture<'static, Outcome> {\n    const CALLS: &[fn() -> BoxFuture<'static, Outcome>] = &[\n${calls.map((c) => `        || Box::pin(async { ${rustCall(c, `${dialect}::${c.entry}(${args(c, (v, t) => rustValue(v, t, dialect, types)).join(', ')})`)} }),\n`).join('')}    ];\n    CALLS[n]()\n}\n`;
+  rust += `fn call_${dialect}(n: usize) -> BoxFuture<'static, Outcome> {\n    const CALLS: &[fn() -> BoxFuture<'static, Outcome>] = &[\n${calls.map((c) => `        || Box::pin(async { ${rustCall(c, `${dialect}::${snake(c.entry)}(${args(c, (v, t) => rustArg(v, t, dialect, types)).join(', ')})`)} }),\n`).join('')}    ];\n    CALLS[n]()\n}\n`;
   rustTable.push(`        "${dialect}" => call_${dialect}(n),`);
 }
 writeFileSync(join(OUT, 'plan.json'), JSON.stringify(plan));

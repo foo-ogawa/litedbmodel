@@ -25,8 +25,8 @@ fn slow(dialect: TxDialect) -> &'static str {
 }
 async fn step(sql: &str) -> Result<i64, SqlFailure> {
     let mut id = 0;
-    let read = rt::query(sql, &rt::READ, &["id"], &[], |row| {
-        id = row.int(0, "step", "id")?;
+    let read = rt::query(sql, rt::READ, &["id"], &[], |row| {
+        id = rt::int(row, 0, "step", "id")?;
         Ok(())
     });
     read.await

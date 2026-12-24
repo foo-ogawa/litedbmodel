@@ -9,7 +9,7 @@ import { normalizeConditions, withDefaultFilter, defaultFilterFragment, type Con
 import { initDBHandler, getDBHandler, createConfiguredHandler, getTypeCastForDriver, type DBHandler, type DBConfig, type DBConnection } from './DBHandler';
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, TransactionOptions, LimitConfig, DBConfigOptions, PkeyResult, InternalInsertOptions, InternalUpdateOptions, InternalDeleteOptions, ReturningKey } from './types';
 import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContextError } from './types';
-import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, orderToString, createOrCond } from './Column';
+import { type Column, type OrderSpec, type CVs, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, orderToString, createOrCond } from './Column';
 import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFragment } from './SqlFragment';
 import { createMiddleware as createMiddlewareFn, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
 import { serializeRecord, getColumnMeta, getPrimaryKey, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
@@ -17,7 +17,7 @@ import { getTypeCast, getSqlBuilder } from './drivers';
 import { castsWrittenValue } from './drivers/pg-array-param';
 import { getTypeCast as currentTypeCast, type TypeCastFunctions } from './TypeCast';
 import { defaultLogger, selectOf, type DriverTypeCast } from './drivers/types';
-import { isConnectionError, isUnretriedConnectionError, assertNestedConnection, createTransactionGuard, assertCommitted, type TransactionConnection } from './connection-errors';
+import { isConnectionError, isUnretriedConnectionError, statementError, assertNestedConnection, createTransactionGuard, assertCommitted, type TransactionConnection } from './connection-errors';
 import { isRetryableTxError } from './scp/tx-options';
 
 // Import LazyRelation module (static import for Vitest compatibility)
@@ -86,14 +86,6 @@ export function getTransactionContext(): TransactionContext | undefined {
  */
 export function getTransactionConnection(): DBConnection | undefined {
   return transactionContext.getStore()?.connection;
-}
-
-/**
- * @deprecated Use getTransactionConnection() instead
- * @internal
- */
-export function getTransactionClient(): DBConnection | undefined {
-  return getTransactionConnection();
 }
 
 // ============================================
@@ -195,7 +187,7 @@ export abstract class DBModel {
   protected static DEFAULT_GROUP: Column | Column[] | string | null = null;
 
   /** @internal Default filter conditions — set via @model decorator */
-  protected static FIND_FILTER: Conds | null = null;
+  protected static FIND_FILTER: CondsOf<any> | null = null;
 
   /**
    * SQL query for query-based models (view models, aggregations, etc.)
@@ -1154,17 +1146,14 @@ export abstract class DBModel {
     // Phase F-2 (#105): route the INSERT through the SCP batch-write bundle (compileCreateBundle →
     // executeTransactionAsync on the writer, write=tx guard). `compileInsertMany` reproduces the v1
     // `buildInsert` byte-for-byte (per the parity rule), so the executed SQL is identical; onConflict*
-    // ride the build options unchanged. The legacy raw `conflict` string (no structured onConflict) is
-    // NOT modeled in the SCP builder — that rare path keeps the v1 execute loop below. Requires the
-    // rows to be a SINGLE column-pattern group (the common case); a heterogeneous multi-pattern insert
-    // and the legacy conflict path fall through to the v1 loop.
+    // ride the build options unchanged. Requires the rows to be a SINGLE column-pattern group (the common
+    // case); a heterogeneous multi-pattern insert falls through to the v1 loop.
     const rt = this._getScpRuntime();
     const singleGroup = groupedByPattern.size === 1 ? [...groupedByPattern.values()][0] : undefined;
     if (
       rt !== null &&
       this._scpUsable() &&
-      singleGroup !== undefined &&
-      !(options.conflict && !options.onConflict)
+      singleGroup !== undefined
     ) {
       // The SCP MySQL batch INSERT wraps values in a JSON array (`json_each`), so a Date value would
       // be JSON-serialized to an ISO string (`…T…Z`) that MySQL's `CAST(… AS DATETIME)` rejects. The v1
@@ -1201,7 +1190,7 @@ export abstract class DBModel {
       return rows.map((row) => this._createInstance<T>(row));
     }
 
-    // Execute INSERT for each group (v1 path — heterogeneous patterns / legacy conflict / v1 fallback).
+    // Execute INSERT for each group (v1 path — heterogeneous patterns / v1 fallback).
     const allResults: InstanceType<T>[] = [];
 
     for (const { columns, records: groupRecords, rawRecords: groupRawRecords } of groupedByPattern.values()) {
@@ -1218,16 +1207,7 @@ export abstract class DBModel {
         returning: options.returning,
       });
 
-      // Handle legacy conflict option (raw SQL string)
       let sql = buildResult.sql;
-      if (!options.onConflict && options.conflict) {
-        // Legacy: append raw conflict string
-        sql = sql.replace(/ RETURNING.*$/, '');  // Remove RETURNING if present
-        sql += ` ${options.conflict}`;
-        if (options.returning) {
-          sql += ` RETURNING ${options.returning}`;
-        }
-      }
       // MySQL has no native RETURNING: the SAME strip-before-execute PK / conflict hint the SCP path
       // carries ({@link mysqlPkHint}) tells the driver's emulation which rows this INSERT wrote.
       if (options.returning && this.getDriverType() === 'mysql') {
@@ -1923,7 +1903,7 @@ export abstract class DBModel {
       sourceKeys: string[];
       targetKeys: string[];
       order: string | null;
-      where?: Conds;
+      where?: CondsOf<any>;
       limit?: number;
       hardLimit?: number | null;
       relationName?: string;
@@ -2316,7 +2296,7 @@ export abstract class DBModel {
     conditions: CondsOf<T>,
     options?: SelectOptions
   ): Promise<InstanceType<T>[]> {
-    const core = async (conds: Conds, opts?: SelectOptions): Promise<InstanceType<T>[]> => {
+    const core = async (conds: CondsOf<any>, opts?: SelectOptions): Promise<InstanceType<T>[]> => {
       const conditionRecord = condsToRecord(conds, this._getConditionTypeCast()) as ConditionObject;
       
       // Apply hardLimit + 1 to detect overflow without fetching all records
@@ -2362,7 +2342,7 @@ export abstract class DBModel {
     conditions: CondsOf<T>,
     options?: SelectOptions
   ): Promise<InstanceType<T> | null> {
-    const core = async (conds: Conds, opts?: SelectOptions): Promise<InstanceType<T> | null> => {
+    const core = async (conds: CondsOf<any>, opts?: SelectOptions): Promise<InstanceType<T> | null> => {
       const conditionRecord = condsToRecord(conds, this._getConditionTypeCast()) as ConditionObject;
       const results = await this._select(conditionRecord, { ...opts, limit: 1 });
       return results.length > 0 ? results[0] : null;
@@ -2467,7 +2447,7 @@ export abstract class DBModel {
     this: T,
     conditions: CondsOf<T>
   ): Promise<number> {
-    const core = async (conds: Conds): Promise<number> => {
+    const core = async (conds: CondsOf<any>): Promise<number> => {
       const conditionRecord = condsToRecord(conds, this._getConditionTypeCast()) as ConditionObject;
       return this._count(conditionRecord);
     };
@@ -2518,7 +2498,6 @@ export abstract class DBModel {
         onConflict: opts?.onConflict,
         onConflictIgnore: opts?.onConflictIgnore,
         onConflictUpdate: opts?.onConflictUpdate,
-        conflict: opts?.conflict,
       };
       
       if (!opts?.returning) {
@@ -2585,7 +2564,6 @@ export abstract class DBModel {
         onConflict: opts?.onConflict,
         onConflictIgnore: opts?.onConflictIgnore,
         onConflictUpdate: opts?.onConflictUpdate,
-        conflict: opts?.conflict,
       };
       
       if (!opts?.returning) {
@@ -2650,7 +2628,7 @@ export abstract class DBModel {
     options?: UpdateOptions
   ): Promise<PkeyResult | null> {
     const core = async (
-      conds: Conds,
+      conds: CondsOf<any>,
       vals: readonly (readonly [Column<any, any>, any])[],
       opts?: UpdateOptions
     ): Promise<PkeyResult | null> => {
@@ -2700,7 +2678,7 @@ export abstract class DBModel {
     conditions: CondsOf<T>,
     options?: DeleteOptions
   ): Promise<PkeyResult | null> {
-    const core = async (conds: Conds, opts?: DeleteOptions): Promise<PkeyResult | null> => {
+    const core = async (conds: CondsOf<any>, opts?: DeleteOptions): Promise<PkeyResult | null> => {
       const conditionRecord = condsToRecord(conds, this._getConditionTypeCast()) as ConditionObject;
       
       if (!opts?.returning) {
@@ -3152,16 +3130,17 @@ export abstract class DBModel {
           // destroyConnection is already true; original error is preserved.
         }
 
+        const failure = statementError(error);
         // A connection error at COMMIT leaves the outcome unknown (the server may have committed
         // before the response was lost): re-running func could write twice, so throw instead.
         // On a given connection a connection error is thrown too: a new connection cannot be taken.
         if (
           retryOnError &&
           attempt < retryLimit &&
-          !isUnretriedConnectionError(error, { committing, givenConnection: options.connection !== undefined }) &&
-          isRetryableTxError(error, isConnectionError)
+          !isUnretriedConnectionError(failure, { committing, givenConnection: options.connection !== undefined }) &&
+          isRetryableTxError(failure, isConnectionError)
         ) {
-          afterConnectionError = isConnectionError(error as Error);
+          afterConnectionError = isConnectionError(failure as Error);
           await this.sleep(retryDuration * Math.pow(2, attempt - 1));
           continue;
         }
@@ -3241,13 +3220,6 @@ export abstract class DBModel {
   static getCurrentConnection(): DBConnection | null {
     const context = this._getTransactionContext().getStore();
     return context?.connection ?? null;
-  }
-
-  /**
-   * @deprecated Use getCurrentConnection() instead
-   */
-  static getCurrentClient(): DBConnection | null {
-    return this.getCurrentConnection();
   }
 
   /**

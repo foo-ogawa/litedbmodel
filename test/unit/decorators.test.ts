@@ -677,7 +677,7 @@ describe('decorators', () => {
         @column.boolean() is_deleted?: boolean;
       }
 
-      const filter = (FilterModel as unknown as { FIND_FILTER: import('../../src/Column').Conds }).FIND_FILTER;
+      const filter = (FilterModel as unknown as { FIND_FILTER: import('../../src/Column').CondsOf<any> }).FIND_FILTER;
       expect(filter).toBeDefined();
       expect(Array.isArray(filter)).toBe(true);
     });

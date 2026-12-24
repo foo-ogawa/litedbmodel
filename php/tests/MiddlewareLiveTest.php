@@ -20,7 +20,7 @@ use function LiteDbModel\Runtime\rawQuery;
 use function LiteDbModel\Runtime\run;
 use function LiteDbModel\Runtime\runMethod;
 use function LiteDbModel\Runtime\transaction;
-use function LiteDbModel\Runtime\use_;
+use function LiteDbModel\Runtime\registerMiddleware;
 use function LiteDbModel\Runtime\withMiddlewareScope;
 
 /**
@@ -115,7 +115,7 @@ final class MiddlewareLiveTest extends TestCase
         $ctx = Context::forPdo($db);
         $seen = [];
         withMiddlewareScope(function () use ($ctx, $dialect, &$seen): void {
-            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
+            registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
                 $seen[] = $sql;
                 return $next($sql, $params);
             }]));
@@ -147,7 +147,7 @@ final class MiddlewareLiveTest extends TestCase
         $seen = [];
         $threw = false;
         withMiddlewareScope(function () use ($ctx, $dialect, &$seen, &$threw): void {
-            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
+            registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
                 $seen[] = $sql;
                 return $next($sql, $params);
             }]));
@@ -214,7 +214,7 @@ final class MiddlewareLiveTest extends TestCase
         $ctx = Context::forPdo($db);
         $seen = [];
         withMiddlewareScope(function () use ($ctx, $dialect, &$seen): void {
-            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
+            registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
                 $seen[] = $sql;
                 return $next($sql, $params);
             }]));
@@ -239,7 +239,7 @@ final class MiddlewareLiveTest extends TestCase
         $ctx = Context::forPdo($db);
         $logger = Logger();
         withMiddlewareScope(function () use ($ctx, $logger, $dialect): void {
-            use_($logger);
+            registerMiddleware($logger);
             transaction($ctx, function () use ($ctx): void {
                 run($ctx, 'INSERT INTO ' . self::TBL . ' (id, val) VALUES (?, ?)', [4, 'd']);
             }, null, $dialect);
@@ -273,7 +273,7 @@ final class MiddlewareLiveTest extends TestCase
         $ctx = Context::forPdo($db);
         $events = [];
         withMiddlewareScope(function () use ($ctx, &$events): void {
-            use_(createMiddleware([MethodKind::QUERY => function ($m, callable $next, ...$args) use (&$events) {
+            registerMiddleware(createMiddleware([MethodKind::QUERY => function ($m, callable $next, ...$args) use (&$events) {
                 $events[] = 'query:before';
                 $r = $next(...$args);
                 $events[] = 'query:after';

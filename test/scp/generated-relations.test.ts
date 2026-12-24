@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import {
-  SqlRuntime, contextForDriver, createMiddleware, emitBehaviorModule, use, withMiddlewareScope, type EndpointSet,
+  contextForDriver, createMiddleware, emitBehaviorModule, use, withAmbientContext, withMiddlewareScope, type EndpointSet,
 } from '../../src/scp';
 import { EMIT_COLUMN_OPTIONS, Post, User, emitModels } from './emit-models';
 
@@ -20,7 +20,7 @@ const ENDPOINTS: EndpointSet = {
 };
 
 interface Generated {
-  bind(rt: SqlRuntime): { postsWithAuthor(): { id: bigint; author: unknown }[] };
+  postsWithAuthor(): { id: bigint; author: unknown }[];
 }
 
 let dir: string;
@@ -52,11 +52,11 @@ describe('generated relation reads', () => {
     db.exec('CREATE TABLE e2e_users (id INTEGER PRIMARY KEY, name TEXT)');
     db.exec('CREATE TABLE e2e_posts (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT)');
     db.exec("INSERT INTO e2e_posts VALUES (10, NULL, 'a'), (11, NULL, 'b')");
-    const rt = new SqlRuntime({ exec: contextForDriver(db), dialect: 'sqlite' });
+    const ctx = contextForDriver(db);
     const sent: string[] = [];
     const read = () => withMiddlewareScope(() => {
       use(createMiddleware({ execute: function (next, sql, params) { sent.push(sql); return next(sql, params); } }));
-      return generated.bind(rt).postsWithAuthor();
+      return withAmbientContext(ctx, () => generated.postsWithAuthor());
     });
 
     const rows = read();
@@ -74,10 +74,11 @@ describe('generated relation reads', () => {
 
   // @verifies CR-002
   it('groups the children and builds the typed rows itself, taking only statements and value readers from the runtime', () => {
-    const used = (object: string) => [...new Set([...source.matchAll(new RegExp(`\\b${object}\\.(\\w+)\\b`, 'g'))].map((m) => m[1]))];
-    expect(used('rt').sort()).toEqual(['query', 'statement']);
-    for (const name of used('lib')) expect(name).toMatch(/^(SqlRuntime|AsyncSqlRuntime|(opt)?([Ii]nt|[Ss]tring|[Ff]loat|[Bb]ool)\w*)$/);
+    const lib = /import \* as (\w+) from ['"]litedbmodel\/scp['"]/.exec(source)![1];
+    const used = [...new Set([...source.matchAll(new RegExp(`\\b${lib}\\.(\\w+)\\b`, 'g'))].map((m) => m[1]))];
+    expect(used).toEqual(expect.arrayContaining(['statement', 'querySync']));
+    for (const name of used) expect(name).toMatch(/^(statement|querySync|(opt)?([Ii]nt|[Ss]tring|[Ff]loat|[Bb]ool)\w*)$/);
     expect(source).toMatch(/new Map</);
-    expect(source).toMatch(/owner\.posts\b/);
+    expect(source).toMatch(/\.posts\.push\(/);
   });
 });

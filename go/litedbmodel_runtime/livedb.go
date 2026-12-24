@@ -509,7 +509,7 @@ type mysqlReselect struct {
 }
 
 // parsePkHint extracts the PK columns + AUTO_INCREMENT column from the ` /*scp:pk=…;ai=…*/` hint
-// (mysql-returning.ts mysqlPkHint). Absent hint → (nil, ""), the legacy `id`-keyed path.
+// (mysql-returning.ts mysqlPkHint). Absent hint → (nil, ""): the caller rejects the write.
 func parsePkHint(returningCols string) ([]string, string) {
 	hm := pkHintRe.FindStringSubmatch(returningCols)
 	if hm == nil {

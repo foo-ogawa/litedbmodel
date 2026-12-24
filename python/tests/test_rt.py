@@ -38,7 +38,7 @@ from litedbmodel_runtime.leaves import with_leaf_transport
     ],
 )
 def test_to_decimal_writes_a_number_as_javascript_does(value, text):
-    assert rt.to_decimal(value, "Row", "amount", "string") == text
+    assert rt.to_decimal(value, "Row", "amount") == text
 
 
 @pytest.mark.parametrize(
@@ -62,7 +62,7 @@ def test_to_decimal_writes_a_number_as_javascript_does(value, text):
     ],
 )
 def test_a_cell_of_another_class_is_converted(read, value, result):
-    got = read(value, "Row", "c", "x")
+    got = read(value, "Row", "c")
     assert got == result and type(got) is type(result)
 
 
@@ -78,7 +78,7 @@ def test_a_cell_of_another_class_is_converted(read, value, result):
 )
 def test_a_cell_of_the_declared_class_comes_back_as_it_is(read, values):
     """The generated module leaves out the call for such a cell."""
-    assert [read(v, "Row", "v", "x") is v for v in values] == [True] * len(values)
+    assert [read(v, "Row", "v") is v for v in values] == [True] * len(values)
 
 
 # @verifies FR-404
@@ -89,11 +89,11 @@ def test_a_cell_of_the_declared_class_comes_back_as_it_is(read, values):
         (rt.to_int, 1.5, "int", "float", "1.5"),
         (rt.to_int, float("nan"), "int", "float", "nan"),
         (rt.to_int, True, "int", "bool", "true"),
-        (rt.to_int, 2**63, "opt(int)", "int", "9223372036854775808"),
+        (rt.opt_int, 2**63, "opt(int)", "int", "9223372036854775808"),
         (rt.to_int, Decimal("1.5"), "int", "string", "1.5"),
         (rt.to_int, 1e19, "int", "float", "1e+19"),
         (rt.to_int, Decimal(2**63), "int", "int", "9223372036854775808"),
-        (rt.to_int, ["a", None], "opt(int)", "string", "['a', None]"),
+        (rt.opt_int, ["a", None], "opt(int)", "string", "['a', None]"),
         (rt.to_float, "1", "float", "string", "1"),
         (rt.to_float, True, "float", "bool", "true"),
         (rt.to_bool, 1, "bool", "int", "1"),
@@ -107,7 +107,7 @@ def test_a_cell_of_the_declared_class_comes_back_as_it_is(read, values):
 )
 def test_a_cell_of_the_wrong_type_is_a_mismatch(read, value, expected, wire, raw):
     with pytest.raises(rt.BehaviorError) as caught:
-        read(value, "Row", "c", expected)
+        read(value, "Row", "c")
     assert caught.value.code == "TYPE_MISMATCH"
     assert str(caught.value) == f"node 'Row': c: expected {expected}, got {wire}"
     assert caught.value.detail == {
@@ -117,11 +117,24 @@ def test_a_cell_of_the_wrong_type_is_a_mismatch(read, value, expected, wire, raw
     assert sql_failure_of(caught.value) is None
 
 
-@pytest.mark.parametrize("read", [rt.to_int, rt.to_float, rt.to_bool, rt.to_flag, rt.to_string, rt.to_decimal])
-def test_a_missing_column_is_null_or_a_failure(read):
-    assert read(ABSENT, "Row", "c", "opt(x)") is None
+@pytest.mark.parametrize(
+    "read, optional, declared",
+    [
+        (rt.to_int, rt.opt_int, "int"),
+        (rt.to_float, rt.opt_float, "float"),
+        (rt.to_bool, rt.opt_bool, "bool"),
+        (rt.to_flag, rt.opt_flag, "bool"),
+        (rt.to_string, rt.opt_string, "string"),
+        (rt.to_decimal, rt.opt_decimal, "string"),
+    ],
+)
+def test_a_missing_column_is_null_or_a_failure(read, optional, declared):
+    assert optional(ABSENT, "Row", "c") is None
+    assert optional(None, "Row", "c") is None
+    with pytest.raises(rt.BehaviorError, match=f"node 'Row': c: expected {declared}, got null"):
+        read(None, "Row", "c")
     with pytest.raises(rt.BehaviorError, match="node 'Row': c: required field is absent") as caught:
-        read(ABSENT, "Row", "c", "x")
+        read(ABSENT, "Row", "c")
     assert caught.value.code == "MISSING_PROP"
 
 
@@ -208,28 +221,30 @@ def test_a_failure_raised_while_handling_a_sql_failure_is_not_one():
 
 
 def test_an_array_cell():
-    lists = {"string": rt.to_string_list, "int": rt.to_int_list, "float": rt.to_float_list, "bool": rt.to_bool_list}
+    lists = {t: getattr(rt, f"to_{t}_list") for t in ("string", "int", "float", "bool")}
+    optional = {t: getattr(rt, f"opt_{t}_list") for t in lists}
 
-    def failure(element, value, expected=None):
+    def failure(read, value):
         with pytest.raises(rt.BehaviorError) as e:
-            lists[element](value, "M", "v", expected or f"arr({element})")
+            read(value, "M", "v")
         return e.value.code, e.value.detail["expectedType"], e.value.detail.get("actualWireType"), e.value.detail.get("rawValue")
 
     for element, read in lists.items():
-        assert read([], "M", "v", f"arr({element})") == []
-        assert failure(element, None) == ("TYPE_MISMATCH", f"arr({element})", "null", "null")
-        assert failure(element, "{a}", f"opt(arr({element}))") == ("TYPE_MISMATCH", f"opt(arr({element}))", "string", "{a}")
-        assert failure(element, [None]) == ("TYPE_MISMATCH", f"arr({element})", "string", "[None]")
-        assert failure(element, [[]]) == ("TYPE_MISMATCH", f"arr({element})", "string", "[[]]")
-        assert failure(element, ABSENT) == ("MISSING_PROP", f"arr({element})", None, None)
-        assert read(ABSENT, "M", "v", f"opt(arr({element}))") is None
+        opt = optional[element]
+        assert read([], "M", "v") == [] == opt([], "M", "v")
+        assert failure(read, None) == ("TYPE_MISMATCH", f"arr({element})", "null", "null")
+        assert failure(opt, "{a}") == ("TYPE_MISMATCH", f"opt(arr({element}))", "string", "{a}")
+        assert failure(read, [None]) == ("TYPE_MISMATCH", f"arr({element})", "string", "[None]")
+        assert failure(read, [[]]) == ("TYPE_MISMATCH", f"arr({element})", "string", "[[]]")
+        assert failure(read, ABSENT) == ("MISSING_PROP", f"arr({element})", None, None)
+        assert opt(None, "M", "v") is None and opt(ABSENT, "M", "v") is None
     # An element of another class that is the same value.
-    assert lists["string"]([Decimal("1.50"), "a"], "M", "v", "arr(string)") == ["1.50", "a"]
-    assert lists["int"]([Decimal("2"), 3.0, 4], "M", "v", "arr(int)") == [2, 3, 4]
-    assert [type(v) for v in lists["float"]([1, 2.5], "M", "v", "arr(float)")] == [float, float]
-    assert failure("int", [1, 2.5]) == ("TYPE_MISMATCH", "arr(int)", "string", "[1, 2.5]")
-    assert failure("int", ["a", "b"], "opt(arr(int))") == ("TYPE_MISMATCH", "opt(arr(int))", "string", "['a', 'b']")
-    assert failure("bool", [1]) == ("TYPE_MISMATCH", "arr(bool)", "string", "[1]")
+    assert lists["string"]([Decimal("1.50"), "a"], "M", "v") == ["1.50", "a"]
+    assert lists["int"]([Decimal("2"), 3.0, 4], "M", "v") == [2, 3, 4]
+    assert [type(v) for v in lists["float"]([1, 2.5], "M", "v")] == [float, float]
+    assert failure(lists["int"], [1, 2.5]) == ("TYPE_MISMATCH", "arr(int)", "string", "[1, 2.5]")
+    assert failure(optional["int"], ["a", "b"]) == ("TYPE_MISMATCH", "opt(arr(int))", "string", "['a', 'b']")
+    assert failure(lists["bool"], [1]) == ("TYPE_MISMATCH", "arr(bool)", "string", "[1]")
 
 
 def test_a_driver_of_the_callers_own_is_read_by_column_name():

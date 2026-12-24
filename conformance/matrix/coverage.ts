@@ -14,7 +14,7 @@ export interface Detail {
 const SERVERS: readonly Dialect[] = ['postgres', 'mysql'];
 const ONE_SQLITE: Except = { 'ts/sqlite': '渡した 1 つの接続だけを使う' };
 /** 引数の型が、無い一覧を受け取らない言語。 */
-export const NO_NULL_LIST: Except = { rust: '引数の型が Vec で、無い一覧を渡せない', php: '引数の型が array で、null を渡せない' };
+export const NO_NULL_LIST: Except = { ts: '引数の型が一覧で、null を渡せない', py: '引数の型が一覧で、null を渡せない', rust: '引数の型が Vec で、無い一覧を渡せない', php: '引数の型が array で、null を渡せない' };
 
 /** 宣言できる全部の型（`src/scp/coltype.ts`）。型ごとに、読み・書き・検索が成功しなければ ○ にしない。 */
 const TYPE_NAMES: Readonly<Record<Dialect, readonly string[]>> = {

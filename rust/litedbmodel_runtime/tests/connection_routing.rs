@@ -417,11 +417,12 @@ fn c1_with_writer() {
 
     // A guarded write inside with_writer is REJECTED (the scope is read-only) — v1 parity.
     let e = blocking::run(&wctx, async {
-        rt::run("UPDATE", &rt::WRITE, &[])
+        rt::run("UPDATE", rt::WRITE, &[])
             .await
             .map_err(|e| sql_failure_of(&e).cloned().expect("an SQL failure"))
     })
-    .unwrap_err();
+    .err()
+    .unwrap();
     assert_eq!(e.kind, "write_in_read_only_context");
 
     // MUTATION (RED proof) — run the SAME read through the SAME seam but OUTSIDE the with_writer scope
@@ -952,8 +953,8 @@ fn c2_multi_db_routing() {
                 db: Some("B"),
             };
             let sql = format!("SELECT val FROM {TBL} WHERE id = ?");
-            let read = rt::query(&sql, &on_b, &["val"], &[&200i64], |row| {
-                val = Some(row.string(0, "Row", "val")?);
+            let read = rt::query(&sql, on_b, &["val"], &[&200i64], |row| {
+                val = Some(rt::string(row, 0, "Row", "val")?);
                 Ok(())
             });
             read.await

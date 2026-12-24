@@ -3399,7 +3399,7 @@
         {
           "sql": "INSERT INTO conf_tags (id, label, post_id) SELECT CAST(jt.id AS DECIMAL(65,30)), JSON_UNQUOTE(jt.label), CAST(jt.post_id AS DECIMAL(65,30)) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', label JSON PATH '$.label', post_id JSON PATH '$.post_id')) jt",
           "params": [
-            "[{\"id\":103,\"post_id\":11,\"label\":\"x\"},{\"id\":104,\"post_id\":11,\"label\":\"y\"}]"
+            "[{\"id\":103,\"label\":\"x\",\"post_id\":11},{\"id\":104,\"label\":\"y\",\"post_id\":11}]"
           ]
         }
       ],
@@ -3679,7 +3679,7 @@
         {
           "sql": "INSERT INTO conf_tags (id, label, post_id) SELECT CAST(jt.id AS DECIMAL(65,30)), JSON_UNQUOTE(jt.label), CAST(jt.post_id AS DECIMAL(65,30)) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', label JSON PATH '$.label', post_id JSON PATH '$.post_id')) jt RETURNING id, label /*scp:pk=id;ai=*/",
           "params": [
-            "[{\"id\":105,\"post_id\":11,\"label\":\"p\"},{\"id\":106,\"post_id\":12,\"label\":\"q\"}]"
+            "[{\"id\":105,\"label\":\"p\",\"post_id\":11},{\"id\":106,\"label\":\"q\",\"post_id\":12}]"
           ]
         }
       ],
@@ -4767,7 +4767,7 @@
         {
           "sql": "UPDATE conf_notes AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', body JSON PATH '$.body')) AS v ON u.id = v.id SET u.body = JSON_UNQUOTE(v.body) WHERE (u.archived = ?)",
           "params": [
-            "[{\"id\":1,\"body\":\"one\"},{\"id\":2,\"body\":\"two\"}]",
+            "[{\"body\":\"one\",\"id\":1},{\"body\":\"two\",\"id\":2}]",
             {
               "$bigint": "0"
             }
@@ -5815,7 +5815,7 @@
         {
           "sql": "INSERT INTO conf_stamps (at, id) SELECT JSON_UNQUOTE(jt.at), CAST(jt.id AS DECIMAL(65,30)) FROM JSON_TABLE(?, '$[*]' COLUMNS(at JSON PATH '$.at', id JSON PATH '$.id')) jt",
           "params": [
-            "[{\"id\":4,\"at\":\"2026-06-01 04:30:00\"},{\"id\":5,\"at\":\"2026-06-03 00:00:00\"}]"
+            "[{\"at\":\"2026-06-01 04:30:00\",\"id\":4},{\"at\":\"2026-06-03 00:00:00\",\"id\":5}]"
           ]
         }
       ],
@@ -5915,7 +5915,7 @@
         {
           "sql": "UPDATE conf_stamps AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', at JSON PATH '$.at')) AS v ON u.id = v.id SET u.at = JSON_UNQUOTE(v.at)",
           "params": [
-            "[{\"id\":1,\"at\":\"2026-06-01 04:30:00\"},{\"id\":2,\"at\":\"2026-06-01 03:00:00\"}]"
+            "[{\"at\":\"2026-06-01 04:30:00\",\"id\":1},{\"at\":\"2026-06-01 03:00:00\",\"id\":2}]"
           ]
         }
       ],

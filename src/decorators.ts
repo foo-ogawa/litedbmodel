@@ -9,7 +9,7 @@
  */
 
 import 'reflect-metadata';
-import { type Column, type OrderSpec, createColumn, orderToString, type Conds } from './Column';
+import { type Column, type OrderSpec, createColumn, orderToString, type CondsOf } from './Column';
 import { pgArrayLiteral } from './drivers/PostgresHelper';
 import type { DriverTypeCast } from './drivers/types';
 import {
@@ -129,7 +129,7 @@ export interface RelationDecoratorOptions {
   /** Order by specification */
   order?: () => OrderSpec;
   /** Additional filter conditions */
-  where?: () => Conds;
+  where?: () => CondsOf<any>;
   /**
    * SQL LIMIT for hasMany relations.
    * Limits the number of records returned per parent key.

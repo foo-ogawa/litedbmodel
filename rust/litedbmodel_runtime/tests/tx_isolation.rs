@@ -363,7 +363,7 @@ fn a_real_lock_cycle_is_retried(
 /// A write as generated code makes it.
 fn guarded(ctx: &ExecutionContext, sql: &str) -> Result<(), SqlFailure> {
     run(ctx, async {
-        match rt::run(sql, &rt::WRITE, &[]).await {
+        match rt::run(sql, rt::WRITE, &[]).await {
             Ok(_) => Ok(()),
             Err(e) => Err(sql_failure_of(&e).expect("an SQL failure").clone()),
         }

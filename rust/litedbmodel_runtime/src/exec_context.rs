@@ -826,22 +826,16 @@ mod tests {
     #[tokio::test]
     async fn a_generated_write_needs_a_transaction() {
         let (ctx, log) = stubbed(&[]);
-        let kind = |r: Result<RunInfo, rt::Failure>| {
+        let kind = |r: Result<crate::WriteSummary, rt::Failure>| {
             r.map(|_| ())
                 .map_err(|e| crate::sql_failure_of(&e).unwrap().kind.clone())
         };
-        let insert = || rt::run("INSERT 1", &rt::WRITE, &[]);
+        let insert = || rt::run("INSERT 1", rt::WRITE, &[]);
         assert_eq!(
             kind(with_ambient_context(&ctx, insert()).await),
             Err("write_outside_transaction".into())
         );
-        let returning = rt::query(
-            "INSERT 1 RETURNING id",
-            &rt::WRITE,
-            &["id"],
-            &[],
-            |_| Ok(()),
-        );
+        let returning = rt::query("INSERT 1 RETURNING id", rt::WRITE, &["id"], &[], |_| Ok(()));
         assert!(with_ambient_context(&ctx, returning).await.is_err());
         assert_eq!(
             kind(with_ambient_context(&ctx.with_read_only(), insert()).await),
@@ -878,7 +872,7 @@ mod tests {
         // The same for generated code, whatever the statement is.
         for options in [rt::READ, rt::WRITE] {
             for leaked in [leaked.clone(), leaked.with_read_only()] {
-                let query = rt::query("INSERT 1", &options, &["a"], &[], |_| Ok(()));
+                let query = rt::query("INSERT 1", options, &["a"], &[], |_| Ok(()));
                 let e = with_ambient_context(&leaked, query).await.err().unwrap();
                 assert_eq!(
                     crate::sql_failure_of(&e).unwrap().kind,
@@ -1098,7 +1092,7 @@ mod tests {
             if !generated {
                 return write(&tx, sql).await;
             }
-            let done = rt::run(sql, &rt::WRITE, &[]).await.map(|_| ());
+            let done = rt::run(sql, rt::WRITE, &[]).await.map(|_| ());
             done.map_err(|e| crate::sql_failure_of(&e).unwrap().clone())
         }
         for generated in [false, true] {
@@ -1474,7 +1468,7 @@ mod tests {
             ..OPTIONS
         };
         let generated = transaction(&ctx, SQLITE, &unmarked, |_| async {
-            rt::run("DELETE", &rt::WRITE, &[])
+            rt::run("DELETE", rt::WRITE, &[])
                 .await
                 .map(|_| ())
                 .map_err(|e| SqlFailure::new(e.to_string()))
@@ -1483,7 +1477,7 @@ mod tests {
         clock.advance(5000);
         let select = rt::query(
             "SELECT",
-            &rt::Options {
+            rt::Options {
                 write: false,
                 db: Some("log"),
             },
@@ -1517,7 +1511,7 @@ mod tests {
         .unwrap();
         async fn read(ctx: &ExecutionContext, db: Option<&'static str>) -> Result<(), String> {
             let options = rt::Options { write: false, db };
-            let rows = rt::query("SELECT", &options, &["a"], &[], |_| Ok(()));
+            let rows = rt::query("SELECT", options, &["a"], &[], |_| Ok(()));
             let done = with_ambient_context(ctx, rows).await;
             done.map(|_| ()).map_err(|e| e.to_string())
         }
@@ -1546,7 +1540,7 @@ mod tests {
 
         // A write that returns rows is a write: it runs on the writer.
         transaction(&ctx, SQLITE, &OPTIONS, |_| async {
-            let insert = rt::query("INSERT … RETURNING a", &rt::WRITE, &["a"], &[], |_| Ok(()));
+            let insert = rt::query("INSERT … RETURNING a", rt::WRITE, &["a"], &[], |_| Ok(()));
             insert
                 .await
                 .map(|_| ())
@@ -1609,11 +1603,11 @@ mod tests {
 
     #[tokio::test]
     async fn generated_code_without_a_context_says_what_to_do() {
-        let e = rt::run("INSERT", &rt::WRITE, &[]).await.unwrap_err();
+        let e = rt::run("INSERT", rt::WRITE, &[]).await.err().unwrap();
         assert!(e.to_string().contains("with_ambient_context"));
         let (ctx, _) = stubbed(&[]);
         let spawned = with_ambient_context(&ctx, async {
-            tokio::spawn(rt::query("SELECT", &rt::READ, &[], &[], |_| Ok(())))
+            tokio::spawn(rt::query("SELECT", rt::READ, &[], &[], |_| Ok(())))
                 .await
                 .unwrap()
         });
@@ -1631,10 +1625,10 @@ mod tests {
         send(ctx.clone());
         send(with_ambient_context(
             &ctx,
-            rt::query_opt("SELECT", &rt::READ, &[], &[&name], |_| Ok(())),
+            rt::query_opt("SELECT", rt::READ, &[], &[&name], |_| Ok(())),
         ));
         send(transaction(&ctx, SQLITE, &OPTIONS, |_| async {
-            rt::run("INSERT", &rt::WRITE, &[&name])
+            rt::run("INSERT", rt::WRITE, &[&name])
                 .await
                 .map_err(|e| SqlFailure::new(e.to_string()))?;
             Ok::<_, SqlFailure>(())
@@ -1692,13 +1686,13 @@ mod tests {
         let out = transaction(&ctx, SQLITE, &OPTIONS, |_| async {
             // A function that holds `ctx`, and knows nothing of its caller's transaction.
             transaction(&ctx, SQLITE, &OPTIONS, |_| async {
-                rt::run("INSERT 1", &rt::WRITE, &[])
+                rt::run("INSERT 1", rt::WRITE, &[])
                     .await
                     .map(|_| ())
                     .map_err(|_| SqlFailure::new("1"))
             })
             .await?;
-            with_ambient_context(&ctx, rt::run("INSERT 2", &rt::WRITE, &[]))
+            with_ambient_context(&ctx, rt::run("INSERT 2", rt::WRITE, &[]))
                 .await
                 .map_err(|_| SqlFailure::new("2"))?;
             write(&ctx, "INSERT 3").await?;
@@ -1720,7 +1714,7 @@ mod tests {
         assert_eq!(take(&log), ["after"]);
         // A narrower scope stays one.
         let refused = transaction(&ctx, SQLITE, &OPTIONS, |_| async {
-            with_ambient_context(&ctx.with_read_only(), rt::run("INSERT", &rt::WRITE, &[]))
+            with_ambient_context(&ctx.with_read_only(), rt::run("INSERT", rt::WRITE, &[]))
                 .await
                 .map(|_| ())
                 .map_err(|e| crate::sql_failure_of(&e).unwrap().clone())
@@ -1763,14 +1757,14 @@ mod tests {
         };
         transaction(&of(None), SQLITE, &OPTIONS, |_| async {
             transaction(&of(Some("log")), SQLITE, &OPTIONS, |_| async {
-                rt::run("INSERT", &rt::WRITE, &[])
+                rt::run("INSERT", rt::WRITE, &[])
                     .await
                     .map(|_| ())
                     .map_err(|_| SqlFailure::new("log"))
             })
             .await?;
             transaction(&of(None), SQLITE, &OPTIONS, |_| async {
-                rt::run("INSERT", &rt::WRITE, &[])
+                rt::run("INSERT", rt::WRITE, &[])
                     .await
                     .map(|_| ())
                     .map_err(|_| SqlFailure::new("main"))

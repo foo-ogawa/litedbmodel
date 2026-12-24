@@ -180,12 +180,21 @@ mod imp {
         }
     }
 
+    /// The authored name of a field: its own, or the one written where Rust spells it in snake_case.
+    macro_rules! authored {
+        ($f:ident) => {
+            stringify!($f)
+        };
+        ($f:ident $name:literal) => {
+            $name
+        };
+    }
     macro_rules! impl_to_compare {
-        ($($m:ident)::+ { $($f:ident),+ $(,)? }) => {
+        ($($m:ident)::+ { $($f:ident $(=> $name:literal)?),+ $(,)? }) => {
             impl ToCompare for $($m)::+ {
                 fn to_compare(&self) -> J {
                     let mut o = Map::new();
-                    $( o.insert(stringify!($f).to_string(), self.$f.to_compare()); )+
+                    $( o.insert(authored!($f $($name)?).to_string(), self.$f.to_compare()); )+
                     J::Object(o)
                 }
             }
@@ -380,8 +389,8 @@ mod imp {
     });
     impl_to_compare!(pg::UsersWithFilteredRelationsRow {
         id,
-        latestNote,
-        livePosts,
+        latest_note => "latestNote",
+        live_posts => "livePosts",
         name,
         notes
     });
@@ -418,8 +427,8 @@ mod imp {
     });
     impl_to_compare!(my::UsersWithFilteredRelationsRow {
         id,
-        latestNote,
-        livePosts,
+        latest_note => "latestNote",
+        live_posts => "livePosts",
         name,
         notes
     });
@@ -442,13 +451,9 @@ mod imp {
         body,
         id
     });
-    impl_to_compare!(pg::WriteSummary {
+    impl_to_compare!(litedbmodel_runtime::WriteSummary {
         changes,
-        lastInsertRowid
-    });
-    impl_to_compare!(my::WriteSummary {
-        changes,
-        lastInsertRowid
+        last_insert_rowid => "lastInsertRowid"
     });
     impl_to_compare!(pg::CreatePostReturningRow { id, title });
     impl_to_compare!(my::CreatePostReturningRow { id, title });
@@ -504,10 +509,10 @@ mod imp {
     }
     /// An optional predicate input (Feed's `status` / `since`): absent or JSON null ⇒ None (the SKIP-drop
     /// case) — the same nil the go `optStr` yields.
-    fn in_opt_str(o: &J, k: &str) -> Option<String> {
+    fn in_opt_str<'a>(o: &'a J, k: &str) -> Option<&'a str> {
         match o.get(k) {
             None | Some(J::Null) => None,
-            Some(v) => v.as_str().map(str::to_string),
+            Some(v) => v.as_str(),
         }
     }
     /// The INT twin of `in_opt_str` (PagedFeed's `minId` cursor) — the go `optI64`.
@@ -593,9 +598,9 @@ mod imp {
         ("postsTop", |pg, _input| {
             Box::pin(async move {
                 if pg {
-                    pg::postsTop().await.map(|r| r.to_compare())
+                    pg::posts_top().await.map(|r| r.to_compare())
                 } else {
-                    my::postsTop().await.map(|r| r.to_compare())
+                    my::posts_top().await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -613,9 +618,9 @@ mod imp {
             Box::pin(async move {
                 let ids = in_i64s(input, "ids");
                 if pg {
-                    pg::postsByIds(ids).await.map(|r| r.to_compare())
+                    pg::posts_by_ids(ids).await.map(|r| r.to_compare())
                 } else {
-                    my::postsByIds(ids).await.map(|r| r.to_compare())
+                    my::posts_by_ids(ids).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -629,9 +634,9 @@ mod imp {
                     in_i64(input, "offset"),
                 );
                 if pg {
-                    pg::pagedFeed(a, m, s, l, o).await.map(|r| r.to_compare())
+                    pg::paged_feed(a, m, s, l, o).await.map(|r| r.to_compare())
                 } else {
-                    my::pagedFeed(a, m, s, l, o).await.map(|r| r.to_compare())
+                    my::paged_feed(a, m, s, l, o).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -653,9 +658,9 @@ mod imp {
             Box::pin(async move {
                 let (a, s) = (in_opt_i64(input, "authorId"), in_opt_str(input, "status"));
                 if pg {
-                    pg::optionalOnlyFeed(a, s).await.map(|r| r.to_compare())
+                    pg::optional_only_feed(a, s).await.map(|r| r.to_compare())
                 } else {
-                    my::optionalOnlyFeed(a, s).await.map(|r| r.to_compare())
+                    my::optional_only_feed(a, s).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -667,9 +672,9 @@ mod imp {
                     in_i64(input, "limit"),
                 );
                 if pg {
-                    pg::quotedOrderFeed(a, m, l).await.map(|r| r.to_compare())
+                    pg::quoted_order_feed(a, m, l).await.map(|r| r.to_compare())
                 } else {
-                    my::quotedOrderFeed(a, m, l).await.map(|r| r.to_compare())
+                    my::quoted_order_feed(a, m, l).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -677,9 +682,9 @@ mod imp {
             Box::pin(async move {
                 let s = in_opt_str(input, "status");
                 if pg {
-                    pg::quotedWhereOrderFeed(s).await.map(|r| r.to_compare())
+                    pg::quoted_where_order_feed(s).await.map(|r| r.to_compare())
                 } else {
-                    my::quotedWhereOrderFeed(s).await.map(|r| r.to_compare())
+                    my::quoted_where_order_feed(s).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -687,18 +692,18 @@ mod imp {
             Box::pin(async move {
                 let s = in_opt_str(input, "status");
                 if pg {
-                    pg::viewFeed(s).await.map(|r| r.to_compare())
+                    pg::view_feed(s).await.map(|r| r.to_compare())
                 } else {
-                    my::viewFeed(s).await.map(|r| r.to_compare())
+                    my::view_feed(s).await.map(|r| r.to_compare())
                 }
             })
         }),
         ("usersWithPosts", |pg, _input| {
             Box::pin(async move {
                 if pg {
-                    pg::usersWithPosts().await.map(|r| r.to_compare())
+                    pg::users_with_posts().await.map(|r| r.to_compare())
                 } else {
-                    my::usersWithPosts().await.map(|r| r.to_compare())
+                    my::users_with_posts().await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -706,18 +711,18 @@ mod imp {
             Box::pin(async move {
                 let s = in_i64(input, "siteId");
                 if pg {
-                    pg::racksWithBins(s).await.map(|r| r.to_compare())
+                    pg::racks_with_bins(s).await.map(|r| r.to_compare())
                 } else {
-                    my::racksWithBins(s).await.map(|r| r.to_compare())
+                    my::racks_with_bins(s).await.map(|r| r.to_compare())
                 }
             })
         }),
         ("postsWithAuthor", |pg, _input| {
             Box::pin(async move {
                 if pg {
-                    pg::postsWithAuthor().await.map(|r| r.to_compare())
+                    pg::posts_with_author().await.map(|r| r.to_compare())
                 } else {
-                    my::postsWithAuthor().await.map(|r| r.to_compare())
+                    my::posts_with_author().await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -734,20 +739,20 @@ mod imp {
             Box::pin(async move {
                 let a = in_i64(input, "authorId");
                 if pg {
-                    pg::notesByAuthor(a).await.map(|r| r.to_compare())
+                    pg::notes_by_author(a).await.map(|r| r.to_compare())
                 } else {
-                    my::notesByAuthor(a).await.map(|r| r.to_compare())
+                    my::notes_by_author(a).await.map(|r| r.to_compare())
                 }
             })
         }),
         ("usersWithFilteredRelations", |pg, _input| {
             Box::pin(async move {
                 if pg {
-                    pg::usersWithFilteredRelations()
+                    pg::users_with_filtered_relations()
                         .await
                         .map(|r| r.to_compare())
                 } else {
-                    my::usersWithFilteredRelations()
+                    my::users_with_filtered_relations()
                         .await
                         .map(|r| r.to_compare())
                 }
@@ -763,9 +768,13 @@ mod imp {
                     in_opt_str(input, "createdAt"),
                 );
                 if pg {
-                    pg::createPost(id, a, t, s, c).await.map(|r| r.to_compare())
+                    pg::create_post(id, a, t, s, c)
+                        .await
+                        .map(|r| r.to_compare())
                 } else {
-                    my::createPost(id, a, t, s, c).await.map(|r| r.to_compare())
+                    my::create_post(id, a, t, s, c)
+                        .await
+                        .map(|r| r.to_compare())
                 }
             })
         }),
@@ -773,9 +782,9 @@ mod imp {
             Box::pin(async move {
                 let (t, id) = (in_opt_str(input, "title"), in_i64(input, "id"));
                 if pg {
-                    pg::renamePost(t, id).await.map(|r| r.to_compare())
+                    pg::rename_post(t, id).await.map(|r| r.to_compare())
                 } else {
-                    my::renamePost(t, id).await.map(|r| r.to_compare())
+                    my::rename_post(t, id).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -783,9 +792,9 @@ mod imp {
             Box::pin(async move {
                 let id = in_i64(input, "id");
                 if pg {
-                    pg::removePost(id).await.map(|r| r.to_compare())
+                    pg::remove_post(id).await.map(|r| r.to_compare())
                 } else {
-                    my::removePost(id).await.map(|r| r.to_compare())
+                    my::remove_post(id).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -799,11 +808,11 @@ mod imp {
                     in_opt_str(input, "createdAt"),
                 );
                 if pg {
-                    pg::createPostReturning(id, a, t, s, c)
+                    pg::create_post_returning(id, a, t, s, c)
                         .await
                         .map(|r| r.to_compare())
                 } else {
-                    my::createPostReturning(id, a, t, s, c)
+                    my::create_post_returning(id, a, t, s, c)
                         .await
                         .map(|r| r.to_compare())
                 }
@@ -813,9 +822,13 @@ mod imp {
             Box::pin(async move {
                 let (t, id) = (in_opt_str(input, "title"), in_i64(input, "id"));
                 if pg {
-                    pg::renamePostReturning(t, id).await.map(|r| r.to_compare())
+                    pg::rename_post_returning(t, id)
+                        .await
+                        .map(|r| r.to_compare())
                 } else {
-                    my::renamePostReturning(t, id).await.map(|r| r.to_compare())
+                    my::rename_post_returning(t, id)
+                        .await
+                        .map(|r| r.to_compare())
                 }
             })
         }),
@@ -823,9 +836,9 @@ mod imp {
             Box::pin(async move {
                 let id = in_i64(input, "id");
                 if pg {
-                    pg::removePostReturning(id).await.map(|r| r.to_compare())
+                    pg::remove_post_returning(id).await.map(|r| r.to_compare())
                 } else {
-                    my::removePostReturning(id).await.map(|r| r.to_compare())
+                    my::remove_post_returning(id).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -833,9 +846,9 @@ mod imp {
             Box::pin(async move {
                 let (d, t) = (in_opt_str(input, "docId"), in_opt_str(input, "title"));
                 if pg {
-                    pg::createDoc(d, t).await.map(|r| r.to_compare())
+                    pg::create_doc(d, t).await.map(|r| r.to_compare())
                 } else {
-                    my::createDoc(d, t).await.map(|r| r.to_compare())
+                    my::create_doc(d, t).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -847,9 +860,9 @@ mod imp {
                     in_opt_str(input, "sku"),
                 );
                 if pg {
-                    pg::createLine(o, l, s).await.map(|r| r.to_compare())
+                    pg::create_line(o, l, s).await.map(|r| r.to_compare())
                 } else {
-                    my::createLine(o, l, s).await.map(|r| r.to_compare())
+                    my::create_line(o, l, s).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -857,11 +870,11 @@ mod imp {
             Box::pin(async move {
                 let (s, a) = (in_opt_str(input, "status"), in_i64(input, "authorId"));
                 if pg {
-                    pg::restatusPostsReturning(s, a)
+                    pg::restatus_posts_returning(s, a)
                         .await
                         .map(|r| r.to_compare())
                 } else {
-                    my::restatusPostsReturning(s, a)
+                    my::restatus_posts_returning(s, a)
                         .await
                         .map(|r| r.to_compare())
                 }
@@ -871,11 +884,11 @@ mod imp {
             Box::pin(async move {
                 let a = in_i64(input, "authorId");
                 if pg {
-                    pg::removePostsByAuthorReturning(a)
+                    pg::remove_posts_by_author_returning(a)
                         .await
                         .map(|r| r.to_compare())
                 } else {
-                    my::removePostsByAuthorReturning(a)
+                    my::remove_posts_by_author_returning(a)
                         .await
                         .map(|r| r.to_compare())
                 }
@@ -884,9 +897,9 @@ mod imp {
         ("typedRows", |pg, _input| {
             Box::pin(async move {
                 if pg {
-                    pg::typedRows().await.map(|r| r.to_compare())
+                    pg::typed_rows().await.map(|r| r.to_compare())
                 } else {
-                    my::typedRows().await.map(|r| r.to_compare())
+                    my::typed_rows().await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -894,9 +907,9 @@ mod imp {
             Box::pin(async move {
                 let ids = in_i64s(input, "ids");
                 if pg {
-                    pg::removeTags(ids).await.map(|r| r.to_compare())
+                    pg::remove_tags(ids).await.map(|r| r.to_compare())
                 } else {
-                    my::removeTags(ids).await.map(|r| r.to_compare())
+                    my::remove_tags(ids).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -904,16 +917,16 @@ mod imp {
             Box::pin(async move {
                 let ids = in_i64s(input, "ids");
                 if pg {
-                    pg::removeTagsReturning(ids).await.map(|r| r.to_compare())
+                    pg::remove_tags_returning(ids).await.map(|r| r.to_compare())
                 } else {
-                    my::removeTagsReturning(ids).await.map(|r| r.to_compare())
+                    my::remove_tags_returning(ids).await.map(|r| r.to_compare())
                 }
             })
         }),
         ("createTags", |pg, input| {
             Box::pin(async move {
                 if pg {
-                    pg::createTags(
+                    pg::create_tags(
                         in_opt_i64s(input, "rows_id"),
                         in_opt_i64s(input, "rows_post_id"),
                         in_opt_strs(input, "rows_label"),
@@ -926,17 +939,17 @@ mod imp {
                         .map(|r| my::CreateTagsRecord {
                             id: in_opt_i64(r, "id"),
                             post_id: in_opt_i64(r, "post_id"),
-                            label: in_opt_str(r, "label"),
+                            label: in_opt_str(r, "label").map(str::to_string),
                         })
                         .collect();
-                    my::createTags(rows).await.map(|r| r.to_compare())
+                    my::create_tags(rows).await.map(|r| r.to_compare())
                 }
             })
         }),
         ("createTagsReturning", |pg, input| {
             Box::pin(async move {
                 if pg {
-                    pg::createTagsReturning(
+                    pg::create_tags_returning(
                         in_opt_i64s(input, "rows_id"),
                         in_opt_i64s(input, "rows_post_id"),
                         in_opt_strs(input, "rows_label"),
@@ -949,17 +962,19 @@ mod imp {
                         .map(|r| my::CreateTagsReturningRecord {
                             id: in_opt_i64(r, "id"),
                             post_id: in_opt_i64(r, "post_id"),
-                            label: in_opt_str(r, "label"),
+                            label: in_opt_str(r, "label").map(str::to_string),
                         })
                         .collect();
-                    my::createTagsReturning(rows).await.map(|r| r.to_compare())
+                    my::create_tags_returning(rows)
+                        .await
+                        .map(|r| r.to_compare())
                 }
             })
         }),
         ("relabelTagsReturning", |pg, input| {
             Box::pin(async move {
                 if pg {
-                    pg::relabelTagsReturning(
+                    pg::relabel_tags_returning(
                         in_opt_i64s(input, "rows_id"),
                         in_opt_strs(input, "rows_label"),
                     )
@@ -970,10 +985,12 @@ mod imp {
                         .iter()
                         .map(|r| my::RelabelTagsReturningRecord {
                             id: in_opt_i64(r, "id"),
-                            label: in_opt_str(r, "label"),
+                            label: in_opt_str(r, "label").map(str::to_string),
                         })
                         .collect();
-                    my::relabelTagsReturning(rows).await.map(|r| r.to_compare())
+                    my::relabel_tags_returning(rows)
+                        .await
+                        .map(|r| r.to_compare())
                 }
             })
         }),
@@ -981,9 +998,9 @@ mod imp {
             Box::pin(async move {
                 let (b, id) = (in_opt_str(input, "body"), in_i64(input, "id"));
                 if pg {
-                    pg::renameNote(b, id).await.map(|r| r.to_compare())
+                    pg::rename_note(b, id).await.map(|r| r.to_compare())
                 } else {
-                    my::renameNote(b, id).await.map(|r| r.to_compare())
+                    my::rename_note(b, id).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -991,9 +1008,9 @@ mod imp {
             Box::pin(async move {
                 let id = in_i64(input, "id");
                 if pg {
-                    pg::removeNote(id).await.map(|r| r.to_compare())
+                    pg::remove_note(id).await.map(|r| r.to_compare())
                 } else {
-                    my::removeNote(id).await.map(|r| r.to_compare())
+                    my::remove_note(id).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -1001,16 +1018,16 @@ mod imp {
             Box::pin(async move {
                 let ids = in_i64s(input, "ids");
                 if pg {
-                    pg::removeNotes(ids).await.map(|r| r.to_compare())
+                    pg::remove_notes(ids).await.map(|r| r.to_compare())
                 } else {
-                    my::removeNotes(ids).await.map(|r| r.to_compare())
+                    my::remove_notes(ids).await.map(|r| r.to_compare())
                 }
             })
         }),
         ("renameNotes", |pg, input| {
             Box::pin(async move {
                 if pg {
-                    pg::renameNotes(
+                    pg::rename_notes(
                         in_opt_i64s(input, "rows_id"),
                         in_opt_strs(input, "rows_body"),
                     )
@@ -1020,47 +1037,47 @@ mod imp {
                     let rows = in_records(input)
                         .iter()
                         .map(|r| my::RenameNotesRecord {
-                            body: in_opt_str(r, "body"),
+                            body: in_opt_str(r, "body").map(str::to_string),
                             id: in_opt_i64(r, "id"),
                         })
                         .collect();
-                    my::renameNotes(rows).await.map(|r| r.to_compare())
+                    my::rename_notes(rows).await.map(|r| r.to_compare())
                 }
             })
         }),
         ("createStamps", |pg, input| {
             Box::pin(async move {
                 if pg {
-                    pg::createStamps(in_opt_i64s(input, "rows_id"), in_opt_strs(input, "rows_at"))
+                    pg::create_stamps(in_opt_i64s(input, "rows_id"), in_opt_strs(input, "rows_at"))
                         .await
                         .map(|r| r.to_compare())
                 } else {
                     let rows = in_records(input)
                         .iter()
                         .map(|r| my::CreateStampsRecord {
-                            at: in_opt_str(r, "at"),
+                            at: in_opt_str(r, "at").map(str::to_string),
                             id: in_opt_i64(r, "id"),
                         })
                         .collect();
-                    my::createStamps(rows).await.map(|r| r.to_compare())
+                    my::create_stamps(rows).await.map(|r| r.to_compare())
                 }
             })
         }),
         ("moveStamps", |pg, input| {
             Box::pin(async move {
                 if pg {
-                    pg::moveStamps(in_opt_i64s(input, "rows_id"), in_opt_strs(input, "rows_at"))
+                    pg::move_stamps(in_opt_i64s(input, "rows_id"), in_opt_strs(input, "rows_at"))
                         .await
                         .map(|r| r.to_compare())
                 } else {
                     let rows = in_records(input)
                         .iter()
                         .map(|r| my::MoveStampsRecord {
-                            at: in_opt_str(r, "at"),
+                            at: in_opt_str(r, "at").map(str::to_string),
                             id: in_opt_i64(r, "id"),
                         })
                         .collect();
-                    my::moveStamps(rows).await.map(|r| r.to_compare())
+                    my::move_stamps(rows).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -1068,9 +1085,9 @@ mod imp {
             Box::pin(async move {
                 let at = in_opt_str(input, "at").expect("at");
                 if pg {
-                    pg::stampsAt(at).await.map(|r| r.to_compare())
+                    pg::stamps_at(at).await.map(|r| r.to_compare())
                 } else {
-                    my::stampsAt(at).await.map(|r| r.to_compare())
+                    my::stamps_at(at).await.map(|r| r.to_compare())
                 }
             })
         }),
@@ -1078,9 +1095,9 @@ mod imp {
             Box::pin(async move {
                 let times = in_opt_strs(input, "times").into_iter().flatten().collect();
                 if pg {
-                    pg::stampsIn(times).await.map(|r| r.to_compare())
+                    pg::stamps_in(times).await.map(|r| r.to_compare())
                 } else {
-                    my::stampsIn(times).await.map(|r| r.to_compare())
+                    my::stamps_in(times).await.map(|r| r.to_compare())
                 }
             })
         }),

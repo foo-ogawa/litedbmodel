@@ -496,8 +496,7 @@ function pgBatchUpdate(table: string, keyCols: string[], updateCols: string[], k
  * Read the optional PRIMARY KEY descriptor ports of an Insert node (for the MySQL RETURNING
  * emulation). `pk` is a comma-separated column list (`'doc_id'` / `'order_id,line_no'`); `autoInc`
  * names the single AUTO_INCREMENT column, or is absent for a client-supplied PK. Absent `pk`
- * defaults to null (the emulation then keeps its legacy `WHERE id`/`LAST_INSERT_ID` path, so the
- * existing auto-increment-`id` corpus is unchanged).
+ * gives no hint, and the emulation rejects the write: its rows could not be identified.
  */
 export function pkPort(ports: Record<string, unknown>): { columns: readonly string[]; autoInc: string | null } | undefined {
   const pk = stringPort(ports, 'pk');

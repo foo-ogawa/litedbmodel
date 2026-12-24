@@ -126,7 +126,12 @@ func only(ctx context.Context, opts *Options, sql string, cols []string, args []
 }
 
 // Exec runs a write that yields no rows. It needs a transaction.
-func Exec(ctx context.Context, opts *Options, sql string, args ...any) (RunInfo, error) {
+func Exec(ctx context.Context, opts *Options, sql string, args ...any) (wire.WriteSummary, error) {
+	info, err := exec(ctx, opts, sql, args)
+	return wire.WriteSummary(info), err
+}
+
+func exec(ctx context.Context, opts *Options, sql string, args []any) (RunInfo, error) {
 	bound, err := leafBindingOf(ctx)
 	if err != nil {
 		return RunInfo{}, err

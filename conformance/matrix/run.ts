@@ -18,10 +18,13 @@ const ROOT = join(HERE, '..', '..');
 const OUT = join(ROOT, 'conformance', '.generated-livedb', 'matrix');
 const EXEC = join(HERE, 'exec');
 
-/** `src/` は CommonJS のパッケージの下にあるので、ESM だけの behavior-contracts を読めるように束ねる。 */
-function bundle(entry: string, outfile: string): void {
+/**
+ * `src/` は CommonJS のパッケージの下にあるので、ESM だけの behavior-contracts を読めるように束ねる。
+ * 一緒に束ねた物は、runtime を 1 つだけ持つ（実行役が結んだ文脈を、生成コードが読む）。
+ */
+function bundle(entryPoints: Record<string, string>, outdir: string): void {
   buildSync({
-    entryPoints: [entry], outfile, bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'error', tsconfig: join(ROOT, 'conformance', 'tsconfig.json'),
+    entryPoints, outdir, outExtension: { '.js': '.mjs' }, splitting: true, bundle: true, platform: 'node', format: 'esm', target: 'node22', logLevel: 'error', tsconfig: join(ROOT, 'conformance', 'tsconfig.json'),
     alias: { 'litedbmodel/scp': join(ROOT, 'src', 'scp', 'index.ts') },
     external: ['better-sqlite3', 'pg', 'mysql2', 'mysql2/promise', 'behavior-contracts', 'typescript', 'libpg-query'],
     banner: { js: "import { createRequire as _createRequire } from 'node:module'; const require = _createRequire(import.meta.url);" },
@@ -42,13 +45,12 @@ function run(what: string, command: string, args: readonly string[], options: { 
 export function runMatrix(livedb: readonly string[] = []): boolean {
   mkdirSync(OUT, { recursive: true });
   const tools = join(ROOT, 'conformance', '.generated-livedb');
-  bundle(join(HERE, 'build.ts'), join(tools, 'matrix-build.mjs'));
-  bundle(join(HERE, 'report.ts'), join(tools, 'matrix-report.mjs'));
-  bundle(join(EXEC, 'run.ts'), join(tools, 'matrix-run.mjs'));
+  bundle({ 'matrix-build': join(HERE, 'build.ts'), 'matrix-report': join(HERE, 'report.ts') }, tools);
   if (!run('生成', 'node', [join(tools, 'matrix-build.mjs'), OUT])) return false;
-  for (const d of ['sqlite', 'postgres', 'mysql']) bundle(join(OUT, 'ts', `${d}.ts`), join(OUT, 'ts', `${d}.mjs`));
+  const modules = join(OUT, 'ts');
+  bundle({ run: join(EXEC, 'run.ts'), ...Object.fromEntries(['sqlite', 'postgres', 'mysql'].map((d) => [d, join(modules, `${d}.ts`)])) }, modules);
 
-  const ts = [join(tools, 'matrix-run.mjs'), OUT, join(OUT, 'ts')];
+  const ts = [join(modules, 'run.mjs'), OUT, modules];
   if (!run('表を作る', 'node', [...ts, 'create'])) return false;
   const into = (lang: string): string => join(OUT, `${lang}.jsonl`);
   const legs = [

@@ -775,7 +775,7 @@ def _qmark_to_pyformat(sql: str) -> str:
 def _parse_pk_hint(hint_region: str):
     """Parse the ` /*scp:pk=col1,col2;ai=<col|>[;conflict=cols]*/` PK hint.
 
-    Returns ``(pk_columns, auto_inc_or_empty)``. Absent hint → ``([], "")`` (legacy path).
+    Returns ``(pk_columns, auto_inc_or_empty)``. Absent hint → ``([], "")``: the caller rejects the write.
     """
     hm = _PK_HINT_PARSE_RE.search(hint_region)
     if hm is None:

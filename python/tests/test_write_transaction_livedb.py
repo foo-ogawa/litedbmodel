@@ -386,7 +386,7 @@ def test_no_failure_leaves_a_transaction_open(db):
     """After each, a statement of the application's own on the same pool is committed by itself."""
     failures = {
         "count": lambda: rt.exactly_one(rt.query(f"SELECT id FROM {T}", (), ("id",))),
-        "type": lambda: rt.to_int("x", "Row", "id", "int"),
+        "type": lambda: rt.to_int("x", "Row", "id"),
         "constraint": lambda: _insert(4, "a"),
         "refused": lambda: with_writer(lambda: _insert(4)),
         "app": lambda: {}["app"],

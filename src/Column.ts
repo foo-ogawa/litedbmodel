@@ -646,12 +646,12 @@ export class Values<Model> {
  * @category Column
  */
 export class Conditions<Model> {
-  private conds: CondElement[] = [];
+  private conds: CondElementOf<any>[] = [];
 
   /**
    * Create a Conditions builder, optionally with initial conditions.
    */
-  constructor(initial?: Conds) {
+  constructor(initial?: CondsOf<any>) {
     if (initial) {
       this.conds = [...initial];
     }
@@ -661,7 +661,7 @@ export class Conditions<Model> {
    * Add a type-safe column equality condition.
    */
   add<V>(column: Column<V, Model>, value: V | null | undefined): this {
-    this.conds.push([column, value] as Cond);
+    this.conds.push([column, value] as CondOf<any>);
     return this;
   }
 
@@ -670,9 +670,9 @@ export class Conditions<Model> {
    */
   addRaw(condition: string, value?: unknown): this {
     if (value !== undefined) {
-      this.conds.push([condition, value] as Cond);
+      this.conds.push([condition, value] as CondOf<any>);
     } else {
-      this.conds.push([condition] as Cond);
+      this.conds.push([condition] as CondOf<any>);
     }
     return this;
   }
@@ -691,10 +691,10 @@ export class Conditions<Model> {
   addSql(fragment: SqlTypedFragment<any, Model>): this;
   addSql<V>(fragment: SqlTypedFragment<V, Model>, value?: V): this {
     if (value !== undefined) {
-      this.conds.push([fragment, value] as unknown as Cond);
+      this.conds.push([fragment, value] as unknown as CondOf<any>);
     } else {
       // Value-free condition (IS NULL, etc.) — push as direct SqlTypedFragment
-      this.conds.push(fragment as unknown as CondElement);
+      this.conds.push(fragment as unknown as CondElementOf<any>);
     }
     return this;
   }
@@ -702,7 +702,7 @@ export class Conditions<Model> {
   /**
    * Add an OR condition group.
    */
-  or(...condGroups: readonly Conds[]): this {
+  or(...condGroups: readonly CondsOf<any>[]): this {
     this.conds.push({ _type: 'or', conditions: condGroups });
     return this;
   }
@@ -710,7 +710,7 @@ export class Conditions<Model> {
   /**
    * Build the final array for use with find/count/delete.
    */
-  build(): Conds {
+  build(): CondsOf<any> {
     return this.conds;
   }
 
@@ -837,18 +837,6 @@ export function pairsToRecord(
 // ============================================
 
 /**
- * Single condition tuple (legacy, accepts any Column).
- * @deprecated Use CondOf<M> for type-safe conditions
- * @internal
- */
-export type Cond = 
-  | readonly [Column<any, any>, unknown]
-  | readonly [Column<any, any>[], unknown[][]]  // Composite key IN: [[Col1, Col2], [[v1, v2], [v3, v4]]]
-  | readonly [SqlTypedFragment<any, any>, unknown]  // sql tag tuple: [sql`${Col} > ?`, value]
-  | readonly [string, unknown]
-  | readonly [string];
-
-/**
  * Extract instance type from a model class type.
  * If M is already an instance type, returns M unchanged.
  * @internal
@@ -881,16 +869,6 @@ export type CondOf<M> =
   | readonly [string];
 
 /**
- * OR condition marker (legacy)
- * @deprecated Use OrCondOf<M> for type-safe OR conditions
- * @internal
- */
-export interface OrCond {
-  readonly _type: 'or';
-  readonly conditions: readonly Conds[];
-}
-
-/**
  * Type-safe OR condition marker for a specific model.
  * @typeParam M - The model class type
  * @internal
@@ -899,13 +877,6 @@ export interface OrCondOf<M> {
   readonly _type: 'or';
   readonly conditions: readonly CondsOf<M>[];
 }
-
-/**
- * Condition element (single condition, OR group, or SKIP) - legacy
- * @deprecated Use CondElementOf<M> for type-safe conditions
- * @internal
- */
-export type CondElement = Cond | OrCond | SkipType | SqlCondition | SqlTypedFragment | SqlFragment;
 
 /**
  * Type-safe condition element for a specific model.
@@ -919,13 +890,6 @@ export type CondElementOf<M> =
   | SqlCondition<ModelInstance<M>>    // Pattern B / value-free condition
   | SqlTypedFragment<any, ModelInstance<M>>  // Value-free condition (IS NULL)
   | SqlFragment;                      // General sql fragment as condition
-
-/**
- * Array of condition elements (legacy).
- * @deprecated Use CondsOf<M> for type-safe conditions
- * @internal
- */
-export type Conds = readonly CondElement[];
 
 /**
  * Type-safe array of condition elements for a specific model.
@@ -959,7 +923,7 @@ export function createOrCond<M>(condGroups: readonly CondsOf<M>[]): OrCondOf<M> 
  * Check if a condition element is an OR condition
  * @internal
  */
-export function isOrCond(cond: CondElement | CondElementOf<any>): cond is OrCond | OrCondOf<any> {
+export function isOrCond(cond: CondElementOf<any>): cond is OrCondOf<any> {
   return typeof cond === 'object' && cond !== null && '_type' in cond && cond._type === 'or';
 }
 
@@ -985,7 +949,7 @@ function withoutValue(text: string): [string, unknown] {
  * Convert a single condition to key-value pair.
  * Returns null if the condition should be skipped.
  */
-function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: string): [string, unknown] | null {
+function condToKeyValue(cond: CondOf<any>, typeCast?: DriverTypeCast, qualifier?: string): [string, unknown] | null {
   // A column key names the column through `qualifier` when the statement aliases its table.
   const nameOf = (c: Column<any, any>): string => (qualifier === undefined ? c.columnName : `${qualifier}.${c.columnName}`);
   if (cond.length === 1) {
@@ -1061,7 +1025,7 @@ function sqlFragmentToKeyValue(
 
 // @implements FR-701
 export function condsToRecord(
-  conditions: Conds,
+  conditions: CondsOf<any>,
   typeCast?: DriverTypeCast,
   qualifier?: string
 ): Record<string, unknown> {
@@ -1075,7 +1039,7 @@ export function condsToRecord(
       continue;
     }
     if (isOrCond(cond)) {
-      const orGroups = cond.conditions.map(group => condsToRecord(group as Conds, typeCast, qualifier));
+      const orGroups = cond.conditions.map(group => condsToRecord(group as CondsOf<any>, typeCast, qualifier));
       putCondition(result, '__or__', orGroups as ConditionValue);
     } else if (isAnySqlFragment(cond)) {
       // Direct SqlCondition / SqlFragment / SqlTypedFragment as condition element
@@ -1085,7 +1049,7 @@ export function condsToRecord(
         putCondition(result, key, value as ConditionValue);
       }
     } else {
-      const kv = condToKeyValue(cond as Cond, typeCast, qualifier);
+      const kv = condToKeyValue(cond as CondOf<any>, typeCast, qualifier);
       if (kv === null) continue;
       const [key, value] = kv;
       putCondition(result, key, value as ConditionValue);

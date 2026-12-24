@@ -135,11 +135,11 @@ def _typed(rows):
     out = []
     for id, email, name in rows:
         if type(email) is not str:
-            email = rt.to_string(email, "UserRow", "email", "string")
+            email = rt.to_string(email, "UserRow", "email")
         if type(id) is not int:
-            id = rt.to_int(id, "UserRow", "id", "int")
+            id = rt.to_int(id, "UserRow", "id")
         if name is not None and type(name) is not str:
-            name = rt.to_string(name, "UserRow", "name", "opt(string)")
+            name = rt.opt_string(name, "UserRow", "name")
         out.append({"email": email, "id": id, "name": name})
     return out
 
@@ -433,12 +433,12 @@ def test_a_row_a_middleware_left_without_a_column(db):
     def scope():
         use(create_middleware(execute=lambda st, next_, sql, params: [{"id": 1}]))
         ((id_, email, name),) = rt.query(_SELECT, (), _COLS)
-        return id_, email, rt.to_string(name, "UserRow", "name", "opt(string)")
+        return id_, email, rt.opt_string(name, "UserRow", "name")
 
     id_, email, name = db.bound(lambda: with_middleware_scope(scope))
     assert (id_, name) == (1, None)
     with pytest.raises(rt.BehaviorError, match="email: required field is absent"):
-        rt.to_string(email, "UserRow", "email", "string")
+        rt.to_string(email, "UserRow", "email")
 
 
 @every_db
@@ -576,7 +576,7 @@ def test_values(db, via):
             db.ddl(f"DROP TABLE IF EXISTS {T}", f"CREATE TABLE {T} (id INTEGER, v{i} {ddl})",
                    f"INSERT INTO {T} VALUES (1, {literal}), (2, NULL)")
             (cell,), (null,) = db.bound(lambda: rt.query(f"SELECT v{i} FROM {T} ORDER BY id", (), (f"v{i}",)), ctx)
-            got = cell if read is None or type(cell) is type(value) else read(cell, "Row", "v", "opt(x)")
+            got = cell if read is None or type(cell) is type(value) else read(cell, "Row", "v")
             if got != value or type(got) is not type(value) or null is not None:
                 wrong.append((ddl, literal, got, value))
     finally:
@@ -647,9 +647,9 @@ def test_an_unsigned_integer_beyond_64_bits_is_a_mismatch(db, via):
         for (id_, v, w), number in zip(beyond, (2**63, 2**64 - 1)):
             assert (type(id_), type(w)) == (int, int) and type(v) is not int
             with pytest.raises(rt.BehaviorError) as e:
-                rt.to_int(v, "Row", "v", "opt(int)")
+                rt.opt_int(v, "Row", "v")
             assert (e.value.code, e.value.detail["actualWireType"], e.value.detail["rawValue"]) == ("TYPE_MISMATCH", "int", str(number))
-            assert rt.to_float(v, "Row", "v", "float") == float(number)
+            assert rt.to_float(v, "Row", "v") == float(number)
             assert raw_query(ctx, f"SELECT v FROM {T} WHERE v = ?", [v]) == [{"v": number}]
 
     try:
@@ -772,18 +772,18 @@ _UUID = "3f1c2f0e-0000-4000-8000-000000000001"
 @pytest.mark.parametrize(
     "type_, read, element, literal, want",
     [
-        ("TEXT", rt.to_string_list, "string", '{a,"b,c","","NULL","q\\"\\\\q",あ}', ["a", "b,c", "", "NULL", 'q"\\q', "あ"]),
-        ("INT", rt.to_int_list, "int", "{1,-2147483648}", [1, -(2**31)]),
-        ("BIGINT", rt.to_int_list, "int", "{9223372036854775807,-9223372036854775808}", [2**63 - 1, -(2**63)]),
-        ("NUMERIC", rt.to_string_list, "string", "{500.00,1.5,NaN}", ["500.00", "1.5", "NaN"]),
-        ("REAL", rt.to_float_list, "float", "{1.1,16777216}", [1.1, 16777216.0]),
-        ("DOUBLE PRECISION", rt.to_float_list, "float", "{1.1,2,-Infinity}", [1.1, 2.0, float("-inf")]),
-        ("BOOLEAN", rt.to_bool_list, "bool", "{t,f}", [True, False]),
-        ("TIMESTAMP", rt.to_string_list, "string", '{"2026-06-01 04:30:00.5",infinity}', ["2026-06-01 04:30:00.5", "infinity"]),
-        ("TIMESTAMPTZ", rt.to_string_list, "string", '{"2026-06-01 04:30:00.5+00"}', ["2026-06-01 04:30:00.5+00"]),
-        ("DATE", rt.to_string_list, "string", "{2026-06-01}", ["2026-06-01"]),
-        ("UUID", rt.to_string_list, "string", f"{{{_UUID}}}", [_UUID]),
-        ("JSONB", rt.to_string_list, "string", '{"{\\"a\\": [1, null]}",5}', ['{"a": [1, null]}', "5"]),
+        ("TEXT", rt.opt_string_list, "string", '{a,"b,c","","NULL","q\\"\\\\q",あ}', ["a", "b,c", "", "NULL", 'q"\\q', "あ"]),
+        ("INT", rt.opt_int_list, "int", "{1,-2147483648}", [1, -(2**31)]),
+        ("BIGINT", rt.opt_int_list, "int", "{9223372036854775807,-9223372036854775808}", [2**63 - 1, -(2**63)]),
+        ("NUMERIC", rt.opt_string_list, "string", "{500.00,1.5,NaN}", ["500.00", "1.5", "NaN"]),
+        ("REAL", rt.opt_float_list, "float", "{1.1,16777216}", [1.1, 16777216.0]),
+        ("DOUBLE PRECISION", rt.opt_float_list, "float", "{1.1,2,-Infinity}", [1.1, 2.0, float("-inf")]),
+        ("BOOLEAN", rt.opt_bool_list, "bool", "{t,f}", [True, False]),
+        ("TIMESTAMP", rt.opt_string_list, "string", '{"2026-06-01 04:30:00.5",infinity}', ["2026-06-01 04:30:00.5", "infinity"]),
+        ("TIMESTAMPTZ", rt.opt_string_list, "string", '{"2026-06-01 04:30:00.5+00"}', ["2026-06-01 04:30:00.5+00"]),
+        ("DATE", rt.opt_string_list, "string", "{2026-06-01}", ["2026-06-01"]),
+        ("UUID", rt.opt_string_list, "string", f"{{{_UUID}}}", [_UUID]),
+        ("JSONB", rt.opt_string_list, "string", '{"{\\"a\\": [1, null]}",5}', ['{"a": [1, null]}', "5"]),
     ],
 )
 @pytest.mark.parametrize("db", [pytest.param("postgres", marks=needs_db)], indirect=True)
@@ -792,13 +792,13 @@ def test_an_array_column(db, type_, read, element, literal, want):
     db.driver.run(f"INSERT INTO {T} VALUES (1, $1), (2, '{{}}'), (3, NULL), (4, ARRAY[NULL]::{type_}[]), (5, ARRAY[$2::{type_}[]])", (literal, literal))
     full, empty, none, null, nested = [r[0] for r in db.bound(lambda: rt.query(f"SELECT v FROM {T} ORDER BY id", (), ("v",)))]
     expected = f"opt(arr({element}))"
-    got = read(full, "M", "v", expected)
+    got = read(full, "M", "v")
     assert (got, [type(e) for e in got]) == (want, [type(e) for e in want])
     assert got is not full
-    assert (read(empty, "M", "v", expected), none) == ([], None)
+    assert (read(empty, "M", "v"), none) == ([], None)
     for cell in (null, nested):
         with pytest.raises(rt.BehaviorError) as e:
-            read(cell, "M", "v", expected)
+            read(cell, "M", "v")
         assert (e.value.code, e.value.message) == ("TYPE_MISMATCH", f"node 'M': v: expected {expected}, got string")
 
 

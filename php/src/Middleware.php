@@ -41,7 +41,7 @@ namespace LiteDbModel\Runtime;
  *
  * ## Registration + APPLIED ORDER (the 5-language contract — v1 `DBModel.use` parity)
  *
- * {@see registerMiddleware()} / {@see use_()} append to an ordered stack and return an un-register
+ * {@see registerMiddleware()} appends to an ordered stack and returns an un-register
  * closure. The stack is folded so the FIRST-registered middleware is the OUTERMOST wrapper: given
  * `use(A); use(B)`, a statement runs `A.before → B.before → «execute» → B.after → A.after`. This holds
  * identically for the SQL-level chain ({@see MiddlewareChain::wrap()}) and the method-level chain
@@ -141,7 +141,7 @@ final class MiddlewareDescriptor
 
 /**
  * The registration handle returned by {@see createMiddleware()}: {@see descriptor()} is the underlying
- * {@see MiddlewareDescriptor} (for {@see registerMiddleware()} / {@see use_()}); {@see state()} reads
+ * {@see MiddlewareDescriptor} (for {@see registerMiddleware()}); {@see state()} reads
  * the CURRENT scope's state instance (fresh per scope, v1 `getCurrentContext()`); {@see resetState()}
  * resets it. Mirrors the TS `MiddlewareHandle`.
  */
@@ -158,7 +158,7 @@ final class MiddlewareHandle
     ) {
     }
 
-    /** The underlying descriptor (register via {@see registerMiddleware()} / {@see use_()}). */
+    /** The underlying descriptor (register via {@see registerMiddleware()}). */
     public function descriptor(): MiddlewareDescriptor
     {
         return $this->descriptor;
@@ -425,15 +425,6 @@ function registerMiddleware(MiddlewareHandle|MiddlewareDescriptor $mw, ?Registry
 {
     $descriptor = $mw instanceof MiddlewareHandle ? $mw->descriptor() : $mw;
     return ($registry ?? currentRegistry())->use($descriptor);
-}
-
-/**
- * The v1-`DBModel.use`-named alias of {@see registerMiddleware()} (`use` is a PHP keyword, hence the
- * trailing underscore). Register a middleware; returns an un-register closure.
- */
-function use_(MiddlewareHandle|MiddlewareDescriptor $mw, ?Registry $registry = null): callable
-{
-    return registerMiddleware($mw, $registry);
 }
 
 /**

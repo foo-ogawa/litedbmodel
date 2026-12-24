@@ -153,8 +153,8 @@ func guardRead(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		id, _ := row.Int(0, "T", "id")
-		name, _ := row.Text(1, "T", "name")
+		id, _ := Int(row, 0, "T", "id")
+		name, _ := Text(row, 1, "T", "name")
 		out = append(out, fmt.Sprint(id, name))
 	}
 	return strings.Join(out, " "), nil

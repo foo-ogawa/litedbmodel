@@ -41,7 +41,7 @@ from litedbmodel_runtime import (
     as_context,
     clear_middlewares,
     create_middleware,
-    register_middleware,
+    use,
     with_leaf_transport,
     with_transaction,
 )
@@ -243,7 +243,7 @@ def _counters() -> Any:
         return out
 
     clear_middlewares()
-    unregister = register_middleware(create_middleware(execute=counter))
+    unregister = use(create_middleware(execute=counter))
     try:
         yield tally
     finally:

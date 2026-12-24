@@ -28,7 +28,7 @@ use function LiteDbModel\Runtime\resolveConnectionConfig;
 use function LiteDbModel\Runtime\routedTransaction;
 use function LiteDbModel\Runtime\run as seamRun;
 use function LiteDbModel\Runtime\runGuarded;
-use function LiteDbModel\Runtime\setConfig;
+use function LiteDbModel\Runtime\buildRoutingConfig;
 use function LiteDbModel\Runtime\withWriter;
 
 /**
@@ -51,12 +51,12 @@ use function LiteDbModel\Runtime\withWriter;
  *       intent.db (route a MySQL-`?` query to PG) ⇒ it throws on PG's `$N`-only placeholder.
  *     - the active-tx pin comes first (a named-DB tx runs entirely on ONE pinned writer conn; a
  *       statement naming a DIFFERENT database inside it is rejected, not routed).
- *   C3 setConfig
+ *   C3 buildRoutingConfig
  *     - `queryTimeout` fires a SERVER statement timeout (PG pg_sleep; MySQL a HEAVY SELECT — NOT SLEEP,
  *       which MySQL's max_execution_time exempts); mutation: an unconfigured pool does NOT time out.
  *     - searchPath / charset applied on checkout WITH reset on release (no session leak); mutation:
  *       drop the session config ⇒ the schema/charset effect vanishes.
- *     - setConfig builds a working routed pool end-to-end; closeAllPools closes it.
+ *     - buildRoutingConfig builds a working routed pool end-to-end; closeAllPools closes it.
  *
  * ## PHP pool-sizing / keepAlive: what is REAL and what is N/A (HONEST, not faked)
  *
@@ -402,7 +402,7 @@ final class ConnectionRoutingLiveTest extends TestCase
     }
 
     // ════════════════════════════════════════════════════════════════════════════
-    // C3 — setConfig: queryTimeout / searchPath+charset reset / closeAllPools / keepAlive
+    // C3 — buildRoutingConfig: queryTimeout / searchPath+charset reset / closeAllPools / keepAlive
     // ════════════════════════════════════════════════════════════════════════════
 
     public function testQueryTimeoutFiresOnPg(): void
@@ -595,8 +595,8 @@ final class ConnectionRoutingLiveTest extends TestCase
         $this->connectOrFail([self::class, 'pg'], 'postgres');
         $this->connectOrFail([self::class, 'mysql'], 'mysql');
 
-        // setConfig CONSTRUCTS the pools via the reference PdoPoolFactory from config, end-to-end.
-        $built = setConfig([
+        // buildRoutingConfig CONSTRUCTS the pools via the reference PdoPoolFactory from config, end-to-end.
+        $built = buildRoutingConfig([
             new ConnectionSetup(new PdoPoolFactory(), new ConnectionConfig(
                 driver: 'postgres',
                 host: getenv('TEST_DB_HOST') ?: 'localhost',

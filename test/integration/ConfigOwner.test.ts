@@ -194,7 +194,6 @@ describe('the pools of a handler (postgres)', () => {
   type WithPools = { getPool(): Pool; getWriterPool(): Pool | null };
   const pools = (handler: DBHandler): [reader: Pool, writer: Pool] => {
     const driver = handler.getDriver() as unknown as WithPools;
-    expect(handler.getPool()).toBe(driver.getPool());
     return [driver.getPool(), driver.getWriterPool()!];
   };
   const handlerOf = (Base: typeof DBModel): DBHandler => (Base as unknown as { getHandler(): DBHandler }).getHandler();

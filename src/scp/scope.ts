@@ -1,16 +1,18 @@
 /**
- * The ambient scope of the current async execution: the transactions it runs inside, `withWriter`, the
- * write guards and the scoped middleware registry — ONE value, so a statement reads the async context once.
+ * The ambient scope of the current async execution: the context generated code runs on, the transactions it runs inside,
+ * `withWriter`, the write guards and the scoped middleware registry — ONE value, so a statement reads the async context once.
  *
  * A statement that outlives its scope (started inside, not awaited) still carries the scope's value, so it
  * is judged as that scope's own: a query after its transaction settled is rejected, never sent outside it.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { AsyncExecutionContext, PinnedTx } from './exec-context';
+import type { AsyncExecutionContext, ExecutionContext, PinnedTx } from './exec-context';
 import type { Registry } from './middleware';
 
 export interface ExecutionScope {
+  /** What the statements of generated code run on ({@link withAmbientContext}). */
+  readonly bound?: ExecutionContext | AsyncExecutionContext;
   /** The transaction open on each context. */
   readonly pins?: ReadonlyMap<AsyncExecutionContext, PinnedTx>;
   /** Inside `withWriter`: reads go to the writer. */
@@ -35,4 +37,13 @@ export function currentScope(): ExecutionScope | undefined {
 export function runInScope<R>(part: ExecutionScope, fn: () => R): R {
   entered = true;
   return storage.run({ ...storage.getStore(), ...part }, fn);
+}
+
+/**
+ * Run `fn` — calls of a generated module's functions — on `ctx`: the context of a SQLite connection for a SQLite
+ * module, a pooled one for PostgreSQL and MySQL. A transaction open on `ctx` is what they run in. Scopes nest, and
+ * concurrent ones do not see each other. Bind once per request, around all its calls.
+ */
+export function withAmbientContext<R>(ctx: ExecutionContext | AsyncExecutionContext, fn: () => R): R {
+  return runInScope({ bound: ctx }, fn);
 }

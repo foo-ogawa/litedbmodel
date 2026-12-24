@@ -219,9 +219,14 @@ def _load_generated(dialect: str) -> Any:
 # ── one leg ────────────────────────────────────────────────────────────────────────────────────
 
 
+def _snake(name: str) -> str:
+    """The snake_case name python-native gives an authored method or argument."""
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name).lower()
+
+
 def _entry(module: Any, name: str) -> Callable[..., Any]:
-    """The generated entry of the authored method ``name`` — python-native names it in snake_case."""
-    return getattr(module, re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name).lower())
+    """The generated entry of the authored method ``name``."""
+    return getattr(module, _snake(name))
 
 
 def _call(entry: Callable[..., Any], inp: Dict[str, Any]) -> Any:
@@ -229,10 +234,11 @@ def _call(entry: Callable[..., Any], inp: Dict[str, Any]) -> Any:
     value for a null argument, so a parameter the input leaves out is passed as None — as the go
     runner reads it (``optI64`` / ``optStr``). Input the entry does not declare is an error."""
     params = inspect.signature(entry).parameters
-    extra = sorted(set(inp) - set(params))
+    given = {_snake(name): value for name, value in inp.items()}
+    extra = sorted(set(given) - set(params))
     if extra:
         raise TypeError(f"{entry.__name__}() does not declare the input {extra}")
-    return entry(**{name: inp.get(name) for name in params})
+    return entry(**{name: given.get(name) for name in params})
 
 
 def _run_vector(module: Any, dialect: str, driver: Any, tap: _TapDriver, v: Dict[str, Any]) -> Tuple[bool, str]:

@@ -156,9 +156,6 @@ export function castToJson(val: unknown): unknown {
   return val ?? null;
 }
 
-// Alias for backward compatibility
-export const castToJsonArray = castToJson;
-
 // ============================================
 // PostgreSQL Array Parser
 // ============================================

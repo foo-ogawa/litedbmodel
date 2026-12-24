@@ -34,7 +34,7 @@
 
 import { DBModel } from './DBModel';
 import { type ConditionObject, mergeConditions } from './DBConditions';
-import { type Conds, createColumn, orderToString, condsToRecord } from './Column';
+import { type CondsOf, createColumn, orderToString, condsToRecord } from './Column';
 import type { SelectOptions } from './types';
 import { getSqlCastMap } from './decorators';
 import { keyIdentity, dedupeKeyTuples } from './scp/grouping';
@@ -435,12 +435,12 @@ export class LazyRelationContext {
     const baseConds = Object.entries(config.conditions || {}).map(([k, v]) => [k, v] as [string, unknown]);
     // Convert string keys to Column objects for the IN clause
     const targetColumns = targetKeys.map(k => createColumn(k, TargetClass.getTableName(), TargetClass.name));
-    const condTuples: Conds = [
+    const condTuples: CondsOf<any> = [
       ...baseConds,
       [targetColumns, tuples],  // Composite key IN condition with Column[]
     ];
     
-    // Convert Conds to ConditionObject using existing utility
+    // Convert the conditions to ConditionObject using existing utility
     const conditions = condsToRecord(condTuples) as ConditionObject;
     
     const options: SelectOptions = {};

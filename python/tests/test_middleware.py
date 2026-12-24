@@ -40,7 +40,6 @@ from litedbmodel_runtime import (
     execute as seam_execute,
     raw_execute,
     raw_query,
-    register_middleware,
     rt,
     run as seam_run,
     run_guarded,
@@ -298,14 +297,14 @@ def test_per_scope_state_isolated_and_fresh():
     with_middleware_scope(scope2)
 
 
-def test_native_register_middleware_appends():
+def test_use_appends_to_the_current_scope():
     conn = _fresh_db()
     ctx = context_for_driver(SqliteDriver(conn))
     seen = []
 
     def scope():
-        # native register_middleware — appends to the current scope's ctx chain (design §4).
-        register_middleware(create_middleware(execute=lambda st, nxt, sql, params: (seen.append(sql), nxt(sql, params))[1]))
+        # use() appends to the current scope's ctx chain (design §4).
+        use(create_middleware(execute=lambda st, nxt, sql, params: (seen.append(sql), nxt(sql, params))[1]))
         seam_execute(ctx, "SELECT 42", [])
 
     with_middleware_scope(scope)

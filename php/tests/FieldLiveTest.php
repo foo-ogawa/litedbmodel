@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace LiteDbModel\Runtime\Tests;
 
+use LiteDbModel\Runtime\BehaviorError;
 use LiteDbModel\Runtime\AbsentColumn;
 use LiteDbModel\Runtime\Field;
 use LiteDbModel\Runtime\Rt;
@@ -13,11 +14,6 @@ use PHPUnit\Framework\TestCase;
 final class FieldLiveTest extends TestCase
 {
     use LiveDatabases;
-
-    protected function setUp(): void
-    {
-        self::defineBehaviorError();
-    }
 
     /** The values of one row of `$select`. @return list<mixed> */
     private static function values(\PDO $db, string $dialect, string $select): array
@@ -250,7 +246,7 @@ final class FieldLiveTest extends TestCase
     private static function assertFailure(callable $fn, string $code, string $field, string $expected, string $wire, string $raw): void
     {
         $e = self::errorOf($fn);
-        self::assertInstanceOf(\BehaviorContractsNative\BehaviorError::class, $e);
+        self::assertInstanceOf(BehaviorError::class, $e);
         self::assertSame([$code, "node 'M': {$field}: expected {$expected}, got {$wire}"], [$e->failureCode, $e->getMessage()]);
         self::assertSame(['kind' => 'typeMismatch', 'model' => 'M', 'field' => $field, 'expectedType' => $expected, 'actualWireType' => $wire, 'rawValue' => $raw], $e->detail);
     }

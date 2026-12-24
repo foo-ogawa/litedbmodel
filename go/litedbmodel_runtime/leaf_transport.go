@@ -19,11 +19,6 @@ import (
 	bc "github.com/foo-ogawa/behavior-contracts/go"
 )
 
-// wireProbeGot mirrors the BC-OWNED wire package's probe-result Kind for "present and matching" (the
-// wire package keeps its probe-kind consts unexported; 0 = got is the stable public contract the
-// generated de-box also compares against).
-const wireProbeGot uint8 = 0
-
 // leafBinding is what a Go context carries to a generated entry: the [ExecutionContext] its statements
 // run on and the dialect their placeholders render for.
 type leafBinding struct {
@@ -95,9 +90,9 @@ func WithAmbientTransaction(ctx context.Context, body func(txCtx context.Context
 
 // wireField is a column of a row by its name.
 func wireField(w wire.WireValue, name string) (wire.WireValue, bool) {
-	for i := range w.Entries {
-		if w.Entries[i].Key == name {
-			return w.Entries[i].Val, true
+	for _, field := range w.Fields() {
+		if field.Key == name {
+			return field.Val, true
 		}
 	}
 	return wire.WireValue{}, false
@@ -109,14 +104,14 @@ func wireToValue(w wire.WireValue) bc.Value {
 	switch w.WireType() {
 	case "object":
 		o := bc.NewObj()
-		for _, e := range w.AsRow().Got.Entries() {
+		for _, e := range w.Fields() {
 			if _, present := o.Vals[e.Key]; !present {
 				o.Set(e.Key, wireToValue(e.Val))
 			}
 		}
 		return o
 	case "array":
-		items := w.AsList().Got.Items()
+		items := *w.ArrayOrNil()
 		out := make([]bc.Value, len(items))
 		for i, e := range items {
 			out[i] = wireToValue(e)

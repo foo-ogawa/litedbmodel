@@ -1,6 +1,7 @@
 /**
- * What generated code sends its SQL through. A statement whose text is fixed is prepared once
- * ({@link SqlRuntime.statement}) and sent per call. It meets the database at the seam of `./exec-context`.
+ * The functions a generated module calls to run its statements. A statement whose text is fixed is prepared once,
+ * when the module is loaded ({@link statement}), and sent per call on the context {@link withAmbientContext} bound.
+ * It meets the database at the seam of `./exec-context`. The functions named `…Sync` are SQLite's.
  */
 
 import {
@@ -19,6 +20,7 @@ import { renderPlaceholders } from './makesql/handler';
 import { resolvePgArrayCast } from './makesql/compile-relation';
 import { encodeJsonArrayParam } from './makesql/json-array';
 import { assertRelationHardLimit, type RelationGuard } from './limit-config';
+import { currentScope } from './scope';
 
 /**
  * One OPTIONAL predicate of a read: its SQL text, the values it binds, and whether this call skips it. Every
@@ -49,13 +51,15 @@ export interface SqlStatement {
   readonly text: string;
   /** The text with the placeholders of the dialect. */
   readonly sql: string;
+  readonly dialect: Dialect;
   readonly intent: StatementIntent;
   /** The most rows the statement may return. */
   readonly guard?: RelationGuard;
 }
 
-/** What a statement is besides its text: a write or a read, and the NAMED database it belongs to. */
+/** What a statement is besides its text: its dialect, a write or a read, and the NAMED database it belongs to. */
 export interface StatementOptions {
+  readonly dialect: Dialect;
   readonly write?: boolean;
   readonly db?: string | null;
   readonly guard?: RelationGuard;
@@ -65,13 +69,13 @@ export interface StatementOptions {
 export type WriteSummary = { changes: bigint; lastInsertRowid: bigint };
 
 /** The rows of one statement, each by column name. */
-type RowRecord = Record<string, unknown>;
+export type RowRecord = Record<string, unknown>;
 
-/** Render `?`→`$N` for PostgreSQL and carry the ONE {@link StatementIntent} the seams route by. */
-function toStatement(dialect: Dialect, sql: string, { write = false, db, guard }: StatementOptions = {}): SqlStatement {
+/** Prepare a statement: render `?`→`$N` for PostgreSQL and carry the ONE {@link StatementIntent} the seams route by. */
+export function statement(sql: string, { dialect, write = false, db, guard }: StatementOptions): SqlStatement {
   // An absent `db` is left out, so a single-DB intent has no key for it.
   const intent = db == null ? { write } : { write, db };
-  return { text: sql, sql: renderPlaceholders(sql, dialect), intent, ...(guard === undefined ? {} : { guard }) };
+  return { text: sql, sql: renderPlaceholders(sql, dialect), dialect, intent, ...(guard === undefined ? {} : { guard }) };
 }
 
 /**
@@ -82,9 +86,9 @@ function toStatement(dialect: Dialect, sql: string, { write = false, db, guard }
  * MySQL / SQLite. A TUPLE SET (a composite key set, whose elements are arrays) binds as the JSON string on
  * every dialect, since its batch expands that one param on the server.
  */
-function bindValues(dialect: Dialect, statement: string, params: readonly unknown[]): { sql: string; bound: unknown[] } {
-  if (!params.some((p) => Array.isArray(p))) return { sql: statement, bound: params as unknown[] };
-  let sql = statement;
+function bindValues(dialect: Dialect, text: string, params: readonly unknown[]): { sql: string; bound: unknown[] } {
+  if (!params.some((p) => Array.isArray(p))) return { sql: text, bound: params as unknown[] };
+  let sql = text;
   if (dialect === 'postgres') {
     for (const param of params) if (Array.isArray(param)) sql = resolvePgArrayCast(sql, param);
   }
@@ -95,8 +99,8 @@ function bindValues(dialect: Dialect, statement: string, params: readonly unknow
       return;
     }
     // A statement can bind one list in several places (SQLite's batch UPDATE does): its text is written once.
-    const text = bound[params.indexOf(p)];
-    bound.push(typeof text === 'string' ? text : encodeJsonArrayParam(dialect, p));
+    const written = bound[params.indexOf(p)];
+    bound.push(typeof written === 'string' ? written : encodeJsonArrayParam(dialect, p));
   });
   return { sql, bound };
 }
@@ -117,8 +121,8 @@ function isTupleSet(param: readonly unknown[], sql: string, index: number): bool
  * read), NOT whether it returns rows: a RETURNING write runs on the row seam and still routes to the WRITER.
  */
 export function prepareSql(p: { sql: string; params: unknown[]; write: boolean; db?: string | null }, dialect: Dialect): { sql: string; bound: unknown[]; intent: StatementIntent } {
-  const statement = toStatement(dialect, p.sql, p);
-  return { ...bindValues(dialect, statement.sql, p.params), intent: statement.intent };
+  const { sql, intent } = statement(p.sql, { dialect, write: p.write, db: p.db });
+  return { ...bindValues(dialect, sql, p.params), intent };
 }
 
 /** Both counts are integers: a driver reports them as a number or a bigint, bc's `int` is a bigint. */
@@ -138,83 +142,64 @@ export function continueWhere(text: string, params: readonly unknown[], where: D
 }
 
 /** The statement and the values of one call of `queryWhere`. */
-function withWhere(dialect: Dialect, statement: SqlStatement, params: readonly unknown[], where: DynamicWherePlan): [SqlStatement, unknown[]] {
-  const finished = continueWhere(statement.text, params, where);
-  return [{ ...statement, text: finished.sql, sql: renderPlaceholders(finished.sql, dialect) }, finished.params];
+function withWhere(prepared: SqlStatement, params: readonly unknown[], where: DynamicWherePlan): [SqlStatement, unknown[]] {
+  const finished = continueWhere(prepared.text, params, where);
+  return [{ ...prepared, text: finished.sql, sql: renderPlaceholders(finished.sql, prepared.dialect) }, finished.params];
 }
 
-/** The SYNC runtime (SQLite). */
-export class SqlRuntime {
-  private readonly exec: ExecutionContext;
-  readonly dialect: Dialect;
-
-  constructor(ctx: { readonly exec: ExecutionContext; readonly dialect: Dialect }) {
-    this.exec = ctx.exec;
-    this.dialect = ctx.dialect;
+/** The context {@link withAmbientContext} bound. Without one there is no connection to run on. */
+function boundContext<C extends ExecutionContext | AsyncExecutionContext>(): C {
+  const ctx = currentScope()?.bound;
+  if (ctx === undefined) {
+    throw new Error('scp leaf: a statement ran with no bound execution context — call the generated function inside withAmbientContext(ctx, fn)');
   }
-
-  /** Prepare a statement whose text does not change between calls. */
-  statement(sql: string, options?: StatementOptions): SqlStatement {
-    return toStatement(this.dialect, sql, options);
-  }
-
-  /** The rows of a read, or of a write that returns them. Every integer arrives as a bigint. */
-  query(statement: SqlStatement, params: readonly unknown[]): RowRecord[] {
-    if (statement.intent.write) checkWriteAllowed(this.exec, 'write');
-    const { sql, bound } = bindValues(this.dialect, statement.sql, params);
-    const rows = executeSafe(this.exec, sql, bound, statement.intent) as RowRecord[];
-    if (statement.guard !== undefined) assertRelationHardLimit(rows, statement.guard);
-    return rows;
-  }
-
-  /** {@link query}, with the optional predicates of `where` that this call declares. */
-  queryWhere(statement: SqlStatement, params: readonly unknown[], where: DynamicWherePlan): RowRecord[] {
-    return this.query(...withWhere(this.dialect, statement, params, where));
-  }
-
-  /** Run a write that returns no rows. */
-  run(statement: SqlStatement, params: readonly unknown[]): WriteSummary {
-    if (statement.intent.write) checkWriteAllowed(this.exec, 'write');
-    const { sql, bound } = bindValues(this.dialect, statement.sql, params);
-    return writeSummary(run(this.exec, sql, bound, statement.intent));
-  }
+  return ctx as C;
 }
 
-/** The ASYNC runtime (PostgreSQL / MySQL): the twin of {@link SqlRuntime}. */
-export class AsyncSqlRuntime {
-  private readonly exec: AsyncExecutionContext;
-  readonly dialect: Dialect;
+/** The rows of a read, or of a write that returns them. A JSON, an interval and an array's elements keep the server's text. */
+export async function query(prepared: SqlStatement, params: readonly unknown[]): Promise<RowRecord[]> {
+  const ctx = boundContext<AsyncExecutionContext>();
+  if (prepared.intent.write) checkWriteAllowed(ctx, 'write');
+  const { sql, bound } = bindValues(prepared.dialect, prepared.sql, params);
+  const rows = (await executeAsync(ctx, sql, bound, prepared.intent, 'server-text')) as RowRecord[];
+  if (prepared.guard !== undefined) assertRelationHardLimit(rows, prepared.guard);
+  return rows;
+}
 
-  constructor(ctx: { readonly execAsync: AsyncExecutionContext; readonly dialect: Dialect }) {
-    this.exec = ctx.execAsync;
-    this.dialect = ctx.dialect;
-  }
+/** {@link query}, with the optional predicates of `where` that this call declares. */
+export function queryWhere(prepared: SqlStatement, params: readonly unknown[], where: DynamicWherePlan): Promise<RowRecord[]> {
+  return query(...withWhere(prepared, params, where));
+}
 
-  /** Prepare a statement whose text does not change between calls. */
-  statement(sql: string, options?: StatementOptions): SqlStatement {
-    return toStatement(this.dialect, sql, options);
-  }
+/** Run a write that returns no rows. */
+export async function exec(prepared: SqlStatement, params: readonly unknown[]): Promise<WriteSummary> {
+  const ctx = boundContext<AsyncExecutionContext>();
+  checkWriteAllowed(ctx, 'write');
+  const { sql, bound } = bindValues(prepared.dialect, prepared.sql, params);
+  return writeSummary(await runAsync(ctx, sql, bound, prepared.intent));
+}
 
-  /** The rows of a read, or of a write that returns them. A JSON, an interval and an array's elements keep the server's text. */
-  async query(statement: SqlStatement, params: readonly unknown[]): Promise<RowRecord[]> {
-    if (statement.intent.write) checkWriteAllowed(this.exec, 'write');
-    const { sql, bound } = bindValues(this.dialect, statement.sql, params);
-    const rows = (await executeAsync(this.exec, sql, bound, statement.intent, 'server-text')) as RowRecord[];
-    if (statement.guard !== undefined) assertRelationHardLimit(rows, statement.guard);
-    return rows;
-  }
+/** {@link query} on SQLite. Every integer arrives as a bigint. */
+export function querySync(prepared: SqlStatement, params: readonly unknown[]): RowRecord[] {
+  const ctx = boundContext<ExecutionContext>();
+  if (prepared.intent.write) checkWriteAllowed(ctx, 'write');
+  const { sql, bound } = bindValues(prepared.dialect, prepared.sql, params);
+  const rows = executeSafe(ctx, sql, bound, prepared.intent) as RowRecord[];
+  if (prepared.guard !== undefined) assertRelationHardLimit(rows, prepared.guard);
+  return rows;
+}
 
-  /** {@link query}, with the optional predicates of `where` that this call declares. */
-  queryWhere(statement: SqlStatement, params: readonly unknown[], where: DynamicWherePlan): Promise<RowRecord[]> {
-    return this.query(...withWhere(this.dialect, statement, params, where));
-  }
+/** {@link queryWhere} on SQLite. */
+export function queryWhereSync(prepared: SqlStatement, params: readonly unknown[], where: DynamicWherePlan): RowRecord[] {
+  return querySync(...withWhere(prepared, params, where));
+}
 
-  /** Run a write that returns no rows. */
-  async run(statement: SqlStatement, params: readonly unknown[]): Promise<WriteSummary> {
-    if (statement.intent.write) checkWriteAllowed(this.exec, 'write');
-    const { sql, bound } = bindValues(this.dialect, statement.sql, params);
-    return writeSummary(await runAsync(this.exec, sql, bound, statement.intent));
-  }
+/** {@link exec} on SQLite. */
+export function execSync(prepared: SqlStatement, params: readonly unknown[]): WriteSummary {
+  const ctx = boundContext<ExecutionContext>();
+  checkWriteAllowed(ctx, 'write');
+  const { sql, bound } = bindValues(prepared.dialect, prepared.sql, params);
+  return writeSummary(run(ctx, sql, bound, prepared.intent));
 }
 
 /**

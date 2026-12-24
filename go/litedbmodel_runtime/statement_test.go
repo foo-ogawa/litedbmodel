@@ -48,7 +48,7 @@ func texts(ctx context.Context, opts *Options, sql string, args ...any) (out []s
 		if err != nil {
 			return nil, err
 		}
-		v, err := row.Text(0, "T", "v")
+		v, err := Text(row, 0, "T", "v")
 		if err != nil {
 			return nil, err
 		}

@@ -30,11 +30,6 @@ final class PlainPdoLiveTest extends TestCase
 
     private const COLUMNS = ['name', 'id'];
 
-    protected function setUp(): void
-    {
-        self::defineBehaviorError();
-    }
-
     /** @return array<string, array{0: string, 1: array<int, mixed>}> */
     public static function connections(): array
     {

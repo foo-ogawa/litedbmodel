@@ -35,7 +35,7 @@ pub fn send<T: Send>(future: T) -> T {
 
 /// The reads and writes of one table, on every database: `users (id, email UNIQUE, name)`, empty.
 pub async fn one_table(ctx: &ExecutionContext, dialect: TxDialect) {
-    let refused = with_ambient_context(ctx, create::create("a@x".into(), None))
+    let refused = with_ambient_context(ctx, create::create("a@x", None))
         .await
         .err()
         .expect("a write outside a transaction");
@@ -46,12 +46,12 @@ pub async fn one_table(ctx: &ExecutionContext, dialect: TxDialect) {
 
     let options = TransactionOptions::default();
     let changes = send(transaction(ctx, dialect, &options, |_| async {
-        create::create("a@x".into(), Some("A".into())).await?;
-        Ok::<_, BehaviorError>(create::create("b@x".into(), None).await?.changes)
+        create::create("a@x", Some("A")).await?;
+        Ok::<_, BehaviorError>(create::create("b@x", None).await?.changes)
     }));
     assert_eq!(changes.await.unwrap(), 1);
 
-    let found = with_ambient_context(ctx, lookup::findUnique("a@x".into()))
+    let found = with_ambient_context(ctx, lookup::find_unique("a@x"))
         .await
         .unwrap()
         .expect("a row");
@@ -59,19 +59,17 @@ pub async fn one_table(ctx: &ExecutionContext, dialect: TxDialect) {
         (found.email.as_deref(), found.name.as_deref()),
         (Some("a@x"), Some("A"))
     );
-    assert!(
-        with_ambient_context(ctx, lookup::findUnique("nobody".into()))
-            .await
-            .unwrap()
-            .is_none()
-    );
-    let found = with_ambient_context(ctx, required::findRequired("b@x".into()))
+    assert!(with_ambient_context(ctx, lookup::find_unique("nobody"))
+        .await
+        .unwrap()
+        .is_none());
+    let found = with_ambient_context(ctx, required::find_required("b@x"))
         .await
         .unwrap();
     assert_eq!((found.email.as_deref(), found.name), (Some("b@x"), None));
 
     // A row that has to be there, and is not: the count is the source, and nothing of a database.
-    let e = with_ambient_context(ctx, required::findRequired("nobody".into()))
+    let e = with_ambient_context(ctx, required::find_required("nobody"))
         .await
         .err()
         .unwrap();
@@ -86,12 +84,10 @@ pub async fn one_table(ctx: &ExecutionContext, dialect: TxDialect) {
     assert!(sql_failure_of(&e).is_none());
 
     // A violated constraint: from the generated error to the driver's own.
-    let e = transaction(ctx, dialect, &options, |_| {
-        create::create("a@x".into(), None)
-    })
-    .await
-    .err()
-    .unwrap();
+    let e = transaction(ctx, dialect, &options, |_| create::create("a@x", None))
+        .await
+        .err()
+        .unwrap();
     assert_eq!(e.code, "OP_FAILED");
     assert!(
         e.message
@@ -105,20 +101,18 @@ pub async fn one_table(ctx: &ExecutionContext, dialect: TxDialect) {
     );
     let sources = sources(&e);
     assert!(
-        sources[0].is::<rt::Failure>() && sources[1].is::<SqlFailure>() && sources.len() > 2,
+        sources[1].is::<rt::Failure>() && sources[2].is::<SqlFailure>() && sources.len() > 3,
         "{sources:?}"
     );
 
     // A function that opens a transaction on the context it holds takes part in its caller's: what it wrote goes with it.
     let sign_up = |email: &'static str| {
-        transaction(ctx, dialect, &options, move |_| {
-            create::create(email.into(), None)
-        })
+        transaction(ctx, dialect, &options, move |_| create::create(email, None))
     };
     let undone = transaction(ctx, dialect, &options, |_| async {
         sign_up("c@x").await?;
-        with_ambient_context(ctx, create::create("d@x".into(), None)).await?;
-        assert!(with_ambient_context(ctx, lookup::findUnique("c@x".into()))
+        with_ambient_context(ctx, create::create("d@x", None)).await?;
+        assert!(with_ambient_context(ctx, lookup::find_unique("c@x"))
             .await?
             .is_some());
         Err::<(), _>(BehaviorError::new("UNDO", ""))
@@ -126,7 +120,7 @@ pub async fn one_table(ctx: &ExecutionContext, dialect: TxDialect) {
     assert_eq!(undone.await.unwrap_err().code, "UNDO");
     for email in ["c@x", "d@x"] {
         assert!(
-            with_ambient_context(ctx, lookup::findUnique(email.into()))
+            with_ambient_context(ctx, lookup::find_unique(email))
                 .await
                 .unwrap()
                 .is_none(),
@@ -155,8 +149,8 @@ async fn in_list(
     let mut ids = vec![];
     with_ambient_context(
         ctx,
-        rt::query(&sql, &rt::READ, &["id"], &[list], |row| {
-            ids.push(row.int(0, "lists", "id")?);
+        rt::query(&sql, rt::READ, &["id"], &[list], |row| {
+            ids.push(rt::int(row, 0, "lists", "id")?);
             Ok(())
         }),
     )

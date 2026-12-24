@@ -541,7 +541,7 @@ func TestD1RelationBatchEndToEnd(t *testing.T) {
 			if err != nil {
 				return 0, err
 			}
-			id, err := row.Int(0, "Parent", "id")
+			id, err := Int(row, 0, "Parent", "id")
 			if err != nil {
 				return 0, err
 			}

@@ -30,18 +30,18 @@ func TestQueryReadsDeclaredTypesLive(t *testing.T) {
 		if err != nil {
 			t.Fatal(path, err)
 		}
-		ok, err0 := row.Bool(0, "T", "ok")
-		texts, err1 := row.TextList(1, "T", "texts")
-		ints, err2 := row.OptIntList(2, "T", "ints")
-		halves, err3 := row.FloatList(3, "T", "halves")
-		flags, err4 := row.BoolList(4, "T", "flags")
-		prices, err5 := row.TextList(5, "T", "prices")
-		times, err6 := row.TextList(6, "T", "times")
+		ok, err0 := Bool(row, 0, "T", "ok")
+		texts, err1 := TextList(row, 1, "T", "texts")
+		ints, err2 := OptIntList(row, 2, "T", "ints")
+		halves, err3 := FloatList(row, 3, "T", "halves")
+		flags, err4 := BoolList(row, 4, "T", "flags")
+		prices, err5 := TextList(row, 5, "T", "prices")
+		times, err6 := TextList(row, 6, "T", "times")
 		got := fmt.Sprintf("%v %q %v %v %v %q %q %v", ok, texts, *ints, halves, flags, prices, times, []error{err0, err1, err2, err3, err4, err5, err6})
 		if want := `true ["a" "b c" "q\"\\" ""] [1 9223372036854775807] [1.5 NaN] [true false] ["500.00"] ["2026-06-01 04:30:00.5+00"] [<nil> <nil> <nil> <nil> <nil> <nil> <nil>]`; got != want {
 			t.Errorf("%s: got  %s\nwant %s", path, got, want)
 		}
-		if _, err := row.TextList(7, "T", "tags"); err == nil || err.Error() != "TYPE_MISMATCH: node 'T': tags: expected arr(string), got S" {
+		if _, err := TextList(row, 7, "T", "tags"); err == nil || err.Error() != "TYPE_MISMATCH: node 'T': tags: expected arr(string), got string" {
 			t.Errorf("%s: a list with a NULL element fails as the column, not as the element: got %v", path, err)
 		}
 	})
@@ -50,9 +50,9 @@ func TestQueryReadsDeclaredTypesLive(t *testing.T) {
 		if err != nil {
 			t.Fatal(path, err)
 		}
-		ok, err0 := row.BoolFromInt(0, "T", "ok")
-		no, err1 := row.OptBoolFromInt(1, "T", "no")
-		nothing, err2 := row.OptBoolFromInt(2, "T", "nothing")
+		ok, err0 := BoolFromInt(row, 0, "T", "ok")
+		no, err1 := OptBoolFromInt(row, 1, "T", "no")
+		nothing, err2 := OptBoolFromInt(row, 2, "T", "nothing")
 		if !ok || no == nil || *no || nothing != nil || err0 != nil || err1 != nil || err2 != nil {
 			t.Errorf("%s: got %v %v %v %v %v %v", path, ok, no, nothing, err0, err1, err2)
 		}
@@ -91,7 +91,7 @@ func sum(ctx context.Context, sql string, args ...any) (rows, total int64, err e
 		if err != nil {
 			return rows, total, err
 		}
-		id, err := row.Int(0, "N", "id")
+		id, err := Int(row, 0, "N", "id")
 		if err != nil {
 			return rows, total, err
 		}
@@ -180,7 +180,7 @@ func TestQueryReturningLive(t *testing.T) {
 				} else {
 					inTx(t, ctx, write)
 				}
-				id, err := row.Int(0, "T", "id")
+				id, err := Int(row, 0, "T", "id")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -188,8 +188,8 @@ func TestQueryReturningLive(t *testing.T) {
 				if err != nil || got == nil {
 					t.Fatal(dialect, path, got, err)
 				}
-				want, _ := row.Text(1, "T", "name")
-				if name, err := got.Text(1, "T", "name"); err != nil || !reflect.DeepEqual(name, want) || name != path[:3] {
+				want, _ := Text(row, 1, "T", "name")
+				if name, err := Text(got, 1, "T", "name"); err != nil || !reflect.DeepEqual(name, want) || name != path[:3] {
 					t.Errorf("%s, %s: got %q, returned %q, %v", dialect, path, name, want, err)
 				}
 			}

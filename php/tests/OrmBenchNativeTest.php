@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace LiteDbModel\Runtime\Tests;
 
+use LiteDbModel\Runtime\BehaviorError;
 use LiteDbModel\Bench\OrmBench;
 use LiteDbModel\Runtime\Context;
 use PHPUnit\Framework\TestCase;
@@ -242,7 +243,7 @@ final class OrmBenchNativeTest extends TestCase
         try {
             $this->op('findUnique');
             self::fail('expected the failure of the statement');
-        } catch (\BehaviorContractsNative\BehaviorError $e) {
+        } catch (BehaviorError $e) {
             self::assertSame('OP_FAILED', $e->failureCode);
             for ($cause = $e->getPrevious(); $cause !== null && !$cause instanceof \PDOException; $cause = $cause->getPrevious());
             self::assertInstanceOf(\PDOException::class, $cause);

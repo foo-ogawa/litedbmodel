@@ -260,6 +260,16 @@ describe('#81 nested transaction (join the outer — no new BEGIN/COMMIT)', () =
 });
 
 describe('#81 tx retry (whole-tx re-run on a retryable error; fresh connection per attempt)', () => {
+  it('a statement that failed inside a generated function is classified, and retried, by its own error', async () => {
+    const deadlock = Object.assign(new Error('deadlock detected'), { code: '40P01', severity: 'ERROR' });
+    const generated = Object.assign(new Error("operation 'n0' failed under 'fail' policy: deadlock detected", { cause: deadlock }), { name: 'PlanFailure', code: 'OP_FAILED' });
+    expect(sqlFailureOf(generated)).toMatchObject({ kind: 'retryable', code: '40P01', cause: deadlock });
+    const { pool, rec } = fakePool({ failFirstN: 1, failWith: () => generated });
+    const ctx = new PooledAsyncContext(pool);
+    await withTransactionAsync(ctx, (tx) => runAsync(tx, 'INSERT INTO t VALUES (1)', []), { retryDuration: 1 }, 'postgres');
+    expect(rec.sql).toEqual(['BEGIN', 'INSERT INTO t VALUES (1)', 'ROLLBACK', 'BEGIN', 'INSERT INTO t VALUES (1)', 'COMMIT']);
+  });
+
   it('retries a deadlock and eventually succeeds, on a NEW connection each attempt', async () => {
     // Body write fails with a deadlock on attempt 1, succeeds on attempt 2.
     const { pool, rec } = fakePool({ failFirstN: 1 });

@@ -11,7 +11,7 @@
  *       direct execution of the equivalent v1-SqlBuilder / v1-condition SQL on the SAME dialect.
  *
  * The SCP path renders + executes through the CURRENT shipped makeSQL runtime — reads via
- * `compileSelect` + `AsyncSqlRuntime`, writes/tx via
+ * `compileSelect` + the statement functions, writes/tx via
  * `compileWriteNode` + the batch bundles' derived `TransactionPlan` + `renderTxStatement`,
  * relation batches via `compileRelationOp` + its render (resolving the #46 deferred PG array cast
  * from the real keys). No mock, no hand-written SQL for the SCP side. The v1 side calls the REAL v1
@@ -54,7 +54,8 @@ import {
 } from '../../src/scp';
 import { compileSelect, compileDeleteMany, assembleMakeSQL, encodeJsonArrayParam, type SelectDesc, type Dialect as MakeSQLDialect } from '../../src/scp/makesql';
 import Database from 'better-sqlite3';
-import { AsyncSqlRuntime, emitBehaviorModule, PooledAsyncContext, pgConnectionPool, type EndpointSet } from '../../src/scp';
+import { emitBehaviorModule, PooledAsyncContext, pgConnectionPool, type EndpointSet } from '../../src/scp';
+import { callsOn, statementsOn } from '../helpers/statements';
 import { model, column } from '../../src/decorators';
 
 // ── Connection config (env-driven; matches docker-compose.test.yml) ────────────
@@ -150,13 +151,13 @@ const IN_LIST_ENDPOINTS: EndpointSet = {
 
 /** The generated module's typed facade for {@link IN_LIST_ENDPOINTS}. */
 interface InListApi {
-  byIds(i: { ids: number[] }): Promise<Row[]>;
-  byGuids(i: { guids: string[] }): Promise<Row[]>;
-  byBig(i: { keys: unknown[] }): Promise<Row[]>;
-  byTxt(i: { keys: unknown[] }): Promise<Row[]>;
-  byFlag(i: { keys: unknown[] }): Promise<Row[]>;
-  byTs(i: { keys: unknown[] }): Promise<Row[]>;
-  byAmt(i: { keys: unknown[] }): Promise<Row[]>;
+  byIds(ids: number[]): Promise<Row[]>;
+  byGuids(guids: string[]): Promise<Row[]>;
+  byBig(keys: unknown[]): Promise<Row[]>;
+  byTxt(keys: unknown[]): Promise<Row[]>;
+  byFlag(keys: unknown[]): Promise<Row[]>;
+  byTs(keys: unknown[]): Promise<Row[]>;
+  byAmt(keys: unknown[]): Promise<Row[]>;
 }
 
 // ── The authored reads (SelectDesc builders, driven ONLY by the real `compileSelect` compiler) ──
@@ -259,7 +260,7 @@ function toPlain(v: unknown): unknown {
 
 /**
  * Adapt a raw async `query(sql, params)` function to the {@link AsyncExecutionContext} seam
- * `AsyncSqlRuntime` needs to run a compiled read — a THIN environment
+ * the statement functions need to run a compiled read — a THIN environment
  * adapter (no SQL, no compile): the boundary
  * injection point, never a second compiler. `withConnection` is unused for a plain (non-tx) read.
  */
@@ -283,7 +284,7 @@ function asyncCtx(queryFn: (sql: string, params: unknown[]) => Promise<Row[]>): 
  */
 async function scpSelect(desc: SelectDesc, execAsync: AsyncExecutionContext): Promise<{ rows: Row[]; renderedSql: string }> {
   const compiled = compileSelect(desc);
-  const rt = new AsyncSqlRuntime({ execAsync, dialect: desc.dialect });
+  const rt = statementsOn(execAsync, desc.dialect);
   const rows = (await rt.query(rt.statement(compiled.sql), compiled.params)) as Row[];
   return { rows, renderedSql: renderPlaceholders(compiled.sql, desc.dialect) };
 }
@@ -469,7 +470,7 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
 
   it('SELECT by user_id: SCP rows == v1 direct execution (`$N` placeholders on real PG)', async () => {
     // Assert the emitted PG SQL (`$N`) via the real render axis, then execute via the real async
-    // runtime (compileSelect + AsyncSqlRuntime).
+    // runtime (compileSelect + the statement functions).
     const { rows: scpRows, renderedSql } = await scpSelect(byUserDesc('postgres', 1), execAsync());
     expect(renderedSql).toBe(`SELECT id, user_id, title, view_count FROM ${T_POSTS} WHERE user_id = $1 ORDER BY id ASC`);
 
@@ -510,7 +511,7 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
   // int / uuid / bigint / text / bool / timestamp / numeric, empty lists included.
   //
   // The path under test is the REAL one end-to-end: decorated model → `emitBehaviorModule` →
-  // `bc generate` → `bindAsync(new AsyncSqlRuntime)` → this live Postgres.
+  // `bc generate` → `withAmbientContext` → this live Postgres.
   describe('#46 no-cast `= ANY($1)` IN-list — decorated model → emitter → bc generate → live PG', () => {
     let inWorkDir: string;
     let emittedIn: string;
@@ -534,9 +535,9 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
         ['generate', '--lang', 'typescript-typed', '--runtime-import', 'behavior-contracts/runtime', '--from', authored, '--behavior', 'InLists', '--out', out],
         { cwd: REPO_ROOT, stdio: 'pipe' },
       );
-      const generated = (await import(out)) as { bindAsync: (runtime: AsyncSqlRuntime) => InListApi };
+      const generated = (await import(out)) as InListApi;
       const execAsyncCtx = new PooledAsyncContext(pgConnectionPool(pgPool as never));
-      q = generated.bindAsync(new AsyncSqlRuntime({ execAsync: execAsyncCtx, dialect: 'postgres' }));
+      q = callsOn(execAsyncCtx, generated);
     }, 120_000);
 
     afterAll(() => {
@@ -546,7 +547,7 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
     it('SELECT IN-list on an INT column: no-cast `= ANY(?)` — #46; PG infers int[]; SCP rows == v1', async () => {
       expect(emittedIn).toContain(`SELECT id, title FROM ${T_POSTS} WHERE id = ANY(?) ORDER BY id ASC`);
       expect(emittedIn).not.toContain('::text[]');
-      const scpRows = await q.byIds({ ids: [1, 3] });
+      const scpRows = await q.byIds([1, 3]);
       expect(scpRows.map((r) => Number(r.id))).toEqual([1, 3]);
 
       // v1 RESULT parity: v1's IN-list expanded to `id IN ($1, $2)` (DBConditions). Same rows.
@@ -565,18 +566,18 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
 
     it('SELECT IN-list EMPTY int array: `= ANY(?)` with [] → ZERO rows, no error — #46; == v1 `1 = 0`', async () => {
       // The blocker the cast caused: `inferPgArrayType([])` = `text[]` → `integer = text` at PLAN time.
-      expect(await q.byIds({ ids: [] })).toEqual([]);
+      expect(await q.byIds([])).toEqual([]);
     });
 
     it('SELECT IN-list on a UUID column (non-empty): `= ANY(?)` → PG infers uuid[]; correct rows — #46', async () => {
       expect(emittedIn).toContain(`SELECT id, guid FROM ${T_POSTS} WHERE guid = ANY(?) ORDER BY id ASC`);
-      const scpRows = await q.byGuids({ guids: [POST_GUIDS[0], POST_GUIDS[2]] });
+      const scpRows = await q.byGuids([POST_GUIDS[0], POST_GUIDS[2]]);
       expect(scpRows.map((r) => Number(r.id))).toEqual([1, 3]);
       expect(scpRows.map((r) => String(r.guid))).toEqual([POST_GUIDS[0], POST_GUIDS[2]]);
     });
 
     it('SELECT IN-list EMPTY uuid array: `= ANY(?)` with [] → ZERO rows, no error — #46', async () => {
-      expect(await q.byGuids({ guids: [] })).toEqual([]);
+      expect(await q.byGuids([])).toEqual([]);
     });
 
     // #46 item 4 — every PG element type binds live through the no-cast `= ANY(?)` IN-list. Each case
@@ -592,7 +593,7 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
     for (const c of pgTypeCases) {
       it(`SELECT IN-list on a ${c.col} column: no-cast \`= ANY(?)\` binds live — #46 item 4`, async () => {
         expect(emittedIn).toContain(`SELECT label FROM ${T_TYPED} WHERE ${c.col} = ANY(?) ORDER BY label ASC`);
-        const rows = (await (q[c.entry] as (i: Record<string, unknown>) => Promise<Row[]>)({ keys: c.keys })) as Row[];
+        const rows = (await (q[c.entry] as (keys: unknown[]) => Promise<Row[]>)(c.keys)) as Row[];
         expect(rows.map((r) => String(r.label))).toEqual(['A', 'C']);
       });
     }

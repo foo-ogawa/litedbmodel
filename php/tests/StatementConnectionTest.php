@@ -26,7 +26,7 @@ use function LiteDbModel\Runtime\currentContext;
 use function LiteDbModel\Runtime\execute;
 use function LiteDbModel\Runtime\routedTransaction;
 use function LiteDbModel\Runtime\transaction;
-use function LiteDbModel\Runtime\use_;
+use function LiteDbModel\Runtime\registerMiddleware;
 use function LiteDbModel\Runtime\withMiddlewareScope;
 use function LiteDbModel\Runtime\withWriter;
 
@@ -106,7 +106,7 @@ final class StatementConnectionTest extends TestCase
         $seen = [];
         $read = static fn (): array => Rt::query(self::READ, [], ['id']);
         $body = static function () use ($ctx, $read, &$seen, &$clock): void {
-            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
+            registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
                 $seen[] = $sql;
                 return $next($sql, $params);
             }]));

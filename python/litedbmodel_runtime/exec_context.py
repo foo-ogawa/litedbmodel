@@ -276,7 +276,7 @@ Middleware = Callable[[str, Sequence[Any], "SeamNext[Any]"], Any]
 # A source of the CURRENT SQL-level middleware stack, resolved at `wrap` time (§4, Phase D). A ctx
 # built by the backward-compat factories carries a source that reads the ambient/scope-local
 # ``middleware`` registry — so a middleware registered AFTER the ctx was built (the normal
-# ``register_middleware(...)``-then-query order) is still seen, and a per-scope registry override
+# ``use(...)``-then-query order) is still seen, and a per-scope registry override
 # (concurrent-request isolation) is honored. Absent ⇒ a fixed (possibly empty) stack.
 MiddlewareStackSource = Callable[[], Sequence[Middleware]]
 
@@ -308,7 +308,7 @@ class MiddlewareChain:
     The stack is EITHER a fixed list (Phase A: an empty passthrough) OR a
     :data:`MiddlewareStackSource` callable resolved at EACH :meth:`wrap` (Phase D: the live
     ``middleware`` registry of the current execution scope) — so a middleware registered via
-    ``register_middleware(...)`` AFTER the ctx was built is still honored, and per-execution-scope
+    ``use(...)`` AFTER the ctx was built is still honored, and per-execution-scope
     registries (concurrent isolation) resolve correctly. An empty resolved stack is a guaranteed
     byte-identical passthrough (the conformance/livedb runners register none).
     """
@@ -759,7 +759,7 @@ def context_for_driver(driver: Driver) -> ExecutionContext:
     a thin :class:`ExecutionContext`: reader = writer = the same driver, a single DB, no pinned tx
     connection. Its middleware chain resolves the ambient/scope-local ``middleware`` registry
     (:func:`litedbmodel_runtime.middleware.active_sql_middlewares`) at wrap time (Phase D), so a
-    middleware registered via ``register_middleware(...)`` / ``use(...)`` intercepts the SQL — and, when
+    middleware registered via ``use(...)`` intercepts the SQL — and, when
     NO middleware is registered, the chain is empty and the seam is a pure passthrough to
     ``driver.prepare(...).all()/run()``, i.e. **byte-identical** (the conformance/livedb runners register
     none, so they are unchanged). This is the Python analogue of the TS ``contextForDriver`` / rust

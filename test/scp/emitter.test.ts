@@ -63,13 +63,6 @@ describe('emitter — the emitted module is SCP-restricted TS', () => {
     const { source, endpoints } = emit('sqlite');
     for (const e of endpoints) expect(source).toMatch(new RegExp(`^  @behavior(\\(.*\\))? static async ${e.name}\\(`, 'm'));
   });
-
-  it('a spec that still names a leaf module is an error, not ignored', () => {
-    const spec = { behavior: 'Blog', dialect: 'sqlite', endpoints: { removeUser: EMIT_ENDPOINTS.removeUser }, leafImport: './leaf-transport.js' } as const;
-    expect(() => emitBehaviorModule(spec)).toThrow(
-      "emit: 'leafImport' is no longer used: the generated module calls the runtime directly. Remove it from the spec.",
-    );
-  });
 });
 
 describe('emitter — READ', () => {
@@ -588,9 +581,9 @@ describe('emitter — named-DB (#217): the model names the database, the emitter
 
   it('an ENDPOINT whose own model is on another connection runs EVERY statement there (read and write)', () => {
     const source = named();
-    expect(siteOf(source, 'usersOnB')).toContain(`prepare: { arguments: [{ db: "${NAMED_DB}" }] }`);
+    expect(siteOf(source, 'usersOnB')).toContain(`prepare: { arguments: [{ dialect: 'sqlite', db: "${NAMED_DB}" }] }`);
     // A WRITE names it too — that it writes and where it runs are independent facts.
-    expect(siteOf(source, 'renameUserOnB')).toContain(`prepare: { arguments: [{ write: true, db: "${NAMED_DB}" }] }`);
+    expect(siteOf(source, 'renameUserOnB')).toContain(`prepare: { arguments: [{ dialect: 'sqlite', write: true, db: "${NAMED_DB}" }] }`);
   });
 
   it('the name is DIALECT-INDEPENDENT — it routes the statement, it does not shape the SQL', () => {
@@ -614,7 +607,7 @@ describe('emitter — what each leaf declares', () => {
     const source = direct('postgres', { usersByIds: EMIT_ENDPOINTS.usersByIds });
     expect(source).toContain('static async usersByIds(text: string, value0: Int[]): Promise<UsersByIdsRow[]>');
     expect(source).toContain('return await Statements.usersByIds("SELECT id, name FROM e2e_users WHERE id = ANY(?) ORDER BY id ASC", ids);');
-    expect(site(source)).toBe("{ return: { count: 'many', fields: { id: { index: 0 }, name: { index: 1 } } } }");
+    expect(site(source)).toBe("{ return: { count: 'many', fields: { id: { index: 0 }, name: { index: 1 } }, prepare: { arguments: [{ dialect: 'postgres' }] } } }");
   });
 
   it('declares how many rows a statement gives', () => {
@@ -690,7 +683,7 @@ describe('emitter — what each leaf declares', () => {
 
   it('sends what a statement asks of its connection to its preparation', () => {
     const source = direct('postgres', { renameUserOnB: NAMED_DB_ENDPOINTS.renameUserOnB });
-    expect(site(source)).toBe(`{ return: { fields: { lastInsertRowid: { source: 'last_insert_rowid' } }, prepare: { arguments: [{ write: true, db: "${NAMED_DB}" }] }, keywords: { db: "${NAMED_DB}" } } }`);
+    expect(site(source)).toBe(`{ return: { fields: { lastInsertRowid: { source: 'last_insert_rowid' } }, prepare: { arguments: [{ dialect: 'postgres', write: true, db: "${NAMED_DB}" }] }, keywords: { db: "${NAMED_DB}" } } }`);
   });
 
   /** What the leaf `name` declares for a language: the text between its braces. */
@@ -705,8 +698,23 @@ describe('emitter — what each leaf declares', () => {
     };
     expect(callees({ kind: 'read', model: Keyed })).toEqual(['query', 'Query', 'query', 'query', 'query']);
     expect(callees({ kind: 'read', model: Keyed, where: byId })).toEqual(['query', 'QueryRow', 'query', 'queryOptional', 'query_opt']);
-    expect(callees({ kind: 'delete', model: Keyed, where: byId })).toEqual(['run', 'Exec', 'execute', 'exec', 'run']);
+    expect(callees({ kind: 'delete', model: Keyed, where: byId })).toEqual(['exec', 'Exec', 'execute', 'exec', 'run']);
     expect(callees({ kind: 'create', model: Keyed, values: [{ column: 'id', param: 'id' }], returning: ['id'] })).toEqual(['query', 'QueryOne', 'query', 'queryOne', 'query_one']);
+  });
+
+  it('SQLite calls the synchronous functions of TypeScript', () => {
+    const callee = (dialect: 'sqlite' | 'postgres' | 'mysql'): string | undefined => /callee: '(\w+)'/.exec(target(direct(dialect, { usersByIds: EMIT_ENDPOINTS.usersByIds }), 'typescript') ?? '')?.[1];
+    expect(['sqlite', 'postgres', 'mysql'].map((d) => callee(d as 'sqlite'))).toEqual(['querySync', 'query', 'query']);
+  });
+
+  it('reads the rows of TypeScript by name, and receives those of Go and Rust one at a time', () => {
+    const rowsOf = (endpoint: EndpointSet[string]): string[] => {
+      const source = direct('postgres', { it: endpoint });
+      return ['typescript', 'go', 'python', 'php', 'rust'].map((l) => /(rowAccess: 'name'|rows: 'each')/.exec(target(source, l) ?? '')?.[1] ?? '');
+    };
+    expect(rowsOf({ kind: 'read', model: Keyed })).toEqual(["rowAccess: 'name'", "rows: 'each'", '', '', "rows: 'each'"]);
+    expect(rowsOf({ kind: 'read', model: Keyed, limit: 1 })).toEqual(["rowAccess: 'name'", '', '', '', "rows: 'each'"]);
+    expect(rowsOf({ kind: 'delete', model: Keyed, where: [{ column: 'id', op: 'eq', param: 'id' }] })).toEqual(['', '', '', '', '']);
   });
 
   it('names the functions of PHP and Python that give a value of the column type back as it is', () => {
@@ -718,7 +726,7 @@ describe('emitter — what each leaf declares', () => {
     const read = direct('postgres', { usersByIds: EMIT_ENDPOINTS.usersByIds });
     expect(target(read, 'php')).toContain('optionalReaders: phpOptionalReaders, identityReaders: phpIdentityReaders');
     expect(target(read, 'python')).toContain('optionalReaders: pythonOptionalReaders, identityReaders: pythonIdentityReaders');
-    expect(read).toContain("const pythonIdentityReaders = ['to_int'];");
+    expect(read).toContain("const pythonIdentityReaders = ['to_string', 'opt_string', 'to_int', 'opt_int', 'to_float', 'opt_float', 'to_bool', 'opt_bool', 'to_decimal', 'opt_decimal'];");
     expect(read.match(/identityReaders/g)).toHaveLength(2);
     // A write that returns no rows reads no column.
     expect(target(direct('postgres', { it: { kind: 'delete', model: Keyed, where: [{ column: 'id', op: 'eq', param: 'id' }] } }), 'php')).not.toContain('Readers');
@@ -748,9 +756,11 @@ describe('emitter — what each leaf declares', () => {
       const leaf = limited.slice(0, limited.indexOf('static async it_notes('));
       const notes = (language: string): string | undefined => target(leaf.slice(leaf.lastIndexOf('@leaf')), language);
       expect(notes('python')).toContain("many: 'check_limit'");
+      expect(notes('python')).toContain("arguments: ['text', { role: 'pack', items: ['value0'] }, { role: 'fields' }, { role: 'options' }]");
       expect(notes('php')).toContain("callee: 'queryRelation'");
+      expect(notes('php')).toContain("arguments: ['text', { role: 'pack', items: ['value0'] }, { role: 'fields' }, { role: 'constants' }, { role: 'options' }]");
       // The model's name is optional there
-      expect(notes('rust')).toContain("callee: 'query_relation', pack: true, optionType: 'Options', optionFields: ['write', 'db'], optionSymbol: 'READ', optionalArguments: [1]");
+      expect(notes('rust')).toContain("callee: 'query_relation', arguments: ['text', { role: 'options', type: 'Options', base: 'READ', fields: ['write', 'db'] }, { role: 'fields' }, { role: 'pack', items: ['value0'] }, { role: 'constants', optional: [1] }]");
     } finally {
       resetLimitConfig();
     }
@@ -782,7 +792,8 @@ describe('emitter — what each leaf declares', () => {
     const source = direct('sqlite', { feed: EMIT_ENDPOINTS.feed });
     const frags = '[{ skipped: title === null, sql: "title LIKE ?", params: [title] }, { skipped: minId === null, sql: "id >= ?", params: [minId] }]';
     expect(source).toContain(`{ frags: ${frags}, lead: "AND", tail: " ORDER BY id ASC", tailParams: [] }, ${frags}, "AND", " ORDER BY id ASC", []`);
-    expect(target(source, 'typescript')).toContain("callee: 'queryWhere'");
+    expect(target(source, 'typescript')).toContain("callee: 'queryWhereSync', prepare: { callee: 'statement', inputs: ['text'] }, arguments: [{ role: 'prepared' }, 'params', 'where']");
+    for (const language of ['python', 'php', 'rust']) expect(target(source, language)).toMatch(/ arguments: \[\{ role: 'assembled', part: 0 \}.*\{ role: 'assembled', part: 1 \}/);
     expect(target(source, 'python')).toContain("assemble: { callee: 'dynamic_where', arguments: ['text', 'params', 'frags', 'lead', 'tail', 'tailParams']");
     expect(target(source, 'php')).toContain("assemble: { callee: 'where', arguments: ['text', 'params', 'lead', 'frags', 'tail', 'tailParams']");
     expect(target(source, 'go')).toContain("'options.Where.Predicates': 'Predicate'");

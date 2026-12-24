@@ -32,7 +32,6 @@ use function LiteDbModel\Runtime\rawQuery;
 use function LiteDbModel\Runtime\registerMiddleware;
 use function LiteDbModel\Runtime\run;
 use function LiteDbModel\Runtime\runMethod;
-use function LiteDbModel\Runtime\use_;
 use function LiteDbModel\Runtime\withMiddlewareScope;
 
 /**
@@ -83,7 +82,7 @@ final class MiddlewareTest extends TestCase
         $ctx = Context::forPdo($db);
         $seen = [];
         withMiddlewareScope(function () use ($ctx, &$seen): void {
-            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
+            registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
                 $seen[] = $sql;
                 return $next($sql, $params);
             }]));
@@ -112,7 +111,7 @@ final class MiddlewareTest extends TestCase
         $db = self::freshDb();
         $ctx = Context::forPdo($db);
         withMiddlewareScope(function () use ($ctx): void {
-            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) {
+            registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) {
                 if (str_starts_with($sql, 'INSERT')) {
                     return $next($sql, ['rewritten']);
                 }
@@ -130,7 +129,7 @@ final class MiddlewareTest extends TestCase
         $ctx = Context::forPdo($db);
         $timed = -1.0;
         withMiddlewareScope(function () use ($ctx, &$timed): void {
-            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$timed) {
+            registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$timed) {
                 $t0 = microtime(true);
                 $r = $next($sql, $params);
                 $timed = microtime(true) - $t0;
@@ -146,7 +145,7 @@ final class MiddlewareTest extends TestCase
         $db = self::freshDb();
         $ctx = Context::forPdo($db);
         withMiddlewareScope(function () use ($ctx): void {
-            use_(createMiddleware(['execute' => function () {
+            registerMiddleware(createMiddleware(['execute' => function () {
                 // Do NOT call next — short-circuit with a synthetic row list (next/sql/params ignored).
                 return [(object) ['id' => 99, 'name' => 'synthetic']];
             }]));
@@ -164,13 +163,13 @@ final class MiddlewareTest extends TestCase
         $ctx = Context::forPdo($db);
         $order = [];
         withMiddlewareScope(function () use ($ctx, &$order): void {
-            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$order) {
+            registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$order) {
                 $order[] = 'A:before';
                 $r = $next($sql, $params);
                 $order[] = 'A:after';
                 return $r;
             }]));
-            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$order) {
+            registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$order) {
                 $order[] = 'B:before';
                 $r = $next($sql, $params);
                 $order[] = 'B:after';
@@ -190,11 +189,11 @@ final class MiddlewareTest extends TestCase
         $ctx = Context::forPdo($db);
         $order = [];
         withMiddlewareScope(function () use ($ctx, &$order): void {
-            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$order) {
+            registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$order) {
                 $order[] = 'A';
                 return $next($sql, $params);
             }]));
-            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$order) {
+            registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$order) {
                 $order[] = 'B';
                 return $next($sql, $params);
             }]));
@@ -216,14 +215,14 @@ final class MiddlewareTest extends TestCase
             },
         ]);
         withMiddlewareScope(function () use ($ctx, $mw): void {
-            use_($mw);
+            registerMiddleware($mw);
             execute($ctx, 'SELECT 1', []);
             execute($ctx, 'SELECT 2', []);
             $this->assertSame(2, $mw->state()->count);
         });
         // A fresh scope starts from a fresh state copy (0), not the previous scope's 2.
         withMiddlewareScope(function () use ($ctx, $mw): void {
-            use_($mw);
+            registerMiddleware($mw);
             execute($ctx, 'SELECT 3', []);
             $this->assertSame(1, $mw->state()->count);
         });
@@ -266,7 +265,7 @@ final class MiddlewareTest extends TestCase
         $this->assertSame($children, self::relation());
 
         $observed = withMiddlewareScope(function () use (&$seen): array {
-            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
+            registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
                 $seen[] = $sql;
                 return $next($sql, $params);
             }]));
@@ -308,7 +307,7 @@ final class MiddlewareTest extends TestCase
         foreach ([MethodKind::FIND, MethodKind::CREATE, MethodKind::UPDATE, MethodKind::DELETE] as $kind) {
             $events = [];
             withMiddlewareScope(function () use ($kind, &$events): void {
-                use_(createMiddleware([$kind => function ($model, callable $next, ...$args) use ($kind, &$events) {
+                registerMiddleware(createMiddleware([$kind => function ($model, callable $next, ...$args) use ($kind, &$events) {
                     $events[] = "$kind:before";
                     $r = $next(...$args);
                     $events[] = "$kind:after";
@@ -328,7 +327,7 @@ final class MiddlewareTest extends TestCase
     {
         $events = [];
         withMiddlewareScope(function () use (&$events): void {
-            use_(createMiddleware([MethodKind::CREATE => function ($m, callable $next, ...$args) use (&$events) {
+            registerMiddleware(createMiddleware([MethodKind::CREATE => function ($m, callable $next, ...$args) use (&$events) {
                 $events[] = 'create';
                 return $next(...$args);
             }]));
@@ -343,11 +342,11 @@ final class MiddlewareTest extends TestCase
         $order = [];
         $coreArg = 0;
         withMiddlewareScope(function () use (&$order, &$coreArg): void {
-            use_(createMiddleware([MethodKind::FIND => function ($m, callable $next, $n) use (&$order) {
+            registerMiddleware(createMiddleware([MethodKind::FIND => function ($m, callable $next, $n) use (&$order) {
                 $order[] = 'A';
                 return $next($n + 1);
             }]));
-            use_(createMiddleware([MethodKind::FIND => function ($m, callable $next, $n) use (&$order) {
+            registerMiddleware(createMiddleware([MethodKind::FIND => function ($m, callable $next, $n) use (&$order) {
                 $order[] = 'B';
                 return $next($n + 10);
             }]));
@@ -368,7 +367,7 @@ final class MiddlewareTest extends TestCase
         $ctx = Context::forPdo($db);
         $logger = Logger();
         withMiddlewareScope(function () use ($ctx, $logger): void {
-            use_($logger);
+            registerMiddleware($logger);
             run($ctx, 'INSERT INTO t (name) VALUES (?)', ['x']);
             execute($ctx, 'SELECT * FROM t WHERE name = ?', ['x']);
             /** @var list<LogEntry> $entries */
@@ -391,7 +390,7 @@ final class MiddlewareTest extends TestCase
         $ctx = Context::forPdo($db);
         $seen = [];
         withMiddlewareScope(function () use ($ctx, &$seen): void {
-            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
+            registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$seen) {
                 $seen[] = $sql;
                 return $next($sql, $params);
             }]));
@@ -489,7 +488,7 @@ final class MiddlewareTest extends TestCase
         $db->exec("INSERT INTO t (name) VALUES ('q')");
         $events = [];
         withMiddlewareScope(function () use ($ctx, &$events): void {
-            use_(createMiddleware([
+            registerMiddleware(createMiddleware([
                 MethodKind::QUERY => function ($m, callable $next, ...$args) use (&$events) {
                     $events[] = 'query';
                     return $next(...$args);
@@ -555,7 +554,7 @@ final class MiddlewareTest extends TestCase
         $inner = [];
         withMiddlewareScope(function () use ($ctx, &$inner): void {
             // Seeded from the current (global) registry ⇒ the outer hook is inherited...
-            use_(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$inner) {
+            registerMiddleware(createMiddleware(['execute' => function (callable $next, string $sql, array $params) use (&$inner) {
                 $inner[] = $sql;
                 return $next($sql, $params);
             }]));

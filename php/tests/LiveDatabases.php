@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace LiteDbModel\Runtime\Tests;
 
+use LiteDbModel\Runtime\BehaviorError;
 use LiteDbModel\Runtime\Context;
 use LiteDbModel\Runtime\Leaves;
 use LiteDbModel\Runtime\LiveDb;
@@ -95,14 +96,8 @@ trait LiveDatabases
         try {
             return $statements();
         } catch (\Exception $e) {
-            throw new \BehaviorContractsNative\BehaviorError('OP_FAILED', "operation '{$name}' failed under 'fail' policy: {$e->getMessage()}", null, $e);
+            throw new BehaviorError('OP_FAILED', "operation '{$name}' failed under 'fail' policy: {$e->getMessage()}", null, $e);
         }
-    }
-
-    /** The class a generated module defines for its failures. */
-    private static function defineBehaviorError(): void
-    {
-        require __DIR__ . '/../orm_bench/behaviors_sqlite.php';
     }
 
     /** @template T @param callable(): T $fn @return T */

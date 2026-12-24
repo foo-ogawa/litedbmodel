@@ -8,8 +8,9 @@ import { afterEach, beforeAll, afterAll, beforeEach, describe, expect, it, vi } 
 import mysql from 'mysql2/promise';
 import pg from 'pg';
 import { DBModel, Middleware, closeAllPools, column, getDBHandler, model, type DBConfig } from '../../src';
-import { AsyncSqlRuntime, PooledAsyncContext, buildRoutingConfig, mysqlConnectionPool, mysqlPoolFactory, pgConnectionPool, transaction } from '../../src/scp';
+import { PooledAsyncContext, buildRoutingConfig, mysqlConnectionPool, mysqlPoolFactory, pgConnectionPool, transaction } from '../../src/scp';
 import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { statementsOn } from '../helpers/statements';
 
 @model('sent_again')
 class RowModel extends DBModel {
@@ -132,7 +133,7 @@ describe.skipIf(skipIntegrationTests).each([
       : mysql.createPool({ host, port, user, password, database, connectionLimit: 1 });
     pool.on('error' as never, () => undefined);
     const execAsync = new PooledAsyncContext(kind === 'postgres' ? pgConnectionPool(pool as pg.Pool) : mysqlConnectionPool(pool as mysql.Pool));
-    const runtime = new AsyncSqlRuntime({ execAsync, dialect: kind as 'postgres' | 'mysql' });
+    const runtime = statementsOn(execAsync, kind as 'postgres' | 'mysql');
     const { sent, result } = await proxy.count(1, () => runtime.query(runtime.statement('SELECT * FROM sent_again'), []));
     expect(result).toBeInstanceOf(Error);
     expect(sent).toBe(1);
@@ -154,7 +155,7 @@ describe.skipIf(skipIntegrationTests).each([
     const { host, port, user, password, database } = mysqlConfig;
     const { routing, close } = buildRoutingConfig([{ config: { driver: 'mysql', host, port, user, password, database, maxPool: 1, idleTimeoutMillis }, poolFactory: mysqlPoolFactory(mysql as never) }]);
     const ctx = new PooledAsyncContext(routing);
-    const runtime = new AsyncSqlRuntime({ execAsync: ctx, dialect: 'mysql' });
+    const runtime = statementsOn(ctx, 'mysql');
     return { id: async () => (await runtime.query(runtime.statement(ID), []) as { id: unknown }[])[0].id, hold: (ms) => transaction(ctx, () => wait(ms), {}, 'mysql'), close };
   }],
 ] as [string, (idleTimeoutMillis?: number) => Promise<OnePool>][])('mysql: idleTimeoutMillis of %s', (_, open) => {

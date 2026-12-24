@@ -78,7 +78,7 @@ run_dialect() {
     --runtime-import "$GO_RT" --shared-types-import "$GO_WIRE_PKG")
   [ "$d" = sqlite ] && go_flags+=(--shared-types-out "$GO_WIRE")
 
-  # typescript — one file per dialect; the cell binds it to a runtime (`bindAsync(new AsyncSqlRuntime(…))`).
+  # typescript — one file per dialect; the cell calls it inside `withAmbientContext`.
   local ts_out="$ROOT/benchmark/crosslang/ts-cell/behaviors_$d.ts"
   local ts_flags=(--lang typescript-typed --out "$ts_out" --runtime-import behavior-contracts/runtime)
 

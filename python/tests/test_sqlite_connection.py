@@ -186,12 +186,12 @@ def test_the_text_of_a_connection_with_a_text_factory(open_db):
     db = open_db({})
     db.conn.text_factory = bytes
     ((id, name),) = db.query("SELECT id, name FROM t WHERE name = ?", ("a",))
-    assert (id, name, rt.to_string(name, "M", "name", "string")) == (1, b"a", "a")
+    assert (id, name, rt.to_string(name, "M", "name")) == (1, b"a", "a")
     db.conn.text_factory = lambda text: text
     db.conn.execute("CREATE TABLE raw AS SELECT CAST(x'ff' AS TEXT) AS v")
     ((bad,),) = db.bound(lambda: rt.query("SELECT v FROM raw", (), ("v",)))
     with pytest.raises(rt.BehaviorError, match="v: expected string, got obj"):
-        rt.to_string(bad, "M", "v", "string")
+        rt.to_string(bad, "M", "v")
 
 
 @pytest.mark.parametrize("options", COMMITTING)

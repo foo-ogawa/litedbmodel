@@ -50,7 +50,7 @@ async fn a_column_of_another_type_is_not_a_failed_statement() {
         "INSERT INTO users VALUES ('one', 'a@x', NULL)",
     ])
     .await;
-    let e = with_ambient_context(&ctx, lookup::findUnique("a@x".into()))
+    let e = with_ambient_context(&ctx, lookup::find_unique("a@x"))
         .await
         .err()
         .unwrap();
@@ -72,12 +72,9 @@ async fn optional_conditions_sqlite() {
         (None, Some("x"), vec![1, 3]),
         (Some(1), Some("x"), vec![1]),
     ] {
-        let rows = send(with_ambient_context(
-            &ctx,
-            fragments::feed(author, title.map(str::to_string)),
-        ))
-        .await
-        .unwrap();
+        let rows = send(with_ambient_context(&ctx, fragments::feed(author, title)))
+            .await
+            .unwrap();
         assert_eq!(
             rows.iter().map(|r| r.id).collect::<Vec<_>>(),
             want,
@@ -132,7 +129,7 @@ async fn a_key_of_two_columns_sqlite() {
         "CREATE VIEW users AS SELECT CAST(id AS INT) AS id, CAST(tenant_id AS INT) AS tenant_id, name FROM people",
     ])
     .await;
-    let rows = send(with_ambient_context(&ctx, composite::withAuthors()))
+    let rows = send(with_ambient_context(&ctx, composite::with_authors()))
         .await
         .unwrap();
     assert_eq!(

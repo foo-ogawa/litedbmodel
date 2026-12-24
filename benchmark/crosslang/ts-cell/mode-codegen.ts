@@ -1,13 +1,12 @@
 // The CODEGEN mode of the TypeScript cell — the TS twin of the go/rust/python/php native cells.
 //
 // `gen-native.sh` generates `behaviors_<dialect>.ts` from the declarations every other language's module is
-// generated from (`native-model.ts`). The module calls litedbmodel's runtime functions directly: the cell binds it
-// to a runtime over its own pool (`bindAsync(new AsyncSqlRuntime(…))`), and writes no SQL of its own.
+// generated from (`native-model.ts`). The module calls litedbmodel's runtime functions directly: the cell runs each
+// op on its own pool (`withAmbientContext`), and writes no SQL of its own.
 
 import { Pool as PgPool, types as pgTypes } from 'pg';
 import mysql from 'mysql2/promise';
 import {
-  AsyncSqlRuntime,
   clearMiddlewares,
   configurePgDeboxTypeParsers,
   createMiddleware,
@@ -17,6 +16,7 @@ import {
   PooledAsyncContext,
   transaction,
   use,
+  withAmbientContext,
 } from '../../../dist/scp/index.mjs';
 
 import { ORM_WRITE_OP_IDS } from '../contract.js';
@@ -68,11 +68,10 @@ export async function openCodegen(dialect: Dialect): Promise<Cell> {
     dialect === 'postgres' ? (driverPool as PgPool).query(sql) : (driverPool as mysql.Pool).query(sql);
   for (const stmt of setup.schema) await rawQuery(stmt);
   const ctx = new PooledAsyncContext(pool);
-  const runtime = new AsyncSqlRuntime({ execAsync: ctx, dialect });
   const ops: Ops =
     dialect === 'postgres'
-      ? postgresOps((await import('./behaviors_postgres.js')).bindAsync(runtime))
-      : mysqlOps((await import('./behaviors_mysql.js')).bindAsync(runtime));
+      ? postgresOps(await import('./behaviors_postgres.js'))
+      : mysqlOps(await import('./behaviors_mysql.js'));
   return {
     dialect,
     sync: false,
@@ -82,10 +81,10 @@ export async function openCodegen(dialect: Dialect): Promise<Cell> {
     run: async (op, it) => {
       const input = resolveInput(setup.inputs, op, it);
       if (!ORM_WRITE_OP_IDS.has(op)) {
-        await ops[op](input);
+        await withAmbientContext(ctx, () => ops[op](input));
         return;
       }
-      await transaction(ctx, () => ops[op](input), {}, dialect);
+      await withAmbientContext(ctx, () => transaction(ctx, () => ops[op](input), {}, dialect));
     },
     close: async () => {
       clearMiddlewares();

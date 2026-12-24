@@ -1,5 +1,5 @@
 /**
- * What `SqlRuntime` / `AsyncSqlRuntime` (`src/scp/runtime.ts`) make of a statement before it meets the driver, over a
+ * What the statement functions (`src/scp/runtime.ts`) make of a statement before it meets the driver, over a
  * fake connection:
  *   - a key array binds as ONE param: MySQL/SQLite JSON-encoded, PostgreSQL a raw array;
  *   - the deferred PG cast resolves from the real keys (`::int[]`, v1 byte-parity) + `?`→`$N` render;
@@ -8,7 +8,9 @@
  */
 
 import { test, expect, aroundEach } from 'vitest';
-import { AsyncSqlRuntime, SqlRuntime, type DynamicWherePlan, type StatementOptions } from '../../src/scp/runtime';
+import { exec, execSync, query, querySync, statement, type DynamicWherePlan, type StatementOptions } from '../../src/scp/runtime';
+import { withAmbientContext } from '../../src/scp/scope';
+import { statementsOn, syncStatementsOn, type SyncStatements } from '../helpers/statements';
 import { LimitExceededError } from '../../src/scp/errors';
 import {
   contextForConnection,
@@ -45,15 +47,15 @@ function recordingConn(calls: Call[]): SyncConnection {
 }
 
 /** One statement with everything it asks, sent the way generated code sends it. */
-interface Sent extends StatementOptions { readonly sql: string; readonly params: readonly unknown[]; readonly where?: DynamicWherePlan }
-function send({ sql, params, where, ...options }: Sent, rt: SqlRuntime): Record<string, unknown>[] {
+interface Sent extends Omit<StatementOptions, 'dialect'> { readonly sql: string; readonly params: readonly unknown[]; readonly where?: DynamicWherePlan }
+function send({ sql, params, where, ...options }: Sent, rt: SyncStatements): Record<string, unknown>[] {
   const statement = rt.statement(sql, options);
   return where === undefined ? rt.query(statement, params) : rt.queryWhere(statement, params, where);
 }
 
 test('postgres: key array binds raw, deferred cast resolves to ::int[], placeholders render $N', () => {
   const calls: Call[] = [];
-  const ctx = new SqlRuntime({ exec: contextForConnection(recordingConn(calls)), dialect: 'postgres' });
+  const ctx = syncStatementsOn(contextForConnection(recordingConn(calls)), 'postgres');
   send(
     { sql: 'SELECT id, name FROM users WHERE id = ANY(?::@@PG_ARRAY_CAST@@)', params: [[10, 20]] },
     ctx,
@@ -66,7 +68,7 @@ test('postgres: key array binds raw, deferred cast resolves to ::int[], placehol
 test('postgres: a composite key set binds as JSON even when EMPTY; an empty scalar key array binds raw', () => {
   const bound = (sql: string, params: unknown[]) => {
     const calls: Call[] = [];
-    send({ sql, params }, new SqlRuntime({ exec: contextForConnection(recordingConn(calls)), dialect: 'postgres' }));
+    send({ sql, params }, syncStatementsOn(contextForConnection(recordingConn(calls)), 'postgres'));
     return calls[0].params;
   };
   const composite = 'SELECT 1 FROM t WHERE a = ? AND (b, c) IN (SELECT _t->>0, _t->>1 FROM json_array_elements(?::json) AS _t)';
@@ -78,7 +80,7 @@ test('postgres: a composite key set binds as JSON even when EMPTY; an empty scal
 test('postgres: a deferred array cast infers the type of its values; an EMPTY list is left uncast', () => {
   const sql = (ids: unknown[]) => {
     const calls: Call[] = [];
-    send({ sql: 'SELECT 1 FROM t WHERE x = ANY(?::@@PG_ARRAY_CAST@@)', params: [ids] }, new SqlRuntime({ exec: contextForConnection(recordingConn(calls)), dialect: 'postgres' }));
+    send({ sql: 'SELECT 1 FROM t WHERE x = ANY(?::@@PG_ARRAY_CAST@@)', params: [ids] }, syncStatementsOn(contextForConnection(recordingConn(calls)), 'postgres'));
     return calls[0].sql;
   };
   expect(sql([1])).toBe('SELECT 1 FROM t WHERE x = ANY($1::int[])');
@@ -87,8 +89,8 @@ test('postgres: a deferred array cast infers the type of its values; an EMPTY li
 
 test('write routes through the run seam and returns the affected summary', () => {
   const calls: Call[] = [];
-  const ctx = new SqlRuntime({ exec: contextForConnection({ ...recordingConn(calls), inTransaction: true }), dialect: 'sqlite' });
-  const out = ctx.run(ctx.statement('INSERT INTO users(id,name) VALUES (?,?)', { write: true }), [30, 'C']);
+  const ctx = syncStatementsOn(contextForConnection({ ...recordingConn(calls), inTransaction: true }), 'sqlite');
+  const out = ctx.exec(ctx.statement('INSERT INTO users(id,name) VALUES (?,?)', { write: true }), [30, 'C']);
   expect(calls[0].kind).toBe('run');
   expect(out.changes).toBe(1n); // the summary is bc `int` on BOTH fields (the declared contract)
   expect(out.lastInsertRowid).toBe(42n);
@@ -106,7 +108,7 @@ test('write routes through the run seam and returns the affected summary', () =>
 // @verifies FR-708
 test('a SKIP plan assembles only the surviving fragments, at the WHERE position, before the tail', () => {
   const calls: Call[] = [];
-  const ctx = new SqlRuntime({ exec: contextForConnection(recordingConn(calls)), dialect: 'sqlite' });
+  const ctx = syncStatementsOn(contextForConnection(recordingConn(calls)), 'sqlite');
   // With a plan the `sql` port is the statement's HEAD (it ends at the WHERE region) and the plan carries
   // what finishes it: `lead` (no static WHERE here ⇒ the clause OPENS one), the `tail` text and the
   // tail's own bound values. Nothing scans the statement to find the boundary (#198 / #202).
@@ -131,7 +133,7 @@ test('a SKIP plan assembles only the surviving fragments, at the WHERE position,
 
 test('#198 / #202 — the tail is TEXT the runtime appends: a nested tail and a quoted `?` cannot move the splice', () => {
   const calls: Call[] = [];
-  const ctx = new SqlRuntime({ exec: contextForConnection(recordingConn(calls)), dialect: 'postgres' });
+  const ctx = syncStatementsOn(contextForConnection(recordingConn(calls)), 'postgres');
   // A CTE that is a statement of its OWN — it carries a tail (` ORDER BY … LIMIT …`), a real WHERE and a
   // QUOTED ` WHERE ` — is entirely inside the HEAD, and the head's own WHERE region is where it ends. The
   // tail carries a QUOTED `?` beside the bound page. A lexical scan of the finished statement spliced
@@ -163,7 +165,7 @@ test('#198 / #202 — the tail is TEXT the runtime appends: a nested tail and a 
 
 test('#192 — the survivors CONTINUE the statement\'s BOUNDED WHERE, binding between it and the page tail', () => {
   const calls: Call[] = [];
-  const ctx = new SqlRuntime({ exec: contextForConnection(recordingConn(calls)), dialect: 'sqlite' });
+  const ctx = syncStatementsOn(contextForConnection(recordingConn(calls)), 'sqlite');
   // A MIXED read as the emitter now lowers it (CLAUDE.md §2): the bounded predicate IS the statement's
   // WHERE (static SQL + a main param), the page count binds after it, and ONLY the optional predicates
   // ride the plan.
@@ -194,7 +196,7 @@ test('#192 — the survivors CONTINUE the statement\'s BOUNDED WHERE, binding be
 
 test('`?`→`$N` is rendered AFTER the SKIP assembly, so the numbering follows the FINAL statement', () => {
   const calls: Call[] = [];
-  const ctx = new SqlRuntime({ exec: contextForConnection(recordingConn(calls)), dialect: 'postgres' });
+  const ctx = syncStatementsOn(contextForConnection(recordingConn(calls)), 'postgres');
   const head = { sql: 'SELECT id, author_id FROM posts', params: [] };
   const tail = { lead: 'WHERE', tail: ' ORDER BY id ASC', tailParams: [] };
 
@@ -209,7 +211,7 @@ test('`?`→`$N` is rendered AFTER the SKIP assembly, so the numbering follows t
 
 test('the relation guard trips on the RAW child rows, and an uncapped statement is never checked', () => {
   const calls: Call[] = [];
-  const ctx = new SqlRuntime({ exec: contextForConnection(recordingConn(calls)), dialect: 'sqlite' });
+  const ctx = syncStatementsOn(contextForConnection(recordingConn(calls)), 'sqlite');
   const base = { sql: 'SELECT id, author_id FROM posts', params: [] };
 
   // 3 child rows > cap 2 ⇒ the runtime throws with the relation-context fields and the EXACT batch
@@ -257,7 +259,7 @@ test('#207 — the RUN MODE, not the seam branch, picks the pool: a RETURNING wr
     sticky: new WriterStickyClock({ useWriterAfterTransaction: false }),
   };
   const exec = new PooledAsyncContext(routing);
-  const rt = new AsyncSqlRuntime({ execAsync: exec, dialect: 'postgres' });
+  const rt = statementsOn(exec, 'postgres');
   // One transaction per write: its connection is the one the write runs on.
   const insert = rt.statement('INSERT INTO users (name) VALUES (?) RETURNING id', { write: true });
   const call = <T>(send: () => Promise<T>) => withTransactionAsync(exec, send);
@@ -275,7 +277,7 @@ test('#207 — the RUN MODE, not the seam branch, picks the pool: a RETURNING wr
   expect(returning).toEqual([{ id: 1 }]);
 
   // A NON-returning write → the WRITER too (the half that was already right stays right).
-  const summary = await call(() => rt.run(insert, ['A']));
+  const summary = await call(() => rt.exec(insert, ['A']));
   expect(log).toEqual(['reader', 'writer', 'writer']);
   expect(summary).toEqual({ changes: 1n, lastInsertRowid: 7n });
 });
@@ -309,9 +311,9 @@ test('#215 — a covered transaction opens on the WRITER, pins its body, and is 
     sticky: new WriterStickyClock({ useWriterAfterTransaction: true, writerStickyDuration: 5000, now: () => clock }),
   };
   const ctx = new PooledAsyncContext(routing);
-  const rt = new AsyncSqlRuntime({ execAsync: ctx, dialect: 'postgres' });
+  const rt = statementsOn(ctx, 'postgres');
   const read = () => rt.query(rt.statement('SELECT id FROM users'), []);
-  const write = () => rt.run(rt.statement('INSERT INTO users (name) VALUES (?)', { write: true }), ['A']);
+  const write = () => rt.exec(rt.statement('INSERT INTO users (name) VALUES (?)', { write: true }), ['A']);
 
   await withMiddlewareScope(async () => {
     use(createMiddleware({ execute: function (next, sql, params) { seen.push(sql); return next(sql, params); } }));
@@ -364,7 +366,7 @@ test('#217 — a statement carries its `db` onto the StatementIntent, so the ROU
     ['B', { reader: b, writer: b }],
   ]));
   const execAsync = new PooledAsyncContext({ registry, sticky: new WriterStickyClock({ useWriterAfterTransaction: false }) });
-  const rt = new AsyncSqlRuntime({ execAsync, dialect: 'postgres' });
+  const rt = statementsOn(execAsync, 'postgres');
   const call = (db: string | null) => rt.query(rt.statement('SELECT 1', { db }), []);
 
   // NAMED ⇒ B's pool served it, and the row proves it came from there (not merely that B was acquired).
@@ -383,7 +385,7 @@ test('#217 — a NON-ROUTED (single-connection) context REJECTS a named statemen
   // silent wrong-database execution the named-DB lowering exists to prevent — every single-DB deployment
   // is precisely where it would go unnoticed.
   const calls: Call[] = [];
-  const ctx = new SqlRuntime({ exec: contextForConnection(recordingConn(calls)), dialect: 'sqlite' });
+  const ctx = syncStatementsOn(contextForConnection(recordingConn(calls)), 'sqlite');
   expect(() => send({ sql: 'SELECT id, name FROM users', params: [], db: 'analytics' }, ctx)).toThrow(
     /a statement names connection 'analytics'.*no connection registry/s,
   );
@@ -417,7 +419,7 @@ test('#217 — a statement naming a DIFFERENT db than the tx opened on is LOUD; 
     registry: new ConnectionRegistry(new Map([['default', { reader: a, writer: a }], ['B', { reader: b, writer: b }]])),
     sticky: new WriterStickyClock({ useWriterAfterTransaction: false }),
   });
-  const rt = new AsyncSqlRuntime({ execAsync, dialect: 'postgres' });
+  const rt = statementsOn(execAsync, 'postgres');
   const call = (db: string | null) => rt.query(rt.statement('SELECT 1', { db }), []);
 
   // A transaction on the DEFAULT connection.
@@ -450,7 +452,7 @@ test('#217 R2 — a NON-ROUTED context rejects a named statement identically ins
   const base = contextForConnection(recordingConn(calls));
   const txCtx = base.withConnection(recordingConn(calls), true);
   for (const ctx of [base, txCtx]) {
-    const rt = new SqlRuntime({ exec: ctx, dialect: 'sqlite' });
+    const rt = syncStatementsOn(ctx, 'sqlite');
     expect(() => send({ sql: 'SELECT id, name FROM users', params: [], db: 'analytics' }, rt)).toThrow(
       /names connection 'analytics'/,
     );
@@ -482,7 +484,7 @@ test('#217 — the writer/read-only SCOPE inside a named tx keeps the agreement 
     registry: new ConnectionRegistry(new Map([['default', { reader: a, writer: a }], ['B', { reader: b, writer: b }]])),
     sticky: new WriterStickyClock({ useWriterAfterTransaction: false }),
   });
-  const rt = new AsyncSqlRuntime({ execAsync, dialect: 'postgres' });
+  const rt = statementsOn(execAsync, 'postgres');
   const call = (db: string | null) => rt.query(rt.statement('SELECT 1', { db }), []);
 
   await withTransactionAsync(execAsync, async () => {
@@ -496,4 +498,29 @@ test('#217 — the writer/read-only SCOPE inside a named tx keeps the agreement 
     });
   }, {}, 'postgres', undefined, 'B');
   expect(served).toEqual(['B']); // ONE acquire for the whole tx — the scope did not check out a second
+});
+
+test('a statement runs on the context withAmbientContext bound: the innermost one, and each concurrent call on its own', async () => {
+  const read = statement('SELECT id FROM users', { dialect: 'sqlite' });
+  const [first, second]: [Call[], Call[]] = [[], []];
+  const [on, other] = [first, second].map((calls) => contextForConnection(recordingConn(calls)));
+  withAmbientContext(on, () => {
+    querySync(read, []);
+    withAmbientContext(other, () => querySync(read, []));
+    querySync(read, []);
+  });
+  expect([first.length, second.length]).toEqual([2, 1]);
+
+  const later = (ctx: typeof on, ms: number) => withAmbientContext(ctx, async () => { await new Promise((r) => setTimeout(r, ms)); querySync(read, []); });
+  await Promise.all([later(on, 2), later(other, 1), later(other, 3)]);
+  expect([first.length, second.length]).toEqual([3, 3]);
+});
+
+test('a statement outside withAmbientContext fails: it has no connection to run on', async () => {
+  const outside = /no bound execution context — call the generated function inside withAmbientContext\(ctx, fn\)/;
+  const read = statement('SELECT 1', { dialect: 'postgres' });
+  expect(() => querySync(read, [])).toThrow(outside);
+  expect(() => execSync(statement('DELETE FROM users', { dialect: 'sqlite', write: true }), [])).toThrow(outside);
+  await expect(query(read, [])).rejects.toThrow(outside);
+  await expect(exec(read, [])).rejects.toThrow(outside);
 });

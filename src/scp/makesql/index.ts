@@ -1,19 +1,15 @@
 /**
  * litedbmodel v2 SCP — the LOCKED `makeSQL` surface (epic #43 / design #45).
  *
- * ONE bc catalog component `makeSQL(sql, params, skip?)` + its handler + the compile
+ * ONE piece `makeSQL(sql, params, skip?)` + the compile
  * that emits tuned dialect SQL text (by reusing the original builders). A query is a
  * composition of `makeSQL` components; a subquery is a nested `makeSQL` in a param
  * slot. Everything (`= ANY`, LATERAL, UNNEST, cast, batch shapes) is TEXT inside `sql`.
- * bc supplies composition / value-eval / envelope / plan; litedbmodel supplies the
- * catalog leaf + handler + compile. Pure-JSON bundle, multi-language ready.
+ * The bundle is pure JSON, multi-language ready.
  */
 
-// Catalog leaf + assembly core.
+// The piece and its assembly.
 export {
-  MAKESQL,
-  makeSqlCatalogEntry,
-  LITEDBMODEL_MAKESQL_CATALOG,
   isMakeSQL,
   nestedMakeSQL,
   assembleMakeSQL,
@@ -21,14 +17,11 @@ export {
 } from './makesql';
 export type { MakeSQL, SqlParam, AssembledSql } from './makesql';
 
-// Handler + dialect placeholder render.
+// Dialect placeholder render.
 export {
   renderPlaceholders,
-  renderPorts,
-  makeSqlHandler,
-  makeSqlHandlerSync,
 } from './handler';
-export type { Dialect, SqlExecutor, SqlExecutorSync } from './handler';
+export type { Dialect } from './handler';
 
 // Compile (WHERE / conditions / values).
 export {

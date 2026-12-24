@@ -606,7 +606,7 @@ mod tests {
                 |_| async {
                     rt::run(
                         "INSERT INTO t (name) VALUES (?)",
-                        &rt::WRITE,
+                        rt::WRITE,
                         &[&"a".to_string()],
                     )
                     .await
@@ -1043,23 +1043,23 @@ mod tests {
         let ctx = database();
         with_middleware_scope(async {
             use_middleware(&create_middleware(Some(Answer), NO_STATE));
-            let read = rt::query_one(
+            let mut read = None;
+            let query = rt::query_one(
                 "SELECT id, name FROM t",
-                &rt::READ,
+                rt::READ,
                 &["id", "name", "gone"],
                 &[],
                 |row| {
-                    Ok((
-                        row.int(0, "T", "id")?,
-                        row.string(1, "T", "name")?,
-                        row.opt_int(2, "T", "gone")?,
-                    ))
+                    read = Some((
+                        rt::int(row, 0, "T", "id")?,
+                        rt::string(row, 1, "T", "name")?,
+                        rt::opt_int(row, 2, "T", "gone")?,
+                    ));
+                    Ok(())
                 },
             );
-            assert_eq!(
-                with_ambient_context(&ctx, read).await.unwrap().unwrap(),
-                (7, "a".to_string(), None)
-            );
+            with_ambient_context(&ctx, query).await.unwrap().unwrap();
+            assert_eq!(read, Some((7, "a".to_string(), None)));
         })
         .await;
     }

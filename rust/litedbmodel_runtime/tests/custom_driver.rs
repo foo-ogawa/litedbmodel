@@ -82,10 +82,10 @@ async fn the_placeholders_are_those_of_its_database() {
                 if watched {
                     use_middleware(&create_middleware(Some(Pass), None::<fn()>));
                 }
-                let found = with_ambient_context(&ctx, lookup::findUnique("a@x".into()));
+                let found = with_ambient_context(&ctx, lookup::find_unique("a@x"));
                 assert!(found.await.unwrap().is_none());
                 transaction(&ctx, tx, &TransactionOptions::default(), |_| {
-                    create::create("a@x".into(), None)
+                    create::create("a@x", None)
                 })
                 .await
                 .unwrap();

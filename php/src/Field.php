@@ -257,7 +257,7 @@ final class Field
     private static function failure(mixed $v, string $model, string $field, string $expected): \Throwable
     {
         if ($v === AbsentColumn::Value) {
-            return new \BehaviorContractsNative\BehaviorError(
+            return new BehaviorError(
                 'MISSING_PROP',
                 "node '{$model}': {$field}: required field is absent",
                 ['kind' => 'missingField', 'model' => $model, 'field' => $field, 'expectedType' => $expected],
@@ -273,7 +273,7 @@ final class Field
             default => 'obj',
         };
         $raw = \is_string($v) ? $v : (string) \json_encode($v, \JSON_UNESCAPED_UNICODE | \JSON_UNESCAPED_SLASHES | \JSON_PRESERVE_ZERO_FRACTION | \JSON_PARTIAL_OUTPUT_ON_ERROR);
-        return new \BehaviorContractsNative\BehaviorError(
+        return new BehaviorError(
             'TYPE_MISMATCH',
             "node '{$model}': {$field}: expected {$expected}, got {$wire}",
             ['kind' => 'typeMismatch', 'model' => $model, 'field' => $field, 'expectedType' => $expected, 'actualWireType' => $wire, 'rawValue' => $raw],

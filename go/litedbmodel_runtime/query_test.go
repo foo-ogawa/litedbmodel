@@ -54,12 +54,12 @@ func names(ctx context.Context, opts *Options, sql string, args ...any) (out []s
 			continue
 		}
 		var id int64
-		if id, err = row.Int(0, "Item", "id"); err != nil {
+		if id, err = Int(row, 0, "Item", "id"); err != nil {
 			mismatch = err
 			continue
 		}
 		var name string
-		if name, err = row.Text(1, "Item", "name"); err != nil {
+		if name, err = Text(row, 1, "Item", "name"); err != nil {
 			mismatch = err
 			continue
 		}
@@ -111,11 +111,11 @@ func TestQueryReadsSqliteNumbersAndBooleans(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		price, err := deref(row.OptNumberText(0, "Item", "price"))
+		price, err := deref(OptNumberText(row, 0, "Item", "price"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		sold, err := deref(row.OptBoolFromInt(1, "Item", "sold"))
+		sold, err := deref(OptBoolFromInt(row, 1, "Item", "sold"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -133,10 +133,10 @@ func TestQueryRowAndQueryOne(t *testing.T) {
 	if err != nil || row == nil {
 		t.Fatal(row, err)
 	}
-	if name, err := row.Text(1, "Item", "name"); name != "c" || err != nil {
+	if name, err := Text(row, 1, "Item", "name"); name != "c" || err != nil {
 		t.Errorf("the row after its statement: got %q %v", name, err)
 	}
-	if _, err := row.Int(1, "Item", "name"); err == nil || !strings.HasPrefix(err.Error(), "TYPE_MISMATCH") {
+	if _, err := Int(row, 1, "Item", "name"); err == nil || !strings.HasPrefix(err.Error(), "TYPE_MISMATCH") {
 		t.Errorf("a mismatch after the statement: got %v", err)
 	}
 	for _, c := range []struct {
@@ -167,7 +167,7 @@ func TestQueryRowAndQueryOne(t *testing.T) {
 	if row, err = QueryRow(ctx, nil, "SELECT d FROM day", []string{"d"}); err != nil {
 		t.Fatal(err)
 	}
-	if d, err := row.Text(0, "Day", "d"); d != "2026-06-01" || err != nil {
+	if d, err := Text(row, 0, "Day", "d"); d != "2026-06-01" || err != nil {
 		t.Errorf("a date: got %q %v", d, err)
 	}
 	// The failure of the statement comes before the number of rows.
@@ -188,14 +188,14 @@ func TestExec(t *testing.T) {
 	_, ctx := openItems(t)
 	inTx(t, ctx, func(ctx context.Context) {
 		info, err := Exec(ctx, nil, "INSERT INTO item (name, qty) VALUES (?, ?)", "d", int64(1))
-		if want := (RunInfo{Changes: 1, LastInsertRowid: 4}); err != nil || info != want {
+		if want := (wire.WriteSummary{Changes: 1, LastInsertRowid: 4}); err != nil || info != want {
 			t.Errorf("got %+v %v, want %+v", info, err, want)
 		}
 		row, err := QueryOne(ctx, &Options{Write: true}, "INSERT INTO item (name) VALUES (?) RETURNING id, name", itemCols, "e")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if id, err := row.Int(0, "Item", "id"); id != 5 || err != nil {
+		if id, err := Int(row, 0, "Item", "id"); id != 5 || err != nil {
 			t.Errorf("RETURNING: got %d %v", id, err)
 		}
 	})
@@ -296,7 +296,7 @@ func TestQueryThroughMiddleware(t *testing.T) {
 		SQLRead: func(sql string, args []any, next SeamNext[[]wire.WireValue]) ([]wire.WireValue, error) {
 			rows, err := next(sql, args)
 			for i := range rows {
-				e := rows[i].Entries
+				e := rows[i].Fields()
 				rows[i] = wire.WireRowOf([]wire.WireField{{Key: "extra", Val: wire.WireInt(0)}, e[1], e[0]})
 			}
 			return rows, err
@@ -356,7 +356,7 @@ var stopHalfway = map[string]func(ctx context.Context, sql string, cols []string
 			if err != nil {
 				return err
 			}
-			if _, err := row.Bool(0, "Item", "id"); err == nil {
+			if _, err := Bool(row, 0, "Item", "id"); err == nil {
 				return errors.New("no mismatch")
 			}
 			return nil
@@ -475,7 +475,7 @@ func TestQueryAfterAlterTable(t *testing.T) {
 		if err != nil {
 			return err.Error()
 		}
-		name, err := row.Text(1, "Item", "name")
+		name, err := Text(row, 1, "Item", "name")
 		return fmt.Sprint(name, err)
 	}
 	if got := read(); got != "a<nil>" {

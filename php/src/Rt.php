@@ -116,15 +116,16 @@ final class Rt
 
     /**
      * The statement of a read with OPTIONAL predicates: `$head`, the predicates this call does not skip, `$tail`.
-     * `$params` is the head's, and receives the statement's.
+     * Returns its text and its values, in the order of the placeholders.
      *
      * @param list<mixed> $params
      * @param string $lead what opens the clause (`WHERE`, or `AND` after a predicate the head has)
      * @param list<array{0: bool, 1: string, 2: list<mixed>}> $frags `[skipped, sql, params]` in order
      * @param list<mixed> $tailParams
+     * @return array{0: string, 1: list<mixed>}
      */
     // @implements FR-708
-    public static function where(string $head, array &$params, string $lead, array $frags, string $tail = '', array $tailParams = []): string
+    public static function where(string $head, array $params, string $lead, array $frags, string $tail = '', array $tailParams = []): array
     {
         $clause = '';
         foreach ($frags as [$skipped, $sql, $bound]) {
@@ -134,7 +135,7 @@ final class Rt
             }
         }
         array_push($params, ...$tailParams);
-        return $head . $clause . $tail;
+        return [$head . $clause . $tail, $params];
     }
 
     /**

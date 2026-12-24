@@ -127,7 +127,7 @@ describe('cross-lang bench: one source for every statement and every value (#172
 });
 
 /** A statement a generated TypeScript module prepares. */
-const STATEMENT = /rt\.statement\("((?:[^"\\]|\\.)*)"/g;
+const STATEMENT = /\bcomponents\.statement\(\s*"((?:[^"\\]|\\.)*)"/g;
 
 describe('cross-lang bench: the MySQL RETURNING recovery is derived, never copied (#172)', () => {
   /** Every distinct statement the committed MySQL module issues — the derivation's real input. */

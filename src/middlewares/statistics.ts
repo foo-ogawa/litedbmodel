@@ -31,7 +31,7 @@ import type {
   NextQuery,
   ExecuteResult,
 } from '../Middleware';
-import type { Conds, Column } from '../Column';
+import type { CondsOf, Column } from '../Column';
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, PkeyResult } from '../types';
 
 /** @internal */
@@ -127,7 +127,7 @@ export class StatisticsMiddleware extends Middleware {
   async find<T extends typeof DBModel>(
     _model: T,
     next: NextFind<T>,
-    conditions: Conds,
+    conditions: CondsOf<any>,
     options?: SelectOptions
   ): Promise<InstanceType<T>[]> {
     this.find_all_counter++;
@@ -140,7 +140,7 @@ export class StatisticsMiddleware extends Middleware {
   async findOne<T extends typeof DBModel>(
     _model: T,
     next: NextFindOne<T>,
-    conditions: Conds,
+    conditions: CondsOf<any>,
     options?: SelectOptions
   ): Promise<InstanceType<T> | null> {
     this.find_one_counter++;
@@ -166,7 +166,7 @@ export class StatisticsMiddleware extends Middleware {
   async count<T extends typeof DBModel>(
     _model: T,
     next: NextCount,
-    conditions: Conds
+    conditions: CondsOf<any>
   ): Promise<number> {
     this.find_all_counter++; // Count as find
     const startTime = Date.now();
@@ -204,7 +204,7 @@ export class StatisticsMiddleware extends Middleware {
   async update<T extends typeof DBModel>(
     _model: T,
     next: NextUpdate,
-    conditions: Conds,
+    conditions: CondsOf<any>,
     values: readonly (readonly [Column<any, any>, any])[],
     options?: UpdateOptions
   ): Promise<PkeyResult | null> {
@@ -218,7 +218,7 @@ export class StatisticsMiddleware extends Middleware {
   async delete<T extends typeof DBModel>(
     _model: T,
     next: NextDelete,
-    conditions: Conds,
+    conditions: CondsOf<any>,
     options?: DeleteOptions
   ): Promise<PkeyResult | null> {
     this.delete_counter++;
