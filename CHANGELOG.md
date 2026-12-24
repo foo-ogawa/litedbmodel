@@ -69,6 +69,21 @@ const repo = bindTyped(leafHandlers({ exec: ctx, dialect: 'sqlite' }));         
 const repo = bind(new SqlRuntime({ exec: ctx, dialect: 'sqlite' }));                      // 新（SQLite）
 ```
 
+TypeScript・Go・Rust・Python は、生成したモジュールから次の名前も無くなる。自分のコードから使っている場合だけ、書き換える。
+
+| 言語 | 無くなる名前 | 代わりの書き方 |
+|---|---|---|
+| TypeScript | `bindTyped`・`bindTypedAsync` と、その型（`BindTyped`・`BindTypedAsync`） | `bind`・`bindAsync`（上の例） |
+| TypeScript | `bindJsonAsync` | `bc generate` に `--ts-api async,bindJson` を付けて生成し、`bindJsonAsync(new AsyncSqlRuntime(…))` を呼ぶ |
+| TypeScript | `bindJson` | `--ts-api sync,bindJson` を付けて生成し、`bindJson(new SqlRuntime(…))` を呼ぶ |
+| TypeScript | `marshalOutput_*`・`marshal<型の名前>` | なし。`bind`・`bindAsync` の戻り値に、宣言の型が付いている |
+| TypeScript・Go・Rust・Python | `COMPONENT_NAMES`・`EXPECTED_SPEC_VERSIONS`（TypeScript）、`ComponentNamesNativeRaw`・`ExpectedSpecVersions`（Go）、`COMPONENT_NAMES_NATIVE_RAW`（Rust）、`COMPONENT_NAMES_NATIVE`・`EXPECTED_SPEC_VERSIONS`（Python） | なし |
+| TypeScript・Go・Rust | SQL を実行する関数の引数の型（`ExecOptions`・`WriteMode`・`CapGuard`・`DynamicWherePlan`・`DynamicWhereFrag`） | なし |
+
+- `bind`・`bindAsync` も一緒に使う場合は、`--ts-api` に `bind` を足す（`async,bind,bindJson`）。同期と非同期の両方が要る場合は、`sync,async,bind,bindJson`。
+- **TypeScript の `bind`・`bindAsync` は、引数の型を全ては確かめない。** 外から受け取った JSON の整数は、`bindJson`・`bindJsonAsync` に渡す。`bigint` に変換し、
+  整数でない値（`1.5`・`"5"`）と ±(2^53−1) を超える数は、SQL を送る前に失敗する。`bind`・`bindAsync` に渡す場合は、`Number.isSafeInteger(n)` を確かめてから `BigInt(n)` で渡す。
+
 生成したコードだけが使っていた、前の口を削除した。自分のコードから呼んでいる所は、新しい口に直す。
 
 | 言語 | 削除した口 | 新しい口 |
@@ -366,6 +381,8 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 - **Python（MySQL、2.3.12 まで。生成し直した後、#455）: 2^63 以上か -2^63 未満の整数を一括で書くと、違う値が保存される場合と失敗する場合があり、`IN` などのキーに渡すと、在る行が見つからなかった。** 書いた値のまま保存し、見つかるよう修正した。
   当たる条件: DECIMAL の列では、2^63 以上の整数を `updateMany` で、10^25 のような大きい整数を `createMany`・`updateMany`・一括の upsert で書くと、違う値になる。`BIGINT UNSIGNED` の列では、`updateMany` だけが失敗する。
   確認する事: 整数として宣言した DECIMAL の列に、そのような値を一括で書いていた場合は、元のデータと同じか。
+- **TypeScript（MySQL、2.3.12 まで、#455）: NaN と無限大を `create`・`createMany` などで書くと、エラーにならずに NULL が入っていた。** 書かずに、列の名前を示して失敗するよう修正した。
+  確認する事: 小数の列に、覚えの無い NULL が無いか。
 - TypeScript（生成したコード）・Python・PHP・Rust（2.2.0〜2.3.12）: PostgreSQL で、複合キーの関連を読み取る時、親または途中の段の行が 0 行だとエラーになっていた。
   空の結果を返すよう修正した（#449）。
 - TypeScript（生成したコード）・Go・Rust・Python・PHP（2.0.1〜2.3.12）: PostgreSQL で、列の型が決まっていない `= ANY(?)` に渡す値が 0 個だと、文字列以外の列でエラーになっていた。
