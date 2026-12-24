@@ -354,6 +354,7 @@ _, err := rt.Transaction(exec, "postgres", rt.DefaultTransactionOptions(), func(
 
 #### そのほか（#455）
 
+- 引数と関連の名前に `await` は使えない（全部の言語、生成し直した後）。Rust では、操作の名前に `rt` も使えない。どちらも生成の時に失敗するので、別の名前にする。
 - TypeScript・PHP・Rust: 終わったトランザクションの ctx で文を実行すると、トランザクションの外で実行されずに、エラーになる。
   トランザクションの中の処理は、終わる前に全て待つ。
 - TypeScript: 自作の MySQL の接続（`mysqlConnectionPool` に渡す物）の `query` には、生成コードの読み取りで、SQL の文字列でなく
