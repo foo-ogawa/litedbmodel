@@ -342,21 +342,13 @@ export const postgresSqlBuilder: SqlBuilder = {
       unnestArrays.push(`?::boolean[]`);
     }
 
+    // A value of the batch as the type of its column, in the SET clause and against a key alike
+    const typed = (col: string): string => buildJsonToTypeExpr(`v.${col}`, colTypes.get(col)!, tableName, col);
+
     // Build SET clause
     const setClauses: string[] = [];
     for (const col of updateColumns) {
-      const pgType = colTypes.get(col)!;
-      const isArrayType = pgType.endsWith('[]') && pgType !== 'jsonb' && pgType !== 'json';
-      const isJsonType = pgType === 'jsonb' || pgType === 'json';
-
-      let valueExpr: string;
-      if (isArrayType) {
-        valueExpr = buildJsonToTypeExpr(`v.${col}`, pgType, tableName, col);
-      } else if (isJsonType) {
-        valueExpr = `v.${col}::${pgType}`;
-      } else {
-        valueExpr = isAllNull(records, col, sqlCastMap.get(col)) ? 'NULL' : `v.${col}`;
-      }
+      const valueExpr = isAllNull(records, col, sqlCastMap.get(col)) ? 'NULL' : typed(col);
 
       if (skipColumnsNeeded.has(col)) {
         setClauses.push(`${col} = CASE WHEN v._skip_${col} THEN t.${col} ELSE ${valueExpr} END`);
@@ -366,7 +358,7 @@ export const postgresSqlBuilder: SqlBuilder = {
     }
 
     // Build WHERE clause for key columns, then the default filter (qualified by the target alias `t`)
-    const whereConditions = keyColumns.map(col => `t.${col} = v.${col}`);
+    const whereConditions = keyColumns.map(col => `t.${col} = ${typed(col)}`);
     const filter = takeScope(scope, params, 't');
     if (filter !== '') whereConditions.push(filter);
 

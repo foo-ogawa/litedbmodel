@@ -247,8 +247,9 @@ export function keyArrayElemScalar(sqlType: string): BcScalar {
 
 /**
  * The PostgreSQL type an array parameter of a column's values is cast to, element-wise: the declared one where
- * the values are carried as text (a UUID does not compare with `text`), and one that holds every width of an
- * integer or a float. A date family is `timestamp`, which the array's own rule types by the column
+ * the values are carried as text (a UUID does not compare with `text`, and a CHAR does so without its trailing
+ * blanks), and one that holds every width of an integer or a float. A date family is `timestamp`, which the
+ * array's own rule types by the column
  * ({@link import('../drivers/pg-array-param').pgUnnestArray}).
  */
 export function pgElementType(sqlType: string): string {
@@ -262,6 +263,7 @@ export function pgElementType(sqlType: string): string {
     case 'passthrough': {
       if (sqlTypeToBcScalar(sqlType) === 'float') return 'numeric';
       const declared = normalizeSqlTypeToken(sqlType);
+      if (declared === 'CHAR' || declared === 'CHARACTER') return 'bpchar';
       return ['UUID', 'DECIMAL', 'NUMERIC', 'MONEY', 'JSON', 'JSONB'].includes(declared) ? declared.toLowerCase() : 'text';
     }
   }
