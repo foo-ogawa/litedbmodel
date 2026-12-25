@@ -28,6 +28,9 @@ function countPlaceholders(text: string): number {
   return count;
 }
 
+/** The keys of a condition object that name no column or SQL text: the members this library writes itself. */
+const SPECIAL_KEY = /^__(?:or|exists|subquery|raw|tuple|filter|and_\d+)__$/;
+
 // ============================================
 // DBConditions - Condition Builder Class
 // ============================================
@@ -161,8 +164,8 @@ export class DBConditions {
       return sql && `(${sql})`;
     }
 
-    // Skip other special keys (starting with __); a whole predicate (`__v IS NOT NULL`) is not one
-    if (key.startsWith('__') && !(value === true && key.includes(' '))) {
+    // A special key whose value is not of its kind adds nothing
+    if (SPECIAL_KEY.test(key)) {
       return '';
     }
 

@@ -4,6 +4,7 @@
 
 - Two conditions of different kinds can be written on one column (`{ ...User.age.gt(1), ...User.age.lt(9) }`), and both apply.
 - The objects the condition builders (`gt`, `in`, `isNull` and others) return have new keys (e.g. `{ age: … }` → `{ 'age > ?': … }`); how conditions are passed to `find` and the others is unchanged.
+- Columns whose names start with `__` can be used in conditions.
 
 ## 1.2.28
 
