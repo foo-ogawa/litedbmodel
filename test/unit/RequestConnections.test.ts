@@ -23,6 +23,7 @@ function fakePgPool(name: string) {
   const served: string[] = [];
   const released: boolean[] = [];
   const failures: Error[] = [];
+  const failOn = new Map<string, Error>();
   let connects = 0;
   let queries = 0;
   let maxInFlight = 0;
@@ -43,7 +44,8 @@ function fakePgPool(name: string) {
           try {
             await sleep(2);
             served.push(`${name}#${id}: ${textOf(q)}`);
-            const failure = failures.shift();
+            const failure = failOn.get(textOf(q)) ?? failures.shift();
+            failOn.delete(textOf(q));
             if (failure) throw failure;
             return { rows: [{ x: 1 }], rowCount: 1 };
           } finally {
@@ -64,6 +66,7 @@ function fakePgPool(name: string) {
     queries: () => queries,
     maxInFlight: () => maxInFlight,
     failNext: (error: Error) => failures.push(error),
+    failOn: (sql: string, error: Error) => failOn.set(sql, error),
   };
 }
 
@@ -314,4 +317,58 @@ describe('a request holds one connection per database', () => {
     });
     expect(reader.queries()).toBe(1);
   }, 2000);
+});
+
+describe('a transaction given the request\'s connection from acquireConnection()', () => {
+  /** Run `body` as a transaction given the acquired connection, then one more statement; report what the pool saw. */
+  async function given(setup: (reader: ReturnType<typeof fakePgPool>) => void, body: (db: typeof DBModel) => Promise<unknown>) {
+    const { Db, reader } = makeDb();
+    let failure: unknown;
+    let releasedAfterTx: boolean[] = [];
+    await Middleware.run(async () => {
+      const conn = await Db.acquireConnection();
+      setup(reader);
+      await Db.transaction(() => body(Db), { connection: conn }).catch((e: unknown) => { failure = e; });
+      releasedAfterTx = [...reader.released];
+      await Db.execute(READ);
+    });
+    return { failure, releasedAfterTx, connects: reader.connects() };
+  }
+
+  it('a failed BEGIN drops the request\'s connection; the next statement takes a new one', async () => {
+    const r = await given((reader) => reader.failOn('BEGIN', new Error('begin failed')), async () => undefined);
+    expect((r.failure as Error).message).toBe('begin failed');
+    expect(r.releasedAfterTx).toEqual([true]);
+    expect(r.connects).toBe(2);
+  });
+
+  it('a failed ROLLBACK drops the request\'s connection; the next statement takes a new one', async () => {
+    const r = await given((reader) => reader.failOn('ROLLBACK', new Error('rollback failed')), async () => { throw new Error('body failed'); });
+    expect((r.failure as Error).message).toBe('body failed');
+    expect(r.releasedAfterTx).toEqual([true]);
+    expect(r.connects).toBe(2);
+  });
+
+  it('a query left unfinished (TransactionClosedError) drops the request\'s connection; the next statement takes a new one', async () => {
+    const r = await given(() => undefined, async (db) => {
+      void db.getCurrentConnection()!.query(READ).catch(() => undefined);
+    });
+    expect((r.failure as Error).name).toBe('TransactionClosedError');
+    expect(r.releasedAfterTx).toEqual([true]);
+    expect(r.connects).toBe(2);
+  });
+
+  it('a connection error drops the request\'s connection (not retried); the next statement takes a new one', async () => {
+    const r = await given((reader) => reader.failOn(READ, connError()), async (db) => db.getCurrentConnection()!.query(READ));
+    expect((r.failure as Error).message).toBe('Connection terminated unexpectedly');
+    expect(r.releasedAfterTx).toEqual([true]);
+    expect(r.connects).toBe(2);
+  });
+
+  it('a failed statement whose ROLLBACK went through keeps the request\'s connection', async () => {
+    const r = await given(() => undefined, async () => { throw Object.assign(new Error('unique violation'), { code: '23505' }); });
+    expect((r.failure as Error).message).toBe('unique violation');
+    expect(r.releasedAfterTx).toEqual([]);
+    expect(r.connects).toBe(1);
+  });
 });

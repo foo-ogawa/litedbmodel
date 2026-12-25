@@ -2,7 +2,7 @@
 
 # Class: WriteOutsideTransactionError
 
-Defined in: [types.ts:423](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/types.ts#L423)
+Defined in: [types.ts:425](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/types.ts#L425)
 
 Error thrown when attempting write operations outside a transaction.
 
@@ -18,7 +18,7 @@ Error thrown when attempting write operations outside a transaction.
 new WriteOutsideTransactionError(operation: string, modelName?: string): WriteOutsideTransactionError;
 ```
 
-Defined in: [types.ts:424](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/types.ts#L424)
+Defined in: [types.ts:426](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/types.ts#L426)
 
 #### Parameters
 
@@ -31,6 +31,6 @@ Defined in: [types.ts:424](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/sr
 
 | Property | Type | Description | Defined in |
 | ------ | ------ | ------ | ------ |
-| <a id="operation"></a> `operation` (readonly) | `string` |  | [types.ts:425](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/types.ts#L425) |
-| <a id="modelname"></a> `modelName?` (readonly) | `string` |  | [types.ts:426](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/types.ts#L426) |
+| <a id="operation"></a> `operation` (readonly) | `string` |  | [types.ts:427](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/types.ts#L427) |
+| <a id="modelname"></a> `modelName?` (readonly) | `string` |  | [types.ts:428](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/types.ts#L428) |
 

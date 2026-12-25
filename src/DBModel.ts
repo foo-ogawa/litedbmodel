@@ -2836,24 +2836,26 @@ export abstract class DBModel {
     }
 
     // A connection acquireConnection() returned inside the request stands for the request's writer
-    // connection: the transaction holds that connection for its duration and then only gives the hold
-    // back, under the rules of a given connection (not retried on a connection error, not released —
-    // the request keeps it).
+    // connection: the transaction holds that connection for its duration, under the rules of a given
+    // connection (not retried on a connection error, not released by the transaction — the request keeps
+    // it). The hold is given back after the last attempt, dropping the connection when that attempt left
+    // it in an unknown state.
     const hold = options.connection !== undefined ? scopeAcquired.get(options.connection) : undefined;
     if (hold === undefined) return this._transactionOn(func, options, undefined);
-    const held = await hold();
+    const held = { conn: await hold(), destroy: false };
     try {
       return await this._transactionOn(func, options, held);
     } finally {
-      held.release();
+      held.conn.release(held.destroy || undefined);
     }
   }
 
   /**
    * {@link transaction} outside an enclosing transaction. `held`: the request's connection a given
-   * `options.connection` acquired inside the request stands for (held by the caller).
+   * `options.connection` acquired inside the request stands for (held by the caller); each attempt records
+   * in `held.destroy` whether it left the connection in an unknown state.
    */
-  protected static async _transactionOn<R>(func: () => Promise<R>, options: TransactionOptions, held: DBConnection | undefined): Promise<R> {
+  protected static async _transactionOn<R>(func: () => Promise<R>, options: TransactionOptions, held: { conn: DBConnection; destroy: boolean } | undefined): Promise<R> {
     const txContext = this._getTransactionContext();
 
     // Get handler
@@ -2877,7 +2879,7 @@ export abstract class DBModel {
     while (true) {
       attempt++;
       // A given connection is released by whoever acquired it, never here
-      const connection = held ?? options.connection ?? await handler.getConnection(afterConnectionError ? retryLimit : undefined);
+      const connection = held?.conn ?? options.connection ?? await handler.getConnection(afterConnectionError ? retryLimit : undefined);
       let destroyConnection = false;
       let begun = false;
       let committing = false;
@@ -2957,6 +2959,7 @@ export abstract class DBModel {
 
         throw error;
       } finally {
+        if (held !== undefined) held.destroy = destroyConnection;
         if (!options.connection) connection.release(destroyConnection || undefined);
       }
     }
