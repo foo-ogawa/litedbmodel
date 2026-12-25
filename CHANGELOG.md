@@ -1,0 +1,11 @@
+# Changelog
+
+## 1.2.28
+
+- A request scope (`Middleware.run`, and each HTTP request on a Node HTTP server) holds one connection per pool: taken at the request's first statement, used by every later statement of the request — transactions included, one statement at a time — and given back at the end of the request. A pool the request does not use is not taken from.
+- An HTTP application on a Node HTTP server (`http` / `https` and the frameworks on them) gets one connection per database per request without any line to add; the request holds it until its response closes, including when the client goes away. A response kept open (server-sent events, long polling) holds it until it closes.
+- Once a request has used a database's writer (a transaction, `withWriter()`, a write), its later statements on that database stay on the writer to the end of the request. `useWriterAfterTransaction` and `writerStickyDuration` still decide the route before that.
+- `acquireConnection()` inside a request returns the request's writer connection; its `release()` does nothing, and a transaction given it runs on that connection under the rules of a given connection.
+- Two DB bases on the same pool share the request's connection: inside a transaction of one, the other's statements run on it and see the transaction's changes; a transaction of the other started there takes a connection of its own.
+- On MySQL, taking the request's connection waits at most `timeout`, as on PostgreSQL.
+- `closeAllPools()` inside a request first gives the request's connections back. Outside a request scope each statement takes its own connection, as before.

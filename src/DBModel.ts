@@ -18,6 +18,8 @@ import { castsWritten } from './drivers/pg-array-type';
 import { getTypeCast as getReadTypeCast, type TypeCastFunctions } from './TypeCast';
 import type { DriverTypeCast } from './drivers/types';
 import { isConnectionError, isReadOnlyStatement, DEFAULT_RETRY_LIMIT } from './connection-errors';
+import { currentConnectionTable } from './RequestScope';
+import { isRequestConnection, runInRequestConnection } from './drivers/scoped';
 import { WriterStickyClock } from './WriterStickyClock';
 
 // Import LazyRelation module (static import for Vitest compatibility)
@@ -38,6 +40,10 @@ interface WriterContext {
 
 // AsyncLocalStorage for transaction context
 const transactionContext = new AsyncLocalStorage<TransactionContext>();
+
+// Connections `acquireConnection()` returned inside a request that holds its connections: each stands for
+// the request's writer connection, and gives the hold of it a transaction given that connection runs on
+const scopeAcquired = new WeakMap<DBConnection, () => Promise<DBConnection>>();
 
 // AsyncLocalStorage for writer context (for withWriter())
 const writerContext = new AsyncLocalStorage<WriterContext>();
@@ -2829,6 +2835,27 @@ export abstract class DBModel {
       return func();
     }
 
+    // A connection acquireConnection() returned inside the request stands for the request's writer
+    // connection: the transaction holds that connection for its duration and then only gives the hold
+    // back, under the rules of a given connection (not retried on a connection error, not released —
+    // the request keeps it).
+    const hold = options.connection !== undefined ? scopeAcquired.get(options.connection) : undefined;
+    if (hold === undefined) return this._transactionOn(func, options, undefined);
+    const held = await hold();
+    try {
+      return await this._transactionOn(func, options, held);
+    } finally {
+      held.release();
+    }
+  }
+
+  /**
+   * {@link transaction} outside an enclosing transaction. `held`: the request's connection a given
+   * `options.connection` acquired inside the request stands for (held by the caller).
+   */
+  protected static async _transactionOn<R>(func: () => Promise<R>, options: TransactionOptions, held: DBConnection | undefined): Promise<R> {
+    const txContext = this._getTransactionContext();
+
     // Get handler
     const handler = this.getHandler();
 
@@ -2850,7 +2877,7 @@ export abstract class DBModel {
     while (true) {
       attempt++;
       // A given connection is released by whoever acquired it, never here
-      const connection = options.connection ?? await handler.getConnection(afterConnectionError ? retryLimit : undefined);
+      const connection = held ?? options.connection ?? await handler.getConnection(afterConnectionError ? retryLimit : undefined);
       let destroyConnection = false;
       let begun = false;
       let committing = false;
@@ -2877,10 +2904,10 @@ export abstract class DBModel {
         await connection.query('BEGIN');
         begun = true;
 
-        const context: TransactionContext = { connection: guarded, opened: connection };
+        const context: TransactionContext = { connection: guarded, opened: options.connection ?? connection };
         let result: R;
         try {
-          result = await txContext.run(context, func);
+          result = await runInRequestConnection(connection, () => txContext.run(context, func));
         } catch (funcError) {
           // func rejected with a query still unfinished: report that, keep func's error as the cause, never retry
           if (pendingQueries > 0) throw new TransactionClosedError('unfinished-query', funcError);
@@ -2902,13 +2929,16 @@ export abstract class DBModel {
         }
         return result;
       } catch (error) {
-        destroyConnection = true;
+        // The request's connection is destroyed only when its state is unknown — a connection error, a failed
+        // BEGIN, a failed ROLLBACK (below), a query left unfinished (TransactionClosedError); after a clean
+        // ROLLBACK the request keeps using it. Any other connection is destroyed on any failure.
+        destroyConnection = !isRequestConnection(connection) || !begun || error instanceof TransactionClosedError || (error instanceof Error && isConnectionError(error));
         try {
           // Without a BEGIN of ours there is nothing to undo, and the connection may hold someone else's transaction
           if (begun) await connection.query('ROLLBACK');
         } catch {
           // ROLLBACK failed — connection is in an unknown state.
-          // destroyConnection is already true; original error is preserved.
+          destroyConnection = true; // the original error is preserved
         }
 
         // A connection error at COMMIT leaves the outcome unknown (the server may have committed
@@ -2937,9 +2967,23 @@ export abstract class DBModel {
    * `TransactionOptions.connection` to open transactions on it, so that connections can be taken in
    * the same order by every process. The caller releases it with `release()`, which is safe to call
    * twice; `release(error)` destroys the connection instead of returning it to the pool.
+   *
+   * Inside a request that holds its connections (`Middleware.run`, an HTTP request) it is the request's
+   * writer connection, taken now: its statements wait for the request's statements ahead of them,
+   * `release()` does nothing (the request gives it back at its end), and a transaction given it holds that
+   * connection for its duration, under the rules of a given connection.
    */
   static async acquireConnection(): Promise<DBConnection> {
-    const connection = await this.getHandler().getConnection();
+    const handler = this.getHandler();
+    if (currentConnectionTable() !== undefined) {
+      // Taken now (held, and kept by the request), so connections are taken in the order acquireConnection()
+      // is called; inside a transaction the transaction already holds it.
+      if (this._getTransactionContext().getStore() === undefined) (await handler.getConnection()).release();
+      const scoped: DBConnection = { query: (sql, params) => handler.executeWrite(sql, params ?? []), release: () => undefined };
+      scopeAcquired.set(scoped, () => handler.getConnection());
+      return scoped;
+    }
+    const connection = await handler.getConnection();
     let released = false;
     return {
       query: (sql, params) => connection.query(sql, params),

@@ -4,7 +4,7 @@
  * Class-based middleware with per-request instance via AsyncLocalStorage.
  */
 
-import { currentRequestScope, runInRequestScope } from './RequestScope';
+import { currentRequestScope, openRequestScope, runInRequestScope } from './RequestScope';
 import type { DBModel } from './DBModel';
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, PkeyResult } from './types';
 import type { Column, Conds } from './Column';
@@ -154,18 +154,45 @@ export abstract class Middleware {
   /**
    * Run `fn` as one request. Call it at the request entry. Everything `fn` does (directly or through
    * DBModel operations, at any `await` depth) shares the request's state and no other request sees
-   * it: the middleware instances, and the request's commits that make its later reads go to the
-   * writer (writer-sticky). `Middleware.run` opens a new request; `X.run` inside a request gives `X`
-   * a fresh instance and keeps the rest of the enclosing request.
+   * it: the middleware instances, the request's connections, and the request's commits that make its
+   * later reads go to the writer (writer-sticky). `Middleware.run` opens a new request; `X.run` inside a
+   * request gives `X` a fresh instance and keeps the rest of the enclosing request.
+   *
+   * **Connections.** The request holds one connection per pool: taken at its first statement on that
+   * pool, used by every later statement (transactions included, one statement at a time), and given back
+   * at the end of the request. A pool the request does not use is never taken from. Which server a
+   * statement goes to is decided as outside a request (a write, `withWriter`, and a read within
+   * `writerStickyDuration` of the request's commit go to the writer); once the request has used a
+   * database's writer, every later statement of the request on that database uses the writer until the
+   * end of the request — it does not return to the reader when `writerStickyDuration` has passed. A
+   * statement outside a transaction waits for the transaction on the same connection, at most as long as
+   * for a connection from the pool. Statements still running after the end take a connection each, of the
+   * writer's pool if the request used the writer.
+   *
+   * The end of the request:
+   * - `fn` returns a Promise ⇒ when it settles, fulfilled or rejected; `run` then settles the same way;
+   * - `fn` returns anything else (the `done` callback form) on a Node HTTP server ⇒ when the response
+   *   closes (it ended, or the client went away);
+   * - `fn` returns anything else outside an HTTP request ⇒ not known: the request holds no connections,
+   *   and each statement takes its own.
+   *
+   * On a Node HTTP server each HTTP request is a request already, until its response closes, without
+   * `Middleware.run`.
+   *
+   * @example
+   * ```typescript
+   * // A batch: one connection per database for the whole batch
+   * await Middleware.run(async () => {
+   *   await runBatch();
+   * });
+   * ```
    */
   static run<R>(fn: () => R): R {
     const enclosing = currentRequestScope();
-    if (this === Middleware || enclosing === undefined) {
-      return runInRequestScope({ middlewares: new Map(), commits: new Map() }, fn);
-    }
+    if (this === Middleware || enclosing === undefined) return openRequestScope(fn);
     const middlewares = new Map(enclosing.middlewares);
     middlewares.delete(this);
-    return runInRequestScope({ middlewares, commits: enclosing.commits }, fn);
+    return runInRequestScope({ ...enclosing, middlewares }, fn);
   }
 
   /**

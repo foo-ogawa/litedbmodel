@@ -19,6 +19,7 @@ import type { DBDriver, DBConnection, QueryResult, Logger } from './drivers/type
 import type { DBConfig } from './types';
 import { defaultLogger } from './drivers/types';
 import { defaultTypeCast, setTypeCastImpl, type TypeCastFunctions } from './TypeCast';
+import { currentConnectionTable } from './RequestScope';
 
 // Static imports for drivers (pg/better-sqlite3/mysql2 are still optional at runtime)
 import { PostgresDriver, closeAllPools as closeAllPostgresPools } from './drivers/postgres';
@@ -226,10 +227,14 @@ export class DBHandler {
   }
 
   /**
-   * Get a connection from the pool (for transactions). `checkAttempts`: a retry after a connection error
+   * Get the connection a transaction runs on: inside a request that holds its connections, the request's
+   * connection, held until release (on a driver that keeps request connections); else one from the pool.
+   * `checkAttempts`: a retry after a connection error
    * takes only a connection that passed a `SELECT 1` probe, trying at most that many.
    */
   async getConnection(checkAttempts?: number): Promise<DBConnection> {
+    const table = currentConnectionTable();
+    if (table !== undefined && this.driver.requestConnection !== undefined) return this.driver.requestConnection(table, checkAttempts);
     return this.driver.getConnection(checkAttempts);
   }
 
