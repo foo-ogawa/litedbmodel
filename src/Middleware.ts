@@ -177,7 +177,9 @@ export abstract class Middleware {
    *   and each statement takes its own.
    *
    * On a Node HTTP server each HTTP request is a request already, until its response closes, without
-   * `Middleware.run`.
+   * `Middleware.run`. Inside a request that still holds its connections (an HTTP request, an enclosing
+   * `Middleware.run`), `Middleware.run` uses that request's connections — one per pool per request — and
+   * they are given back at that request's end, not at the end of the inner `fn`.
    *
    * @example
    * ```typescript

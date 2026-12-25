@@ -17,7 +17,9 @@
  *   (g) a pool whose `connect` the application replaced (`getPool()`) is called for the request's connection;
  *   (i) a response kept open (server-sent events) holds its connection until it closes;
  *   (j) two databases on one pool of TWO connections, used by more requests at the same time: each request
- *       uses one connection for both, and all finish (PG and MySQL).
+ *       uses one connection for both, and all finish (PG and MySQL);
+ *   (k) a request that runs a statement, then `Middleware.run` (Promise or done form), then a statement uses
+ *       one connection; as many such requests at the same time as the pool holds all finish.
  *
  * Requires live PG (:5433) and MySQL (:3307).
  */
@@ -51,6 +53,8 @@ const PairPgA = DBModel.createDBBase({ ...pgConfig, max: 2, timeout: 10, idleTim
 const PairPgB = DBModel.createDBBase({ ...pgConfig, max: 2, timeout: 10, idleTimeoutMillis: 10006 });
 const PairMyA = DBModel.createDBBase({ ...mysqlConfig, max: 2, timeout: 10 });
 const PairMyB = DBModel.createDBBase({ ...mysqlConfig, max: 2, timeout: 10 });
+// A pool of TWO connections for requests that call Middleware.run after a statement.
+const PgRun = DBModel.createDBBase({ ...pgConfig, max: 2, timeout: 3, idleTimeoutMillis: 10007 });
 // The application replaces this pool's `connect` (to read the password again on each new connection).
 const Rotating = DBModel.createDBBase({ ...pgConfig, max: 2, idleTimeoutMillis: 10005 });
 
@@ -126,6 +130,18 @@ async function route(path: string, res: http.ServerResponse): Promise<unknown> {
       const a = Number((await PairMyA.execute('SELECT SLEEP(0.05) AS s, CONNECTION_ID() AS id')).rows[0].id);
       const b = await PairMyB.transaction(() => myId(PairMyB));
       return [a, b];
+    }
+    case '/inner-run/promise': {
+      const a = await pgPid(PgRun);
+      const b = await Middleware.run(() => pgPid(PgRun));
+      return [a, b, await pgPid(PgRun)];
+    }
+    case '/inner-run/done': {
+      const a = await pgPid(PgRun);
+      const b = await new Promise<number>((resolve, reject) => {
+        Middleware.run(() => { pgPid(PgRun).then(resolve, reject); });
+      });
+      return [a, b, await pgPid(PgRun)];
     }
     case '/rotating':
       return [await pgPid(Rotating), await pgPid(Rotating)];
@@ -267,6 +283,13 @@ describe.skipIf(skipIntegrationTests)('one connection per database per HTTP requ
       for (const [a, b] of results) expect(a).toBe(b);
     }
   }, 30000);
+
+  it('(k) statement, Middleware.run, statement: one connection per request; two such requests at once on a pool of two both finish', async () => {
+    for (const path of ['/inner-run/promise', '/inner-run/done']) {
+      const results = (await Promise.all([get(path), get(path, withLine.base)])) as number[][];
+      for (const pids of results) expect(new Set(pids).size).toBe(1);
+    }
+  }, 15000);
   it('(g) the connect of a pool the application replaced is called for the request\'s connection', async () => {
     const before = connectCalls;
     const [first, second] = (await get('/rotating')) as number[];

@@ -1374,7 +1374,8 @@ Inside a request scope the request holds **one connection per pool** (a reader a
 - A connection in an unknown state (a connection error, a failed BEGIN or ROLLBACK, a query left unfinished in a transaction) is dropped; the next statement takes a new one.
 - Closing the pools (`closeAllPools()`) inside a request first gives the request's connections back.
 - Two DB bases on the same pool (the same configuration) share the request's connection of it: inside a transaction of one, the other's statements run on that connection and see the transaction's changes; a transaction of the other that starts there takes a connection of its own for its duration.
-- An application that uses two databases on separate pools holds a connection of each per request: set each pool's `max` to the number of requests served at the same time.
+- A `Middleware.run` inside a request that holds its connections (an HTTP request, an enclosing `Middleware.run`) uses that request's connections; they are given back at that request's end.
+- Pool size: a request holds its connection of each pool it uses until its end, also while it waits for slow outside work (an API call, an upload). Set the `max` of every pool — each one, when the application uses two or more databases — to at least the number of requests served at the same time.
 
 Outside a request scope each statement takes its own connection, as before.
 

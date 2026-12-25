@@ -8,4 +8,6 @@
 - `acquireConnection()` inside a request returns the request's writer connection; its `release()` does nothing, and a transaction given it runs on that connection under the rules of a given connection.
 - Two DB bases on the same pool share the request's connection: inside a transaction of one, the other's statements run on it and see the transaction's changes; a transaction of the other started there takes a connection of its own.
 - On MySQL, taking the request's connection waits at most `timeout`, as on PostgreSQL.
+- A `Middleware.run` inside a request that holds its connections uses that request's connections, given back at that request's end.
+- A request holds its connection of each pool until its end, also while it waits for slow outside work: set every pool's `max` to at least the number of requests served at the same time.
 - `closeAllPools()` inside a request first gives the request's connections back. Outside a request scope each statement takes its own connection, as before.

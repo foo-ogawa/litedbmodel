@@ -290,6 +290,33 @@ describe('a request holds one connection per database', () => {
     expect(reader.connects() + reader.queries()).toBe(0);
   });
 
+  it('a Middleware.run inside a request uses the request\'s connection and does not give it back at its own end', async () => {
+    const { Db, reader } = makeDb();
+    await Middleware.run(async () => {
+      await Db.execute(READ);
+      await Middleware.run(async () => {
+        await Db.execute(READ);
+      });
+      expect(reader.released).toEqual([]);
+      await Db.execute(READ);
+    });
+    expect(reader.connects()).toBe(1);
+    expect(reader.released).toEqual([false]);
+    expect(reader.served).toEqual([`reader#1: ${READ}`, `reader#1: ${READ}`, `reader#1: ${READ}`]);
+  });
+
+  it('a Middleware.run inside a transaction runs a statement on the connection the transaction holds', async () => {
+    const { Db, handler, reader } = makeDb();
+    await Middleware.run(async () => {
+      await Db.transaction(async () => {
+        // a statement through the driver (not the transaction's connection), inside a new Middleware.run
+        await Middleware.run(() => handler.execute(READ));
+      });
+    });
+    expect(reader.connects()).toBe(1);
+    expect(reader.served).toEqual(['reader#1: BEGIN', `reader#1: ${READ}`, 'reader#1: COMMIT']);
+  }, 2000);
+
   it('on MySQL, taking the request\'s connection waits at most the configured timeout', async () => {
     const config = { host: 'scope-mysql.invalid', port: 3306, database: 'scope', user: 'u', password: 'p', driver: 'mysql' as const, timeout: 0.2 };
     const handler = new DBHandler(config, { logger: silentLogger });

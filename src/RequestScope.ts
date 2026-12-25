@@ -47,14 +47,19 @@ export function runInRequestScope<R>(scope: RequestScope, fn: () => R): R {
 }
 
 /**
- * Open a new request scope and run `fn` in it. The request holds its connections until its end:
+ * Open a new request scope and run `fn` in it, with its own middleware instances and commits. Inside a
+ * request that still holds its connections, the new scope uses that request's connections (one per pool
+ * per request) — and what its transactions hold — and leaves giving them back to that request's end.
+ * Otherwise the scope holds its own connections until its end:
  * - `fn` returns a Promise ⇒ the end is when it settles (fulfilled or rejected); the result settles the same way;
  * - otherwise (the `done` callback form), inside an HTTP request ⇒ the end is when its response closes (the
  *   response ended, or the client went away); outside one the end is not known, so the request holds no
  *   connections and each statement takes its own.
  */
 export function openRequestScope<R>(fn: () => R): R {
-  const scope = newRequestScope(scopes.getStore()?.response);
+  const enclosing = scopes.getStore();
+  if (enclosing !== undefined && enclosing.connections.isOpen) return scopes.run(newRequestScope(enclosing.response, enclosing), fn);
+  const scope = newRequestScope(enclosing?.response);
   const { connections, response } = scope;
   let result: R;
   try {
@@ -74,9 +79,19 @@ export function openRequestScope<R>(fn: () => R): R {
   return result;
 }
 
-/** A new request scope: its own middleware instances, commits and connections; `response` for an HTTP request. */
-function newRequestScope(response: HttpResponse | undefined): RequestScope {
-  return { middlewares: new Map(), commits: new Map(), connections: new ConnectionTable(), ...(response !== undefined ? { response } : {}) };
+/**
+ * A new request scope: its own middleware instances and commits; `response` for an HTTP request. Its
+ * connections are those of `holder` (a request still holding its connections), with what `holder`'s
+ * transactions hold, or else a table of its own.
+ */
+function newRequestScope(response: HttpResponse | undefined, holder?: RequestScope): RequestScope {
+  return {
+    middlewares: new Map(),
+    commits: new Map(),
+    connections: holder?.connections ?? new ConnectionTable(),
+    ...(response !== undefined ? { response } : {}),
+    ...(holder?.holding !== undefined ? { holding: holder.holding } : {}),
+  };
 }
 
 /** Give `connections` back when `response` closes (at once if it already has). */
