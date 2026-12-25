@@ -77,7 +77,7 @@ Defined in: [Column.ts:801](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/s
 type MiddlewareClass = { getCurrentContext(): object };
 ```
 
-Defined in: [Middleware.ts:296](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Middleware.ts#L296)
+Defined in: [Middleware.ts:325](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Middleware.ts#L325)
 
 Type for middleware class (not instance): what `DBModel.use` needs from it — the current request's
 instance (`getCurrentContext()`), whose hooks are looked up by name. A class made by
@@ -91,7 +91,7 @@ instance (`getCurrentContext()`), whose hooks are looked up by name. A class mad
 getCurrentContext(): object;
 ```
 
-Defined in: [Middleware.ts:296](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Middleware.ts#L296)
+Defined in: [Middleware.ts:325](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Middleware.ts#L325)
 
 ###### Returns
 

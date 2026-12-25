@@ -2,7 +2,7 @@
 
 # Class: DBHandler
 
-Defined in: [DBHandler.ts:147](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L147)
+Defined in: [DBHandler.ts:148](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L148)
 
 Database handler - wraps a driver and provides a unified interface.
 
@@ -26,7 +26,7 @@ const result = await handler.execute('SELECT * FROM users WHERE id = $1', [1]);
 new DBHandler(config: DBConfig, options?: DBHandlerOptions): DBHandler;
 ```
 
-Defined in: [DBHandler.ts:153](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L153)
+Defined in: [DBHandler.ts:154](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L154)
 
 #### Parameters
 
@@ -43,7 +43,7 @@ Defined in: [DBHandler.ts:153](https://github.com/foo-ogawa/litedbmodel/blob/v1.
 getDriverType(): 'postgres' | 'sqlite' | 'mysql';
 ```
 
-Defined in: [DBHandler.ts:171](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L171)
+Defined in: [DBHandler.ts:172](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L172)
 
 Get the driver type
 
@@ -59,7 +59,7 @@ Get the driver type
 getLogger(): Logger;
 ```
 
-Defined in: [DBHandler.ts:178](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L178)
+Defined in: [DBHandler.ts:179](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L179)
 
 Get the logger
 
@@ -75,7 +75,7 @@ Get the logger
 getDriver(): DBDriver;
 ```
 
-Defined in: [DBHandler.ts:185](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L185)
+Defined in: [DBHandler.ts:186](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L186)
 
 Get the underlying driver
 
@@ -91,7 +91,7 @@ Get the underlying driver
 execute(sql: string, params?: unknown[]): Promise<QueryResult>;
 ```
 
-Defined in: [DBHandler.ts:192](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L192)
+Defined in: [DBHandler.ts:193](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L193)
 
 Execute a SQL query
 
@@ -114,7 +114,7 @@ Execute a SQL query
 executeWrite(sql: string, params?: unknown[]): Promise<QueryResult>;
 ```
 
-Defined in: [DBHandler.ts:202](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L202)
+Defined in: [DBHandler.ts:203](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L203)
 
 Execute a write query (INSERT/UPDATE/DELETE)
 
@@ -137,7 +137,7 @@ Execute a write query (INSERT/UPDATE/DELETE)
 executeOnWriter(sql: string, params?: unknown[], isRead?: boolean): Promise<QueryResult>;
 ```
 
-Defined in: [DBHandler.ts:214](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L214)
+Defined in: [DBHandler.ts:215](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L215)
 
 Execute a query on writer pool (for withWriter context). `isRead` is true for a read-only statement
 routed to the writer: it runs through the driver's `execute`, which decides whether it may be re-sent
@@ -163,7 +163,7 @@ after a connection error; any other statement runs through `executeWrite` and is
 hasWriterPool(): boolean;
 ```
 
-Defined in: [DBHandler.ts:224](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L224)
+Defined in: [DBHandler.ts:225](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L225)
 
 Check if writer pool is configured
 
@@ -179,9 +179,11 @@ Check if writer pool is configured
 getConnection(checkAttempts?: number): Promise<DBConnection>;
 ```
 
-Defined in: [DBHandler.ts:232](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L232)
+Defined in: [DBHandler.ts:235](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L235)
 
-Get a connection from the pool (for transactions). `checkAttempts`: a retry after a connection error
+Get the connection a transaction runs on: inside a request that holds its connections, the request's
+connection, held until release (on a driver that keeps request connections); else one from the pool.
+`checkAttempts`: a retry after a connection error
 takes only a connection that passed a `SELECT 1` probe, trying at most that many.
 
 #### Parameters
@@ -202,7 +204,7 @@ takes only a connection that passed a `SELECT 1` probe, trying at most that many
 withConnection(connection: DBConnection): DBHandler;
 ```
 
-Defined in: [DBHandler.ts:239](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L239)
+Defined in: [DBHandler.ts:244](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L244)
 
 Create handler with specific connection (for transaction)
 
@@ -224,7 +226,7 @@ Create handler with specific connection (for transaction)
 close(): Promise<void>;
 ```
 
-Defined in: [DBHandler.ts:251](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L251)
+Defined in: [DBHandler.ts:256](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L256)
 
 Close all connections
 
@@ -240,7 +242,7 @@ Close all connections
 setLogger(logger: Logger): void;
 ```
 
-Defined in: [DBHandler.ts:258](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L258)
+Defined in: [DBHandler.ts:263](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L263)
 
 Set logger
 
@@ -262,7 +264,7 @@ Set logger
 getPool(): unknown;
 ```
 
-Defined in: [DBHandler.ts:267](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L267)
+Defined in: [DBHandler.ts:272](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBHandler.ts#L272)
 
 > **Deprecated** Use driver-specific methods instead
 

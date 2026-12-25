@@ -6,6 +6,7 @@
  */
 
 import type { DBConfig } from '../types';
+import type { ConnectionTable } from '../RequestScope';
 export type { DBConfig };
 
 /**
@@ -73,6 +74,13 @@ export interface DBDriver {
    * that many (`acquireCheckedConnection`).
    */
   getConnection(checkAttempts?: number): Promise<DBConnection>;
+
+  /**
+   * The connection a transaction runs on inside a request that holds its connections (`table`): the
+   * request's connection of the writer pool, held until release. Absent on a driver that keeps no request
+   * connections (SQLite: one connection, taken with {@link getConnection}).
+   */
+  requestConnection?(table: ConnectionTable, checkAttempts?: number): Promise<DBConnection>;
 
   /**
    * Close all connections

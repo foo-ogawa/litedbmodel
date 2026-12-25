@@ -156,14 +156,14 @@ describe.skipIf(skipIntegrationTests)('Concurrent requests in one process (PG)',
     await stickyScenario();
   });
 
-  it('outside a request scope, a read after a commit goes to the reader', async () => {
+  it('an HTTP request is a request scope: after its commit, its read stays on the writer', async () => {
     DBModel.setConfig(readerConfig, { writerConfig: pgConfig, writerStickyDuration: 5000 });
     const app = await serve(async () => {
       await DBModel.transaction(() => CrItem.create([[CrItem.label, 'no-scope']]));
       return labels();
     });
     try {
-      expect((await app.get('/')).body).toEqual([READER_ROW]);
+      expect((await app.get('/')).body).toEqual(['no-scope']);
     } finally {
       await app.close();
     }

@@ -2,7 +2,7 @@
 
 # Class: TransactionClosedError
 
-Defined in: [types.ts:443](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/types.ts#L443)
+Defined in: [types.ts:445](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/types.ts#L445)
 
 Error thrown when a query is issued through a transaction after its function has settled
 (`'issued-after-settle'`), or when the function settled while a query it started had not
@@ -20,7 +20,7 @@ finished (`'unfinished-query'`).
 new TransactionClosedError(reason?: 'issued-after-settle' | 'unfinished-query', cause?: unknown): TransactionClosedError;
 ```
 
-Defined in: [types.ts:444](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/types.ts#L444)
+Defined in: [types.ts:446](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/types.ts#L446)
 
 #### Parameters
 

@@ -6,7 +6,7 @@
 function createMiddleware<S extends object = Record<string, never>>(config: MiddlewareConfig<S>): CreatedMiddlewareClass<S>;
 ```
 
-Defined in: [Middleware.ts:483](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Middleware.ts#L483)
+Defined in: [Middleware.ts:512](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Middleware.ts#L512)
 
 Create a middleware class from a configuration object.
 

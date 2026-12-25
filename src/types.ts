@@ -320,13 +320,15 @@ export interface DBConfigOptions {
   hasManyHardLimit?: number | null;
   /**
    * Keep using writer connection after transaction completes.
-   * Helps avoid stale reads due to replication lag.
+   * Helps avoid stale reads due to replication lag. Inside a request scope, once the request has used a
+   * database's writer it stays on that writer to the end of the request, whatever this setting.
    * @default true
    */
   useWriterAfterTransaction?: boolean;
   /**
    * Duration (in milliseconds) to keep using writer after transaction.
-   * Only applies when useWriterAfterTransaction is true.
+   * Only applies when useWriterAfterTransaction is true. Inside a request scope a database whose writer the
+   * request used stays on that writer to the end of the request, also after this duration.
    * @default 5000
    */
   writerStickyDuration?: number;

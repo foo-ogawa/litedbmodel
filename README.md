@@ -1071,7 +1071,8 @@ const TenantMiddleware = DBModel.createMiddleware({
 DBModel.use(LoggerMiddleware);
 DBModel.use(TenantMiddleware);
 
-// Open one request scope at the request entry (e.g. Fastify)
+// Open one request scope at the request entry (e.g. Fastify). On a Node HTTP server each HTTP request is
+// already a request scope; this line keeps working.
 fastify.addHook('onRequest', (req, reply, done) => Middleware.run(done));
 
 // Per-request usage (type-safe)
@@ -1340,6 +1341,7 @@ DBModel.setConfig(
     
     // After a request commits, keep its reads on the writer (default: true)
     // Avoids stale reads due to replication lag; other requests are unaffected
+    // Once a request has used the writer, it stays on the writer to its end (see Request Connections)
     useWriterAfterTransaction: true,
     
     // Duration to keep using writer after transaction (ms, default: 5000)
@@ -1356,9 +1358,26 @@ DBModel.setConfig(
 | Inside `withWriter()` | Writer | ❌ No (SELECT only) |
 | After this request's transaction (within sticky duration) | Writer | ❌ No |
 | `execute()` of a statement that returns no rows (DDL, maintenance) | Writer | — |
+| After the request used the writer of the same database | Writer (to the end of the request) | — |
 | Normal query | Reader | ❌ No |
 
-**Request scope:** a request is the scope opened by `Middleware.run(fn)` at the request entry (e.g. Fastify: `fastify.addHook('onRequest', (req, reply, done) => Middleware.run(done))`). After a request commits, every read of that request — at any `await` depth — goes to the writer for `writerStickyDuration`; concurrent requests keep reading from the reader. Outside a request scope, a read after a commit goes to the reader.
+**Request scope:** a request is the scope opened by `Middleware.run(fn)` at the request entry, or — on a Node HTTP server — each HTTP request. After a request commits, every read of that request — at any `await` depth — goes to the writer for `writerStickyDuration`; concurrent requests keep reading from the reader. Once a request has used a database's writer, it stays on the writer for that database to its end — it does not return to the reader when `writerStickyDuration` has passed. Outside a request scope, a read after a commit goes to the reader.
+
+### Request Connections
+
+Inside a request scope the request holds **one connection per pool** (a reader and a separate writer pool each have one):
+
+- The connection is taken at the request's first statement on that database and used by every later statement of the request, transactions included; statements issued together run one at a time. A statement outside a transaction waits until the transaction on the same connection ends, at most as long as for a connection from the pool (`timeout`). A database the request does not use takes no connection.
+- It is given back at the end of the request: when the Promise returned to `Middleware.run(fn)` settles, or — on a Node HTTP server (`http` / `https` and the frameworks on them) — when the response closes, including when the client goes away. An HTTP application gets one connection per database per request without any line to add, and holds it until the response closes; a response kept open (server-sent events, long polling) holds it until it closes.
+- A batch or a script gets the same by wrapping the work: `await Middleware.run(async () => { … })`. `Middleware.run(done)` with a function that returns no Promise, outside an HTTP request, holds no connections: each statement takes its own, as outside any request.
+- `acquireConnection()` returns the request's writer connection; its `release()` does nothing, and a transaction given it as `connection` runs on that connection under the rules of a given connection.
+- A connection in an unknown state (a connection error, a failed BEGIN or ROLLBACK, a query left unfinished in a transaction) is dropped; the next statement takes a new one.
+- Closing the pools (`closeAllPools()`) inside a request first gives the request's connections back.
+- Two DB bases on the same pool (the same configuration) share the request's connection of it: inside a transaction of one, the other's statements run on that connection and see the transaction's changes; a transaction of the other that starts there takes a connection of its own for its duration.
+- A `Middleware.run` inside a request that holds its connections (an HTTP request, an enclosing `Middleware.run`) uses that request's connections; they are given back at that request's end.
+- Pool size: a request holds its connection of each pool it uses until its end, also while it waits for slow outside work (an API call, an upload). Set the `max` of every pool — each one, when the application uses two or more databases — to at least the number of requests served at the same time.
+
+Outside a request scope each statement takes its own connection, as before.
 
 **Important:** Write operations (`create()`, `update()`, `delete()`) require a transaction. Attempting to write outside a transaction throws an error.
 
@@ -1470,6 +1489,7 @@ const article = await CmsDB.withWriter(async () => {
 | Transaction Context | Per DBBase | `AsyncLocalStorage` isolated per base class |
 | Writer Context | Per DBBase | `withWriter()` isolated per base class |
 | Sticky Timer | Per DBBase, per request | Only the request (`Middleware.run` scope) that committed reads from the writer; concurrent requests keep reading from the reader |
+| Request Connections | Per pool, per request | A request scope holds one connection per pool it uses ([Request Connections](#request-connections)) |
 | Middlewares | **Global** | Cross-cutting concerns shared across all DBs |
 | Model Registry | **Global** | For relation resolution across databases |
 

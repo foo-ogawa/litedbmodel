@@ -8,6 +8,8 @@
 import type { DBConfig, DBDriver, DBDriverOptions, DBConnection, QueryResult, Logger } from './types';
 import { defaultLogger } from './types';
 import { isConnectionError, isResendableStatement, acquireCheckedConnection, DEFAULT_RETRY_LIMIT } from '../connection-errors';
+import { closeAfterRequestConnections, currentConnectionTable, currentRequestUsedWriter, type ConnectionTable } from '../RequestScope';
+import { scopedQuery, scopedConnection, withinConnectWait, type ScopedPools } from './scoped';
 
 // mysql2 types (loaded dynamically)
 interface Mysql2Pool {
@@ -109,25 +111,27 @@ function getPool(config: DBConfig): Mysql2Pool {
 }
 
 /**
- * Close a specific pool
+ * Close a specific pool (after the current request gave its connections back)
  */
 async function closePool(config: DBConfig): Promise<void> {
   const key = getPoolKey(config);
   const pool = pools.get(key);
   if (pool) {
-    await pool.end();
+    await closeAfterRequestConnections(() => pool.end());
     pools.delete(key);
   }
 }
 
 /**
- * Close all connection pools
+ * Close all connection pools (after the current request gave its connections back)
  */
-export async function closeAllMysqlPools(): Promise<void> {
-  for (const pool of pools.values()) {
-    await pool.end();
-  }
-  pools.clear();
+export function closeAllMysqlPools(): Promise<void> {
+  return closeAfterRequestConnections(async () => {
+    for (const pool of pools.values()) {
+      await pool.end();
+    }
+    pools.clear();
+  });
 }
 
 // ============================================
@@ -287,6 +291,8 @@ export class MysqlDriver implements DBDriver {
   private config: DBConfig;
   private writerConfig: DBConfig | null;
   private logger: Logger;
+  /** The pools as a request that holds its connections takes them ({@link scopedQuery}). */
+  private readonly scoped: ScopedPools<Mysql2Pool>;
 
   constructor(options: DBDriverOptions) {
     this.config = options.config;
@@ -294,16 +300,31 @@ export class MysqlDriver implements DBDriver {
     this.pool = getPool(options.config);
     this.writerPool = options.writerConfig ? getPool(options.writerConfig) : null;
     this.logger = options.logger || defaultLogger;
+    const readerWait = poolOptions(this.config).connectTimeout as number;
+    const writerWait = this.writerConfig ? (poolOptions(this.writerConfig).connectTimeout as number) : readerWait;
+    this.scoped = {
+      reader: () => this.pool,
+      writer: () => this.writerPool || this.pool,
+      getConnection: (checkAttempts) => this.getConnection(checkAttempts),
+      source: (pool, checkAttempts) => ({
+        open: () => withinConnectWait(this.connect(pool, checkAttempts), pool === this.pool ? readerWait : writerWait),
+        close: (conn, destroy) => conn.release(destroy || undefined),
+        waitMillis: pool === this.pool ? readerWait : writerWait,
+      }),
+    };
   }
 
   /**
    * Execute a read query (`onWriter`: on the writer pool, for a read routed to the writer). After a
    * connection error the statement is re-sent once only when `isResendableStatement` allows it
    * (read-only and calls no function), on a connection that passed the probe of {@link connect} (at most
-   * `DEFAULT_RETRY_LIMIT` connections are tried); anything else is thrown.
+   * `DEFAULT_RETRY_LIMIT` connections are tried); anything else is thrown. Inside a request that holds its
+   * connections it runs on the request's connection; a request that used the writer reads from the writer.
    */
   async execute(sql: string, params: unknown[] = [], onWriter = false): Promise<QueryResult> {
-    const pool = onWriter ? this.writerPool || this.pool : this.pool;
+    const table = currentConnectionTable();
+    if (table !== undefined) return scopedQuery(table, this.scoped, onWriter, sql, params, isResendableStatement(sql), this.logger);
+    const pool = onWriter || currentRequestUsedWriter(this.pool) ? this.writerPool || this.pool : this.pool;
     // Handle MySQL-specific conversions
     const convertedSql = convertOnConflictToMysql(sql);
     
@@ -370,6 +391,8 @@ export class MysqlDriver implements DBDriver {
    * Execute a write query (uses writer pool if available)
    */
   async executeWrite(sql: string, params: unknown[] = []): Promise<QueryResult> {
+    const table = currentConnectionTable();
+    if (table !== undefined) return scopedQuery(table, this.scoped, true, sql, params, false, this.logger);
     const conn = this.writerPool || this.pool;
     
     // Handle MySQL-specific conversions
@@ -417,6 +440,14 @@ export class MysqlDriver implements DBDriver {
   async getConnection(checkAttempts?: number): Promise<DBConnection> {
     // Transactions always use writer pool for consistency
     return this.connect(this.writerPool || this.pool, checkAttempts);
+  }
+
+  /**
+   * The connection a transaction runs on inside a request that holds its connections: the request's
+   * connection of the writer pool (the reader pool when there is none), held until release.
+   */
+  requestConnection(table: ConnectionTable, checkAttempts?: number): Promise<DBConnection> {
+    return scopedConnection(table, this.scoped, checkAttempts);
   }
 
   /**
