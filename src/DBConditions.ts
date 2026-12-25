@@ -2,7 +2,7 @@
  * litedbmodel - Condition Builder
  */
 
-import { DBToken, DBSubquery, DBExists, asOperand, type SqlCastFormatter } from './DBValues';
+import { DBToken, DBSubquery, DBExists, asOperand, replacePlaceholders, type SqlCastFormatter } from './DBValues';
 
 // ============================================
 // Types
@@ -21,14 +21,6 @@ export type ConditionValue =
 
 /** @internal */
 export type ConditionObject = Record<string, ConditionValue>;
-
-/**
- * `text` with each placeholder replaced. A `?` inside quotes (`E'…'` and `$tag$…$tag$` included) or a comment is text, not a placeholder.
- * @internal
- */
-export function replacePlaceholders(text: string, replace: () => string): string {
-  return text.replace(/\b[Ee]'[^'\\]*(?:(?:\\[\s\S]|'')[^'\\]*)*'|'[^']*'|"[^"]*"|`[^`]*`|--[^\r\n]*|\/\*[\s\S]*?\*\/|(?<![\w$])(\$(?:[A-Za-z_]\w*)?\$)[\s\S]*?\1|\?/g, (part) => (part === '?' ? replace() : part));
-}
 
 function countPlaceholders(text: string): number {
   let count = 0;
@@ -169,8 +161,8 @@ export class DBConditions {
       return sql && `(${sql})`;
     }
 
-    // Skip other special keys (starting with __)
-    if (key.startsWith('__')) {
+    // Skip other special keys (starting with __); a whole predicate (`__v IS NOT NULL`) is not one
+    if (key.startsWith('__') && !(value === true && key.includes(' '))) {
       return '';
     }
 

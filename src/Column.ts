@@ -18,7 +18,7 @@
  * ```
  */
 
-import { DBNoValue, DBNotNullValue, dbTupleIn, DBCast, DBCastArray, DBToken } from './DBValues';
+import { DBNoValue, DBArrayValue, dbTupleIn, DBCast, DBCastArray, DBToken } from './DBValues';
 import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment } from './SqlFragment';
 import { putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
 import type { DriverTypeCast } from './drivers/types';
@@ -245,10 +245,10 @@ export interface Column<ValueType = unknown, ModelType = unknown> {
 
   /**
    * IN condition (column IN (values))
-   * Note: Arrays are automatically converted to IN clause by litedbmodel
-   * @example User.status.in(['active', 'pending']) → { status: ['active', 'pending'] }
+   * An empty list matches no row.
+   * @example User.status.in(['active', 'pending']) → { 'status IN (?)': DBArrayValue }
    */
-  in(values: ValueType[]): Record<string, ValueType[] | DBCastArray>;
+  in(values: ValueType[]): Record<string, DBArrayValue | DBCastArray>;
 
   /**
    * NOT IN condition (column NOT IN (values))
@@ -258,15 +258,15 @@ export interface Column<ValueType = unknown, ModelType = unknown> {
 
   /**
    * IS NULL condition
-   * @example User.deleted_at.isNull() → { deleted_at: null }
+   * @example User.deleted_at.isNull() → { 'deleted_at IS NULL': true }
    */
-  isNull(): Record<string, null>;
+  isNull(): Record<string, true>;
 
   /**
    * IS NOT NULL condition
-   * @example User.email.isNotNull() → { email: DBNotNullValue }
+   * @example User.email.isNotNull() → { 'email IS NOT NULL': true }
    */
-  isNotNull(): Record<string, DBNotNullValue>;
+  isNotNull(): Record<string, true>;
 
   // ============================================
   // Order By Helpers (return OrderColumn for type safety)
@@ -408,12 +408,12 @@ export function createColumn<ValueType, ModelType = unknown>(
   if (sqlCast && !isDatetime(sqlCast)) {
     // With type casting (e.g., UUID columns)
     fn.eq = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '=') });
-    fn.ne = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '!=') });
-    fn.gt = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '>') });
-    fn.gte = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '>=') });
-    fn.lt = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '<') });
-    fn.lte = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '<=') });
-    fn.in = (values: ValueType[]) => ({ [columnName]: new DBCastArray(values, sqlCast) });
+    fn.ne = (value: ValueType) => ({ [`${columnName} != ?`]: new DBCast(value, sqlCast, '!=') });
+    fn.gt = (value: ValueType) => ({ [`${columnName} > ?`]: new DBCast(value, sqlCast, '>') });
+    fn.gte = (value: ValueType) => ({ [`${columnName} >= ?`]: new DBCast(value, sqlCast, '>=') });
+    fn.lt = (value: ValueType) => ({ [`${columnName} < ?`]: new DBCast(value, sqlCast, '<') });
+    fn.lte = (value: ValueType) => ({ [`${columnName} <= ?`]: new DBCast(value, sqlCast, '<=') });
+    fn.in = (values: ValueType[]) => ({ [`${columnName} IN (?)`]: new DBCastArray(values, sqlCast) });
     fn.notIn = (values: ValueType[]) => ({ [`${columnName} NOT`]: new DBCastArray(values, sqlCast) });
   } else {
     // Without type casting (default behavior)
@@ -423,7 +423,7 @@ export function createColumn<ValueType, ModelType = unknown>(
     fn.gte = (value: ValueType) => ({ [`${columnName} >= ?`]: value });
     fn.lt = (value: ValueType) => ({ [`${columnName} < ?`]: value });
     fn.lte = (value: ValueType) => ({ [`${columnName} <= ?`]: value });
-    fn.in = (values: ValueType[]) => ({ [columnName]: values });
+    fn.in = (values: ValueType[]) => ({ [`${columnName} IN (?)`]: new DBArrayValue(values) });
     fn.notIn = (values: ValueType[]) => ({ [`${columnName} NOT IN (?)`]: values });
   }
   
@@ -436,8 +436,8 @@ export function createColumn<ValueType, ModelType = unknown>(
   fn.between = (from: ValueType, to: ValueType) => ({
     [`${columnName} BETWEEN ? AND ?`]: [from, to] as [ValueType, ValueType],
   });
-  fn.isNull = () => ({ [columnName]: null });
-  fn.isNotNull = () => ({ [columnName]: new DBNotNullValue() });
+  fn.isNull = () => ({ [`${columnName} IS NULL`]: true });
+  fn.isNotNull = () => ({ [`${columnName} IS NOT NULL`]: true });
 
   // Order by helpers - return OrderColumn for type safety
   fn.asc = () => new OrderColumn<ModelType>(columnName, modelName, 'ASC');

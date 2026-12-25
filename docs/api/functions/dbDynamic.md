@@ -6,7 +6,7 @@
 function dbDynamic(func: string, values?: unknown[]): DBDynamicValue;
 ```
 
-Defined in: [DBValues.ts:438](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBValues.ts#L438)
+Defined in: [DBValues.ts:461](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/DBValues.ts#L461)
 
 Create a dynamic value (function call with parameters)
 

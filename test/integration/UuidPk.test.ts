@@ -346,9 +346,10 @@ describe.skipIf(skipIntegrationTests)('UUID Primary Key Integration', () => {
     it('should generate DBCastArray when using in() on UUID column', () => {
       const condition = UuidUser.id.in([UUID1, UUID2]);
       expect(condition).toBeDefined();
-      expect(condition.id).toBeDefined();
+      const [value] = Object.values(condition);
+      expect(value).toBeDefined();
       // Should be a DBCastArray instance
-      expect(condition.id.constructor.name).toBe('DBCastArray');
+      expect(value.constructor.name).toBe('DBCastArray');
     });
   });
 
