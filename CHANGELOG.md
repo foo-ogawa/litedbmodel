@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.29
+
+- Two conditions of different kinds can be written on one column (`{ ...User.age.gt(1), ...User.age.lt(9) }`), and both apply.
+- The objects the condition builders (`gt`, `in`, `isNull` and others) return have new keys (e.g. `{ age: … }` → `{ 'age > ?': … }`); how conditions are passed to `find` and the others is unchanged.
+- Columns whose names start with `__` can be used in conditions.
+
 ## 1.2.28
 
 - A request scope (`Middleware.run`, and each HTTP request on a Node HTTP server) holds one connection per pool: taken at the request's first statement, used by every later statement of the request — transactions included, one statement at a time — and given back at the end of the request. A pool the request does not use is not taken from.

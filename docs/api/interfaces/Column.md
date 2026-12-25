@@ -306,17 +306,17 @@ User.age.between(18, 65) → { 'age BETWEEN ? AND ?': [18, 65] }
 ### in()
 
 ```ts
-in(values: ValueType[]): Record<string, ValueType[] | DBCastArray>;
+in(values: ValueType[]): Record<string, DBArrayValue | DBCastArray>;
 ```
 
 Defined in: [Column.ts:251](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L251)
 
 IN condition (column IN (values))
-Note: Arrays are automatically converted to IN clause by litedbmodel
+An empty list matches no row.
 
 #### Example
 
-User.status.in(['active', 'pending']) → { status: ['active', 'pending'] }
+User.status.in(['active', 'pending']) → { 'status IN (?)': DBArrayValue }
 
 #### Parameters
 
@@ -326,7 +326,7 @@ User.status.in(['active', 'pending']) → { status: ['active', 'pending'] }
 
 #### Returns
 
-`Record<string, ValueType[] | DBCastArray>`
+`Record<string, DBArrayValue | DBCastArray>`
 
 ***
 
@@ -359,7 +359,7 @@ User.status.notIn(['deleted', 'banned'])
 ### isNull()
 
 ```ts
-isNull(): Record<string, null>;
+isNull(): Record<string, true>;
 ```
 
 Defined in: [Column.ts:263](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L263)
@@ -368,18 +368,18 @@ IS NULL condition
 
 #### Example
 
-User.deleted_at.isNull() → { deleted_at: null }
+User.deleted_at.isNull() → { 'deleted_at IS NULL': true }
 
 #### Returns
 
-`Record<string, null>`
+`Record<string, true>`
 
 ***
 
 ### isNotNull()
 
 ```ts
-isNotNull(): Record<string, DBNotNullValue>;
+isNotNull(): Record<string, true>;
 ```
 
 Defined in: [Column.ts:269](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L269)
@@ -388,11 +388,11 @@ IS NOT NULL condition
 
 #### Example
 
-User.email.isNotNull() → { email: DBNotNullValue }
+User.email.isNotNull() → { 'email IS NOT NULL': true }
 
 #### Returns
 
-`Record<string, DBNotNullValue>`
+`Record<string, true>`
 
 ***
 

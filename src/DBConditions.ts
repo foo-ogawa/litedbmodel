@@ -2,7 +2,7 @@
  * litedbmodel - Condition Builder
  */
 
-import { DBToken, DBSubquery, DBExists, asOperand, type SqlCastFormatter } from './DBValues';
+import { DBToken, DBSubquery, DBExists, asOperand, replacePlaceholders, type SqlCastFormatter } from './DBValues';
 
 // ============================================
 // Types
@@ -22,19 +22,14 @@ export type ConditionValue =
 /** @internal */
 export type ConditionObject = Record<string, ConditionValue>;
 
-/**
- * `text` with each placeholder replaced. A `?` inside quotes (`E'…'` and `$tag$…$tag$` included) or a comment is text, not a placeholder.
- * @internal
- */
-export function replacePlaceholders(text: string, replace: () => string): string {
-  return text.replace(/\b[Ee]'[^'\\]*(?:(?:\\[\s\S]|'')[^'\\]*)*'|'[^']*'|"[^"]*"|`[^`]*`|--[^\r\n]*|\/\*[\s\S]*?\*\/|(?<![\w$])(\$(?:[A-Za-z_]\w*)?\$)[\s\S]*?\1|\?/g, (part) => (part === '?' ? replace() : part));
-}
-
 function countPlaceholders(text: string): number {
   let count = 0;
   replacePlaceholders(text, () => { count++; return '?'; });
   return count;
 }
+
+/** The keys of a condition object that name no column or SQL text: the members this library writes itself. */
+const SPECIAL_KEY = /^__(?:or|exists|subquery|raw|tuple|filter|and_\d+)__$/;
 
 // ============================================
 // DBConditions - Condition Builder Class
@@ -169,8 +164,8 @@ export class DBConditions {
       return sql && `(${sql})`;
     }
 
-    // Skip other special keys (starting with __)
-    if (key.startsWith('__')) {
+    // A special key whose value is not of its kind adds nothing
+    if (SPECIAL_KEY.test(key)) {
       return '';
     }
 

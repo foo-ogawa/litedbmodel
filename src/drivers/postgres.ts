@@ -8,7 +8,7 @@
 import type { DBConfig, DBDriver, DBDriverOptions, DBConnection, QueryResult, Logger } from './types';
 import { defaultLogger } from './types';
 import { isConnectionError, isResendableStatement, acquireCheckedConnection, DEFAULT_RETRY_LIMIT } from '../connection-errors';
-import { replacePlaceholders } from '../DBConditions';
+import { replacePlaceholders } from '../DBValues';
 import { closeAfterRequestConnections, currentConnectionTable, currentRequestUsedWriter, type ConnectionTable } from '../RequestScope';
 import { scopedQuery, scopedConnection, type ScopedPools } from './scoped';
 

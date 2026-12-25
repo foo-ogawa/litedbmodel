@@ -27,6 +27,28 @@
 export type SqlCastFormatter = (placeholder: string, sqlType: string) => string;
 
 // ============================================
+// Placeholders
+// ============================================
+
+/**
+ * `text` with each placeholder replaced. A `?` inside quotes (`E'…'` and `$tag$…$tag$` included) or a comment is text, not a placeholder.
+ * @internal
+ */
+export function replacePlaceholders(text: string, replace: () => string): string {
+  return text.replace(/\b[Ee]'[^'\\]*(?:(?:\\[\s\S]|'')[^'\\]*)*'|'[^']*'|"[^"]*"|`[^`]*`|--[^\r\n]*|\/\*[\s\S]*?\*\/|(?<![\w$])(\$(?:[A-Za-z_]\w*)?\$)[\s\S]*?\1|\?/g, (part) => (part === '?' ? replace() : part));
+}
+
+/**
+ * The predicate a `key` makes of a bound value: `value` goes where the `?` of the key is (`age > ?`), and a key
+ * without one is a column name, followed by `after`.
+ */
+function fillKey(key: string, value: string, after: string): string {
+  let filled = false;
+  const text = replacePlaceholders(key, () => { filled = true; return value; });
+  return filled ? text : `${key} ${after}`;
+}
+
+// ============================================
 // Combining predicates
 // ============================================
 
@@ -262,11 +284,12 @@ export class DBArrayValue extends DBToken {
       params.push(v);
       return '?';
     });
+    const list = placeholders.join(', ');
 
     if (key) {
-      return `${key} IN (${placeholders.join(', ')})`;
+      return fillKey(key, list, `IN (${list})`);
     }
-    return `(${placeholders.join(', ')})`;
+    return `(${list})`;
   }
 }
 
@@ -489,7 +512,7 @@ export class DBCast extends DBToken {
   /**
    * Compile to SQL fragment with type cast
    * @param params - Parameter array to append values
-   * @param key - Column name (optional)
+   * @param key - Column name, or a predicate with a `?` for the value (optional)
    * @param formatter - Optional function to format placeholder with cast (driver-specific)
    */
   compile(params: unknown[], key?: string, formatter?: SqlCastFormatter): string {
@@ -497,7 +520,7 @@ export class DBCast extends DBToken {
     const format = formatter ?? defaultFormatter;
     const placeholder = format('?', this.sqlType);
     if (key) {
-      return `${key} ${this.operator} ${placeholder}`;
+      return fillKey(key, placeholder, `${this.operator} ${placeholder}`);
     }
     return placeholder;
   }
@@ -543,11 +566,12 @@ export class DBCastArray extends DBToken {
       params.push(v);
       return placeholder;
     });
+    const list = placeholders.join(', ');
 
     if (key) {
-      return `${key} IN (${placeholders.join(', ')})`;
+      return fillKey(key, list, `IN (${list})`);
     }
-    return `(${placeholders.join(', ')})`;
+    return `(${list})`;
   }
 }
 

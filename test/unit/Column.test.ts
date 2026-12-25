@@ -18,7 +18,7 @@ import {
   isOrCond,
   createOrCond,
 } from '../../src/Column';
-import { DBNotNullValue, DBCast, DBCastArray } from '../../src/DBValues';
+import { DBCast, DBCastArray, dbIn } from '../../src/DBValues';
 
 describe('Column', () => {
   describe('createColumn', () => {
@@ -101,7 +101,7 @@ describe('Column', () => {
     });
 
     it('in should create IN condition', () => {
-      expect(col.in([1, 2, 3])).toEqual({ age: [1, 2, 3] });
+      expect(col.in([1, 2, 3])).toEqual({ 'age IN (?)': dbIn([1, 2, 3]) });
     });
 
     it('notIn should create NOT IN condition', () => {
@@ -109,12 +109,11 @@ describe('Column', () => {
     });
 
     it('isNull should create IS NULL condition', () => {
-      expect(col.isNull()).toEqual({ age: null });
+      expect(col.isNull()).toEqual({ 'age IS NULL': true });
     });
 
     it('isNotNull should create IS NOT NULL condition', () => {
-      const result = col.isNotNull();
-      expect(result.age).toBeInstanceOf(DBNotNullValue);
+      expect(col.isNotNull()).toEqual({ 'age IS NOT NULL': true });
     });
   });
 
@@ -550,20 +549,20 @@ describe('BigInt sqlCast behavior', () => {
 
     it('ne() should return DBCast with != operator', () => {
       const cond = bigintCol.ne(1546n);
-      expect(cond['id']).toBeInstanceOf(DBCast);
-      expect((cond['id'] as DBCast).operator).toBe('!=');
+      expect(cond['id != ?']).toBeInstanceOf(DBCast);
+      expect((cond['id != ?'] as DBCast).operator).toBe('!=');
     });
 
     it('gt() should return DBCast with > operator', () => {
       const cond = bigintCol.gt(1000n);
-      expect(cond['id']).toBeInstanceOf(DBCast);
-      expect((cond['id'] as DBCast).operator).toBe('>');
+      expect(cond['id > ?']).toBeInstanceOf(DBCast);
+      expect((cond['id > ?'] as DBCast).operator).toBe('>');
     });
 
     it('in() should return DBCastArray', () => {
       const cond = bigintCol.in([1n, 2n, 3n]);
-      expect(cond['id']).toBeInstanceOf(DBCastArray);
-      expect((cond['id'] as DBCastArray).sqlType).toBe('bigint');
+      expect(cond['id IN (?)']).toBeInstanceOf(DBCastArray);
+      expect((cond['id IN (?)'] as DBCastArray).sqlType).toBe('bigint');
     });
   });
 
