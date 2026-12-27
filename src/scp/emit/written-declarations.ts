@@ -64,8 +64,8 @@ export function assertWritten(what: keyof typeof INSTEAD, declared: () => unknow
     while (ts.isParenthesizedExpression(e) || (ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.CommaToken && ts.isNumericLiteral(e.left))) e = ts.isParenthesizedExpression(e) ? e.expression : e.right;
     return e;
   };
-  /** `Post.id`, `models_1.Post.id`. */
-  const isName = (e: TS.Expression): boolean => ts.isIdentifier(e) || (ts.isPropertyAccessExpression(e) && isName(bare(e.expression)));
+  /** `Post.id`, `models_1.Post.id`, `this.id` of a static getter. */
+  const isName = (e: TS.Expression): boolean => ts.isIdentifier(e) || e.kind === ts.SyntaxKind.ThisKeyword || (ts.isPropertyAccessExpression(e) && isName(bare(e.expression)));
   const lastName = (e: TS.Expression): string => (ts.isPropertyAccessExpression(e) ? e.name.text : ts.isIdentifier(e) ? e.text : '');
   /** The name of what `e` calls, by a name. */
   const called = (e: TS.Expression): string => (ts.isCallExpression(e) && isName(bare(e.expression)) ? lastName(bare(e.expression)) : '');

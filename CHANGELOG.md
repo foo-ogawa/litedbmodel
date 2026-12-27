@@ -14,12 +14,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
 次の宣言は、生成の時に場所を示して失敗するようにした（Go・Rust・Python・PHP・TypeScript の生成で同じ）。`DBModel` を直接使う場合の動きは変わらない。
 
 - 関連の `where`・`order` とモデルの `filter` で、値や並びを宣言に直接書いていないもの（変数・プロパティ・関数の結果・名前付きの定数。`as const` を付けた定数も含む）。値は直接書く。呼ぶたびに替わる値は、関連の相手のモデルを読む endpoint を別に宣言し、`where` に `param` で書く。`filter` の値は、`filter` から外して各 endpoint の `where` に `param` で書くこともできる（`updateMany`・`deleteMany` には `where` が無いので、`update`・`delete` を宣言する）。
+- モデルに既定の `order` が在り、読みの endpoint に `order` を書いていないもの。生成コードは、モデルの既定の `order` を使わない。endpoint に `order` を書く。
 - `QUERY` を持つモデルで、読みの endpoint に `view` を書いていないもの、書き込みの endpoint に使うもの、関連の相手にするもの。読みは `view` に同じ問い合わせを書き、書き込みは表のモデルに書く。
 - 生成の時に `DBModel.use` で登録されている middleware が、endpoint の操作の hook を持つ場合（読みは `find`・`findOne`・`findById`、書き込みは同じ名前の hook、`deleteMany` は `delete`）。生成コードは middleware のメソッドの hook を通らないので、hook で足している条件は宣言の側に書く。生成の後に登録する middleware と、アプリの起動の時だけ登録する middleware は、生成の時に見えないので失敗しない。
 
 これまで正しく動いていて、失敗するようになる書き方と、書き替え方:
 
 - `where`・`filter` に名前付きの定数や日時の定数を使っている: 値を直接書く。
+- 既定の `order` を持つモデルの読みを、並びを決めずに宣言している: endpoint に `order` を書く。
 - 記録や計測だけをするメソッドの hook を、生成の台本が読み込む所で登録している: `DBModel.use` を生成の後にする。
 - 名前を短くした（minify した）コードから生成している: 短くする前のコードから生成する。
 

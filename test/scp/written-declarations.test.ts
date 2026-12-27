@@ -166,6 +166,51 @@ describe('a condition of a declaration, in the emitted code', () => {
     expect(emitted({ filter: outer }, (_P, model) => ({ one: { kind: 'create', model, values: [{ column: 'org', param: 'org' }] } as never }))).toContain('INSERT INTO wc_note');
   });
 
+  it('a read of a model that has an order gives its own', () => {
+    @model('wc_ordered', { order: () => (outside.on ? (OrderedModel as any).id.desc() : undefined) })
+    class OrderedModel extends DBModel {
+      @column.number({ primaryKey: true }) id?: number;
+    }
+    class StaticModel extends DBModel {
+      static TABLE_NAME = 'wc_static';
+      protected static DEFAULT_ORDER = 'id DESC' as never;
+    }
+    column.number({ primaryKey: true })(StaticModel.prototype as never, 'id');
+    const emit = (endpoint: object): string => emitted({}, () => ({ one: endpoint as never }));
+    for (const model of [OrderedModel, StaticModel]) {
+      expect(() => emit({ kind: 'read', model, limit: 10 })).toThrow(new RegExp(`endpoint 'one': model '${model.name}' has an 'order', which the generated code would not use: give the endpoint its 'order'`));
+      expect(emit({ kind: 'read', model, order: 'id DESC', limit: 10 })).toContain('ORDER BY id DESC LIMIT 10');
+      expect(emit({ kind: 'delete', model, where: id })).toContain('DELETE FROM');
+    }
+    // A relation does not take the order of the model it reads, in DBModel either.
+    @model('wc_of_ordered')
+    class ParentModel extends DBModel {
+      @column.number({ primaryKey: true }) id?: number;
+      @hasMany(() => [(ParentModel as any).id, (OrderedModel as any).id])
+      declare all: Promise<OrderedModel[]>;
+    }
+    expect(emit({ kind: 'read', model: ParentModel, with: ['all'] })).toContain('wc_ordered');
+  });
+
+  it('a filter that a static getter gives names the columns through the class itself', () => {
+    const of = (value: () => unknown): string => {
+      class GetterModel extends DBModel {
+        static TABLE_NAME = 'wc_getter';
+        static get FIND_FILTER(): any { return value(); }
+      }
+      column.text()(GetterModel.prototype as never, 'status');
+      return emitted({}, () => ({ one: { kind: 'read', model: GetterModel } as never }));
+    };
+    expect(() => of(() => [])).toThrow(/'value\(\)' is not written/);
+    class OwnModel extends DBModel {
+      static TABLE_NAME = 'wc_getter';
+      static get FIND_FILTER(): any { return [[(this as any).status, 'live']]; }
+    }
+    column.text()(OwnModel.prototype as never, 'status');
+    (OwnModel as any).status = createColumn('status', 'wc_getter', 'OwnModel');
+    expect(emitted({}, () => ({ one: { kind: 'read', model: OwnModel } as never }))).toContain('status = ?');
+  });
+
   it('a model that is a query is read by the view of an endpoint, and not without one', () => {
     @model('wc_view')
     class ViewModel extends DBModel {

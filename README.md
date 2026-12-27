@@ -264,6 +264,7 @@ export const Entry = EntryModel.asModel();
 When code is generated from declared endpoints (`emitBehaviorModule`), these are rejected with the place of the declaration, because the generated code would not do what `DBModel` does:
 
 - a value in a `filter`, or in the `where` or `order` of a relation, that is not written in the declaration itself: write `[Entry.status, 'live']`, not `[Entry.status, STATUS.live]`. Give a condition whose value is known only at the call to the endpoints of the model, as a `where` with a `param`; in place of the `where` of a relation, read the related model by an endpoint of its own.
+- a read of a model that has an `order`, when the endpoint gives no `order` of its own.
 - a model with a `QUERY`, unless a read gives the same query as its `view`; and a relation to one.
 - an endpoint whose method (`find`, `create`, …) a registered middleware hooks. A middleware that is registered after the code is generated is not seen.
 

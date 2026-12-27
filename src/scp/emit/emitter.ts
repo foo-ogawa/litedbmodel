@@ -292,6 +292,7 @@ class EmitContext {
 
   private lower(name: string, endpoint: Endpoint): Method {
     if (endpoint.kind !== 'read' || endpoint.view === undefined) assertNoQuery(endpoint.model, `endpoint '${name}'`, endpoint.kind === 'read' ? "give the endpoint the same query as its 'view'" : 'write to the model of the table');
+    assertOrdered(endpoint, name);
     assertNoHook(endpoint, name);
     switch (endpoint.kind) {
       case 'read':
@@ -576,9 +577,7 @@ class EmitContext {
 
   /** The model's default filter for this dialect. The statement holds its values, so the declaration has to write them. */
   private filterOf(model: ModelClassLike, qualifier?: string): ConditionObject | undefined {
-    let on: object | null = model;
-    while (on !== null && !Object.hasOwn(on, 'FIND_FILTER')) on = Object.getPrototypeOf(on) as object | null;
-    const declared = on === null ? undefined : Object.getOwnPropertyDescriptor(on, 'FIND_FILTER')?.get;
+    const declared = declarationOf(model, 'FIND_FILTER')?.get;
     if (declared !== undefined) assertWritten('filter', declared, model.FIND_FILTER, model, `the 'filter' of model '${model.name}'`);
     return findFilterOf(model, this.spec.dialect, qualifier);
   }
@@ -1071,6 +1070,20 @@ function assertIdentifier(name: string, at: string): void {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
     throw new Error(`emit: ${at} is not a valid TypeScript identifier`);
   }
+}
+
+/** How a class of `model` gives a static: what it is set to, or the function of an option. The function is not run. */
+function declarationOf(model: ModelClassLike, name: 'FIND_FILTER' | 'DEFAULT_ORDER'): PropertyDescriptor | undefined {
+  let on: object | null = model;
+  while (on !== null && !Object.hasOwn(on, name)) on = Object.getPrototypeOf(on) as object | null;
+  return on === null ? undefined : Object.getOwnPropertyDescriptor(on, name);
+}
+
+/** `find` orders by the `order` of the model when none is given, and the emitted code by the `order` of the endpoint only. */
+function assertOrdered(endpoint: Endpoint, name: string): void {
+  const { get, value } = declarationOf(endpoint.model, 'DEFAULT_ORDER') ?? {};
+  if (endpoint.kind !== 'read' || endpoint.order !== undefined || (get === undefined && !value)) return;
+  throw new Error(`emit: endpoint '${name}': model '${endpoint.model.name}' has an 'order', which the generated code would not use: give the endpoint its 'order'.`);
 }
 
 /** A model that is a query (`static QUERY`) is read by its query, which the emitted code takes from the `view` of an endpoint only. */
