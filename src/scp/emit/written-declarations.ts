@@ -18,6 +18,8 @@ import type { ModelClassLike } from '../decorator-adapter';
 /** The library's value helpers: a call of one is written out when its arguments are. */
 const HELPERS = new Set(['dbNull', 'dbNotNull', 'dbTrue', 'dbFalse', 'dbNow', 'dbIn', 'dbDynamic', 'dbRaw', 'dbImmediate', 'dbCast', 'dbUuid', 'dbCastIn', 'dbUuidIn', 'dbTupleIn', 'BigInt']);
 
+const SUBQUERIES = new Set(['inSubquery', 'notInSubquery', 'exists', 'notExists']);
+
 /** What to write instead, by the option that is rejected. */
 const INSTEAD = {
   order: () => 'Write the order itself there.',
@@ -101,7 +103,8 @@ export function assertWritten(what: keyof typeof INSTEAD, declared: () => unknow
       const e = bare(expression);
       const [, table, column] = /^(?:(.*)\.)?([^.]*)$/.exec(found[i + 1] ?? '') ?? [];
       if (isWritten(e) || (column !== undefined && table === undefined && isColumnName(e, column))) return;
-      if (isName(e) && /^[\w.]+$/.test(found[i + 1] ?? '') && (lastName(e) === 'TABLE_NAME' || (tagged && /^[A-Z]\w*[a-z]/.test(lastName(e))))) return;
+      const isTable = /^[\w.]+$/.test(found[i + 1] ?? '') && found[i + 1] !== 'NULL' && !columns.some(([, c]) => c.columnName === found[i + 1]);
+      if (isName(e) && isTable && (lastName(e) === 'TABLE_NAME' || (tagged && /^[A-Z]\w*[a-z]/.test(lastName(e))))) return;
       const [of] = ts.isCallExpression(e) && e.arguments.length === 1 ? e.arguments : [];
       const name = called(e);
       if (of !== undefined && ((name === 'raw' && isWritten(of)) || ((name === 'ref' || name === 'parentRef') && column !== undefined && isColumnName(bare(of), column)))) return;
@@ -120,7 +123,7 @@ export function assertWritten(what: keyof typeof INSTEAD, declared: () => unknow
       return e.arguments.forEach((group, i) => list(group, cond.conditions[i] as Conds));
     }
     if (isAnySqlFragment(cond) && ts.isTaggedTemplateExpression(e)) return template(e.template, cond.sql, true);
-    if (Array.isArray(cond) && (cond[1] instanceof DBSubquery || cond[1] instanceof DBExists) && ts.isCallExpression(e)) return subquery(e, cond[1]);
+    if (Array.isArray(cond) && (cond[1] instanceof DBSubquery || cond[1] instanceof DBExists) && ts.isCallExpression(e) && SUBQUERIES.has(called(e))) return subquery(e, cond[1]);
     if (!Array.isArray(cond) || !ts.isArrayLiteralExpression(e) || e.elements.length !== cond.length) return reject(quoted(e));
     key(bare(e.elements[0]), cond[0]);
     if (e.elements.length > 1 && !isWritten(e.elements[1])) reject(quoted(e.elements[1]));

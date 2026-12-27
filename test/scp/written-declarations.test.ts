@@ -8,7 +8,7 @@ import { column, createMiddleware, DBModel, dbNotNull, dbTupleIn, hasMany, model
 import { createColumn } from '../../src/Column';
 import { emitBehaviorModule, type EndpointSet, type ModelClassLike } from '../../src/scp';
 
-const outside: { org: string; list: string[]; on: boolean; col: string } = { org: 'acme', list: ['a'], on: false, col: 'status' };
+const outside: { org: string; list: string[]; on: boolean; col: string; fn: string } = { org: 'acme', list: ['a'], on: false, col: 'status', fn: 'exists' };
 const STATUS = { live: 'live' };
 @model('wc_tag')
 class TagModel extends DBModel {
@@ -16,6 +16,9 @@ class TagModel extends DBModel {
   @column.text('tag_kind') kind?: string;
 }
 const Tag = TagModel as any;
+const scoped = (N: any, conds: [unknown, unknown][]): never => N.exists(conds.map(([c]) => [c, outside.org]));
+const Config: { OrgId?: string } = {};
+const SortColumn = createColumn('id', 'wc_note', 'NoteModel');
 
 const org = (): string => outside.org;
 const held = { by: createColumn('id', 'wc_note', 'NoteModel') };
@@ -37,6 +40,7 @@ function emitted(declared: { where?: (N: any) => Conds; order?: (N: any) => any;
     @column.number() owner_id?: number;
     @column.text() org?: string;
     @column.text() status?: string;
+    @column.json() doc?: { a: unknown };
   }
   N.is = NoteModel;
   @model('wc_owner')
@@ -67,7 +71,7 @@ describe('a condition of a declaration, in the emitted code', () => {
     ['or', (N) => [DBModel.or([[N.status, 'live']], [[N.owner_id, 2]]) as never], ' OR '],
     ['a condition that is left out', (N) => [SKIP, [N.status, 'live']], '"live"'],
     ['a sum of texts', (N) => [[N.status, 'li' + 'ge']], '"lige"'],
-    ['a document', (N) => [[N.status, { a: 1 }]], 'a'],
+    ['a document', (N) => [[N.doc, { a: 1 }]], 'doc'],
     ['a raw text', (N) => [sql`${N.owner_id} > ${sql.raw('now()')}`], 'owner_id > now()'],
     ['a column with its table', (N) => [sql`${sql.ref(N.owner_id)} > ${3}`], 'wc_note.owner_id > ?'],
     ['the columns and the table of another model', (N) => [sql`${N.id} IN (SELECT ${Tag.note_ref} FROM ${Tag} WHERE ${Tag.note_ref} > ${1})`], 'SELECT note_ref FROM wc_tag'],
@@ -93,9 +97,13 @@ describe('a condition of a declaration, in the emitted code', () => {
     ['a time', (N) => [[N.org, String(Date.now())]], 'String(Date.now())'],
     ['a column by its text', (N) => [[`${outside.col} = ?`, N.id && 'x']], 'outside.col'],
     ['a text that is the name of a column now', () => [[`${outside.col} = ?`, 'x']], 'outside.col'],
-    ['a value of a document', (N) => [[N.status, { a: outside.org }]], 'outside.org'],
+    ['a value of a document', (N) => [[N.doc, { a: outside.org }]], 'outside.org'],
     ['a value in a subquery', (N) => [N.inSubquery([N.id, Tag.note_ref], [[Tag.kind, outside.org]])], 'outside.org'],
     ['a value in exists', (N) => [N.exists([[Tag.note_ref, parentRef(N.id)], [Tag.kind, outside.org]])], 'outside.org'],
+    ['a subquery by a name that is held', (N) => [N[outside.fn]([[Tag.kind, 'x']])], 'outside.fn'],
+    ['a function that gives a subquery', (N) => [scoped(N, [[Tag.kind, 'x']])], 'scoped(N'],
+    ['a null in a sql tag', (N) => [sql`${N.org} = ${Config.OrgId}`], 'Config.OrgId'],
+    ['a column in a sql tag, held by a name like a class', () => [sql`${SortColumn} = ${1}`], 'SortColumn'],
     ['a condition that may not be there', (N) => (outside.on ? [[N.org, outside.org]] : undefined) as never, 'outside.on'],
     ['a function with more than a return', (N) => { const at = outside.org; return [[N.org, at]]; }, `a function that is not one 'return'`],
   ])('%s that is not written there is rejected, with its place and what to write', (_name, conds, text) => {
