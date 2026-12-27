@@ -62,7 +62,7 @@ export class DBToken {
 }
 
 /**
- * One value of a list of a condition: an SQL value (`dbRaw()`, `dbDynamic()`, `dbCast()`) is its SQL text; any other one is
+ * One value of a list of a condition, or of a cast: an SQL value (`dbRaw()`, `dbDynamic()`, `dbCast()`) is its SQL text; any other one is
  * bound, and is its `placeholder`. @internal
  */
 export function listItem(value: unknown, params: unknown[], placeholder = '?', formatter?: SqlCastFormatter): string {
@@ -535,9 +535,9 @@ export class DBCast extends DBToken {
    * @param formatter - Optional function to format placeholder with cast (driver-specific)
    */
   compile(params: unknown[], key?: string, formatter?: SqlCastFormatter): string {
-    params.push(this.value);
     const format = formatter ?? defaultFormatter;
-    const placeholder = format('?', this.sqlType);
+    const item = listItem(this.value, params, '?', formatter);
+    const placeholder = format(item === '?' ? item : `(${item})`, this.sqlType);
     if (key) {
       return `${key} ${this.operator} ${placeholder}`;
     }

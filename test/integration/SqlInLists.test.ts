@@ -6,6 +6,7 @@
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DBModel, model, column, sql, dbCast, dbDynamic, dbRaw, parentRef, type Conds } from '../../src';
+import { conditionsFor } from '../../src/scp/makesql';
 import { mysqlConfig, pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
 
 /** A statement is built another way while a middleware is registered. */
@@ -63,6 +64,8 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value in a list on %s, 
     ['a list of nothing else', () => [[Word.name, [ada]]], [2]],
     ['a value with parameters, and a condition after it', () => [[Word.name, ['x', dbDynamic('UPPER(?)', ['ada']), 'z']], [Word.id, 2]], [2]],
     ['a value with a cast', () => [[Word.name, ['x', dbCast('ADA', kind === 'mysql' ? 'CHAR' : 'text')]]], [1, 2]],
+    ['the value of a cast in a list', () => [[Word.name, ['x', dbCast(ada, kind === 'mysql' ? 'CHAR' : 'text')]]], [1, 2]],
+    ['the value of a cast', () => [[Word.name, dbCast(ada, kind === 'mysql' ? 'CHAR' : 'text', '<>')]], [1, 3]],
     ['a column whose values are cast', () => [[Word.code, [code(1), second]]], [1, 2]],
     ['a column of numbers', () => [[Word.id, [1, dbRaw('1 + 1')]]], [1, 2]],
     ['the list for IN (?)', () => [[sql`${Word.name} IN (?)`, list]], [1, 2]],
@@ -93,5 +96,12 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value in a list on %s, 
       [[sql`${Word.name} NOT IN (${['x', same]})`], [2, 3]],
       [[[sql`${Word.name} NOT IN (?)`, [same]]], [1, 2, 3]],
     ] as [Conds, number[]][]) expect((await Word.find(conditions as never, { order: 'id' })).map((word) => Number(word.id))).toEqual(named);
+  });
+
+  it('is SQL in the list that MySQL and SQLite take as one JSON parameter', async () => {
+    const params: unknown[] = [];
+    const where = conditionsFor({ name: list }, kind).compile(params);
+    expect(params).toEqual(['x']);
+    expect(await ids(where.replace('?', "'x'"))).toEqual([1, 2]);
   });
 });
