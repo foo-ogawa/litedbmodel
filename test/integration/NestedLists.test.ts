@@ -1,0 +1,79 @@
+/**
+ * A list among the values of a condition, for a column whose values are no lists: the condition would compare the column with
+ * the text of the list, and take rows that nobody named. It fails before the statement is sent. A column of an array or JSON
+ * type is compared with a list, as before.
+ * Live PostgreSQL (:5433) and MySQL (:3307); tables are suffixed with the process id.
+ */
+import 'reflect-metadata';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { DBModel, model, column, sql, type Conds } from '../../src';
+import { mysqlConfig, pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
+
+describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as const)('a list among the values of a condition on %s', (kind) => {
+  const Base = DBModel.createDBBase({ sqlite: sqliteConfig, postgres: pgConfig, mysql: mysqlConfig }[kind]);
+  const WORDS = `nested_words_${process.pid}`;
+
+  @model(WORDS)
+  class WordModel extends Base {
+    @column.bigint({ primaryKey: true }) id?: bigint;
+    @Reflect.metadata('design:type', String) @column() name?: string;
+    @column.number() age?: number;
+    @column.datetime() at?: string;
+    @column.stringArray() tags?: string[];
+    @column.json<number[]>() doc?: number[];
+  }
+  const Word = WordModel.asModel();
+
+  const drop = () => Base.execute(`DROP TABLE IF EXISTS ${WORDS}`);
+  beforeAll(() => Base.transaction(async () => {
+    await drop();
+    const [time, tags, doc] = { sqlite: ['TEXT', 'TEXT', 'TEXT'], postgres: ['TIMESTAMP', 'TEXT[]', 'JSONB'], mysql: ['DATETIME', 'JSON', 'JSON'] }[kind];
+    await Base.execute(`CREATE TABLE ${WORDS} (id BIGINT PRIMARY KEY, name VARCHAR(20), age INT, at ${time}, tags ${tags}, doc ${doc})`);
+  }));
+  beforeEach(() => Base.transaction(async () => {
+    await Word.delete([[Word.id, [1, 2, 3]]] as never);
+    await Word.createMany([
+      [[Word.id, 1n], [Word.name, 'a'], [Word.age, 5], [Word.tags, ['a', 'b']], [Word.doc, [1]]],
+      [[Word.id, 2n], [Word.name, 'b'], [Word.age, 7], [Word.tags, ['c']], [Word.doc, [2]]],
+      [[Word.id, 3n], [Word.name, 'c'], [Word.age, 9], [Word.tags, ['d']], [Word.doc, [3]]],
+    ]);
+  }));
+  afterAll(() => Base.transaction(drop));
+  const ids = async () => (await Base.execute(`SELECT id FROM ${WORDS} ORDER BY id`)).rows.map((row) => Number(row.id));
+
+  /** A list where the types take one value, as it comes from outside of them. */
+  const list = (...values: unknown[]) => values as never;
+  it.each<[string, () => Conds]>([
+    ['the list of a column', () => [[Word.age, [list(5)]]]],
+    ['one ?', () => [[sql`${Word.age} < ?`, [list(5)]]]],
+    ['one ? for a text', () => [[sql`${Word.name} <> ?`, [list('a')]]]],
+    ['one ? for a time', () => [[sql`${Word.at} <> ?`, [list('2026-01-01')]]]],
+    ['a condition written as a string', () => [[`${Word.age} <> ?`, [list(5)]]]],
+    ['NOT IN (?)', () => [[sql`${Word.name} NOT IN (?)`, [list('a')]]]],
+    ['BETWEEN ? AND ?', () => [[sql`${Word.age} BETWEEN ? AND ?`, [5, list(9)]]]],
+    ['a value of the sql', () => [sql`${Word.name} <> ${[list('a')]}`]],
+    ['one of two values of the sql', () => [sql`${Word.age} > ${0} AND ${Word.name} <> ${[list('a')]}`]],
+    ['or()', () => [Word.or([[Word.age, 99]], [[sql`${Word.age} < ?`, [list(5)]]])]],
+    ['exists()', () => [Word.exists([[Word.age, [list(5)]]])]],
+  ])('fails, and deletes no row: %s', async (_what, conditions) => {
+    await expect(Base.transaction(async () => Word.delete(conditions() as never))).rejects.toThrow(/^a list is no value of a column \(in '/);
+    expect(await ids()).toEqual([1, 2, 3]);
+  });
+
+  // mysql2 writes a list as its elements, so MySQL compares no column with one
+  if (kind !== 'mysql') it.each<[string, () => Conds, number[]]>([
+    ['the list of an array column', () => [[Word.tags, [list('a', 'b'), list('c')]]], [1, 2]],
+    ['one ? for an array column', () => [[sql`${Word.tags} = ?`, [list('a', 'b')]]], [1]],
+    ['a condition on an array column written as a string', () => [[`${Word.tags} <> ?`, [list('a', 'b')]]], [2, 3]],
+    ['an array column and another one', () => [[`${Word.tags} = ? AND ${Word.age} = ?`, [list('a', 'b'), 5]]], [1]],
+    ['the list of a JSON column', () => [[Word.doc, [list(1)]]], [1]],
+  ])('is what the column is compared with: %s', async (_what, conditions, named) => {
+    await Base.transaction(() => Word.delete(conditions() as never));
+    expect(await ids()).toEqual([1, 2, 3].filter((id) => !named.includes(id)));
+  });
+
+  if (kind === 'mysql') it('fills one IN (?) of two on mysql', async () => {
+    await Base.transaction(() => Word.delete([[`${Word.id} IN (?) AND ${Word.age} = ?`, [[1, 2], 7]]] as never));
+    expect(await ids()).toEqual([1, 3]);
+  });
+});

@@ -12,7 +12,7 @@ import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContex
 import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, orderToString, createOrCond, assertNoSkip, SKIP } from './Column';
 import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFragment } from './SqlFragment';
 import { createMiddleware as createMiddlewareFn, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
-import { serializeRecord, getColumnMeta, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
+import { serializeRecord, getColumnMeta, isOneValueColumn, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
 import { getTypeCast, getSqlBuilder } from './drivers';
 import { castsWritten } from './drivers/pg-array-type';
 import { getTypeCast as getReadTypeCast, type TypeCastFunctions } from './TypeCast';
@@ -2096,7 +2096,7 @@ export abstract class DBModel {
     options?: SelectOptions
   ): Promise<InstanceType<T>[]> {
     const core = async (conds: Conds, opts?: SelectOptions): Promise<InstanceType<T>[]> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast()) as ConditionObject;
+      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), (name) => isOneValueColumn(this, name)) as ConditionObject;
       
       // Apply hardLimit + 1 to detect overflow without fetching all records
       const hardLimit = this._limitConfig.findHardLimit; // the calling model's own cap, not the root's (#354)
@@ -2142,7 +2142,7 @@ export abstract class DBModel {
     options?: SelectOptions
   ): Promise<InstanceType<T> | null> {
     const core = async (conds: Conds, opts?: SelectOptions): Promise<InstanceType<T> | null> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast()) as ConditionObject;
+      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), (name) => isOneValueColumn(this, name)) as ConditionObject;
       const results = await this._select(conditionRecord, { ...opts, limit: 1 });
       return results.length > 0 ? results[0] : null;
     };
@@ -2250,7 +2250,7 @@ export abstract class DBModel {
     conditions: CondsOf<T>
   ): Promise<number> {
     const core = async (conds: Conds): Promise<number> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast()) as ConditionObject;
+      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), (name) => isOneValueColumn(this, name)) as ConditionObject;
       return this._count(conditionRecord);
     };
     return this._applyMiddleware('count', core, [conditions]);
@@ -2434,7 +2434,7 @@ export abstract class DBModel {
       vals: readonly (readonly [Column<any, any>, any])[],
       opts?: UpdateOptions
     ): Promise<PkeyResult | null> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast()) as ConditionObject;
+      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), (name) => isOneValueColumn(this, name)) as ConditionObject;
       const valueRecord = pairsToRecord(vals);
       
       if (!opts?.returning) {
@@ -2491,7 +2491,7 @@ export abstract class DBModel {
     options?: DeleteOptions
   ): Promise<PkeyResult | null> {
     const core = async (conds: Conds, opts?: DeleteOptions): Promise<PkeyResult | null> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast()) as ConditionObject;
+      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), (name) => isOneValueColumn(this, name)) as ConditionObject;
       
       if (!opts?.returning) {
         // No RETURNING - just delete
