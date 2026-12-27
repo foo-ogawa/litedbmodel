@@ -18,11 +18,11 @@
  * ```
  */
 
-import { DBNoValue, DBNotNullValue, dbTupleIn, DBCast, DBCastArray, DBToken } from './DBValues';
+import { DBNoValue, DBNotNullValue, dbTupleIn, DBCast, DBCastArray, DBToken, listAsValue } from './DBValues';
 import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment } from './SqlFragment';
 import type { DriverTypeCast } from './drivers/types';
 import { castsConditionValue } from './drivers/pg-array-param';
-import { putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
+import { countPlaceholders, putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
 
 // ============================================
 // OrderColumn Class (Type-safe ORDER BY)
@@ -989,8 +989,19 @@ export function isOrCond(cond: CondElement | CondElementOf<any>): cond is OrCond
 export function serializeCondValue(col: Column<any, any>, value: unknown, typeCast?: DriverTypeCast): unknown {
   if (holdsSkip(value)) throw skipAsValue(`column ${col.tableName}.${col.columnName}`);
   const serialize = col.serialize;
-  if (serialize === undefined || value === undefined) return value;
-  return Array.isArray(value) ? value.map(v => serialize(v, typeCast)) : serialize(value, typeCast);
+  if (value === undefined) return value;
+  const bound = serialize === undefined ? value : Array.isArray(value) ? value.map(v => serialize(v, typeCast)) : serialize(value, typeCast);
+  return assertOneEach(bound, col.columnName, typeCast);
+}
+
+/**
+ * `value` of the condition `place`, whose list has one value for each `?`. mysql2 writes a list among them as its elements,
+ * which would be more values of the condition; PostgreSQL takes it for a column of an array type, and fails for another one.
+ */
+function assertOneEach(value: unknown, place: string, typeCast?: DriverTypeCast): unknown {
+  const list = value instanceof DBToken ? value.value : value;
+  if (typeCast?.driverName === 'mysql' && Array.isArray(list) && list.some(Array.isArray)) throw listAsValue(place);
+  return value;
 }
 
 /** The member of a condition that has no value: `true`, or where a `?` in the text would take it, no value at all. */
@@ -1025,12 +1036,10 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
   }
 
   // Handle SqlTypedFragment tuple: [sql`${Col} > ?`, value]
-  if (isSqlTypedFragment(keyOrCol)) {
-    return [keyOrCol.sql, value];
-  }
-  
-  if (typeof keyOrCol === 'string') {
-    return [keyOrCol, value];
+  const text = isSqlTypedFragment(keyOrCol) ? keyOrCol.sql : keyOrCol;
+  if (typeof text === 'string') {
+    // Of several `?`, each takes the value in its place, which is a list where the text has one
+    return [text, countPlaceholders(text) > 1 ? value : assertOneEach(value, text, typeCast)];
   }
   
   // Column object - check if it has sqlCast
@@ -1039,7 +1048,7 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
   
   // Don't wrap if value is already a DBToken (e.g., dbIn, dbNull, DBCast, etc.)
   if (value instanceof DBToken) {
-    return [nameOf(col), value];
+    return [nameOf(col), assertOneEach(value, col.columnName, typeCast)];
   }
   const bound = serializeCondValue(col, value, typeCast);
   
@@ -1064,17 +1073,17 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
  * @internal
  */
 function sqlFragmentToKeyValue(
-  frag: SqlCondition | SqlFragment | SqlTypedFragment
+  frag: SqlCondition | SqlFragment | SqlTypedFragment,
+  typeCast?: DriverTypeCast
 ): [string, unknown] | null {
   if (frag.params.length === 0) {
     // Value-free condition (e.g., IS NULL)
     return withoutValue(frag.sql);
   }
-  if (frag.params.length === 1) {
-    return [frag.sql, frag.params[0]];
-  }
-  // Multiple params (e.g., BETWEEN ? AND ?)
-  return [frag.sql, [...frag.params]];
+  // The lists of the template have one `?` for each value by now: a list that is left is one value, and stays one
+  const [first] = frag.params;
+  const value = frag.params.length === 1 && !Array.isArray(first) ? first : [...frag.params];
+  return [frag.sql, assertOneEach(value, frag.sql, typeCast)];
 }
 
 export function condsToRecord(
@@ -1096,7 +1105,7 @@ export function condsToRecord(
       putCondition(result, '__or__', orGroups as ConditionValue);
     } else if (isAnySqlFragment(cond)) {
       // Direct SqlCondition / SqlFragment / SqlTypedFragment as condition element
-      const kv = sqlFragmentToKeyValue(cond);
+      const kv = sqlFragmentToKeyValue(cond, typeCast);
       if (kv !== null) {
         const [key, value] = kv;
         putCondition(result, key, value as ConditionValue);

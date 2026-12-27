@@ -1,11 +1,12 @@
 /**
  * A list given as the value of one column of one row, where a statement is for several rows: it fails before the statement
- * is sent, and no other row is read or written. A column of an array or JSON type holds lists, and a condition takes one.
+ * is sent, and no other row is read or written. A column of an array or JSON type holds lists, and a condition takes one,
+ * but not one among its values.
  * Live PostgreSQL (:5433) and MySQL (:3307); tables are suffixed with the process id.
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DBModel, model, column } from '../../src';
+import { DBModel, model, column, sql } from '../../src';
 import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 /** A statement is built another way while a middleware is registered. */
@@ -95,8 +96,31 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('a list for one value on %s, wi
     expect(written.map((row) => [row.marks, row.doc])).toEqual([1, 2, 11, 12].map((id) => [[id, 7], [{ n: id }, { n: 7 }]]));
   });
 
+  it.each([
+    ['alone', () => [[Item.id, [list(1, 2)]]]],
+    ['beside a value', () => [[Item.id, [3n, list(1, 2)]]]],
+    ['of the ? of a text', () => [[sql`${Item.id} IN (?)`, [list(1, 2)]]]],
+    ['of a text', () => [sql`${Item.id} IN (${[list(1, 2)]})`]],
+    ['of a text, beside a value', () => [sql`${Item.id} IN (${[3n, list(1, 2)]})`]],
+    ['of or()', () => [Item.or([[Item.id, [list(1, 2)]]], [[Item.id, 4n]])]],
+    ['of a subquery', () => [Item.inSubquery([[Item.id, Seat.hall]], [[Seat.seat, [list(1, 2)]]])]],
+  ] as [string, () => unknown][])('fails among the values of a condition: %s', async (_what, conditions) => {
+    const failure = kind === 'mysql' ? /^a list is no value of a column \(in '/ : /invalid input syntax for type bigint/; // PostgreSQL refuses it
+    await expect((async () => Item.find(conditions() as never))()).rejects.toThrow(failure);
+    await expect(Base.transaction(() => Item.update(conditions() as never, [[Item.name, 'x']]), { retryOnError: false })).rejects.toThrow();
+    await expect(Base.transaction(() => Item.delete(conditions() as never), { retryOnError: false })).rejects.toThrow();
+    expect(await rows(ITEMS, 'id, name, size')).toEqual(ITEM_ROWS);
+  });
+
+  if (kind === 'postgres') it('is one value of the condition of an array column', async () => {
+    await Base.transaction(() => Item.createMany([[[Item.id, 11n], [Item.marks, [1, 7]]], [[Item.id, 12n], [Item.marks, [2, 7]]], [[Item.id, 13n], [Item.marks, [3, 7]]]]));
+    expect((await Item.find([[Item.marks, [[1, 7], [3, 7]]]] as never, { order: Item.id.asc() })).map((row) => Number(row.id))).toEqual([11, 13]);
+  });
+
   it('is each of its values in a condition', async () => {
-    expect((await Item.find([[Item.id, [1n, 2n]]], { order: Item.id.asc() })).map((row) => row.name)).toEqual(['a', 'b']);
+    for (const condition of [[Item.id, [1n, 2n]], [sql`${Item.id} IN (?)`, [1n, 2n]], sql`${Item.id} IN (${[1n, 2n]})`]) {
+      expect((await Item.find([condition] as never, { order: Item.id.asc() })).map((row) => row.name)).toEqual(['a', 'b']);
+    }
     await Base.transaction(() => Item.update([[Item.id, [3n, 4n]]], [[Item.name, 'x']]));
     expect(await rows(ITEMS, 'id, name, size')).toEqual(['1 a 10', '2 b 20', '3 x 30', '4 x 40']);
   });

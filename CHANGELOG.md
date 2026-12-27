@@ -7,12 +7,21 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [2.3.15] - 2026-12-28
 
-### Fixed: 一括の書き込みと `findById` に、1 つの値の代わりに一覧が渡った場合（TypeScript、PostgreSQL・MySQL）
+### Fixed: 1 つの値の代わりに一覧が渡ると、指定していない行を読み書きする場合がある（TypeScript、PostgreSQL・MySQL）
 
-- `updateMany`・`createMany`（`onConflict` を含む）の鍵か値、`findById` の鍵に一覧が渡ると、PostgreSQL では指定していない行を書き替える場合が、PostgreSQL・MySQL の `findById` では指定していない行を読む場合があった。SQL を送る前に、列の名前を示す `TypeError`（`a list is no value of a column (in '…')`）で失敗するようにした。外から受け取った値を、型を確かめずに渡している場合は、2.3.15 に上げる。
-- PostgreSQL の `createMany` で、型を決めない列（`@column.custom()` など）に、オブジェクトの一覧を JSON として書けない場合がある不具合を修正した。
+外から受け取った値を、型を確かめずに鍵や条件へ渡している場合は、2.3.15 に上げる。
 
-配列の列と JSON の列に一覧を書く動き、条件に一覧を渡す動き（`IN`）は変わらない。Go・Rust・Python・PHP の動きは変わらない。生成コードの作り直しは要らない。
+- `updateMany`・`createMany`（`onConflict` を含む）の鍵か値に一覧が渡ると、PostgreSQL で、指定していない行を書き替えるか、書いていない行を足す場合があった。`findById` の鍵に一覧が渡ると、指定していない行を読んだ。
+- 条件の一覧の中に一覧が渡ると（`[[User.id, [v]]]` の `v` が一覧の時）、MySQL で、`find`・`update`・`delete` などが中の一覧の行にも当たった。`sql` で書いた条件（``sql`${User.id} IN (${[v]})` ``）は、PostgreSQL でも同じだった。
+
+これらは `TypeError`（`a list is no value of a column (in '…')`）で、SQL を送る前に失敗する。次の場合は、これまでどおり DB が型の違いで断るか、一覧がその行の値として書かれる。ほかの行は変わらない。
+
+- PostgreSQL の、条件の一覧の中の一覧
+- 型の決まらない列（`@column.number()`・`@column.custom()` など）への `createMany` と、`updateMany` の値
+
+一緒に、PostgreSQL の `createMany` で、型の決まらない列にオブジェクトの一覧を JSON として書けない場合がある不具合を修正した。
+
+配列の列と JSON の列に一覧を書く動き、条件に一覧を渡す動き（`[[User.id, [1, 2]]]` は `IN`）は変わらない。Go・Rust・Python・PHP の動きは変わらない。生成コードの作り直しは要らない。
 
 ## [2.3.14] - 2026-12-27
 

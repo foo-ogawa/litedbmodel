@@ -22,7 +22,7 @@ export type ConditionValue =
 /** @internal */
 export type ConditionObject = Record<string, ConditionValue>;
 
-function countPlaceholders(text: string): number {
+export function countPlaceholders(text: string): number {
   let count = 0;
   replacePlaceholders(text, () => { count++; return '?'; });
   return count;
