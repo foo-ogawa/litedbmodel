@@ -28,7 +28,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - 数・文字・日時・真偽・UUID などの型を宣言した列では、SQL を送る前に `TypeError`（`a list is no value of a column (in '…')`）で失敗する。`IN` の一覧、`?` が 1 つの条件、`?` が 2 つ以上の条件（`BETWEEN` など）と、`sql` に埋めた値で同じになる。
 - 配列の列（`@column.stringArray()` など）と `@column.json()` の列は、一覧と比べられるので、変わらない。
-- 列の型が分からない条件も変わらない。`@column.custom()`・`@column.passthrough()` の列、モデルの列でない語（関数の名前、ほかの表の列など）を含む条件、`execute()`・`query()` に渡す SQL がこれに当たる。外からの値は、渡す前に型を確かめる。
+- 列の型が分からない条件も変わらない。`@column.custom()`・`@column.passthrough()` の列、モデルの列と表の名前でない語（関数の名前、ほかの表の列など）を含む条件、`execute()`・`query()` に渡す SQL がこれに当たる。外からの値は、渡す前に型を確かめる。
 
 MySQL の動きは、`?` が 2 つ以上の条件（`BETWEEN` など）で失敗するようになった事を除いて、上の「1 つの値の代わりに一覧が渡ると」の項目のとおり。
 

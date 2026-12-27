@@ -1487,10 +1487,10 @@ function isOneValue(meta: ColumnMeta): boolean {
   return meta.oneValue === true || meta.baseSqlType !== undefined;
 }
 
-/** Whether `name` is a column of the model whose value is no list ({@link isOneValue}). @internal */
+/** Whether `name` is a column of the model whose value is no list ({@link isOneValue}), or its table, which qualifies one. @internal */
 export function isOneValueColumn(modelClass: object, name: string): boolean {
   for (const meta of getColumnMeta(modelClass)?.values() ?? []) if (meta.columnName === name) return isOneValue(meta);
-  return false;
+  return ((modelClass as { TABLE_NAME?: string }).TABLE_NAME ?? '').split('.').includes(name);
 }
 
 /**
