@@ -5,6 +5,35 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.13] - 2026-12-27
+
+**生成コードで条件が効かない場合がある不具合と、`SKIP` を渡した条件が省かれない不具合を修正した。`bc generate` の生成コードを使用している場合は、2.3.13 で生成し直す。版を上げただけでは、生成済みのコードは替わらない。**
+
+### Fixed: 生成コードで、モデルや middleware の条件が効かない場合がある
+
+次の宣言は、生成の時に場所を示して失敗するようにした（Go・Rust・Python・PHP・TypeScript の生成で同じ）。`DBModel` を直接使う場合の動きは変わらない。
+
+- 関連の `where`・`order` とモデルの `filter` で、値や並びを宣言に直接書いていないもの（変数・プロパティ・関数の結果・名前付きの定数。`as const` を付けた定数も含む）。値は直接書く。呼ぶたびに替わる値は、関連の相手のモデルを読む endpoint を別に宣言し、`where` に `param` で書く。`filter` の値は、`filter` から外して各 endpoint の `where` に `param` で書くこともできる（`updateMany`・`deleteMany` には `where` が無いので、`update`・`delete` を宣言する）。
+- モデルに既定の `order` が在り、読みの endpoint に `order` を書いていないもの。生成コードは、モデルの既定の `order` を使わない。endpoint に `order` を書く。
+- `QUERY` を持つモデルで、読みの endpoint に `view` を書いていないもの、書き込みの endpoint に使うもの、関連の相手にするもの。読みは `view` に同じ問い合わせを書き、書き込みは表のモデルに書く。
+- 生成の時に `DBModel.use` で登録されている middleware が、endpoint の操作の hook を持つ場合（読みは `find`・`findOne`・`findById`、書き込みは同じ名前の hook、`deleteMany` は `delete`）。生成コードは middleware のメソッドの hook を通らないので、hook で足している条件は宣言の側に書く。生成の後に登録する middleware と、アプリの起動の時だけ登録する middleware は、生成の時に見えないので失敗しない。
+
+これまで正しく動いていて、失敗するようになる書き方と、書き替え方:
+
+- `where`・`filter` に名前付きの定数や日時の定数を使っている: 値を直接書く。
+- 既定の `order` を持つモデルの読みを、並びを決めずに宣言している: endpoint に `order` を書く。
+- 記録や計測だけをするメソッドの hook を、生成の台本が読み込む所で登録している: `DBModel.use` を生成の後にする。
+- 名前を短くした（minify した）コードから生成している: 短くする前のコードから生成する。
+
+### Fixed: `SKIP`
+
+- `inSubquery`・`notInSubquery`・`exists`・`notExists` の中の条件に `SKIP` を渡すと、その条件が省かれず、対象の行が替わっていた（PostgreSQL・MySQL）。ほかの条件と同じに省くようにした。読みと書きの両方に当たる。中の条件が全部 `SKIP` の副問い合わせは、条件の無い副問い合わせになる。
+- 値の中に `SKIP` を置いた書き方（`sql` の埋め込み、一覧や配列の要素、`dbIn`、`withQuery` と `execute` の引数、`findById` の鍵、配列の列に書く値）は、文を送る前に例外になるようにした（TypeScript の `DBModel`。宣言に書いた場合は、生成の時に例外になる）。これまで実行できていた書き方も例外になる。条件を省く場合は値がある時だけ条件を書き、一覧と引数は `SKIP` を含めずに組み立てる。
+
+### Changed: 別のデータベースのトランザクションの入れ子
+
+- Go・Python・PHP・Rust の実行部と、TypeScript の `litedbmodel/scp` の `transaction`: あるデータベースのトランザクションの中で、接続の名前を指定して別のデータベースのトランザクションを開くと、失敗するようにした。同じ接続の名前を指定した場合と、名前を指定しない場合は、これまでどおり外側のトランザクションに加わる。同じデータベースを指す別の名前の接続でも失敗するので、同じ名前を使うか、名前を指定しないで開く。2 つのデータベースに書く場合は、トランザクションを入れ子にせず、順に開く。TypeScript の `DBModel` の動きは変わらない。
+
 ## [2.3.12] - 2026-12-23
 
 **Go・Rust・Python・PHP の runtime が誤った結果を返す不具合を 3 件修正した。該当する言語を使用している場合は、2.3.12 に更新する。生成コードの再生成は不要。**

@@ -1281,8 +1281,13 @@ function routedTransaction(
     ?string $connection = null,
 ): mixed {
     // NESTED-TX JOIN: already inside a tx on this config ⇒ the base transaction() joins the outer; sticky
-    // is armed by the outer's commit. Delegate straight through (no re-pin, no double-mark).
-    if (outerTransaction($ctx) !== null) {
+    // is armed by the outer's commit. Delegate straight through (no re-pin, no double-mark). One that names
+    // another database is refused.
+    $outer = outerTransaction($ctx);
+    if ($outer !== null) {
+        if ($outer instanceof RoutingExecutionContext) {
+            assertTxDbAgrees($connection ?? $ctx->connectionName(), $outer->connectionName());
+        }
         return transaction($ctx, $fn, $options, $dialectName);
     }
 

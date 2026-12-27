@@ -589,9 +589,11 @@ export async function withTransactionAsync<R>(
   connection?: string,
 ): Promise<R> {
   // NESTED-TX JOIN (§ mirror v1 :2794): already inside a tx on this async chain ⇒ join the outer.
-  // No new connection, no BEGIN/COMMIT — the inner body is part of the outer physical transaction.
+  // No new connection, no BEGIN/COMMIT — the inner body is part of the outer physical transaction. One that
+  // names another database is refused.
   const outer = currentPinnedAsyncConnection(ctx);
   if (outer !== undefined) {
+    assertTxDbAgrees(connection, outer.db);
     // A given connection must be the outer transaction's own (else an error, never silently ignored).
     assertNestedConnection(opts.connection, outer.opened);
     // Reuse the outer's ctx (`connectionFor` already returns the pinned conn for every statement

@@ -659,6 +659,45 @@ final class DynamicWhereTest extends TestCase
         self::assertSame(['A:tx', 'A', 'B:tx', 'B'], $log->getArrayCopy(), 'ONE checkout per tx, each on its own db');
     }
 
+    /** @return list<array{?string, ?string, bool}> the database of the outer transaction, of the nested one, and whether it is refused */
+    public static function nestedNames(): array
+    {
+        return [[null, null, false], [null, 'default', false], [null, 'B', true], ['B', null, false], ['B', 'B', false], ['B', 'default', true]];
+    }
+
+    /**
+     * A nested transaction joins the one that is open when it names the same database or none, and is refused when it names
+     * another. The twin of the tests in the other four languages.
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('nestedNames')]
+    public function testANestedTransactionNamesTheDatabaseOfTheOuterOne(?string $outer, ?string $inner, bool $refused): void
+    {
+        $open = static function (string $table): PdoDriver {
+            $pdo = new \PDO('sqlite::memory:', null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
+            $pdo->exec("CREATE TABLE {$table} (id INTEGER PRIMARY KEY)");
+            $pdo->exec("INSERT INTO {$table} VALUES (1), (2)");
+            return new PdoDriver($pdo);
+        };
+        [$a, $b, $log] = [$open('in_default'), $open('in_b'), new \ArrayObject()];
+        $routing = new RoutingConfig(
+            ConnectionRegistry::fromDefault(ReaderWriterPools::single(new RecordingPdoPool('A', $a, $log)))
+                ->add('B', ReaderWriterPools::single(new RecordingPdoPool('B', $b, $log)))
+                ->build(),
+            new WriterStickyClock(useWriterAfterTransaction: false),
+        );
+        $ctx = new RoutingExecutionContext($a, new MiddlewareChain(), $routing);
+        $table = $outer === 'B' ? 'in_b' : 'in_default';
+        [$read, $failure] = [null, ''];
+        try {
+            $read = routedTransaction($ctx, static fn (): int => routedTransaction($ctx, static fn (): int => count(execute(currentContext($ctx), "SELECT id FROM {$table}", [])), null, 'sqlite', $inner), null, 'sqlite', $outer);
+        } catch (\RuntimeException $e) {
+            $failure = $e->getMessage();
+        }
+        self::assertSame($refused ? null : 2, $read, $failure);
+        self::assertSame($refused, str_contains($failure, 'transaction opened on'));
+        self::assertCount(2, $log->getArrayCopy(), 'one checkout of one database');
+    }
+
     /**
      * #217 R2 — a NON-ROUTED (single-connection) ctx rejects a named statement IDENTICALLY inside a
      * transaction and outside it. The guard used to sit BEFORE the pin here and AFTER it on go/py/rust, so

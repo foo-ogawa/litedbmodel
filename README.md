@@ -261,6 +261,15 @@ export const Entry = EntryModel.asModel();
 
 **`filter` applies to every operation that addresses existing rows** — `find`, `findOne`, `count`, `findById`, `update`, `delete`, `updateMany`, every relation load that targets the model, and the generated code of a declared read / update / delete / `updateMany` / `deleteMany` endpoint. It is ANDed after the operation's own conditions as one group (`… AND (<filter>)`). An `update` / `delete` still needs conditions of its own: the filter alone never selects the rows to write. It does not apply to `create` / `createMany` / upsert (no existing row is selected), to raw SQL (`query` / `execute`), or to the subquery of an `exists()` / `inSubquery()` condition. A MySQL `updateMany` endpoint declared with `returning` on a model with a `filter` is rejected when the code is generated.
 
+When code is generated from declared endpoints (`emitBehaviorModule`), these are rejected with the place of the declaration, because the generated code would not do what `DBModel` does:
+
+- a value in a `filter`, or in the `where` or `order` of a relation, that is not written in the declaration itself: write `[Entry.status, 'live']`, not `[Entry.status, STATUS.live]`. Give a condition whose value is known only at the call to the endpoints of the model, as a `where` with a `param`; in place of the `where` of a relation, read the related model by an endpoint of its own.
+- a read of a model that has an `order`, when the endpoint gives no `order` of its own.
+- a model with a `QUERY`, unless a read gives the same query as its `view`; and a relation to one.
+- an endpoint whose method (`find`, `create`, …) a registered middleware hooks. A middleware that is registered after the code is generated is not seen.
+
+Generate from code whose names are not minified.
+
 Do not qualify the columns of a `filter` with the table name: `updateMany` and a composite-key `findById` alias the table, so they fail on a condition such as `entries.is_deleted = false`. Write the column alone, as `[Entry.is_deleted, false]` does.
 
 ---
