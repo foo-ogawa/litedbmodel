@@ -19,7 +19,7 @@
  */
 
 import { DBNoValue, DBArrayValue, dbTupleIn, DBCast, DBCastArray, DBToken, listAsValue, replacePlaceholders } from './DBValues';
-import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment } from './SqlFragment';
+import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment, assertNoFragment } from './SqlFragment';
 import { countPlaceholders, putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
 import type { DriverTypeCast } from './drivers/types';
 import { isDatetime } from './drivers/pg-array-type';
@@ -829,6 +829,7 @@ export function pairsToRecord(
   for (const [col, value] of pairs) {
     if (value !== SKIP) {
       assertNoSkip(value, () => `column ${col.tableName}.${col.columnName}`);
+      assertNoFragment(value, () => col.columnName);
       result[col.columnName] = value;
     }
   }
@@ -975,6 +976,7 @@ export function isOrCond(cond: CondElement | CondElementOf<any>): cond is OrCond
  */
 export function serializeCondValue(col: Column<any, any>, value: unknown, typeCast?: DriverTypeCast): unknown {
   assertNoSkip(value, () => `column ${col.tableName}.${col.columnName}`);
+  assertNoFragment(value, () => col.columnName);
   const serialize = col.serialize;
   if (value === undefined) return value;
   // An SQL value is no value of the column's type: it stays as it is
@@ -990,12 +992,14 @@ export function serializeCondValue(col: Column<any, any>, value: unknown, typeCa
  */
 function assertOneEach(value: unknown, place: string, typeCast?: DriverTypeCast, oneValue?: () => boolean): unknown {
   const list = value instanceof DBToken ? value.value : value;
+  assertNoFragment(list, () => place);
   if (Array.isArray(list) && list.some(Array.isArray) && (typeCast?.driverName === 'mysql' || oneValue?.())) throw listAsValue(place);
   return value;
 }
 
 /** `values` of the several `?` of the condition `text`, none a list where its columns have none: only mysql2 writes one, for `IN (?)`. */
 function assertOneInEach(values: unknown, text: string, typeCast: DriverTypeCast | undefined, oneValue: () => boolean): unknown {
+  assertNoFragment(values, () => text);
   if (!Array.isArray(values) || !values.some(Array.isArray) || !oneValue()) return values;
   const before = replacePlaceholders(text, () => '\0').split('\0');
   values.forEach((value, i) => {
