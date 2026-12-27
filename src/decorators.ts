@@ -9,6 +9,7 @@
  */
 
 import 'reflect-metadata';
+import { DBToken } from './DBValues';
 import { type Column, type OrderSpec, createColumn, orderToString, type Conds } from './Column';
 import type { DriverTypeCast } from './drivers/types';
 import { pgArrayLiteral } from './drivers/PostgresHelper';
@@ -1285,11 +1286,13 @@ export function serializeRecord(
   let result = record;
   for (const key of Object.keys(record)) {
     const serialize = serializeMap.get(key);
-    if (serialize) {
+    const value = record[key];
+    // An SQL value is no value of the type of the column: it is written as SQL
+    if (serialize && !(value instanceof DBToken)) {
       if (result === record) {
         result = { ...record };
       }
-      result[key] = serialize(record[key], typeCast);
+      result[key] = serialize(value, typeCast);
     }
   }
 

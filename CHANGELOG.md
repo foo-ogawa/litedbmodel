@@ -12,6 +12,7 @@
   - A value of `updateMany` on PostgreSQL: `{"value":"…","operator":"="}` could be written to the column. If you write such values, check the column.
   - A key of `updateMany` on SQLite and PostgreSQL: the row was not updated. MySQL updates it, as before; with `returning: true` the call now throws there too, since the row was missing from the keys it returned.
   - A key of `findById`: the row was not returned.
+- Fixed: an SQL value such as `dbRaw()` for a column of `@column.json()` was written as the JSON `{"value":"…","operator":"="}` by `create`, `createMany`, `update` and `updateMany`, on every database. It is now written as SQL, as for the other columns (`updateMany` on PostgreSQL throws, as above). If you write such values, check the column.
 - Writing a list to a column of an array or JSON type, and a list in a condition (`[[User.id, [1, 2]]]` is `IN`), are unchanged.
 
 ## 1.2.30

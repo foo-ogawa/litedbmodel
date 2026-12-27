@@ -80,4 +80,18 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value written on %s, wi
     });
     expect(await names()).toEqual(['a ADA', 'b y', 'c ADA', 'd ADA', 'e q']);
   });
+
+  it('is written as SQL to a JSON column', async () => {
+    const doc = raw(kind === 'postgres' ? `'{"n": 1}'::jsonb` : `'{"n": 1}'`);
+    const docs = async () => Object.fromEntries((await Word.find([], { order: 'id' })).map((word) => [word.id, word.doc]));
+    await Base.transaction(async () => {
+      await Word.create([[Word.id, 'c'], [Word.doc, doc]]);
+      await Word.createMany([[[Word.id, 'd'], [Word.doc, doc]], [[Word.id, 'e'], [Word.doc, { n: 2 }]]]);
+      await Word.update([[Word.id, 'a']], [[Word.doc, doc]]);
+    });
+    const each = () => Word.updateMany([[[Word.id, 'b'], [Word.doc, doc]], [[Word.id, 'e'], [Word.doc, { n: 3 }]]], { keyColumns: Word.id });
+    if (kind === 'postgres') await expect(Base.transaction(each)).rejects.toThrow("(in 'doc')");
+    else await Base.transaction(each);
+    expect(await docs()).toEqual({ a: { n: 1 }, b: kind === 'postgres' ? null : { n: 1 }, c: { n: 1 }, d: { n: 1 }, e: { n: kind === 'postgres' ? 2 : 3 } });
+  });
 });
