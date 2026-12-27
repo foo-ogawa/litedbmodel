@@ -2,7 +2,7 @@
 
 # Interface: ColumnDecorator\<Value\>
 
-Defined in: [decorators.ts:353](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L353)
+Defined in: [decorators.ts:354](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L354)
 
 What a `@column.*` decorator may be applied to, under EITHER protocol.
 
@@ -24,7 +24,7 @@ property decorator receives the prototype, whose property types a mapped type ca
 <This extends Partial<Record<Key, Value>>, Key extends string | symbol>(target: This, propertyKey: Key): void;
 ```
 
-Defined in: [decorators.ts:360](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L360)
+Defined in: [decorators.ts:361](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L361)
 
 Legacy (`experimentalDecorators`) property decorator. The prototype it receives IS typed, so the
 decorated property's declared type is constrained here too — `@column.datetime() x?: Date` does
@@ -55,7 +55,7 @@ and the majority of models are compiled that way.)
 <This>(value: undefined, context: ClassFieldDecoratorContext<This, Value>): void;
 ```
 
-Defined in: [decorators.ts:365](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L365)
+Defined in: [decorators.ts:366](https://github.com/foo-ogawa/litedbmodel/blob/main/src/decorators.ts#L366)
 
 TC39 standard class-field decorator.
 

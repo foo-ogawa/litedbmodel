@@ -43,6 +43,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 `create`・`createMany`・`update` の値と、MySQL・SQLite の `updateMany` の値は、これまでどおり SQL の値を書ける。
 
+### Fixed: JSON の列に渡した SQL の値が、JSON の値として書かれる（TypeScript、全部の DB）
+
+`@column.json()` の列に `dbRaw()` などの SQL の値を渡すと、`create`・`createMany`・`update`・`updateMany` は、SQL として実行せず、`{"value":"…","operator":"="}` という JSON を書いた。ほかの列と同じに、SQL として書くようにした（PostgreSQL の `updateMany` は、上のとおり失敗する）。この書き方を使っていた場合は、書いた列を確かめる。
+
+`@column.text()`・`@column.uuid()` などの列で、SQL の値が `received an object` で失敗していた書き方も、SQL として書けるようになった。
+
 ## [2.3.14] - 2026-12-27
 
 ### Fixed: TypeScript のトランザクション
