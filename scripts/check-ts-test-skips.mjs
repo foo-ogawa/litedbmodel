@@ -144,6 +144,7 @@ const LIVE_FILES = [
   'test/integration/Mysql.test.ts',
   'test/integration/MysqlReturning.test.ts',
   'test/integration/NamedDbCodegen.test.ts',
+  'test/integration/NestedLists.test.ts',
   'test/integration/PgValues.test.ts',
   'test/integration/PhaseF2ReadContract.test.ts',
   'test/integration/PkeyResult.test.ts',
