@@ -94,4 +94,20 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value written on %s, wi
     else await Base.transaction(each);
     expect(await docs()).toEqual({ a: { n: 1 }, b: kind === 'postgres' ? null : { n: 1 }, c: { n: 1 }, d: { n: 1 }, e: { n: kind === 'postgres' ? 2 : 3 } });
   });
+
+  // Only what dbRaw() and the like make is SQL. A value from outside of the application can have the same members.
+  it.each([
+    ['an object', () => ({ value: "UPPER('ada')", operator: '=' })],
+    ['a parsed JSON text', () => JSON.parse(JSON.stringify(dbRaw("UPPER('ada')"))) as object],
+  ])('of the members of an SQL value, %s is a JSON value and no SQL', async (_what, make) => {
+    const doc = make() as never;
+    await Base.transaction(async () => {
+      await Word.create([[Word.id, 'c'], [Word.doc, doc]]);
+      await Word.createMany([[[Word.id, 'd'], [Word.doc, doc]], [[Word.id, 'e'], [Word.doc, doc]]]);
+      await Word.update([[Word.id, 'a']], [[Word.doc, doc]]);
+      await Word.updateMany([[[Word.id, 'b'], [Word.doc, doc]], [[Word.id, 'e'], [Word.doc, doc]]], { keyColumns: Word.id });
+    });
+    const stored = await Word.find([], { order: 'id' });
+    expect(stored.map((word) => [word.id, word.doc])).toEqual(['a', 'b', 'c', 'd', 'e'].map((id) => [id, { value: "UPPER('ada')", operator: '=' }]));
+  });
 });
