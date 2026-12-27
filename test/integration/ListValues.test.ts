@@ -105,8 +105,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('a list for one value on %s, wi
     ['of or()', () => [Item.or([[Item.id, [list(1, 2)]]], [[Item.id, 4n]])]],
     ['of a subquery', () => [Item.inSubquery([[Item.id, Seat.hall]], [[Seat.seat, [list(1, 2)]]])]],
   ] as [string, () => unknown][])('fails among the values of a condition: %s', async (_what, conditions) => {
-    const failure = kind === 'mysql' ? /^a list is no value of a column \(in '/ : /invalid input syntax for type bigint/; // PostgreSQL refuses it
-    await expect((async () => Item.find(conditions() as never))()).rejects.toThrow(failure);
+    await expect((async () => Item.find(conditions() as never))()).rejects.toThrow(/^a list is no value of a column \(in '/);
     await expect(Base.transaction(() => Item.update(conditions() as never, [[Item.name, 'x']]), { retryOnError: false })).rejects.toThrow();
     await expect(Base.transaction(() => Item.delete(conditions() as never), { retryOnError: false })).rejects.toThrow();
     expect(await rows(ITEMS, 'id, name, size')).toEqual(ITEM_ROWS);
