@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.14] - 2026-12-27
+
+### Fixed: TypeScript のトランザクション
+
+- トランザクションの途中で middleware を外すと、その後の文がトランザクションに入らない場合がある不具合を修正した（PostgreSQL・MySQL）。トランザクションの間は、始めた時の接続で全部の文を流す。直した版に上げるまでは、トランザクションの途中で middleware を外さない。
+
+Go・Rust・Python・PHP の動きは変わらない。生成コードの作り直しは要らない。
+
 ## [2.3.13] - 2026-12-27
 
 **生成コードで条件が効かない場合がある不具合と、`SKIP` を渡した条件が省かれない不具合を修正した。`bc generate` の生成コードを使用している場合は、2.3.13 で生成し直す。版を上げただけでは、生成済みのコードは替わらない。**
