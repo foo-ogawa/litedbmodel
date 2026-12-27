@@ -5,7 +5,7 @@
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DBModel, model, column, sql, dbCast, dbDynamic, dbRaw, parentRef, type Conds } from '../../src';
+import { DBModel, model, column, sql, dbCast, dbDynamic, dbIn, dbTupleIn, dbRaw, parentRef, type Conds } from '../../src';
 import { mysqlConfig, pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
 
 /** A statement is built another way while a middleware is registered. */
@@ -95,5 +95,28 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value in a list on %s, 
       [[sql`${Word.name} NOT IN (${['x', same]})`], [2, 3]],
       [[[sql`${Word.name} NOT IN (?)`, [same]]], [1, 2, 3]],
     ] as [Conds, number[]][]) expect((await Word.find(conditions as never, { order: 'id' })).map((word) => Number(word.id))).toEqual(named);
+  });
+
+  // An empty dbIn() is the condition 1 = 0, which MySQL finds equal to nearly every text: every row would be named.
+  it.each<[string, () => unknown]>([
+    ['an empty dbIn()', () => dbIn([])],
+    ['dbIn()', () => dbIn(['x', 'z'])],
+    ['a cast of an empty dbIn()', () => dbCast(dbIn([]), 'text')],
+    ['a cast of a list', () => dbCast(['x', 'z'], 'text')],
+    ['a composite key', () => dbTupleIn(['id'], [])],
+    ['a condition on a subquery', () => Word.inSubquery([Word.id, Tag.word_id], [[Tag.tag, 'none']])[1]],
+  ])('%s is no one value: the condition fails, and deletes no row', async (_what, make) => {
+    const value = among(make())[0];
+    const failure = "a list is no value of a column (in 'dbIn()')";
+    for (const conditions of [
+      () => [[Word.name, among('x', value)]],
+      () => [[sql`${Word.name} NOT IN (?)`, among(value)]],
+      () => [[sql`${Word.name} BETWEEN ? AND ?`, among('x', value)]],
+      () => [sql`(${Word.name} = ${'x'} OR ${Word.name} = ${value})`],
+      () => [[[Word.id, Word.name], [[1, value]]]],
+    ] as (() => Conds)[]) {
+      await expect(Base.transaction(async () => Word.delete(conditions() as never))).rejects.toThrow(new TypeError(failure));
+    }
+    expect(await ids()).toEqual([1, 2, 3]);
   });
 });
