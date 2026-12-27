@@ -59,7 +59,12 @@ interface TransactionContext {
   /** The connection the transaction was opened on, when it was given (`connection` is what func sees) */
   opened?: DBConnection;
   handler?: DBHandler;
+  /** It was begun on a connection of the driver, with a middleware registered, and not on the pools of the SCP runtime. */
+  readonly onDriver?: true;
 }
+
+// Has a transaction begun on a connection of the driver? Until then no statement looks for one
+let driverTransactions = false;
 
 // SCP-route connections returned by `acquireConnection()` → the SCP pool connection they stand for
 const scpAcquired = new WeakMap<DBConnection, AsyncConnection>();
@@ -378,7 +383,7 @@ export abstract class DBModel {
    * the SCP middleware chain for `src/scp` `use()`) drives execution. Phase F-2 (#105). @internal
    */
   protected static _scpUsable(): boolean {
-    return DBModel._middlewares.length === 0;
+    return DBModel._middlewares.length === 0 && !(driverTransactions && this._getTransactionContext().getStore()?.onDriver);
   }
 
   /**
@@ -3128,6 +3133,7 @@ export abstract class DBModel {
       );
     }
 
+    driverTransactions = true;
     // Get handler
     const handler = this.getHandler();
 
@@ -3168,7 +3174,7 @@ export abstract class DBModel {
         await conn.query('BEGIN');
         begun = true;
 
-        const context: TransactionContext = { connection: guarded, opened: conn };
+        const context: TransactionContext = { connection: guarded, opened: conn, onDriver: true };
         const result = await guard.settle(() => txContext.run(context, func));
 
         if (rollbackOnly) {
