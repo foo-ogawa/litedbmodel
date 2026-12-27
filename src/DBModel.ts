@@ -9,7 +9,7 @@ import { DBConditions, normalizeConditions, putCondition, type ConditionObject }
 import { initDBHandler, getDBHandler, getTypeCastForDriver, createHandlerWithConnection, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, TransactionOptions, LimitConfig, DBConfigOptions, PkeyResult, InternalInsertOptions, InternalUpdateOptions, InternalDeleteOptions } from './types';
 import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContextError, TransactionClosedError } from './types';
-import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, orderToString, createOrCond } from './Column';
+import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, orderToString, createOrCond, assertNoSkip, SKIP } from './Column';
 import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFragment } from './SqlFragment';
 import { createMiddleware as createMiddlewareFn, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
 import { serializeRecord, getColumnMeta, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
@@ -337,14 +337,15 @@ export abstract class DBModel {
 
   /**
    * A subquery's `[column, value]` conditions, each literal value bound the way the column's family
-   * writes it (see {@link _getConditionTypeCast}); a correlation reference passes through.
+   * writes it (see {@link _getConditionTypeCast}); a correlation reference passes through, and a condition
+   * whose value is `SKIP` is left out.
    * @internal
    */
   protected static _subqueryConditions(
     conditions: ReadonlyArray<readonly [Column<any, any>, unknown]>
   ): SubqueryCondition[] {
     const typeCast = this._getConditionTypeCast();
-    return conditions.map(([col, value]) => ({
+    return conditions.filter(([, value]) => value !== SKIP).map(([col, value]) => ({
       column: col,
       value: value instanceof DBToken ? value : serializeCondValue(col, value, typeCast),
     }));
@@ -2706,6 +2707,7 @@ export abstract class DBModel {
       sql = sqlOrFragment as string;
     }
     const core = async (s: string, p?: unknown[]): Promise<ExecuteResult> => {
+      p?.forEach((value, i) => assertNoSkip(value, () => `parameter ${i + 1} of the statement`));
       const handler = this.getHandler();
       
       // The writer for a statement that is not certainly read-only (…RETURNING, SELECT … FOR UPDATE, SELECT …
