@@ -6,7 +6,7 @@
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { closeAllPools, column, DBModel, hasMany, model, SKIP, sql, type ColumnsOf, type DBConfig } from '../../src';
+import { closeAllPools, column, dbIn, DBModel, hasMany, model, SKIP, sql, type ColumnsOf, type DBConfig } from '../../src';
 import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 const CONFIGS: Record<string, DBConfig> = { postgres: pgConfig, mysql: mysqlConfig, sqlite: { driver: 'sqlite', database: ':memory:' } as DBConfig };
@@ -100,6 +100,8 @@ describe.skipIf(skipIntegrationTests).each(Object.keys(CONFIGS))('where SKIP is 
     'a parameter of execute': async () => Base.execute('DELETE FROM skp_users WHERE id > ?', [SKIP]),
     'a parameter of query': async () => User.query('SELECT * FROM skp_users WHERE id > ?', [SKIP]),
     'a parameter of withQuery': async () => User.withQuery({ sql: 'SELECT * FROM skp_users WHERE id > ?', params: [SKIP] }).find([]),
+    'a key of findById': async () => User.findById({ values: [[1], [SKIP]] } as never),
+    'a value of dbIn': async () => User.delete([[User.id, dbIn([1, SKIP])]] as never),
     'an element of a list that update writes': async () => User.update([[User.id, 1]], [[User.tags, ['p', SKIP as never]]]),
     'an element of a list that create writes': async () => User.create([[User.id, 9], [User.tags, ['p', SKIP as never]]]),
     'an element of a list that createMany writes': async () => User.createMany([[[User.id, 9], [User.tags, ['p', SKIP as never]]]]),

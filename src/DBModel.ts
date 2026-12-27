@@ -2193,6 +2193,7 @@ export abstract class DBModel {
       const pkeyColumns = this._getPkeyColumnsWithDefault();
       const pkeyColumnNames = columnsToNames(pkeyColumns);
       const tableName = this.getTableName();
+      values.forEach((key) => key.forEach((value, i) => assertNoSkip(value, () => `column ${tableName}.${pkeyColumnNames[i]}`)));
       
       const selectColumn = opts?.select || this.SELECT_COLUMN;
 
