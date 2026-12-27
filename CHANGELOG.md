@@ -2,9 +2,12 @@
 
 ## 1.2.31
 
-- Fixed: a list given in place of one value, as a key or a value of `updateMany` or `createMany` (with `onConflict` too) or as a key of `findById`, could write rows that were not named (PostgreSQL) or read them (PostgreSQL and MySQL). It now throws a `TypeError` that names the column (`a list is no value of a column (in '…')`) before the statement is sent. Upgrade if values from outside of the application are passed without a check of their type.
+- Fixed: a list given in place of one value could read or write rows that were not named. Upgrade if values from outside of the application are passed as keys or in conditions without a check of their type.
+  - As a key or a value of `updateMany` or `createMany` (with `onConflict` too), it wrote other rows on PostgreSQL. As a key of `findById`, it read other rows on PostgreSQL and MySQL.
+  - Among the values of a condition (`[[User.id, [v]]]`, where `v` is a list), `find`, `update`, `delete` and the others took the rows of the inner list too on MySQL, and on PostgreSQL with a condition of the `sql` template (``sql`${User.id} IN (${[v]})` ``).
+  - These now throw a `TypeError` (`a list is no value of a column (in '…')`) before the statement is sent. A list among the values of a condition on PostgreSQL, and a list for a column whose model declares no type in `createMany` or as a value of `updateMany`, are still refused by the database or written as text into that one row; no other row changes.
 - Fixed: `createMany` on PostgreSQL did not write a list of objects to a JSON column whose model declares no type.
-- Writing a list to a column of an array or JSON type, and a list in a condition (`IN`), are unchanged.
+- Writing a list to a column of an array or JSON type, and a list in a condition (`[[User.id, [1, 2]]]` is `IN`), are unchanged.
 
 ## 1.2.30
 
