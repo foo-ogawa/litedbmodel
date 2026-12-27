@@ -6,7 +6,7 @@
 function dbRaw(sql: string): DBRawValue;
 ```
 
-Defined in: [DBValues.ts:487](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L487)
+Defined in: [DBValues.ts:491](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L491)
 
 Create a raw SQL expression
 

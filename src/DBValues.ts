@@ -63,10 +63,14 @@ export class DBToken {
 
 /**
  * One value of a list of a condition, or of a cast: an SQL value (`dbRaw()`, `dbDynamic()`, `dbCast()`) is its SQL text; any other one is
- * bound, and is its `placeholder`. @internal
+ * bound, and is its `placeholder`. A list or a condition is no one value: `dbIn([])` is `1 = 0`, which MySQL finds equal to
+ * nearly every text. @internal
  */
 export function listItem(value: unknown, params: unknown[], placeholder = '?', formatter?: SqlCastFormatter): string {
-  if (value instanceof DBToken) return value.compile(params, undefined, formatter);
+  if (value instanceof DBToken) {
+    if (Array.isArray(value.value) || value instanceof DBTupleIn || value instanceof DBSubquery || value instanceof DBExists) throw listAsValue('dbIn()');
+    return value.compile(params, undefined, formatter);
+  }
   params.push(value);
   return placeholder;
 }
