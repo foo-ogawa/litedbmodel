@@ -49,6 +49,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
     ['one ? for a text', () => [[sql`${Word.name} <> ?`, [list('a')]]]],
     ['one ? for a time', () => [[sql`${Word.at} <> ?`, [list('2026-01-01')]]]],
     ['a condition written as a string', () => [[`${Word.age} <> ?`, [list(5)]]]],
+    ['a column with the name of its table', () => [[`${WORDS}.name <> ?`, [list('a')]]]],
     ['NOT IN (?)', () => [[sql`${Word.name} NOT IN (?)`, [list('a')]]]],
     ['BETWEEN ? AND ?', () => [[sql`${Word.age} BETWEEN ? AND ?`, [5, list(9)]]]],
     ['a value of the sql', () => [sql`${Word.name} <> ${[list('a')]}`]],
@@ -65,6 +66,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
     ['the list of an array column', () => [[Word.tags, [list('a', 'b'), list('c')]]], [1, 2]],
     ['one ? for an array column', () => [[sql`${Word.tags} = ?`, [list('a', 'b')]]], [1]],
     ['a condition on an array column written as a string', () => [[`${Word.tags} <> ?`, [list('a', 'b')]]], [2, 3]],
+    ['an array column with the name of its table', () => [[`${WORDS}.tags = ?`, [list('a', 'b')]]], [1]],
     ['an array column and another one', () => [[`${Word.tags} = ? AND ${Word.age} = ?`, [list('a', 'b'), 5]]], [1]],
     ['the list of a JSON column', () => [[Word.doc, [list(1)]]], [1]],
   ])('is what the column is compared with: %s', async (_what, conditions, named) => {
