@@ -90,6 +90,7 @@ import {
 } from '../decorator-adapter';
 import { getPrimaryKey, getRelationMeta } from '../../decorators';
 import type { DialectName } from '../dialect';
+import { assertWritten } from './written-declarations';
 import type {
   ComparePredicate,
   CorrelationTerm,
@@ -290,6 +291,8 @@ class EmitContext {
   }
 
   private lower(name: string, endpoint: Endpoint): Method {
+    if (endpoint.kind !== 'read' || endpoint.view === undefined) assertNoQuery(endpoint.model, `endpoint '${name}'`, endpoint.kind === 'read' ? "give the endpoint the same query as its 'view'" : 'write to the model of the table');
+    assertNoHook(endpoint, name);
     switch (endpoint.kind) {
       case 'read':
         return this.read(name, endpoint);
@@ -365,7 +368,7 @@ class EmitContext {
       // The BOUNDED predicates — this read's static WHERE, whatever else it declares. (An all-optional
       // read compiles an EMPTY condition set, which is the same no-WHERE statement it always was.)
       // AND the model's default filter (`@model({ filter })`), as every v1 `find` does.
-      conditions: withDefaultFilter(this.conditions(model, where.filter((p) => !isOptional(p)), endpoint.view !== undefined), findFilterOf(model, this.spec.dialect)),
+      conditions: withDefaultFilter(this.conditions(model, where.filter((p) => !isOptional(p)), endpoint.view !== undefined), this.filterOf(model)),
       ...(endpoint.view !== undefined ? { cte: cteOf(endpoint.view) } : {}),
       ...(endpoint.order !== undefined ? { order: endpoint.order } : {}),
       ...(limit !== undefined ? { limit } : {}),
@@ -520,7 +523,12 @@ class EmitContext {
     if (models === undefined) {
       throw new Error(`emit: ${at}: relation '${name}' needs the model registry (EmitSpec.models) to resolve its target model`);
     }
-    return relationDeclOf(rel, models, this.spec.dialect);
+    const resolved = relationDeclOf(rel, models, this.spec.dialect);
+    if (rel.options?.where !== undefined) assertWritten('where', rel.options.where, rel.options.where(), resolved.targetModel, `${at}: the 'where' of relation '${name}'`);
+    if (rel.options?.order !== undefined) assertWritten('order', rel.options.order, rel.options.order(), resolved.targetModel, `${at}: the 'order' of relation '${name}'`);
+    assertNoQuery(resolved.targetModel, `${at}: relation '${name}'`, 'read it by an endpoint of its own, with a view');
+    this.filterOf(resolved.targetModel);
+    return resolved;
   }
 
   // ── WRITE (single-row INSERT / UPDATE / DELETE) ─────────────────────────────────────────────
@@ -566,6 +574,15 @@ class EmitContext {
     };
   }
 
+  /** The model's default filter for this dialect. The statement holds its values, so the declaration has to write them. */
+  private filterOf(model: ModelClassLike, qualifier?: string): ConditionObject | undefined {
+    let on: object | null = model;
+    while (on !== null && !Object.hasOwn(on, 'FIND_FILTER')) on = Object.getPrototypeOf(on) as object | null;
+    const declared = on === null ? undefined : Object.getOwnPropertyDescriptor(on, 'FIND_FILTER')?.get;
+    if (declared !== undefined) assertWritten('filter', declared, model.FIND_FILTER, model, `the 'filter' of model '${model.name}'`);
+    return findFilterOf(model, this.spec.dialect, qualifier);
+  }
+
   /**
    * The model's default filter as the write compiler's `scope` port: the SAME group a read ANDs
    * (`withDefaultFilter`), compiled for this dialect and for the table alias the statement gives it.
@@ -573,7 +590,7 @@ class EmitContext {
    */
   private scopeOf(model: ModelClassLike): ScopeFragment {
     const dialect = this.spec.dialect;
-    return (qualifier) => defaultFilterFragment(findFilterOf(model, dialect, qualifier), formatterFor(dialect));
+    return (qualifier) => defaultFilterFragment(this.filterOf(model, qualifier), formatterFor(dialect));
   }
 
   /** Declare the `<family>.<column>` ports for a VALUES / SET list, binding each to a method parameter. */
@@ -1053,5 +1070,33 @@ function propName(k: string): string {
 function assertIdentifier(name: string, at: string): void {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
     throw new Error(`emit: ${at} is not a valid TypeScript identifier`);
+  }
+}
+
+/** A model that is a query (`static QUERY`) is read by its query, which the emitted code takes from the `view` of an endpoint only. */
+function assertNoQuery(model: ModelClassLike, at: string, instead: string): void {
+  if ((model as { QUERY?: unknown }).QUERY) throw new Error(`emit: ${at}: model '${model.name}' is defined by its QUERY, which the generated code would not run: ${instead}`);
+}
+
+/** The methods of `DBModel` that do what an endpoint does, by whose names a middleware hooks them. */
+const METHODS: Readonly<Record<Endpoint['kind'], readonly string[]>> = {
+  read: ['find', 'findOne', 'findById'],
+  create: ['create'],
+  update: ['update'],
+  delete: ['delete'],
+  createMany: ['createMany'],
+  updateMany: ['updateMany'],
+  deleteMany: ['delete'],
+};
+
+/** The emitted code calls no method of `DBModel`, so a hook of one would not run. A middleware that is not registered yet is not seen. */
+function assertNoHook({ kind, model }: Endpoint, name: string): void {
+  const { getMiddlewares } = model as { getMiddlewares?: () => readonly { readonly name: string; getCurrentContext(): object }[] };
+  for (const middleware of getMiddlewares?.call(model) ?? []) {
+    const hooks = middleware.getCurrentContext() as Record<string, unknown>;
+    const hook = METHODS[kind].find((method) => typeof hooks[method] === 'function');
+    if (hook === undefined) continue;
+    const instead = kind === 'read' || kind === 'update' || kind === 'delete' ? `Give a condition it adds to the endpoint, as a 'where' with a 'param'` : 'Do what it does where the generated method is called';
+    throw new Error(`emit: endpoint '${name}': middleware '${middleware.name}' has a '${hook}' hook, which the generated code would not run. ${instead}; when it changes nothing of the statement, register it (DBModel.use) after the code is generated.`);
   }
 }

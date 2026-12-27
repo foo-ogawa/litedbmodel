@@ -1286,7 +1286,7 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
     if (options.filter) {
       const filterFn = options.filter;
       Object.defineProperty(constructor, 'FIND_FILTER', {
-        get: () => filterFn(),
+        get: filterFn,
         enumerable: true,
         configurable: false,
       });
