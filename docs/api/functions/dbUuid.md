@@ -6,7 +6,7 @@
 function dbUuid(value: string, operator?: string): DBCast;
 ```
 
-Defined in: [DBValues.ts:615](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L615)
+Defined in: [DBValues.ts:616](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L616)
 
 Create a type-cast UUID value
 

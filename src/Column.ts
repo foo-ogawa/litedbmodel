@@ -990,7 +990,9 @@ export function serializeCondValue(col: Column<any, any>, value: unknown, typeCa
   if (holdsSkip(value)) throw skipAsValue(`column ${col.tableName}.${col.columnName}`);
   const serialize = col.serialize;
   if (value === undefined) return value;
-  const bound = serialize === undefined ? value : Array.isArray(value) ? value.map(v => serialize(v, typeCast)) : serialize(value, typeCast);
+  // An SQL value is no value of the column's type: it stays as it is
+  const one = (v: unknown): unknown => (serialize === undefined || v instanceof DBToken ? v : serialize(v, typeCast));
+  const bound = Array.isArray(value) ? value.map(one) : one(value);
   return assertOneEach(bound, col.columnName, typeCast);
 }
 
@@ -1082,7 +1084,9 @@ function sqlFragmentToKeyValue(
   }
   // The lists of the template have one `?` for each value by now: a list that is left is one value, and stays one
   const [first] = frag.params;
-  const value = frag.params.length === 1 && !Array.isArray(first) ? first : [...frag.params];
+  // An SQL value stays in the list: it goes where its `?` is
+  const alone = frag.params.length === 1 && !Array.isArray(first) && !(first instanceof DBToken && !Array.isArray(first.value));
+  const value = alone ? first : [...frag.params];
   return [frag.sql, assertOneEach(value, frag.sql, typeCast)];
 }
 

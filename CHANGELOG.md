@@ -23,6 +23,16 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 配列の列と JSON の列に一覧を書く動き、条件に一覧を渡す動き（`[[User.id, [1, 2]]]` は `IN`）は変わらない。Go・Rust・Python・PHP の動きは変わらない。生成コードの作り直しは要らない。
 
+### Fixed: 条件の一覧の中の SQL の値が、SQL でなく文字の値として扱われる（TypeScript、全部の DB）
+
+条件の一覧に、値と一緒に `dbRaw()`・`dbDynamic()`・`dbCast()` などの SQL の値を入れると、その値は SQL として実行されず、どの行とも合わない文字として比べられていた。エラーにならず、違う行に当たった。
+
+- `IN` は、SQL の値に合う行を返さず、更新も削除もしなかった。
+- `NOT IN` は、除くはずの行を返し、更新・削除した。
+- 複合キーの `IN`、副問い合わせの条件の一覧、`BETWEEN` の端（SQLite・PostgreSQL）でも同じだった。
+
+一覧の中でも、SQL の値を SQL として実行するようにした。`dbIn()`・`notIn()`・`sql` で書いた一覧と、型を宣言した列の一覧（これまでは失敗する場合があった）でも同じになる。`NOT IN` か `BETWEEN` にこの書き方を使って更新・削除していた場合は、結果を確かめる。一覧でない 1 つの SQL の値（`[[User.name, dbRaw('…')]]`）の動きは変わらない。
+
 ## [2.3.14] - 2026-12-27
 
 ### Fixed: TypeScript のトランザクション
