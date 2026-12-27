@@ -2,7 +2,7 @@
  * litedbmodel - Condition Builder
  */
 
-import { DBToken, DBSubquery, DBExists, asOperand, replacePlaceholders, type SqlCastFormatter } from './DBValues';
+import { DBToken, DBSubquery, DBExists, asOperand, listItem, replacePlaceholders, type SqlCastFormatter } from './DBValues';
 
 // ============================================
 // Types
@@ -171,7 +171,7 @@ export class DBConditions {
 
     // A key with its own `?` placeholders: the value fills them, `null`, booleans and arrays included
     if (countPlaceholders(key) > 0) {
-      return this.compileCustomOperator(key, value, params);
+      return this.compileCustomOperator(key, value, params, formatter);
     }
 
     // Handle null
@@ -194,10 +194,7 @@ export class DBConditions {
         return '1 = 0'; // Always false
       }
 
-      const placeholders = value.map((v) => {
-        params.push(v);
-        return '?';
-      });
+      const placeholders = value.map((v) => listItem(v, params, '?', formatter));
       return `${key} IN (${placeholders.join(', ')})`;
     }
 
@@ -215,19 +212,21 @@ export class DBConditions {
   protected compileCustomOperator(
     key: string,
     value: ConditionValue,
-    params: unknown[]
+    params: unknown[],
+    formatter?: SqlCastFormatter
   ): string {
     const values = Array.isArray(value) ? value : [value];
     const placeholders = countPlaceholders(key);
     if (placeholders === 1 && Array.isArray(value)) {
-      params.push(...values);
-      return replacePlaceholders(key, () => values.map(() => '?').join(', ') || 'NULL');
+      const list = values.map((v) => listItem(v, params, '?', formatter)).join(', ') || 'NULL';
+      return replacePlaceholders(key, () => list);
     }
     if (values.length !== placeholders) {
       throw new Error(`condition '${key}' has ${placeholders} placeholder(s) but ${values.length} value(s)`);
     }
-    params.push(...values);
-    return key;
+    const items = values.map((v) => listItem(v, params, '?', formatter));
+    let next = 0;
+    return items.some((item) => item !== '?') ? replacePlaceholders(key, () => items[next++]) : key;
   }
 
   /**

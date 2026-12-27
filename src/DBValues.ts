@@ -127,6 +127,16 @@ export class DBToken {
 }
 
 /**
+ * One value of a list of a condition: an SQL value (`dbRaw()`, `dbDynamic()`, `dbCast()`) is its SQL text; any other one is
+ * bound, and is its `placeholder`. @internal
+ */
+export function listItem(value: unknown, params: unknown[], placeholder = '?', formatter?: SqlCastFormatter): string {
+  if (value instanceof DBToken) return value.compile(params, undefined, formatter);
+  params.push(value);
+  return placeholder;
+}
+
+/**
  * Stands for the value of a condition that has none: the text is the whole predicate, and a `?` in it is
  * text, never a placeholder to fill.
  * @internal
@@ -273,17 +283,14 @@ export class DBArrayValue extends DBToken {
     super(values, 'IN');
   }
 
-  compile(params: unknown[], key?: string): string {
+  compile(params: unknown[], key?: string, formatter?: SqlCastFormatter): string {
     const arr = this.value as unknown[];
     if (arr.length === 0) {
       // Empty array - always false condition
       return '1 = 0';
     }
 
-    const placeholders = arr.map((v) => {
-      params.push(v);
-      return '?';
-    });
+    const placeholders = arr.map((v) => listItem(v, params, '?', formatter));
     const list = placeholders.join(', ');
 
     if (key) {
@@ -391,17 +398,14 @@ export class DBTupleIn extends DBToken {
     this.tuples = tuples;
   }
 
-  compile(params: unknown[], _key?: string): string {
+  compile(params: unknown[], _key?: string, formatter?: SqlCastFormatter): string {
     if (this.tuples.length === 0) {
       // Empty tuples - always false condition
       return '1 = 0';
     }
 
     const tuplePlaceholders = this.tuples.map(tuple => {
-      const placeholders = tuple.map(val => {
-        params.push(val);
-        return '?';
-      });
+      const placeholders = tuple.map(val => listItem(val, params, '?', formatter));
       return `(${placeholders.join(', ')})`;
     });
 
@@ -562,10 +566,7 @@ export class DBCastArray extends DBToken {
 
     const format = formatter ?? defaultFormatter;
     const placeholder = format('?', this.sqlType);
-    const placeholders = arr.map((v) => {
-      params.push(v);
-      return placeholder;
-    });
+    const placeholders = arr.map((v) => listItem(v, params, placeholder, formatter));
     const list = placeholders.join(', ');
 
     if (key) {
@@ -800,10 +801,7 @@ export class DBSubquery extends DBToken {
         if (cond.value.length === 0) {
           whereParts.push('1 = 0');
         } else {
-          const placeholders = cond.value.map(v => {
-            params.push(v);
-            return '?';
-          });
+          const placeholders = cond.value.map(v => listItem(v, params));
           whereParts.push(`${colRef} IN (${placeholders.join(', ')})`);
         }
       } else {
@@ -882,10 +880,7 @@ export class DBExists extends DBToken {
         if (cond.value.length === 0) {
           whereParts.push('1 = 0');
         } else {
-          const placeholders = cond.value.map(v => {
-            params.push(v);
-            return '?';
-          });
+          const placeholders = cond.value.map(v => listItem(v, params));
           whereParts.push(`${colRef} IN (${placeholders.join(', ')})`);
         }
       } else {
