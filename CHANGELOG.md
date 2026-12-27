@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.30
+
+- Fixed: a condition given `SKIP` inside `inSubquery`, `notInSubquery`, `exists` or `notExists` was not omitted, which changed the rows selected (PostgreSQL and MySQL). It is now omitted, as in other conditions, in reads, updates and deletes. A subquery whose conditions are all `SKIP` is a subquery without conditions.
+- A `SKIP` placed inside a value (an element of a list of conditions, of a composite key or of the keys of `findById`, a value of an `sql` template, a parameter of `execute`, `query` or `withQuery`, or an element of a list that is written) now throws before the statement is sent, also where such a statement ran before. To omit a condition, write it only when there is a value, and build lists and parameters without `SKIP`.
+
 ## 1.2.29
 
 - Two conditions of different kinds can be written on one column (`{ ...User.age.gt(1), ...User.age.lt(9) }`), and both apply.

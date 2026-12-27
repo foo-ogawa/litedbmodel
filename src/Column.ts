@@ -801,6 +801,16 @@ export const SKIP = Symbol.for('litedbmodel.SKIP');
 export type SkipType = typeof SKIP;
 
 /**
+ * Fail when `value` is `SKIP` or a list that holds it: it leaves out a whole condition or column, and is no value to send.
+ * @internal
+ */
+export function assertNoSkip(value: unknown, where: () => string): void {
+  if (value === SKIP || (Array.isArray(value) && value.includes(SKIP))) {
+    throw new Error(`litedbmodel: SKIP is not a value (${where()}): SKIP leaves out a whole condition, so build the list or params without it, or write the condition only when there is a value`);
+  }
+}
+
+/**
  * Convert tuple pairs to a record object.
  * Filters out pairs where value is SKIP.
  * Used internally by create/update methods.
@@ -812,6 +822,7 @@ export function pairsToRecord(
   const result: Record<string, unknown> = {};
   for (const [col, value] of pairs) {
     if (value !== SKIP) {
+      assertNoSkip(value, () => `column ${col.tableName}.${col.columnName}`);
       result[col.columnName] = value;
     }
   }
@@ -957,6 +968,7 @@ export function isOrCond(cond: CondElement | CondElementOf<any>): cond is OrCond
  * @internal
  */
 export function serializeCondValue(col: Column<any, any>, value: unknown, typeCast?: DriverTypeCast): unknown {
+  assertNoSkip(value, () => `column ${col.tableName}.${col.columnName}`);
   const serialize = col.serialize;
   if (serialize === undefined || value === undefined) return value;
   return Array.isArray(value) ? value.map(v => serialize(v, typeCast)) : serialize(value, typeCast);
