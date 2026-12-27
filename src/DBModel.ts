@@ -9,7 +9,7 @@ import { normalizeConditions, withDefaultFilter, defaultFilterFragment, type Con
 import { initDBHandler, getDBHandler, createHandlerWithConnection, getTypeCastForDriver, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, TransactionOptions, LimitConfig, DBConfigOptions, PkeyResult, InternalInsertOptions, InternalUpdateOptions, InternalDeleteOptions, ReturningKey } from './types';
 import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContextError } from './types';
-import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, orderToString, createOrCond } from './Column';
+import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, orderToString, createOrCond, SKIP, holdsSkip, skipAsValue } from './Column';
 import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFragment } from './SqlFragment';
 import { createMiddleware as createMiddlewareFn, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
 import { serializeRecord, getColumnMeta, getPrimaryKey, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
@@ -506,17 +506,20 @@ export abstract class DBModel {
 
   /**
    * A subquery's `[column, value]` conditions, each literal value bound the way the column's family
-   * writes it (see {@link _getConditionTypeCast}); a correlation reference passes through.
+   * writes it (see {@link _getConditionTypeCast}); a correlation reference passes through, and a
+   * condition whose value is `SKIP` is left out.
    * @internal
    */
   protected static _subqueryConditions(
     conditions: ReadonlyArray<readonly [Column<any, any>, unknown]>
   ): SubqueryCondition[] {
     const typeCast = this._getConditionTypeCast();
-    return conditions.map(([col, value]) => ({
-      column: col,
-      value: value instanceof DBToken ? value : serializeCondValue(col, value, typeCast),
-    }));
+    return conditions
+      .filter(([, value]) => value !== SKIP)
+      .map(([col, value]) => ({
+        column: col,
+        value: value instanceof DBToken ? value : serializeCondValue(col, value, typeCast),
+      }));
   }
 
   /**
@@ -2446,15 +2449,16 @@ export abstract class DBModel {
       opts?: SelectOptions
     ): Promise<InstanceType<T>[]> => {
       const { values } = input;
-      
+
       if (!values || values.length === 0) {
         return [];
       }
 
       const pkeyColumns = this._getPkeyColumnsWithDefault();
       const pkeyColumnNames = columnsToNames(pkeyColumns);
+      if (values.some(holdsSkip)) throw skipAsValue(`a key of findById(), columns (${pkeyColumnNames.join(', ')})`);
       const tableName = this.getTableName();
-      
+
       const selectColumn = opts?.select || this.SELECT_COLUMN;
 
       // Get sqlCast map for type casting
@@ -2949,6 +2953,9 @@ export abstract class DBModel {
       sql = sqlOrFragment as string;
     }
     const core = async (s: string, p?: unknown[]): Promise<ExecuteResult> => {
+      p?.forEach((value, i) => {
+        if (holdsSkip(value)) throw skipAsValue(`parameter ${i + 1} of the statement`);
+      });
       // Phase F-2 (#105): the ESCAPE-HATCH / Fragment path through the SCP ctx seam. When the SCP
       // runtime is active (and no v1 middleware), route raw execute/query THROUGH the seam so an
       // ambient SCP transaction pin (the tx connection), reader/writer routing, and the SCP middleware

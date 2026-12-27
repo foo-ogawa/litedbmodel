@@ -814,6 +814,22 @@ export const SKIP = Symbol.for('litedbmodel.SKIP');
 export type SkipType = typeof SKIP;
 
 /**
+ * `SKIP` leaves out a whole condition or column. A `SKIP` that is only a value, or an item of a list, leaves out nothing
+ * and must not reach the database.
+ * @internal
+ */
+export function holdsSkip(value: unknown): boolean {
+  return value === SKIP || (Array.isArray(value) && value.includes(SKIP));
+}
+
+/** @internal */
+export function skipAsValue(place: string): Error {
+  return new Error(
+    `litedbmodel: SKIP is not a value (${place}): SKIP leaves out a whole condition, so build the list or params without it, or write the condition only when there is a value`
+  );
+}
+
+/**
  * Convert tuple pairs to a record object.
  * Leaves out a pair whose value is SKIP or `undefined`: a column with no value given is not written.
  * Used internally by create/update methods.
@@ -825,6 +841,7 @@ export function pairsToRecord(
   const result: Record<string, unknown> = {};
   for (const [col, value] of pairs) {
     if (value !== SKIP && value !== undefined) {
+      if (holdsSkip(value)) throw skipAsValue(`column ${col.tableName}.${col.columnName}`);
       result[col.columnName] = value;
     }
   }
@@ -970,6 +987,7 @@ export function isOrCond(cond: CondElement | CondElementOf<any>): cond is OrCond
  * @internal
  */
 export function serializeCondValue(col: Column<any, any>, value: unknown, typeCast?: DriverTypeCast): unknown {
+  if (holdsSkip(value)) throw skipAsValue(`column ${col.tableName}.${col.columnName}`);
   const serialize = col.serialize;
   if (serialize === undefined || value === undefined) return value;
   return Array.isArray(value) ? value.map(v => serialize(v, typeCast)) : serialize(value, typeCast);
@@ -1000,6 +1018,7 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
   // Handle composite key IN condition: [[Col1, Col2], [[v1, v2], [v3, v4]]]
   if (Array.isArray(keyOrCol)) {
     const columns = keyOrCol as Column<any, any>[];
+    if (holdsSkip(value)) throw skipAsValue(`the list of keys (${columns.map(nameOf).join(', ')})`);
     const tuples = (value as unknown[][]).map(t => t.map((v, i) => serializeCondValue(columns[i], v, typeCast)));
     const columnNames = columns.map(nameOf);
     return ['__tuple__', dbTupleIn(columnNames, tuples)];

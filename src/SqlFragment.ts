@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import { type Column, isColumn } from './Column';
+import { type Column, isColumn, holdsSkip, skipAsValue } from './Column';
 import { DBParentRef } from './DBValues';
 
 // ============================================
@@ -206,6 +206,7 @@ function processInterpolation(
   sqlParts: string[],
   params: unknown[]
 ): void {
+  if (holdsSkip(val)) throw skipAsValue(`in sql\`${sqlParts.join('')}?\``);
   if (isColumn(val)) {
     sqlParts.push(val.columnName);
   } else if (hasTableName(val)) {
