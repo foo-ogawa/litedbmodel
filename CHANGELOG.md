@@ -63,7 +63,7 @@ MySQL の動きは、`?` が 2 つ以上の条件（`BETWEEN` など）で失敗
 
 ### Fixed: `sql` で作った物を値として渡すと、文字の値として使われる（TypeScript、全部の DB）
 
-``sql`…` ``（`sql.ref()`・`sql.raw()` を含む）で作った物を、値・鍵・条件の値として渡すと（``[User.name, sql`UPPER('ada')`]``、``[sql`${User.name} <> ?`, sql`UPPER('ada')`]``）、SQL として実行されず、`{"_tag":"SqlFragment",…}` という文字が書かれるか、その文字と比べられた。エラーにならず、`<>`・`NOT IN` の `update`・`delete` は、指定していない行に当たった。
+``sql`…` ``（`sql.ref()`・`sql.raw()` を含む）で作った物を、値・鍵・条件の値として渡すと（``[User.settings, sql`…`]``、``[sql`${User.name} <> ?`, sql`UPPER('ada')`]``）、SQL として実行されず、`{"_tag":"SqlFragment",…}` という文字が書かれるか、その文字と比べられた。エラーにならず、`<>`・`NOT IN` の `update`・`delete` は、指定していない行に当たった。
 
 SQL を送る前に `TypeError`（`what sql makes is no value: write it in the sql, or use dbRaw() (in '…')`）で失敗するようにした。値の所に SQL を書く時は `dbRaw()` を使う。`sql` の中に埋める書き方（``sql`${User.name} <> ${sql`UPPER('ada')`}` ``）は変わらない。この書き方を使っていた場合は、書いた列と、更新・削除した行を確かめる。
 
