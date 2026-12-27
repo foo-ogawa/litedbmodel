@@ -6,6 +6,8 @@
  * from the COLUMN, as the single value of a `create` / `update` does; every other type is cast as declared.
  */
 
+import { listAsValue } from '../DBValues';
+
 const DATETIME_ARRAY = 'timestamp[]';
 
 /**
@@ -137,4 +139,14 @@ export function inferPgType(values: readonly unknown[]): string {
   const type = pgValueType(present.find((v) => !Array.isArray(v) || v.some((e) => e !== null && e !== undefined)) ?? present[0]);
   if (!['int[]', 'bigint[]', 'numeric[]'].includes(type)) return type;
   return `${pgNumberType(present.flat().filter((v) => v !== null && v !== undefined))}[]`;
+}
+
+/**
+ * The values `column` has in the rows of a statement, as its one array parameter. An array of PostgreSQL holds no
+ * lists: `UNNEST` and `ANY` take the elements of one for values of other rows. The lists a column of an array or JSON
+ * type holds are text by now.
+ */
+export function columnParam(column: string, values: unknown[]): unknown[] {
+  if (values.some(Array.isArray)) throw listAsValue(column);
+  return values;
 }

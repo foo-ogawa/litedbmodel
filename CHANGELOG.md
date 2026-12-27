@@ -5,6 +5,15 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.15] - 2026-12-28
+
+### Fixed: 一括の書き込みと `findById` に、1 つの値の代わりに一覧が渡った場合（TypeScript、PostgreSQL・MySQL）
+
+- `updateMany`・`createMany`（`onConflict` を含む）の鍵か値、`findById` の鍵に一覧が渡ると、PostgreSQL では指定していない行を書き替える場合が、PostgreSQL・MySQL の `findById` では指定していない行を読む場合があった。SQL を送る前に、列の名前を示す `TypeError`（`a list is no value of a column (in '…')`）で失敗するようにした。外から受け取った値を、型を確かめずに渡している場合は、2.3.15 に上げる。
+- PostgreSQL の `createMany` で、型を決めない列（`@column.custom()` など）に、オブジェクトの一覧を JSON として書けない場合がある不具合を修正した。
+
+配列の列と JSON の列に一覧を書く動き、条件に一覧を渡す動き（`IN`）は変わらない。Go・Rust・Python・PHP の動きは変わらない。生成コードの作り直しは要らない。
+
 ## [2.3.14] - 2026-12-27
 
 ### Fixed: TypeScript のトランザクション

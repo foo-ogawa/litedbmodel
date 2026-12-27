@@ -916,3 +916,10 @@ export class DBExists extends DBToken {
   }
 }
 
+/**
+ * The failure of a statement for several rows that is given a list as the value of one column of one row.
+ * @internal
+ */
+export function listAsValue(column: string): TypeError {
+  return new TypeError(`a list is no value of a column (in '${column}')`);
+}

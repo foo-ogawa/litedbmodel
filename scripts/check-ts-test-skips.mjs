@@ -139,6 +139,7 @@ const LIVE_FILES = [
   'test/integration/DeclaredTypeContract.test.ts',
   'test/integration/EmitterEndToEnd.test.ts',
   'test/integration/LazyRelation.test.ts',
+  'test/integration/ListValues.test.ts',
   'test/integration/MultiDB.test.ts',
   'test/integration/Mysql.test.ts',
   'test/integration/MysqlReturning.test.ts',
