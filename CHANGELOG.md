@@ -33,6 +33,16 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 一覧の中でも、SQL の値を SQL として実行するようにした。`dbIn()`・`notIn()`・`sql` で書いた一覧と、型を宣言した列の一覧（これまでは失敗する場合があった）でも同じになる。`NOT IN` か `BETWEEN` にこの書き方を使って更新・削除していた場合は、結果を確かめる。一覧でない 1 つの SQL の値（`[[User.name, dbRaw('…')]]`）の動きは変わらない。
 
+### Fixed: 鍵と `updateMany` の値に渡した SQL の値が、文字の値として使われる（TypeScript）
+
+`dbRaw()` などの SQL の値を次の所に渡すと、SQL として実行されず、エラーにもならなかった。SQL を送る前に `TypeError`（`an SQL value such as dbRaw() is not taken here (in '…')`）で失敗するようにした。
+
+- PostgreSQL の `updateMany` の値: 列に `{"value":"…","operator":"="}` という文字が書かれる場合があった。この書き方を使っていた場合は、書いた列を確かめる。
+- `updateMany` の鍵（SQLite・PostgreSQL）: その行が更新されなかった。MySQL では更新され、これまでどおり使える。ただし `returning: true` の時は、返る鍵にその行が無かったので、失敗するようにした。
+- `findById` の鍵: その行が返らなかった。
+
+`create`・`createMany`・`update` の値と、MySQL・SQLite の `updateMany` の値は、これまでどおり SQL の値を書ける。
+
 ## [2.3.14] - 2026-12-27
 
 ### Fixed: TypeScript のトランザクション

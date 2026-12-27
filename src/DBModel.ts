@@ -3,7 +3,7 @@
  */
 
 import { AsyncLocalStorage } from 'async_hooks';
-import { DBBoolValue, DBNullValue, DBNotNullValue, DBImmediateValue, DBToken, DBSubquery, DBExists, type SubqueryCondition, type SqlCastFormatter } from './DBValues';
+import { DBBoolValue, DBNullValue, DBNotNullValue, DBImmediateValue, DBToken, sqlAsValue, DBSubquery, DBExists, type SubqueryCondition, type SqlCastFormatter } from './DBValues';
 import { getSqlCastFormatter } from './drivers';
 import { normalizeConditions, withDefaultFilter, defaultFilterFragment, type ConditionObject } from './DBConditions';
 import { initDBHandler, getDBHandler, createHandlerWithConnection, getTypeCastForDriver, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
@@ -2462,6 +2462,7 @@ export abstract class DBModel {
       const pkeyColumns = this._getPkeyColumnsWithDefault();
       const pkeyColumnNames = columnsToNames(pkeyColumns);
       if (values.some(holdsSkip)) throw skipAsValue(`a key of findById(), columns (${pkeyColumnNames.join(', ')})`);
+      for (const key of values) key.forEach((value, i) => { if (value instanceof DBToken) throw sqlAsValue(pkeyColumnNames[i]); });
       const tableName = this.getTableName();
 
       const selectColumn = opts?.select || this.SELECT_COLUMN;
@@ -2820,6 +2821,13 @@ export abstract class DBModel {
       const driverType = this.getDriverType();
       const sqlBuilder = getSqlBuilder(driverType);
       // Written and matched as create / update store it: through the column's serializer, keys included
+      // A key is bound, but in the UPDATE of MySQL; so is every value on PostgreSQL. An SQL value would be bound as a text
+      for (const record of rawRecords) {
+        for (const col of Object.keys(record)) {
+          const bound = driverType === 'postgres' || (keyColumnNames.includes(col) && (driverType === 'sqlite' || opts.returning));
+          if (bound && record[col] instanceof DBToken) throw sqlAsValue(col);
+        }
+      }
       const rowRecords = rawRecords.map(r => serializeRecord(this, r, sqlBuilder.typeCast));
 
       // Get union of all value columns across all records (for SKIP support)

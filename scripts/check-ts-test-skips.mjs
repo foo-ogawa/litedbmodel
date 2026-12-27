@@ -156,6 +156,7 @@ const LIVE_FILES = [
   'test/integration/SkipPattern.test.ts',
   'test/integration/SkipPlaces.test.ts',
   'test/integration/SqlInLists.test.ts',
+  'test/integration/SqlValuesWritten.test.ts',
   'test/integration/TransactionConnection.test.ts',
   'test/integration/TxBoundary.test.ts',
   'test/integration/TxCompleteness.test.ts',
