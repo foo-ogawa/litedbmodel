@@ -30,7 +30,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - `IN` は、SQL の値に合う行を返さず、更新も削除もしなかった。
 - `NOT IN` は、除くはずの行を返し、更新・削除した。
 - 複合キーの `IN`、副問い合わせの条件の一覧、`BETWEEN` の端（SQLite・PostgreSQL）でも同じだった。
-- `dbCast()` の値に渡した SQL の値（`dbCast(dbRaw('…'), 'text')`）と、`litedbmodel/scp` の `conditionsFor`・`compileSelectMakeSQL` に渡した一覧（SQLite・MySQL）でも同じだった。
+- `dbCast()` の値に渡した SQL の値（`dbCast(dbRaw('…'), 'text')`）と、`litedbmodel/scp` の `compileWhere`・`compileSelectMakeSQL` に渡した一覧（SQLite・MySQL）でも同じだった。
 
 一覧の中でも、SQL の値を SQL として実行するようにした。`dbIn()`・`notIn()`・`sql` で書いた一覧と、型を宣言した列の一覧（これまでは失敗する場合があった）でも同じになる。`NOT IN` か `BETWEEN` にこの書き方を使って更新・削除していた場合は、結果を確かめる。一覧でない 1 つの SQL の値（`[[User.name, dbRaw('…')]]`）の動きは変わらない。
 
