@@ -10,7 +10,7 @@ import { initDBHandler, getDBHandler, createHandlerWithConnection, getTypeCastFo
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, TransactionOptions, LimitConfig, DBConfigOptions, PkeyResult, InternalInsertOptions, InternalUpdateOptions, InternalDeleteOptions, ReturningKey } from './types';
 import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContextError } from './types';
 import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, orderToString, createOrCond, SKIP, holdsSkip, skipAsValue } from './Column';
-import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFragment } from './SqlFragment';
+import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFragment, assertNoFragment } from './SqlFragment';
 import { createMiddleware as createMiddlewareFn, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
 import { serializeRecord, getColumnMeta, isOneValueColumn, getPrimaryKey, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
 import { getTypeCast, getSqlBuilder } from './drivers';
@@ -2462,7 +2462,10 @@ export abstract class DBModel {
       const pkeyColumns = this._getPkeyColumnsWithDefault();
       const pkeyColumnNames = columnsToNames(pkeyColumns);
       if (values.some(holdsSkip)) throw skipAsValue(`a key of findById(), columns (${pkeyColumnNames.join(', ')})`);
-      for (const key of values) key.forEach((value, i) => { if (value instanceof DBToken) throw sqlAsValue(pkeyColumnNames[i]); });
+      for (const key of values) key.forEach((value, i) => {
+        assertNoFragment(value, () => pkeyColumnNames[i]);
+        if (value instanceof DBToken) throw sqlAsValue(pkeyColumnNames[i]);
+      });
       const tableName = this.getTableName();
 
       const selectColumn = opts?.select || this.SELECT_COLUMN;
