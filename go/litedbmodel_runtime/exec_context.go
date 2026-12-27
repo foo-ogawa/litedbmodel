@@ -234,6 +234,8 @@ type ExecutionContext struct {
 	// pinned is the tx-owned connection (present ⇒ this is a tx-scoped ctx; every statement
 	// of the tx's own database (an unnamed one, or one naming that database) resolves it). nil outside a transaction.
 	pinned Connection
+	// pinnedDB is the database the transaction of pinned opened on.
+	pinnedDB string
 	// readOnly is the READ-ONLY marker (Phase B / #83 write=tx guard — mirror v1 `withWriter` / the
 	// TS `withReadOnly` ALS marker / rust `read_only`): a write in a read-only-scoped ctx is REJECTED
 	// ([WriteInReadOnly]). The explicit-ctx analogue of the TS async-local read-only marker; derived
@@ -431,8 +433,8 @@ func (c *ExecutionContext) ConnectionFor(intent StatementIntent) Connection {
 		// A statement that names a DIFFERENT database than the transaction opened on cannot be honored on
 		// the pinned connection — a transaction is ONE connection on ONE database — so it is LOUD rather
 		// than silently executed against the transaction's database (#217). The name the tx opened on is
-		// this ctx's own ([ExecutionContext.WithConnectionName], the same field acquireTxConnection reads).
-		if err := namedDBDisagreesWithTx(intent.DB, c.connection); err != nil {
+		// pinnedDB: a ctx derived inside the transaction may name another one ([ExecutionContext.WithConnectionName]).
+		if err := namedDBDisagreesWithTx(intent.DB, c.pinnedDB); err != nil {
 			return failingConnection{err: err}
 		}
 		return c.pinned
@@ -467,7 +469,7 @@ func (c *ExecutionContext) WithTxConnection(conn Connection) *ExecutionContext {
 	// A tx-scoped ctx INHERITS the read-only + writer markers + routing: a Transaction() opened inside
 	// a read-only scope is still read-only (v1 parity — withWriter reads never mutate).
 	d := *c
-	d.pinned = conn
+	d.pinned, d.pinnedDB = conn, c.connection
 	return &d
 }
 
@@ -994,7 +996,11 @@ func TransactionDecided[R any](ctx *ExecutionContext, dialectName string, option
 	// Isolation/retry/RollbackOnly on a nested call are ignored: the outer owns the envelope. A gate
 	// Rollback here still returns its value (the caller reports committed:false) WITHOUT rolling back
 	// the outer — the outer decides its own COMMIT/ROLLBACK.
+	// One that names another database is refused.
 	if ctx.InTransaction() {
+		if err := namedDBDisagreesWithTx(ctx.connection, ctx.pinnedDB); err != nil {
+			return zero, err
+		}
 		r, _, err := body(ctx)
 		if err != nil {
 			return zero, err

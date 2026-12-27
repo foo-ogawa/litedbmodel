@@ -658,6 +658,35 @@ test('#217 — a statement naming a DIFFERENT db than the tx opened on is LOUD; 
   expect(served).toEqual(['B']);
 });
 
+test.each([
+  [undefined, undefined, false], [undefined, 'default', false], [undefined, 'B', true],
+  ['B', undefined, false], ['B', 'B', false], ['B', 'default', true],
+])('a transaction in one on %s joins it, or is refused when it names another database: %s', async (outer, inner, refused) => {
+  const served: string[] = [];
+  const poolFor = (label: string): AsyncConnectionPool => ({
+    acquire: () => {
+      served.push(label);
+      return Promise.resolve({
+        execute: () => Promise.resolve([{ who: label }] as Rows),
+        run: () => Promise.resolve({ changes: 1, lastInsertRowid: 0 } as RunInfo),
+      });
+    },
+    release: () => Promise.resolve(),
+  });
+  const [a, b] = [poolFor('A'), poolFor('B')];
+  const ctx = new PooledAsyncContext({
+    registry: new ConnectionRegistry(new Map([['default', { reader: a, writer: a }], ['B', { reader: b, writer: b }]])),
+    sticky: new WriterStickyClock({ useWriterAfterTransaction: false }),
+  });
+  let ran = false;
+  const nested = withTransactionAsync(ctx, () => withTransactionAsync(ctx, async () => {
+    ran = true;
+  }, {}, 'postgres', undefined, inner), {}, 'postgres', undefined, outer);
+  if (refused) await expect(nested).rejects.toThrow(/transaction opened on/);
+  else await nested;
+  expect([ran, served]).toEqual([!refused, [outer === 'B' ? 'B' : 'A']]);
+});
+
 test('#217 R2 — a NON-ROUTED context rejects a named statement identically inside a tx and outside it', () => {
   // The parity half: this guard used to sit BEFORE the pin on the TS/php planes and AFTER it on
   // go/py/rust, so "a named statement in a non-routed tx" threw in two languages and ran silently in

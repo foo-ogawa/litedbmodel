@@ -924,3 +924,47 @@ func TestNamedDBAgreementSurvivesTheReadOnlyAndWriterDerivations(t *testing.T) {
 		t.Fatalf("tx checkouts = %v, want [B] (ONE, on B)", *log)
 	}
 }
+
+// A nested Transaction joins the one that is open when it names the same database or none, and is refused when it names
+// another. The twin of the tests in the other four languages.
+func TestNestedTransactionNamesTheDatabaseOfTheOuterOne(t *testing.T) {
+	for _, c := range []struct {
+		outer   string
+		derive  bool
+		inner   string
+		refused bool
+	}{
+		{"", false, "", false}, {"", true, "", false}, {"", true, "default", false}, {"", true, "B", true},
+		{"B", false, "", false}, {"B", true, "B", false}, {"B", true, "", false}, {"B", true, "default", true},
+	} {
+		t.Run("nested "+c.inner+" in "+c.outer, func(t *testing.T) {
+			ctx, log, done := namedDBPools(t)
+			defer done()
+			ran := false
+			_, err := Transaction(ctx.WithConnectionName(c.outer), "sqlite", DefaultTransactionOptions(), func(tx *ExecutionContext) (int, error) {
+				if c.derive {
+					tx = tx.WithConnectionName(c.inner)
+				}
+				return Transaction(tx, "sqlite", DefaultTransactionOptions(), func(in *ExecutionContext) (int, error) {
+					ran = true
+					table, name := "only_in_a", c.outer
+					if c.outer == "B" {
+						table = "named_users"
+					}
+					for _, db := range []string{"", name} { // both run on the database of the transaction
+						if _, err := Execute(in, "SELECT id FROM "+table, nil, StatementIntent{DB: db}); err != nil {
+							return 0, err
+						}
+					}
+					return 0, nil
+				})
+			})
+			if refused := err != nil && strings.Contains(err.Error(), "transaction opened on"); refused != c.refused || ran == c.refused || (err != nil) != c.refused {
+				t.Errorf("err = %v, ran = %v, want refused = %v", err, ran, c.refused)
+			}
+			if len(*log) != 1 {
+				t.Errorf("connections taken: %v, want one", *log)
+			}
+		})
+	}
+}

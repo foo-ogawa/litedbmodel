@@ -337,6 +337,8 @@ pub struct ExecutionContext<'a, 't> {
     /// slot itself — keeping them distinct avoids the invariant-lifetime borrow conflict when
     /// [`with_transaction`] takes the handle back out.
     pinned: Option<&'t TxSlot<'a>>,
+    /// The database the transaction of `pinned` opened on.
+    pinned_db: Option<String>,
     /// The READ-ONLY marker (Phase B / #82 write=tx guard — mirror v1 `with_writer` / the TS
     /// `withReadOnly` ALS marker): a write in a read-only-scoped ctx is REJECTED
     /// ([`crate::tx_options::write_in_read_only`]). The explicit-ctx analogue of the TS async-local
@@ -400,6 +402,7 @@ pub fn for_routing(routing: &RoutingConfig) -> Result<ExecutionContext<'_, '_>, 
         driver: base,
         middleware: empty_chain(),
         pinned: None,
+        pinned_db: None,
         read_only: false,
         routing: Some(routing),
         in_writer_scope: false,
@@ -416,6 +419,7 @@ impl<'a> ExecutionContext<'a, 'a> {
             driver,
             middleware,
             pinned: None,
+            pinned_db: None,
             read_only: false,
             routing: None,
             in_writer_scope: false,
@@ -474,6 +478,7 @@ impl<'a, 't> ExecutionContext<'a, 't> {
             driver: self.driver,
             middleware: self.middleware,
             pinned: self.pinned,
+            pinned_db: self.pinned_db.clone(),
             read_only: self.read_only,
             routing: self.routing,
             in_writer_scope: self.in_writer_scope,
@@ -515,6 +520,7 @@ impl<'a, 't> ExecutionContext<'a, 't> {
             driver: self.driver,
             middleware: self.middleware,
             pinned: self.pinned,
+            pinned_db: self.pinned_db.clone(),
             read_only: true,
             routing: self.routing,
             in_writer_scope: self.in_writer_scope,
@@ -534,6 +540,7 @@ impl<'a, 't> ExecutionContext<'a, 't> {
             driver: self.driver,
             middleware: self.middleware,
             pinned: self.pinned,
+            pinned_db: self.pinned_db.clone(),
             // The writer scope is dual (v1's single `writerContext` is BOTH): writer-routing AND
             // read-only (write-reject). `with_read_only`'s half is set here too.
             read_only: true,
@@ -570,12 +577,12 @@ impl<'a, 't> ExecutionContext<'a, 't> {
         // STEP 1: the tx pin comes first (per-execution ownership — the concurrent-tx fix), for every
         // statement of the tx's own database. A statement that naming a DIFFERENT database is rejected: it cannot be honored — a
         // transaction is ONE connection on ONE database — so it is LOUD rather than silently executed
-        // against the transaction's database (#217). The name the tx opened on is this ctx's own
-        // ([`ExecutionContext::with_connection_name`], the same field `tx_driver` reads).
+        // against the transaction's database (#217). The name the tx opened on is `pinned_db`: a ctx derived
+        // inside the transaction may name another one ([`ExecutionContext::with_connection_name`]).
         if let Some(slot) = self.pinned {
             crate::connection_routing::assert_tx_db_agrees(
                 intent.db.as_deref(),
-                self.connection.as_deref(),
+                self.pinned_db.as_deref(),
             )?;
             return Ok(Box::new(TxConnectionRef::new(slot)));
         }
@@ -605,6 +612,7 @@ impl<'a, 't> ExecutionContext<'a, 't> {
             driver: self.driver,
             middleware: self.middleware,
             pinned: Some(slot),
+            pinned_db: self.connection.clone(),
             // A tx-scoped ctx INHERITS the read-only marker: a `transaction()` opened inside a
             // read-only scope is still read-only (v1 parity — `with_writer` reads never mutate).
             read_only: self.read_only,
@@ -1105,7 +1113,12 @@ pub fn transaction_decided_on<'a, R>(
     // outer physical transaction. Isolation/retry/rollback_only/connection on a nested call are
     // ignored: the outer owns the envelope. A gate `Rollback` here still returns its value (the caller
     // reports `committed:false`) WITHOUT rolling back the outer — the outer decides its own COMMIT/ROLLBACK.
+    // One that names another database is refused.
     if ctx.in_transaction() {
+        crate::connection_routing::assert_tx_db_agrees(
+            connection.or(ctx.connection.as_deref()),
+            ctx.pinned_db.as_deref(),
+        )?;
         return match body(ctx)? {
             TxDecision::Commit(r) | TxDecision::Rollback(r) => Ok(r),
         };
