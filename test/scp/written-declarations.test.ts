@@ -79,6 +79,7 @@ describe('a condition of a declaration, in the emitted code', () => {
     ['a subquery', (N) => [N.inSubquery([N.id, Tag.note_ref], [[Tag.kind, 'x']])], 'IN (SELECT wc_tag.note_ref FROM wc_tag WHERE wc_tag.tag_kind = ?)'],
     ['a subquery of two keys', (N) => [N.notInSubquery([[N.id, Tag.note_ref], [N.status, Tag.kind]])], 'NOT IN (SELECT wc_tag.note_ref, wc_tag.tag_kind FROM wc_tag)'],
     ['exists', (N) => [N.exists([[Tag.note_ref, parentRef(N.id)], [Tag.kind, 'x']])], 'EXISTS (SELECT 1 FROM wc_tag WHERE wc_tag.note_ref = wc_note.id AND wc_tag.tag_kind = ?)'],
+    ['a condition of a subquery that is left out', (N) => [N.exists([[Tag.note_ref, parentRef(N.id)], [Tag.kind, SKIP]])], 'EXISTS (SELECT 1 FROM wc_tag WHERE wc_tag.note_ref = wc_note.id)'],
     ['a function with a return', (N) => { return [[N.status, 'live']]; }, '"live"'],
   ])('%s is written', (_name, conds, text) => {
     expect(emitted({ where: conds })).toContain(text);
