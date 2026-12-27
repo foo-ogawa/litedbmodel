@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.31
+
+- Fixed: a list given in place of one value, as a key or a value of `updateMany` or `createMany` (with `onConflict` too) or as a key of `findById`, could write rows that were not named (PostgreSQL) or read them (PostgreSQL and MySQL). It now throws a `TypeError` that names the column (`a list is no value of a column (in '…')`) before the statement is sent. Upgrade if values from outside of the application are passed without a check of their type.
+- Fixed: `createMany` on PostgreSQL did not write a list of objects to a JSON column whose model declares no type.
+- Writing a list to a column of an array or JSON type, and a list in a condition (`IN`), are unchanged.
+
 ## 1.2.30
 
 - Fixed: a condition given `SKIP` inside `inSubquery`, `notInSubquery`, `exists` or `notExists` was not omitted, which changed the rows selected (PostgreSQL and MySQL). It is now omitted, as in other conditions, in reads, updates and deletes. A subquery whose conditions are all `SKIP` is a subquery without conditions.

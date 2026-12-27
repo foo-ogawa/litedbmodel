@@ -3,7 +3,7 @@
  * every value when the column declares none.
  */
 
-import { DBToken } from '../DBValues';
+import { DBToken, listAsValue } from '../DBValues';
 
 /**
  * The type names of `pg_catalog` (PostgreSQL 16). `NULL::"<name>"` finds these before a table of that name.
@@ -115,4 +115,14 @@ export function inferPgType(values: readonly unknown[]): string {
     return elements === 'jsonb' || elements.endsWith('[]') ? 'jsonb' : `${elements}[]`;
   }
   return typeof first === 'object' ? 'jsonb' : 'text';
+}
+
+/**
+ * The values `column` has in the rows of a statement, as its one array parameter. An array of PostgreSQL holds no
+ * lists: `UNNEST` and `ANY` take the elements of one for values of other rows. The lists a column of an array or JSON
+ * type holds are text by now.
+ */
+export function columnParam(column: string, values: unknown[]): unknown[] {
+  if (values.some(Array.isArray)) throw listAsValue(column);
+  return values;
 }

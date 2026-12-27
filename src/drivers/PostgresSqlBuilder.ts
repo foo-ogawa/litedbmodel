@@ -13,7 +13,7 @@ import type {
   SqlBuildResult,
 } from './types';
 import { castToJson, pgArrayLiteral } from './PostgresHelper';
-import { castsWritten, datetimesFromJson, equalsAny, inferPgType, isDatetime, unnestParam } from './pg-array-type';
+import { castsWritten, columnParam, datetimesFromJson, equalsAny, inferPgType, isDatetime, unnestParam } from './pg-array-type';
 import { DBToken } from '../DBValues';
 import { formatUTCDate } from '../TypeCast';
 
@@ -171,13 +171,13 @@ export const postgresSqlBuilder: SqlBuilder = {
             return JSON.stringify(rawVal);
           }
 
-          // JSON and scalar types: use serialized value as-is
-          return serializedVal;
+          // JSON and scalar types: use serialized value as-is, but a list no type was declared for
+          return isJsonType && Array.isArray(serializedVal) ? JSON.stringify(serializedVal) : serializedVal;
         });
 
         if (hasDBToken) break;
 
-        params.push(colValues);
+        params.push(columnParam(col, colValues));
 
         // Array types: pass as text[] and convert via jsonb_array_elements_text
         // JSON types: pass as text[] and cast to jsonb
@@ -296,6 +296,8 @@ export const postgresSqlBuilder: SqlBuilder = {
 
     for (const col of allColumns) {
       const sqlCast = sqlCastMap.get(col);
+      // A key of no declared type is no list either: one would be read as the value of an array column
+      if (sqlCast === undefined && keyColumns.includes(col)) columnParam(col, records.map((r) => r[col]));
       const pgType = sqlCast || inferPgType((rawRecords ?? records).map(r => r[col]));
       colTypes.set(col, pgType);
 
@@ -319,7 +321,7 @@ export const postgresSqlBuilder: SqlBuilder = {
         return serializedVal;
       });
 
-      params.push(colValues);
+      params.push(columnParam(col, colValues));
       
       if (isArrayType || isJsonType) {
         unnestArrays.push(`?::text[]`);
@@ -384,7 +386,7 @@ export const postgresSqlBuilder: SqlBuilder = {
 
     if (pkeyColumns.length === 1) {
       // Single PK: WHERE id = ANY($1::type[])
-      const colValues = pkeyValues.map(v => v[0]);
+      const colValues = columnParam(pkeyColumns[0], pkeyValues.map(v => v[0]));
       params.push(colValues);
       const sqlCast = sqlCastMap?.get(pkeyColumns[0]);
       const pgType = sqlCast || inferPgType(colValues);
@@ -395,7 +397,7 @@ export const postgresSqlBuilder: SqlBuilder = {
     // Composite PK: WHERE (col1, col2) IN (SELECT * FROM UNNEST(...))
     const unnestArrays: string[] = [];
     for (let i = 0; i < pkeyColumns.length; i++) {
-      const colValues = pkeyValues.map(v => v[i]);
+      const colValues = columnParam(pkeyColumns[i], pkeyValues.map(v => v[i]));
       params.push(colValues);
       const sqlCast = sqlCastMap?.get(pkeyColumns[i]);
       const pgType = sqlCast || inferPgType(colValues);
