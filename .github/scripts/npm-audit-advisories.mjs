@@ -48,7 +48,7 @@ for (const tree of trees) {
     raw = execFileSync("npm", ["audit", "--package-lock-only", "--json"], {
       cwd: tree,
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "inherit"],
       maxBuffer: 64 * 1024 * 1024,
     });
   } catch (error) {
@@ -58,9 +58,15 @@ for (const tree of trees) {
   try {
     report = JSON.parse(raw ?? "");
   } catch {
-    continue;
+    // Not a report: said below.
   }
-  for (const vulnerability of Object.values(report.vulnerabilities ?? {})) {
+  // A tree without a finding has an empty `vulnerabilities`. Without the field npm gave up, and
+  // the tree was not looked at.
+  if (!report?.vulnerabilities) {
+    console.error(`::error::npm audit failed in ${tree}: ${report?.error?.summary || report?.message || "it wrote no report"}`);
+    process.exit(1);
+  }
+  for (const vulnerability of Object.values(report.vulnerabilities)) {
     // A `via` string is this entry re-exporting a parent entry's advisory; only the objects
     // carry one of their own.
     for (const via of vulnerability.via ?? []) {
