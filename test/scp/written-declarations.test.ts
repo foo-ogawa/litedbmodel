@@ -16,7 +16,7 @@ class TagModel extends DBModel {
   @column.text('tag_kind') kind?: string;
 }
 const Tag = TagModel as any;
-const scoped = (N: any, conds: [unknown, unknown][]): never => N.exists(conds.map(([c]) => [c, outside.org]));
+const scoped = (N: any, conds: [unknown, unknown][]): any => N.exists(conds.map(([c]) => [c, outside.org]));
 const Config: { OrgId?: string } = {};
 const SortColumn = createColumn('id', 'wc_note', 'NoteModel');
 

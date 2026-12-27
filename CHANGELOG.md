@@ -28,7 +28,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed: `SKIP`
 
 - `inSubquery`・`notInSubquery`・`exists`・`notExists` の中の条件に `SKIP` を渡すと、その条件が省かれず、対象の行が替わっていた（PostgreSQL・MySQL）。ほかの条件と同じに省くようにした。読みと書きの両方に当たる。中の条件が全部 `SKIP` の副問い合わせは、条件の無い副問い合わせになる。
-- 値の中に `SKIP` を置いた書き方（`sql` の埋め込み、一覧や配列の要素、`dbIn`、`withQuery` と `execute` の引数、配列の列に書く値）は、文を送る前に例外になるようにした（TypeScript の `DBModel`。宣言に書いた場合は、生成の時に例外になる）。これまで実行できていた書き方も例外になる。条件を省く場合は値がある時だけ条件を書き、一覧と引数は `SKIP` を含めずに組み立てる。
+- 値の中に `SKIP` を置いた書き方（`sql` の埋め込み、一覧や配列の要素、`dbIn`、`withQuery` と `execute` の引数、`findById` の鍵、配列の列に書く値）は、文を送る前に例外になるようにした（TypeScript の `DBModel`。宣言に書いた場合は、生成の時に例外になる）。これまで実行できていた書き方も例外になる。条件を省く場合は値がある時だけ条件を書き、一覧と引数は `SKIP` を含めずに組み立てる。
 
 ### Changed: 別のデータベースのトランザクションの入れ子
 
