@@ -883,9 +883,12 @@ def transaction(
     # NESTED-TX JOIN (mirror v1 :2794): already inside a tx on this ctx's owner ⇒ join the outer.
     # No new connection, no BEGIN/COMMIT — the inner body is part of the outer physical transaction.
     # Isolation/retry/rollback_only on a nested call are ignored: the outer owns the envelope. A tx open
-    # on ANOTHER owner is not this one's, so this call opens its own.
+    # on ANOTHER owner is not this one's, so this call opens its own. One that names another database is refused.
     outer = current_context(ctx)
     if outer is not None and outer.in_transaction():
+        from .connection_routing import assert_tx_db_agrees
+
+        assert_tx_db_agrees(connection if connection is not None else ctx._connection, outer._connection)
         return fn()
 
     # Validate + build the isolation prelude BEFORE acquiring a connection (fail-closed: SQLite + a

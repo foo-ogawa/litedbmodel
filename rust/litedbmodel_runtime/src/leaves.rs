@@ -1986,6 +1986,71 @@ mod tests {
         );
     }
 
+    // A nested transaction joins the one that is open when it names the same database or none, and is refused when it names
+    // another. The twin of the tests in the other four languages.
+    #[test]
+    fn a_nested_transaction_names_the_database_of_the_outer_one() {
+        use crate::connection_routing::test_support::{recording_stub, SeamLog};
+        use crate::connection_routing::{
+            ConnectionRegistry, ReaderWriterPools, RoutingConfig, StickyOptions, WriterStickyClock,
+        };
+        use crate::exec_context::{execute, transaction_on, StatementIntent};
+        use std::sync::{Arc, Mutex};
+
+        for (outer, inner, refused) in [
+            (None, None, false),
+            (None, Some("default"), false),
+            (None, Some("B"), true),
+            (Some("B"), None, false),
+            (Some("B"), Some("B"), false),
+            (Some("B"), Some("default"), true),
+        ] {
+            for derived in [false, true] {
+                let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
+                let routing = RoutingConfig {
+                    registry: ConnectionRegistry::from_default(ReaderWriterPools::single(
+                        recording_stub("A", &log),
+                    ))
+                    .add("B", ReaderWriterPools::single(recording_stub("B", &log)))
+                    .build()
+                    .unwrap(),
+                    sticky: WriterStickyClock::new(StickyOptions {
+                        use_writer_after_transaction: false,
+                        ..Default::default()
+                    }),
+                };
+                let base = exec_context::for_routing(&routing).unwrap();
+                let (dialect, options) = (crate::tx_options::Dialect::Sqlite, Default::default());
+                let result = transaction_on(&base, outer, dialect, &options, |tx| {
+                    let body = |ctx: &ExecutionContext| {
+                        for db in [None, outer.map(str::to_string)] {
+                            execute(ctx, "SELECT 1", &[], &StatementIntent { write: false, db })?;
+                        }
+                        Ok(())
+                    };
+                    match (derived, inner) {
+                        (true, Some(_)) => {
+                            let named = tx.with_connection_name(inner);
+                            transaction_on(&named, None, dialect, &options, body)
+                        }
+                        _ => transaction_on(tx, inner, dialect, &options, body),
+                    }
+                });
+                let what = format!("{inner:?} in {outer:?}, derived {derived}: {result:?}");
+                assert_eq!(
+                    result.is_err_and(|e| e.message.contains("transaction opened on")),
+                    refused,
+                    "{what}"
+                );
+                let seen = log.lock().unwrap().clone();
+                let of = if outer.is_some() { "B:" } else { "A:" };
+                assert!(seen.iter().all(|e| e.starts_with(of)), "{what} {seen:?}");
+                let reads = seen.iter().filter(|e| e.ends_with(":all")).count();
+                assert_eq!(reads, if refused { 0 } else { 2 }, "{what} {seen:?}");
+            }
+        }
+    }
+
     // #217 R2 — a NON-ROUTED ctx rejects a named statement IDENTICALLY inside a transaction and outside
     // it. The guard used to sit BEFORE the pin on the TS/php planes and AFTER it here, so "a named
     // statement in a non-routed tx" threw in two languages and ran silently in three.

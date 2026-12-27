@@ -32,6 +32,7 @@ from litedbmodel_runtime.exec_context import (
     StatementIntent,
     as_context,
     commit,
+    current_context,
     with_transaction_decided,
 )
 from litedbmodel_runtime.exec_context import execute as seam_execute
@@ -622,3 +623,31 @@ def test_named_db_agreement_survives_the_read_only_derivation():
     # ONE checkout for the whole transaction, on B (the pool records every acquire): the derivation did not
     # turn an in-body statement into a second connection, and nothing was taken from the default.
     assert log == ["B"], "ONE checkout for the whole tx, on B, got %r" % log
+
+
+@pytest.mark.parametrize(
+    "outer, inner, refused",
+    [(None, None, False), (None, "default", False), (None, "B", True), ("B", None, False), ("B", "B", False), ("B", "default", True)],
+)
+def test_a_nested_transaction_names_the_database_of_the_outer_one(outer, inner, refused):
+    """A nested ``transaction`` joins the one that is open when it names the same database or none, and is refused when
+    it names another. The twin of the tests in the other four languages."""
+    from litedbmodel_runtime import transaction
+
+    ctx, log = _named_db_context()
+    table = "named_users" if outer == "B" else "only_in_a"
+    ran = []
+
+    def body():
+        ran.append(len(seam_execute(current_context(ctx), f"SELECT id FROM {table}", [])))
+
+    def nested():
+        transaction(ctx, lambda: transaction(ctx, body, None, "sqlite", inner), None, "sqlite", outer)
+
+    if refused:
+        with pytest.raises(ValueError, match="transaction opened on"):
+            nested()
+    else:
+        nested()
+    assert ran == ([] if refused else [2])
+    assert len(log) == 1
