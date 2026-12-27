@@ -904,3 +904,8 @@ export class DBExists extends DBToken {
 export function listAsValue(column: string): TypeError {
   return new TypeError(`a list is no value of a column (in '${column}')`);
 }
+
+/** The error for an SQL value (`dbRaw()`) where a statement for many rows binds the values of a column. @internal */
+export function sqlAsValue(column: string): TypeError {
+  return new TypeError(`an SQL value such as dbRaw() is not taken here (in '${column}')`);
+}

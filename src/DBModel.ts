@@ -3,7 +3,7 @@
  */
 
 import { AsyncLocalStorage } from 'async_hooks';
-import { DBBoolValue, DBNullValue, DBNotNullValue, DBImmediateValue, DBToken, DBSubquery, DBExists, type SubqueryCondition, type SqlCastFormatter } from './DBValues';
+import { DBBoolValue, DBNullValue, DBNotNullValue, DBImmediateValue, DBToken, sqlAsValue, DBSubquery, DBExists, type SubqueryCondition, type SqlCastFormatter } from './DBValues';
 import { getSqlCastFormatter } from './drivers';
 import { DBConditions, normalizeConditions, putCondition, type ConditionObject } from './DBConditions';
 import { initDBHandler, getDBHandler, getTypeCastForDriver, createHandlerWithConnection, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
@@ -2193,7 +2193,10 @@ export abstract class DBModel {
       const pkeyColumns = this._getPkeyColumnsWithDefault();
       const pkeyColumnNames = columnsToNames(pkeyColumns);
       const tableName = this.getTableName();
-      values.forEach((key) => key.forEach((value, i) => assertNoSkip(value, () => `column ${tableName}.${pkeyColumnNames[i]}`)));
+      values.forEach((key) => key.forEach((value, i) => {
+        assertNoSkip(value, () => `column ${tableName}.${pkeyColumnNames[i]}`);
+        if (value instanceof DBToken) throw sqlAsValue(pkeyColumnNames[i]);
+      }));
       
       const selectColumn = opts?.select || this.SELECT_COLUMN;
 
@@ -2573,6 +2576,13 @@ export abstract class DBModel {
       // Values are stored through the column's serializer, key columns included, as create / update store them
       const driverType = this.getDriverType();
       const sqlBuilder = getSqlBuilder(driverType);
+      // A key is bound, but in the UPDATE of MySQL; so is every value on PostgreSQL. An SQL value would be bound as a text
+      for (const record of rawRecords) {
+        for (const col of Object.keys(record)) {
+          const bound = driverType === 'postgres' || (keyColumnNames.includes(col) && (driverType === 'sqlite' || opts.returning));
+          if (bound && record[col] instanceof DBToken) throw sqlAsValue(col);
+        }
+      }
       const rowRecords = rawRecords.map(r => serializeRecord(this, r, sqlBuilder.typeCast));
 
       // Get union of all value columns across all records (for SKIP support)
