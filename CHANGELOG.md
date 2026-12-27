@@ -29,7 +29,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - `IN` は、SQL の値に合う行を返さず、更新も削除もしなかった。
 - `NOT IN` は、除くはずの行を返し、更新・削除した。
-- `sql` の条件 1 つに値を 2 つ以上埋めた書き方（``sql`${User.age} > ${15} AND ${User.id} <> ${dbRaw('2')}` ``、``sql`${User.age} > ${15} AND ${User.created_at} < ${dbNow()}` ``）は、SQLite で、残すはずの行も返し、更新・削除する場合があった。MySQL では `find` が違う行を返す場合があった。ほかは、DB が型の違いで断った。
+- `sql` の条件 1 つに値を 2 つ以上埋めた書き方（``sql`${User.age} > ${15} AND ${User.id} <> ${dbRaw('2')}` ``、``sql`${User.age} > ${15} AND ${User.created_at} < ${dbNow()}` ``）は、どの DB でも、残すはずの行も返し、更新・削除する場合があった。PostgreSQL と MySQL では、数や日時の列だと、DB が型の違いで断る事が多い。
 - `BETWEEN` の端に入れると、どの DB でも、範囲の違う行に当たる場合があった。
 - 複合キーの `IN` と、副問い合わせの条件の一覧でも同じだった。
 - `dbCast()` の値に渡した SQL の値（`dbCast(dbRaw('…'), 'text')`）と、`litedbmodel/scp` の `compileWhere`・`compileSelectMakeSQL` に渡した一覧（SQLite・MySQL）でも同じだった。
@@ -48,7 +48,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed: JSON の列に渡した SQL の値が、JSON の値として書かれる（TypeScript、全部の DB）
 
-`@column.json()` の列に `dbRaw()` などの SQL の値を渡すと、`create`・`createMany`・`update`・`updateMany` は、SQL として実行せず、`{"value":"…","operator":"="}` という JSON を書いた。ほかの列と同じに、SQL として書くようにした（PostgreSQL の `updateMany` は、上のとおり失敗する）。`dbNull()` も同じで、PostgreSQL と MySQL では、NULL でなく `{"value":"NULL","operator":"IS"}` が入った。この書き方を使っていた場合は、書いた列を確かめる。
+`@column.json()` の列に `dbRaw()` などの SQL の値を渡すと、`create`・`createMany`・`update`・`updateMany` は、SQL として実行せず、`{"value":"…","operator":"="}` という JSON を書いた。ほかの列と同じに、SQL として書くようにした（PostgreSQL の `updateMany` は、上のとおり失敗する）。`dbNull()` も同じで、どの DB でも、NULL でなく `{"value":"NULL","operator":"IS"}` が入った。この書き方を使っていた場合は、書いた列を確かめる。
 
 `@column.text()`・`@column.uuid()` などの列で、SQL の値が `received an object` で失敗していた書き方も、SQL として書けるようになった。
 
