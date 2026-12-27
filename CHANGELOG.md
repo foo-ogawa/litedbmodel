@@ -23,16 +23,18 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 配列の列と JSON の列に一覧を書く動き、条件に一覧を渡す動き（`[[User.id, [1, 2]]]` は `IN`）は変わらない。Go・Rust・Python・PHP の動きは変わらない。生成コードの作り直しは要らない。
 
-### Fixed: 条件の一覧の中の SQL の値が、SQL でなく文字の値として扱われる（TypeScript、全部の DB）
+### Fixed: 条件に 2 つ以上の値を渡した時、その中の SQL の値が、SQL でなく文字の値として扱われる（TypeScript、全部の DB）
 
-条件の一覧に、値と一緒に `dbRaw()`・`dbDynamic()`・`dbCast()` などの SQL の値を入れると、その値は SQL として実行されず、どの行とも合わない文字として比べられていた。エラーにならず、違う行に当たった。
+条件の一覧か、値を 2 つ以上埋めた `sql` の条件に、`dbRaw()`・`dbNow()`・`dbNull()`・`dbDynamic()`・`dbCast()` などの SQL の値を入れると、その値は SQL として実行されず、どの行とも合わない文字として比べられていた。エラーにならず、違う行に当たった。
 
 - `IN` は、SQL の値に合う行を返さず、更新も削除もしなかった。
 - `NOT IN` は、除くはずの行を返し、更新・削除した。
-- 複合キーの `IN`、副問い合わせの条件の一覧、`BETWEEN` の端（SQLite・PostgreSQL）でも同じだった。
+- `sql` の条件 1 つに値を 2 つ以上埋めた書き方（``sql`${User.age} > ${15} AND ${User.id} <> ${dbRaw('2')}` ``、``sql`${User.age} > ${15} AND ${User.created_at} < ${dbNow()}` ``）は、SQLite で、残すはずの行も返し、更新・削除する場合があった。MySQL では `find` が違う行を返す場合があった。ほかは、DB が型の違いで断った。
+- `BETWEEN` の端に入れると、どの DB でも、範囲の違う行に当たる場合があった。
+- 複合キーの `IN` と、副問い合わせの条件の一覧でも同じだった。
 - `dbCast()` の値に渡した SQL の値（`dbCast(dbRaw('…'), 'text')`）と、`litedbmodel/scp` の `compileWhere`・`compileSelectMakeSQL` に渡した一覧（SQLite・MySQL）でも同じだった。
 
-一覧の中でも、SQL の値を SQL として実行するようにした。値 1 つの所に入れた `dbIn()`・`dbTupleIn()`・副問い合わせの条件は、値ではないので、SQL を送る前に `TypeError`（`a list is no value of a column (in 'dbIn()')`）で失敗する。`dbIn()`・`notIn()`・`sql` で書いた一覧と、型を宣言した列の一覧（これまでは失敗する場合があった）でも同じになる。`NOT IN` か `BETWEEN` にこの書き方を使って更新・削除していた場合は、結果を確かめる。一覧でない 1 つの SQL の値（`[[User.name, dbRaw('…')]]`）の動きは変わらない。
+どの書き方でも、SQL の値を SQL として実行するようにした。値 1 つの所に入れた `dbIn()`・`dbTupleIn()`・副問い合わせの条件は、値ではないので、SQL を送る前に `TypeError`（`a list is no value of a column (in 'dbIn()')`）で失敗する。`dbIn()`・`notIn()`・`sql` で書いた一覧と、型を宣言した列の一覧（これまでは失敗する場合があった）でも同じになる。これらの書き方で更新・削除していた場合は、結果を確かめる。一覧でない 1 つの SQL の値（`[[User.name, dbRaw('…')]]`）の動きは変わらない。
 
 ### Fixed: 鍵と `updateMany` の値に渡した SQL の値が、文字の値として使われる（TypeScript）
 
@@ -46,7 +48,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed: JSON の列に渡した SQL の値が、JSON の値として書かれる（TypeScript、全部の DB）
 
-`@column.json()` の列に `dbRaw()` などの SQL の値を渡すと、`create`・`createMany`・`update`・`updateMany` は、SQL として実行せず、`{"value":"…","operator":"="}` という JSON を書いた。ほかの列と同じに、SQL として書くようにした（PostgreSQL の `updateMany` は、上のとおり失敗する）。この書き方を使っていた場合は、書いた列を確かめる。
+`@column.json()` の列に `dbRaw()` などの SQL の値を渡すと、`create`・`createMany`・`update`・`updateMany` は、SQL として実行せず、`{"value":"…","operator":"="}` という JSON を書いた。ほかの列と同じに、SQL として書くようにした（PostgreSQL の `updateMany` は、上のとおり失敗する）。`dbNull()` も同じで、PostgreSQL と MySQL では、NULL でなく `{"value":"NULL","operator":"IS"}` が入った。この書き方を使っていた場合は、書いた列を確かめる。
 
 `@column.text()`・`@column.uuid()` などの列で、SQL の値が `received an object` で失敗していた書き方も、SQL として書けるようになった。
 
