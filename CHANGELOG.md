@@ -19,7 +19,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - PostgreSQL の、条件の一覧の中の一覧
 - 型の決まらない列（`@column.number()`・`@column.custom()` など）への `createMany` と、`updateMany` の値
 
-一緒に、PostgreSQL の `createMany` で、型の決まらない列にオブジェクトの一覧を JSON として書けない場合がある不具合を修正した。
+一緒に、PostgreSQL の `createMany` の別の不具合も修正した。型の決まらない列（`@column.custom()` など）に、オブジェクトの一覧を JSON の値として書くと、渡した数より多い行が入る場合があった。渡した行のとおりに書くようにした。この書き方を使っていた場合は、書いた表に余分な行が無いかを確かめる。
 
 配列の列と JSON の列に一覧を書く動き、条件に一覧を渡す動き（`[[User.id, [1, 2]]]` は `IN`）は変わらない。Go・Rust・Python・PHP の動きは変わらない。生成コードの作り直しは要らない。
 
