@@ -994,10 +994,13 @@ export function isOrCond(cond: CondElement | CondElementOf<any>): cond is OrCond
  * @internal
  */
 export function serializeCondValue(col: Column<any, any>, value: unknown, typeCast?: DriverTypeCast): unknown {
+  // A text, a number and the like is no list, no object, no SQL and no SKIP: it is only written as the column stores it
+  if (value === null || value === undefined || (typeof value !== 'object' && typeof value !== 'function' && typeof value !== 'symbol')) {
+    return value === undefined || col.serialize === undefined ? value : col.serialize(value, typeCast);
+  }
   if (holdsSkip(value)) throw skipAsValue(`column ${col.tableName}.${col.columnName}`);
   assertNoFragment(value, () => col.columnName);
   const serialize = col.serialize;
-  if (value === undefined) return value;
   // An SQL value is no value of the column's type: it stays as it is
   const one = (v: unknown): unknown => {
     if (typeof v === 'function') throw asNoValue(v, col.columnName);
