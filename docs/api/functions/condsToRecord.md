@@ -6,7 +6,7 @@
 function condsToRecord(conditions: Conds, typeCast?: DriverTypeCast, isOneValue?: (column: string, text?: boolean) => boolean): Record<string, unknown>;
 ```
 
-Defined in: [Column.ts:1201](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L1201)
+Defined in: [Column.ts:1206](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L1206)
 
 ## Parameters
 

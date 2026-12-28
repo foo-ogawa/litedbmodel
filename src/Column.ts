@@ -1020,7 +1020,11 @@ const TEXT_TYPE = /^(?:text|uuid|(?:var)?char)/i;
 function textOf(value: unknown): unknown {
   if (typeof value === 'number' || typeof value === 'bigint') return numberText(value);
   if (typeof value === 'boolean') return value ? '1' : '0';
-  if (Array.isArray(value)) return value.some((v) => typeof v !== 'string') ? value.map(textOf) : value;
+  if (Array.isArray(value)) {
+    // Most lists are of texts already, and may be long
+    for (const v of value) if (typeof v !== 'string') return value.map(textOf);
+    return value;
+  }
   if (value instanceof DBArrayValue) return new DBArrayValue((value.value as unknown[]).map(textOf));
   if (value instanceof DBToken && value.constructor === DBToken) return new DBToken(textOf(value.value), value.operator);
   // MySQL is sent the value of a cast without the cast
@@ -1044,7 +1048,8 @@ function asTexts(value: unknown, text: string, typeCast: DriverTypeCast | undefi
   let sent = value;
   let start = 0;
   for (const { name, end } of runs) {
-    if (isText(name)) for (let i = start; i < end; i++) if (isNumberOrBoolean(value[i])) {
+    for (let i = start; i < end; i++) if (isNumberOrBoolean(value[i])) {
+      if (!isText(name)) break;
       if (sent === value) sent = [...value];
       sent[i] = textOf(value[i]);
     }
