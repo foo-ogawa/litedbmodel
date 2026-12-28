@@ -19,7 +19,7 @@
  */
 
 import { DBNoValue, DBNotNullValue, dbTupleIn, DBCast, DBCastArray, DBToken, DBTupleIn, asNoValue, isPlainObject, listAsValue, replacePlaceholders } from './DBValues';
-import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment, assertNoFragment } from './SqlFragment';
+import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment, assertNoFragment, columnsOf } from './SqlFragment';
 import type { DriverTypeCast } from './drivers/types';
 import { castsConditionValue } from './drivers/pg-array-param';
 import { countPlaceholders, putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
@@ -1024,14 +1024,13 @@ export function assertOneEach(value: unknown, place: string, typeCast?: DriverTy
   if (list === null || (typeof list !== 'object' && typeof list !== 'function')) return value;
   assertNoFragment(list, () => place);
   // The value of a bare token is one value; the list of `dbIn()`, and one written as it is, is a value each
-  const check = (given: unknown): void => {
-    if (given === null || (typeof given !== 'object' && typeof given !== 'function')) return;
+  const each = Array.isArray(list) && valueOf(value) === value ? list : [list];
+  for (const given of each) {
+    if (given === null || (typeof given !== 'object' && typeof given !== 'function')) continue;
     const v = valueOf(given);
     const isList = Array.isArray(v);
     if (typeof v === 'function' || (isList && typeCast?.driverName === 'mysql') || ((isList || isPlainObject(v)) && oneValue?.() === true)) throw asNoValue(v, place);
-  };
-  if (Array.isArray(list) && valueOf(value) === value) list.forEach(check);
-  else check(list);
+  }
   return value;
 }
 
@@ -1051,11 +1050,16 @@ function assertOneInEach(values: unknown, text: string, typeCast: DriverTypeCast
   return values;
 }
 
-/** Whether every column that the condition `text` names has values that are no lists. Any other word leaves it open. */
-function namesOneValues(text: string, isOneValue?: (column: string) => boolean): boolean {
-  if (isOneValue === undefined) return false;
+/**
+ * Whether every column that the condition `text` names has values that are no lists. Any other word leaves it open. A column
+ * that `sql` was given (`columns`) is that one, also of another model; any other name is one of the model of the statement.
+ */
+function namesOneValues(text: string, isOneValue: ((column: string) => boolean) | undefined, columns: readonly Column<any, any>[]): boolean {
   const names = (text.match(/'[^']*'|[\p{L}_][\p{L}\p{N}_$]*/gu) ?? []).filter((word) => !/^(?:AND|OR|NOT|IN|BETWEEN|LIKE|ILIKE|IS|NULL)$/i.test(word));
-  return names.length > 0 && names.every(isOneValue);
+  return names.length > 0 && names.every((name) => {
+    const given = columns.filter((col) => col.columnName === name);
+    return given.length > 0 ? given.every((col) => col.oneValue === true) : isOneValue?.(name) === true || columns.some((col) => col.tableName.split('.').includes(name));
+  });
 }
 
 /** The member of a condition that has no value: `true`, or where a `?` in the text would take it, no value at all. */
@@ -1097,7 +1101,7 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
   const text = isSqlTypedFragment(keyOrCol) ? keyOrCol.sql : keyOrCol;
   if (typeof text === 'string') {
     // Of several `?`, each takes the value in its place, which is a list where the text has one
-    const oneValue = () => namesOneValues(text, isOneValue);
+    const oneValue = () => namesOneValues(text, isOneValue, columnsOf(keyOrCol));
     return [text, countPlaceholders(text) > 1 ? assertOneInEach(value, text, typeCast, oneValue) : assertOneEach(value, text, typeCast, oneValue)];
   }
   
@@ -1145,7 +1149,7 @@ function sqlFragmentToKeyValue(
   // An SQL value stays in the list: it goes where its `?` is
   const alone = frag.params.length === 1 && !Array.isArray(first) && !(first instanceof DBToken && !Array.isArray(first.value));
   const value = alone ? first : [...frag.params];
-  return [frag.sql, assertOneEach(value, frag.sql, typeCast, () => namesOneValues(frag.sql, isOneValue))];
+  return [frag.sql, assertOneEach(value, frag.sql, typeCast, () => namesOneValues(frag.sql, isOneValue, columnsOf(frag)))];
 }
 
 export function condsToRecord(

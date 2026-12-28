@@ -6,7 +6,7 @@
 function isSqlCondition(value: unknown): value is SqlCondition;
 ```
 
-Defined in: [SqlFragment.ts:152](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L152)
+Defined in: [SqlFragment.ts:168](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L168)
 
 ## Parameters
 

@@ -172,7 +172,7 @@ type SqlInterpolation = | Column<any, any>
   | { getTableName(): string };
 ```
 
-Defined in: [SqlFragment.ts:93](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L93)
+Defined in: [SqlFragment.ts:103](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L103)
 
 Union of all types allowed as interpolated values in `sql` tagged templates.
 
