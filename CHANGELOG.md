@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.16] - 2026-12-28
+
+### Fixed: `dbCast()` の値と、副問い合わせの中の `dbIn()` に一覧が渡ると、指定していない行に当たる場合がある（TypeScript、全部の DB）
+
+2.3.15 で断るようにした書き方のうち、次の 2 つが残っていた。外から受け取った値を、型を確かめずに `dbCast()`・`dbUuid()`・`dbIn()`・`dbCastIn()` に渡している場合は、2.3.16 に上げる。
+
+- 値 1 つの所の `dbCast()`・`dbUuid()` に一覧が渡った時。`find`・`update`・`delete` が指定していない行に当たる場合と、一覧の文字が列に書かれる場合があった。
+- 副問い合わせ（`inSubquery()`・`notInSubquery()`・`exists()`・`notExists()`）の条件の `dbIn()`・`dbCastIn()` で、一覧の中に一覧が渡った時。副問い合わせの外では、2.3.15 で断るようにしていた。
+
+どちらも、SQL を送る前に `TypeError`（`a list is no value of a column (in '…')`）で失敗する。
+
+- 配列か JSON の型への `dbCast()`（`dbCast(tags, 'text[]')` など）に一覧を渡す動きは、PostgreSQL と SQLite では変わらない。MySQL では、ドライバーが一覧を値の並びとして送るため、型によらず断る。
+- `dbIn()`・`dbCastIn()` に、値の一覧を渡す動きは変わらない。
+- Go・Rust・Python・PHP の動きは変わらない。生成コードの作り直しは要らない。
+
 ## [2.3.15] - 2026-12-28
 
 ### Fixed: 1 つの値の代わりに一覧が渡ると、指定していない行を読み書きする場合がある（TypeScript、PostgreSQL・MySQL）
