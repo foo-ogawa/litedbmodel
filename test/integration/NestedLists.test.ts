@@ -74,7 +74,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
     ['dbCast()', () => [[Word.name, dbCast(list('a'), 'text')]]],
     ['dbCast() of another operator', () => [[Word.name, dbCast(list('a'), 'text', '<>')]]],
     ['dbCast() for a ?', () => [[sql`${Word.name} <> ?`, dbCast(list('a'), 'text')]]],
-    ['dbCast() in the sql', () => [sql`${Word.name} <> ${dbCast(list('a'), 'text')}`]],
+    ['dbCast() in the sql', () => [sql`${Word.name} <> ${dbCast(list('a'), 'text') as never}`]],
     ['dbCast() in or()', () => [Word.or([[Word.age, 99]], [[Word.name, dbCast(list('a'), 'text', '<>')]])]],
     ['dbCast() in notInSubquery()', () => [Word.notInSubquery([Word.id, Word.id], [[Word.name, dbCast(list('a'), 'text')]])]],
     ['dbUuid()', () => [[Word.name, dbUuid(list('a'))]]],
