@@ -2,7 +2,7 @@
 
 # Class: Values\<Model\>
 
-Defined in: [Column.ts:593](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L593)
+Defined in: [Column.ts:599](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L599)
 
 Type-safe builder for update/create value pairs.
 Use array literals for static values, builder for dynamic construction.
@@ -44,7 +44,7 @@ await User.create(values.build());
 new Values(initial?: readonly (readonly [Column<any, Model>, unknown])[]): Values<Model>;
 ```
 
-Defined in: [Column.ts:599](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L599)
+Defined in: [Column.ts:605](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L605)
 
 Create a Values builder, optionally with initial pairs.
 
@@ -62,7 +62,7 @@ Create a Values builder, optionally with initial pairs.
 get length(): number;
 ```
 
-Defined in: [Column.ts:623](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L623)
+Defined in: [Column.ts:629](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L629)
 
 Get the number of pairs.
 
@@ -78,7 +78,7 @@ Get the number of pairs.
 add<V>(column: Column<V, Model>, value: V | null | undefined): this;
 ```
 
-Defined in: [Column.ts:608](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L608)
+Defined in: [Column.ts:614](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L614)
 
 Add a type-safe column-value pair.
 
@@ -107,7 +107,7 @@ Add a type-safe column-value pair.
 build(): readonly (readonly [Column<any, any>, unknown])[];
 ```
 
-Defined in: [Column.ts:616](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L616)
+Defined in: [Column.ts:622](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/Column.ts#L622)
 
 Build the final array for use with update/create.
 

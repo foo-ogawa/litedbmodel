@@ -23,9 +23,55 @@ export type ConditionValue =
 export type ConditionObject = Record<string, ConditionValue>;
 
 export function countPlaceholders(text: string): number {
+  return text.includes('?') ? comparedWith(text).count : 0;
+}
+
+/** What stands between the column of a condition and its `?`, at the end of the text before it, and at the start of the one after it. */
+const COLUMN_BEFORE = /([\p{L}_][\p{L}\p{N}_$]*)[`"]?\s*(?:<=>|<>|!=|<=|>=|=|<|>|(?:NOT\s+)?(?:LIKE|(BETWEEN)|IN\s*\())\s*$/iu;
+const COLUMN_AFTER = /^\s*(?:<=>|<>|!=|<=|>=|=|<|>)\s*(?:[`"]?[\p{L}_][\p{L}\p{N}_$]*[`"]?\.)*[`"]?([\p{L}_][\p{L}\p{N}_$]*)/u;
+
+/** The `?`s of a condition: how many there are, and what is compared with those up to `end`, where the text says it. */
+export interface Compared {
+  readonly count: number;
+  readonly runs: readonly { readonly name: string | undefined; readonly end: number }[];
+}
+
+/** What was read of the short texts. An application has few of these; the oldest go first. */
+const COMPARED = new Map<string, Compared>();
+
+/** The column each `?` of the condition `text` is compared with. @internal */
+export function comparedWith(text: string): Compared {
+  const known = COMPARED.get(text);
+  if (known !== undefined) return known;
+  // A `?` in a string, a name or a comment is no placeholder
+  const mark = /['"`$]|--|\/\*/.test(text) ? '\0' : '?';
+  const read = mark === '?' ? text : replacePlaceholders(text, () => mark);
+  const runs: { name: string | undefined; end: number }[] = [];
   let count = 0;
-  replacePlaceholders(text, () => { count++; return '?'; });
-  return count;
+  let between = false;
+  for (let start = 0, at = read.indexOf(mark); at >= 0; start = at + 1, at = read.indexOf(mark, start)) {
+    const last = runs[runs.length - 1];
+    count++;
+    // The next one of a list is of the column of the one before it: `, ` is how sql() writes one
+    if (last !== undefined && at - start === 2 && read.startsWith(', ', start)) {
+      last.end = count;
+      continue;
+    }
+    const before = read.slice(Math.max(start, at - 200), at);
+    if (last !== undefined && (between ? /^\s*AND\s*$/i : /^\s*,\s*$/).test(before)) {
+      last.end = count;
+      between = false;
+      continue;
+    }
+    const found = COLUMN_BEFORE.exec(before);
+    between = found?.[2] !== undefined;
+    runs.push({ name: found?.[1] ?? COLUMN_AFTER.exec(read.slice(at + 1, at + 200))?.[1], end: count });
+  }
+  const compared = { count, runs };
+  if (text.length > 300) return compared;
+  if (COMPARED.size >= 1000) COMPARED.delete(COMPARED.keys().next().value!);
+  COMPARED.set(text, compared);
+  return compared;
 }
 
 /** The keys of a condition object that name no column or SQL text: the members this library writes itself. */

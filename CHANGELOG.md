@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.32
+
+- Fixed: more ways to give a list, an object or a function in place of one value of a condition took rows that were not named, without an error, on every database. Upgrade if values from outside of the application are passed in conditions without a check of their type.
+  - A list: the value of `dbCast()`, `dbUuid()` and `new DBToken()` where one value stands, a value in the tuples of a composite key (`[[User.tenant_id, User.id], [[1, v]]]`) and of `dbTupleIn()`, and a value in the list of `dbIn()` or `dbCastIn()` in the conditions of `inSubquery()`, `notInSubquery()`, `exists()` and `notExists()`.
+  - A list or an object for a column of a joined table that is written as the column itself (`[Note.name, [v]]`, and `${Note.name}` or `${sql.ref(Note.name)}` in `sql`). It was taken as one of a type that is not known.
+  - An object, as a body of JSON gives, or a function: any value of a condition. It was compared as its text.
+  - These now throw a `TypeError` (`a list is no value of a column (in '…')`, `an object is no value …`, `a function is no value …`) before the statement is sent, and so does `dbCast()` as a value that is written.
+  - A list or an object for a column of an array type or `@column.json()` is unchanged, and so is a condition whose types are not known: one on a `@column.custom()` column, one that names a column of another table in a string (`['notes.name = ?', v]`) or has a function in it. Check the type of a value from outside before it is passed to these. A list for a `dbCast()` to an array or JSON type is unchanged on PostgreSQL and SQLite; on MySQL, where the driver sends a list as its values, it is refused for every type. A list in a condition (`[[User.id, [1, 2]]]` and `dbIn([1, 2])` are `IN`) is unchanged.
+- Fixed: on MySQL, a number or a boolean for a column of texts or a UUID column took rows that were not named, as MySQL compares the two as numbers: `0` and `false` were equal to every value that does not begin with a digit, and `7` to `'7abc'`. Upgrade if values from outside of the application are passed in conditions without a check of their type.
+  - Numbers and booleans are sent as texts (a boolean as `1` or `0`, as MySQL writes it), with every operator, in lists, composite keys, subqueries, conditions on a joined table, the keys of `findById()` and `updateMany()`, and in `dbCast(v, 'char')` and `dbUuid(v)`.
+  - A column holds a text where it is declared with `@column.uuid()`, or with `@column()` on a property of the type `string` in an application that is compiled with `emitDecoratorMetadata`. Without that option the type of a `@column()` is not known, and its conditions are unchanged: check the type of a value from outside before it is passed.
+  - Changed by this: `[User.code, 7]` finds the row of `'7'` only, and no more those of `'07'` and `'7abc'`. Write `` sql`${User.code} + 0 = ${7}` `` to compare the numbers.
+  - Changed by this: for an `ENUM` column declared as a text, `[Item.kind, 1]` finds the rows of the value `'1'`, and no more those of the first value.
+  - Values that are written, conditions on columns of numbers, PostgreSQL and SQLite are unchanged. So are a condition that has the column in a function (`['LOWER(name) = ?', v]`) and one that names a column of another table in a string, whose types are not known.
+
 ## 1.2.31
 
 - Fixed: a list given in place of one value could read or write rows that were not named. Upgrade if values from outside of the application are passed as keys or in conditions without a check of their type.

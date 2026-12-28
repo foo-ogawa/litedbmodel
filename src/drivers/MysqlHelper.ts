@@ -4,7 +4,7 @@
  * Provides type conversion utilities and MySQL-specific helpers.
  */
 
-import { DBImmediateValue, numberText } from '../DBValues';
+import { DBImmediateValue, numberText, type SqlCastFormatter } from '../DBValues';
 
 // ============================================
 // Type Casting: DB -> TypeScript
@@ -301,10 +301,7 @@ export function mysqlTypeToTsType(mysqlType: string): string {
  * @param _sqlCast - The SQL type (ignored for MySQL)
  * @returns The placeholder unchanged
  */
-export function formatSqlCast(placeholder: string, _sqlCast: string): string {
-  // MySQL doesn't need type casting - UUID is stored as CHAR(36)
-  return placeholder;
-}
+export const formatSqlCast: SqlCastFormatter = Object.assign((placeholder: string, _sqlCast: string) => placeholder, { spreadsLists: true });
 
 /**
  * Check if a SQL type needs explicit casting in conditions.
