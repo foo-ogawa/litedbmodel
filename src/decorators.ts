@@ -9,6 +9,7 @@
  */
 
 import 'reflect-metadata';
+import { DBToken } from './DBValues';
 import { type Column, type OrderSpec, createColumn, orderToString, type Conds } from './Column';
 import type { DriverTypeCast } from './drivers/types';
 import { pgArrayLiteral } from './drivers/PostgresHelper';
@@ -43,6 +44,8 @@ export interface ColumnMeta {
   primaryKey?: boolean;
   /** SQL type for automatic casting in conditions (e.g., 'uuid') */
   sqlCast?: string;
+  /** The column is declared with a value that is no list, and has no `sqlCast` to say so. @internal */
+  oneValue?: boolean;
 }
 
 // ============================================
@@ -214,6 +217,7 @@ interface RegisterColumnOptions {
   primaryKey?: boolean;
   /** SQL type for automatic casting in conditions (e.g., 'uuid') */
   sqlCast?: string;
+  oneValue?: boolean;
 }
 
 /**
@@ -251,6 +255,8 @@ function registerColumn(
     serialize: finalSerialize,
     primaryKey: options.primaryKey,
     sqlCast: finalSqlCast,
+    // The type of the property says it of a column whose decorator does not
+    oneValue: options.oneValue ?? (!options.typeCast && !options.serialize && [String, Number].includes(Reflect.getMetadata('design:type', target, propertyKey))),
   });
 
   Reflect.defineMetadata(COLUMNS_KEY, columns, constructor);
@@ -275,7 +281,8 @@ function createColumnDecorator(
   typeCast?: TypeCastFn,
   serialize?: SerializeFn,
   skipAutoInfer = false,
-  sqlCast?: string
+  sqlCast?: string,
+  oneValue?: boolean
 ) {
   return function (columnNameOrOptions?: string | ColumnOptions): PropertyDecorator {
     return function (target: object, propertyKey: string | symbol) {
@@ -303,6 +310,7 @@ function createColumnDecorator(
         skipAutoInfer: shouldSkipAutoInfer,
         primaryKey,
         sqlCast,
+        oneValue,
       });
     };
   };
@@ -440,7 +448,7 @@ export const column = Object.assign(
         if (v === null) return null;
         const n = Number(v);
         return isNaN(n) ? null : n;
-      })(columnNameOrOptions),
+      }, undefined, undefined, undefined, true)(columnNameOrOptions),
 
     /**
      * BigInt type conversion
@@ -1045,7 +1053,7 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
   // Use tableName if provided, otherwise derive from model name (lowercase)
   const effectiveTableName = tableName ?? modelName.toLowerCase();
   for (const [propKey, meta] of columns) {
-    const col = createColumn(meta.columnName, effectiveTableName, modelName, propKey, meta.sqlCast, meta.serialize);
+    const col = createColumn(meta.columnName, effectiveTableName, modelName, propKey, meta.sqlCast, meta.serialize, isOneValue(meta));
     Object.defineProperty(col, 'modelClass', { value: constructor });
     Object.defineProperty(constructor, propKey, {
       value: col,
@@ -1173,6 +1181,18 @@ export function getColumnMeta(
   return Reflect.getMetadata(COLUMNS_KEY, modelClass);
 }
 
+/** Whether the declared type of a column says that its value is no list. A type that is not declared leaves it open. */
+function isOneValue(meta: ColumnMeta): boolean {
+  if (meta.sqlCast !== undefined) return !meta.sqlCast.endsWith('[]') && !meta.sqlCast.startsWith('json');
+  return meta.oneValue === true;
+}
+
+/** Whether `name` is a column of the model whose value is no list ({@link isOneValue}), or its table, which qualifies one. @internal */
+export function isOneValueColumn(modelClass: object, name: string): boolean {
+  for (const meta of getColumnMeta(modelClass)?.values() ?? []) if (meta.columnName === name) return isOneValue(meta);
+  return ((modelClass as { TABLE_NAME?: string }).TABLE_NAME ?? '').split('.').includes(name);
+}
+
 /**
  * Get all column names from a model class
  * @internal
@@ -1285,11 +1305,13 @@ export function serializeRecord(
   let result = record;
   for (const key of Object.keys(record)) {
     const serialize = serializeMap.get(key);
-    if (serialize) {
+    const value = record[key];
+    // An SQL value is no value of the type of the column: it is written as SQL
+    if (serialize && !(value instanceof DBToken)) {
       if (result === record) {
         result = { ...record };
       }
-      result[key] = serialize(record[key], typeCast);
+      result[key] = serialize(value, typeCast);
     }
   }
 
