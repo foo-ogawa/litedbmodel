@@ -1,7 +1,7 @@
 # litedbmodel API Reference
 
 <!--@embedoc:package_version-->
-**Version:** litedbmodel **2.3.15**
+**Version:** litedbmodel **2.3.16**
 <!--@embedoc:end-->
 
 The public API of the `litedbmodel` package, generated from the sources by `npm run docs`. For how to
@@ -79,7 +79,7 @@ use it, start with the [API Guide](../api-guide.md).
 type WriteValue<V> = V | (V extends string ? Date | bigint : never);
 ```
 
-Defined in: [Column.ts:795](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L795)
+Defined in: [Column.ts:801](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L801)
 
 What a column ACCEPTS on write, given the type it READS BACK.
 
@@ -104,7 +104,7 @@ from a plain text one — all of them read `string` — so the widening applies 
 type SkipType = typeof SKIP;
 ```
 
-Defined in: [Column.ts:820](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L820)
+Defined in: [Column.ts:826](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L826)
 
 ***
 
@@ -172,7 +172,7 @@ type SqlInterpolation = | Column<any, any>
   | { getTableName(): string };
 ```
 
-Defined in: [SqlFragment.ts:93](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L93)
+Defined in: [SqlFragment.ts:103](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L103)
 
 Union of all types allowed as interpolated values in `sql` tagged templates.
 
@@ -246,7 +246,7 @@ reports the migration instead (see `requireColumnFamily`).
 const SKIP: typeof SKIP;
 ```
 
-Defined in: [Column.ts:819](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L819)
+Defined in: [Column.ts:825](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L825)
 
 Sentinel value to skip a field in create/update operations. An `undefined` value skips it too.
 Use with conditional expressions to keep code as expressions instead of statements.

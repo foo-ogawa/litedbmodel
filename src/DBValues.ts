@@ -24,7 +24,10 @@
  * const noCastFormatter: SqlCastFormatter = (placeholder, _sqlType) => placeholder;
  * ```
  */
-export type SqlCastFormatter = (placeholder: string, sqlType: string) => string;
+export type SqlCastFormatter = ((placeholder: string, sqlType: string) => string) & {
+  /** The driver writes a list as its values, so that a list is never one value (mysql2). */
+  readonly spreadsLists?: boolean;
+};
 
 // ============================================
 // DBToken - Base class for value wrappers
@@ -68,7 +71,7 @@ export class DBToken {
  */
 export function listItem(value: unknown, params: unknown[], placeholder = '?', formatter?: SqlCastFormatter): string {
   if (value instanceof DBToken) {
-    if (Array.isArray(value.value) || value instanceof DBTupleIn || value instanceof DBSubquery || value instanceof DBExists) throw listAsValue('dbIn()');
+    if (Array.isArray(value.value) || value instanceof DBArrayValue || value instanceof DBCastArray || value instanceof DBTupleIn || value instanceof DBSubquery || value instanceof DBExists) throw listAsValue('dbIn()');
     return value.compile(params, undefined, formatter);
   }
   params.push(value);
@@ -540,6 +543,10 @@ export class DBCast extends DBToken {
    */
   compile(params: unknown[], key?: string, formatter?: SqlCastFormatter): string {
     const format = formatter ?? defaultFormatter;
+    // A list or an object that is not one value of the type would be compared as text, or a list as each of its values: other rows, without an error.
+    const v = this.value;
+    const json = /^jsonb?$/i.test(this.sqlType);
+    if (typeof v === 'function' || (isPlainObject(v) && !json) || (Array.isArray(v) && (formatter?.spreadsLists === true || !(json || this.sqlType.endsWith('[]'))))) throw asNoValue(v, key ?? 'dbCast()');
     const item = listItem(this.value, params, '?', formatter);
     const placeholder = format(item === '?' ? item : `(${item})`, this.sqlType);
     if (key) {
@@ -921,6 +928,18 @@ export class DBExists extends DBToken {
  */
 export function listAsValue(column: string): TypeError {
   return new TypeError(`a list is no value of a column (in '${column}')`);
+}
+
+/** An object with members of its own, as `JSON.parse` makes: no value of a column that holds no JSON. A `Date` or bytes is none. @internal */
+export function isPlainObject(v: unknown): boolean {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  const proto = Object.getPrototypeOf(v) as unknown;
+  return proto === Object.prototype || proto === null;
+}
+
+/** The failure of a list, an object or a function where one value of a column is taken. @internal */
+export function asNoValue(v: unknown, column: string): TypeError {
+  return Array.isArray(v) ? listAsValue(column) : new TypeError(`${typeof v === 'function' ? 'a function' : 'an object'} is no value of a column (in '${column}')`);
 }
 
 /** The error for an SQL value (`dbRaw()`) where a statement for many rows binds the values of a column. @internal */

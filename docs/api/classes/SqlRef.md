@@ -2,7 +2,7 @@
 
 # Class: SqlRef
 
-Defined in: [SqlFragment.ts:71](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L71)
+Defined in: [SqlFragment.ts:74](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L74)
 
 Table-qualified column reference (e.g., `users.id`).
 Created via `sql.ref()`. Only usable inside `sql` tagged templates.
@@ -15,7 +15,7 @@ Created via `sql.ref()`. Only usable inside `sql` tagged templates.
 new SqlRef(column: { tableName: string; columnName: string }): SqlRef;
 ```
 
-Defined in: [SqlFragment.ts:76](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L76)
+Defined in: [SqlFragment.ts:80](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L80)
 
 #### Parameters
 
@@ -27,9 +27,10 @@ Defined in: [SqlFragment.ts:76](https://github.com/foo-ogawa/litedbmodel/blob/ma
 
 | Property | Type | Description | Defined in |
 | ------ | ------ | ------ | ------ |
-| <a id="_tag"></a> `_tag` (readonly) | `"SqlRef"` |  | [SqlFragment.ts:72](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L72) |
-| <a id="tablename"></a> `tableName` (readonly) | `string` |  | [SqlFragment.ts:73](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L73) |
-| <a id="columnname"></a> `columnName` (readonly) | `string` |  | [SqlFragment.ts:74](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L74) |
+| <a id="_tag"></a> `_tag` (readonly) | `"SqlRef"` |  | [SqlFragment.ts:75](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L75) |
+| <a id="tablename"></a> `tableName` (readonly) | `string` |  | [SqlFragment.ts:76](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L76) |
+| <a id="columnname"></a> `columnName` (readonly) | `string` |  | [SqlFragment.ts:77](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L77) |
+| <a id="referred"></a> `[REFERRED]` (readonly) | `unknown` |  | [SqlFragment.ts:78](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L78) |
 
 ## Methods
 
@@ -39,7 +40,7 @@ Defined in: [SqlFragment.ts:76](https://github.com/foo-ogawa/litedbmodel/blob/ma
 toString(): string;
 ```
 
-Defined in: [SqlFragment.ts:81](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L81)
+Defined in: [SqlFragment.ts:91](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L91)
 
 #### Returns
 

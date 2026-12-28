@@ -6,7 +6,7 @@
 function isAnySqlFragment(value: unknown): value is SqlFragment | SqlTypedFragment | SqlCondition;
 ```
 
-Defined in: [SqlFragment.ts:159](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L159)
+Defined in: [SqlFragment.ts:185](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L185)
 
 Matches any of SqlFragment, SqlTypedFragment, or SqlCondition.
 

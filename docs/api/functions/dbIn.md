@@ -6,7 +6,7 @@
 function dbIn(values: unknown[]): DBArrayValue;
 ```
 
-Defined in: [DBValues.ts:477](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L477)
+Defined in: [DBValues.ts:480](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L480)
 
 Create an array value for IN clause
 

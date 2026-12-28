@@ -6,7 +6,7 @@
 function isSqlRaw(value: unknown): value is SqlRaw;
 ```
 
-Defined in: [SqlFragment.ts:175](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L175)
+Defined in: [SqlFragment.ts:201](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L201)
 
 ## Parameters
 
