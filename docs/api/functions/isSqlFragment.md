@@ -6,7 +6,7 @@
 function isSqlFragment(value: unknown): value is SqlFragment;
 ```
 
-Defined in: [SqlFragment.ts:160](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/SqlFragment.ts#L160)
+Defined in: [SqlFragment.ts:170](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/SqlFragment.ts#L170)
 
 ## Parameters
 

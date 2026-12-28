@@ -6,7 +6,7 @@
 function hasOne(keys: KeysFactory, options?: RelationDecoratorOptions): PropertyDecorator;
 ```
 
-Defined in: [decorators.ts:853](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/decorators.ts#L853)
+Defined in: [decorators.ts:856](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/decorators.ts#L856)
 
 HasOne relation decorator (1:1).
 Defines a one-to-one relationship where this model has one related record.

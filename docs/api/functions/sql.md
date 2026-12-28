@@ -6,7 +6,7 @@
 function sql<V, M>(strings: TemplateStringsArray, col: Column<V, M>): SqlTypedFragment<V, M>;
 ```
 
-Defined in: [SqlFragment.ts:276](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/SqlFragment.ts#L276)
+Defined in: [SqlFragment.ts:286](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/SqlFragment.ts#L286)
 
 Single Column interpolation → SqlTypedFragment (for Pattern A tuples or IS NULL conditions).
 
@@ -34,7 +34,7 @@ Single Column interpolation → SqlTypedFragment (for Pattern A tuples or IS NUL
 function sql<V, M>(strings: TemplateStringsArray, col: Column<V, M>, value: V): SqlCondition<M>;
 ```
 
-Defined in: [SqlFragment.ts:284](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/SqlFragment.ts#L284)
+Defined in: [SqlFragment.ts:294](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/SqlFragment.ts#L294)
 
 Single Column + 1 value → SqlCondition (Pattern B: `sql\`${Col} > ${value}\``).
 
@@ -63,7 +63,7 @@ Single Column + 1 value → SqlCondition (Pattern B: `sql\`${Col} > ${value}\``)
 function sql<V, M>(strings: TemplateStringsArray, col: Column<V, M>, v1: V, v2: V): SqlCondition<M>;
 ```
 
-Defined in: [SqlFragment.ts:293](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/SqlFragment.ts#L293)
+Defined in: [SqlFragment.ts:303](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/SqlFragment.ts#L303)
 
 Single Column + 2 values → SqlCondition (Pattern B: BETWEEN).
 
@@ -93,7 +93,7 @@ Single Column + 2 values → SqlCondition (Pattern B: BETWEEN).
 function sql<V, M>(strings: TemplateStringsArray, col: Column<V, M>, values: readonly V[]): SqlCondition<M>;
 ```
 
-Defined in: [SqlFragment.ts:303](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/SqlFragment.ts#L303)
+Defined in: [SqlFragment.ts:313](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/SqlFragment.ts#L313)
 
 Single Column + array → SqlCondition (Pattern B: IN).
 
@@ -122,7 +122,7 @@ Single Column + array → SqlCondition (Pattern B: IN).
 function sql(strings: TemplateStringsArray, ...values: (Column<any, any> | { TABLE_NAME: string } | SqlRaw | SqlRef | DBParentRef)[]): SqlFragment;
 ```
 
-Defined in: [SqlFragment.ts:312](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/SqlFragment.ts#L312)
+Defined in: [SqlFragment.ts:322](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/SqlFragment.ts#L322)
 
 Multiple Columns / TABLE_NAME only → SqlFragment (for QUERY).
 
@@ -143,7 +143,7 @@ Multiple Columns / TABLE_NAME only → SqlFragment (for QUERY).
 function sql(strings: TemplateStringsArray, ...values: SqlInterpolation[]): SqlFragment;
 ```
 
-Defined in: [SqlFragment.ts:320](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/SqlFragment.ts#L320)
+Defined in: [SqlFragment.ts:330](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/src/SqlFragment.ts#L330)
 
 General: mixed interpolation → SqlFragment (for withQuery / execute).
 

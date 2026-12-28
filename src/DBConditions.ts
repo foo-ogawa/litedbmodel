@@ -23,9 +23,29 @@ export type ConditionValue =
 export type ConditionObject = Record<string, ConditionValue>;
 
 export function countPlaceholders(text: string): number {
-  let count = 0;
-  replacePlaceholders(text, () => { count++; return '?'; });
-  return count;
+  return text.includes('?') ? comparedWith(text).length : 0;
+}
+
+/** What stands between the column of a condition and its `?`, at the end of the text before it, and at the start of the one after it. */
+const COLUMN_BEFORE = /([\p{L}_][\p{L}\p{N}_$]*)[`"]?\s*(?:<=>|<>|!=|<=|>=|=|<|>|(?:NOT\s+)?(?:LIKE|BETWEEN|IN\s*\())\s*$/iu;
+const COLUMN_AFTER = /^\s*(?:<=>|<>|!=|<=|>=|=|<|>)\s*(?:[`"]?[\p{L}_][\p{L}\p{N}_$]*[`"]?\.)*[`"]?([\p{L}_][\p{L}\p{N}_$]*)/u;
+
+/** The column each `?` of a condition is compared with, by its text. An application has few of these; the oldest go first. */
+const COMPARED = new Map<string, readonly (string | undefined)[]>();
+
+/** @internal */
+export function comparedWith(text: string): readonly (string | undefined)[] {
+  const known = COMPARED.get(text);
+  if (known !== undefined) return known;
+  const parts = replacePlaceholders(text, () => '\0').split('\0');
+  const names: (string | undefined)[] = [];
+  for (let i = 0; i < parts.length - 1; i++) {
+    // The second value of `BETWEEN ? AND ?`, and the next one of a list, is of the column of the one before it
+    names.push(i > 0 && /^\s*(?:AND|,)\s*$/i.test(parts[i]) ? names[i - 1] : (COLUMN_BEFORE.exec(parts[i]) ?? COLUMN_AFTER.exec(parts[i + 1]))?.[1]);
+  }
+  if (COMPARED.size >= 1000) COMPARED.delete(COMPARED.keys().next().value!);
+  COMPARED.set(text, names);
+  return names;
 }
 
 /** The keys of a condition object that name no column or SQL text: the members this library writes itself. */

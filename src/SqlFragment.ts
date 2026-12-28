@@ -148,6 +148,16 @@ export function columnsOf(value: unknown): readonly Column<any, any>[] {
   return (given ?? []).flatMap((one) => (isColumn(one) ? [one] : one instanceof SqlRef ? one.columns : columnsOf(one)));
 }
 
+/** The first column of {@link columnsOf} that is called `name`. @internal */
+export function columnNamed(value: unknown, name: string): Column<any, any> | undefined {
+  const given = typeof value === 'object' && value !== null ? (value as { [SQL_FRAGMENT_MARK]?: readonly unknown[] })[SQL_FRAGMENT_MARK] : undefined;
+  if (given !== undefined) for (const one of given) {
+    const col = isColumn(one) ? one : one instanceof SqlRef ? one.columns[0] : columnNamed(one, name);
+    if (col?.columnName === name) return col;
+  }
+  return undefined;
+}
+
 function isMarkedFragment(value: unknown, tag: string): boolean {
   return (
     typeof value === 'object' &&
