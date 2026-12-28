@@ -67,6 +67,10 @@ MySQL の動きは、`?` が 2 つ以上の条件（`BETWEEN` など）で失敗
 
 SQL を送る前に `TypeError`（`what sql makes is no value: write it in the sql, or use dbRaw() (in '…')`）で失敗するようにした。値の所に SQL を書く時は `dbRaw()` を使う。`sql` の中に埋める書き方（``sql`${User.name} <> ${sql`UPPER('ada')`}` ``）は変わらない。この書き方を使っていた場合は、書いた列と、更新・削除した行を確かめる。
 
+### Security
+
+- Rust の `livedb` の feature の tokio の下限を 1.54.1 に引き上げた（RUSTSEC-2026-0384 の修正版。1.54.0 の `time::Interval` の競合状態）。1.53 系を使っている場合は、1.54.1 以上に上がる。
+
 ## [2.3.14] - 2026-12-27
 
 ### Fixed: TypeScript のトランザクション
