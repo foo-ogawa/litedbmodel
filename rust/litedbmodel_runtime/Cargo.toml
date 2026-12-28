@@ -41,7 +41,8 @@ deadpool = { version = "0.13.1", optional = true, default-features = false, feat
 sqlx = { version = "0.9.1", optional = true, default-features = false, features = ["runtime-tokio", "mysql", "mysql-rsa", "chrono"] }
 # Lower bound for the URL parser pulled in by sqlx-core (RUSTSEC-2026-0592, fixed in 2.5.9).
 url = { version = "2.5.9", optional = true }
-tokio = { version = "1.53.3", optional = true, features = ["rt-multi-thread", "sync", "macros"] }
+# Lower bound: 1.54.0 is affected by RUSTSEC-2026-0384 (fixed in 1.54.1).
+tokio = { version = "1.54.1", optional = true, features = ["rt-multi-thread", "sync", "macros"] }
 # Lower bound: 0.3.0–0.3.6 are affected by RUSTSEC-2020-0062 (fixed in 0.3.2) and RUSTSEC-2020-0059 (fixed in 0.3.7).
 futures-util = { version = "0.3.7", optional = true }
 
