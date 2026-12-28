@@ -1042,7 +1042,8 @@ function asTexts(value: unknown, text: string, typeCast: DriverTypeCast | undefi
     const [only, ...others] = columnsOf(built);
     if (only !== undefined && others.length === 0) return only.text === true ? textOf(value) : value;
   }
-  const names = comparedWith(text);
+  // A key without a `?` is the column itself
+  const names = text.includes('?') ? comparedWith(text) : [text.slice(text.lastIndexOf('.') + 1)];
   const isText = (name: string | undefined): boolean => name !== undefined && (columnNamed(built, name)?.text ?? isOneValue?.(name, true)) === true;
   if (!Array.isArray(value) || names.length === 1) return isText(names[0]) ? textOf(value) : value;
   return value.some((v, i) => isNumberOrBoolean(v) && isText(names[i])) ? value.map((v, i) => (isText(names[i]) ? textOf(v) : v)) : value;
