@@ -64,6 +64,9 @@ export class SqlRaw {
   }
 }
 
+/** What a {@link SqlRef} was made of. */
+const REFERRED: unique symbol = Symbol('litedbmodel.referred');
+
 /**
  * Table-qualified column reference (e.g., `users.id`).
  * Created via `sql.ref()`. Only usable inside `sql` tagged templates.
@@ -72,10 +75,17 @@ export class SqlRef {
   readonly _tag = 'SqlRef' as const;
   readonly tableName: string;
   readonly columnName: string;
+  readonly [REFERRED]: unknown;
 
   constructor(column: { tableName: string; columnName: string }) {
     this.tableName = column.tableName;
     this.columnName = column.columnName;
+    this[REFERRED] = column;
+  }
+
+  /** The column it was made of, where that is one of a model. @internal */
+  get columns(): readonly Column<any, any>[] {
+    return isColumn(this[REFERRED]) ? [this[REFERRED]] : [];
   }
 
   toString(): string {
@@ -126,17 +136,23 @@ export type SqlInterpolation =
  */
 const SQL_FRAGMENT_MARK: unique symbol = Symbol('litedbmodel.sqlFragment');
 
-/** Mark a fragment `sql()` built. Non-enumerable: it does not show in spreads, JSON or equality. */
-function marked<T extends SqlFragment | SqlTypedFragment | SqlCondition>(fragment: T): T {
-  Object.defineProperty(fragment, SQL_FRAGMENT_MARK, { value: true });
+/** Mark a fragment `sql()` built with what it was given. Non-enumerable: it does not show in spreads, JSON or equality. */
+function marked<T extends SqlFragment | SqlTypedFragment | SqlCondition>(fragment: T, values: readonly unknown[]): T {
+  Object.defineProperty(fragment, SQL_FRAGMENT_MARK, { value: values });
   return fragment;
+}
+
+/** The columns that the fragment `value` was built with, those of a fragment in it included; none of any other value. @internal */
+export function columnsOf(value: unknown): readonly Column<any, any>[] {
+  const given = typeof value === 'object' && value !== null ? (value as { [SQL_FRAGMENT_MARK]?: readonly unknown[] })[SQL_FRAGMENT_MARK] : undefined;
+  return (given ?? []).flatMap((one) => (isColumn(one) ? [one] : one instanceof SqlRef ? one.columns : columnsOf(one)));
 }
 
 function isMarkedFragment(value: unknown, tag: string): boolean {
   return (
     typeof value === 'object' &&
     value !== null &&
-    (value as { [SQL_FRAGMENT_MARK]?: unknown })[SQL_FRAGMENT_MARK] === true &&
+    (value as { [SQL_FRAGMENT_MARK]?: unknown })[SQL_FRAGMENT_MARK] !== undefined &&
     (value as { _tag?: unknown })._tag === tag
   );
 }
@@ -342,7 +358,7 @@ export function sql(
       _tag: 'SqlTypedFragment',
       sql: sqlStr,
       params: [],
-    } as SqlTypedFragment);
+    } as SqlTypedFragment, values);
   }
 
   // Build SQL and params
@@ -364,7 +380,7 @@ export function sql(
       _tag: 'SqlCondition',
       sql: sqlString,
       params,
-    } as SqlCondition);
+    } as SqlCondition, values);
   }
 
   // Default: SqlFragment
@@ -372,7 +388,7 @@ export function sql(
     _tag: 'SqlFragment' as const,
     sql: sqlString,
     params,
-  });
+  }, values);
 }
 
 // ============================================

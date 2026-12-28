@@ -4,9 +4,10 @@
 
 - Fixed: more ways to give a list, an object or a function in place of one value of a condition took rows that were not named, without an error, on every database. Upgrade if values from outside of the application are passed in conditions without a check of their type.
   - A list: the value of `dbCast()`, `dbUuid()` and `new DBToken()` where one value stands, a value in the tuples of a composite key (`[[User.tenant_id, User.id], [[1, v]]]`) and of `dbTupleIn()`, and a value in the list of `dbIn()` or `dbCastIn()` in the conditions of `inSubquery()`, `notInSubquery()`, `exists()` and `notExists()`.
+  - A list or an object for a column of a joined table that is written as the column itself (`[Note.name, [v]]`, and `${Note.name}` or `${sql.ref(Note.name)}` in `sql`). It was taken as one of a type that is not known.
   - An object, as a body of JSON gives, or a function: any value of a condition. It was compared as its text.
   - These now throw a `TypeError` (`a list is no value of a column (in '…')`, `an object is no value …`, `a function is no value …`) before the statement is sent, and so does `dbCast()` as a value that is written.
-  - A list or an object for a column of an array type or `@column.json()` is unchanged, and so is a condition whose types are not known. A list for a `dbCast()` to an array or JSON type is unchanged on PostgreSQL and SQLite; on MySQL, where the driver sends a list as its values, it is refused for every type. A list in a condition (`[[User.id, [1, 2]]]` and `dbIn([1, 2])` are `IN`) is unchanged.
+  - A list or an object for a column of an array type or `@column.json()` is unchanged, and so is a condition whose types are not known: one on a `@column.custom()` column, one that names a column of another table in a string (`['notes.name = ?', v]`) or has a function in it. Check the type of a value from outside before it is passed to these. A list for a `dbCast()` to an array or JSON type is unchanged on PostgreSQL and SQLite; on MySQL, where the driver sends a list as its values, it is refused for every type. A list in a condition (`[[User.id, [1, 2]]]` and `dbIn([1, 2])` are `IN`) is unchanged.
 
 ## 1.2.31
 

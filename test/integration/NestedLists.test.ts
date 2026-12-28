@@ -24,11 +24,21 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
   }
   const Word = WordModel.asModel();
 
-  const drop = () => Base.execute(`DROP TABLE IF EXISTS ${WORDS}`);
+  @model(`${WORDS}_notes`)
+  class NoteModel extends Base {
+    @column.bigint({ primaryKey: true }) word_id?: bigint;
+    @Reflect.metadata('design:type', String) @column() note?: string;
+    @column.stringArray() kinds?: string[];
+  }
+  const Note = NoteModel.asModel();
+
+  const drop = async () => { for (const table of [WORDS, `${WORDS}_notes`]) await Base.execute(`DROP TABLE IF EXISTS ${table}`); };
   beforeAll(() => Base.transaction(async () => {
     await drop();
     const [time, tags, doc] = { sqlite: ['TEXT', 'TEXT', 'TEXT'], postgres: ['TIMESTAMP', 'TEXT[]', 'JSONB'], mysql: ['DATETIME', 'JSON', 'JSON'] }[kind];
     await Base.execute(`CREATE TABLE ${WORDS} (id BIGINT PRIMARY KEY, name VARCHAR(20), age INT, at ${time}, tags ${tags}, doc ${doc})`);
+    await Base.execute(`CREATE TABLE ${WORDS}_notes (word_id BIGINT PRIMARY KEY, note VARCHAR(20), kinds ${tags})`);
+    await Note.createMany([[[Note.word_id, 1n], [Note.note, 'p'], [Note.kinds, ['k']]], [[Note.word_id, 2n], [Note.note, 'q'], [Note.kinds, ['l']]]]);
   }));
   beforeEach(() => Base.transaction(async () => {
     await Word.delete([[Word.id, [1, 2, 3]]] as never);
@@ -117,6 +127,28 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
   ])('is what the column is compared with: %s', async (_what, conditions, named) => {
     await Base.transaction(() => Word.delete(conditions() as never));
     expect(await ids()).toEqual([1, 2, 3].filter((id) => !named.includes(id)));
+  });
+
+
+  // The types of the columns of a joined table are those of their own model, which the columns that sql() is given say
+  const joined = { select: `${WORDS}.id`, join: `INNER JOIN ${WORDS}_notes ON ${WORDS}_notes.word_id = ${WORDS}.id`, order: `${WORDS}.id` };
+  const found = async (conditions: Conds) => (await Word.find(conditions as never, joined)).map((word) => Number(word.id));
+  it.each<[string, (v: never) => Conds]>([
+    ['the list of a column', (v) => [[Note.note, ['x', v]]]],
+    ['one ?', (v) => [[sql`${Note.note} <> ?`, [v]]]],
+    ['a value of the sql', (v) => [sql`${Note.note} NOT IN (${['x', v]})`]],
+    ['a value beside a column with its table', (v) => [sql`${sql.ref(Note.note)} NOT IN (${['x', v]})`]],
+    ['a value of two', (v) => [sql`${sql.ref(Word.id)} > ${0} AND ${sql.ref(Note.note)} NOT IN (${['x', v]})`]],
+    ['a value of or()', (v) => [Word.or([sql`${sql.ref(Note.note)} NOT IN (${['x', v]})`], [sql`${sql.ref(Word.id)} = ${99}`])]],
+    ['dbIn()', (v) => [[Note.note, dbIn(['x', v])]]],
+    ['a composite key', (v) => [[[Note.word_id, Note.note], [[1, v]]]]],
+  ])('fails for a column of a joined table: %s', async (_what, conditions) => {
+    expect(await found(conditions('p' as never))).toEqual(expect.any(Array));
+    for (const value of [list('p'), { a: 1 } as never]) await expect(found(conditions(value))).rejects.toThrow(/ is no value of a column( \(in '|$)| received an object/);
+  });
+
+  if (kind !== 'mysql') it('compares a list with an array column of a joined table', async () => {
+    expect(await found([[sql`${Note.kinds} = ?`, [list('k')]]])).toEqual([1]);
   });
 
   if (kind === 'mysql') it('fills one IN (?) of two on mysql', async () => {
