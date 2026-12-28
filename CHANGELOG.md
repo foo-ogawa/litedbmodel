@@ -5,6 +5,72 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.15] - 2026-12-28
+
+### Fixed: 1 つの値の代わりに一覧が渡ると、指定していない行を読み書きする場合がある（TypeScript、PostgreSQL・MySQL）
+
+外から受け取った値を、型を確かめずに鍵や条件へ渡している場合は、2.3.15 に上げる。
+
+- `updateMany`・`createMany`（`onConflict` を含む）の鍵か値に一覧が渡ると、PostgreSQL で、指定していない行を書き替えるか、書いていない行を足す場合があった。`findById` の鍵に一覧が渡ると、指定していない行を読んだ。
+- 条件の一覧の中に一覧が渡ると（`[[User.id, [v]]]` の `v` が一覧の時）、MySQL で、`find`・`update`・`delete` などが中の一覧の行にも当たった。`sql` で書いた条件（``sql`${User.id} IN (${[v]})` ``）は、PostgreSQL でも同じだった。
+
+これらは `TypeError`（`a list is no value of a column (in '…')`）で、SQL を送る前に失敗する。次の場合は、これまでどおり DB が型の違いで断るか、一覧がその行の値として書かれる。ほかの行は変わらない。
+
+- 型の決まらない列（`@column.number()`・`@column.custom()` など）への `createMany` と、`updateMany` の値
+
+一緒に、PostgreSQL の `createMany` の別の不具合も修正した。型の決まらない列（`@column.custom()` など）に、オブジェクトの一覧を JSON の値として書くと、渡した数より多い行が入る場合があった。渡した行のとおりに書くようにした。この書き方を使っていた場合は、書いた表に余分な行が無いかを確かめる。
+
+配列の列と JSON の列に一覧を書く動き、条件に一覧を渡す動き（`[[User.id, [1, 2]]]` は `IN`）は変わらない。Go・Rust・Python・PHP の動きは変わらない。生成コードの作り直しは要らない。
+
+### Fixed: 条件の値の中に一覧が渡ると、その一覧の文字と比べ、指定していない行に当たる（TypeScript、SQLite・PostgreSQL）
+
+条件の値の 1 つに一覧が渡ると（``[sql`${User.age} < ?`, [v]]`` の `v` が一覧の時）、列は、その一覧の文字と比べられた。エラーにならず、`<>`・`NOT IN`・`<`・`BETWEEN` などの `find`・`update`・`delete` が、指定していない行に、全部の行に当たる場合もあった。外から受け取った値を、型を確かめずに条件へ渡している場合は、2.3.15 に上げる。
+
+- 数・文字・日時・真偽・UUID などの型を宣言した列では、SQL を送る前に `TypeError`（`a list is no value of a column (in '…')`）で失敗する。`IN` の一覧、`?` が 1 つの条件、`?` が 2 つ以上の条件（`BETWEEN` など）と、`sql` に埋めた値で同じになる。
+- 配列の列（`@column.stringArray()` など）と `@column.json()` の列は、一覧と比べられるので、変わらない。
+- 列の型が分からない条件も変わらない。`@column.custom()`・`@column.passthrough()` の列、モデルの列と表の名前でない語（関数の名前、ほかの表の列など）を含む条件、`execute()`・`query()` に渡す SQL がこれに当たる。外からの値は、渡す前に型を確かめる。
+
+MySQL の動きは、`?` が 2 つ以上の条件（`BETWEEN` など）で失敗するようになった事を除いて、上の「1 つの値の代わりに一覧が渡ると」の項目のとおり。
+
+### Fixed: 条件に 2 つ以上の値を渡した時、その中の SQL の値が、SQL でなく文字の値として扱われる（TypeScript、全部の DB）
+
+条件の一覧か、値を 2 つ以上埋めた `sql` の条件に、`dbRaw()`・`dbNow()`・`dbNull()`・`dbDynamic()`・`dbCast()` などの SQL の値を入れると、その値は SQL として実行されず、どの行とも合わない文字として比べられていた。エラーにならず、違う行に当たった。
+
+- `IN` は、SQL の値に合う行を返さず、更新も削除もしなかった。
+- `NOT IN` は、除くはずの行を返し、更新・削除した。
+- `sql` の条件 1 つに値を 2 つ以上埋めた書き方（``sql`${User.age} > ${15} AND ${User.id} <> ${dbRaw('2')}` ``、``sql`${User.age} > ${15} AND ${User.created_at} < ${dbNow()}` ``）は、どの DB でも、残すはずの行も返し、更新・削除する場合があった。PostgreSQL と MySQL では、数や日時の列だと、DB が型の違いで断る事が多い。
+- `BETWEEN` の端に入れると、どの DB でも、範囲の違う行に当たる場合があった。
+- 複合キーの `IN` と、副問い合わせの条件の一覧でも同じだった。
+- `dbCast()` の値に渡した SQL の値（`dbCast(dbRaw('…'), 'text')`）と、`litedbmodel/scp` の `compileWhere`・`compileSelectMakeSQL` に渡した一覧（SQLite・MySQL）でも同じだった。
+
+どの書き方でも、SQL の値を SQL として実行するようにした。値 1 つの所に入れた `dbIn()`・`dbTupleIn()`・副問い合わせの条件は、値ではないので、SQL を送る前に `TypeError`（`a list is no value of a column (in 'dbIn()')`）で失敗する。`dbIn()`・`notIn()`・`sql` で書いた一覧と、型を宣言した列の一覧（これまでは失敗する場合があった）でも同じになる。これらの書き方で更新・削除していた場合は、結果を確かめる。一覧でない 1 つの SQL の値（`[[User.name, dbRaw('…')]]`）の動きは変わらない。
+
+### Fixed: 鍵と `updateMany` の値に渡した SQL の値が、文字の値として使われる（TypeScript）
+
+`dbRaw()` などの SQL の値を次の所に渡すと、SQL として実行されず、エラーにもならなかった。SQL を送る前に `TypeError`（`an SQL value such as dbRaw() is not taken here (in '…')`）で失敗するようにした。
+
+- PostgreSQL の `updateMany` の値: 列に `{"value":"…","operator":"="}` という文字が書かれる場合があった。この書き方を使っていた場合は、書いた列を確かめる。
+- `updateMany` の鍵（SQLite・PostgreSQL）: その行が更新されなかった。MySQL では更新され、これまでどおり使える。ただし `returning: true` の時は、返る鍵にその行が無かったので、失敗するようにした。
+- `findById` の鍵: その行が返らなかった。
+
+`create`・`createMany`・`update` の値と、MySQL・SQLite の `updateMany` の値は、これまでどおり SQL の値を書ける。
+
+### Fixed: JSON の列に渡した SQL の値が、JSON の値として書かれる（TypeScript、全部の DB）
+
+`@column.json()` の列に `dbRaw()` などの SQL の値を渡すと、`create`・`createMany`・`update`・`updateMany` は、SQL として実行せず、`{"value":"…","operator":"="}` という JSON を書いた。ほかの列と同じに、SQL として書くようにした（PostgreSQL の `updateMany` は、上のとおり失敗する）。`dbNull()` も同じで、どの DB でも、NULL でなく `{"value":"NULL","operator":"IS"}` が入った。この書き方を使っていた場合は、書いた列を確かめる。
+
+`@column.text()`・`@column.uuid()` などの列で、SQL の値が `received an object` で失敗していた書き方も、SQL として書けるようになった。
+
+### Fixed: `sql` で作った物を値として渡すと、文字の値として使われる（TypeScript、全部の DB）
+
+``sql`…` ``（`sql.ref()`・`sql.raw()` を含む）で作った物を、値・鍵・条件の値として渡すと（``[User.settings, sql`…`]``、``[sql`${User.name} <> ?`, sql`UPPER('ada')`]``）、SQL として実行されず、`{"_tag":"SqlFragment",…}` という文字が書かれるか、その文字と比べられた。エラーにならず、`<>`・`NOT IN` の `update`・`delete` は、指定していない行に当たった。
+
+SQL を送る前に `TypeError`（`what sql makes is no value: write it in the sql, or use dbRaw() (in '…')`）で失敗するようにした。値の所に SQL を書く時は `dbRaw()` を使う。`sql` の中に埋める書き方（``sql`${User.name} <> ${sql`UPPER('ada')`}` ``）は変わらない。この書き方を使っていた場合は、書いた列と、更新・削除した行を確かめる。
+
+### Security
+
+- Rust の `livedb` の feature の tokio の下限を 1.54.1 に引き上げた（RUSTSEC-2026-0384 の修正版。1.54.0 の `time::Interval` の競合状態）。1.53 系を使っている場合は、1.54.1 以上に上がる。
+
 ## [2.3.14] - 2026-12-27
 
 ### Fixed: TypeScript のトランザクション

@@ -162,6 +162,16 @@ export function isAnySqlFragment(
   return isSqlFragment(value) || isSqlTypedFragment(value) || isSqlCondition(value);
 }
 
+/** Throws when `value` is, or a list in it holds, what the `sql` tag makes: its text would be bound as the JSON of an object. @internal */
+export function assertNoFragment(value: unknown, place: () => string): void {
+  if (typeof value !== 'object' || value === null) return;
+  if (Array.isArray(value)) {
+    for (const item of value) if (typeof item === 'object') assertNoFragment(item, place);
+  } else if (isAnySqlFragment(value) || isSqlRaw(value) || isSqlRef(value)) {
+    throw new TypeError(`what sql makes is no value: write it in the sql, or use dbRaw() (in '${place()}')`);
+  }
+}
+
 export function isSqlRaw(value: unknown): value is SqlRaw {
   return value instanceof SqlRaw;
 }

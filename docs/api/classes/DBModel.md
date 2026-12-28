@@ -1471,7 +1471,7 @@ Array of model instances (empty array if no matches)
 static count<T extends typeof DBModel>(this: T, conditions: CondsOf<T>): Promise<number>;
 ```
 
-Defined in: [DBModel.ts:2514](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2514)
+Defined in: [DBModel.ts:2518](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2518)
 
 Count records using type-safe condition tuples.
 
@@ -1508,7 +1508,7 @@ Count
 static create<T extends typeof DBModel, P extends readonly (readonly [Column<any, any>, any])[]>(this: T, pairs: P & CVs<P>, options?: InsertOptions<InstanceType<T>>): Promise<PkeyResult | null>;
 ```
 
-Defined in: [DBModel.ts:2549](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2549)
+Defined in: [DBModel.ts:2553](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2553)
 
 Create a new record using type-safe column-value tuples.
 Value types are validated at compile time.
@@ -1559,7 +1559,7 @@ null by default, or PkeyResult if returning: true
 static createMany<T extends typeof DBModel>(this: T, pairsArray: readonly (readonly (readonly [Column<any, any>, any])[])[], options?: InsertOptions<InstanceType<T>>): Promise<PkeyResult | null>;
 ```
 
-Defined in: [DBModel.ts:2619](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2619)
+Defined in: [DBModel.ts:2623](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2623)
 
 Create multiple records using type-safe column-value tuples.
 
@@ -1608,7 +1608,7 @@ null by default, or PkeyResult if returning: true
 static update<T extends typeof DBModel, V extends readonly (readonly [Column<any, any>, any])[]>(this: T, conditions: CondsOf<T>, values: V & CVs<V>, options?: UpdateOptions): Promise<PkeyResult | null>;
 ```
 
-Defined in: [DBModel.ts:2689](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2689)
+Defined in: [DBModel.ts:2693](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2693)
 
 Update records using type-safe column-value tuples.
 Value types are validated at compile time.
@@ -1661,7 +1661,7 @@ null by default, or PkeyResult if returning: true
 static delete<T extends typeof DBModel>(this: T, conditions: CondsOf<T>, options?: DeleteOptions): Promise<PkeyResult | null>;
 ```
 
-Defined in: [DBModel.ts:2743](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2743)
+Defined in: [DBModel.ts:2747](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2747)
 
 Delete records matching conditions
 
@@ -1704,7 +1704,7 @@ null by default, or PkeyResult if returning: true
 static updateMany<T extends typeof DBModel>(this: T, rows: readonly (readonly (readonly [Column<any, any>, any])[])[], options: UpdateManyOptions): Promise<PkeyResult | null>;
 ```
 
-Defined in: [DBModel.ts:2796](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2796)
+Defined in: [DBModel.ts:2800](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2800)
 
 Update multiple records with different values per row.
 Uses efficient bulk update strategies (UNNEST for PostgreSQL, VALUES for MySQL/SQLite).
@@ -1754,7 +1754,7 @@ null by default, or PkeyResult if returning: true
 static execute(sql: string, params?: unknown[]): Promise<ExecuteResult>;
 ```
 
-Defined in: [DBModel.ts:2947](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2947)
+Defined in: [DBModel.ts:2958](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2958)
 
 Execute raw SQL query.
 Accepts either a SQL string with params, or a `SqlFragment` from `sql` tagged template.
@@ -1794,7 +1794,7 @@ QueryResult with rows, rowCount
 static execute(fragment: SqlFragment | SqlCondition | SqlTypedFragment): Promise<ExecuteResult>;
 ```
 
-Defined in: [DBModel.ts:2948](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2948)
+Defined in: [DBModel.ts:2959](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L2959)
 
 Execute raw SQL query.
 Accepts either a SQL string with params, or a `SqlFragment` from `sql` tagged template.
@@ -1833,7 +1833,7 @@ const result = await DBModel.execute(
 static query<T extends typeof DBModel>(this: T, sql: string, params?: unknown[]): Promise<InstanceType<T>[]>;
 ```
 
-Defined in: [DBModel.ts:3017](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3017)
+Defined in: [DBModel.ts:3028](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3028)
 
 Execute raw SQL and return model instances.
 The SQL should return columns matching the model's properties.
@@ -1882,7 +1882,7 @@ Model instances
 static inTransaction(): boolean;
 ```
 
-Defined in: [DBModel.ts:3049](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3049)
+Defined in: [DBModel.ts:3060](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3060)
 
 Check if currently in a transaction
 
@@ -1898,7 +1898,7 @@ Check if currently in a transaction
 static transaction<R>(func: () => Promise<R>, options?: TransactionOptions): Promise<R>;
 ```
 
-Defined in: [DBModel.ts:3087](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3087)
+Defined in: [DBModel.ts:3098](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3098)
 
 Execute a function within a transaction
 All model operations inside the callback will use the same database connection.
@@ -1957,7 +1957,7 @@ Result of the function
 static acquireConnection(): Promise<DBConnection>;
 ```
 
-Defined in: [DBModel.ts:3227](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3227)
+Defined in: [DBModel.ts:3238](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3238)
 
 Acquire a writer connection (the one `transaction()` takes) and return it. Pass it as
 `TransactionOptions.connection` to open transactions on it, so that connections can be taken in the
@@ -1977,7 +1977,7 @@ the SCP writer pool's connection (`withTransactionAsync` runs on it); on the v1 
 static getCurrentConnection(): DBConnection | null;
 ```
 
-Defined in: [DBModel.ts:3281](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3281)
+Defined in: [DBModel.ts:3292](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3292)
 
 Get current transaction connection
 Use this to execute raw SQL queries within a transaction
@@ -2007,7 +2007,7 @@ Current DBConnection if in a transaction, null otherwise
 static getCurrentClient(): DBConnection | null;
 ```
 
-Defined in: [DBModel.ts:3289](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3289)
+Defined in: [DBModel.ts:3300](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3300)
 
 > **Deprecated** Use getCurrentConnection() instead
 
@@ -2023,7 +2023,7 @@ Defined in: [DBModel.ts:3289](https://github.com/foo-ogawa/litedbmodel/blob/main
 static withWriter<R>(func: () => Promise<R>): Promise<R>;
 ```
 
-Defined in: [DBModel.ts:3314](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3314)
+Defined in: [DBModel.ts:3325](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3325)
 
 Execute a function with explicit writer connection access.
 Use this when you need to read from writer to avoid replication lag.
@@ -2069,7 +2069,7 @@ Result of the function
 static createDBBase(config: DBConfig, options?: DBConfigOptions): typeof DBModel;
 ```
 
-Defined in: [DBModel.ts:3378](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3378)
+Defined in: [DBModel.ts:3389](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3389)
 
 Create an independent database base class.
 Use this to connect to multiple databases with isolated configurations.
@@ -2128,7 +2128,7 @@ A new DBModel subclass with its own connection pool
 reload(forUpdate?: boolean): Promise<this | null>;
 ```
 
-Defined in: [DBModel.ts:3455](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3455)
+Defined in: [DBModel.ts:3466](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L3466)
 
 Reload this instance from the database
 

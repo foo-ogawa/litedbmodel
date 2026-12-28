@@ -9,6 +9,7 @@
  */
 
 import 'reflect-metadata';
+import { DBToken } from './DBValues';
 import { type Column, type OrderSpec, createColumn, orderToString, type Conds } from './Column';
 import { pgArrayLiteral } from './drivers/PostgresHelper';
 import type { DriverTypeCast } from './drivers/types';
@@ -80,6 +81,8 @@ export interface ColumnMeta {
    * the values the write itself bound.
    */
   autoIncrement?: boolean;
+  /** The family declares a value that is no list, and has neither a `sqlCast` nor a `baseSqlType` to say so. @internal */
+  oneValue?: boolean;
   /** SQL type for automatic casting in conditions (e.g., 'uuid') */
   sqlCast?: string;
   /**
@@ -302,6 +305,7 @@ interface RegisterColumnOptions {
   sqlCast?: string;
   /** §4.1 SQL-type token for a family that needs no cast but still types the SCP read (`TEXT`). */
   baseSqlType?: string;
+  oneValue?: boolean;
 }
 
 /**
@@ -322,6 +326,7 @@ function registerColumn(
     autoIncrement: options.autoIncrement,
     sqlCast: options.sqlCast,
     ...(options.baseSqlType !== undefined ? { baseSqlType: options.baseSqlType } : {}),
+    ...(options.oneValue === true ? { oneValue: true } : {}),
   });
 }
 
@@ -447,7 +452,8 @@ function createColumnDecorator<Value = unknown>(
   typeCast?: TypeCastFn,
   serialize?: SerializeFn,
   sqlCast?: string,
-  baseSqlType?: string
+  baseSqlType?: string,
+  oneValue?: boolean
 ) {
   return function (columnNameOrOptions?: string | ColumnOptions): ColumnDecorator<Value> {
     return function (targetOrValue: unknown, keyOrContext: unknown): void {
@@ -455,14 +461,14 @@ function createColumnDecorator<Value = unknown>(
         const propKey = String(keyOrContext.name);
         const parsed = parseColumnOptions(columnNameOrOptions, propKey);
         registerColumn(standardColumnMap(classMetadataBag(keyOrContext, propKey)), propKey, {
-          ...parsed, typeCast, serialize, sqlCast, baseSqlType,
+          ...parsed, typeCast, serialize, sqlCast, baseSqlType, oneValue,
         });
         return;
       }
       const propKey = String(keyOrContext as string | symbol);
       const parsed = parseColumnOptions(columnNameOrOptions, propKey);
       registerColumn(legacyColumnMap((targetOrValue as object).constructor), propKey, {
-        ...parsed, typeCast, serialize, sqlCast, baseSqlType,
+        ...parsed, typeCast, serialize, sqlCast, baseSqlType, oneValue,
       });
     } as ColumnDecorator<Value>;
   };
@@ -646,7 +652,7 @@ export const column = Object.assign(
         if (v === null) return null;
         const n = Number(v);
         return isNaN(n) ? null : n;
-      })(columnNameOrOptions),
+      }, undefined, undefined, undefined, true)(columnNameOrOptions),
 
     /**
      * BigInt type conversion
@@ -1329,7 +1335,7 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
   // Use tableName if provided, otherwise derive from model name (lowercase)
   const effectiveTableName = tableName ?? modelName.toLowerCase();
   for (const [propKey, meta] of columns) {
-    const col = createColumn(meta.columnName, effectiveTableName, modelName, propKey, meta.sqlCast, meta.serialize);
+    const col = createColumn(meta.columnName, effectiveTableName, modelName, propKey, meta.sqlCast, meta.serialize, isOneValue(meta));
     Object.defineProperty(col, 'modelClass', { value: constructor });
     Object.defineProperty(constructor, propKey, {
       value: col,
@@ -1473,6 +1479,18 @@ export function getColumnMeta(
   }
   // Fallback to Reflect.getMetadata for classes without @model decorator
   return Reflect.getMetadata(COLUMNS_KEY, modelClass);
+}
+
+/** Whether the declared type of a column says that its value is no list. A type that is not declared leaves it open. */
+function isOneValue(meta: ColumnMeta): boolean {
+  if (meta.sqlCast !== undefined) return !meta.sqlCast.endsWith('[]') && !meta.sqlCast.startsWith('json');
+  return meta.oneValue === true || meta.baseSqlType !== undefined;
+}
+
+/** Whether `name` is a column of the model whose value is no list ({@link isOneValue}), or its table, which qualifies one. @internal */
+export function isOneValueColumn(modelClass: object, name: string): boolean {
+  for (const meta of getColumnMeta(modelClass)?.values() ?? []) if (meta.columnName === name) return isOneValue(meta);
+  return ((modelClass as { TABLE_NAME?: string }).TABLE_NAME ?? '').split('.').includes(name);
 }
 
 /**
@@ -1642,11 +1660,13 @@ export function serializeRecord(
   let result = record;
   for (const key of Object.keys(record)) {
     const serialize = serializeMap.get(key);
-    if (serialize) {
+    const value = record[key];
+    // An SQL value is no value of the type of the column: it is written as SQL
+    if (serialize && !(value instanceof DBToken)) {
       if (result === record) {
         result = { ...record };
       }
-      result[key] = serialize(record[key], typeCast);
+      result[key] = serialize(value, typeCast);
     }
   }
 

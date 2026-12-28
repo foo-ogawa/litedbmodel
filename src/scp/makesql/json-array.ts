@@ -284,14 +284,15 @@ export class JsonArrayConditions extends DBConditions {
     formatter?: SqlCastFormatter
   ): string {
     // Intercept ONLY the plain-array IN-list case (non-empty, no custom-op `?` in key,
-    // not a DBToken). Everything else — including empty array (`1 = 0`), custom-op
-    // arrays, tuple-IN, raw — falls through to the base class untouched.
+    // not a DBToken, no DBToken in it: JSON holds no SQL). Everything else — including empty
+    // array (`1 = 0`), custom-op arrays, tuple-IN, raw — falls through to the base class untouched.
     if (
       Array.isArray(value) &&
       value.length > 0 &&
       !key.includes('?') &&
       !key.startsWith('__') &&
-      !(value instanceof DBToken)
+      !(value instanceof DBToken) &&
+      !value.some((v) => v instanceof DBToken)
     ) {
       const { sql, param } = inListJson(this._dialect, key, value, this._columnTypes[key]);
       params.push(param);

@@ -25,7 +25,7 @@ import type {
   UpdateManyBuildOptions,
 } from '../../drivers/types';
 import type { ConditionObject } from '../../DBConditions';
-import { DBToken, DBImmediateValue, type SqlCastFormatter } from '../../DBValues';
+import { DBToken, DBImmediateValue, type SqlCastFormatter, listAsValue } from '../../DBValues';
 import type { MakeSQL } from './makesql';
 import { formatterFor } from './compile';
 import { conditionsFor, encodeJsonArrayParam, tupleInPredicate, type ColumnTypes } from './json-array';
@@ -163,6 +163,9 @@ export function compileInsertMany(dialect: Dialect, options: InsertManyBuildOpti
   const components: MakeSQL[] = [];
   for (const { columns, records: groupRecords, rawRecords: groupRawRecords } of grouped.values()) {
     if (dialect !== 'postgres' && !rowsHaveDbToken(groupRecords, columns)) {
+      // The lists a column of an array or JSON type holds are text by now; one of no declared type is written as JSON
+      const list = dialect === 'mysql' && groupRecords.length > 1 ? columns.find((c) => sqlCastMap?.has(c) === true && groupRecords.some((r) => Array.isArray(r[c]))) : undefined;
+      if (list !== undefined) throw listAsValue(list);
       const jsonOpts = { tableName, columns, records: groupRecords, onConflict, onConflictIgnore, onConflictUpdate, returning };
       components.push(dialect === 'mysql' ? mysqlInsertJson(jsonOpts) : sqliteInsertJson(jsonOpts));
       continue;

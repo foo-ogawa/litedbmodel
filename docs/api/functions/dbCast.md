@@ -6,7 +6,7 @@
 function dbCast(value: unknown, sqlType: string, operator?: string): DBCast;
 ```
 
-Defined in: [DBValues.ts:599](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L599)
+Defined in: [DBValues.ts:604](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L604)
 
 Create a type-cast value
 

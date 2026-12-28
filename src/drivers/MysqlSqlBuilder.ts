@@ -15,7 +15,7 @@ import type {
 } from './types';
 import { takeScope } from './types';
 import { castToJson } from './MysqlHelper';
-import { DBToken } from '../DBValues';
+import { DBToken, listAsValue } from '../DBValues';
 
 // ============================================
 // MySQL Type Cast Implementation
@@ -99,12 +99,21 @@ export const mysqlTypeCast: DriverTypeCast = {
  * MySQL SQL Builder implementation
  */
 /**
+ * `value`, which one placeholder of a statement for several rows stands for. mysql2 writes a list there as its elements:
+ * more values than the row has columns, or the keys of more rows than one.
+ */
+function oneValue(column: string, value: unknown): unknown {
+  if (Array.isArray(value)) throw listAsValue(column);
+  return value;
+}
+
+/**
  * `JOIN (VALUES ROW(?, …), …) AS v(cols) ON t.c = v.c AND …` — matches rows of the table aliased `t`
  * against whole key tuples (never per column). Pushes the tuple values onto `params` in order.
  */
 function keyTupleJoin(columns: string[], tuples: unknown[][], params: unknown[]): string {
   const rows = tuples.map(tuple => {
-    params.push(...tuple);
+    params.push(...tuple.map((value, i) => oneValue(columns[i], value)));
     return `ROW(${tuple.map(() => '?').join(', ')})`;
   });
   const on = columns.map(col => `t.${col} = v.${col}`).join(' AND ');
@@ -137,7 +146,7 @@ export const mysqlSqlBuilder: SqlBuilder = {
         if (val instanceof DBToken) {
           rowValues.push(val.compile(params));
         } else {
-          params.push(val);
+          params.push(records.length > 1 ? oneValue(col, val) : val);
           rowValues.push('?');
         }
       }
@@ -206,7 +215,7 @@ export const mysqlSqlBuilder: SqlBuilder = {
         if (val instanceof DBToken) {
           rowValues.push(val.compile(params));
         } else {
-          params.push(val);
+          params.push(oneValue(col, val));
           rowValues.push('?');
         }
       }
@@ -272,7 +281,7 @@ export const mysqlSqlBuilder: SqlBuilder = {
     if (pkeyColumns.length === 1) {
       // Single PK: WHERE id IN (?, ?, ...)
       const placeholders = pkeyValues.map(() => '?').join(', ');
-      params.push(...pkeyValues.map(v => v[0]));
+      params.push(...pkeyValues.map(v => oneValue(pkeyColumns[0], v[0])));
       const filter = takeScope(scope, params);
       const sql = `SELECT ${selectColumn} FROM ${tableName} WHERE ${pkeyColumns[0]} IN (${placeholders})${filter === '' ? '' : ` AND ${filter}`}`;
       return { sql, params };

@@ -2,7 +2,7 @@
  * litedbmodel - Condition Builder
  */
 
-import { DBToken, DBSubquery, DBExists, asOperand, replacePlaceholders, type SqlCastFormatter } from './DBValues';
+import { DBToken, DBSubquery, DBExists, asOperand, listItem, replacePlaceholders, type SqlCastFormatter } from './DBValues';
 
 // ============================================
 // Types
@@ -22,7 +22,7 @@ export type ConditionValue =
 /** @internal */
 export type ConditionObject = Record<string, ConditionValue>;
 
-function countPlaceholders(text: string): number {
+export function countPlaceholders(text: string): number {
   let count = 0;
   replacePlaceholders(text, () => { count++; return '?'; });
   return count;
@@ -171,7 +171,7 @@ export class DBConditions {
     // A key carrying its own `?` placeholders (e.g. "column > ?", sql`${Col} BETWEEN ? AND ?`): the value
     // fills them — whatever its type, `null` and booleans included — so it is bound, never rendered.
     if (countPlaceholders(key) > 0) {
-      return this.compileCustomOperator(key, value, params);
+      return this.compileCustomOperator(key, value, params, formatter);
     }
 
     // Handle null
@@ -194,10 +194,7 @@ export class DBConditions {
         return '1 = 0'; // Always false
       }
 
-      const placeholders = value.map((v) => {
-        params.push(v);
-        return '?';
-      });
+      const placeholders = value.map((v) => listItem(v, params, '?', formatter));
       return `${key} IN (${placeholders.join(', ')})`;
     }
 
@@ -216,7 +213,8 @@ export class DBConditions {
   protected compileCustomOperator(
     key: string,
     value: ConditionValue,
-    params: unknown[]
+    params: unknown[],
+    formatter?: SqlCastFormatter
   ): string {
     const placeholderCount = countPlaceholders(key);
     const valueCount = Array.isArray(value) ? value.length : 1;
@@ -237,13 +235,15 @@ export class DBConditions {
         // rather than the invalid `IN ()` or a `?` with no bound param. No params pushed.
         return replacePlaceholders(key, () => 'NULL');
       }
-      // Push all values regardless of expansion (positional binding order).
-      for (const v of value) {
-        params.push(v);
-      }
+      // Every value in its place, in the order they are bound; an SQL value is its text there.
+      const items = value.map((v) => listItem(v, params, '?', formatter));
       if (placeholderCount === 1 && value.length !== 1) {
-        const expanded = value.map(() => '?').join(', ');
+        const expanded = items.join(', ');
         return replacePlaceholders(key, () => expanded);
+      }
+      if (items.some((item) => item !== '?')) {
+        let next = 0;
+        return replacePlaceholders(key, () => items[next++]);
       }
     } else {
       // Single placeholder

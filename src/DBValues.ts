@@ -62,6 +62,20 @@ export class DBToken {
 }
 
 /**
+ * One value of a list of a condition, or of a cast: an SQL value (`dbRaw()`, `dbDynamic()`, `dbCast()`) is its SQL text; any other one is
+ * bound, and is its `placeholder`. A list or a condition is no one value: `dbIn([])` is `1 = 0`, which MySQL finds equal to
+ * nearly every text. @internal
+ */
+export function listItem(value: unknown, params: unknown[], placeholder = '?', formatter?: SqlCastFormatter): string {
+  if (value instanceof DBToken) {
+    if (Array.isArray(value.value) || value instanceof DBTupleIn || value instanceof DBSubquery || value instanceof DBExists) throw listAsValue('dbIn()');
+    return value.compile(params, undefined, formatter);
+  }
+  params.push(value);
+  return placeholder;
+}
+
+/**
  * The value of a condition that has none: the text is the whole predicate and nothing is bound, whatever
  * `?` it holds. @internal
  */
@@ -289,17 +303,14 @@ export class DBArrayValue extends DBToken {
     super(values, 'IN');
   }
 
-  compile(params: unknown[], key?: string): string {
+  compile(params: unknown[], key?: string, formatter?: SqlCastFormatter): string {
     const arr = this.value as unknown[];
     if (arr.length === 0) {
       // Empty array - always false condition
       return '1 = 0';
     }
 
-    const placeholders = arr.map((v) => {
-      params.push(v);
-      return '?';
-    });
+    const placeholders = arr.map((v) => listItem(v, params, '?', formatter));
 
     if (key) {
       return `${key} IN (${placeholders.join(', ')})`;
@@ -406,17 +417,14 @@ export class DBTupleIn extends DBToken {
     this.tuples = tuples;
   }
 
-  compile(params: unknown[], _key?: string): string {
+  compile(params: unknown[], _key?: string, formatter?: SqlCastFormatter): string {
     if (this.tuples.length === 0) {
       // Empty tuples - always false condition
       return '1 = 0';
     }
 
     const tuplePlaceholders = this.tuples.map(tuple => {
-      const placeholders = tuple.map(val => {
-        params.push(val);
-        return '?';
-      });
+      const placeholders = tuple.map(val => listItem(val, params, '?', formatter));
       return `(${placeholders.join(', ')})`;
     });
 
@@ -531,9 +539,9 @@ export class DBCast extends DBToken {
    * @param formatter - Optional function to format placeholder with cast (driver-specific)
    */
   compile(params: unknown[], key?: string, formatter?: SqlCastFormatter): string {
-    params.push(this.value);
     const format = formatter ?? defaultFormatter;
-    const placeholder = format('?', this.sqlType);
+    const item = listItem(this.value, params, '?', formatter);
+    const placeholder = format(item === '?' ? item : `(${item})`, this.sqlType);
     if (key) {
       return `${key} ${this.operator} ${placeholder}`;
     }
@@ -577,10 +585,7 @@ export class DBCastArray extends DBToken {
 
     const format = formatter ?? defaultFormatter;
     const placeholder = format('?', this.sqlType);
-    const placeholders = arr.map((v) => {
-      params.push(v);
-      return placeholder;
-    });
+    const placeholders = arr.map((v) => listItem(v, params, placeholder, formatter));
 
     if (key) {
       return `${key} IN (${placeholders.join(', ')})`;
@@ -814,10 +819,7 @@ export class DBSubquery extends DBToken {
         if (cond.value.length === 0) {
           whereParts.push('1 = 0');
         } else {
-          const placeholders = cond.value.map(v => {
-            params.push(v);
-            return '?';
-          });
+          const placeholders = cond.value.map(v => listItem(v, params));
           whereParts.push(`${colRef} IN (${placeholders.join(', ')})`);
         }
       } else {
@@ -896,10 +898,7 @@ export class DBExists extends DBToken {
         if (cond.value.length === 0) {
           whereParts.push('1 = 0');
         } else {
-          const placeholders = cond.value.map(v => {
-            params.push(v);
-            return '?';
-          });
+          const placeholders = cond.value.map(v => listItem(v, params));
           whereParts.push(`${colRef} IN (${placeholders.join(', ')})`);
         }
       } else {
@@ -916,3 +915,15 @@ export class DBExists extends DBToken {
   }
 }
 
+/**
+ * The failure of a statement for several rows that is given a list as the value of one column of one row.
+ * @internal
+ */
+export function listAsValue(column: string): TypeError {
+  return new TypeError(`a list is no value of a column (in '${column}')`);
+}
+
+/** The error for an SQL value (`dbRaw()`) where a statement for many rows binds the values of a column. @internal */
+export function sqlAsValue(column: string): TypeError {
+  return new TypeError(`an SQL value such as dbRaw() is not taken here (in '${column}')`);
+}

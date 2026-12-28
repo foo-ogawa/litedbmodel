@@ -3,10 +3,10 @@
 # Function: condsToRecord()
 
 ```ts
-function condsToRecord(conditions: Conds, typeCast?: DriverTypeCast, qualifier?: string): Record<string, unknown>;
+function condsToRecord(conditions: Conds, typeCast?: DriverTypeCast, qualifier?: string, isOneValue?: (column: string) => boolean): Record<string, unknown>;
 ```
 
-Defined in: [Column.ts:1080](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L1080)
+Defined in: [Column.ts:1124](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L1124)
 
 ## Parameters
 
@@ -15,6 +15,7 @@ Defined in: [Column.ts:1080](https://github.com/foo-ogawa/litedbmodel/blob/main/
 | `conditions` | `Conds` |
 | `typeCast?` | `DriverTypeCast` |
 | `qualifier?` | `string` |
+| `isOneValue?` | `(`[`column`](../README.md#column)`: string) => boolean` |
 
 ## Returns
 

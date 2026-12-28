@@ -18,11 +18,11 @@
  * ```
  */
 
-import { DBNoValue, DBNotNullValue, dbTupleIn, DBCast, DBCastArray, DBToken } from './DBValues';
-import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment } from './SqlFragment';
+import { DBNoValue, DBNotNullValue, dbTupleIn, DBCast, DBCastArray, DBToken, listAsValue, replacePlaceholders } from './DBValues';
+import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment, assertNoFragment } from './SqlFragment';
 import type { DriverTypeCast } from './drivers/types';
 import { castsConditionValue } from './drivers/pg-array-param';
-import { putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
+import { countPlaceholders, putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
 
 // ============================================
 // OrderColumn Class (Type-safe ORDER BY)
@@ -172,6 +172,9 @@ export interface Column<ValueType = unknown, ModelType = unknown> {
 
   /** SQL type for automatic casting in conditions (e.g., 'uuid') */
   readonly sqlCast?: string;
+
+  /** The declared type says that a value of the column is no list. @internal */
+  readonly oneValue?: boolean;
 
   /** The column family's serializer: a condition value binds exactly as a written value does */
   readonly serialize?: (value: unknown, typeCast?: DriverTypeCast) => unknown;
@@ -334,6 +337,7 @@ export interface Column<ValueType = unknown, ModelType = unknown> {
  * @param propertyName - The property name on the model (defaults to columnName)
  * @param sqlCast - SQL type for automatic casting in conditions (e.g., 'uuid')
  * @param serialize - The column family's serializer, applied to a condition value before it binds
+ * @param oneValue - Whether the declared type says that a value of the column is no list
  * @returns A callable Column function with condition builder methods
  *
  * @example
@@ -355,7 +359,8 @@ export function createColumn<ValueType, ModelType = unknown>(
   modelName: string,
   propertyName?: string,
   sqlCast?: string,
-  serialize?: (value: unknown, typeCast?: DriverTypeCast) => unknown
+  serialize?: (value: unknown, typeCast?: DriverTypeCast) => unknown,
+  oneValue?: boolean
 ): Column<ValueType, ModelType> {
   // The callable function itself - returns column name as string
   const fn = function (): string {
@@ -396,6 +401,7 @@ export function createColumn<ValueType, ModelType = unknown>(
     writable: false,
     enumerable: true,
   });
+  Object.defineProperty(fn, 'oneValue', { value: oneValue });
   Object.defineProperty(fn, 'serialize', {
     value: serialize,
     writable: false,
@@ -842,6 +848,7 @@ export function pairsToRecord(
   for (const [col, value] of pairs) {
     if (value !== SKIP && value !== undefined) {
       if (holdsSkip(value)) throw skipAsValue(`column ${col.tableName}.${col.columnName}`);
+      assertNoFragment(value, () => col.columnName);
       result[col.columnName] = value;
     }
   }
@@ -988,9 +995,44 @@ export function isOrCond(cond: CondElement | CondElementOf<any>): cond is OrCond
  */
 export function serializeCondValue(col: Column<any, any>, value: unknown, typeCast?: DriverTypeCast): unknown {
   if (holdsSkip(value)) throw skipAsValue(`column ${col.tableName}.${col.columnName}`);
+  assertNoFragment(value, () => col.columnName);
   const serialize = col.serialize;
-  if (serialize === undefined || value === undefined) return value;
-  return Array.isArray(value) ? value.map(v => serialize(v, typeCast)) : serialize(value, typeCast);
+  if (value === undefined) return value;
+  // An SQL value is no value of the column's type: it stays as it is
+  const one = (v: unknown): unknown => (serialize === undefined || v instanceof DBToken ? v : serialize(v, typeCast));
+  const bound = Array.isArray(value) ? value.map(one) : one(value);
+  return assertOneEach(bound, col.columnName, typeCast, () => col.oneValue === true);
+}
+
+/**
+ * `value` of the condition `place`, whose list has one value for each `?`. mysql2 writes a list among them as its elements,
+ * which would be more values of the condition; SQLite and PostgreSQL compare a column with the text of the list, which is
+ * right for a column of an array or JSON type only (`oneValue` says that it is of another one).
+ */
+function assertOneEach(value: unknown, place: string, typeCast?: DriverTypeCast, oneValue?: () => boolean): unknown {
+  const list = value instanceof DBToken ? value.value : value;
+  assertNoFragment(list, () => place);
+  if (Array.isArray(list) && list.some(Array.isArray) && (typeCast?.driverName === 'mysql' || oneValue?.())) throw listAsValue(place);
+  return value;
+}
+
+/** `values` of the several `?` of the condition `text`, none a list where its columns have none: only mysql2 writes one, for `IN (?)`. */
+function assertOneInEach(values: unknown, text: string, typeCast: DriverTypeCast | undefined, oneValue: () => boolean): unknown {
+  assertNoFragment(values, () => text);
+  if (!Array.isArray(values) || !values.some(Array.isArray) || !oneValue()) return values;
+  const before = replacePlaceholders(text, () => '\0').split('\0');
+  values.forEach((value, i) => {
+    const inList = typeCast?.driverName === 'mysql' && /\bIN\s*\([^()]*$/i.test(before.slice(0, i + 1).join('?'));
+    if (Array.isArray(value) && !inList) throw listAsValue(text);
+  });
+  return values;
+}
+
+/** Whether every column that the condition `text` names has values that are no lists. Any other word leaves it open. */
+function namesOneValues(text: string, isOneValue?: (column: string) => boolean): boolean {
+  if (isOneValue === undefined) return false;
+  const names = (text.match(/'[^']*'|[\p{L}_][\p{L}\p{N}_$]*/gu) ?? []).filter((word) => !/^(?:AND|OR|NOT|IN|BETWEEN|LIKE|ILIKE|IS|NULL)$/i.test(word));
+  return names.length > 0 && names.every(isOneValue);
 }
 
 /** The member of a condition that has no value: `true`, or where a `?` in the text would take it, no value at all. */
@@ -1002,7 +1044,7 @@ function withoutValue(text: string): [string, unknown] {
  * Convert a single condition to key-value pair.
  * Returns null if the condition should be skipped.
  */
-function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: string): [string, unknown] | null {
+function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: string, isOneValue?: (column: string) => boolean): [string, unknown] | null {
   // A column key names the column through `qualifier` when the statement aliases its table.
   const nameOf = (c: Column<any, any>): string => (qualifier === undefined ? c.columnName : `${qualifier}.${c.columnName}`);
   if (cond.length === 1) {
@@ -1025,12 +1067,11 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
   }
 
   // Handle SqlTypedFragment tuple: [sql`${Col} > ?`, value]
-  if (isSqlTypedFragment(keyOrCol)) {
-    return [keyOrCol.sql, value];
-  }
-  
-  if (typeof keyOrCol === 'string') {
-    return [keyOrCol, value];
+  const text = isSqlTypedFragment(keyOrCol) ? keyOrCol.sql : keyOrCol;
+  if (typeof text === 'string') {
+    // Of several `?`, each takes the value in its place, which is a list where the text has one
+    const oneValue = () => namesOneValues(text, isOneValue);
+    return [text, countPlaceholders(text) > 1 ? assertOneInEach(value, text, typeCast, oneValue) : assertOneEach(value, text, typeCast, oneValue)];
   }
   
   // Column object - check if it has sqlCast
@@ -1039,7 +1080,7 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
   
   // Don't wrap if value is already a DBToken (e.g., dbIn, dbNull, DBCast, etc.)
   if (value instanceof DBToken) {
-    return [nameOf(col), value];
+    return [nameOf(col), assertOneEach(value, col.columnName, typeCast, () => col.oneValue === true)];
   }
   const bound = serializeCondValue(col, value, typeCast);
   
@@ -1064,23 +1105,27 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
  * @internal
  */
 function sqlFragmentToKeyValue(
-  frag: SqlCondition | SqlFragment | SqlTypedFragment
+  frag: SqlCondition | SqlFragment | SqlTypedFragment,
+  typeCast?: DriverTypeCast,
+  isOneValue?: (column: string) => boolean
 ): [string, unknown] | null {
   if (frag.params.length === 0) {
     // Value-free condition (e.g., IS NULL)
     return withoutValue(frag.sql);
   }
-  if (frag.params.length === 1) {
-    return [frag.sql, frag.params[0]];
-  }
-  // Multiple params (e.g., BETWEEN ? AND ?)
-  return [frag.sql, [...frag.params]];
+  // The lists of the template have one `?` for each value by now: a list that is left is one value, and stays one
+  const [first] = frag.params;
+  // An SQL value stays in the list: it goes where its `?` is
+  const alone = frag.params.length === 1 && !Array.isArray(first) && !(first instanceof DBToken && !Array.isArray(first.value));
+  const value = alone ? first : [...frag.params];
+  return [frag.sql, assertOneEach(value, frag.sql, typeCast, () => namesOneValues(frag.sql, isOneValue))];
 }
 
 export function condsToRecord(
   conditions: Conds,
   typeCast?: DriverTypeCast,
-  qualifier?: string
+  qualifier?: string,
+  isOneValue?: (column: string) => boolean
 ): Record<string, unknown> {
   // Every element is one more AND member: `putCondition` keeps a repeated key (a second `or()`, the same
   // column twice, two `exists()`) instead of letting it replace the first.
@@ -1092,17 +1137,17 @@ export function condsToRecord(
       continue;
     }
     if (isOrCond(cond)) {
-      const orGroups = cond.conditions.map(group => condsToRecord(group as Conds, typeCast, qualifier));
+      const orGroups = cond.conditions.map(group => condsToRecord(group as Conds, typeCast, qualifier, isOneValue));
       putCondition(result, '__or__', orGroups as ConditionValue);
     } else if (isAnySqlFragment(cond)) {
       // Direct SqlCondition / SqlFragment / SqlTypedFragment as condition element
-      const kv = sqlFragmentToKeyValue(cond);
+      const kv = sqlFragmentToKeyValue(cond, typeCast, isOneValue);
       if (kv !== null) {
         const [key, value] = kv;
         putCondition(result, key, value as ConditionValue);
       }
     } else {
-      const kv = condToKeyValue(cond as Cond, typeCast, qualifier);
+      const kv = condToKeyValue(cond as Cond, typeCast, qualifier, isOneValue);
       if (kv === null) continue;
       const [key, value] = kv;
       putCondition(result, key, value as ConditionValue);
