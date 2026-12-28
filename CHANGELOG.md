@@ -11,6 +11,7 @@
 - Fixed: on MySQL, a number or a boolean for a column of texts or a UUID column took rows that were not named, as MySQL compares the two as numbers: `0` and `false` were equal to every value that does not begin with a digit, and `7` to `'7abc'`. Upgrade if values from outside of the application are passed in conditions without a check of their type.
   - Numbers and booleans are sent as texts (a boolean as `1` or `0`, as MySQL writes it), with every operator, in lists, composite keys, subqueries, conditions on a joined table, the keys of `findById()` and `updateMany()`, and in `dbCast(v, 'char')` and `dbUuid(v)`.
   - Changed by this: `[User.code, 7]` finds the row of `'7'` only, and no more those of `'07'` and `'7abc'`. Write `` sql`${User.code} + 0 = ${7}` `` to compare the numbers.
+  - Changed by this: for an `ENUM` column declared as a text, `[Item.kind, 1]` finds the rows of the value `'1'`, and no more those of the first value.
   - Values that are written, conditions on columns of numbers, PostgreSQL and SQLite are unchanged. So are a condition that has the column in a function (`['LOWER(name) = ?', v]`) and one that names a column of another table in a string, whose types are not known.
 
 ## 1.2.31

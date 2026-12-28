@@ -72,6 +72,22 @@ describe.skipIf(skipIntegrationTests)('a number for a column of texts on mysql',
     await Base.transaction(() => Note.delete([[sql`${Note.num2} >= ?`, 100]]));
   });
 
+  it('compares what a function gives with a number as before', async () => {
+    await Base.transaction(() => Base.execute(`INSERT INTO ${TOKENS}_notes VALUES (201, '{"a": 1}'), (202, '{"a": true}'), (203, '{"a": 2}')`));
+    const of = async (conditions: Conds) => (await Note.find([[sql`${Note.num2} > ?`, 200], ...conditions] as never, { order: 'num2' })).map((note) => Number(note.num2));
+    expect(await of([[sql`JSON_EXTRACT(${Note.note}, '$.a') = ?`, 1]])).toEqual([201]);
+    expect(await of([sql`JSON_EXTRACT(${Note.note}, '$.a') <> ${1}`])).toEqual([202, 203]);
+    expect(await of([[sql`JSON_EXTRACT(${Note.note}, '$.a') = ?`, true]])).toEqual([202]);
+    expect(await of([[sql`CHAR_LENGTH(${Note.note}) > ?`, 8]])).toEqual([202]);
+    await Base.transaction(() => Note.delete([[sql`${Note.num2} > ?`, 200]]));
+  });
+
+  it('reads the condition of a long list', async () => {
+    const many = Array.from({ length: 5000 }, (_, i) => i + 4);
+    expect(await found([sql`${Token.num} IN (${many}) AND ${Token.token} = ${7}`])).toEqual([4]);
+    expect(await found([sql`${Token.token} IN (${[...many.slice(4), 0]})`])).toEqual([]);
+  });
+
   it('updates and deletes the rows of the text', async () => {
     await expect(Base.transaction(async () => {
       await Token.updateMany([[[Token.token, 7 as never], [Token.num, 40]], [[Token.token, 0 as never], [Token.num, 50]]], { keyColumns: [Token.token] });

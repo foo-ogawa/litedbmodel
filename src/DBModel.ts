@@ -2193,12 +2193,17 @@ export abstract class DBModel {
       const pkeyColumns = this._getPkeyColumnsWithDefault();
       const pkeyColumnNames = columnsToNames(pkeyColumns);
       const tableName = this.getTableName();
-      values.forEach((key) => key.forEach((value, i) => {
+      const typeCast = this._getConditionTypeCast();
+      for (const key of values) for (let i = 0; i < key.length; i++) {
+        const value = key[i] as unknown;
+        if (value === null || (typeof value !== 'object' && typeof value !== 'function' && typeof value !== 'symbol')) continue;
         assertNoSkip(value, () => `column ${tableName}.${pkeyColumnNames[i]}`);
         assertNoFragment(value, () => pkeyColumnNames[i]);
         if (value instanceof DBToken) throw sqlAsValue(pkeyColumnNames[i]);
-        assertOneEach([value], pkeyColumnNames[i], this._getConditionTypeCast(), () => pkeyColumns[i].oneValue === true);
-      }));
+        assertOneEach([value], pkeyColumnNames[i], typeCast, () => pkeyColumns[i].oneValue === true);
+      }
+      // MySQL compares a column of texts with texts
+      const texts = typeCast?.driverName === 'mysql' && pkeyColumns.some((col) => col.text === true);
       
       const selectColumn = opts?.select || this.SELECT_COLUMN;
 
@@ -2211,7 +2216,7 @@ export abstract class DBModel {
       const buildResult = sqlBuilder.buildFindByPkeys({
         tableName,
         pkeyColumns: pkeyColumnNames,
-        pkeyValues: values.map((key) => key.map((value, i) => asText(pkeyColumns[i], value, this._getConditionTypeCast()))),
+        pkeyValues: texts ? values.map((key) => key.map((value, i) => asText(pkeyColumns[i], value, typeCast))) : values,
         selectColumn,
         sqlCastMap,
         filter: (p) => this._filterClause(p),
