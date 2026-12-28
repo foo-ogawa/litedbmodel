@@ -347,7 +347,7 @@ export abstract class DBModel {
     const typeCast = this._getConditionTypeCast();
     return conditions.filter(([, value]) => value !== SKIP).map(([col, value]) => ({
       column: col,
-      value: value instanceof DBToken ? value : serializeCondValue(col, value, typeCast),
+      value: serializeCondValue(col, value, typeCast),
     }));
   }
 

@@ -24,7 +24,10 @@
  * const noCastFormatter: SqlCastFormatter = (placeholder, _sqlType) => placeholder;
  * ```
  */
-export type SqlCastFormatter = (placeholder: string, sqlType: string) => string;
+export type SqlCastFormatter = ((placeholder: string, sqlType: string) => string) & {
+  /** The driver writes a list as its values, so that a list is never one value (mysql2). */
+  readonly spreadsLists?: boolean;
+};
 
 // ============================================
 // Placeholders
@@ -525,6 +528,8 @@ export class DBCast extends DBToken {
    */
   compile(params: unknown[], key?: string, formatter?: SqlCastFormatter): string {
     const format = formatter ?? defaultFormatter;
+    // A list that is not one value of the type would be compared as text, or as each of its values: other rows, without an error.
+    if (Array.isArray(this.value) && (formatter?.spreadsLists === true || !/\[\]$|^jsonb?$/i.test(this.sqlType))) throw listAsValue(key ?? 'dbCast()');
     const item = listItem(this.value, params, '?', formatter);
     const placeholder = format(item === '?' ? item : `(${item})`, this.sqlType);
     if (key) {

@@ -210,7 +210,7 @@ export function getSqlCastFormatter(driverType: DriverType): SqlCastFormatter {
     case 'sqlite':
       return (placeholder, sqlType) => sqliteFormatSqlCast(placeholder, sqlType);
     case 'mysql':
-      return (placeholder, sqlType) => mysqlFormatSqlCast(placeholder, sqlType);
+      return mysqlFormatSqlCast;
     default:
       return (placeholder) => placeholder;
   }
