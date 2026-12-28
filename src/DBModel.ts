@@ -9,7 +9,7 @@ import { DBConditions, normalizeConditions, putCondition, type ConditionObject }
 import { initDBHandler, getDBHandler, getTypeCastForDriver, createHandlerWithConnection, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, TransactionOptions, LimitConfig, DBConfigOptions, PkeyResult, InternalInsertOptions, InternalUpdateOptions, InternalDeleteOptions } from './types';
 import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContextError, TransactionClosedError } from './types';
-import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, orderToString, createOrCond, assertNoSkip, SKIP } from './Column';
+import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, assertOneEach, orderToString, createOrCond, assertNoSkip, SKIP } from './Column';
 import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFragment, assertNoFragment } from './SqlFragment';
 import { createMiddleware as createMiddlewareFn, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
 import { serializeRecord, getColumnMeta, isOneValueColumn, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
@@ -2197,6 +2197,7 @@ export abstract class DBModel {
         assertNoSkip(value, () => `column ${tableName}.${pkeyColumnNames[i]}`);
         assertNoFragment(value, () => pkeyColumnNames[i]);
         if (value instanceof DBToken) throw sqlAsValue(pkeyColumnNames[i]);
+        assertOneEach([value], pkeyColumnNames[i], this._getConditionTypeCast(), () => pkeyColumns[i].oneValue === true);
       }));
       
       const selectColumn = opts?.select || this.SELECT_COLUMN;

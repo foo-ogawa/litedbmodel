@@ -18,7 +18,7 @@
  * ```
  */
 
-import { DBNoValue, DBArrayValue, dbTupleIn, DBCast, DBCastArray, DBToken, listAsValue, replacePlaceholders } from './DBValues';
+import { DBNoValue, DBArrayValue, dbTupleIn, DBCast, DBCastArray, DBToken, DBTupleIn, asNoValue, isPlainObject, listAsValue, replacePlaceholders } from './DBValues';
 import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment, assertNoFragment } from './SqlFragment';
 import { countPlaceholders, putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
 import type { DriverTypeCast } from './drivers/types';
@@ -980,29 +980,52 @@ export function serializeCondValue(col: Column<any, any>, value: unknown, typeCa
   const serialize = col.serialize;
   if (value === undefined) return value;
   // An SQL value is no value of the column's type: it stays as it is
-  const one = (v: unknown): unknown => (serialize === undefined || v instanceof DBToken ? v : serialize(v, typeCast));
+  const one = (v: unknown): unknown => {
+    if (typeof v === 'function') throw asNoValue(v, col.columnName);
+    return serialize === undefined || v instanceof DBToken ? v : serialize(v, typeCast);
+  };
   const bound = Array.isArray(value) ? value.map(one) : one(value);
   return assertOneEach(bound, col.columnName, typeCast, () => col.oneValue === true);
 }
 
+/** The value a bare token holds: one value, whatever its operator. Any other value is itself. */
+const valueOf = (v: unknown): unknown => (v instanceof DBToken && v.constructor === DBToken ? v.value : v);
+
 /**
  * `value` of the condition `place`, whose list has one value for each `?`. mysql2 writes a list among them as its elements,
  * which would be more values of the condition; SQLite and PostgreSQL compare a column with the text of the list, which is
- * right for a column of an array or JSON type only (`oneValue` says that it is of another one).
+ * right for a column of an array or JSON type only (`oneValue` says that it is of another one). An object is compared as its
+ * text likewise, and a function is a value of no column.
+ * @internal
  */
-function assertOneEach(value: unknown, place: string, typeCast?: DriverTypeCast, oneValue?: () => boolean): unknown {
+export function assertOneEach(value: unknown, place: string, typeCast?: DriverTypeCast, oneValue?: () => boolean): unknown {
+  if (value instanceof DBTupleIn) value.tuples.forEach((tuple) => assertOneEach(tuple, place, typeCast, oneValue));
   const list = value instanceof DBToken ? value.value : value;
+  // A text, a number and the like is one value, and most values are
+  if (list === null || (typeof list !== 'object' && typeof list !== 'function')) return value;
   assertNoFragment(list, () => place);
-  if (Array.isArray(list) && list.some(Array.isArray) && (typeCast?.driverName === 'mysql' || oneValue?.())) throw listAsValue(place);
+  // The value of a bare token is one value; the list of `dbIn()`, and one written as it is, is a value each
+  const check = (given: unknown): void => {
+    if (given === null || (typeof given !== 'object' && typeof given !== 'function')) return;
+    const v = valueOf(given);
+    const isList = Array.isArray(v);
+    if (typeof v === 'function' || (isList && typeCast?.driverName === 'mysql') || ((isList || isPlainObject(v)) && oneValue?.() === true)) throw asNoValue(v, place);
+  };
+  if (Array.isArray(list) && valueOf(value) === value) list.forEach(check);
+  else check(list);
   return value;
 }
 
 /** `values` of the several `?` of the condition `text`, none a list where its columns have none: only mysql2 writes one, for `IN (?)`. */
 function assertOneInEach(values: unknown, text: string, typeCast: DriverTypeCast | undefined, oneValue: () => boolean): unknown {
   assertNoFragment(values, () => text);
-  if (!Array.isArray(values) || !values.some(Array.isArray) || !oneValue()) return values;
+  if (!Array.isArray(values)) return values;
+  const given = values.map(valueOf);
+  const wrong = given.find((v) => typeof v === 'function' || (isPlainObject(v) && oneValue()));
+  if (wrong !== undefined) throw asNoValue(wrong, text);
+  if (!given.some(Array.isArray) || !oneValue()) return values;
   const before = replacePlaceholders(text, () => '\0').split('\0');
-  values.forEach((value, i) => {
+  given.forEach((value, i) => {
     const inList = typeCast?.driverName === 'mysql' && /\bIN\s*\([^()]*$/i.test(before.slice(0, i + 1).join('?'));
     if (Array.isArray(value) && !inList) throw listAsValue(text);
   });
@@ -1039,7 +1062,11 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, isOneValue?: (col
   // Handle composite key IN condition: [[Col1, Col2], [[v1, v2], [v3, v4]]]
   if (Array.isArray(keyOrCol)) {
     const columns = keyOrCol as Column<any, any>[];
-    const tuples = (value as unknown[][]).map(t => t.map((v, i) => serializeCondValue(columns[i], v, typeCast)));
+    const tuples = (value as unknown[][]).map(t => t.map((v, i) => {
+      const bound = serializeCondValue(columns[i], v, typeCast);
+      if (typeof bound === 'object' && bound !== null) assertOneEach([bound], columns[i].columnName, typeCast, () => columns[i].oneValue === true);
+      return bound;
+    }));
     const columnNames = columns.map(col => col.columnName);
     return ['__tuple__', dbTupleIn(columnNames, tuples)];
   }
