@@ -9,7 +9,7 @@ import { normalizeConditions, withDefaultFilter, defaultFilterFragment, type Con
 import { initDBHandler, getDBHandler, createHandlerWithConnection, getTypeCastForDriver, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, TransactionOptions, LimitConfig, DBConfigOptions, PkeyResult, InternalInsertOptions, InternalUpdateOptions, InternalDeleteOptions, ReturningKey } from './types';
 import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContextError } from './types';
-import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, orderToString, createOrCond, SKIP, holdsSkip, skipAsValue } from './Column';
+import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, assertOneEach, orderToString, createOrCond, SKIP, holdsSkip, skipAsValue } from './Column';
 import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFragment, assertNoFragment } from './SqlFragment';
 import { createMiddleware as createMiddlewareFn, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
 import { serializeRecord, getColumnMeta, isOneValueColumn, getPrimaryKey, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
@@ -2465,6 +2465,7 @@ export abstract class DBModel {
       for (const key of values) key.forEach((value, i) => {
         assertNoFragment(value, () => pkeyColumnNames[i]);
         if (value instanceof DBToken) throw sqlAsValue(pkeyColumnNames[i]);
+        assertOneEach([value], pkeyColumnNames[i], this._getConditionTypeCast(), () => pkeyColumns[i].oneValue === true);
       });
       const tableName = this.getTableName();
 

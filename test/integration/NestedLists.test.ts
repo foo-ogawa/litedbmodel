@@ -6,7 +6,7 @@
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DBModel, model, column, sql, dbCast, dbCastIn, dbIn, dbUuid, type Conds } from '../../src';
+import { DBModel, DBToken, model, column, sql, dbCast, dbCastIn, dbIn, dbTupleIn, dbUuid, type Conds } from '../../src';
 import { mysqlConfig, pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
 
 describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as const)('a list among the values of a condition on %s', (kind) => {
@@ -69,9 +69,28 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
     ['dbCast() in notInSubquery()', () => [Word.notInSubquery([Word.id, Word.id], [[Word.name, dbCast(list('a'), 'text')]])]],
     ['dbUuid()', () => [[Word.name, dbUuid(list('a'))]]],
     ['dbUuid() of another operator', () => [[Word.name, dbUuid(list('a'), '<>')]]],
+    ['a composite key', () => [[[Word.id, Word.name], [[1, 'a'], [2, list('b')]]]]],
+    ['dbTupleIn()', () => [[Word.name, dbTupleIn(['id', 'name'], [[1, list('a')]])]]],
+    ['a token of another operator', () => [[Word.name, new DBToken(list('a'), '<>')]]],
     ...(kind === 'mysql' ? [['dbCast() to an array type', () => [[Word.name, dbCast(list('a'), 'text[]')]]] as [string, () => Conds]] : []),
   ])('fails, and deletes no row: %s', async (_what, conditions) => {
     await expect(Base.transaction(async () => Word.delete(conditions() as never))).rejects.toThrow(/^a list is no value of a column \(in '/);
+    expect(await ids()).toEqual([1, 2, 3]);
+  });
+
+  // An object is what a body of JSON or a query of `name[a]=1` gives in place of a text
+  const object = { a: 1 } as never;
+  it.each<[string, () => Conds]>([
+    ['an object: one ?', () => [[sql`${Word.name} <> ?`, [object]]]],
+    ['an object: a value of the sql', () => [sql`${Word.name} <> ${object}`]],
+    ['an object: one of two values of the sql', () => [sql`${Word.age} > ${0} AND ${Word.name} <> ${object}`]],
+    ['an object: dbIn()', () => [[Word.name, dbIn(['a', object])]]],
+    ['an object: dbCast()', () => [[Word.name, dbCast(object, 'text', '<>')]]],
+    ['an object: a composite key', () => [[[Word.id, Word.name], [[1, object]]]]],
+    ['a function: a value of the sql', () => [sql`${Word.name} <> ${(() => 'a') as never}`]],
+    ['a function: dbCast()', () => [[Word.name, dbCast(() => 'a', 'text', '<>')]]],
+  ])('fails, and deletes no row, for %s', async (_what, conditions) => {
+    await expect(Base.transaction(async () => Word.delete(conditions() as never))).rejects.toThrow(/ is no value of a column \(in '| received an object/);
     expect(await ids()).toEqual([1, 2, 3]);
   });
 

@@ -7,17 +7,18 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [2.3.16] - 2026-12-28
 
-### Fixed: `dbCast()` の値と、副問い合わせの中の `dbIn()` に一覧が渡ると、指定していない行に当たる場合がある（TypeScript、全部の DB）
+### Fixed: 1 つの値の代わりに一覧やオブジェクトが渡ると、指定していない行に当たる場合がある（TypeScript、全部の DB）
 
-2.3.15 で断るようにした書き方のうち、次の 2 つが残っていた。外から受け取った値を、型を確かめずに `dbCast()`・`dbUuid()`・`dbIn()`・`dbCastIn()` に渡している場合は、2.3.16 に上げる。
+2.3.15 で断るようにした書き方のほかに、エラーにならずに `find`・`update`・`delete` が指定していない行に当たる書き方が残っていた。外から受け取った値を、型を確かめずに条件へ渡している場合は、2.3.16 に上げる。
 
-- 値 1 つの所の `dbCast()`・`dbUuid()` に一覧が渡った時。`find`・`update`・`delete` が指定していない行に当たる場合と、一覧の文字が列に書かれる場合があった。
-- 副問い合わせ（`inSubquery()`・`notInSubquery()`・`exists()`・`notExists()`）の条件の `dbIn()`・`dbCastIn()` で、一覧の中に一覧が渡った時。副問い合わせの外では、2.3.15 で断るようにしていた。
+- 一覧が渡った時: 値 1 つの所の `dbCast()`・`dbUuid()`・`new DBToken()`、複合の鍵の条件（`[[User.tenant_id, User.id], [[1, v]]]`）と `dbTupleIn()` の組の中、副問い合わせ（`inSubquery()`・`notInSubquery()`・`exists()`・`notExists()`）の条件の `dbIn()`・`dbCastIn()` の一覧の中。
+- オブジェクト（JSON の本文などから来る `{ … }`）か関数が渡った時: 条件に書いた値の全部。文字にした物と比べていた。
 
-どちらも、SQL を送る前に `TypeError`（`a list is no value of a column (in '…')`）で失敗する。
+どちらも、SQL を送る前に `TypeError`（`a list is no value of a column (in '…')`、`an object is no value …`、`a function is no value …`）で失敗する。`dbCast()` は、書き込みの値でも同じになる。
 
+- 配列の列と JSON の列に、一覧やオブジェクトを渡す動きは変わらない。列の型が分からない条件（`@column.custom()`・`@column.passthrough()` の列など）は、オブジェクトと一覧を今までどおり通す。
 - 配列か JSON の型への `dbCast()`（`dbCast(tags, 'text[]')` など）に一覧を渡す動きは、PostgreSQL と SQLite では変わらない。MySQL では、ドライバーが一覧を値の並びとして送るため、型によらず断る。
-- `dbIn()`・`dbCastIn()` に、値の一覧を渡す動きは変わらない。
+- 条件に一覧を渡す動き（`[[User.id, [1, 2]]]`・`dbIn([1, 2])` は `IN`）は変わらない。
 - Go・Rust・Python・PHP の動きは変わらない。生成コードの作り直しは要らない。
 
 ## [2.3.15] - 2026-12-28

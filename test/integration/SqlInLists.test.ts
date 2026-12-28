@@ -91,11 +91,11 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value in a list on %s, 
   // Only what dbRaw() and the like make is SQL. A value from outside of the application can have the same members.
   it('of the members of an SQL value, an object in a list is no SQL', async () => {
     const same = JSON.parse(JSON.stringify(dbRaw("UPPER('ada')"))) as string;
-    for (const [conditions, named] of [
-      [[[sql`${Word.name} IN (?)`, ['x', same]]], [1]],
-      [[sql`${Word.name} NOT IN (${['x', same]})`], [2, 3]],
-      [[[sql`${Word.name} NOT IN (?)`, [same]]], [1, 2, 3]],
-    ] as [Conds, number[]][]) expect((await Word.find(conditions as never, { order: 'id' })).map((word) => Number(word.id))).toEqual(named);
+    for (const conditions of [
+      [[sql`${Word.name} IN (?)`, ['x', same]]],
+      [sql`${Word.name} NOT IN (${['x', same]})`],
+      [[sql`${Word.name} NOT IN (?)`, [same]]],
+    ] as Conds[]) await expect(Word.find(conditions as never)).rejects.toThrow("an object is no value of a column (in 'name ");
   });
 
   it('is SQL in the list that MySQL and SQLite take as one JSON parameter', async () => {
