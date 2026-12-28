@@ -2,7 +2,7 @@
 
 # Class: Conditions\<Model\>
 
-Defined in: [Column.ts:654](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L654)
+Defined in: [Column.ts:660](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L660)
 
 Type-safe builder for query conditions.
 Use array literals for static conditions, builder for dynamic construction.
@@ -43,7 +43,7 @@ if (query.active) where.add(User.is_active, true);
 new Conditions(initial?: Conds): Conditions<Model>;
 ```
 
-Defined in: [Column.ts:660](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L660)
+Defined in: [Column.ts:666](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L666)
 
 Create a Conditions builder, optionally with initial conditions.
 
@@ -61,7 +61,7 @@ Create a Conditions builder, optionally with initial conditions.
 get length(): number;
 ```
 
-Defined in: [Column.ts:726](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L726)
+Defined in: [Column.ts:732](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L732)
 
 Get the number of conditions.
 
@@ -77,7 +77,7 @@ Get the number of conditions.
 add<V>(column: Column<V, Model>, value: V | null | undefined): this;
 ```
 
-Defined in: [Column.ts:669](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L669)
+Defined in: [Column.ts:675](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L675)
 
 Add a type-safe column equality condition.
 
@@ -106,7 +106,7 @@ Add a type-safe column equality condition.
 addRaw(condition: string, value?: unknown): this;
 ```
 
-Defined in: [Column.ts:677](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L677)
+Defined in: [Column.ts:683](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L683)
 
 Add a raw condition with template literal (e.g., `${User.age} > ?`).
 
@@ -129,7 +129,7 @@ Add a raw condition with template literal (e.g., `${User.age} > ?`).
 addSql<V>(fragment: SqlTypedFragment<V, Model>, value: V): this;
 ```
 
-Defined in: [Column.ts:696](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L696)
+Defined in: [Column.ts:702](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L702)
 
 Add a type-safe sql-tagged condition.
 
@@ -164,7 +164,7 @@ where.addSql(sql`${User.deleted_at} IS NULL`);
 addSql(fragment: SqlTypedFragment<any, Model>): this;
 ```
 
-Defined in: [Column.ts:697](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L697)
+Defined in: [Column.ts:703](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L703)
 
 Add a type-safe sql-tagged condition.
 
@@ -194,7 +194,7 @@ where.addSql(sql`${User.deleted_at} IS NULL`);
 or(...condGroups: readonly Conds[]): this;
 ```
 
-Defined in: [Column.ts:711](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L711)
+Defined in: [Column.ts:717](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L717)
 
 Add an OR condition group.
 
@@ -216,7 +216,7 @@ Add an OR condition group.
 build(): Conds;
 ```
 
-Defined in: [Column.ts:719](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L719)
+Defined in: [Column.ts:725](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L725)
 
 Build the final array for use with find/count/delete.
 

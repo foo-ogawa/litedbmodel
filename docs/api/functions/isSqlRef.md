@@ -6,7 +6,7 @@
 function isSqlRef(value: unknown): value is SqlRef;
 ```
 
-Defined in: [SqlFragment.ts:195](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L195)
+Defined in: [SqlFragment.ts:205](https://github.com/foo-ogawa/litedbmodel/blob/main/src/SqlFragment.ts#L205)
 
 ## Parameters
 

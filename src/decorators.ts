@@ -1335,7 +1335,7 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
   // Use tableName if provided, otherwise derive from model name (lowercase)
   const effectiveTableName = tableName ?? modelName.toLowerCase();
   for (const [propKey, meta] of columns) {
-    const col = createColumn(meta.columnName, effectiveTableName, modelName, propKey, meta.sqlCast, meta.serialize, isOneValue(meta));
+    const col = createColumn(meta.columnName, effectiveTableName, modelName, propKey, meta.sqlCast, meta.serialize, isOneValue(meta), isText(meta));
     Object.defineProperty(col, 'modelClass', { value: constructor });
     Object.defineProperty(constructor, propKey, {
       value: col,
@@ -1486,6 +1486,20 @@ function isOneValue(meta: ColumnMeta): boolean {
   if (meta.sqlCast !== undefined) return !meta.sqlCast.endsWith('[]') && !meta.sqlCast.startsWith('json');
   return meta.oneValue === true || meta.baseSqlType !== undefined;
 }
+
+/** Whether the declared type of a column is a text, or a UUID, which MySQL and SQLite hold as one. */
+function isText(meta: ColumnMeta): boolean {
+  return meta.sqlCast === 'uuid' || meta.baseSqlType === 'TEXT';
+}
+
+/** Whether `name` is a column of the model that holds a text ({@link isText}). @internal */
+export function isTextColumn(modelClass: object, name: string): boolean {
+  let texts = TEXT_COLUMNS.get(modelClass);
+  if (texts === undefined) TEXT_COLUMNS.set(modelClass, (texts = new Set([...(getColumnMeta(modelClass)?.values() ?? [])].filter(isText).map((meta) => meta.columnName))));
+  return texts.has(name);
+}
+
+const TEXT_COLUMNS = new WeakMap<object, ReadonlySet<string>>();
 
 /** Whether `name` is a column of the model whose value is no list ({@link isOneValue}), or its table, which qualifies one. @internal */
 export function isOneValueColumn(modelClass: object, name: string): boolean {
