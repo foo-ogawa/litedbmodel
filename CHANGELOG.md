@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.32
+
+- Fixed: two ways to give a list in place of one value were left after 1.2.31, and could take rows that were not named, without an error, on every database. Upgrade if values from outside of the application are passed to `dbCast()`, `dbUuid()`, `dbIn()` or `dbCastIn()` without a check of their type.
+  - A list as the value of `dbCast()` or `dbUuid()`, where one value stands: `find`, `update` and `delete` could take other rows, and a write could store the text of the list.
+  - A list inside the list of `dbIn()` or `dbCastIn()` in the conditions of `inSubquery()`, `notInSubquery()`, `exists()` and `notExists()`. Outside of a subquery 1.2.31 refuses it.
+  - These now throw a `TypeError` (`a list is no value of a column (in '…')`) before the statement is sent. A list for a `dbCast()` to an array or JSON type is unchanged on PostgreSQL and SQLite; on MySQL, where the driver sends a list as its values, it is refused for every type. The list of values of `dbIn()` and `dbCastIn()` is unchanged.
+
 ## 1.2.31
 
 - Fixed: a list given in place of one value could read or write rows that were not named. Upgrade if values from outside of the application are passed as keys or in conditions without a check of their type.
