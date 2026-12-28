@@ -1048,16 +1048,20 @@ const isNumberOrBoolean = (value: unknown): boolean => {
 /** {@link asText} of the values of the condition `text`: each `?` takes the one of the column it is compared with. `built` is what `sql` made of it. */
 function asTexts(value: unknown, text: string, typeCast: DriverTypeCast | undefined, isOneValue: ((column: string, text?: boolean) => boolean) | undefined, built: unknown): unknown {
   if (typeCast?.driverName !== 'mysql' || !(Array.isArray(value) ? value.some(isNumberOrBoolean) : isNumberOrBoolean(value))) return value;
-  // One column and one `?`: they are compared, whatever stands between them
-  if (!Array.isArray(value)) {
-    const [only, ...others] = columnsOf(built);
-    if (only !== undefined && others.length === 0) return only.text === true ? textOf(value) : value;
-  }
   // A key without a `?` is the column itself
-  const names = text.includes('?') ? comparedWith(text) : [text.slice(text.lastIndexOf('.') + 1)];
+  const { count, runs } = text.includes('?') ? comparedWith(text) : { count: 1, runs: [{ name: text.slice(text.lastIndexOf('.') + 1), end: 1 }] };
   const isText = (name: string | undefined): boolean => name !== undefined && (columnNamed(built, name)?.text ?? isOneValue?.(name, true)) === true;
-  if (!Array.isArray(value) || names.length === 1) return isText(names[0]) ? textOf(value) : value;
-  return value.some((v, i) => isNumberOrBoolean(v) && isText(names[i])) ? value.map((v, i) => (isText(names[i]) ? textOf(v) : v)) : value;
+  if (!Array.isArray(value) || count === 1) return isText(runs[0]?.name) ? textOf(value) : value;
+  let sent = value;
+  let start = 0;
+  for (const { name, end } of runs) {
+    if (isText(name)) for (let i = start; i < end; i++) if (isNumberOrBoolean(value[i])) {
+      if (sent === value) sent = [...value];
+      sent[i] = textOf(value[i]);
+    }
+    start = end;
+  }
+  return sent;
 }
 
 /** The value a bare token holds: one value, whatever its operator. Any other value is itself. */
