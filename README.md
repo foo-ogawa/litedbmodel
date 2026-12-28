@@ -534,7 +534,10 @@ for (let i = 0; i < rows.length; i += BATCH_SIZE) {
 |-------------|-------------|
 | **Must be unique** | `keyColumns` must uniquely identify rows (primary key or unique constraint) |
 | **Must exist in rows** | Every row must include all `keyColumns` |
+| **One value per key** | Each key column of a row takes one value, not a list. PostgreSQL and MySQL refuse a list before the statement is sent; SQLite finds no row for it |
 | **Non-key columns** | Columns not in `keyColumns` become `SET` clause values |
+
+Check the type of a value that comes from outside the application before you pass it. In the conditions of `find`, `update` and `delete`, a list means `IN` and selects every row it names.
 
 ```typescript
 // ✅ Valid: keyColumns is primary key
@@ -550,6 +553,11 @@ await User.updateMany([
 // ❌ Invalid: keyColumns missing from row
 await User.updateMany([
   [[User.name, 'John']],  // Missing User.id!
+], { keyColumns: [User.id] });
+
+// ❌ Invalid: a list in place of one value
+await User.updateMany([
+  [[User.id, [1, 2]], [User.name, 'John']],
 ], { keyColumns: [User.id] });
 ```
 
