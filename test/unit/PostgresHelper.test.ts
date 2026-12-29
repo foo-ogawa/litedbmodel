@@ -341,13 +341,15 @@ describe('PostgresHelper', () => {
     });
 
     it('DayAfter should generate day interval', () => {
-      const result = DayAfter(7);
-      expect(result.value).toBe("NOW() + INTERVAL '7 day'");
+      const params: unknown[] = [];
+      expect(DayAfter(7).compile(params)).toBe('NOW() + CAST(? AS INTERVAL)');
+      expect(params).toEqual(['7 day']);
     });
 
     it('DayAfter should support custom interval', () => {
-      const result = DayAfter(2, 'week');
-      expect(result.value).toBe("NOW() + INTERVAL '2 week'");
+      const params: unknown[] = [];
+      expect(DayAfter(2, 'week').compile(params)).toBe('NOW() + CAST(? AS INTERVAL)');
+      expect(params).toEqual(['2 week']);
     });
   });
 

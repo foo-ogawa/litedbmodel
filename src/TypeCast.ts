@@ -253,9 +253,22 @@ export function castToJson(val: unknown): unknown {
   return currentTypeCast.castToJson(val);
 }
 
+/** The `BIT(n)` columns of the rows a driver read, whose cells are their binary digits: `'00000101'` for 5. */
+const bitColumns = new WeakMap<object, readonly string[]>();
+
+/** Says which columns of `rows` are `BIT(n)`. The rows keep the text. @internal */
+export function bitColumnsRead(rows: readonly object[], columns: readonly string[]): void {
+  bitColumns.set(rows, columns);
+}
+
+/** The columns {@link bitColumnsRead} was told of. @internal */
+export function bitColumnsOf(rows: readonly object[]): readonly string[] {
+  return bitColumns.get(rows) ?? [];
+}
+
 /** Format Date as YYYY-MM-DD using local time components */
 export function formatLocalDate(d: Date): string {
-  const y = d.getFullYear();
+  const y = String(d.getFullYear()).padStart(4, '0');
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
@@ -263,7 +276,7 @@ export function formatLocalDate(d: Date): string {
 
 /** Format Date as YYYY-MM-DD using UTC components */
 export function formatUTCDate(d: Date): string {
-  const y = d.getUTCFullYear();
+  const y = String(d.getUTCFullYear()).padStart(4, '0');
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
   const day = String(d.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;

@@ -27,18 +27,31 @@
 export type SqlCastFormatter = ((placeholder: string, sqlType: string) => string) & {
   /** The driver writes a list as its values, so that a list is never one value (mysql2). */
   readonly spreadsLists?: boolean;
+  /** `values` as the list that a column of `sqlType` is compared with, where that is not `IN (…)` of them. */
+  readonly listOf?: (values: unknown[], sqlType: string) => DBToken | undefined;
 };
 
 // ============================================
 // Placeholders
 // ============================================
 
+/** The quoted parts and comments of an SQL text, and its placeholders. */
+const PARTS = /\b[Ee]'[^'\\]*(?:(?:\\[\s\S]|'')[^'\\]*)*'|'[^']*'|"[^"]*"|`[^`]*`|--[^\r\n]*|\/\*[\s\S]*?\*\/|(?<![\w$])(\$(?:[A-Za-z_]\w*)?\$)[\s\S]*?\1|\?/g;
+
 /**
  * `text` with each placeholder replaced. A `?` inside quotes (`E'…'` and `$tag$…$tag$` included) or a comment is text, not a placeholder.
  * @internal
  */
 export function replacePlaceholders(text: string, replace: () => string): string {
-  return text.replace(/\b[Ee]'[^'\\]*(?:(?:\\[\s\S]|'')[^'\\]*)*'|'[^']*'|"[^"]*"|`[^`]*`|--[^\r\n]*|\/\*[\s\S]*?\*\/|(?<![\w$])(\$(?:[A-Za-z_]\w*)?\$)[\s\S]*?\1|\?/g, (part) => (part === '?' ? replace() : part));
+  return text.replace(PARTS, (part) => (part === '?' ? replace() : part));
+}
+
+/**
+ * `text` as its syntax alone: each placeholder is `\x01`, and strings and comments are blanks; a quoted name stays.
+ * @internal
+ */
+export function syntaxOf(text: string): string {
+  return text.replace(PARTS, (part) => (part === '?' ? '\x01' : /^[`"][\p{L}_][\p{L}\p{N}_$]*[`"]$/u.test(part) ? part : ' '.repeat(part.length)));
 }
 
 /**
@@ -92,6 +105,14 @@ export function numberText(value: number, what: string): string {
     throw new TypeError(`${what} must be a finite number (got ${typeof value})`);
   }
   return String(value);
+}
+
+/** `unit` where it is one of the four units of its type, which `pattern` names. @internal */
+export function timeUnit(unit: unknown, pattern: RegExp, what: string): string {
+  if (typeof unit !== 'string' || !pattern.test(unit)) {
+    throw new TypeError(`${what} must be one of the four units of its type`);
+  }
+  return unit;
 }
 
 // ============================================
@@ -574,6 +595,9 @@ export class DBCastArray extends DBToken {
       // Empty array - always false condition
       return '1 = 0';
     }
+
+    const special = key && !key.includes('?') ? formatter?.listOf?.(arr, this.sqlType) : undefined;
+    if (special) return special.compile(params, key);
 
     const format = formatter ?? defaultFormatter;
     const placeholder = format('?', this.sqlType);

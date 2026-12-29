@@ -4,7 +4,7 @@
  * Provides type conversion utilities and SQLite-specific helpers.
  */
 
-import { DBImmediateValue, numberText } from '../DBValues';
+import { DBImmediateValue, numberText, timeUnit } from '../DBValues';
 
 // ============================================
 // Type Casting: DB -> TypeScript
@@ -201,7 +201,8 @@ export function TimeAfter(
   val: number,
   interval: 'seconds' | 'minutes' | 'hours' | 'days'
 ): DBImmediateValue {
-  return new DBImmediateValue(`datetime('now', '+${numberText(val, 'TimeAfter value')} ${interval}')`);
+  const unit = timeUnit(interval, /^(?:seconds|minutes|hours|days)$/i, 'TimeAfter interval');
+  return new DBImmediateValue(`datetime('now', '+${numberText(val, 'TimeAfter value')} ${unit}')`);
 }
 
 /**

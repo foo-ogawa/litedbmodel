@@ -136,6 +136,39 @@ export interface RelationMeta {
 // Internal Helper
 // ============================================
 
+const toNumber: TypeCastFn = (v) => {
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  const n = Number(v);
+  return isNaN(n) ? null : n;
+};
+
+const toBigInt: TypeCastFn = (v) => {
+  if (v === undefined) return undefined;
+  if (v === null) return null;
+  try {
+    return BigInt(v as string | number);
+  } catch {
+    return null;
+  }
+};
+
+const toBoolean: TypeCastFn = (v, casts) => {
+  if (v === undefined) return undefined;
+  return casts.castToBoolean(v);
+};
+
+/**
+ * The value of a `BIT(n)` cell of PostgreSQL, the text of its binary digits, as a property declared a number, a
+ * `bigint` or a boolean reads it. For any other property the cell stays its text. @internal
+ */
+export function bitValue(modelClass: object, propKey: string, cell: unknown): unknown {
+  const typeCast = getColumnMeta(modelClass)?.get(propKey)?.typeCast;
+  if (typeof cell !== 'string' || !/^[01]+$/.test(cell)) return cell;
+  if (typeCast === toBoolean) return cell.includes('1');
+  return typeCast === toNumber || typeCast === toBigInt ? BigInt(`0b${cell}`) : cell;
+}
+
 /** Result of type inference from design:type metadata */
 interface InferredTypeInfo {
   typeCast: TypeCastFn;
@@ -159,10 +192,7 @@ function inferTypeCastFromDesignType(
   switch (designType) {
     case Boolean:
       return {
-        typeCast: (v, casts) => {
-          if (v === undefined) return undefined;
-          return casts.castToBoolean(v);
-        },
+        typeCast: toBoolean,
         sqlCast: 'boolean',
       };
     case Date:
@@ -184,24 +214,11 @@ function inferTypeCastFromDesignType(
       };
     case Number:
       return {
-        typeCast: (v) => {
-          if (v === undefined) return undefined;
-          if (v === null) return null;
-          const n = Number(v);
-          return isNaN(n) ? null : n;
-        },
+        typeCast: toNumber,
       };
     case BigInt:
       return {
-        typeCast: (v) => {
-          if (v === undefined) return undefined;
-          if (v === null) return null;
-          try {
-            return BigInt(v as string | number);
-          } catch {
-            return null;
-          }
-        },
+        typeCast: toBigInt,
         sqlCast: 'bigint',
       };
     // Array, Object, String, and other types require explicit specification
@@ -431,10 +448,7 @@ export const column = Object.assign(
      */
     boolean: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator(
-        (v, casts) => {
-          if (v === undefined) return undefined;
-          return casts.castToBoolean(v);
-        },
+        toBoolean,
         undefined,  // no custom serialize
         false,      // allow auto-inference
         'boolean'   // sqlCast for updateMany type inference
@@ -446,12 +460,7 @@ export const column = Object.assign(
      * @example @column.number() amount?: number;
      */
     number: (columnNameOrOptions?: string | ColumnOptions) =>
-      createColumnDecorator((v) => {
-        if (v === undefined) return undefined;
-        if (v === null) return null;
-        const n = Number(v);
-        return isNaN(n) ? null : n;
-      }, undefined, undefined, undefined, true)(columnNameOrOptions),
+      createColumnDecorator(toNumber, undefined, undefined, undefined, true)(columnNameOrOptions),
 
     /**
      * BigInt type conversion
@@ -460,15 +469,7 @@ export const column = Object.assign(
      */
     bigint: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator(
-        (v) => {
-          if (v === undefined) return undefined;
-          if (v === null) return null;
-          try {
-            return BigInt(v as string | number);
-          } catch {
-            return null;
-          }
-        },
+        toBigInt,
         undefined,  // no custom serialize
         false,      // allow auto-inference
         'bigint'    // sqlCast for WHERE/INSERT type casting
@@ -1052,6 +1053,11 @@ function applyModelDecorator<T extends { new (...args: unknown[]): object }>(
     }
   }
 
+  if (tableName) {
+    const short = tableName.split('.').pop()!;
+    TABLE_MODELS.set(short, (TABLE_MODELS.get(short) ?? new Set()).add(constructor));
+  }
+
   // 1. Add static Column properties (callable functions)
   // Use tableName if provided, otherwise derive from model name (lowercase)
   const effectiveTableName = tableName ?? modelName.toLowerCase();
@@ -1208,6 +1214,39 @@ const TEXT_COLUMNS = new WeakMap<object, ReadonlySet<string>>();
 export function isOneValueColumn(modelClass: object, name: string): boolean {
   for (const meta of getColumnMeta(modelClass)?.values() ?? []) if (meta.columnName === name) return isOneValue(meta);
   return ((modelClass as { TABLE_NAME?: string }).TABLE_NAME ?? '').split('.').includes(name);
+}
+
+/**
+ * The declared SQL type of the column `name` of the model, by its column name alone (MySQL takes one in any case).
+ * A `table` that qualifies the name is to be a table of the model. @internal
+ */
+export function columnSqlType(modelClass: object, name: string, table?: string): string | undefined {
+  const { TABLE_NAME, UPDATE_TABLE_NAME } = modelClass as { TABLE_NAME?: string; UPDATE_TABLE_NAME?: string | null };
+  if (table !== undefined && ![TABLE_NAME, UPDATE_TABLE_NAME].some((own) => own?.split('.').pop() === table)) return undefined;
+  let types = COLUMN_TYPES.get(modelClass);
+  if (types === undefined) COLUMN_TYPES.set(modelClass, (types = new Map([...(getColumnMeta(modelClass)?.values() ?? [])].map((meta) => [meta.columnName.toLowerCase(), meta.sqlCast]))));
+  return types.get(name.toLowerCase());
+}
+
+const COLUMN_TYPES = new WeakMap<object, ReadonlyMap<string, string | undefined>>();
+
+/** The models of each table, by the table name without its schema: for the columns of a joined table. */
+const TABLE_MODELS = new Map<string, Set<object>>();
+
+/**
+ * The declared SQL type of the column `name` of a table that `join` joins, `table` (its name or alias) qualifying it where
+ * something does; none unless the models of those tables that have the column declare the same. @internal
+ */
+export function joinedColumnType(join: string, name: string, table?: string): string | undefined {
+  const joined = [...join.matchAll(/\bJOIN\s+[`"]?([\w$.]+)[`"]?(?:\s+(?:AS\s+)?(?!(?:ON|USING|INNER|LEFT|RIGHT|CROSS|JOIN|STRAIGHT_JOIN|NATURAL)\b)[`"]?(\w+))?/gi)]
+    .map(([, full, alias]) => ({ table: full.split('.').pop()!, alias }))
+    .filter((one) => table === undefined || one.table === table || one.alias === table);
+  const types = joined.flatMap((one) => [...(TABLE_MODELS.get(one.table) ?? [])].flatMap((model) => {
+    columnSqlType(model, name); // reads the types of the model
+    const columns = COLUMN_TYPES.get(model)!;
+    return columns.has(name.toLowerCase()) ? [columns.get(name.toLowerCase())] : [];
+  }));
+  return types.every((type) => type === types[0]) ? types[0] : undefined;
 }
 
 /**

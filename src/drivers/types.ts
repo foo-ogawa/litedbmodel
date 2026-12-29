@@ -255,6 +255,8 @@ export interface SelectPkeysOptions {
   pkeyColumns: string[];
   keyColumns: string[];
   keyValues: unknown[][];
+  /** Map of column name to SQL cast type */
+  sqlCastMap?: Map<string, string>;
   /** The model's default filter: its values are appended to `params`, its text ANDed after the key predicate */
   filter?: FilterClause;
 }
@@ -271,6 +273,33 @@ export interface FindByPkeysOptions {
   sqlCastMap?: Map<string, string>;
   /** The model's default filter: its values are appended to `params`, its text ANDed after the key predicate */
   filter?: FilterClause;
+}
+
+/**
+ * The primary keys a findById has, and the table they are of
+ * @internal
+ */
+export interface PkeyMatchOptions {
+  /** The model's table, or (`fromQuery`) the name its QUERY is bound to */
+  tableName: string;
+  fromQuery: boolean;
+  /** The name the statement has for it, in front of the key columns. Without one they stand alone, and nothing is joined */
+  ref?: string;
+  pkeyColumns: string[];
+  pkeyValues: unknown[][];
+  sqlCastMap?: Map<string, string>;
+}
+
+/**
+ * How a SELECT finds the rows of some primary keys: by a condition of its WHERE, or by a JOIN, whose values may be a
+ * member of the WITH clause. `params` are the values, in the first of the three that is there.
+ * @internal
+ */
+export interface PkeyMatch {
+  with?: string;
+  join?: string;
+  where?: string;
+  params: unknown[];
 }
 
 /**
@@ -304,8 +333,17 @@ export interface SqlBuilder {
    */
   buildSelectPkeys?(options: SelectPkeysOptions): SqlBuildResult;
 
+  /** The name a JOIN with the values of a composite key gives the table; undefined where they are not joined */
+  readonly compositePkeyAlias?: string;
+
   /**
-   * Build SELECT for findById with multiple primary keys
+   * Find the rows of primary keys, in the SELECT of findById
+   */
+  matchPkeys(options: PkeyMatchOptions): PkeyMatch;
+
+  /**
+   * Build SELECT for multiple primary keys
+   * @deprecated Not used by findById any more; kept for those who import a builder
    */
   buildFindByPkeys(options: FindByPkeysOptions): SqlBuildResult;
 
@@ -319,3 +357,13 @@ export interface SqlBuilder {
   buildReturning(tableName: string, columns: string[], alias?: string): string | undefined;
 }
 
+/** The SELECT of `buildFindByPkeys`, from what `matchPkeys` of the builder gives. @internal */
+export function selectOfPkeys(builder: SqlBuilder, options: FindByPkeysOptions): SqlBuildResult {
+  const alias = options.pkeyColumns.length > 1 ? builder.compositePkeyAlias : undefined;
+  const found = builder.matchPkeys({ ...options, fromQuery: false, ref: alias });
+  const params = [...found.params];
+  const filter = options.filter?.(params) ?? '';
+  if (!alias) return { sql: `SELECT ${options.selectColumn} FROM ${options.tableName} WHERE ${found.where}${filter}`, params };
+  const columns = options.selectColumn === '*' ? `${alias}.*` : options.selectColumn;
+  return { sql: `${found.with ? `WITH ${found.with} ` : ''}SELECT ${columns} FROM ${options.tableName} AS ${alias} ${found.join}${filter}`, params };
+}

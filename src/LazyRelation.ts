@@ -32,9 +32,9 @@
  * ```
  */
 
-import { DBModel } from './DBModel';
+import { DBModel, pageCountText } from './DBModel';
 import { putCondition, type ConditionObject } from './DBConditions';
-import { type Conds, createColumn, orderToString, condsToRecord } from './Column';
+import { type Conds, orderToString, condsToRecord } from './Column';
 import type { SelectOptions } from './types';
 import { getSqlCastMap } from './decorators';
 import { equalsAny, inferPgType, isDatetime, unnestDatetimesOf, unnestParam } from './drivers/pg-array-type';
@@ -45,7 +45,7 @@ import { equalsAny, inferPgType, isDatetime, unnestDatetimesOf, unnestParam } fr
 
 /** The PostgreSQL type of the keys that match `column` of `target`: declared, or inferred from the values. */
 function keyType(target: typeof DBModel, column: string, values: unknown[]): string {
-  return getSqlCastMap(target).get(column) ?? inferPgType(values);
+  return getSqlCastMap(target).get(column) ?? (values[0] instanceof Uint8Array ? 'bytea' : inferPgType(values));
 }
 
 /**
@@ -68,9 +68,15 @@ function unnestKeys(target: typeof DBModel, columns: string[], arrays: unknown[]
   return { sql: `unnest(${args.join(', ')})`, params, readsQuery };
 }
 
-/** A key as the text it is looked up by. A `Date` counts to the millisecond, which `String()` leaves out. */
+/**
+ * A key as the text it is looked up by. A `Date` counts to the millisecond, which `String()` leaves out. Bytes are their
+ * hexadecimal digits, marked as such: `String()` of a Buffer reads them as UTF-8, where different bytes can be the same text.
+ */
 function keyText(tuple: unknown[]): string {
-  return tuple.map(v => String(v instanceof Date ? v.getTime() : v)).join('\x00');
+  return tuple.map(v => {
+    if (v instanceof Uint8Array) return `\\x${Buffer.from(v).toString('hex')}`;
+    return String(v instanceof Date ? v.getTime() : v);
+  }).join('\x00');
 }
 
 // ============================================
@@ -286,6 +292,10 @@ export class LazyRelationContext {
       let uniqueValues: unknown[];
       if (sourceKeyValues.length > 0 && typeof sourceKeyValues[0] !== 'object') {
         uniqueValues = [...new Set(sourceKeyValues)];
+      } else if (sourceKeyValues[0] instanceof Uint8Array) {
+        // As they are: JSON has no bytes
+        const byText = new Map(sourceKeyValues.map(v => [keyText([v]), v]));
+        uniqueValues = [...byText.values()];
       } else {
         uniqueValues = [...new Set(sourceKeyValues.map(v => JSON.stringify(v)))].map(v => JSON.parse(v));
       }
@@ -409,7 +419,7 @@ export class LazyRelationContext {
     config: RelationConfig
   ): Promise<DBModel[]> {
     const conditions: ConditionObject = { ...config.conditions };
-    putCondition(conditions, targetKey, values);
+    putCondition(conditions, targetKey, TargetClass._keyList(targetKey, values));
 
     const options: SelectOptions = {};
     if (config.order) options.order = config.order;
@@ -431,11 +441,9 @@ export class LazyRelationContext {
     config: RelationConfig
   ): Promise<DBModel[]> {
     const baseConds = Object.entries(config.conditions || {}).map(([k, v]) => [k, v] as [string, unknown]);
-    // Convert string keys to Column objects for the IN clause
-    const targetColumns = targetKeys.map(k => createColumn(k, TargetClass.getTableName(), TargetClass.name));
     const condTuples: Conds = [
       ...baseConds,
-      [targetColumns, tuples],  // Composite key IN condition with Column[]
+      ['__tuple__', TargetClass._tupleIn(targetKeys, tuples)],
     ];
     
     // Convert Conds to ConditionObject using existing utility
@@ -578,7 +586,7 @@ export class LazyRelationContext {
     // Build CTE SQL using buildSelectSQL for the inner query
     const cteParams: unknown[] = [];
     const cteConditions: ConditionObject = { ...config.conditions };
-    putCondition(cteConditions, targetKey, values);
+    putCondition(cteConditions, targetKey, TargetClass._keyList(targetKey, values));
     const { sql: cteSql } = TargetClass.buildSelectSQL(
       TargetClass._withFilter(cteConditions),
       {
@@ -590,7 +598,7 @@ export class LazyRelationContext {
     // Build final query using cte option
     const finalParams: unknown[] = [];
     const { sql } = TargetClass.buildSelectSQL(
-      { __raw__: `_rn <= ${limit}` },
+      { __raw__: `_rn <= ${pageCountText('LIMIT', limit)}` },
       {
         tableName: 'ranked',
         cte: { name: 'ranked', sql: cteSql, params: cteParams },
@@ -618,16 +626,11 @@ export class LazyRelationContext {
     // Build CTE params and SQL
     const cteParams: unknown[] = [];
     
-    // Build composite IN clause placeholders
-    const tuplePlaceholders = tuples.map(() => {
-      const placeholders = targetKeys.map(() => '?').join(', ');
-      return `(${placeholders})`;
-    }).join(', ');
-    
     // Build CTE conditions (composite IN + additional conditions)
-    const inClause = `(${targetKeys.join(', ')}) IN (${tuplePlaceholders})`;
+    const inParams: unknown[] = [];
+    const inClause = TargetClass._tupleIn(targetKeys, tuples).compile(inParams);
     const cteConditions = TargetClass._withFilter({
-      __raw__: [inClause, tuples.flat()],
+      __raw__: [inClause, inParams],
       ...config.conditions,
     });
     
@@ -643,7 +646,7 @@ export class LazyRelationContext {
     // Build final query using cte option
     const finalParams: unknown[] = [];
     const { sql } = TargetClass.buildSelectSQL(
-      { __raw__: `_rn <= ${limit}` },
+      { __raw__: `_rn <= ${pageCountText('LIMIT', limit)}` },
       {
         tableName: 'ranked',
         cte: { name: 'ranked', sql: cteSql, params: cteParams },
