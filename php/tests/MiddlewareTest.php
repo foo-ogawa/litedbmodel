@@ -810,7 +810,7 @@ final class MiddlewareTest extends TestCase
         }
         $this->assertFalse((new MethodCall())->hasColumn('id'));
 
-        // The loop itself holds a little; hasColumn adds nothing to it.
+        // The loop itself may hold a little; hasColumn adds nothing to it.
         $peak = static function (callable $fn): int {
             $fn('name');
             $before = memory_get_usage();
@@ -823,7 +823,9 @@ final class MiddlewareTest extends TestCase
         };
         // memory_reset_peak_usage() is of PHP 8.2: on the floor, 8.1, the peak cannot be taken again. The same code runs there.
         if (\function_exists('memory_reset_peak_usage')) {
-            $this->assertSame($peak(static fn (string $n): bool => false), $peak($call->hasColumn(...)));
+            $loop = static fn (string $n): bool => false;
+            $peak($loop); // what PHP allocates once, for the first run, is taken before the two are compared
+            $this->assertLessThanOrEqual($peak($loop), $peak($call->hasColumn(...)));
         }
 
         $tenant = function ($model, callable $next, WhereCall $call): int {
