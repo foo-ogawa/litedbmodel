@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CASES } from './cases';
-import { DIALECTS, LANGS, type Dialect, type Expect, type Lang, type Step, type Value } from './model';
+import { DIALECTS, FAILS, LANGS, type Dialect, type Expect, type Lang, type Step, type Value } from './model';
 
 const out = process.argv[2];
 
@@ -40,7 +40,7 @@ const show = (v: unknown): string => JSON.stringify(v, (_, x) => (typeof x === '
 /** 1 つの結果を期待と照らす。合えば `undefined`、違えばその説明。 */
 function check(expect: Expect, got: Outcome | undefined, lang: Lang): string | undefined {
   if (got === undefined) return '結果が無い';
-  if ('fails' in expect) return got.e === undefined ? `失敗するはずが、${show(got.v)} が返った` : undefined;
+  if ('fails' in expect || expect.failsFor?.includes(lang) === true) return got.e === undefined ? `失敗するはずが、${show(got.v)} が返った` : undefined;
   if (lang === 'ts' && 'value' in expect && expect.tsFind !== undefined) {
     const found = got.find;
     return got.e === undefined && found !== undefined && found.e === undefined && JSON.stringify(got.v) === JSON.stringify(found.v) ? undefined : `find() の値 ${show(found?.e ?? found?.v)}、実際 ${show(got.e ?? got.v)}`;
@@ -55,7 +55,7 @@ function compare(steps: readonly Step[], got: readonly Outcome[], lang: Lang, pa
   return steps.flatMap((s, i): string[] => {
     const at = (what: string, problem: string | undefined): string[] => (problem === undefined ? [] : [`手順 ${path}${i + 1} ${what}: ${problem}`]);
     const g = got[i];
-    if (s.do === 'tx') return [...compare(s.steps, g.steps ?? [], lang, `${path}${i + 1}.`), ...at('トランザクション', check({ value: null }, g, lang))];
+    if (s.do === 'tx') return [...compare(s.steps, g.steps ?? [], lang, `${path}${i + 1}.`), ...at('トランザクション', check(s.steps.some((x) => x.do === 'call' && x.expect.failsFor?.includes(lang) === true) ? FAILS : { value: null }, g, lang))];
     return at(s.do === 'query' ? s.sql : s.entry, check(s.expect, g, lang));
   });
 }

@@ -52,6 +52,8 @@ function build(): boolean {
   // The generator takes the Go import path from the `go.mod` above its output; `build.ts` writes the whole one.
   mkdirSync(join(OUT, 'go'), { recursive: true });
   writeFileSync(join(OUT, 'go', 'go.mod'), 'module matrix\n');
+  // Read as CommonJS wherever the folder is: under conformance/ a `.ts` is an ES module.
+  writeFileSync(join(OUT, 'package.json'), '{ "type": "commonjs" }\n');
   writeFileSync(TSCONFIG, JSON.stringify({ compilerOptions: { experimentalDecorators: true }, include: [`${OUT}/**/*`, `${ROOT}/src/**/*`, `${ROOT}/conformance/**/*`] }));
   bundle(join(HERE, 'gen.ts'), join(TOOLS, 'gen.mjs'));
   const tsx = join(ROOT, 'node_modules', '.bin', 'tsx');

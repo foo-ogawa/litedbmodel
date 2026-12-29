@@ -14,7 +14,11 @@ export type Value = null | boolean | bigint | number | string | readonly Value[]
 export type Input = Readonly<Record<string, Value>>;
 
 /** 1 つの手順に期待する事。`perLang` は、言語で値が違うと決めた物（MySQL の FLOAT の 6 桁を超える値）だけに使う。 */
-export type Expect =
+export type Expect = ExpectOf & {
+  /** この言語では、呼び出しが失敗する（docs/usage.md の限りの表に在る物）。失敗しなくなったら、照らし合わせが知らせる。 */
+  readonly failsFor?: readonly Lang[];
+};
+type ExpectOf =
   /** `tsFind` は列の名前。書くと、TypeScript は `value` でなく、同じ行を `find()` で読んだ値と比べる（生成コードが DBModel を返すため）。 */
   | { readonly value: Value; readonly tsFind?: string }
   | { readonly fails: true }
