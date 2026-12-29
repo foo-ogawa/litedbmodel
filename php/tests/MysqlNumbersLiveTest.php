@@ -102,8 +102,7 @@ final class MysqlNumbersLiveTest extends TestCase
         }
     }
     /**
-     * A BIT column stores the text `0` as its byte, 48; a text compared with the integer 0 is equal to it without a
-     * number, so a `false` of a condition stays a text.
+     * A BIT column stores the text `0` as its byte, 48.
      */
     // @verifies COL-8-2
     public function testMySqlWritesAFalseThatABitColumnTakes(): void
@@ -144,13 +143,13 @@ final class MysqlNumbersLiveTest extends TestCase
 
         $changes = self::on($db, 'mysql', static function (): array {
             Leaves::writeSQL('INSERT INTO numbers_php (id, name, e) VALUES (?, ?, ?)', [6, 'abc', true]);
-            return [Leaves::executeSQL('SELECT e FROM numbers_php WHERE id = 6', [])[0]->e, Leaves::writeSQL('UPDATE numbers_php SET t1 = ? WHERE name = ? AND id = ?', [false, false, 6])];
+            return [Leaves::executeSQL('SELECT e FROM numbers_php WHERE id = 6', [])[0]->e, Leaves::runSQL('UPDATE numbers_php SET t1 = ? WHERE name = ? AND id = ?', [false, false, 6])];
         });
         // A written `true` is the number 1, which an ENUM takes as its first member.
         $this->assertSame(['0', 0], $changes);
     }
 
-    /** A written integer or `true` goes as a number; in a condition it stays a text. */
+    /** An integer or a boolean goes as a number: a BIT column takes it, and is found by it with an index and without. */
     // @verifies COL-8, COL-8-2
     public function testMySqlWritesAnIntegerThatABitColumnTakes(): void
     {
@@ -172,8 +171,8 @@ final class MysqlNumbersLiveTest extends TestCase
             Leaves::writeSQL("UPDATE numbers_php SET name = '7x' WHERE id = ?", [1]);
             return [
                 Leaves::executeSQL('SELECT id, flag, bits, wide FROM numbers_php WHERE flag = ? AND bits = ? AND wide = ?', [true, 7, PHP_INT_MAX])[0],
-                // A text is not equal to an integer of a condition that only begins it.
-                Leaves::executeSQL('SELECT COUNT(*) AS n FROM numbers_php WHERE name = ?', [7])[0]->n,
+                // By hand, a text is not equal to an integer of a condition that only begins it.
+                Leaves::executeRaw('SELECT COUNT(*) AS n FROM numbers_php WHERE name = ?', [7])->rows[0]->n,
             ];
         });
         $this->assertEquals([(object) ['id' => 1, 'flag' => 1, 'bits' => 7, 'wide' => PHP_INT_MAX], 0], $found);
@@ -290,7 +289,33 @@ final class MysqlNumbersLiveTest extends TestCase
         }
     }
 
-    /** In a comparison a number is equal to every text without one: the value stays a text there, wherever the comparison is. */
+    /** The digits of a number are other bits: 49 is the byte of '1', and 12594 the bytes of '12'. */
+    // @verifies COL-8-2, SQL-2
+    public function testABitColumnIsFoundByTheNumberItHolds_mysql(): void
+    {
+        $db = MiddlewareLiveTest::liveDrivers()['mysql'][1]();
+        foreach (['', ', KEY (flag), KEY (bits), KEY (wide)'] as $keys) {
+            $db->exec('DROP TABLE IF EXISTS numbers_php');
+            $db->exec("CREATE TABLE numbers_php (id INT PRIMARY KEY, flag BIT(1), bits BIT(8), wide BIT(16){$keys})");
+            foreach ([['flag', [true], [1, 4]], ['flag', [false], [2, 3]], ['flag', [true, false], [1, 2, 3, 4]], ['bits', [1], [1]], ['bits', [0], [3]], ['bits', [49, 0], [2, 3]], ['wide', [1], [1]], ['wide', [12], [3]], ['wide', [12, 12594], [3, 4]]] as [$column, $values, $ids]) {
+                $rest = array_values(array_diff([1, 2, 3, 4], $ids));
+                foreach (["/*v*/{$column} IN (/*[*/?/*]*/)" => $ids, "/*v*/{$column} NOT IN (/*[*/?/*]*/)" => $rest] + (count($values) === 1 ? ["{$column} = ?" => $ids, "{$column} <> ?" => $rest] : []) as $where => $want) {
+                    [$mark, $condition] = str_starts_with($where, '/*v*/') ? ['/*v*/', substr($where, 5)] : ['', $where];
+                    $given = [$mark === '' ? $values[0] : $values];
+                    $db->exec("REPLACE INTO numbers_php VALUES (1, b'1', 1, 1), (2, b'0', 49, 49), (3, b'0', 0, 12), (4, b'1', 48, 12594), (5, NULL, NULL, NULL)");
+                    $what = "{$where} " . json_encode($values) . $keys;
+                    $this->assertSame($want, array_column(self::on($db, 'mysql', static fn (): array => Leaves::executeSQL("{$mark}SELECT id FROM numbers_php WHERE {$condition} ORDER BY id", $given)), 'id'), $what);
+                    $this->assertSame(count($want), self::on($db, 'mysql', static fn (): int => Leaves::writeSQL("{$mark}DELETE FROM numbers_php WHERE {$condition}", $given)), $what);
+                    $this->assertSame([], array_intersect($want, $db->query('SELECT id FROM numbers_php')->fetchAll(\PDO::FETCH_COLUMN)), $what);
+                }
+            }
+        }
+    }
+
+    /**
+     * In a comparison a number is equal to every text without one: in a statement written by hand the value stays a text there, wherever
+     * the comparison is.
+     */
     // @verifies COL-8-2
     public function testAnIntegerOfAComparisonIsNotEqualToATextWithoutOne_mysql(): void
     {
@@ -304,7 +329,7 @@ final class MysqlNumbersLiveTest extends TestCase
             'INSERT INTO numbers_php (id) SELECT id FROM (SELECT id FROM numbers_php WHERE name = ?) v ON DUPLICATE KEY UPDATE wide = 9',
         ] as $sql) {
             $db->exec("REPLACE INTO numbers_php VALUES (1, 3, 'x')");
-            self::on($db, 'mysql', static fn (): int => Leaves::writeSQL($sql, [0]));
+            self::on($db, 'mysql', static fn (): int => Leaves::runSQL($sql, [0]));
             $this->assertSame([[3]], $db->query('SELECT CAST(wide + 0 AS SIGNED) FROM numbers_php')->fetchAll(\PDO::FETCH_NUM), $sql);
         }
     }
@@ -334,11 +359,15 @@ final class MysqlNumbersLiveTest extends TestCase
             'UPDATE numbers_php SET n = 123 WHERE NULLIF(name, ?) IS NULL',
         ] as $sql) {
             $db->exec("REPLACE INTO numbers_php VALUES (1, 0, '123'), (2, 0, '0123'), (3, 0, '123.0')");
-            self::on($db, 'mysql', static fn (): int => Leaves::writeSQL($sql, [$key]));
+            self::on($db, 'mysql', static fn (): int => Leaves::runSQL($sql, [$key]));
             $this->assertSame([[123], [0], [0]], $db->query('SELECT n FROM numbers_php ORDER BY id')->fetchAll(\PDO::FETCH_NUM), $sql);
         }
+        // A DELETE by hand that returns its rows deletes those it read.
+        $db->exec("REPLACE INTO numbers_php VALUES (1, 0, '123'), (2, 0, '0123'), (3, 0, 'x')");
+        $this->assertSame([1], array_column(self::on($db, 'mysql', static fn (): array => Leaves::executeRaw('DELETE FROM numbers_php WHERE name = ? RETURNING id', [123])->rows), 'id'));
+        $this->assertSame([2, 3], $db->query('SELECT id FROM numbers_php ORDER BY id')->fetchAll(\PDO::FETCH_COLUMN));
         // A greatest text is not the greatest number.
-        self::on($db, 'mysql', static fn (): int => Leaves::writeSQL('UPDATE numbers_php SET n = (SELECT MAX(w) FROM (SELECT ? AS w UNION ALL SELECT ?) v)', [9, 10]));
+        self::on($db, 'mysql', static fn (): int => Leaves::runSQL('UPDATE numbers_php SET n = (SELECT MAX(w) FROM (SELECT ? AS w UNION ALL SELECT ?) v)', [9, 10]));
         $this->assertSame([[9]], $db->query('SELECT DISTINCT n FROM numbers_php')->fetchAll(\PDO::FETCH_NUM));
     }
 }

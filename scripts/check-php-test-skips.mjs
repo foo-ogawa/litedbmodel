@@ -264,6 +264,7 @@ const LIVE_TESTS = [
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::testRedProofUnregisteredIsBytePassthrough',
   'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testABatchAndAListKeepEveryDigit',
   'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testABatchWithNanOrAnInfinityFails',
+  'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testABitColumnIsFoundByTheNumberItHolds_mysql',
   'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testABitColumnHoldsTheIntegerEveryStatementGivesIt_mysql',
   'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testACallTakesAnInteger_mysql',
   'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testAnIntegerOfAComparisonIsNotEqualToATextWithoutOne_mysql',

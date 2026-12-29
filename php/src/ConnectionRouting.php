@@ -1084,9 +1084,9 @@ final class RoutedConnection implements Connection
     }
 
     // @implements REQ-2
-    public function run(string $sql, array $params): RunInfo
+    public function run(string $sql, array $params, bool $byHand = false): RunInfo
     {
-        return $this->on(static fn (Connection $c): RunInfo => $c->run($sql, $params));
+        return $this->on(static fn (Connection $c): RunInfo => $byHand ? $c->run($sql, $params, true) : $c->run($sql, $params));
     }
 
     // @implements REQ-2

@@ -1155,11 +1155,11 @@ function isResendableStatement(string $sql): bool
 function rawExecute(ExecutionContext $ctx, string $sql, array $params = [], bool $write = false, ?string $db = null): RawResult
 {
     if (returnsRows($sql)) {
-        $rows = execute($ctx, $sql, $params, new StatementIntent($write || !isReadOnlyStatement($sql), $db));
+        $rows = execute($ctx, $sql, $params, new StatementIntent($write || !isReadOnlyStatement($sql), $db, false, ReadSpec::byHand()));
         return new RawResult($rows, count($rows));
     }
     try {
-        $info = run($ctx, $sql, $params, $db === null ? null : new StatementIntent(true, $db));
+        $info = run($ctx, $sql, $params, new StatementIntent(true, $db, false, ReadSpec::byHand()));
     } catch (\Throwable $e) {
         $ctx->ranByHand($sql, failed: true);
         throw $e;

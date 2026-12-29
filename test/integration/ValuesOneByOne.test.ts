@@ -1,6 +1,6 @@
 /**
  * Several values in one statement take the rows, and store the values, that each of them does alone: keys of `updateMany()` and
- * tuples that mix texts and numbers, lists beside a null or another condition, columns whose type the declaration does not say or
+ * tuples that mix texts and numbers, lists beside a null or another condition, ranges between a text and a number, columns whose type the declaration does not say or
  * that holds another one, and the keys of a relation.
  *
  * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
@@ -11,10 +11,11 @@ import { closeAllPools, column, DBModel, hasMany, Middleware, model } from '../.
 import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 type Family = 'bigint' | 'date' | 'datetime' | 'decimal' | 'float' | 'passthrough' | 'text';
-/** What a call takes: values of the column, or of it and of `n`, which is 1 in every row. */
-type Way = 'keys' | 'list' | 'other' | 'stored' | 'tuples';
+/** What a call takes: values of the column, or of it and of `n`, which is 1 in every row, or the ends of a range. */
+type Way = 'between' | 'keys' | 'list' | 'other' | 'stored' | 'tuples';
 
 const NEAR = ['1.5', '1.50000000000000001', '7', '7.00000000000000001'];
+const TEXTS = ['1.5', '7', '07', '70', '10'];
 const LONG = ['7', '9007199254740992', '9007199254740993'];
 const NOON = new Date(2026, 0, 2, 12, 4, 5);
 const CASES: [dialect: 'mysql' | 'postgres', type: string, family: Family, rows: string[], way: Way, values: unknown[], expected: string][] = [
@@ -33,6 +34,13 @@ const CASES: [dialect: 'mysql' | 'postgres', type: string, family: Family, rows:
   ['mysql', 'TIMESTAMP', 'datetime', ['2026-01-02 03:04:05', '2026-01-02 12:04:05', '2026-01-03 00:00:00'], 'keys', ['2026-01-02T12:04:05+09:00', '2026-01-03 00:00:00'], '1,3'],
   ['mysql', 'DATE', 'date', ['2026-01-02', '2026-01-03'], 'other', [NOON, NOON], '1'],
   ['mysql', 'BIGINT UNSIGNED', 'bigint', ['7', '18446744073709551614', '18446744073709551615'], 'list', ['18446744073709551614', null], '2'],
+  ['mysql', 'VARCHAR(40)', 'decimal', TEXTS, 'between', ['7', 7], '2,3'],
+  ['mysql', 'VARCHAR(40)', 'decimal', TEXTS, 'between', [1, '7'], '1,2,3'],
+  ['mysql', 'VARCHAR(40)', 'decimal', TEXTS, 'between', ['0', 7], '1,2,3'],
+  ['mysql', 'VARCHAR(40)', 'passthrough', TEXTS, 'between', ['1.5', 7], '1,2,3'],
+  ['mysql', 'DECIMAL(40,20)', 'decimal', NEAR, 'between', ['1.5', 7], '1,2,3'],
+  ['mysql', 'BIGINT', 'bigint', LONG, 'between', ['1.5', 9007199254740992n], '1,2'],
+  ['mysql', 'BIGINT', 'bigint', LONG, 'between', [9007199254740993n, 1e30], '3'],
   ['mysql', 'BIT(8)', 'passthrough', ['5', '7'], 'list', [5n], '1'],
   ['mysql', 'VARCHAR(40)', 'passthrough', ['7', '07', '8'], 'list', [7], '1,2'],
   ['mysql', "ENUM('a','b','1')", 'text', [], 'stored', ['1', 1, 'a'], '1,1,a'],
@@ -87,16 +95,16 @@ describe.skipIf(skipIntegrationTests).each([['mysql', mysqlConfig], ['postgres',
         expect(await ids('n = 9')).toBe(expected);
         return;
       }
-      const condition = (way === 'tuples' ? [[Row.v, Row.n], values.map((v) => [v, 1n])] : way === 'list' ? [Row.v, values] : ['n = ? AND v IN (?, ?)', [1, ...values]]) as never;
+      const condition = (way === 'tuples' ? [[Row.v, Row.n], values.map((v) => [v, 1n])] : way === 'list' ? [Row.v, values] : way === 'between' ? ['v BETWEEN ? AND ?', values] : ['n = ? AND v IN (?, ?)', [1, ...values]]) as never;
       expect((await Row.find([condition], { select: 'id', order: 'id' })).map((r) => String(r.id)).join()).toBe(expected);
       await Base.transaction(() => Row.update([condition], [[Row.n, 9n]] as never));
       expect(await ids('n = 9')).toBe(expected);
       await seed();
       await Base.transaction(() => Row.delete([condition]));
       expect(await ids('1 = 1')).toBe(rows.map((_, at) => String(at + 1)).filter((id) => !expected.split(',').includes(id)).join());
-      if (way !== 'other') return;
+      if (way !== 'other' && way !== 'between') return;
       await seed();
-      const not = ['n = ? AND v NOT IN (?, ?)', [1, ...values]] as never;
+      const not = (way === 'between' ? ['v NOT BETWEEN ? AND ?', values] : ['n = ? AND v NOT IN (?, ?)', [1, ...values]]) as never;
       expect((await Row.find([not], { select: 'id', order: 'id' })).map((r) => String(r.id)).join()).toBe(rows.map((_, at) => String(at + 1)).filter((id) => !expected.split(',').includes(id)).join());
     });
   });

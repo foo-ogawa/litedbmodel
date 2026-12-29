@@ -226,6 +226,9 @@ final class PreparedStatements
     /** @var array<string, array<int, array<int, int>>> on MySQL, {@see MysqlWrites::of()} of a statement by the count of its values, as keys. */
     private array $written = [];
 
+    /** Is the statement that runs one the application wrote by hand ({@see rawExecute()})? */
+    private bool $byHand = false;
+
     /** @var array<string, string> on SQLite, {@see StaticBundle::sqliteReals()} of a statement, by it and the places of its floats. */
     private array $reals = [];
 
@@ -310,8 +313,8 @@ final class PreparedStatements
     /**
      * Execute the statement of `$sql` with `$params`. PDO hands each value over as text, `false` as the empty
      * text and a float short of digits: `false` goes as `0`, as the other drivers bind it, and a float with all
-     * its digits ({@see StaticBundle::floatText()}). On MySQL, an integer or a boolean that is written goes as an
-     * integer. On SQLite, where a number is equal to its text in a column of numbers only, and not in an aggregate or a
+     * its digits ({@see StaticBundle::floatText()}). On MySQL, an integer or a boolean goes as an integer, but for one of a
+     * condition of a statement written by hand. On SQLite, where a number is equal to its text in a column of numbers only, and not in an aggregate or a
      * column of a view, every number goes as one.
      *
      * @param list<mixed> $params
@@ -320,8 +323,8 @@ final class PreparedStatements
     private function executed(string $sql, array $params): \PDOStatement
     {
         $given = $params;
-        // A BIT column of MySQL stores a text as its bytes. In a condition the value stays a text, for every text
-        // without a number is equal to the integer 0.
+        // A BIT column of MySQL stores a text as its bytes, and is searched by them in an index. In a condition written by hand,
+        // where the column is not known, the value stays a text: every text without a number is equal to the integer 0.
         $sqlite = $this->driver() === 'sqlite';
         $mysql = $this->driver === 'mysql';
         $params = \array_values($params);
@@ -329,7 +332,7 @@ final class PreparedStatements
         $reals = [];
         foreach ($params as $i => $value) {
             if (($sqlite || $mysql) && (\is_int($value) || \is_bool($value))
-                && ($sqlite || isset(($this->written[$sql][\count($params)] ??= \array_flip(MysqlWrites::of($sql, \count($params))))[$i]))) {
+                && ($sqlite || !$this->byHand || isset(($this->written[$sql][\count($params)] ??= \array_flip(MysqlWrites::of($sql, \count($params))))[$i]))) {
                 $integers[$i] = true;
             }
             if ($value === false) {
@@ -463,10 +466,12 @@ final class PreparedStatements
      * Run a statement whose rows are not read.
      *
      * @param list<mixed> $params
+     * @param bool|null $byHand the application wrote it; null for a part of the statement that runs, which is as that is
      */
     // @implements PERF-1-2
-    public function run(string $sql, array $params): RunInfo
+    public function run(string $sql, array $params, ?bool $byHand = null): RunInfo
     {
+        $this->byHand = $byHand ?? $this->byHand;
         $stmt = $this->executed($sql, $params);
         $info = RunInfo::of($this->pdo, $stmt);
         if ($stmt->columnCount() > 0) {
@@ -488,6 +493,7 @@ final class PreparedStatements
     // @implements GEN-12
     public function rows(string $sql, array $params, ?ReadSpec $spec = null): array
     {
+        $this->byHand = $spec !== null && $spec->byHand;
         if ($spec !== null && $spec->returning !== null) {
             return MysqlReturning::rows($this, $sql, $params, $spec->returning, $spec->binary);
         }
@@ -722,11 +728,12 @@ final class PreparedStatements
         if ($this->driver() === 'sqlite') {
             return $this->sqliteBinaryRead($sql, $params, $columns);
         }
-        $rows = $this->read($sql, $params, $fields);
+        $stmt = $this->executed($sql, $params);
+        $rows = $this->objects($sql, $stmt, $stmt->fetchAll(\PDO::FETCH_OBJ), $fields);
         if ($rows === [] || $this->driver !== 'mysql') {
             return $rows;
         }
-        foreach ($this->bytes[$sql] ??= $this->mysqlBytes($sql, $params, $columns) as $name) {
+        foreach ($this->bytes[$sql] ??= $this->mysqlBytes($sql, $stmt, $params, $columns) as $name) {
             foreach ($rows as $row) {
                 $v = $row->$name ?? null;
                 if (is_string($v)) {
@@ -741,7 +748,7 @@ final class PreparedStatements
     private const OF_ITS_OWN = '/(`(?:[^`]++|``)*+`|\'(?:[^\'\\\\]++|\\\\.|\'\')*+\'|"(?:[^"\\\\]++|\\\\.|"")*+")|\/\*(?!!).*?\*\/|(?:--(?=\s|$)|#)[^\n]*+|;|\b(?:SQL_CALC_FOUND_ROWS|SQL_BUFFER_RESULT|HIGH_PRIORITY)\b/is';
 
     /**
-     * Of `$columns` of the result of `$sql` on MySQL, the ones that hold bytes: of the character set `binary`, as a number is
+     * Of `$columns` of the result of `$sql` on MySQL, which `$ran`, the ones that hold bytes: of the character set `binary`, as a number is
      * too. The server says it of the statement itself, whatever its columns come from, and reads no row for it.
      *
      * @param list<mixed> $params
@@ -749,13 +756,13 @@ final class PreparedStatements
      * @return list<string>
      */
     // @implements GEN-12
-    private function mysqlBytes(string $sql, array $params, array $columns): array
+    private function mysqlBytes(string $sql, \PDOStatement $ran, array $params, array $columns): array
     {
         $at = [];
         $names = [];
-        for ($i = 0, $n = $this->stmts[$sql]->columnCount(); $i < $n; $i++) {
+        for ($i = 0, $n = $ran->columnCount(); $i < $n; $i++) {
             $names[] = "c{$i}";
-            $meta = $this->stmts[$sql]->getColumnMeta($i);
+            $meta = $ran->getColumnMeta($i);
             if ($meta !== false && in_array($meta['name'], $columns, true)) { // of two columns of one name, a row has the later one
                 $at[$meta['name']] = str_ends_with($meta['native_type'] ?? '', 'BLOB') || str_ends_with($meta['native_type'] ?? '', 'STRING') ? $i : null;
             }
@@ -853,11 +860,11 @@ final class TxConnectionAdapter implements Connection
     }
 
     // @implements TX-13
-    public function run(string $sql, array $params): RunInfo
+    public function run(string $sql, array $params, bool $byHand = false): RunInfo
     {
         $this->assertMayRun($sql);
         try {
-            return $this->tx->run($sql, $params);
+            return $this->tx->run($sql, $params, $byHand);
         } catch (\PDOException $e) {
             $this->failed($e);
             throw $e;
@@ -1098,10 +1105,10 @@ final class PdoDriver implements Connection
     }
 
     // @implements MW-4
-    public function run(string $sql, array $params): RunInfo
+    public function run(string $sql, array $params, bool $byHand = false): RunInfo
     {
         $this->replaceAbandoned();
-        return $this->stmts->run($sql, $params);
+        return $this->stmts->run($sql, $params, $byHand);
     }
 
     // @implements MW-4
@@ -1255,9 +1262,9 @@ final class PdoTxConnection
      * @param list<mixed> $params
      */
     // @implements MW-4
-    public function run(string $sql, array $params): RunInfo
+    public function run(string $sql, array $params, bool $byHand = false): RunInfo
     {
-        return $this->stmts->run($sql, $params);
+        return $this->stmts->run($sql, $params, $byHand);
     }
 
     /**
@@ -1631,14 +1638,24 @@ final class ReadSpec
      * @param list<string> $binary
      * @param array{model: string, columns: list<array{0: string, 1: mixed}>}|null $fields on PostgreSQL, the declared columns, of
      *        which a number or a boolean may be a `BIT`
+     * @param bool $byHand the application wrote the statement ({@see rawExecute()}): on MySQL a number of a condition goes as a text
      */
-    // @implements GEN-12
+    // @implements GEN-12, COL-8-2
     public function __construct(
         public readonly ?\stdClass $returning,
         public readonly array $binary,
         public readonly ?Cells $cells = null,
         public readonly ?array $fields = null,
+        public readonly bool $byHand = false,
     ) {
+    }
+
+    /** Of a statement written by hand. */
+    // @implements COL-8-2
+    public static function byHand(): ReadSpec
+    {
+        static $spec = new ReadSpec(null, [], null, null, true);
+        return $spec;
     }
 }
 
@@ -1751,11 +1768,12 @@ function run(ExecutionContext $ctx, string $sql, array $params, ?StatementIntent
     OpenRanges::$inFibers === [] || OpenRanges::check();
     $intent ??= StatementIntent::write();
     $conn = $ctx->connectionFor($intent);
+    $byHand = $intent->readSpec !== null && $intent->readSpec->byHand;
     if ($ctx->middleware->isEmpty()) {
-        return $conn->run($sql, $params);
+        return $byHand ? $conn->run($sql, $params, true) : $conn->run($sql, $params);
     }
     /** @var RunInfo */
-    return $ctx->middleware->wrap($sql, $params, $conn->run(...));
+    return $ctx->middleware->wrap($sql, $params, $byHand ? static fn (string $s, array $p): RunInfo => $conn->run($s, $p, true) : $conn->run(...));
 }
 
 /**

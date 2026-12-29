@@ -972,7 +972,10 @@ const WHOLE_TIME = /^(\d{4})-(0[1-9]|1[0-2])-(\d\d)[T ](\d\d):[0-5]\d(?::[0-5]\d
 
 /** Is `v` a number, or the text of one, that {@link AS_DECIMAL} keeps every digit of? The text of a zero is the year 2000 to a column of years. */
 // @implements SQL-2, COL-3
-export const fitsDecimal = (v: unknown): boolean => (typeof v === 'string' ? !/^0+$/.test(v) : typeof v === 'number') && digitsOf(v)?.every((n, i) => n <= [35, 30][i]) === true;
+export const fitsDecimal = (v: unknown): boolean => (typeof v === 'string' ? !/^0+$/.test(v) : typeof v === 'number') && hasFewDigits(v);
+/** Does {@link AS_DECIMAL} hold every digit of the number `v`? */
+// @implements SQL-2, COL-3
+const hasFewDigits = (v: unknown): boolean => digitsOf(v)?.every((n, i) => n <= [35, 30][i]) === true;
 
 /** {@link valuesIn} of key tuples. */
 // @implements SQL-2, FR-002-13, COL-3
@@ -1061,7 +1064,7 @@ function timesOfTuples(text: string, values: readonly unknown[], declared: (ref:
 
 /**
  * MySQL: `text`, a condition of several `?`, with what it compares as `DOUBLE`s written as what it compares exactly. It takes the texts of
- * numbers for `DOUBLE`s in a list, in a list of one tuple, and in a `BETWEEN` of a text and a number or of a DECIMAL column, though `=`, `>=` and `<=` of one text are exact.
+ * numbers for `DOUBLE`s in a list, in a list of one tuple, and in a `BETWEEN` of a text and a number, of a number with an exponent or of a DECIMAL column, though `=`, `>=` and `<=` of one text are exact.
  */
 // @implements SQL-2, COL-3
 function exactText(written: string, given: readonly unknown[], declared: (ref: string) => string | undefined): { text: string; values: unknown[] } {
@@ -1105,8 +1108,13 @@ function exactText(written: string, given: readonly unknown[], declared: (ref: s
     const decimal = isDecimal(type);
     const hasToken = list.some((v) => v instanceof DBToken);
     if (list.length === 0 || (hasToken && between === undefined) || list.some((v) => Array.isArray(v))) continue;
-    if (!(decimal && (hasToken || list.some((v) => typeof v === 'string'))) && !list.some((v) => isLongNumber(v) || placeInList(type)(v) === AS_TIME || (type === undefined && (isFraction(v) || isOffsetTime(v))))) continue;
-    const exact = between === undefined ? valuesIn(ref, declared(ref), list, not !== undefined, true, true) : { sql: not === undefined ? `(${ref} >= ? AND ${ref} <= ?)` : `(${ref} < ? OR ${ref} > ?)`, params: compared };
+    // Beside a number a text is one too: a column of texts would compare the one bound as a text and the other as a number.
+    const isMixed = between !== undefined && compared.some((v) => typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean');
+    if (!(decimal && (hasToken || list.some((v) => typeof v === 'string'))) && !list.some((v) => isLongNumber(between !== undefined && (typeof v === 'number' || typeof v === 'bigint') ? String(v) : v) || placeInList(type)(v) === AS_TIME || (type === undefined && (isFraction(v) || isOffsetTime(v))))) continue;
+    // MySQL reads a text that is no number as one here too, but not a day or an empty one.
+    const asNumber = (v: unknown): boolean => typeof v === 'string' && (hasFewDigits(v) || (decimal && digitsOf(v) === undefined && !/^\s*(?:\d+-\d|$)/.test(v)));
+    const [low, high] = compared.map((v) => (isMixed && asNumber(v) ? AS_DECIMAL : '?'));
+    const exact = between === undefined ? valuesIn(ref, declared(ref), list, not !== undefined, true, true) : { sql: not === undefined ? `(${ref} >= ${low} AND ${ref} <= ${high})` : `(${ref} < ${low} OR ${ref} > ${high})`, params: compared };
     const fixed = (items ?? '').split(',').map((v) => v.trim()).filter((v) => v !== '' && v !== '?');
     const beside = fixed.length === 0 ? exact.sql : `(${exact.sql} ${not === undefined ? 'OR' : 'AND'} ${ref} ${not === undefined ? 'IN' : 'NOT IN'} (${fixed.join(', ')}))`;
     append(out, [...values.slice(taken, first), ...exact.params]);

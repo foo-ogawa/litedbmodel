@@ -574,7 +574,9 @@ id: COL-8-2
 title: Integer and boolean parameters in PHP
 statement: >-
   In PHP, a parameter `false` is sent as a false value, 0 or the false of the database, not as an empty string.
-  On MySQL an integer or a boolean that is by itself the value of a column — in a `SET`, a row of `VALUES`, a column of the `SELECT` of
+  On MySQL every integer and boolean of a statement of the generated code is sent as a number, that of a condition too, as the other
+  languages send it. In SQL written by hand (`DBModel::execute`, `DBModel::query`), an integer or a boolean that is by itself the value
+  of a column — in a `SET`, a row of `VALUES`, a column of the `SELECT` of
   an `INSERT`, an `ON DUPLICATE KEY UPDATE`, or as what a `COALESCE`, `IFNULL`, `IF`, `CASE`, a `SELECT` in parentheses or an expression
   that gives its value back as it is (`NULLIF(?, NULL)`, `+?`, a `MAX`, `MIN` or `ANY_VALUE` of it alone) gives there — or an argument of
   a `CALL` is sent as a number, as the other languages send it. So is one that is a column of a derived table or a CTE whose name stands

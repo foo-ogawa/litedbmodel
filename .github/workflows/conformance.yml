@@ -350,8 +350,8 @@ jobs:
         # Declaration lines only — `$GITHUB_ENV` rejects anything that is not KEY=VALUE, so the
         # comments in livedb-gates.env cannot be piped through.
         run: grep -E '^[A-Z][A-Z0-9_]*=' livedb-gates.env >> "$GITHUB_ENV"
-      - name: Build the SCP dist artifact (consumed by the corpus generator)
-        run: npm run build:scp
+      - name: Build dist (consumed by the corpus generator and the README examples)
+        run: npm run build
       - name: Generate the live-DB corpus (pg+mysql bundles; cross-checked vs frozen)
         run: npm run conformance:gen:livedb
       - name: Run all 4 language live-DB legs against a SQLite file and real PG + MySQL
