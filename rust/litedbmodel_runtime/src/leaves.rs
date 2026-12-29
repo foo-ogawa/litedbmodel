@@ -582,13 +582,14 @@ pub fn execute_sql(mut payload: WireRow) -> Result<WireValue, BehaviorError> {
     // `int[][]` no cast can turn into json. Every other array is a list of SCALAR cells: PostgreSQL
     // binds it natively (`= ANY($1)`) and the MySQL / SQLite binders already JSON-encode it. Same
     // rule as TS `leaves.encodeParams`.
+    let mysql = ctx.driver().dialect() == "mysql";
     let value_params: Vec<Value> = params
         .iter()
         .map(|p| {
             let v = wire_to_value(p);
             match &v {
                 Value::Arr(items) if matches!(items.first(), Some(Value::Arr(_))) => {
-                    Value::Str(crate::value_codec::array_param_json(items, false))
+                    Value::Str(crate::value_codec::array_param_json(items, mysql))
                 }
                 _ => v,
             }

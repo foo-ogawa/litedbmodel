@@ -150,6 +150,36 @@ final class StaticBundle
     }
 
     /**
+     * The shortest digits that read back as the float. A cast to string keeps 14 of them, the `precision` of PHP.
+     */
+    public static function floatText(float $v): string
+    {
+        return is_finite($v) ? sprintf('%.*H', -1, $v) : (string) $v;
+    }
+
+    /**
+     * The params of a statement as PDO is to send them. It sends each as its text, which is short of digits for a float
+     * and empty for `false`.
+     *
+     * @param array<array-key, mixed> $params
+     * @return list<mixed>
+     */
+    public static function pdoValues(array $params): array
+    {
+        $values = array_values($params);
+        foreach ($values as $i => $v) {
+            if (is_float($v)) {
+                $text = self::floatText($v);
+                // Past 2^53, SQLite compares the digits of a whole number as an integer, which the float is not equal to.
+                $values[$i] = abs($v) >= 2 ** 53 && ctype_digit(ltrim($text, '-')) ? $text . '.0' : $text;
+            } elseif ($v === false) {
+                $values[$i] = 0;
+            }
+        }
+        return $values;
+    }
+
+    /**
      * Encode a flat scalar array to the Postgres array-literal text form (`{1,3}` /
      * `{"a","b"}`) PDO can bind to a single `= ANY($1)` placeholder. Elements are quoted +
      * escaped so text/uuid values (and empty `{}`) round-trip; PG coerces each element to the
@@ -165,7 +195,9 @@ final class StaticBundle
                 $parts[] = 'NULL';
             } elseif (is_bool($e)) {
                 $parts[] = $e ? 't' : 'f';
-            } elseif (is_int($e) || is_float($e)) {
+            } elseif (is_float($e)) {
+                $parts[] = self::floatText($e);
+            } elseif (is_int($e)) {
                 $parts[] = (string) $e;
             } else {
                 // Quote + escape backslashes and double-quotes (PG array-literal escaping).

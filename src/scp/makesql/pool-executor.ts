@@ -20,7 +20,9 @@
 import type { AsyncConnection, AsyncConnectionPool, Rows, RunInfo } from '../exec-context';
 import type { ResolvedConnectionConfig, PoolFactory, PoolCloser } from '../connection-routing';
 // MySQL parses no RETURNING — the write→re-select derivation lives in ONE place for all five runtimes.
-import { buildMysqlReselect, bindReselect, writtenRowCount, checkRecovered, keyedSelectSql, MYSQL_ER_DUP_ENTRY, type MysqlReselect } from './mysql-returning';
+import { buildMysqlReselect, bindReselect, writtenRowCount, checkRecovered, keyedSelectSql, narrowedSelect, MYSQL_ER_DUP_ENTRY, type MysqlReselect } from './mysql-returning';
+import { LITERAL_PLACEHOLDER, numbersWritten } from '../../drivers/MysqlHelper';
+import { noteBits } from '../coltype';
 import { guardLeasedClient, guardIdlePoolErrors, type LeasedClientLike } from '../../connection-errors';
 import { defaultLogger } from '../../drivers/types';
 
@@ -118,6 +120,8 @@ export interface MysqlFieldLike {
  * absent — they are float columns, whatever their values look like.
  */
 const MYSQL_INT_TYPES: ReadonlySet<string> = new Set(['TINY', 'SHORT', 'INT24', 'LONG', 'LONGLONG']);
+/** The column types of a result (LONGLONG, NEWDECIMAL) compared exactly only with a number literal. */
+const MYSQL_EXACT_KEY_TYPES: ReadonlySet<number> = new Set([8, 246]);
 
 /** The minimal `pg.Pool` surface we need: `query(text, values)` resolving `{ rows }`. */
 export interface PgPoolLike {
@@ -173,7 +177,7 @@ export interface PgOwnedPoolLike {
 }
 /** The pg `PoolClient`: parameterized `query`, and `release(destroy?)` back to the pool. */
 export interface PgPoolClientLike extends LeasedClientLike {
-  query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; rowCount?: number | null }>;
+  query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[]; fields?: readonly { readonly name: string; readonly dataTypeID: number }[]; rowCount?: number | null }>;
   release(destroy?: Error | boolean): void;
 }
 
@@ -182,7 +186,7 @@ function pgConnection(client: PgPoolClientLike): AsyncConnection {
   return {
     async execute(sql, params) {
       const r = await client.query(sql, params as unknown[]);
-      return r.rows as Rows;
+      return noteBits(r).rows as Rows;
     },
     async run(sql, params) {
       const r = await client.query(sql, params as unknown[]);
@@ -261,11 +265,16 @@ export async function mysqlReturning(conn: MysqlQueryLike, reselect: MysqlResele
     if (reselect.lockSql !== '') {
       // UPDATE…RETURNING: recover the written rows by the keys locked BEFORE the write (never by the
       // WHERE re-evaluated after it).
-      const locked = rowsOf((await conn.query(reselect.lockSql, bindReselect(reselect.lockBinds, bound, 0, 0)))[0]);
+      const [found, fields] = await conn.query(reselect.lockSql, bindReselect(reselect.lockBinds, bound, 0, 0));
+      const locked = rowsOf(found);
       await conn.query(reselect.writeSql, bound);
       if (locked.length === 0) return [];
       const keyValues = locked.flatMap((k) => reselect.keyCols.map((c) => (k as Record<string, unknown>)[c]));
-      const [rows] = await conn.query(keyedSelectSql(reselect, locked.length), keyValues);
+      // MySQL compares rows of one column as a list of values, so such a key is written as a number.
+      const [key] = (fields ?? []) as readonly { columnType?: number }[];
+      const exact = reselect.keyCols.length === 1 && MYSQL_EXACT_KEY_TYPES.has(key?.columnType ?? -1);
+      const item = exact ? LITERAL_PLACEHOLDER : '?';
+      const [rows] = await conn.query(keyedSelectSql(reselect, locked.length, item), keyValues);
       return checkRecovered(rowsOf(rows), locked.length, reselect.writeSql) as Rows;
     }
     if (reselect.anchorSql !== '') await conn.query(reselect.anchorSql);
@@ -283,7 +292,7 @@ export async function mysqlReturning(conn: MysqlQueryLike, reselect: MysqlResele
     // A write that wrote no row (an INSERT IGNORE that hit a conflict) returns nothing.
     const written = writtenRowCount(reselect.written, affected);
     if (written === 0) return [];
-    const [rows] = await conn.query(reselect.selectSql, bindReselect(reselect.binds, bound, lastId, affected));
+    const [rows] = await conn.query(...narrowedSelect(reselect, bindReselect(reselect.binds, bound, lastId, affected)));
     return checkRecovered(rowsOf(rows), written, reselect.writeSql) as Rows;
   };
   const [probe] = await conn.query('DO 0');
@@ -309,17 +318,18 @@ export async function mysqlReturning(conn: MysqlQueryLike, reselect: MysqlResele
  * write return the SAME rows: both reach the DB here.
  */
 function mysqlConnection(conn: MysqlPoolConnLike): AsyncConnection {
+  const written = numbersWritten(conn);
   return {
     async execute(sql, params) {
       const reselect = buildMysqlReselect(sql);
       if (reselect === null) {
-        const [raw] = await conn.query(sql, params as unknown[]);
+        const [raw] = await written.query(sql, params as unknown[]);
         return (Array.isArray(raw) ? raw : []) as Rows;
       }
-      return mysqlReturning(conn, reselect, params);
+      return mysqlReturning(written, reselect, params);
     },
     async run(sql, params) {
-      const [res] = await conn.query(sql, params as unknown[]);
+      const [res] = await written.query(sql, params as unknown[]);
       const h = res as { affectedRows?: number; insertId?: number };
       return { changes: h?.affectedRows ?? 0, lastInsertRowid: h?.insertId ?? 0 } as RunInfo;
     },

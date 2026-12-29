@@ -72,7 +72,17 @@ func TestTimeCellText(t *testing.T) {
 // A float in a JSON payload is the number it is, inside int64's range and outside it.
 func TestJSONPayloadKeepsAFloatOutsideInt64(t *testing.T) {
 	for in, want := range map[float64]string{7: "7", 1.5: "1.5", 1e20: "1e+20", -1e20: "-1e+20"} {
-		if got := string(appendJSON(nil, wire.WireFloat(in))); got != want {
+		if got := string(appendJSON(nil, wire.WireFloat(in), false)); got != want {
+			t.Errorf("appendJSON(%v): got %s, want %s", in, got, want)
+		}
+	}
+}
+
+// MySQL gets the digits of a fraction as a text, which a column of text keeps as they come: with an exponent only where
+// the text of a JS number has one.
+func TestMysqlDigitsOfAFloat(t *testing.T) {
+	for in, want := range map[float64]string{1.5: `"1.5"`, 1234567.5: `"1234567.5"`, 0.00001234: `"0.00001234"`, 1e-6: `"0.000001"`, 1e20: `"100000000000000000000"`, 1e21: `"1e+21"`, -1.5e-7: `"-1.5e-07"`} {
+		if got := string(appendJSON(nil, wire.WireFloat(in), true)); got != want {
 			t.Errorf("appendJSON(%v): got %s, want %s", in, got, want)
 		}
 	}

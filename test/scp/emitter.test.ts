@@ -439,6 +439,15 @@ describe('emitter — #132 row locks (a declared read may take FOR UPDATE / FOR 
     expect(bodyOf(emit('postgres', shared).source, 'lockedPosts')[0]).toContain('ORDER BY id ASC FOR SHARE"');
     expect(bodyOf(emit('postgres', unlocked).source, 'lockedPosts')[0]).toContain('ORDER BY id ASC"');
   });
+
+  it('refuses a `lock` beside a `view`: the clause would lock no row of the query', () => {
+    for (const dialect of ['postgres', 'mysql'] as const) {
+      for (const lock of ['update', 'share'] as const) {
+        const locked: EndpointSet = { locked: { ...EMIT_ENDPOINTS.postsOfAuthorView, lock } as EndpointSet['lockedPosts'] };
+        expect(() => emit(dialect, locked)).toThrow("emit: endpoint 'locked': 'lock' locks the rows of a table");
+      }
+    }
+  });
 });
 
 describe('emitter — #161 paging (a page position may be an INPUT)', () => {

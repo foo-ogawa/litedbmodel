@@ -339,6 +339,12 @@ class EmitContext {
 
   private read(name: string, endpoint: ReadEndpoint): Method {
     const model = endpoint.model;
+    if (endpoint.lock !== undefined && endpoint.view !== undefined) {
+      throw new Error(
+        `emit: endpoint '${name}': 'lock' locks the rows of a table, and this read is of its 'view', a query, whose rows it would leave unlocked. ` +
+          "Lock the rows first by an endpoint that reads the table itself, or write FOR UPDATE in the SQL of the 'view'.",
+      );
+    }
     const resolve = this.resolver(model);
     const baseTable = tableNameOf(model);
     // A QUERY view-model reads from the derived CTE alias; the projection types resolve against the

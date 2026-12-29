@@ -32,7 +32,7 @@ import {
   type SqlBundle,
 } from './write-bundle';
 import { compileRelationOp, type RelationDecl, type RelationKind, type RelationOp } from './relation';
-import { sqlTypeToMaterializeClass, keyArrayElemScalar, columnTypeResolverFromColumnMap, type BcScalar, type ColumnTypeResolver } from './coltype';
+import { UNCAST_SQL_TYPE, sqlTypeToMaterializeClass, keyArrayElemScalar, columnTypeResolverFromColumnMap, type BcScalar, type ColumnTypeResolver } from './coltype';
 import type { DialectName } from './dialect';
 import type { InsertManyBuildOptions } from './makesql/compile-crud';
 import type { UpdateManyBuildOptions } from '../drivers/types';
@@ -99,7 +99,7 @@ export const COLUMN_FAMILY_SQL_TYPE: Readonly<Record<string, string>> = {
  * caller that supplies its own metadata; a REAL/DECIMAL column is pinned the same way (the escape
  * hatch, unchanged from F1).
  */
-export const DEFAULT_UNCAST_SQL_TYPE = 'INTEGER';
+export const DEFAULT_UNCAST_SQL_TYPE = UNCAST_SQL_TYPE;
 
 /** Options for {@link deriveModelColumns}. */
 export interface DeriveColumnsOptions {

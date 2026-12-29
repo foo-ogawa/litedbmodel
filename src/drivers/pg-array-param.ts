@@ -74,11 +74,11 @@ function arrayTypedAs(specimen: string): string {
 
 /**
  * An array parameter of `arrayType` to `UNNEST`, holding values of `table`.`column`. A field of a NULL row
- * needs no privilege on the column, so a role that may only INSERT can use it.
+ * needs no privilege on the column, so a role that may only INSERT can use it. `fromQuery`: `table` is a CTE, which is no type.
  */
-export function pgUnnestArray(arrayType: string, table: string, column: string): string {
+export function pgUnnestArray(arrayType: string, table: string, column: string, fromQuery = false): string {
   if (arrayType !== DATETIME_ARRAY) return `?::${arrayType}`;
-  return arrayTypedAs(namesBuiltInType(table) ? `(SELECT ${column} FROM ${table} LIMIT 0)` : `(NULL::${quoted(table)}).${column}`);
+  return arrayTypedAs(fromQuery || namesBuiltInType(table) ? `(SELECT ${column} FROM ${table} LIMIT 0)` : `(NULL::${quoted(table)}).${column}`);
 }
 
 /**
@@ -119,6 +119,7 @@ function pgValueType(value: unknown): string {
   if (typeof value === 'bigint') return 'bigint';
   if (typeof value === 'boolean') return 'boolean';
   if (value instanceof Date) return 'timestamp';
+  if (value instanceof Uint8Array) return 'bytea';
   if (Array.isArray(value)) {
     const element = value.find((v) => v !== null && v !== undefined);
     if (element === undefined) return 'text[]';
@@ -135,6 +136,7 @@ function pgValueType(value: unknown): string {
 export function inferPgType(values: readonly unknown[]): string {
   const present = values.filter((v) => v !== null && v !== undefined);
   if (present.length === 0) return 'text';
+  if (present.some((v) => v instanceof Uint8Array)) return 'bytea';
   if (typeof present[0] === 'number') return pgNumberType(present);
   const type = pgValueType(present.find((v) => !Array.isArray(v) || v.some((e) => e !== null && e !== undefined)) ?? present[0]);
   if (!['int[]', 'bigint[]', 'numeric[]'].includes(type)) return type;
@@ -144,9 +146,10 @@ export function inferPgType(values: readonly unknown[]): string {
 /**
  * The values `column` has in the rows of a statement, as its one array parameter. An array of PostgreSQL holds no
  * lists: `UNNEST` and `ANY` take the elements of one for values of other rows. The lists a column of an array or JSON
- * type holds are text by now.
+ * type holds are text by now. Bytes are the hexadecimal text of a `bytea`, and so is a text beside them, as its UTF-8.
  */
 export function columnParam(column: string, values: unknown[]): unknown[] {
   if (values.some(Array.isArray)) throw listAsValue(column);
-  return values;
+  if (!values.some((v) => v instanceof Uint8Array)) return values;
+  return values.map((v) => (v === null || v === undefined ? null : `\\x${Buffer.from(v instanceof Uint8Array ? v : String(v)).toString('hex')}`));
 }

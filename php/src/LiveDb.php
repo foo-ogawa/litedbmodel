@@ -114,6 +114,9 @@ final class MysqlReselect
      *                                      nothing. That error IS the skipped conflict: MySQL rolls back only
      *                                      the statement, and the write returns []. No affected count is read
      *                                      and no lock is taken, so it holds under every isolation level.
+     * @param list<string>       $textKeys  the key columns of a batch re-select that reads them as text
+     *                                      ([] ⇒ none): {@see MysqlReturning::narrowedSelect} adds a condition
+     *                                      that compares their numbers exactly
      */
     public function __construct(
         public readonly string $writeSql,
@@ -126,6 +129,7 @@ final class MysqlReselect
         public readonly array $lockBinds = [],
         public readonly array $keyCols = [],
         public readonly bool $duplicateIsSkip = false,
+        public readonly array $textKeys = [],
     ) {
     }
 }
@@ -402,8 +406,9 @@ final class MysqlReturning
                 }
                 $reads[] = $readOf[$k];
             }
+            $text = preg_grep('/^JSON_UNQUOTE\(/i', $reads) !== [];
             return new MysqlReselect($writeSql, "SELECT {$cols} FROM {$table} WHERE (" . implode(', ', $keys) . ') IN (SELECT '
-                . implode(', ', $reads) . " FROM {$source}){$orderBy}", [new ReselectBind('json')], $written);
+                . implode(', ', $reads) . " FROM {$source}){$orderBy}", [new ReselectBind('json')], $written, textKeys: $text ? array_values($keys) : []);
         };
         // Recover a VALUES INSERT's rows by EVERY key column of EVERY row, each bound from its own param —
         // row r's column c (its INSERT column position) is param r * ncols + c (valuesRows). Keying a
@@ -530,6 +535,116 @@ final class MysqlReturning
     {
         $tuple = '(' . implode(', ', array_fill(0, count($reselect->keyCols), '?')) . ')';
         return $reselect->selectSql . '(' . implode(', ', array_fill(0, $rows, $tuple)) . ') ORDER BY ' . implode(', ', $reselect->keyCols);
+    }
+
+    /**
+     * The recovering SELECT of a batch write and the values it binds, when it needs more than
+     * {@see MysqlReselect::$selectSql} (mysql-returning.ts `narrowedSelect`); else null. MySQL compares a key
+     * read as text with a DECIMAL or BIGINT column as DOUBLE, which finds other keys too. So a key written as the
+     * text of a number is also named either by its number (exact for a numeric column) or by its text against the
+     * column's own text (CONCAT: an ENUM or SET, which a number would compare by its index). Only
+     * {@see isExactNumber()} texts are written into the SQL — a number's in both lists, so the statement binds no
+     * value per number (a server-side prepare binds 65,535 at most). Keys that are all integers below 2^53 in magnitude need
+     * none of this.
+     *
+     * @param  list<mixed> $binds
+     * @return array{string, list<mixed>}|null
+     */
+    public static function narrowedSelect(MysqlReselect $reselect, array $binds): ?array
+    {
+        if ($reselect->textKeys === []) {
+            return null;
+        }
+        if (self::isIntegerKeys((string) $binds[0], $reselect->textKeys)) {
+            return null;
+        }
+        $rows = json_decode((string) $binds[0], true, 512, JSON_BIGINT_AS_STRING);
+        if (!is_array($rows)) {
+            return null;
+        }
+        $marked = []; // the values of the `?`s of one list; both lists take them in the same order
+        $byNumber = [];
+        $byText = [];
+        $numbers = false;
+        foreach ($rows as $row) {
+            $items = [];
+            $texts = [];
+            foreach ($reselect->textKeys as $key) {
+                if (!is_array($row) || !array_key_exists($key, $row)) {
+                    return null;
+                }
+                // An integer below 2^53 in magnitude is compared exactly by the write's own comparison.
+                $exactInt = is_int($row[$key]) && $row[$key] > -(1 << 53) && $row[$key] < (1 << 53);
+                $value = is_int($row[$key]) ? (string) $row[$key] : $row[$key];
+                if (is_string($value) && self::isExactNumber($value)) {
+                    $items[] = $value;
+                    $texts[] = "'{$value}'";
+                    $numbers = $numbers || !$exactInt;
+                } elseif ($value === null || is_string($value) || is_bool($value)) {
+                    $items[] = '?';
+                    $texts[] = '?';
+                    $marked[] = is_bool($value) ? (int) $value : $value;
+                } else {
+                    return null; // not a value a placeholder says as the write read it
+                }
+            }
+            $byNumber[] = '(' . implode(', ', $items) . ')';
+            $byText[] = '(' . implode(', ', $texts) . ')';
+        }
+        if (!$numbers) {
+            return null;
+        }
+        $at = strpos($reselect->selectSql, ' WHERE ') + strlen(' WHERE ');
+        [$head, $tail] = [substr($reselect->selectSql, 0, $at), substr($reselect->selectSql, $at)];
+        // One column: the write's own predicate names a text or a date exactly, so only a number column is narrowed.
+        // A date must not be: MySQL reads a number of a list as a date only where every item of the list is one.
+        if (count($reselect->textKeys) === 1) {
+            $k = $reselect->textKeys[0];
+            $keyed = "(COERCIBILITY({$k}) < 5 OR COERCIBILITY(IFNULL({$k}, {$k})) < 5 OR {$k} IN (" . implode(', ', $byNumber) . '))';
+            return [$head . $keyed . ' AND ' . $tail, [...$marked, ...$binds]];
+        }
+        $concat = array_map(static fn (string $k): string => "CONCAT({$k})", $reselect->textKeys);
+        // Nor does it in a one-row list of several columns, so one row is compared column by column.
+        $numbered = count($byNumber) === 1
+            ? implode(' AND ', array_map(static fn (string $k, string $v): string => "{$k} = {$v}", $reselect->textKeys, $items))
+            : '(' . implode(', ', $reselect->textKeys) . ') IN (' . implode(', ', $byNumber) . ')';
+        $keyed = '((' . $numbered . ') OR (' . implode(', ', $concat) . ') IN (' . implode(', ', $byText) . '))';
+        return [$head . $keyed . ' AND ' . $tail, [...$marked, ...$marked, ...$binds]];
+    }
+
+    /**
+     * Is every value the JSON `$payload` gives a key column an integer below 2^53 in magnitude? Read from the text after each
+     * key (an unescaped quote cannot occur inside a JSON string), without decoding the payload. False also where the
+     * text does not say.
+     *
+     * @param list<string> $keys
+     */
+    private static function isIntegerKeys(string $payload, array $keys): bool
+    {
+        foreach ($keys as $key) {
+            if (!preg_match_all('/(?<!\\\\)"' . preg_quote($key, '/') . '":([^,}\]]*)/', $payload, $m)) {
+                return false;
+            }
+            foreach ($m[1] as $v) {
+                if (preg_match('/\A-?[0-9]{1,16}\z/', $v) !== 1 || abs((int) $v) >= 1 << 53) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Is `$text` a plain number a MySQL DECIMAL holds: one sign, ASCII digits, at most one point, no exponent
+     * and no blank, 65 digits at most, 30 of them decimals?
+     */
+    private static function isExactNumber(string $text): bool
+    {
+        if (preg_match('/\A[+-]?(?=\.?[0-9])([0-9]*)(?:\.([0-9]*))?\z/', $text, $m) !== 1) {
+            return false;
+        }
+        $decimals = strlen($m[2] ?? '');
+        return strlen($m[1]) + $decimals <= 65 && $decimals <= 30;
     }
 
     /**
@@ -703,7 +818,7 @@ final class MysqlReturningStatement extends \PDOStatement
                 }
             }
             $sel = $this->pdo->prepare(MysqlReturning::keyedSelectSql($this->returning, count($keys)));
-            $sel->execute($keyValues);
+            $sel->execute(StaticBundle::pdoValues($keyValues));
             return MysqlReturning::checkRecovered(array_values($sel->fetchAll(\PDO::FETCH_OBJ)), count($keys), $this->returning->writeSql);
         }
         if ($this->returning->anchorSql !== '') {
@@ -736,9 +851,17 @@ final class MysqlReturningStatement extends \PDOStatement
      */
     private function reselect(array $bound, int $lastInsertId, int $affected): array
     {
-        $sel = $this->reselectStmt ??= $this->pdo->prepare($this->returning->selectSql);
-        $sel->closeCursor(); // a reused statement must not re-execute with rows still pending
-        $sel->execute(MysqlReturning::bind($this->returning->binds, $bound, $lastInsertId, $affected));
+        $values = MysqlReturning::bind($this->returning->binds, $bound, $lastInsertId, $affected);
+        $narrowed = MysqlReturning::narrowedSelect($this->returning, $values);
+        if ($narrowed === null) {
+            $sel = $this->reselectStmt ??= $this->pdo->prepare($this->returning->selectSql);
+            $sel->closeCursor(); // a reused statement must not re-execute with rows still pending
+        } else {
+            // Its text holds the payload's numbers, so it is prepared per execution.
+            [$sql, $values] = $narrowed;
+            $sel = $this->pdo->prepare($sql);
+        }
+        $sel->execute($values);
         $rows = $sel->fetchAll(\PDO::FETCH_OBJ);
         return is_array($rows) ? array_values($rows) : [];
     }

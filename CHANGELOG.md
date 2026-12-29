@@ -5,6 +5,253 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.3.17] - 2026-12-30
+
+**上げる前に、次の 8 つを確かめる。**
+
+1. **PHP・Go の生成コードで PostgreSQL の `BYTEA` にバイト列を書いている場合は、値の渡し方を替える。この版でも、データが失われる場合がある**（下の「書き込みで、渡した値と違う値が」の節）。
+2. **MySQL の一括の書き込みを使う生成コードは、上げた後に生成し直す。**
+3. **MySQL の `DECIMAL` の列を `@column.decimal()` でない型で、`BIGINT` の列を `@column.bigint()` でない型で宣言している場合は、宣言を替える。** 替えないと、近い値の行を読み・書き替え・削除する場合が残る（下の「`DECIMAL` の列は」の節）。
+4. **バイト列（`Buffer`・`Uint8Array`）を書いていた表は、前の版で書いた行を直す**（下の「前の版で書いたバイト列の行」）。
+5. **MySQL の生成コードの一覧の条件に、小数が 31 桁以上の値（文字か、`1e-31` のような小さい数）を渡している場合は、1 件ずつの `=` の条件に替える。この版でも、名指していない、値が 0 の行に当たる**（削除なら、その行が消える。下の「MySQL の生成コードの一覧の条件」の節）。
+6. **MySQL の文字の列（`VARCHAR`・`CHAR`・`TEXT`）を数か真偽値と宣言している場合は、宣言を `@column.text()` に替える。`VARBINARY` の列では、値を 1 件ずつの `=` で渡す。この版でも、生成コードの一覧の条件が、名指していない行に当たる**（同じ節）。
+7. **TypeScript の `DBModel` で、2^53（9007199254740992）以上になり得る整数の鍵を `@column.number()` と宣言している場合は、`@column.bigint()` に替える。どのデータベースでも当たる。この版でも、読んだ行の鍵で、別の行を更新・削除する**（下の「大きい整数の鍵」の節）。
+8. **TypeScript の `DBModel` で、MySQL の日時の列に、時差の付いた日時の文字（`2026-01-02T09:00:00+09:00` など）を条件で渡している場合は、列を `@column.datetime()` と宣言し、値を左に置く `? IN (列1, 列2)`・`? NOT IN (列1, 列2)` と、文字で書いた 2 組以上の組の一覧は、列ごとの条件に分ける。この版でも、名指していない行に当たる**（削除なら、その行が消える。下の「時差の付いた日時の文字」の節）。
+
+### 大きい整数の鍵は `@column.bigint()` と宣言する（TypeScript の DBModel、全部の DB。この版では直っていない。2.3.16 も同じ）
+
+`@column.number()` と宣言した列は、JavaScript の数で読むので、2^53 より大きい整数が、近い値に丸まる場合がある。読んだ行の鍵で `update()`・`delete()` をするか、関連を読むと、エラーにならずに、丸めた値の行に当たる。64 ビットの ID を生成する表が、これに当たる。
+
+例: 主キーが 9007199254740992 と 9007199254740993 の 2 行が在る時、後の行を読んで、その鍵で `delete()` すると、前の行が消える。
+
+直し方: 鍵の列を `@column.bigint()` と宣言する。値は `bigint` になる（`JSON.stringify()` は、そのままでは `bigint` を文字にできない）。前の版が別の行を書き替えていないか、隣り合う値の鍵の行を確かめる。
+
+### MySQL の生成コードの一覧の条件（この版では直っていない。2.3.16 も同じ）
+
+- **値が 0 の行に当たる。** 一覧の値に、小数が 31 桁以上の値（文字か、`1e-31` のような小さい数）が在ると、名指していない、値が 0 の行も読み・書き替え・削除する。30 桁に丸めて比べるので、丸めた値の行にも当たる。避け方: その値は、1 件ずつの `=` の条件で渡す。
+- **文字の列を数と宣言すると、別の行に当たる。** `VARCHAR`・`CHAR`・`TEXT`・`VARBINARY` の列を `decimal()`・`bigint()`・`number()`・`boolean()` と宣言し（Go・Rust は `decimal()`）、文字の値を渡すと、`'001'` の条件が `'1'` や `'1.0'` の行も読み・書き替え・削除する。避け方: 文字の列は `text()` と宣言するか、値を 1 件ずつの `=` で渡す。`VARBINARY` の列は、`text()` と宣言すると `DBModel` の読みが失敗するので、1 件ずつの `=` で渡す。
+- **名指した行に当たらない。** `DECIMAL` の列の整数部が 36 桁以上の値の行と、`DOUBLE` の列の 1e35 以上・1e-30 未満の値の行は、検索・削除・関連から落ちる。整数部が 36 桁以上の値か 1e35 以上の値を含む一覧の `NOT IN` は、1 行も返さない。1e-30 未満の値を含む `NOT IN` は、その値の行を除かずに、値が 0 の行を除く場合がある。避け方: 値を 1 件ずつの `=`・`<>` で渡す。
+
+### `DECIMAL` の列は `@column.decimal()`、`BIGINT` の列は `@column.bigint()` と宣言する（MySQL、DBModel）
+
+次の時に、指定していない近い値の行も、読み・書き替え・削除する場合がある。
+
+- `DECIMAL` の列を `decimal()` でない型で、`BIGINT` の列を `bigint()` でない型で宣言し、有効 16 桁以上の値を、文字の一覧で条件にした時（`number()` では、型の検査を外して文字を渡した時）。
+- `DECIMAL`・`BIGINT` の列を `text()` か `number()` と宣言し、列に索引が無く、2^53 を超える鍵で `updateMany()` か、主キーが 2 列の `findById()` を呼んだ時。
+
+例: `DECIMAL(20,6)` の `amount` を `@column.text() amount?: string` と宣言すると、`[[Order.amount, ['12345678901.234561', '1.5']]]` は `12345678901.234562` の行にも当たる。
+
+探し方: `DECIMAL` と `BIGINT` の列を次の SQL で出し、モデルの宣言と見比べる。
+
+```sql
+SELECT table_name, column_name, column_type FROM information_schema.columns
+WHERE table_schema = DATABASE() AND data_type IN ('decimal', 'bigint')
+ORDER BY table_name, ordinal_position;
+```
+
+直し方: この版に上げて、宣言を `@column.decimal()`・`@column.bigint()` に替える。`decimal()` の値は、読む値も書く値も文字のままで、ほかのコードは変わらない。
+
+### MySQL の時差の付いた日時の文字（TypeScript の `DBModel`。次の 3 つは、この版では直っていない。2.3.16 も同じ）
+
+次の条件に、時差の付いた日時の文字（`2026-01-02T09:00:00+09:00` など）を渡すと、名指していない行に当たる場合がある（書き替えと削除でも同じ）。`@column.datetime()` と宣言した列に、一覧で渡す形は、正しい行に当たる。
+
+- **値を左に置く `? IN (列1, 列2)` と `? NOT IN (列1, 列2)`。** 避け方: 列ごとの条件に分ける。`IN` は、列ごとの `=` を `or()` でつなぐ。`NOT IN` は、列ごとの `<>` を、1 つずつの条件で並べる（全部を満たす行になる）。
+- **`@column.datetime()` でない型で宣言した日時の列（`@column.text()`・`@column.date()`・`@column.passthrough()` など）に、2 つ以上の値を一覧で渡す形。** 避け方: 列を `@column.datetime()` と宣言する。
+- **文字で書いた、2 組以上の組の一覧（`(at, id) IN ((?, ?), (?, ?))` と `NOT IN`）。** 避け方: `((at = ? AND id = ?) OR (at = ? AND id = ?))` と書く。`NOT IN` は、その全体を `NOT ( … )` で囲む。列で書く形（`[[Order.at, Order.id], 一覧]`）は、正しい行に当たる。
+
+1 つ目の形は、`Date` で渡しても避けられる。ただし、`Date` はプロセスの時間帯の時刻として比べるので、プロセスの時間帯が、データベースの接続の時間帯と同じ時に限る。違う時は、値 1 つの `=` に `Date` を渡した時と同じ行に当たる。
+
+### Fixed: MySQL の `DECIMAL`・`BIGINT` の列の条件が、指定していない近い値の行に当たる
+
+**TypeScript の DBModel**
+
+- 2 つ以上の値の一覧の条件（`find`・`count`・`update`・`delete` の `[列, 一覧]`・`in()`・`notIn()`・`IN (?)`・`dbIn()`・`dbCastIn()`・1 列の `dbTupleIn()`・`or()`・副問い合わせ・JOIN した表の列・別名を付けた列。`?` が 2 つ以上在る条件の中の `IN (?)` も）、`BETWEEN`、関連の読み込み、`updateMany()` の鍵で、条件に無い行を読み・書き替え・削除する場合があった。一覧は、渡した値のとおりに比べたうえで、数の列では数としても比べる。
+- 組が 1 つだけの一覧の条件（`[[Order.a, Order.b], [['1234567890123456789', '1']]]` と `(a, b) IN ((?, ?))`・`NOT IN`）に、有効 16 桁以上の数を文字で渡すと、`BIGINT` の列の近い値の別の行に当たっていた。列ごとの `=` と同じ行に当たる。
+- `update()`・`createMany()`・upsert・`updateMany()` の `returning` が、`DECIMAL` の鍵の近い値の行まで読み直して、失敗するか、書いていない行の鍵を返す場合があった。`VALUES` に複数の行を書いた SQL も同じ。書いた行の鍵だけを返す。
+- 指数の形の値（`'1e-31'` など）と、列が持てない桁数の値が、丸めた値の行に当たる場合があった。どの行にも当たらない（値 1 つの `=` と同じ）。2 列の鍵の条件・`findById()`・`updateMany()` の鍵で、列が持てない桁の値が別の鍵に丸まるのも直した。
+- 空の一覧を `? IN (列, …)` に渡すと、条件が消えていた（`delete` では、ほかの条件に合う行が全部消える）。
+- `update()`・`delete()` の `returning` は、条件の値の数の 2 乗の時間がかかっていた（1,000 件で約 39 ms が 7 ms になる）。
+
+**Python・PHP・Go・Rust の実行部**
+
+- `createMany`・upsert・`updateMany` の `returning`（`VALUES` に複数の行を書いた SQL を含む）が、`DECIMAL`・`BIGINT` の鍵の近い値の行まで読み直していた。直っていないのは、鍵を指数の形の文字（`1.2345E-7` など）か前後に空白の在る数の文字で渡した時、鍵に PHP の `float` を含む時、鍵に Rust の `Float` の絶対値が `1e-4` 未満の値を含む時。指数の形は、小数の形で渡す。
+- Go: MySQL で、`DELETE … RETURNING` が 200 行以上の時に壊れた値の行を返し、`UPDATE … RETURNING` が失敗していた。
+
+**替わる動き**
+
+- middleware が受け取る文では、一覧の値の `?` に `/*n*/` の印が付く（引数の値と型は変わらない）。`DECIMAL`・`BIGINT` と宣言した列に数の文字の鍵を渡した `updateMany()` と 2 列の `findById()` では、`/*l*/` の印も付き、鍵の値を 2 回か 3 回渡すため、引数の数が替わる。`?` が 2 つ以上在る条件に一覧を渡すと、`DECIMAL`・`BIGINT` の列では、一覧が `?, ?, …` に展開された文になる。
+- `DECIMAL`・`BIGINT` と宣言した列の一覧で、数の文字を含む物は、データベースに届く文が `列 IN (…) AND (COERCIBILITY(列) < 5 OR COERCIBILITY(IFNULL(列, 列)) < 5 OR 列 IN (…))` の形になり、値を 2 回渡す。列が、DB では文字・日付・時刻の列の時は、2.3.16 と同じ行に当たる。
+- 宣言の型が分からない列（文字で書いた条件の、JOIN した表・別名・副問い合わせの列と、`?` のほかの条件も在る文字の中の列）の一覧に、小数の在る数か有効 16 桁以上の数の文字、時差の付いた日時の文字が在る時も、`/*n*/` の印が付き、データベースに届く文は値を 2 回渡す。列が文字・日付・時刻・`YEAR` の時は、2.3.16 と同じ行に当たる（時差の付いた日時は、日時の列で正しい行に当たる）。索引は使い続ける。一覧 1,000 件の `find()`（表 20,000 行、索引在り）は、1.7〜4.9 ms が 2.3〜5.7 ms になる。10,000 件では、`DECIMAL` と 19 桁の `BIGINT` が約 1.5〜1.6 倍（13 ms が 20〜21 ms）、時差の付いた日時が約 4 倍（15 ms が 60 ms）になる。一覧でない条件（`price > ?` など）でも、値に小数の在る数か 16 桁以上の数の文字が在ると印だけが付く。データベースに届く文は変わらない。
+- 組が 1 つだけの一覧の条件に、16 文字以上の数の文字を渡すと、文が `(a, b) = (?, ?)`（`NOT IN` は `<>`）になる。引数は変わらない。
+- `DECIMAL` と宣言した `YEAR` の列の一覧は、2 桁の年の文字を、2.3.16 と同じ年の行に当てる。1〜2 桁の数か、数でない文字を含む一覧（`2024.00000000000001` のような、年に丸まる有効 16 桁以上の数を含む物を除く）には、年の整数の行を、渡した値のとおりに比べる条件が付く。
+- **`DECIMAL` の列の一覧は、正しく比べる分だけ遅くなる**（MySQL 8.0、`DBModel`）。
+
+| 操作 | 2.3.16 | 2.3.17 |
+|---|---|---|
+| `find()`、一覧 10,000 件（表 10,000 行） | 11.8 ms | 22.5 ms |
+| `find()`、一覧 1,000 件（表 10,000 行） | 1.7 ms | 2.8 ms |
+| `find()`、一覧 100 件（表 100,000 行） | 0.50 ms | 0.89 ms |
+| `update()`、一覧 1,000 件 | 3.1 ms | 4.3 ms |
+| `updateMany()`、1,000 行 | 4.6 ms | 5.0 ms |
+| `createMany()` の `returning`、1,000 行 | 6.5 ms | 8.7 ms |
+
+  数か `bigint` で渡した一覧と、`BIGINT` と宣言した列の、2^53 未満の整数の文字だけの一覧は、文も速さも、ほぼ変わらない。
+
+**直っていない物**（2.3.16 と同じ比べ方）
+
+- 列の前に計算が在る条件（`price + tax IN (?)` など）と、`NOT 列 IN (…)` の形。
+- 組が 1 つだけの一覧の条件で、組の中に関数や副問い合わせを書いた形（`(a, b) IN ((?, ABS(?)))` など）。`(a = ? AND b = ABS(?))` と書く。`NOT IN` は `NOT (a = ? AND b = ABS(?))` と書く。
+- 条件の文字の中に書いた、副問い合わせの `WHERE`・`ON` の直後と、`CASE` の `WHEN` の直後に在る、組が 1 つだけの一覧。上と同じに書く。
+- 宣言の型が分からない `DECIMAL` の列（文字で書いた条件の、JOIN した表・別名の列など）の、15 桁以下の整数の文字を含む一覧（`x.price IN (?, ?)` に `'7'`・`'8'`。数や `null` が混ざる時も。小数の在る数か 16 桁以上の数の文字も在れば、当たらない）は、`7.00000000000000001` の行にも当たる。`(x.price = ? OR x.price = ?)`、`NOT IN` は `NOT (x.price = ? OR x.price = ?)` と書く。
+- 1 つの条件の文字に、時差の付いた日時の値と、`DECIMAL` の列の一覧か、`BIGINT` の列の、文字に数か `null` が混ざる一覧が一緒に在る形（`price IN (?, ?) AND at >= ?` など）。条件を 2 つに分ける（`['price IN (?, ?)', [...]]` と `['at >= ?', ...]`）。
+- 値を左に置く `? IN (x.a, x.b)` で、列の型が分からない時（JOIN した表・別名の列）に、小数の在る数か 16 桁以上の数の文字を渡す形。`(x.a = ? OR x.b = ?)`、`NOT IN` は `NOT (x.a = ? OR x.b = ?)` と書く。
+- `DECIMAL` の列を `bigint()` と宣言し、2^53 未満の整数の文字の一覧を渡した時。
+- Python・PHP・Go・Rust の `returning` の読み直しは、小数の在る `DECIMAL` の鍵で、約 1.4×10^14 を超える整数の値と、その 0.01 違いの行を区別しない。
+
+**2.3.16 と替わるので、気を付ける物**: `DECIMAL`・`BIGINT` と宣言した列が、DB では文字の列の時、小数が 31 桁以上か 66 桁以上の数の文字を、`updateMany()` か 2 列の組の鍵にすると、その行は更新されない（2.3.16 では更新された）。
+
+次の 3 つも、2.3.16 と替わる（MySQL）。
+
+- `TIME` の列を数と宣言し、時刻でない数（`20240102` など）と文字を混ぜた一覧の `update()`・`delete()` は、失敗になる（どの行も書き替えない）。
+- 索引の在る `YEAR` の列を数と宣言し、日付・時刻の文字と数の文字を混ぜた `NOT IN` の `update()`・`delete()` は、失敗になる（どの行も書き替えない）。
+- 生成コードで、日付の列を `bigint()` と宣言した時の、2 列の鍵の upsert の `returning` は、型の違いの失敗でなく、0 件を返す（この宣言は、2.3.16 でも使えない）。
+
+### Fixed: 書き込みで、渡した値と違う値が、エラーにならずに保存される
+
+小数や大きい整数を MySQL に書いている場合、バイト列（`Buffer`・`Uint8Array`）を書いている場合と、**PHP の生成コードで小数を書いている場合（どの DB でも）**は、2.3.17 に上げる。
+
+- **PHP・Go の生成コードで PostgreSQL の `BYTEA` にバイト列を書いている場合は、値の渡し方を替える。この版でも、データが失われる。** PHP は、最初の `0x00` から後ろが無くなる。PHP と Go は、逆斜線（`0x5c`）を含むバイト列が、別のバイト列になる場合がある。条件（`=` など）に渡すと、別の行に当たる場合がある。16 進の文字で渡す（PHP は `'\\x' . bin2hex($bytes)`、Go は `\x` に `hex.EncodeToString(b)` をつなぐ）。書き込み・一括の書き込み・条件とも同じ。前の版で失われた分は、元に戻せない。
+- **MySQL の一括の書き込みを使う生成コードは、生成し直す。**
+- **バイト列を書いていた表は、前の版で書いた行を直す。** 版を上げても、前の版が JSON の文字で書いた行は、そのまま残る。その行は、バイト列の条件（`=` など）と、バイト列を鍵にした関連で、新しく書いた行と合わない。直し方は、下の「前の版で書いたバイト列の行」に書く。
+
+**MySQL の小数と大きい整数（TypeScript の `create()`・`createMany()`・upsert と、5 言語の生成コードの一括の書き込み。2.2.0 から 2.3.16）**
+
+- 小数が、末尾の桁の違う値で保存される場合があった（`0.09016994374947451` が `0.09016994374947453` など。0〜1 の乱数で約 1 割）。MySQL が、JSON の中の小数を約 16 桁までしか正しく読まないため。
+- 64 ビットに入らない整数と、`DECIMAL(65,30)` に入らない数（`2n ** 64n`、`1e35`、`1e-31` など）は、NULL か別の数になる場合があった。`NaN`・`Infinity` は NULL になっていた。
+- `updateMany()` は、2^53 を超える整数と、指数で書く数（`1e-7`、`1e300` など）を同じ列に書くと、整数の桁が落ちていた。これは 1 系の版にも在る。
+
+次の 3 つは SQL が生成コードの中に在るので、生成し直すと直る。ほかは、生成し直さなくても直る。
+
+- 一括の更新で、`@column.decimal()` の列の、整数部が 36 桁以上の値が NULL になっていた。
+- 一括の更新で、`@column.number()` の列の、約 1e35 以上の数が NULL に、2^63 以上の整数の値が別の数になり、約 1e-14 より小さい数の末尾の桁が落ちていた。
+- 一括の追加で、`@column.bigint()`・`@column.boolean()` の `BIT` の列に、数でなく文字の番号を書いていた（`5` が `53`）。
+
+渡した値のまま保存するか、列に入らない値なら、エラーになる。
+
+- **替わる動き**: MySQL の `create()`・`createMany()`・upsert（`DBModel`）と、生成した TypeScript の `createMany`・`updateMany`・upsert に `NaN`・`Infinity`・`-Infinity` を渡すと、NULL を保存せず、エラーになる。1.2 系では、前からエラーになる。列に入らない数も、NULL でなくエラーになる。
+- **替わる動き**: MySQL の文字の列に、`create()` で小数を書くと、`'1.500000000000000000000000000000'` でなく `'1.5'` になる。小数の在る `createMany()` は、これまでどおり小数が 30 桁の形になる。生成コードでは、`1e-7` のような小さい数が、`'0.0000001'` でなく指数の形（`'1e-7'`・`'1.00000000e-7'`）になる。指数の書き方は言語ごとに違う（Python は `1e-07`、PHP は `1.0e-7` など）。文字の列には文字を書く。
+- **替わる動き**（MySQL。生成し直さなくても替わる）: 自分で書いた SQL の `?` に小数の一覧を渡すと、要素が JSON の数でなく文字になる。`JSON_CONTAINS()` と `MEMBER OF()` のように JSON の型まで比べる式は、当たらなくなる。`JSON_TABLE()` で型を書いて読む。整数と文字の一覧は変わらない。
+- **替わる動き**（生成し直した一括の更新。`@column.number()` で宣言した列）: `BIT` の列に書くと、エラー（`Data too long`）になる。`@column.number()` のままだと、一括の追加は、これまでと同じく文字の番号を書く。MySQL の `BIT` の列は、`TINYINT`・`BIGINT` などの整数の列に替える（`@column.bigint()`・`@column.boolean()` で宣言すると、書けるが、読みがエラーになる）。`JSON` の列に数を書くと、エラーにならず、その数を保存する。`BIGINT UNSIGNED` など符号なしの整数の列に -0.5 より大きい負の小数（`-0.1` など）を書くと、エラーにならず、一括の追加と同じく 0 を保存する。
+- 64 ビットに入る整数だけの列と、文字だけの列は、`create()`・`createMany()` の SQL が変わらない。MySQL の `update()` で書いた値は、これまでも正しい。
+
+**バイト列（TypeScript の DBModel）**
+
+- `Buffer`・`Uint8Array` が、中身でなく JSON の文字（`{"type":"Buffer","data":[…]}`、`{"0":1,…}`）として保存される場合があった。MySQL の `create()`・`createMany()`・upsert と、PostgreSQL の `create()` と 1 行の upsert は、2.2.0 から。SQLite は、`update()`・`updateMany()` を含む全部の書き込みで、1 系の版にも在る。
+- PostgreSQL の `createMany()`・`updateMany()` は、型の宣言の無い列（`@column.passthrough()`）のバイト列でエラーになっていた。`bytea` として書く。
+
+- バイト列の列を関連（`hasMany` など）の鍵にすると、MySQL と SQLite は、SQL で直に入れた行を空で返し、PostgreSQL はエラー（`operator does not exist: bytea = jsonb`）になっていた。その鍵の行を返す。UTF-8 の文字にならない別々の鍵を、同じ鍵と見る誤りも直した。バイト列でない鍵の SQL は変わらない。
+
+**PHP の生成コードの小数と `false`（MySQL・PostgreSQL・SQLite。2.0 系から）**
+
+- 小数が、14 桁に丸められて保存されていた（`0.1 + 0.2` の `0.30000000000000004` が `0.3` になる。0〜1 の乱数では、ほぼ全部が替わる）。`php.ini` の `precision` が既定の 14 の時に当たる。1 件ずつの書き込みは 3 つの DB、一括の書き込みは PostgreSQL。条件の値も同じに丸めていた。元の値に戻る最短の桁で渡す。`precision` の設定に依らない。生成し直しは要らない。
+- **丸めて保存された値は、元に戻せない。** 元の値が別に在る時は、書き直す。
+- **替わる動き**: 前の版が丸めて保存した行は、同じ小数を `=` の条件に渡しても当たらなくなる。小数は、幅を持たせた条件で引く。
+- `false` は、空の文字で渡していた。MySQL と PostgreSQL ではエラーになり、SQLite では空の文字 `''` が保存されていた。`0` を渡す。SQLite の `''` の行は、`UPDATE users SET active = 0 WHERE active = ''` で直す。
+
+**Rust の生成コードの SQLite の一括の書き込みと、一覧の条件**: 2^63 以上の整数の値の小数（`1e19`、`1e300` など）が、2^63 になっていた。
+
+**直っていない物**: TypeScript の生成コードの、SQLite の一括の書き込みと一覧の条件は、1e118 以上と 1e-83 より小さい小数で、末尾の桁が替わる場合がある。better-sqlite3 11.5.0〜12.8.0 の中の SQLite が、JSON の中の数をそう読むため。DBModel の書き込みは当たらない。
+
+- PHP・Go の生成コード × PostgreSQL の `BYTEA`: 上のとおり。UTF-8 の文字にならないバイト列は、一部がエラーになる。Rust は、`BYTEA` の列への書き込みがエラーになる。TypeScript（`Uint8Array`）と Python（`bytes`）は正しい。
+- PHP の生成コード × MySQL の `BIT`: 1 件ずつの書き込みで、整数を渡すと文字の番号が保存される（`5` が `53`）。バイトの文字列で渡す（`BIT(8)` は `chr(5)`、`BIT(16)` は `pack('n', 5)`）。
+- `@column.number()` で宣言した MySQL の `BIT` の列: 生成コードの一括の追加で、文字の番号が保存される（5 言語）。整数の列に替えるか、`view` の中で `CAST(列 + 0 AS SIGNED)` として読み、`@column.bigint()` と宣言する（`BIT(64)` で一番上のビットが 1 の値は、負の数になる）。`DBModel` は `@column.custom()` で宣言する（README に例）。
+- PHP の生成コードの関連: 小数の列を鍵にすると、14 桁目より後だけが違う 2 つの鍵を、同じ鍵と見る。鍵には整数か文字の列を使う。
+- 4 バイトの小数の列（PostgreSQL の `REAL`、MySQL の `FLOAT`）を鍵にした関連: `0.1` のように 4 バイトでちょうど表せない値の鍵で、エラーにならずに子が空になる（`DBModel` で確認。前の版と同じ）。`DOUBLE PRECISION`・`DOUBLE` か、整数・文字の鍵にする。
+- 生成コードの読みがエラーになる宣言（前の版と同じ）: 小数の列の `@column.number()`、MySQL・SQLite の `BOOLEAN` の `@column.boolean()`、`BIT` の列、Python の MySQL・PostgreSQL と Rust の PostgreSQL の `@column.decimal()`。避け方は README に在る。
+- 生成コードの `@column.decimal()` の一括の書き込み（`createMany`・`updateMany`・upsert）は、PostgreSQL の `NUMERIC` の列で失敗する（前の版と同じ）。`create`・`update` で 1 件ずつ書く。Rust は、`decimal()` の一覧の条件も失敗する。
+- SQLite × 生成した TypeScript の一括の書き込み（`createMany`・`updateMany`・upsert）: `Infinity`・`-Infinity` は NULL で保存される（前の版と同じ）。`DBModel` は値のまま保存する。
+- SQLite × Go・Rust・PHP（生成コードと、直に書く SQL。前の版と同じ）: バイト列は `TEXT` の型で保存される。同じ書き方で書いた行は `=` の条件で見つかるが、別の道具や言語が `BLOB` の型で書いた行には当たらない（エラーなしで 0 行）。書く側と探す側を、同じ言語の同じ書き方にそろえる。
+- MySQL × 生成コードの `updateMany`（TypeScript・Python・PHP で確認。前の版と同じ）: `VARCHAR`・`CHAR`・`TEXT` の列を `@column.bigint()`・`@column.boolean()` と宣言すると、`5` が `5.000000000000000000000000000000`、`true` が `1.000000000000000000000000000000` で保存される。`@column.text()` と宣言し、文字を渡す。`DBModel` と、`create`・`update`・`createMany`・upsert は正しい。
+
+**前の版で書いたバイト列の行**: 中身を元に戻せる。直す前に、表の写しを取る。戻す処理は、版を上げた後に 1 回だけ流す。
+
+1. 直す行を探す。列に JSON の文字を正しい中身として入れている場合は、その行も見つかるので、除く。
+
+```sql
+-- SQLite
+SELECT id FROM files WHERE typeof(content) = 'text';
+-- MySQL
+SELECT id FROM files WHERE content LIKE '{"data": [%"type": "Buffer"}' OR content LIKE '{"0": %}' OR content = '{}';
+-- PostgreSQL
+SELECT id FROM files WHERE substring(content FROM 1 FOR 5) = convert_to('{"0":', 'UTF8') OR content = convert_to('{}', 'UTF8');
+```
+
+2. 見つけた行を読み、次の関数で戻した値を `update()` で書く。
+
+```ts
+import { isDeepStrictEqual } from 'node:util';
+
+function restore(value: unknown): Buffer {
+  const saved = JSON.parse(Buffer.isBuffer(value) ? value.toString() : String(value));
+  const bytes = Buffer.from(saved?.data ?? Object.values(saved ?? {}));
+  const written = [bytes, Uint8Array.from(bytes)].map((b) => JSON.parse(JSON.stringify(b)));
+  if (!written.some((w) => isDeepStrictEqual(w, saved))) throw new Error('前の版が書いたバイト列ではありません');
+  return bytes;
+}
+```
+
+前の版が書いた形でない値は、エラーになる。`{}` だけは、空の `Uint8Array` を書いた行と見分けられない。
+
+小数と、NULL になった数は、保存した値からは戻せない。
+
+**2.3.16 のままで避ける書き方（DBModel）**: MySQL の小数と大きい整数は、`String(v)` の文字で渡す。バイト列は、MySQL は `dbDynamic('UNHEX(?)', [buf.toString('hex')])`、PostgreSQL は `decode(?, 'hex')`、SQLite は `unhex(?)` で渡す。
+
+### Fixed: `findById()` が、`select` と `order` 以外の指定を、エラーにならずに落とす（TypeScript、全部の DB）
+
+`findById()` の 2 番目の引数の `forUpdate`・`forShare`・`limit`・`offset`・`join`・`joinParams`・`group`・`append`・`tableName`・`cte` が、SQL に出ていなかった。エラーは出ない。`forUpdate` を指定して読んでから更新する処理は、行のロックが無いまま動くので、同時の更新で片方が消える場合がある。0.19.0 から起きる。
+
+- これらの指定が、`find()` と同じく SQL に出る。指定が無い時と、`select`・`order` だけの時の SQL は変わらない。
+- **替わる動き**: これまで落ちていた指定が効くので、返る行が替わる。例: `User.findById({ values: [[1], [2], [3]] }, { limit: 1 })` は、これまで 3 件、これからは 1 件を返す。
+- **替わる動き**: `forUpdate`・`forShare` を指定した `findById()` は、書き込み用の接続で読む（`find()` と同じ）。
+- **替わる動き**: `forUpdate` と `forShare` を両方渡すと失敗する（`find()` と同じ）。これまでは両方とも無視していた。
+- **替わる動き**: SQLite の `findById()` に `forUpdate`・`forShare` を渡すと、文を送る前に失敗する。SQLite には行のロックが無い。書き込みのトランザクションの始め方で守る。
+- モデルに宣言した `order` と `group` は、これまでどおり `findById()` には付かない。
+- MySQL と SQLite で、主キーが 2 列以上のモデルの `select`・`group` に、主キーの列を名前だけで書くと、これまでどおり失敗する（列があいまい）。表の名前を付けて書く: `join` も `tableName` も無い時は `t.id`、`join` が在る時は `items.id`（モデルの表の名前）。`tableName` を指定した時は、名前だけで書ける。
+- `tableName` で表に別名を付けて `join` する時、主キーと同じ名前の列が JOIN した表に在ると、列があいまいで失敗する（`find()` と同じ）。`tableName` を指定しなければ失敗しない。
+
+### Fixed: `QUERY` のモデルの `findById()` が、`QUERY` でなく、モデルの名前の表を読む（TypeScript、全部の DB）
+
+`QUERY` を持つモデルと同じ名前の表が在ると、エラーなしで、その表の行を返していた。無い時は、表が無い失敗になっていた。`find()` と同じく、`QUERY` の行を読む。
+
+### Fixed: `QUERY` のモデルや `cte` の読みで、`forUpdate` が効かないのにエラーにならない（TypeScript、PostgreSQL・MySQL）
+
+データベースは、文の `FOR UPDATE`・`FOR SHARE` を、その文が直に読む表の行にだけ使い、`WITH` などの内側の表の行はロックしない。このため、`QUERY` のモデルの `find()`・`findOne()`・`reload(true)` と、`cte` の名前を `tableName` に書いた読みは、ロックを指定しても、ロックが無いまま動いていた。
+
+- **替わる動き**: これらの読みに `forUpdate`・`forShare` を指定すると、文を送る前に失敗する。`findById()` も同じ。直し方は 2 つ: 元の表のモデルで先に行をロックする（`await User.find([[User.id, ids]], { forUpdate: true })`）か、`QUERY` の SQL の中に `FOR UPDATE` を書く。
+- 表のモデルの読みと、SQL の中に `FOR UPDATE` を書いた `QUERY` の動きは変わらない。
+- `bc generate` に渡す宣言で、`view` と `lock` を一緒に書いた読みは、生成する時に失敗する（5 言語）。生成済みのコードは変わらない。ロックは効いていないので、書き方を直して生成し直す。
+
+### Fixed: PostgreSQL の `BIT(n)` の列を数と宣言すると、違う数で読む（TypeScript の DBModel）
+
+- `BIT(n)` の列を `@column.bigint()`・`@column.number()` と宣言して読むと、ビットの文字を 10 進の数として読んでいた（値 5 が 101 になる）。ビットの表す数で読む。`@column.boolean()` は、`BIT(1)` の 1 を `true`、0 を `false` で読む。`@column.text()`・`@column.decimal()` の列と、`execute()` の行は変わらない。
+- 効くのは `DBModel` の読みだけである。生成コードの読みは、2.3.16 と同じくエラーになる。
+- 書く時は、これまでと同じく `@column.text()` で宣言し、ビットの文字を渡す（数と宣言したまま書くと、データベースの失敗になる）。
+- **替わる動き**: `VARBIT` の列とビットの配列を、数・真偽値か、その一覧（`intArray()` など）と宣言したモデルは、読むと失敗する。これまでは、ビットの文字を 10 進の数として返していた。その列を `@column.text()` で宣言する。列を指定しない `find()` も失敗する。
+
+### Fixed: MySQL の時差の付いた日時の一覧
+
+- MySQL で、`@column.datetime()` と宣言した列に、時差の付いた日時の文字を一覧で渡した時の結果を正しくした（`DBModel`）。
+
+### Changed
+
+- `pgTimeAfter()`・`sqliteTimeAfter()`・`mysqlTimeAfter()` の単位と、`@hasMany` の `limit`（MySQL・SQLite。親ごとの件数）に、決まった値だけを受け付けるようにした（TypeScript）。単位は、型に在る 4 つの語（大文字と小文字は区別しない）、`limit` は 0 以上の安全な整数。受け付けない値は、文を送る前に失敗する。
+- `pgDayAfter()` に 2 つ目の引数（間隔）を渡した時の返り値は、`DBImmediateValue` でなく `DBDynamicValue` になる。使える間隔は変わらない。
+- 接続の設定（`charset`・`queryTimeout`・`searchPath`）には、外から受け取った値を渡さない。
+
+### Documentation
+
+- SQLite の文字の列（`TEXT` で作った `DECIMAL` の列など）に数を書くと、15 桁になる。桁を残すには、文字で渡す。
+
 ## [2.3.16] - 2026-12-28
 
 ### Fixed: 1 つの値の代わりに一覧やオブジェクトが渡ると、指定していない行に当たる場合がある（TypeScript、全部の DB）

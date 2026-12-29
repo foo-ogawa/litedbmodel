@@ -18,9 +18,11 @@
 package litedbmodel_runtime
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -341,7 +343,8 @@ func (c *scpMysqlConn) returning(ctx context.Context, rs *mysqlReselect, args []
 	if written == 0 {
 		return &memRows{cols: []string{}}, nil
 	}
-	rows, err := c.queryViaStmt(ctx, rs.selectSQL, bindReselect(rs.binds, args, lastID, affected))
+	selectSQL, selectArgs := narrowedSelect(rs, bindReselect(rs.binds, args, lastID, affected))
+	rows, err := c.queryViaStmt(ctx, selectSQL, selectArgs)
 	if err != nil {
 		return nil, err
 	}
@@ -442,6 +445,9 @@ type mysqlReselect struct {
 	// That error IS the skipped conflict: MySQL rolls back only the statement, and the write returns no
 	// rows. No affected count is read and no lock is taken, so it holds under every isolation level.
 	duplicateIsSkip bool
+	// textKeys are the key columns of a batch re-select that reads them as text (nil ⇒ none):
+	// [narrowedSelect] adds a condition that compares their numbers exactly.
+	textKeys []string
 	// before runs the SELECT BEFORE the write. Only a DELETE needs it: its rows are gone once it has
 	// run, so the pre-image IS the written row set.
 	before bool
@@ -697,7 +703,13 @@ func buildMysqlReselect(sql string) (*mysqlReselect, error) {
 			}
 			reads[i] = read
 		}
-		return &mysqlReselect{writeSQL: writeSQL, selectSQL: fmt.Sprintf(
+		var textKeys []string
+		for _, read := range reads {
+			if strings.HasPrefix(strings.ToUpper(read), "JSON_UNQUOTE(") {
+				textKeys = keys
+			}
+		}
+		return &mysqlReselect{writeSQL: writeSQL, textKeys: textKeys, selectSQL: fmt.Sprintf(
 			"SELECT %s FROM %s WHERE (%s) IN (SELECT %s FROM %s)%s",
 			cols, table, strings.Join(keys, ", "), strings.Join(reads, ", "), source, orderBy,
 		), binds: []reselectBind{{kind: "json"}}, written: written}, nil
@@ -908,6 +920,159 @@ func bindReselect(binds []reselectBind, args []driver.NamedValue, lastID, affect
 	return out
 }
 
+// exactNumberRe is a plain number: one sign, ASCII digits, at most one point, no exponent and no blank.
+var exactNumberRe = regexp.MustCompile(`^[+-]?([0-9]*)(?:\.([0-9]*))?$`)
+
+// isExactNumber reports whether text is a plain number a MySQL DECIMAL holds: 65 digits at most, 30 of them
+// decimals. Only such a text is written into a SQL.
+func isExactNumber(text string) bool {
+	m := exactNumberRe.FindStringSubmatch(text)
+	if m == nil {
+		return false
+	}
+	digits, decimals := len(m[1])+len(m[2]), len(m[2])
+	return digits > 0 && digits <= 65 && decimals <= 30
+}
+
+// integerKeys reports whether every value the JSON payload gives a key column is an integer below 2^53 in magnitude. It reads
+// the text after each key (an unescaped quote cannot occur inside a JSON string), without decoding the payload, and
+// is false also where the text does not say.
+func integerKeys(payload []byte, keys []string) bool {
+	for _, key := range keys {
+		name, found := []byte(`"`+key+`":`), false
+		for from := 0; ; {
+			at := bytes.Index(payload[from:], name)
+			if at < 0 {
+				break
+			}
+			at += from
+			from = at + len(name)
+			if at > 0 && payload[at-1] == '\\' {
+				continue
+			}
+			end := from
+			if end < len(payload) && payload[end] == '-' {
+				end++
+			}
+			magnitude, digits := int64(0), 0
+			for ; end < len(payload) && payload[end] >= '0' && payload[end] <= '9' && digits <= 16; end++ {
+				magnitude, digits = magnitude*10+int64(payload[end]-'0'), digits+1
+			}
+			if digits == 0 || digits > 16 || magnitude >= 1<<53 || end == len(payload) || (payload[end] != ',' && payload[end] != '}') {
+				return false
+			}
+			found = true
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// narrowedSelect is the recovering SELECT of a batch write and the values it binds (mysql-returning.ts
+// narrowedSelect). MySQL compares a key read as text with a DECIMAL or BIGINT column as DOUBLE, which finds
+// other keys too. So a key written as the text of a number is also named either by its number (exact for a
+// numeric column) or by its text against the column's own text (CONCAT: an ENUM or SET, which a number would
+// compare by its index). Numbers are written into the SQL, so the statement binds no more values for them. Keys
+// that are all integers below 2^53 in magnitude need none of this.
+func narrowedSelect(rs *mysqlReselect, args []driver.NamedValue) (string, []driver.NamedValue) {
+	if len(rs.textKeys) == 0 {
+		return rs.selectSQL, args
+	}
+	var payload []byte
+	switch p := args[0].Value.(type) {
+	case string:
+		payload = []byte(p)
+	case []byte:
+		payload = p
+	default:
+		return rs.selectSQL, args
+	}
+	if integerKeys(payload, rs.textKeys) {
+		return rs.selectSQL, args
+	}
+	var records []map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(payload))
+	decoder.UseNumber()
+	if decoder.Decode(&records) != nil {
+		return rs.selectSQL, args
+	}
+	var bound []driver.Value // the values of the `?`s of one list; both lists take them in the same order
+	byNumber, byText := make([]string, len(records)), make([]string, len(records))
+	numbers, texts := make([]string, len(rs.textKeys)), make([]string, len(rs.textKeys))
+	found := false
+	for r, record := range records {
+		for i, key := range rs.textKeys {
+			value, ok := record[key]
+			if !ok {
+				return rs.selectSQL, args
+			}
+			// An integer below 2^53 in magnitude is compared exactly by the write's own comparison.
+			exactInt := false
+			if n, isNumber := value.(json.Number); isNumber {
+				if !isExactNumber(n.String()) {
+					return rs.selectSQL, args
+				}
+				integer, err := n.Int64()
+				exactInt = err == nil && integer > -(1<<53) && integer < 1<<53
+				value = n.String()
+			}
+			if text, isText := value.(string); isText && isExactNumber(text) {
+				numbers[i], texts[i] = text, "'"+text+"'"
+				found = found || !exactInt
+				continue
+			}
+			switch value.(type) {
+			case nil, bool, string:
+				numbers[i], texts[i] = "?", "?"
+				bound = append(bound, value)
+			default:
+				return rs.selectSQL, args
+			}
+		}
+		byNumber[r] = "(" + strings.Join(numbers, ", ") + ")"
+		byText[r] = "(" + strings.Join(texts, ", ") + ")"
+	}
+	if !found {
+		return rs.selectSQL, args
+	}
+	head, tail, _ := strings.Cut(rs.selectSQL, " WHERE ")
+	named := func(lists ...[]driver.Value) []driver.NamedValue {
+		var values []driver.NamedValue
+		for _, list := range lists {
+			for _, v := range list {
+				values = append(values, driver.NamedValue{Ordinal: len(values) + 1, Value: v})
+			}
+		}
+		return values
+	}
+	// One column: the write's own predicate names a text or a date exactly, so only a number column is narrowed.
+	// A date must not be: MySQL reads a number of a list as a date only where every item of the list is one.
+	if len(rs.textKeys) == 1 {
+		key := rs.textKeys[0]
+		query := fmt.Sprintf("%s WHERE (COERCIBILITY(%s) < 5 OR COERCIBILITY(IFNULL(%s, %s)) < 5 OR %s IN (%s)) AND %s", head,
+			key, key, key, key, strings.Join(byNumber, ", "), tail)
+		return query, named(bound, namedToValues(args))
+	}
+	concat := make([]string, len(rs.textKeys))
+	for i, key := range rs.textKeys {
+		concat[i] = "CONCAT(" + key + ")"
+	}
+	// Nor does it in a one-row list of several columns, so one row is compared column by column.
+	numbered := "(" + strings.Join(rs.textKeys, ", ") + ") IN (" + strings.Join(byNumber, ", ") + ")"
+	if len(records) == 1 {
+		equal := make([]string, len(rs.textKeys))
+		for i, key := range rs.textKeys {
+			equal[i] = key + " = " + numbers[i]
+		}
+		numbered = strings.Join(equal, " AND ")
+	}
+	query := fmt.Sprintf("%s WHERE ((%s) OR (%s) IN (%s)) AND %s", head,
+		numbered, strings.Join(concat, ", "), strings.Join(byText, ", "), tail)
+	return query, named(bound, bound, namedToValues(args))
+}
+
 // drainRows materializes a driver.Rows into memory and closes it — the DELETE pre-image must be read
 // BEFORE the delete runs on the same connection (a live cursor would block the write).
 func drainRows(rows driver.Rows) (*memRows, error) {
@@ -921,6 +1086,12 @@ func drainRows(rows driver.Rows) (*memRows, error) {
 				break
 			}
 			return nil, err
+		}
+		// The bytes of a cell are the driver's own buffer, which the next read on the connection overwrites.
+		for i, v := range buf {
+			if b, ok := v.([]byte); ok {
+				buf[i] = bytes.Clone(b)
+			}
 		}
 		out = append(out, buf)
 	}

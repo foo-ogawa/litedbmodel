@@ -215,10 +215,39 @@ final class Leaves
                     // the SAME conversion the imperative paths use ({@see StaticBundle::pgArrayLiteral}).
                     return StaticBundle::pgArrayLiteral($p);
                 }
-                return $json($p);
+                return $json($dialect === 'mysql' ? self::mysqlNumbers($p) : $p);
             },
             array_values($params),
         );
+    }
+
+    /**
+     * A list — or a row or a key of it — for the JSON of MySQL, with each fraction as its digits in a text, which MySQL
+     * reads exactly. Out of a JSON number it reads one to about 16 digits, and so stores another number. NaN and the
+     * infinities, which it has no value for, stay what no JSON text holds.
+     *
+     * @param array<array-key, mixed> $values
+     * @return array<array-key, mixed>
+     */
+    private static function mysqlNumbers(array $values): array
+    {
+        foreach ($values as $k => $v) {
+            if (is_float($v)) {
+                if (is_finite($v)) {
+                    $values[$k] = StaticBundle::floatText($v);
+                }
+            } elseif (is_array($v)) {
+                $values[$k] = self::mysqlNumbers($v);
+            } elseif ($v instanceof \stdClass) {
+                foreach ($v as $field) {
+                    if (is_float($field)) {
+                        $values[$k] = (object) self::mysqlNumbers((array) $v);
+                        break;
+                    }
+                }
+            }
+        }
+        return $values;
     }
 
     /** @var array{0: ExecutionContext, 1: string}|null the ambient binding (context + dialect), or null. */

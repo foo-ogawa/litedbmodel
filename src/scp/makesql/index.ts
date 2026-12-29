@@ -79,7 +79,7 @@ export {
   mysqlUpdateManyJson,
   sqliteUpdateManyJson,
   mysqlJsonTableColumn,
-  rowsHaveDbToken,
+  rowsBeyondJson,
 } from './json-batch';
 
 // Write descriptor → makeSQL statement, batch plan derivation, and the live async 1-tx runtime.

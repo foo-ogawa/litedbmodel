@@ -2,7 +2,7 @@
  * litedbmodel - Condition Builder
  */
 
-import { DBToken, DBSubquery, DBExists, asOperand, listItem, replacePlaceholders, type SqlCastFormatter } from './DBValues';
+import { DBToken, DBSubquery, DBExists, asOperand, castOfList, comparedItems, oneTupleIsExact, replacePlaceholders, splitAtPlaceholders, type SqlCastFormatter } from './DBValues';
 
 // ============================================
 // Types
@@ -29,6 +29,13 @@ export function countPlaceholders(text: string): number {
 /** What stands between the column of a condition and its `?`, at the end of the text before it, and at the start of the one after it. */
 const COLUMN_BEFORE = /([\p{L}_][\p{L}\p{N}_$]*)[`"]?\s*(?:<=>|<>|!=|<=|>=|=|<|>|(?:NOT\s+)?(?:LIKE|(BETWEEN)|IN\s*\())\s*$/iu;
 const COLUMN_AFTER = /^\s*(?:<=>|<>|!=|<=|>=|=|<|>)\s*(?:[`"]?[\p{L}_][\p{L}\p{N}_$]*[`"]?\.)*[`"]?([\p{L}_][\p{L}\p{N}_$]*)/u;
+
+/** A `?` compared with a list of columns, and that list after it. */
+const REVERSED_LIST = /\?\s*(?:NOT\s+)?IN\s*\(\s*[`A-Za-z_]/i;
+const COLUMNS_AFTER = /^\s*(?:NOT\s+)?IN\s*\(\s*((?:`?\w+`?\.)?`?\w+`?(?:\s*,\s*(?:`?\w+`?\.)?`?\w+`?)*)\s*\)/i;
+
+/** The column, as written, whose list a `?` at the end of this text opens. */
+const LIST_BEFORE = /((?:`?\w+`?\.)?`?\w+`?)\s+(?:NOT\s+)?IN\s*\(\s*$/i;
 
 /** The `?`s of a condition: how many there are, and what is compared with those up to `end`, where the text says it. */
 export interface Compared {
@@ -167,12 +174,12 @@ export class DBConditions {
 
     // Handle __exists__ special key for EXISTS/NOT EXISTS subquery
     if (key === '__exists__' && value instanceof DBExists) {
-      return value.compile(params);
+      return value.compile(params, undefined, formatter);
     }
 
     // Handle __subquery__ special key for IN/NOT IN subquery
     if (key === '__subquery__' && value instanceof DBSubquery) {
-      return value.compile(params);
+      return value.compile(params, undefined, formatter);
     }
 
     // Handle __raw__ special key for raw SQL conditions
@@ -185,7 +192,7 @@ export class DBConditions {
         if (value.length === 2 && typeof value[0] === 'string' && Array.isArray(value[1])) {
           const [sql, rawParams] = value as [string, unknown[]];
           params.push(...rawParams);
-          return sql;
+          return oneTupleIsExact(sql, rawParams, formatter);
         }
         // Multiple raw conditions - join with AND
         const rawParts = value.filter(v => typeof v === 'string') as string[];
@@ -240,7 +247,7 @@ export class DBConditions {
         return '1 = 0'; // Always false
       }
 
-      const placeholders = value.map((v) => listItem(v, params, '?', formatter));
+      const placeholders = comparedItems(value, params, formatter?.columnCast?.(key), formatter);
       return `${key} IN (${placeholders.join(', ')})`;
     }
 
@@ -270,6 +277,21 @@ export class DBConditions {
         `condition '${key}' has ${placeholderCount} placeholder(s) but ${valueCount} value(s)`
       );
     }
+    key = oneTupleIsExact(key, Array.isArray(value) ? value : [value], formatter);
+    // A list written with other items beside a `?` is compared as a list, whatever the number of values.
+    const listed = !/\(\s*\?\s*\)\s*\)?\s*$/.test(key);
+    const cast = formatter?.listPlaceholder === undefined ? undefined : formatter.columnCast?.(key);
+    // Only one value per `?`: an array for a lone `?` is the list idiom below, an empty one included.
+    if (formatter?.listPlaceholder !== undefined && REVERSED_LIST.test(key) && (Array.isArray(value) ? value.length : 1) === placeholderCount) {
+      // `? IN (a, b)` compares the value with each column: it has the columns' type where all of them are written so.
+      const pieces = splitAtPlaceholders(key);
+      return (Array.isArray(value) ? value : [value]).reduce<string>((text, item, i) => {
+        const casts = COLUMNS_AFTER.exec(pieces[i + 1])?.[1].split(',').map((column) => formatter.columnCast?.(column.trim()));
+        const exact = casts !== undefined && casts.every((one) => formatter.listPlaceholder!('0.5', one) !== '?');
+        const [placeholder] = comparedItems([item], params, exact ? casts[0] : undefined, formatter, '?', true);
+        return `${text}${placeholder}${pieces[i + 1]}`;
+      }, pieces[0]);
+    }
     if (Array.isArray(value)) {
       // A single `?` receiving an array is the `IN (?)` list idiom
       // (e.g. sql`${Col} IN (?)` or `col.notIn([...])`): expand the lone
@@ -281,8 +303,21 @@ export class DBConditions {
         // rather than the invalid `IN ()` or a `?` with no bound param. No params pushed.
         return replacePlaceholders(key, () => 'NULL');
       }
+      // In a condition of several `?`, mysql2 would spread a list as quoted texts: one that must be written as
+      // numbers is spread here, compared with the column written before it.
+      const typed = formatter?.listPlaceholder;
+      if (placeholderCount > 1 && typed !== undefined && value.some(Array.isArray)) {
+        const pieces = splitAtPlaceholders(key);
+        return value.reduce<string>((text, item, i) => {
+          const column = Array.isArray(item) && item.length > 1 ? LIST_BEFORE.exec(pieces[i])?.[1] : undefined;
+          const cast = column === undefined ? undefined : castOfList(item as unknown[], formatter?.columnCast?.(column), formatter);
+          const spread = cast !== undefined && (item as unknown[]).some((one) => typed(one, cast) !== '?');
+          const items = comparedItems(spread ? (item as unknown[]) : [item], params, cast, formatter);
+          return `${text}${items.join(', ')}${pieces[i + 1]}`;
+        }, pieces[0]);
+      }
       // Every value in its place, in the order they are bound; an SQL value is its text there.
-      const items = value.map((v) => listItem(v, params, '?', formatter));
+      const items = comparedItems(value, params, cast, formatter, '?', listed || value.length > 1);
       if (placeholderCount === 1 && value.length !== 1) {
         const expanded = items.join(', ');
         return replacePlaceholders(key, () => expanded);
@@ -291,6 +326,9 @@ export class DBConditions {
         let next = 0;
         return replacePlaceholders(key, () => items[next++]);
       }
+    } else if (cast !== undefined && listed) {
+      const [placeholder] = comparedItems([value], params, cast, formatter, '?', true);
+      return replacePlaceholders(key, () => placeholder);
     } else {
       // Single placeholder
       params.push(value);

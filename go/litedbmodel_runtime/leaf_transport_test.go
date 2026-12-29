@@ -504,18 +504,18 @@ func TestGroupChildrenLeavesItsInputAlone(t *testing.T) {
 		}
 		return out
 	}
-	before := string(appendJSON(nil, wire.WireListOf(parents)))
+	before := string(appendJSON(nil, wire.WireListOf(parents), false))
 	first := group(wirePosts([2]int64{10, 1}))
-	want := string(appendJSON(nil, first))
+	want := string(appendJSON(nil, first, false))
 
 	group(wirePosts([2]int64{11, 1}, [2]int64{12, 2}))
 	row := first.AsList().Got.ElemRow(0).Got.Entries()
 	_ = append(row, wire.WireField{Key: "x", Val: wire.WireInt(1)})
 
-	if got := string(appendJSON(nil, first)); got != want {
+	if got := string(appendJSON(nil, first, false)); got != want {
 		t.Errorf("the first graph changed:\n got %s\nwant %s", got, want)
 	}
-	if got := string(appendJSON(nil, wire.WireListOf(parents))); got != before {
+	if got := string(appendJSON(nil, wire.WireListOf(parents), false)); got != before {
 		t.Errorf("the parents changed:\n got %s\nwant %s", got, before)
 	}
 }
@@ -539,7 +539,7 @@ func TestInferPgArrayType(t *testing.T) {
 		{[]wire.WireValue{wire.WireNull(), i(1)}, "text[]"},
 	} {
 		if got := inferPgArrayType(c.items); got != c.want {
-			t.Errorf("inferPgArrayType(%s) = %s, want %s", appendJSON(nil, wire.WireListOf(c.items)), got, c.want)
+			t.Errorf("inferPgArrayType(%s) = %s, want %s", appendJSON(nil, wire.WireListOf(c.items), false), got, c.want)
 		}
 	}
 }

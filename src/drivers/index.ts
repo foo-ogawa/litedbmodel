@@ -18,6 +18,8 @@ export type {
   UpdateManyBuildOptions,
   SelectPkeysOptions,
   FindByPkeysOptions,
+  PkeyMatchOptions,
+  PkeyMatch,
   SqlBuildResult,
 } from './types';
 export { defaultLogger } from './types';

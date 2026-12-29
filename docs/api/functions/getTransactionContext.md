@@ -6,7 +6,7 @@
 function getTransactionContext(): TransactionContext | undefined;
 ```
 
-Defined in: [DBModel.ts:86](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L86)
+Defined in: [DBModel.ts:87](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L87)
 
 Get current transaction context (if in a transaction)
 

@@ -21,7 +21,9 @@
  */
 
 import { DBToken } from '../../DBValues';
+import { UNCAST_SQL_TYPE, sqlTypeToBcScalar } from '../coltype';
 import { encodeJsonParam, mysqlJsonRead, mysqlKeyRead, type ColumnTypes } from './json-array';
+import { isInt64, mysqlNumber } from '../../drivers/MysqlHelper';
 import type { Dialect } from './handler';
 import type { MakeSQL } from './makesql';
 import { takeScope, type ScopeFragment } from '../../drivers/types';
@@ -29,33 +31,72 @@ import { takeScope, type ScopeFragment } from '../../drivers/types';
 /** MySQL/SQLite batch dialects. */
 export type JsonArrayDialect = 'mysql' | 'sqlite';
 
-/** True if any row carries a DBToken value (can't be JSON-encoded → v1 fallback). */
-export function rowsHaveDbToken(rows: Record<string, unknown>[], columns: string[]): boolean {
+/** True if any row carries a DBToken value or bytes (can't be JSON-encoded → v1 fallback). */
+export function rowsBeyondJson(rows: Record<string, unknown>[], columns: string[]): boolean {
   for (const r of rows) {
     for (const c of columns) {
-      if (r[c] instanceof DBToken) return true;
+      if (r[c] instanceof DBToken || r[c] instanceof Uint8Array) return true;
     }
   }
   return false;
 }
 
 /**
+ * The type `JSON_TABLE` reads a column of numbers as: the first that holds every value of it as it is, or `undefined`
+ * where the column has another value than a number or a boolean, or no one type holds them all. `JSON_TABLE` gives NULL for
+ * a value its column does not hold (or another number, for an integer past 64 bits), where the same value bound as a `?` is
+ * stored or refused.
+ */
+function numericType(col: string, rows: Record<string, unknown>[]): string | undefined {
+  let [some, int64, integer, decimal, double] = [false, true, true, true, true];
+  for (const r of rows) {
+    const v = r[col];
+    if (v === null || v === undefined) continue;
+    some = true;
+    if (typeof v === 'number') {
+      const size = Math.abs(v);
+      if (Number.isInteger(v) && size < 2 ** 63) continue;
+      int64 = false;
+      // Below 1e21 a number is written without an exponent. It has at most 17 digits: from 1e-13 up, none is beyond the 30th decimal.
+      if (!Number.isInteger(v) || size >= 1e21) integer = false;
+      if (!(size >= 1e-13 && size < 1e21)) decimal = false;
+      if (!Number.isFinite(v)) return undefined;
+    } else if (typeof v === 'bigint') {
+      if (v >= -EXACT && v <= EXACT) continue;
+      double = false;
+      if (isInt64(v)) continue;
+      int64 = false;
+      const size = v < 0n ? -v : v;
+      if (size >= 10n ** 65n) integer = false;
+      if (size >= 10n ** 35n) decimal = false;
+    } else if (typeof v !== 'boolean') return undefined;
+  }
+  return !some ? undefined : int64 ? 'BIGINT' : integer ? 'DECIMAL(65,0)' : decimal ? `DECIMAL(65,${rows.length === 1 ? decimals(rows[0][col] as number) : 30})` : double ? 'DOUBLE' : undefined;
+}
+/** How many decimals a number is written with. One alone is read with just these: a column of text keeps the zeros of more. */
+function decimals(v: number): number {
+  const [digits, exponent = '0'] = String(v).split('e');
+  return Math.max(0, (digits.split('.')[1] ?? '').length - Number(exponent));
+}
+/** The integers a `DOUBLE` holds, without a gap. */
+const EXACT = 2n ** 53n;
+
+/**
  * The MySQL `JSON_TABLE` COLUMNS type + SELECT expression for a column — the ONE typing point of the
  * batch rows. Two sources, one rule:
  *
  * - the column's DECLARED SQL type, when the caller has the schema (the codegen batch write,
- *   `tx.ts` `compileWriteNode`, which compiles with NO records): typed exactly as the membership
- *   predicates type it ({@link mysqlJsonRead}) — so a BIGINT / DECIMAL key is matched as a decimal, never
- *   as `JSON_UNQUOTE` text MySQL would compare with the column as DOUBLE (#381);
+ *   `tx.ts` `compileWriteNode`, which compiles with NO records): as the membership predicates type it
+ *   ({@link mysqlJsonRead}), but for a type whose values not every one fits, which is read as text;
  * - otherwise EVERY non-null serialized value in the group — never the first one alone (#378): a key
  *   column typed `BIGINT` from a leading `1` made MySQL silently round a later `1.5` to `2`, so the batch
  *   UPDATE's JOIN wrote a row no record named. Chosen so the extracted value coerces to the target
  *   column like v1's bound `?`:
- *   - every value boolean / integer / bigint → `BIGINT` (JSON true/false → 1/0; ints exact),
- *   - every value a number, at least one non-integer → `DECIMAL(65,30)` (lossless for all of them),
+ *   - every value a boolean or a number → the type of {@link numericType}, which holds each of them,
  *   - every value an object / array → `JSON` kept as JSON (json columns),
- *   - strings, a mix of kinds, or an all-null column → `JSON`, then `JSON_UNQUOTE(...)` in the
- *     SELECT so arbitrary-length text (beyond CHAR's 255 cap) and JSON-null → SQL NULL work.
+ *   - strings, a mix of kinds, numbers no one type holds, or an all-null column → `JSON`, then
+ *     `JSON_UNQUOTE(...)` in the SELECT so arbitrary-length text (beyond CHAR's 255 cap) and JSON-null
+ *     → SQL NULL work.
  *
  * Returns `{ colType, selectExpr }` where `selectExpr` is applied to the JSON_TABLE
  * output column reference (e.g. `jt.name`).
@@ -66,29 +107,26 @@ export function mysqlJsonTableColumn(
   declaredType?: string,
 ): { colType: string; selectExpr: (ref: string) => string } {
   if (declaredType !== undefined) {
-    const read = mysqlJsonRead(declaredType);
-    return { colType: read.type, selectExpr: read.text ? (ref) => `JSON_UNQUOTE(${ref})` : (ref) => ref };
+    // An uncast column is a DOUBLE as well as a BIGINT. A number written with an exponent may be beyond a DECIMAL, and goes as
+    // its text; the others are the text of a DECIMAL. Either has zeros enough to be too long for a BIT, which would store the
+    // text `5` as 53.
+    if (declaredType === UNCAST_SQL_TYPE) {
+      return {
+        colType: 'JSON',
+        selectExpr: (ref) => {
+          const text = `JSON_UNQUOTE(${ref})`;
+          return `IF(LOCATE('e', ${text}), INSERT(${text}, LOCATE('e', ${text}), 0, IF(LOCATE('.', ${text}), '00000000', '.00000000')), CAST(${text} AS DECIMAL(65,30)))`;
+        },
+      };
+    }
+    // A DECIMAL has more digits than a type of `JSON_TABLE` holds, which MySQL reads whole out of a text.
+    const text = sqlTypeToBcScalar(declaredType) === 'string';
+    return { colType: text ? 'JSON' : mysqlJsonRead(declaredType).type, selectExpr: text ? (ref) => `JSON_UNQUOTE(${ref})` : (ref) => ref };
   }
-  let kind: 'none' | 'int' | 'number' | 'object' | 'text' = 'none';
-  for (const r of rows) {
-    const v = r[col];
-    if (v === null || v === undefined) continue;
-    const k =
-      typeof v === 'boolean' || typeof v === 'bigint' || (typeof v === 'number' && Number.isInteger(v))
-        ? 'int'
-        : typeof v === 'number'
-          ? 'number'
-          : typeof v === 'object'
-            ? 'object'
-            : 'text';
-    if (kind === 'none' || kind === k) kind = k;
-    else if ((kind === 'int' || kind === 'number') && (k === 'int' || k === 'number')) kind = 'number';
-    else kind = 'text';
-  }
-  if (kind === 'int') return { colType: 'BIGINT', selectExpr: (ref) => ref };
-  if (kind === 'number') return { colType: 'DECIMAL(65,30)', selectExpr: (ref) => ref };
+  const type = numericType(col, rows);
+  if (type !== undefined) return { colType: type, selectExpr: (ref) => ref };
   // Object/array serialized value (e.g. a json column) — keep as JSON.
-  if (kind === 'object') return { colType: 'JSON', selectExpr: (ref) => ref };
+  if (rows.every((r) => typeof (r[col] ?? null) === 'object') && rows.some((r) => r[col] != null)) return { colType: 'JSON', selectExpr: (ref) => ref };
   // string, date-as-string, json-string, a mix of kinds, or all-null column → text via JSON_UNQUOTE.
   return { colType: 'JSON', selectExpr: (ref) => `JSON_UNQUOTE(${ref})` };
 }
@@ -103,7 +141,7 @@ export function mysqlJsonTableColumn(
 function rowsToJson(dialect: Dialect, rows: Record<string, unknown>[], columns: string[]): string {
   const objects = rows.map((r) => {
     const o: Record<string, unknown> = {};
-    for (const c of columns) o[c] = r[c] === undefined ? null : r[c];
+    for (const c of columns) o[c] = r[c] === undefined ? null : dialect === 'mysql' ? mysqlNumber(r[c]) : r[c];
     return o;
   });
   return encodeJsonParam(dialect, objects);
@@ -120,6 +158,12 @@ export interface JsonInsertOptions {
   onConflict?: string[];
   onConflictIgnore?: boolean;
   onConflictUpdate?: 'all' | string[];
+  /**
+   * The columns' declared SQL types, where the schema is known and the records are not (the codegen batch write). Every
+   * column is then read as text, but one declared an integer or a boolean: as text, MySQL stores the character codes of
+   * the digits in a BIT.
+   */
+  columnTypes?: ColumnTypes;
   returning?: string;
 }
 
@@ -128,11 +172,13 @@ export interface JsonInsertOptions {
  * SELECT <typed exprs> FROM JSON_TABLE(?, '$[*]' COLUMNS(…)) jt [ON DUPLICATE KEY …]`.
  */
 export function mysqlInsertJson(opts: JsonInsertOptions): MakeSQL {
-  const { tableName, columns, records, onConflict, onConflictIgnore, onConflictUpdate, returning } = opts;
+  const { tableName, columns, records, onConflict, onConflictIgnore, onConflictUpdate, columnTypes, returning } = opts;
   const jtCols: string[] = [];
   const selectExprs: string[] = [];
   for (const col of columns) {
-    const { colType, selectExpr } = mysqlJsonTableColumn(col, records);
+    const type = columnTypes?.[col] ?? UNCAST_SQL_TYPE;
+    const whole = type !== UNCAST_SQL_TYPE && ['int', 'bool'].includes(sqlTypeToBcScalar(type));
+    const { colType, selectExpr } = whole ? { colType: 'DECIMAL(65,0)', selectExpr: (ref: string) => ref } : mysqlJsonTableColumn(col, records);
     jtCols.push(`${col} ${colType} PATH '$.${col}'`);
     selectExprs.push(selectExpr(`jt.${col}`));
   }
@@ -223,7 +269,9 @@ export function mysqlUpdateManyJson(opts: JsonUpdateManyOptions): MakeSQL {
   const skipCols = [...skipColumnsNeeded];
   const payload = records.map((r, i) => {
     const o: Record<string, unknown> = {};
-    for (const c of allColumns) o[c] = r[c] === undefined ? null : r[c];
+    // A key of no declared type is compared as the JSON value it is; the type of the others reads the digits of a text.
+    for (const c of keyColumns) o[c] = r[c] === undefined ? null : columnTypes?.[c] === undefined ? r[c] : mysqlNumber(r[c]);
+    for (const c of updateColumns) o[c] = r[c] === undefined ? null : mysqlNumber(r[c]);
     for (const c of skipCols) o[`_skip_${c}`] = skipMap.get(i)?.has(c) ? 1 : 0;
     return o;
   });

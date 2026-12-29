@@ -1,5 +1,51 @@
 # litedbmodel
 
+> [!WARNING]
+> **Declare a key that can be past 9007199254740991 (2^53 - 1) with `@column.bigint()`, on every
+> database.** With `@column.number()`, `DBModel` can read such a value as a value near it, as a
+> JavaScript number does not hold it: `update()`, `delete()` or a relation by the key of a row that was
+> read then takes **another row**, without an error. Generated 64-bit IDs are such keys. With
+> `@column.bigint()` the value is a `bigint`.
+>
+> **MySQL, generated code: rows of value 0 that the call does not name are deleted.** When a list
+> condition of generated code is given a value of 31 or more decimals (a string, or a number such as
+> `1e-31`), the value is rounded to 30 decimals and the rows of the rounded value, those of value 0
+> among them, are found, updated and deleted. Give such a value in a condition of its own with `=`, one
+> value at a time.
+>
+> **MySQL, generated code: a list on a text column declared as a number finds other rows.** When a
+> `VARCHAR`, `CHAR`, `TEXT` or `VARBINARY` column is declared `@column.decimal()`, `@column.bigint()`,
+> `@column.number()` or `@column.boolean()` (Go and Rust: `@column.decimal()`), a list of text values
+> given to generated code also finds, updates and deletes the rows of the same number: `'001'` finds
+> `'1'` and `'1.0'` too. Declare a text column `@column.text()`, or give one value at a time with `=`. For a
+> `VARBINARY` column, give one value at a time: `DBModel` does not read it as `@column.text()`.
+>
+> **MySQL: declare a `DECIMAL` column with `@column.decimal()` and a `BIGINT` column with
+> `@column.bigint()`.**
+> - Declared `@column.text()` or `@column.number()` on a column without an index, `updateMany` and
+>   `findById` with keys past 2^53 also write and read the rows of nearby keys, which the call does not
+>   name.
+> - Declared otherwise, a list of values given as strings of 16 or more significant digits can also
+>   read, update and delete the rows of nearby values (`@column.number()`: when strings are passed past
+>   its type).
+>
+> **MySQL, generated code: some rows are missed.** A list of generated code does not find the rows of a
+> `DECIMAL` value with 36 or more integer digits, or of a `DOUBLE` value of 1e35 and more or under
+> 1e-30: they are left out of reads, deletes and relations, and a `NOT IN` of a list with one of the
+> large values matches no row, and one with a value under 1e-30 can keep the rows of that value and leave
+> out those of value 0. Give such a value with `=` or `<>`, one value at a time.
+>
+> **MySQL, `DBModel`: dates and times written with offsets.** With a text such as `2026-01-02T09:00:00+09:00`, three
+> conditions can read, update or delete rows that they do not name: one with the value on the left, `? IN (a, b)` or
+> `? NOT IN (a, b)`, a list for a date and time column that is not declared `@column.datetime()`
+> (`@column.text()`, `@column.date()`, `@column.passthrough()`), and a list of two or more tuples in SQL text,
+> `(at, id) IN ((?, ?), (?, ?))` or `NOT IN`. For the first, compare each column on its own (for `IN`, `=` joined by
+> `or()`; for `NOT IN`, `<>`, one condition for each). For the second, declare the column `@column.datetime()`. For the
+> last, write `((at = ? AND id = ?) OR (at = ? AND id = ?))`, and `NOT (…)` around it for `NOT IN`. For the first,
+> a `Date` also names the right rows, where the process runs in the time zone of the connection.
+>
+> See [Declare a `DECIMAL` column with `@column.decimal()`](#declare-a-decimal-column-with-columndecimal-mysql).
+
 [![npm version](https://img.shields.io/npm/v/litedbmodel.svg)](https://www.npmjs.com/package/litedbmodel)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
@@ -227,6 +273,8 @@ const created = await User.create([...], { returning: true });
 const [newUser] = await User.findById(created);
 ```
 
+Where the primary key can be past 9007199254740991 (2^53 - 1), as a generated 64-bit ID is, declare it `@column.bigint() id?: bigint`.
+
 ---
 
 ## Model Options
@@ -290,6 +338,7 @@ either decorator protocol. Nothing is inferred from the TypeScript type annotati
 | `MONEY` | `@column.text()` | `string` | the driver's money text (`$1.50`) |
 | `BOOLEAN` | `@column.boolean()` | `boolean` | JS boolean |
 | `INTEGER` / `BIGINT` / `SERIAL` … | `@column.bigint()` | `bigint` | a JS **bigint** — behavior-contracts' `int` value model (checked i64) |
+| `BIT(n)` (PostgreSQL) | `@column.bigint()`, `@column.boolean()` for `BIT(1)`, or `@column.text()` | `bigint`, `boolean`, `string` | the number of the bits, or their digits (`'00000101'`) as text. To write one, declare it `@column.text()` and give the digits. A `VARBIT` and an array of bits are read as text only |
 | `TIMESTAMP` / `TIMESTAMPTZ` / `DATETIME` | `@column.datetime()` | `string` | the column's **own textual form**, never a TZ-shifted `Date` — with the offset when the column carries one (`timestamptz` → `2024-06-15 10:30:00+00`), without it when it does not (`timestamp` → `2024-06-15 10:30:00`) |
 | `DATE` | `@column.date()` | `string` | `'YYYY-MM-DD'` — a calendar date has no timezone |
 | `UUID` | `@column.uuid()` | `string` | the UUID string (adds `::uuid` casts on PostgreSQL) |
@@ -315,6 +364,56 @@ class UserModel extends DBModel {
 }
 ```
 
+#### Values the generated code does not store as they are
+
+> **PostgreSQL `BYTEA` in PHP and Go: bytes are lost.** They are sent as a text. In PHP, a value is cut at the first `0x00`. In both, a value with a backslash (`0x5c`) can become other bytes. In a condition, such a value can match other rows. Pass the hexadecimal text instead, in writes, batch writes and conditions: `'\\x' . bin2hex($bytes)` in PHP, `\x` and `hex.EncodeToString(b)` in Go. In Rust, a write to a `BYTEA` column fails. TypeScript (`Uint8Array`) and Python (`bytes`) store the bytes as they are.
+
+- PHP and MySQL `BIT`: an integer of a single-row write is stored as the character codes of its digits (`5` as `53`). Pass the bytes: `chr(5)` for a `BIT(8)`, `pack('n', 5)` for a `BIT(16)`.
+- MySQL `BIT` in every language: with `@column.number()`, a batch insert stores the character codes, and a batch update fails. `@column.bigint()` and `@column.boolean()` write the number, but a read fails (below). Use an integer column (`TINYINT`, `BIGINT`) in place of `BIT`, or read it through a `view`.
+- PHP, a relation whose key is a floating-point column: two keys that differ only past the 14th digit are taken for one. Use a column of integers or text as the key.
+- TypeScript and SQLite: a batch write or a list of numbers from 1e118, or below 1e-83, can change in the last digit. The SQLite of better-sqlite3 11.5.0 to 12.8.0 reads them so out of JSON. `DBModel` is not affected.
+- TypeScript and SQLite: a batch write stores `NULL` for `Infinity` and `-Infinity`. `DBModel` stores them.
+- Go, Rust and PHP, with SQLite: bytes are stored as a `TEXT` value. `= ?` with the same bytes finds the rows written so, but not a row that holds them as a `BLOB`, written by another tool or language: no row, and no error. Write and search a column of bytes from one language, in one way.
+- MySQL: in a text column (`VARCHAR`, `CHAR`, `TEXT`) declared `@column.bigint()` or `@column.boolean()`, a batch update of the generated code stores `5` as `5.000000000000000000000000000000` and `true` as `1.000000000000000000000000000000`. Declare the column `@column.text()`, and pass a text. `DBModel` is not affected.
+- `DBModel`, a relation whose key is a 4-byte floating-point column (PostgreSQL `REAL`, MySQL `FLOAT`): it can be silently empty for a key such as `0.1`, which 4 bytes do not hold exactly. Use `DOUBLE PRECISION` / `DOUBLE`, or a key of integers or text.
+
+#### Columns the generated code does not read
+
+The read fails with an error for these columns. `DBModel` reads them all, but the `BIT` of MySQL.
+
+| Column | Declared as | Fails in |
+|---|---|---|
+| `REAL` / `FLOAT` / `DOUBLE`, for a value that is not a 64-bit integer | `@column.number()` | every language and database |
+| `BOOLEAN` of MySQL and SQLite | `@column.boolean()` | every language |
+| `BIT` of MySQL and PostgreSQL | `@column.bigint()` | every language, but PHP with MySQL |
+| `BIT` of MySQL and PostgreSQL | `@column.boolean()` | TypeScript, Python and PHP |
+| `NUMERIC` / `DECIMAL` | `@column.decimal()` | Python with MySQL and PostgreSQL, for a value without a fraction. Rust with PostgreSQL |
+
+- A boolean of MySQL or SQLite, in TypeScript, Python and PHP: declare it `@column.bigint()`, which reads `0` and `1`.
+- The others, in every language: read the endpoint from a `view` that casts the column. Declare a number cast to text `@column.text()`, and a `BIT` cast to an integer `@column.bigint()`. A `BIT(64)` whose highest bit is 1 is then a negative number. In SQLite, a `REAL` cast to text can lose digits past the 15th.
+
+```ts
+view: { query: 'SELECT id, CAST(score AS CHAR) AS score, CAST(flags + 0 AS SIGNED) AS flags FROM users' }   // MySQL
+view: { query: 'SELECT id, CAST(score AS TEXT) AS score, CAST(flags AS BIGINT) AS flags FROM users' }        // PostgreSQL
+```
+
+#### Batch writes of `@column.decimal()` with PostgreSQL
+
+The generated `createMany`, `updateMany` and upsert of a `NUMERIC` column fail with an error. Write one row at a time, with the generated `create` and `update`. In Rust, a condition with a list of decimals fails too.
+
+#### MySQL `BIT` columns with `DBModel`
+
+Declare a MySQL `BIT` column with `@column.custom()`. With `@column.bigint()` and `@column.boolean()`, a read fails; with `@column.number()`, it gives `null`.
+
+```ts
+const bits = (v: unknown) =>
+  v == null ? v : BigInt(`0x${Buffer.from(v as Uint8Array).toString('hex')}`);
+
+@column.custom(bits) flags?: bigint;
+```
+
+It is written with a `bigint`.
+
 **An integer column is one type at every width.** behavior-contracts has a single integer type — `int`,
 a JS `bigint` on the TS plane, checked i64 — and the drivers are configured to produce exactly that
 (`configurePgDeboxTypeParsers`, `mysqlDeboxPoolOptions`, better-sqlite3 `safeIntegers`). A `SMALLINT`
@@ -332,6 +431,37 @@ without a timezone shift.
 
 SQLite is the exception to the decimal row: it stores no fixed-precision type, so its driver hands
 back a JS number whatever the column says, and the value is already rounded before litedbmodel sees it.
+
+#### Declare a `DECIMAL` column with `@column.decimal()` (MySQL)
+
+A list of two or more values is compared as given and, for a column declared `@column.decimal()` or
+`@column.bigint()` that MySQL holds as a number, as numbers too. A column MySQL holds as text finds the
+rows of its texts whatever it is declared as. A `DECIMAL` column declared otherwise also finds the rows
+of nearby values when all three of these hold:
+
+- the column is declared as text (`@column.text()`, or any family that is not `@column.decimal()`),
+- a value is a string of 16 or more significant digits,
+- the values are a list of two or more.
+
+For example, with `amount DECIMAL(20,6)` declared as `@column.text() amount?: string`,
+`[[Order.amount, ['12345678901.234561', '1.5']]]` also finds, updates and deletes the row of
+`12345678901.234562`.
+
+To find such columns, list the `DECIMAL` and `BIGINT` columns of the schema and compare each with the
+declaration of its model:
+
+```sql
+SELECT table_name, column_name, column_type FROM information_schema.columns
+WHERE table_schema = DATABASE() AND data_type IN ('decimal', 'bigint')
+ORDER BY table_name, ordinal_position;
+```
+
+Change the declaration to `@column.decimal()` (this works from this version on). On MySQL the values
+stay `string`, both read and written, and no
+other code changes. Declare a `BIGINT` column with `@column.bigint()` likewise: under
+`@column.number()`, a list that mixes strings with numbers or `NULL` finds nearby rows; under
+`@column.text()` on a column without an index, `updateMany` and `findById` by keys past 2^53 write or
+read the rows of nearby keys.
 
 Parse a datetime when you need a `Date`: `new Date(user.created_at)`. PostgreSQL returns
 `2024-06-15 10:30:00+00` — a space, not a `T`; `new Date()` accepts that form as-is. Do not "repair"
@@ -522,6 +652,8 @@ const [entry] = await TenantUser.findById({
 const result = await User.update(...);
 const users = await User.findById(result);
 ```
+
+It takes the options of `find()` as its second argument. The `order` and the `group` a model declares are for `find()` and are not added. On SQLite, which has no row locks, `forUpdate` and `forShare` fail: protect a read before a write by how the transaction that writes begins.
 
 **Generated SQL:**
 

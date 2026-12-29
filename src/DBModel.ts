@@ -3,7 +3,7 @@
  */
 
 import { AsyncLocalStorage } from 'async_hooks';
-import { DBBoolValue, DBNullValue, DBNotNullValue, DBImmediateValue, DBToken, sqlAsValue, DBSubquery, DBExists, type SubqueryCondition, type SqlCastFormatter } from './DBValues';
+import { DBBoolValue, DBNullValue, DBNotNullValue, DBImmediateValue, DBToken, sqlAsValue, UNKNOWN_COLUMN, DBSubquery, DBExists, type SubqueryCondition, type SqlCastFormatter } from './DBValues';
 import { getSqlCastFormatter } from './drivers';
 import { normalizeConditions, withDefaultFilter, defaultFilterFragment, type ConditionObject } from './DBConditions';
 import { initDBHandler, getDBHandler, createHandlerWithConnection, getTypeCastForDriver, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
@@ -12,11 +12,11 @@ import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContex
 import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, assertOneEach, asText, orderToString, createOrCond, SKIP, holdsSkip, skipAsValue } from './Column';
 import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFragment, assertNoFragment } from './SqlFragment';
 import { createMiddleware as createMiddlewareFn, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
-import { serializeRecord, getColumnMeta, isOneValueColumn, isTextColumn, getPrimaryKey, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
+import { serializeRecord, getColumnMeta, isNumberColumn, isOneValueColumn, isTextColumn, getPrimaryKey, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
 import { getTypeCast, getSqlBuilder } from './drivers';
 import { castsWrittenValue } from './drivers/pg-array-param';
 import { getTypeCast as currentTypeCast, type TypeCastFunctions } from './TypeCast';
-import { defaultLogger, type DriverTypeCast } from './drivers/types';
+import { defaultLogger, takeScope, type DriverTypeCast, type PkeyMatch } from './drivers/types';
 import { isConnectionError, isUnretriedConnectionError, assertNestedConnection, createTransactionGuard } from './connection-errors';
 import { isRetryableTxError } from './scp/tx-options';
 
@@ -46,6 +46,7 @@ import {
   type AsyncExecutionContext,
   type PinnedTx,
 } from './scp/exec-context';
+import { bitColumns, keepBits, readBits } from './scp/coltype';
 import { rawExecuteAsync, isReadOnlyStatement, type RawResult } from './scp/middleware';
 // The row-lock tail SSoT (` FOR UPDATE` / ` FOR SHARE`) — shared with the SCP `compileSelect`, so the
 // imperative builder and the compiled statement render byte-identical locking clauses.
@@ -108,6 +109,12 @@ export function getTransactionClient(): DBConnection | undefined {
 
 /** The casts of each driver, made once. */
 const readTypeCasts: Partial<Record<'postgres' | 'mysql' | 'sqlite', TypeCastFunctions>> = {};
+/**
+ * The column, bare or in parentheses, of a condition key that compares it with a value, with a list (of `?`s and fixed
+ * values) or with the two ends of a range.
+ */
+const COLUMN_KEY = /^\s*(?:\(\s*)?(?:`?(\w+)`?\.)?`?(\w+)`?(?:\s*\))?(?:\s+NOT)?(?:\s*\bIN\s*\(\s*(?:\?|-?\d+(?:\.\d+)?|NULL|'[^'?\\]*'|\w+\(\s*\))(?:\s*,\s*(?:\?|-?\d+(?:\.\d+)?|NULL|'[^'?\\]*'|\w+\(\s*\)))*\s*\)|\s+BETWEEN\s+\?\s+AND\s+\?)?\s*$/i;
+const columnFormatters = new WeakMap<object, SqlCastFormatter>();
 
 /**
  * Base class for all database models in litedbmodel.
@@ -501,12 +508,30 @@ export abstract class DBModel {
    * @internal
    */
   protected static _getSqlCastFormatter(): SqlCastFormatter | undefined {
+    let formatter: SqlCastFormatter;
     try {
-      return getSqlCastFormatter(this.getDriverType());
+      formatter = getSqlCastFormatter(this.getDriverType());
     } catch {
       // DBHandler not initialized - return undefined (no casting)
       return undefined;
     }
+    return formatter.listPlaceholder === undefined ? formatter : this._columnFormatter(formatter);
+  }
+
+  /** `formatter` that also says the `sqlCast` of the column of this model a condition key names (`col`, `table.col NOT`, `col IN (?)`). */
+  private static _columnFormatter(formatter: SqlCastFormatter): SqlCastFormatter {
+    let bound = columnFormatters.get(this);
+    if (bound === undefined) {
+      const casts = getSqlCastMap(this);
+      const columnCast = (key: string): string | undefined => {
+        const named = COLUMN_KEY.exec(key);
+        if (named === null || (named[1] !== undefined && named[1] !== this.getTableName())) return UNKNOWN_COLUMN;
+        return casts.get(named[2]);
+      };
+      bound = Object.assign((placeholder: string, sqlType: string) => formatter(placeholder, sqlType), formatter, { columnCast });
+      columnFormatters.set(this, bound);
+    }
+    return bound;
   }
 
   /**
@@ -759,7 +784,12 @@ export abstract class DBModel {
       return core(sql, params);
     }
     
-    let next = core;
+    let bits: ReturnType<typeof bitColumns>;
+    let next: typeof core = async (s, p) => {
+      const read = await core(s, p);
+      bits = bitColumns(read.rows);
+      return read;
+    };
     for (let i = this._middlewares.length - 1; i >= 0; i--) {
       const MWClass = this._middlewares[i];
       const instance = MWClass.getCurrentContext() as Partial<Middleware>;
@@ -768,7 +798,11 @@ export abstract class DBModel {
         next = (s, p) => instance.execute!(currentNext, s, p);
       }
     }
-    return next(sql, params);
+    return (async () => {
+      const result = await next(sql, params);
+      keepBits(bits, result?.rows);
+      return result;
+    })();
   }
 
   // ============================================
@@ -780,8 +814,13 @@ export abstract class DBModel {
    * CTE first, then the QUERY of a query-based model under the model's name, unless the custom CTE took it.
    * @internal
    */
-  private static _withClause(custom: SelectOptions['cte'], params: unknown[], withQuery = true): string {
+  private static _withClause(custom: SelectOptions['cte'], params: unknown[], withQuery = true, keys?: PkeyMatch): string {
+    if (!custom && this.QUERY === null && keys?.cte === undefined) return '';
     const ctes: string[] = [];
+    if (keys?.cte !== undefined) {
+      ctes.push(keys.cte);
+      params.push(...keys.params);
+    }
     if (custom) {
       ctes.push(`${custom.name} AS (${custom.sql})`);
       params.push(...(custom.params ?? []));
@@ -795,31 +834,59 @@ export abstract class DBModel {
   }
 
   /**
+   * A database takes the lock clause of a statement for the tables the statement itself reads, and not for those of a query
+   * in its WITH or its FROM: a read `from` such a one would lock no row, without an error. It is told by the first word.
+   * @internal
+   */
+  private static _assertLocksRows(from: string, cte: string | undefined): void {
+    const [first] = from.trim().split(/\s/, 1);
+    if (!first.startsWith('(') && first !== cte && !(this.isQueryBased() && first === this.getCTEAlias())) return;
+    throw new Error(
+      `${this.name}: forUpdate and forShare lock the rows of a table, and this read is of a query (a QUERY, a cte or a subquery), whose rows they would leave unlocked. ` +
+        'Lock the rows first by a model of the table itself, or write FOR UPDATE in the SQL of the query.',
+    );
+  }
+
+  /**
    * Build SELECT SQL from conditions and options
+   *
+   * `keys`: of a `findById`, in place of the conditions. The group and the order the model declares for its `find` are not
+   * added, and the default filter names its columns by `ref`.
    * @internal
    */
   protected static _buildSelectSQL<T extends typeof DBModel>(
     this: T,
     conditions: ConditionObject,
-    options: SelectOptions = {}
+    options: SelectOptions = {},
+    keys?: PkeyMatch
   ): { sql: string; params: unknown[] } {
     const params: unknown[] = [];
     const tableName = options.tableName || (this.isQueryBased() ? this.getCTEAlias() : this.TABLE_NAME);
     const selectCols = options.select || this.SELECT_COLUMN;
+    if (options.forUpdate || options.forShare) this._assertLocksRows(tableName, options.cte?.name);
 
     // The values are bound in the order of the text: WITH, then JOIN, then WHERE
-    let sql = this._withClause(options.cte, params);
+    let sql = this._withClause(options.cte, params, true, keys);
 
     // Handle JOIN params (prepended to condition params)
+    if (keys?.join !== undefined && keys.cte === undefined) params.push(...keys.params);
     if (options.joinParams && options.joinParams.length > 0) {
       params.push(...options.joinParams);
     }
 
     // Get formatter for driver-specific SQL type casting (safe for tests)
-    const formatter = this._getSqlCastFormatter();
-    const whereClause = this._whereClause(conditions, params, formatter);
+    let whereClause: string;
+    if (keys === undefined) {
+      const formatter = this._getSqlCastFormatter();
+      whereClause = this._whereClause(conditions, params, formatter);
+    } else {
+      if (keys.where !== undefined) params.push(...keys.params);
+      const filter = takeScope((qualifier) => this._scopeFragment(qualifier), params, keys.ref);
+      whereClause = keys.where === undefined || filter === '' ? keys.where ?? filter : `${keys.where} AND ${filter}`;
+    }
 
     sql += `SELECT ${selectCols} FROM ${tableName}`;
+    if (keys?.join !== undefined) sql += ` ${keys.join}`;
     
     // Add JOIN clause if provided
     if (options.join) {
@@ -830,12 +897,12 @@ export abstract class DBModel {
       sql += ` WHERE ${whereClause}`;
     }
 
-    const groupClause = options.group || this.getGroupByClause();
+    const groupClause = options.group || (keys === undefined ? this.getGroupByClause() : null);
     if (groupClause) {
       sql += ` GROUP BY ${groupClause}`;
     }
 
-    const orderClause = options.order || orderToString(this.DEFAULT_ORDER);
+    const orderClause = options.order || (keys === undefined ? orderToString(this.DEFAULT_ORDER) : null);
     if (orderClause) {
       sql += ` ORDER BY ${orderClause}`;
     }
@@ -1419,6 +1486,7 @@ export abstract class DBModel {
   ): InstanceType<T> {
     const instance = new (this as unknown as new () => InstanceType<T>)();
     Object.assign(instance, row);
+    readBits(row, instance as Record<string, unknown>, (column) => isNumberColumn(this, column));
     instance.typeCastFromDB();
     return instance;
   }
@@ -2472,37 +2540,33 @@ export abstract class DBModel {
       }
       // MySQL compares a column of texts with texts
       const texts = typeCast?.driverName === 'mysql' && pkeyColumns.some((col) => col.text === true);
-      const tableName = this.getTableName();
-
-      const selectColumn = opts?.select || this.SELECT_COLUMN;
-
-      // Get sqlCast map for type casting
-      const sqlCastMap = getSqlCastMap(this);
+      const fromQuery = this.isQueryBased();
+      const tableName = fromQuery ? this.getCTEAlias() : this.getTableName();
       const driverType = this.getDriverType();
-      
-      // Use SqlBuilder to generate query
+      if (driverType === 'sqlite' && (opts?.forUpdate || opts?.forShare)) {
+        throw new Error('findById(): SQLite has no row locks, so it takes no forUpdate and no forShare. Protect a read before a write by how the transaction that writes begins.');
+      }
       const sqlBuilder = getSqlBuilder(driverType);
-      const buildResult = sqlBuilder.buildFindByPkeys({
+
+      // Keys that are joined are a table beside the model's, which is called `t` then, unless the options join one. The
+      // columns are not qualified beside a `tableName` of the options: it is a text, of one table or of more.
+      const alias = !opts?.tableName && !opts?.join && sqlBuilder.joinsCompositePkeys && pkeyColumns.length > 1 ? 't' : undefined;
+      const ref = opts?.tableName ? undefined : opts?.join ? tableName : alias;
+      const keys = sqlBuilder.buildPkeyMatch({
         tableName,
+        fromQuery,
+        ref,
         pkeyColumns: pkeyColumnNames,
         pkeyValues: texts ? values.map((key) => key.map((value, i) => asText(pkeyColumns[i], value, typeCast))) : values,
-        selectColumn,
-        sqlCastMap,
-        scope: (qualifier) => this._scopeFragment(qualifier),
+        sqlCastMap: getSqlCastMap(this),
       });
-      
-      let sql = buildResult.sql;
-      const params = buildResult.params;
-
-      // Apply order if specified
-      if (opts?.order) {
-        const orderStr = typeof opts.order === 'string' 
-          ? opts.order 
-          : orderToString(opts.order);
-        if (orderStr) {
-          sql += ` ORDER BY ${orderStr}`;
-        }
-      }
+      const select = opts?.select || this.SELECT_COLUMN;
+      const { sql, params } = this._buildSelectSQL({}, {
+        ...opts,
+        tableName: opts?.tableName || (alias === undefined ? tableName : `${tableName} AS ${alias}`),
+        select: keys.join !== undefined && select === '*' ? `${ref}.*` : select,
+        order: opts?.order === undefined || typeof opts.order === 'string' ? opts?.order : orderToString(opts.order) ?? undefined,
+      }, keys);
 
       const result = await this.execute(sql, params);
       return (result.rows as Record<string, unknown>[]).map(row => this._createInstance<T>(row));
@@ -2912,6 +2976,7 @@ export abstract class DBModel {
               pkeyColumns: pkeyColumnNames,
               keyColumns: keyColumnNames,
               keyValues: rowRecords.map(r => keyColumnNames.map(col => r[col])),
+              sqlCastMap,
               scope: (qualifier) => this._scopeFragment(qualifier),
             })
           : undefined;

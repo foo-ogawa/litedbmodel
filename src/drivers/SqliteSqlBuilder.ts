@@ -9,10 +9,11 @@ import type {
   SqlBuilder,
   InsertBuildOptions,
   UpdateManyBuildOptions,
-  FindByPkeysOptions,
+  PkeyMatchOptions,
+  PkeyMatch,
   SqlBuildResult,
 } from './types';
-import { takeScope } from './types';
+import { selectByPkeys, takeScope } from './types';
 import { castToJson } from './SqliteHelper';
 import { DBToken } from '../DBValues';
 
@@ -235,34 +236,28 @@ export const sqliteSqlBuilder: SqlBuilder = {
     return { sql, params };
   },
 
-  buildFindByPkeys(options: FindByPkeysOptions): SqlBuildResult {
-    const { tableName, pkeyColumns, pkeyValues, selectColumn, scope } = options;
-    const params: unknown[] = [];
+  joinsCompositePkeys: true,
 
+  buildPkeyMatch({ ref, pkeyColumns, pkeyValues }: PkeyMatchOptions): PkeyMatch {
+    const params = pkeyValues.flat();
     if (pkeyColumns.length === 1) {
-      // Single PK: WHERE id IN (?, ?, ...)
-      const placeholders = pkeyValues.map(() => '?').join(', ');
-      params.push(...pkeyValues.map(v => v[0]));
-      const filter = takeScope(scope, params);
-      const sql = `SELECT ${selectColumn} FROM ${tableName} WHERE ${pkeyColumns[0]} IN (${placeholders})${filter === '' ? '' : ` AND ${filter}`}`;
-      return { sql, params };
+      // Single PK: id IN (?, ?, ...)
+      return { where: `${ref === undefined ? '' : `${ref}.`}${pkeyColumns[0]} IN (${pkeyValues.map(() => '?').join(', ')})`, params, ref };
     }
 
-    // Composite PK: WITH v AS (VALUES ...) ... JOIN v ON ...
-    const rowPlaceholders: string[] = [];
-    for (const pkValueTuple of pkeyValues) {
-      const rowVals = pkValueTuple.map(() => '?').join(', ');
-      params.push(...pkValueTuple);
-      rowPlaceholders.push(`(${rowVals})`);
-    }
-    const onConditions = pkeyColumns.map(col => `t.${col} = v.${col}`).join(' AND ');
-    const selectCol = selectColumn === '*' ? 't.*' : selectColumn;
-    const filter = takeScope(scope, params, 't');
-    const sql = `WITH v(${pkeyColumns.join(', ')}) AS (VALUES ${rowPlaceholders.join(', ')}) ` +
-          `SELECT ${selectCol} FROM ${tableName} AS t ` +
-          `JOIN v ON ${onConditions}${filter === '' ? '' : ` WHERE ${filter}`}`;
-    return { sql, params };
+    const rows = pkeyValues.map(key => `(${key.map(() => '?').join(', ')})`);
+    // Composite PK: (col1, col2) IN (VALUES (?, ?), ...)
+    if (ref === undefined) return { where: `(${pkeyColumns.join(', ')}) IN (VALUES ${rows.join(', ')})`, params };
+    // WITH v AS (VALUES ...) ... JOIN v ON ...
+    return {
+      cte: `v(${pkeyColumns.join(', ')}) AS (VALUES ${rows.join(', ')})`,
+      join: `JOIN v ON ${pkeyColumns.map(col => `${ref}.${col} = v.${col}`).join(' AND ')}`,
+      params,
+      ref,
+    };
   },
+
+  buildFindByPkeys: (options) => selectByPkeys(sqliteSqlBuilder, options),
 
   buildReturning(tableName: string, columns: string[]): string | undefined {
     // SQLite: Use tableName.col format (no alias support in UPDATE)

@@ -34,7 +34,7 @@ import { DBConditions, mergeConditions, type ConditionObject } from '../../DBCon
 import { tupleInPredicate } from './json-array';
 import { pgTypeSpecimen } from './tx';
 import type { MakeSQL } from './makesql';
-import { compileSelect } from './compile-select';
+import { compileSelect, pageCountText } from './compile-select';
 import type { Dialect } from './handler';
 import { inferPgType, pgAnyOf, pgUnnestArray } from '../../drivers/pg-array-param';
 
@@ -316,7 +316,7 @@ export function compileSingleKeyLimited(
   return compileSelect({
     dialect: opts.dialect,
     tableName: 'ranked',
-    conditions: { __raw__: `_rn <= ${opts.limit}` },
+    conditions: { __raw__: `_rn <= ${pageCountText('LIMIT', opts.limit)}` },
     cte: { name: 'ranked', sql: cte.sql, params: cte.params },
   });
 }
@@ -433,7 +433,7 @@ export function compileCompositeKeyLimited(
   return compileSelect({
     dialect: opts.dialect,
     tableName: 'ranked',
-    conditions: { __raw__: `_rn <= ${limit}` },
+    conditions: { __raw__: `_rn <= ${pageCountText('LIMIT', limit)}` },
     cte: { name: 'ranked', sql: cte.sql, params: cte.params },
   });
 }
@@ -503,7 +503,7 @@ export function compileCompositeKeyStaticLimited(
   return compileSelect({
     dialect: opts.dialect,
     tableName: 'ranked',
-    conditions: { __raw__: `_rn <= ${limit}` },
+    conditions: { __raw__: `_rn <= ${pageCountText('LIMIT', limit)}` },
     cte: { name: 'ranked', sql: cte.sql, params: cte.params },
   });
 }

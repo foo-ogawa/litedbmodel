@@ -35,7 +35,7 @@ import {
   sqliteInsertJson,
   mysqlUpdateManyJson,
   sqliteUpdateManyJson,
-  rowsHaveDbToken,
+  rowsBeyondJson,
 } from './json-batch';
 import type { Dialect } from './handler';
 
@@ -158,11 +158,11 @@ export function compileInsertMany(dialect: Dialect, options: InsertManyBuildOpti
   //
   //  - PostgreSQL: UNCHANGED — the original `buildInsert` (UNNEST batch, byte-identical).
   //  - MySQL/SQLite: the single-JSON-param form (JSON_TABLE / json_each), UNLESS the
-  //    group carries a DBToken value (e.g. `NOW()`) which can't be JSON-encoded — then it
+  //    group carries a DBToken value (e.g. `NOW()`) or bytes, which can't be JSON-encoded — then it
   //    falls back to the original `buildInsert` multi-VALUES for that group (correctness).
   const components: MakeSQL[] = [];
   for (const { columns, records: groupRecords, rawRecords: groupRawRecords } of grouped.values()) {
-    if (dialect !== 'postgres' && !rowsHaveDbToken(groupRecords, columns)) {
+    if (dialect !== 'postgres' && !rowsBeyondJson(groupRecords, columns)) {
       // The lists a column of an array or JSON type holds are text by now; one of no declared type is written as JSON
       const list = dialect === 'mysql' && groupRecords.length > 1 ? columns.find((c) => sqlCastMap?.has(c) === true && groupRecords.some((r) => Array.isArray(r[c]))) : undefined;
       if (list !== undefined) throw listAsValue(list);
@@ -201,11 +201,11 @@ export function compileInsertMany(dialect: Dialect, options: InsertManyBuildOpti
  */
 export function compileUpdateMany(dialect: Dialect, options: UpdateManyBuildOptions, columnTypes?: ColumnTypes): MakeSQL {
   // PostgreSQL: UNCHANGED (UNNEST). MySQL/SQLite: single-JSON-param form (JSON_TABLE
-  // join / CASE-over-json_each) with SKIP preserved — unless a DBToken value is present
+  // join / CASE-over-json_each) with SKIP preserved — unless a DBToken value or bytes are present
   // (can't be JSON-encoded), in which case fall back to the original builder.
   if (dialect !== 'postgres') {
     const allCols = [...options.keyColumns, ...options.updateColumns];
-    if (!rowsHaveDbToken(options.records, allCols)) {
+    if (!rowsBeyondJson(options.records, allCols)) {
       const jsonOpts = {
         tableName: options.tableName,
         keyColumns: options.keyColumns,

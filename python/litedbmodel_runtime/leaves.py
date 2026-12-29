@@ -34,6 +34,8 @@ from __future__ import annotations
 
 import contextvars
 import json
+import math
+from itertools import chain
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, TypeVar, Union
 
 from .dialect import to_dollar_placeholders
@@ -207,6 +209,21 @@ def _is_tuple_set(param: Sequence[Any]) -> bool:
     return len(param) > 0 and isinstance(param[0], list)
 
 
+def _mysql_list(items: Sequence[Any]) -> Sequence[Any]:
+    """``items`` with each fraction of it — an element, a field of a row, a cell of a key — as its digits in a text, which
+    MySQL reads exactly. Out of a JSON number it reads one to about 16 digits, and so stores another number. NaN and the
+    infinities, which it has no value for, stay what no JSON text holds, and the statement fails."""
+    finite = math.isfinite
+    kinds = set(map(type, items))
+    if float in kinds:
+        items = [repr(e) if type(e) is float and finite(e) else e for e in items]
+    if kinds == {dict} and float in map(type, chain.from_iterable(map(dict.values, items))):
+        return [{k: repr(v) if type(v) is float and finite(v) else v for k, v in e.items()} for e in items]
+    if kinds == {list} and float in map(type, chain.from_iterable(items)):
+        return [[repr(v) if type(v) is float and finite(v) else v for v in e] for e in items]
+    return items
+
+
 def _bind_params(params: Sequence[Any], dialect: str) -> List[Any]:
     """Bind a leaf's resolved param list for the driver per dialect (the SAME rule as TS
     ``leaves.encodeParams``, mirrored by the rust / go leaf transports).
@@ -223,7 +240,7 @@ def _bind_params(params: Sequence[Any], dialect: str) -> List[Any]:
         elif dialect == "postgres" and not _is_tuple_set(p):
             out.append(p)
         else:
-            out.append(json.dumps(p, separators=(",", ":"), ensure_ascii=False))
+            out.append(json.dumps(_mysql_list(p) if dialect == "mysql" else p, separators=(",", ":"), ensure_ascii=False))
     return out
 
 

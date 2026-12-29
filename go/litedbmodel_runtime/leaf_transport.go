@@ -680,6 +680,9 @@ func wireKeyCell(cell wire.WireValue) keyCell {
 // is a list of scalar cells, which PostgreSQL binds as a NATIVE array (`= ANY($1)`) and MySQL/SQLite
 // as ONE JSON array string (the `json_each(?)` / `JSON_TABLE(?)` contract).
 func leafParam(p wire.WireValue, dialect string) any {
+	if dialect == "mysql" && p.WireType() == "array" {
+		return string(appendJSON(nil, p, true))
+	}
 	if dialect != "postgres" || p.WireType() != "array" {
 		return driverValue(p)
 	}

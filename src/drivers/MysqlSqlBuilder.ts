@@ -10,11 +10,12 @@ import type {
   InsertBuildOptions,
   UpdateManyBuildOptions,
   SelectPkeysOptions,
-  FindByPkeysOptions,
+  PkeyMatchOptions,
+  PkeyMatch,
   SqlBuildResult,
 } from './types';
-import { takeScope } from './types';
-import { castToJson } from './MysqlHelper';
+import { selectByPkeys, takeScope } from './types';
+import { castToJson, exactPlaceholder, heldKey, isNumberText, listPlaceholder, matchesBoth, mysqlNumber, pushKey, timePlaceholder } from './MysqlHelper';
 import { DBToken, listAsValue } from '../DBValues';
 
 // ============================================
@@ -107,17 +108,24 @@ function oneValue(column: string, value: unknown): unknown {
   return value;
 }
 
+/** The name, beside the key columns of a table of VALUES, of the number the text of key `i` is. */
+const numberName = (i: number): string => `_ldbm_n${i}`;
+
+/** The key `i`, called `col`, of the table `ref` matched with the VALUES table `v`. */
+function keyMatch(ref: string, col: string, i: number, numbered: boolean): string {
+  return numbered ? matchesBoth(`${ref}.${col}`, `v.${col}`, `v.${numberName(i)}`) : `${ref}.${col} = v.${col}`;
+}
+
 /**
- * `JOIN (VALUES ROW(?, …), …) AS v(cols) ON t.c = v.c AND …` — matches rows of the table aliased `t`
+ * `JOIN (VALUES ROW(?, …), …) AS v(cols) ON t.c = v.c AND …` — matches rows of the table called `ref`
  * against whole key tuples (never per column). Pushes the tuple values onto `params` in order.
  */
-function keyTupleJoin(columns: string[], tuples: unknown[][], params: unknown[]): string {
-  const rows = tuples.map(tuple => {
-    params.push(...tuple.map((value, i) => oneValue(columns[i], value)));
-    return `ROW(${tuple.map(() => '?').join(', ')})`;
-  });
-  const on = columns.map(col => `t.${col} = v.${col}`).join(' AND ');
-  return `JOIN (VALUES ${rows.join(', ')}) AS v(${columns.join(', ')}) ON ${on}`;
+function keyTupleJoin(columns: string[], tuples: unknown[][], params: unknown[], sqlCastMap?: Map<string, string>, ref = 't'): string {
+  const numbered = columns.map((col, i) => tuples.some(tuple => isNumberText(tuple[i], sqlCastMap?.get(col))));
+  const rows = tuples.map(tuple => `ROW(${tuple.flatMap((value, i) => pushKey(oneValue(columns[i], value), sqlCastMap?.get(columns[i]), numbered[i], params)).join(', ')})`);
+  const names = columns.flatMap((col, i) => (numbered[i] ? [col, numberName(i)] : [col]));
+  const on = columns.map((col, i) => keyMatch(ref, col, i, numbered[i])).join(' AND ');
+  return `JOIN (VALUES ${rows.join(', ')}) AS v(${names.join(', ')}) ON ${on}`;
 }
 
 export const mysqlSqlBuilder: SqlBuilder = {
@@ -183,6 +191,7 @@ export const mysqlSqlBuilder: SqlBuilder = {
       keyColumns,
       updateColumns,
       records,
+      sqlCastMap,
       skipMap = new Map(),
       scope,
     } = options;
@@ -198,9 +207,18 @@ export const mysqlSqlBuilder: SqlBuilder = {
       }
     }
 
+    // MySQL gives a column of the rows one type: `DOUBLE` where one of its numbers has an exponent, which an integer past
+    // 2^53 beside it does not survive. There the numbers go as their digits.
+    const some = (col: string, is: (v: unknown) => boolean): boolean => records.some((r) => is(r[col]));
+    const large = (v: unknown): boolean => typeof v === 'bigint' && !Number.isSafeInteger(Number(v));
+    const exponent = (v: unknown): boolean => typeof v === 'number' && v !== 0 && (Math.abs(v) >= 1e21 || Math.abs(v) < 1e-6);
+    const wide = new Set(allColumns.filter((col) => some(col, large) && some(col, exponent)));
+
     // Build VALUES rows with skip flags
     const valueRowDefs: string[] = [];
-    const allValueCols = [...allColumns];
+    // A key column with the text of a number among its values has the numbers beside it ({@link matchesBoth}).
+    const numbered = keyColumns.map((col) => some(col, (v) => isNumberText(v, sqlCastMap?.get(col))));
+    const allValueCols = allColumns.flatMap((col, i) => (numbered[i] ? [col, numberName(i)] : [col]));
     for (const col of skipColumnsNeeded) {
       allValueCols.push(`_skip_${col}`);
     }
@@ -210,15 +228,23 @@ export const mysqlSqlBuilder: SqlBuilder = {
       const rowValues: string[] = [];
       
       // Add regular columns
-      for (const col of allColumns) {
+      // The keys are the first of the columns.
+      allColumns.forEach((col, c) => {
         const val = record[col];
         if (val instanceof DBToken) {
           rowValues.push(val.compile(params));
-        } else {
-          params.push(oneValue(col, val));
-          rowValues.push('?');
+          if (numbered[c]) rowValues.push(val.compile(params));
+          return;
         }
-      }
+        const value = oneValue(col, val);
+        const written = wide.has(col) ? mysqlNumber(value) : value;
+        if (c < keyColumns.length) {
+          rowValues.push(...pushKey(value, sqlCastMap?.get(col), numbered[c], params, written));
+          return;
+        }
+        params.push(written);
+        rowValues.push('?');
+      });
       
       // Add skip flags
       for (const col of skipColumnsNeeded) {
@@ -241,7 +267,7 @@ export const mysqlSqlBuilder: SqlBuilder = {
     }
 
     // Build WHERE clause for key columns
-    const whereConditions = keyColumns.map(col => `t.${col} = v.${col}`);
+    const whereConditions = keyColumns.map((col, i) => keyMatch('t', col, i, numbered[i]));
 
     const sql = `UPDATE ${tableName} AS t ` +
           `JOIN (VALUES ${valueRowDefs.join(', ')}) AS v(${allValueCols.join(', ')}) ` +
@@ -259,41 +285,73 @@ export const mysqlSqlBuilder: SqlBuilder = {
     const params: unknown[] = [];
 
     if (keyColumns.length === 1) {
-      // Single key: WHERE col IN (?)
-      params.push(keyValues.map(kv => kv[0]));
+      // Single key: WHERE col IN (?). A list MySQL would compare as DOUBLE is written value by value.
+      const values = keyValues.map(kv => oneValue(keyColumns[0], kv[0]));
+      const typed = values.map(value => listPlaceholder(value, options.sqlCastMap?.get(keyColumns[0])));
+      const expanded = values.length > 1 && typed.some(placeholder => placeholder !== '?');
+      if (expanded) params.push(...values);
+      else params.push(values);
+      const list = expanded ? typed.join(', ') : '?';
       const filter = takeScope(scope, params);
-      const sql = `SELECT DISTINCT ${pkeyColumns.join(', ')} FROM ${tableName} WHERE ${keyColumns[0]} IN (?)${filter === '' ? '' : ` AND ${filter}`}`;
+      const sql = `SELECT DISTINCT ${pkeyColumns.join(', ')} FROM ${tableName} WHERE ${keyColumns[0]} IN (${list})${filter === '' ? '' : ` AND ${filter}`}`;
       return { sql, params };
     }
 
     // Composite key: match the key TUPLES (#375). Per-column `k1 IN (…) AND k2 IN (…)` matched the
     // cross product of the values, i.e. rows the UPDATE (which joins on the tuples) never touched.
-    const join = keyTupleJoin(keyColumns, keyValues, params);
+    const join = keyTupleJoin(keyColumns, keyValues, params, options.sqlCastMap);
     const filter = takeScope(scope, params, 't');
     const sql = `SELECT DISTINCT ${pkeyColumns.map(col => `t.${col}`).join(', ')} FROM ${tableName} AS t ${join}${filter === '' ? '' : ` WHERE ${filter}`}`;
     return { sql, params };
   },
 
-  buildFindByPkeys(options: FindByPkeysOptions): SqlBuildResult {
-    const { tableName, pkeyColumns, pkeyValues, selectColumn, scope } = options;
-    const params: unknown[] = [];
+  joinsCompositePkeys: true,
 
-    if (pkeyColumns.length === 1) {
-      // Single PK: WHERE id IN (?, ?, ...)
-      const placeholders = pkeyValues.map(() => '?').join(', ');
-      params.push(...pkeyValues.map(v => oneValue(pkeyColumns[0], v[0])));
-      const filter = takeScope(scope, params);
-      const sql = `SELECT ${selectColumn} FROM ${tableName} WHERE ${pkeyColumns[0]} IN (${placeholders})${filter === '' ? '' : ` AND ${filter}`}`;
-      return { sql, params };
+  buildPkeyMatch({ ref, pkeyColumns, pkeyValues, sqlCastMap }: PkeyMatchOptions): PkeyMatch {
+    const params: unknown[] = [];
+    if (pkeyColumns.length > 1) {
+      if (ref !== undefined) return { join: keyTupleJoin(pkeyColumns, pkeyValues, params, sqlCastMap, ref), params, ref };
+      // (col1, col2) IN ((?, ?), ...)
+      const casts = pkeyColumns.map((col) => sqlCastMap?.get(col));
+      const timed = (bound: unknown, i: number): string => (pkeyValues.length > 1 ? timePlaceholder(bound, casts[i]) : '?');
+      const tuples = (item: (value: unknown, i: number) => unknown, placeholder: (bound: unknown, i: number) => string = timed): string =>
+        pkeyValues.map((key) => `(${key.map((value, i) => {
+          const bound = item(oneValue(pkeyColumns[i], value), i);
+          params.push(bound);
+          return placeholder(bound, i);
+        }).join(', ')})`).join(', ');
+      // A text that is no number stays one, beside the numbers of the other keys.
+      const number = (value: unknown, i: number): unknown => (typeof value === 'string' && !isNumberText(value, casts[i]) ? value : heldKey(value, casts[i]));
+      const exact = (bound: unknown, i: number): string => {
+        const placeholder = exactPlaceholder(bound, casts[i]);
+        return placeholder === '?' ? timed(bound, i) : placeholder;
+      };
+      const columns = pkeyColumns.join(', ');
+      if (!pkeyValues.some((key) => key.some((value, i) => isNumberText(value, casts[i])))) {
+        return { where: `(${columns}) IN (${tuples(number, exact)})`, params };
+      }
+      // Both ways: the tuples as the version before compares them, and as texts or as numbers.
+      const first = tuples((value) => value);
+      const texts = tuples((value) => (typeof value === 'number' || typeof value === 'bigint' ? String(value) : value));
+      const read = pkeyColumns.map((col) => `CONCAT(${col})`).join(', ');
+      // MySQL reads no number of a one-row list of several columns as a date, so one row is compared column by column.
+      const numbers = pkeyValues.length === 1
+        ? pkeyColumns.map((col, i) => {
+          const bound = number(oneValue(col, pkeyValues[0][i]), i);
+          params.push(bound);
+          return `${col} = ${exact(bound, i)}`;
+        }).join(' AND ')
+        : `(${columns}) IN (${tuples(number, exact)})`;
+      return { where: `((${columns}) IN (${first}) AND ((${read}) IN (${texts}) OR (${numbers})))`, params };
     }
 
-    // Composite PK: JOIN (VALUES ROW(...)) AS v ON ...
-    const join = keyTupleJoin(pkeyColumns, pkeyValues, params);
-    const selectCol = selectColumn === '*' ? 't.*' : selectColumn;
-    const filter = takeScope(scope, params, 't');
-    const sql = `SELECT ${selectCol} FROM ${tableName} AS t ${join}${filter === '' ? '' : ` WHERE ${filter}`}`;
-    return { sql, params };
+    // Single PK: id IN (?, ?, ...)
+    params.push(...pkeyValues.map(v => oneValue(pkeyColumns[0], v[0])));
+    const sqlCast = pkeyValues.length > 1 ? sqlCastMap?.get(pkeyColumns[0]) : undefined;
+    return { where: `${ref === undefined ? '' : `${ref}.`}${pkeyColumns[0]} IN (${pkeyValues.map(v => listPlaceholder(v[0], sqlCast)).join(', ')})`, params, ref };
   },
+
+  buildFindByPkeys: (options) => selectByPkeys(mysqlSqlBuilder, options),
 
   buildReturning(): string | undefined {
     // MySQL does not support RETURNING clause

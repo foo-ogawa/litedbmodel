@@ -9,10 +9,11 @@ import type {
   SqlBuilder,
   InsertBuildOptions,
   UpdateManyBuildOptions,
-  FindByPkeysOptions,
+  PkeyMatchOptions,
+  PkeyMatch,
   SqlBuildResult,
 } from './types';
-import { takeScope } from './types';
+import { selectByPkeys, takeScope } from './types';
 import { castToJson, pgArrayLiteral } from './PostgresHelper';
 import { castsWrittenValue, columnParam, inferPgType, isDatetimeArray, pgAnyOf, pgDatetimeArrayFromJson, pgUnnestArray } from './pg-array-param';
 import { DBToken } from '../DBValues';
@@ -384,35 +385,22 @@ export const postgresSqlBuilder: SqlBuilder = {
     return { sql, params };
   },
 
-  buildFindByPkeys(options: FindByPkeysOptions): SqlBuildResult {
-    const { tableName, pkeyColumns, pkeyValues, selectColumn, sqlCastMap, scope } = options;
-    const params: unknown[] = [];
+  joinsCompositePkeys: false,
 
-    if (pkeyColumns.length === 1) {
-      // Single PK: WHERE id = ANY($1::type[])
-      const colValues = columnParam(pkeyColumns[0], pkeyValues.map(v => v[0]));
-      params.push(colValues);
-      const sqlCast = sqlCastMap?.get(pkeyColumns[0]);
-      const pgType = sqlCast || inferPgType(colValues);
-      const filter = takeScope(scope, params);
-      const sql = `SELECT ${selectColumn} FROM ${tableName} WHERE ${pgAnyOf(pkeyColumns[0], `${pgType}[]`)}${filter === '' ? '' : ` AND ${filter}`}`;
-      return { sql, params };
-    }
+  buildPkeyMatch({ tableName, fromQuery, ref, pkeyColumns, pkeyValues, sqlCastMap }: PkeyMatchOptions): PkeyMatch {
+    const columns = pkeyColumns.map((col) => (ref === undefined ? col : `${ref}.${col}`));
+    const params = pkeyColumns.map((col, i) => columnParam(col, pkeyValues.map(v => v[i])));
+    const types = pkeyColumns.map((col, i) => `${sqlCastMap?.get(col) || inferPgType(params[i])}[]`);
 
-    // Composite PK: WHERE (col1, col2) IN (SELECT * FROM UNNEST(...))
-    const unnestArrays: string[] = [];
-    for (let i = 0; i < pkeyColumns.length; i++) {
-      const colValues = columnParam(pkeyColumns[i], pkeyValues.map(v => v[i]));
-      params.push(colValues);
-      const sqlCast = sqlCastMap?.get(pkeyColumns[i]);
-      const pgType = sqlCast || inferPgType(colValues);
-      unnestArrays.push(pgUnnestArray(`${pgType}[]`, tableName, pkeyColumns[i]));
-    }
-    const filter = takeScope(scope, params);
-    const sql = `SELECT ${selectColumn} FROM ${tableName} ` +
-          `WHERE (${pkeyColumns.join(', ')}) IN (SELECT * FROM UNNEST(${unnestArrays.join(', ')}))${filter === '' ? '' : ` AND ${filter}`}`;
-    return { sql, params };
+    // Single PK: id = ANY($1::type[])
+    if (columns.length === 1) return { where: pgAnyOf(columns[0], types[0]), params, ref };
+
+    // Composite PK: (col1, col2) IN (SELECT * FROM UNNEST(...))
+    const arrays = types.map((type, i) => pgUnnestArray(type, tableName, pkeyColumns[i], fromQuery));
+    return { where: `(${columns.join(', ')}) IN (SELECT * FROM UNNEST(${arrays.join(', ')}))`, params, ref };
   },
+
+  buildFindByPkeys: (options) => selectByPkeys(postgresSqlBuilder, options),
 
   buildReturning(_tableName: string, columns: string[], alias?: string): string | undefined {
     // PostgreSQL: Use alias if provided (e.g., t.col for UPDATE ... AS t)

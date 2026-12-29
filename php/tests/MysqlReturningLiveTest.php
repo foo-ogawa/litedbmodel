@@ -7,6 +7,7 @@ namespace LiteDbModel\Runtime\Tests;
 use LiteDbModel\Runtime\LiveDb;
 use LiteDbModel\Runtime\MysqlLivePdo;
 use LiteDbModel\Runtime\MysqlReturningStatement;
+use LiteDbModel\Runtime\MysqlReturning;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -355,5 +356,197 @@ final class MysqlReturningLiveTest extends TestCase
         $count('createMany, UUID key', "INSERT INTO {$t} (k, name, tenant_id) SELECT JSON_UNQUOTE(jt.k), JSON_UNQUOTE(jt.name), jt.tenant_id FROM JSON_TABLE(?, '\$[*]' COLUMNS(k JSON PATH '\$.k', name JSON PATH '\$.name', tenant_id BIGINT PATH '\$.tenant_id')) jt RETURNING k, tenant_id /*scp:pk=k;ai=*/");
 
         self::assertSame([], $failures);
+    }
+
+    // ── A write's RETURNING names the written keys only: DECIMAL keys a DOUBLE cannot tell apart ─────
+
+    private const JT = "SELECT JSON_UNQUOTE(jt.id), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '\$[*]' "
+        . "COLUMNS(id JSON PATH '\$.id', name JSON PATH '\$.name')) jt";
+
+    /** @return list<string> */
+    private function keys(string $sql, array $params): array
+    {
+        return array_map(static fn (array $r): string => (string) $r['id'], $this->rows($sql, $params));
+    }
+
+    private static function payload(string ...$ids): string
+    {
+        return json_encode(array_map(static fn (string $id): array => ['id' => $id, 'name' => 'mine "a\\b" é'], $ids));
+    }
+
+    public function testReturningNamesNeighbouringDecimalKeysExactly(): void
+    {
+        foreach ([
+            'DECIMAL(20,0)' => ['1234567890123456781', '1234567890123456782', '1234567890123456783'],
+            'DECIMAL(20,2)' => ['12345678901234567.81', '12345678901234567.82', '12345678901234567.83'],
+        ] as $ddl => [$one, $two, $other]) {
+            $seed = "INSERT INTO {$this->t} (id, name) VALUES ({$one}, 'seed'), ({$two}, 'seed'), ({$other}, 'seed')";
+            $table = "(id {$ddl} PRIMARY KEY, name VARCHAR(64))";
+
+            $this->table($table, $seed);
+            $update = "UPDATE {$this->t} SET name = ? WHERE id = ? OR id = ? RETURNING id /*scp:pk=id;ai=*/";
+            $this->assertSame([$one, $two], $this->keys($update, ['mine', $one, $two]), "{$ddl} update");
+
+            $this->table($table, "INSERT INTO {$this->t} (id, name) VALUES ({$other}, 'seed')");
+            $create = "INSERT INTO {$this->t} (id, name) " . self::JT . ' RETURNING id /*scp:pk=id;ai=*/';
+            $this->assertSame([$one, $two], $this->keys($create, [self::payload($one, $two)]), "{$ddl} createMany");
+
+            $this->table($table, $seed);
+            $upsert = "INSERT INTO {$this->t} (id, name) " . self::JT
+                . ' ON DUPLICATE KEY UPDATE name = VALUES(name) RETURNING id /*scp:pk=id;ai=;conflict=id*/';
+            $this->assertSame([$one, $two], $this->keys($upsert, [self::payload($one, $two)]), "{$ddl} upsertMany");
+        }
+    }
+
+    /** A text key that looks like a number still names itself only: '001', '1' and '1.0' are one number. */
+    public function testReturningKeepsNumberShapedTextKeys(): void
+    {
+        $written = ['001', 'abc', '+2', '1e5'];
+        $table = '(id VARCHAR(16) PRIMARY KEY, name VARCHAR(64))';
+        $seed = "INSERT INTO {$this->t} (id, name) VALUES ('001','seed'), ('1','seed'), ('1.0','seed'), ('abc','seed'), ('+2','seed'), ('1e5','seed')";
+        $sorted = function (string $sql, array $params): array {
+            $keys = $this->keys($sql, $params);
+            sort($keys, SORT_STRING);
+            return $keys;
+        };
+        $want = $written;
+        sort($want, SORT_STRING);
+
+        $this->table($table, $seed);
+        $upsert = "INSERT INTO {$this->t} (id, name) " . self::JT
+            . ' ON DUPLICATE KEY UPDATE name = VALUES(name) RETURNING id /*scp:pk=id;ai=;conflict=id*/';
+        $this->assertSame($want, $sorted($upsert, [self::payload(...$written)]), 'upsertMany');
+
+        $this->table($table, "INSERT INTO {$this->t} (id, name) VALUES ('1','seed'), ('1.0','seed')");
+        $create = "INSERT INTO {$this->t} (id, name) " . self::JT . ' RETURNING id /*scp:pk=id;ai=*/';
+        $this->assertSame($want, $sorted($create, [self::payload(...$written)]), 'createMany');
+
+        $this->table($table, $seed);
+        $updateMany = "UPDATE {$this->t} AS u JOIN JSON_TABLE(?, '\$[*]' COLUMNS(id JSON PATH '\$.id', name JSON PATH '\$.name')) AS v "
+            . 'ON u.id = JSON_UNQUOTE(v.id) SET u.name = JSON_UNQUOTE(v.name) RETURNING id';
+        $this->assertSame($want, $sorted($updateMany, [self::payload(...$written)]), 'updateMany');
+
+        $update = "UPDATE {$this->t} SET name = ? WHERE id = ? OR id = ? RETURNING id /*scp:pk=id;ai=*/";
+        $this->assertSame(['001', '1.0'], $this->keys($update, ['mine', '001', '1.0']), 'update');
+    }
+
+    /** A number compares an ENUM / SET by its index, so a label that looks like a number is named by its text. */
+    public function testReturningNamesNumberShapedLabels(): void
+    {
+        $upsert = "INSERT INTO {$this->t} (id, name) " . self::JT
+            . ' ON DUPLICATE KEY UPDATE name = VALUES(name) RETURNING id /*scp:pk=id;ai=;conflict=id*/';
+        foreach (['ENUM', 'SET'] as $kind) {
+            $this->table("(id {$kind}('10','20','30') PRIMARY KEY, name VARCHAR(64))", "INSERT INTO {$this->t} (id, name) VALUES ('10','seed'), ('20','seed')");
+            $this->assertSame(['10'], $this->keys($upsert, [self::payload('10')]), $kind);
+            $this->assertSame(['10', '30'], $this->keys($upsert, [self::payload('10', '30')]), "{$kind} two");
+        }
+    }
+
+    /** Every column of a composite key is narrowed: a DECIMAL beside a number-shaped text. */
+    public function testReturningNamesCompositeNumberShapedKeys(): void
+    {
+        [$one, $two, $other] = ['1234567890123456781', '1234567890123456782', '1234567890123456783'];
+        $this->table('(id DECIMAL(20,0), name VARCHAR(16), PRIMARY KEY (id, name))', "INSERT INTO {$this->t} (id, name) VALUES ({$one}, '001'), ({$one}, '1'), ({$other}, '001')");
+        $upsert = "INSERT INTO {$this->t} (id, name) " . self::JT
+            . ' ON DUPLICATE KEY UPDATE name = VALUES(name) RETURNING id, name /*scp:pk=id,name;ai=;conflict=id,name*/';
+        $payload = json_encode([['id' => $one, 'name' => '001'], ['id' => $two, 'name' => '1']]);
+        $this->assertSame([['id' => $one, 'name' => '001'], ['id' => $two, 'name' => '1']], $this->rows($upsert, [$payload]));
+    }
+
+    /** A multi-row VALUES upsert reads back the written keys only, as a batch does. */
+    public function testMultiRowValuesReturningNamesTheWrittenKeys(): void
+    {
+        $upsert = "INSERT INTO {$this->t} (id, name) VALUES (?, ?), (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name) "
+            . 'RETURNING id /*scp:pk=id;ai=;conflict=id*/';
+        [$one, $two, $other] = ['1234567890123456781', '1234567890123456782', '1234567890123456783'];
+        $seed = "INSERT INTO {$this->t} (id, name) VALUES ({$one}, 'seed'), ({$two}, 'seed'), ({$other}, 'seed')";
+        foreach ([[$one, $two], [(int) $one, $two]] as [$a, $b]) {
+            $this->table('(id DECIMAL(20,0) PRIMARY KEY, name VARCHAR(64))', $seed);
+            $this->assertSame([$one, $two], $this->keys($upsert, [$a, 'mine', $b, 'mine']));
+        }
+        $this->table("(id ENUM('10','20','30') PRIMARY KEY, name VARCHAR(64))", "INSERT INTO {$this->t} (id, name) VALUES ('10','seed'), ('20','seed')");
+        $this->assertSame(['10', '30'], $this->keys($upsert, ['10', 'mine', '30', 'mine']));
+    }
+
+    /** Past 65,535 records, the re-select binds no value per number. */
+    public function testBatchReturningPastThePlaceholderLimit(): void
+    {
+        $this->table('(id DECIMAL(20,0) PRIMARY KEY, name VARCHAR(64))');
+        $ids = array_map(static fn (int $i): string => (string) (1234567890123400000 + $i), range(0, 69999));
+        $create = "INSERT INTO {$this->t} (id, name) " . self::JT . ' RETURNING id /*scp:pk=id;ai=*/';
+        $this->assertCount(70000, $this->keys($create, [self::payload(...$ids)]));
+    }
+
+    /** A composite key of a DECIMAL and a text: an UPDATE and a multi-row VALUES upsert name the written keys only. */
+    public function testCompositeDecimalAndTextKeysNameNoNeighbour(): void
+    {
+        foreach ([
+            'DECIMAL(20,0)' => ['1234567890123456781', '1234567890123456782', '1234567890123456783'],
+            'DECIMAL(20,2)' => ['12345678901234567.81', '12345678901234567.82', '12345678901234567.83'],
+        ] as $ddl => [$one, $two, $other]) {
+            $table = "(id {$ddl}, k VARCHAR(16), name VARCHAR(16), PRIMARY KEY (id, k))";
+            // Beside the written ({$one}, '001') and ({$two}, 'abc'): the neighbouring DECIMAL with each text, and
+            // another text that is the same number.
+            $seed = "INSERT INTO {$this->t} (id, k, name) VALUES ({$one},'001','s'), ({$two},'abc','s'), ({$two},'001','s'), "
+                . "({$one},'abc','s'), ({$other},'001','s'), ({$one},'1','s')";
+            $want = [['id' => $one, 'k' => '001'], ['id' => $two, 'k' => 'abc']];
+
+            $this->table($table, $seed);
+            $update = "UPDATE {$this->t} SET name = ? WHERE (id = ? AND k = ?) OR (id = ? AND k = ?) RETURNING id, k /*scp:pk=id,k;ai=*/";
+            $this->assertSame($want, $this->rows($update, ['mine', $one, '001', $two, 'abc']), "{$ddl} update");
+
+            $this->table($table, $seed);
+            $values = "INSERT INTO {$this->t} (id, k, name) VALUES (?, ?, ?), (?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name) "
+                . 'RETURNING id, k /*scp:pk=id,k;ai=;conflict=id,k*/';
+            $this->assertSame($want, $this->rows($values, [$one, '001', 'mine', $two, 'abc', 'mine']), "{$ddl} VALUES");
+        }
+    }
+
+    /** The re-select of a batch write is narrowed only where the write's own comparison can name other rows. */
+    public function testReselectIsNarrowedByTheKindOfTheKeyValues(): void
+    {
+        $rs = MysqlReturning::build("INSERT INTO {$this->t} (id, name) " . self::JT . ' RETURNING id /*scp:pk=id;ai=*/');
+        foreach ([
+            '1,2,-3,9007199254740991' => false,
+            '9007199254740992' => true,
+            '9007199254740993' => true,
+            '-1234567890123456781' => true,
+            '1,"2"' => true,
+            '"12345678901234567.81"' => true,
+        ] as $ids => $narrowed) {
+            $payload = '[' . implode(',', array_map(static fn (string $id): string => '{"id":' . $id . ',"name":"n"}', explode(',', (string) $ids))) . ']';
+            $this->assertSame($narrowed, MysqlReturning::narrowedSelect($rs, [$payload]) !== null, (string) $ids);
+        }
+        // A key's name inside another value is not a key.
+        foreach ([[1, false], ['1', true], [1 << 60, true]] as [$key, $narrowed]) {
+            $payload = json_encode([['name' => 'say "id":"9", "id":1.5', 'id' => $key]]);
+            $this->assertSame($narrowed, MysqlReturning::narrowedSelect($rs, [$payload]) !== null, "beside a text: {$key}");
+        }
+    }
+
+    /** 2^53 is the DOUBLE of 2^53+1 too: an integer key there is not read back with its neighbour. */
+    public function testReturningAnIntegerKeyAtTwoToThe53(): void
+    {
+        $this->table('(id BIGINT PRIMARY KEY, name VARCHAR(64))', "INSERT INTO {$this->t} (id, name) VALUES (9007199254740993, 'seed')");
+        $create = "INSERT INTO {$this->t} (id, name) " . self::JT . ' RETURNING id /*scp:pk=id;ai=*/';
+        $payload = json_encode([['id' => 1, 'name' => 'mine'], ['id' => 1 << 53, 'name' => 'mine']]);
+        $this->assertSame(['1', '9007199254740992'], $this->keys($create, [$payload]));
+    }
+
+    /** A DATE key written as digits is read back: beside a date of another form, or as the one row of two columns. */
+    public function testReturningDateKeysWrittenAsDigits(): void
+    {
+        $select = "SELECT JSON_UNQUOTE(jt.day), jt.seat, JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '\$[*]' "
+            . "COLUMNS(day JSON PATH '\$.day', seat BIGINT PATH '\$.seat', name JSON PATH '\$.name')) jt";
+        foreach (['day' => [['2024-01-04', 1], ['240105', 2]], 'day,seat' => [['240105', 1]]] as $key => $written) {
+            $create = "INSERT INTO {$this->t} (day, seat, name) {$select} RETURNING day, seat /*scp:pk={$key};ai=*/";
+            $upsert = "INSERT INTO {$this->t} (day, seat, name) {$select} ON DUPLICATE KEY UPDATE name = VALUES(name) "
+                . "RETURNING day, seat /*scp:pk={$key};ai=;conflict={$key}*/";
+            $payload = json_encode(array_map(static fn (array $r): array => ['day' => $r[0], 'seat' => $r[1], 'name' => 'x'], $written));
+            foreach ([$create, $upsert] as $sql) {
+                $this->table("(day DATE, seat INT, name VARCHAR(20), PRIMARY KEY ({$key}))");
+                $this->assertCount(count($written), $this->rows($sql, [$payload]), $key);
+            }
+        }
     }
 }

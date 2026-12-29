@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -458,4 +459,182 @@ func myretInsertIgnoreRace(t *testing.T, db *sql.DB, tbl, ddl, ignore string) {
 	}
 	r := <-done
 	myretExpect(t, "READ COMMITTED race", r.rows, r.err, []map[string]string{})
+}
+
+// The rows a RETURNING reads beside its write keep their own bytes: the driver's cells are its read buffer,
+// which the next read on the connection overwrites.
+func TestMysqlReturningKeepsReadBytesLive(t *testing.T) {
+	db, tbl := openMysqlReturning(t)
+	const n = 1000
+	values, want, keys := make([]string, n), make([]map[string]string, n), make([]map[string]string, n)
+	for i := range values {
+		id := fmt.Sprintf("key-%030d", i)
+		values[i] = fmt.Sprintf("('%s', 'seed')", id)
+		want[i] = map[string]string{"id": id, "state": "seed"}
+		keys[i] = map[string]string{"id": id}
+	}
+	seed := "INSERT INTO " + tbl + " (id, state) VALUES " + strings.Join(values, ",")
+	ddl := "(id VARCHAR(40) PRIMARY KEY, state VARCHAR(16) NOT NULL)"
+
+	myretTable(t, db, tbl, ddl, seed)
+	got, err := myretRows(t, db, "DELETE FROM "+tbl+" WHERE state = ? RETURNING id, state /*scp:pk=id;ai=*/", "seed")
+	myretExpect(t, "delete", got, err, want)
+
+	// The keys an UPDATE locks before its write are what it re-selects by.
+	myretTable(t, db, tbl, ddl, seed)
+	got, err = myretRows(t, db, "UPDATE "+tbl+" SET state = ? WHERE state = ? RETURNING id /*scp:pk=id;ai=*/", "done", "seed")
+	myretExpect(t, "update", got, err, keys)
+}
+
+// A batch write's RETURNING names the written keys only: DECIMAL keys a DOUBLE cannot tell apart, and keys
+// that look like numbers ('001', '1' and '1.0' are one number; a number compares an ENUM / SET by its index).
+func TestMysqlReturningExactKeysLive(t *testing.T) {
+	db, tbl := openMysqlReturning(t)
+	jt := "SELECT JSON_UNQUOTE(jt.id), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', name JSON PATH '$.name')) jt"
+	create := "INSERT INTO " + tbl + " (id, name) " + jt + " RETURNING id /*scp:pk=id;ai=*/"
+	upsert := "INSERT INTO " + tbl + " (id, name) " + jt + " ON DUPLICATE KEY UPDATE name = VALUES(name) RETURNING id /*scp:pk=id;ai=;conflict=id*/"
+	updateMany := "UPDATE " + tbl + " AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', name JSON PATH '$.name')) AS v ON u.id = JSON_UNQUOTE(v.id) SET u.name = JSON_UNQUOTE(v.name) RETURNING id"
+	update := "UPDATE " + tbl + " SET name = ? WHERE id = ? OR id = ? RETURNING id /*scp:pk=id;ai=*/"
+	payload := func(ids ...string) string {
+		records := make([]string, len(ids))
+		for i, id := range ids {
+			records[i] = fmt.Sprintf(`{"id":%q,"name":"mine"}`, id)
+		}
+		return "[" + strings.Join(records, ",") + "]"
+	}
+	seed := func(ids ...string) string {
+		values := make([]string, len(ids))
+		for i, id := range ids {
+			values[i] = "('" + id + "', 'seed')"
+		}
+		return "INSERT INTO " + tbl + " (id, name) VALUES " + strings.Join(values, ",")
+	}
+	check := func(label, query string, want []string, args ...any) {
+		t.Helper()
+		got, err := myretRows(t, db, query, args...)
+		rows := make([]map[string]string, len(want))
+		for i, id := range want {
+			rows[i] = map[string]string{"id": id}
+		}
+		// An updateMany declares no key to order by.
+		slices.SortFunc(got, func(a, b map[string]string) int { return strings.Compare(a["id"], b["id"]) })
+		myretExpect(t, label, got, err, rows)
+	}
+
+	for ddl, ids := range map[string][]string{
+		"DECIMAL(20,0)": {"1234567890123456781", "1234567890123456782", "1234567890123456783"},
+		"DECIMAL(20,2)": {"12345678901234567.81", "12345678901234567.82", "12345678901234567.83"},
+	} {
+		table := "(id " + ddl + " PRIMARY KEY, name VARCHAR(64))"
+		one, two, other := ids[0], ids[1], ids[2]
+		myretTable(t, db, tbl, table, seed(ids...))
+		check(ddl+" update", update, []string{one, two}, "mine", one, two)
+		myretTable(t, db, tbl, table, seed(other))
+		check(ddl+" createMany", create, []string{one, two}, payload(one, two))
+		myretTable(t, db, tbl, table, seed(ids...))
+		check(ddl+" upsertMany", upsert, []string{one, two}, payload(one, two))
+	}
+
+	// In the order of the key column.
+	text, written := "(id VARCHAR(16) PRIMARY KEY, name VARCHAR(64))", []string{"+2", "001", "1e5", "abc"}
+	myretTable(t, db, tbl, text, seed("001", "1", "1.0", "abc", "+2", "1e5"))
+	check("text upsertMany", upsert, written, payload(written...))
+	check("text updateMany", updateMany, written, payload(written...))
+	check("text update", update, []string{"001", "1.0"}, "mine", "001", "1.0")
+	myretTable(t, db, tbl, text, seed("1", "1.0"))
+	check("text createMany", create, written, payload(written...))
+
+	for _, kind := range []string{"ENUM", "SET"} {
+		myretTable(t, db, tbl, "(id "+kind+"('10','20','30') PRIMARY KEY, name VARCHAR(64))", seed("10", "20"))
+		check(kind+" label", upsert, []string{"10"}, payload("10"))
+		check(kind+" labels", upsert, []string{"10", "30"}, payload("10", "30"))
+	}
+
+	// Every column of a composite key is narrowed.
+	myretTable(t, db, tbl, "(id DECIMAL(20,0), name VARCHAR(16), PRIMARY KEY (id, name))",
+		"INSERT INTO "+tbl+" (id, name) VALUES (1234567890123456781, '001'), (1234567890123456781, '1'), (1234567890123456783, '001')")
+	got, err := myretRows(t, db, "INSERT INTO "+tbl+" (id, name) "+jt+" ON DUPLICATE KEY UPDATE name = VALUES(name) RETURNING id, name /*scp:pk=id,name;ai=;conflict=id,name*/",
+		`[{"id":"1234567890123456781","name":"001"},{"id":"1234567890123456782","name":"abc"}]`)
+	myretExpect(t, "composite", got, err, []map[string]string{{"id": "1234567890123456781", "name": "001"}, {"id": "1234567890123456782", "name": "abc"}})
+
+	// A multi-row VALUES upsert reads back the written keys only, as a batch does.
+	values := "INSERT INTO " + tbl + " (id, name) VALUES (?, ?), (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name) RETURNING id /*scp:pk=id;ai=;conflict=id*/"
+	one, two, other := "1234567890123456781", "1234567890123456782", "1234567890123456783"
+	for _, first := range []any{one, int64(1234567890123456781)} {
+		myretTable(t, db, tbl, "(id DECIMAL(20,0) PRIMARY KEY, name VARCHAR(64))", seed(one, two, other))
+		check("multi-row VALUES", values, []string{one, two}, first, "mine", two, "mine")
+	}
+	myretTable(t, db, tbl, "(id ENUM('10','20','30') PRIMARY KEY, name VARCHAR(64))", seed("10", "20"))
+	check("multi-row VALUES ENUM", values, []string{"10", "30"}, "10", "mine", "30", "mine")
+
+	// Past 65,535 records, the re-select still binds no value per number.
+	const n = 70000
+	ids := make([]string, n)
+	for i := range ids {
+		ids[i] = fmt.Sprint(1234567890123400000 + i)
+	}
+	myretTable(t, db, tbl, "(id DECIMAL(20,0) PRIMARY KEY, name VARCHAR(64))")
+	rows, err := myretRows(t, db, create, payload(ids...))
+	if err != nil || len(rows) != n {
+		t.Fatalf("createMany of %d: %d rows, %v", n, len(rows), err)
+	}
+}
+
+// A composite key of a DECIMAL and a text: an UPDATE and a multi-row VALUES upsert name the written keys only.
+func TestMysqlReturningCompositeDecimalAndTextLive(t *testing.T) {
+	db, tbl := openMysqlReturning(t)
+	for ddl, ids := range map[string][]string{
+		"DECIMAL(20,0)": {"1234567890123456781", "1234567890123456782", "1234567890123456783"},
+		"DECIMAL(20,2)": {"12345678901234567.81", "12345678901234567.82", "12345678901234567.83"},
+	} {
+		one, two, other := ids[0], ids[1], ids[2]
+		table := "(id " + ddl + ", k VARCHAR(16), name VARCHAR(16), PRIMARY KEY (id, k))"
+		// Beside the written (one, '001') and (two, 'abc'): the neighbouring DECIMAL with each text, and another
+		// text that is the same number.
+		seed := fmt.Sprintf("INSERT INTO %s (id, k, name) VALUES (%s,'001','s'), (%s,'abc','s'), (%s,'001','s'), (%s,'abc','s'), (%s,'001','s'), (%s,'1','s')",
+			tbl, one, two, two, one, other, one)
+		want := []map[string]string{{"id": one, "k": "001"}, {"id": two, "k": "abc"}}
+
+		myretTable(t, db, tbl, table, seed)
+		got, err := myretRows(t, db, "UPDATE "+tbl+" SET name = ? WHERE (id = ? AND k = ?) OR (id = ? AND k = ?) RETURNING id, k /*scp:pk=id,k;ai=*/",
+			"mine", one, "001", two, "abc")
+		myretExpect(t, ddl+" update", got, err, want)
+
+		myretTable(t, db, tbl, table, seed)
+		got, err = myretRows(t, db, "INSERT INTO "+tbl+" (id, k, name) VALUES (?, ?, ?), (?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name) RETURNING id, k /*scp:pk=id,k;ai=;conflict=id,k*/",
+			one, "001", "mine", two, "abc", "mine")
+		myretExpect(t, ddl+" VALUES", got, err, want)
+	}
+}
+
+// 2^53 is the DOUBLE of 2^53+1 too: an integer key there is not read back with its neighbour.
+func TestMysqlReturningIntegerKeyAtTwoToThe53Live(t *testing.T) {
+	db, tbl := openMysqlReturning(t)
+	myretTable(t, db, tbl, "(id BIGINT PRIMARY KEY, name VARCHAR(64))", "INSERT INTO "+tbl+" (id, name) VALUES (9007199254740993, 'seed')")
+	got, err := myretRows(t, db, "INSERT INTO "+tbl+" (id, name) SELECT JSON_UNQUOTE(jt.id), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', name JSON PATH '$.name')) jt RETURNING id /*scp:pk=id;ai=*/",
+		`[{"id":1,"name":"mine"},{"id":9007199254740992,"name":"mine"}]`)
+	myretExpect(t, "createMany", got, err, []map[string]string{{"id": "1"}, {"id": "9007199254740992"}})
+}
+
+// A DATE key written as digits is read back: beside a date of another form, or as the one row of two columns.
+func TestMysqlReturningDateKeysWrittenAsDigitsLive(t *testing.T) {
+	db, tbl := openMysqlReturning(t)
+	sel := "SELECT JSON_UNQUOTE(jt.day), jt.seat, JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(day JSON PATH '$.day', seat BIGINT PATH '$.seat', name JSON PATH '$.name')) jt"
+	for _, c := range []struct {
+		key, payload string
+		rows         int
+	}{
+		{"day", `[{"day":"2024-01-04","seat":1,"name":"x"},{"day":"240105","seat":2,"name":"x"}]`, 2},
+		{"day,seat", `[{"day":"240105","seat":1,"name":"x"}]`, 1},
+	} {
+		create := "INSERT INTO " + tbl + " (day, seat, name) " + sel + " RETURNING day, seat /*scp:pk=" + c.key + ";ai=*/"
+		upsert := "INSERT INTO " + tbl + " (day, seat, name) " + sel + " ON DUPLICATE KEY UPDATE name = VALUES(name) RETURNING day, seat /*scp:pk=" + c.key + ";ai=;conflict=" + c.key + "*/"
+		for _, query := range []string{create, upsert} {
+			myretTable(t, db, tbl, "(day DATE, seat INT, name VARCHAR(20), PRIMARY KEY ("+c.key+"))")
+			got, err := myretRows(t, db, query, c.payload)
+			if err != nil || len(got) != c.rows {
+				t.Fatalf("%s: RETURNING %d rows, want %d (%v)", c.key, len(got), c.rows, err)
+			}
+		}
+	}
 }

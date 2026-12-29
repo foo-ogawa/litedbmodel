@@ -6,7 +6,7 @@
 function parentRef(column: ColumnRef): DBParentRef;
 ```
 
-Defined in: [DBValues.ts:751](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L751)
+Defined in: [DBValues.ts:838](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBValues.ts#L838)
 
 Create a parent table column reference for correlated subqueries.
 

@@ -89,7 +89,7 @@ function convertParams(params: unknown[]): unknown[] {
     // Convert objects and arrays to JSON strings for SQLite storage
     // (SQLite doesn't have native JSON/Array types)
     if (typeof param === 'object') {
-      return JSON.stringify(param);
+      return param instanceof Uint8Array ? param : JSON.stringify(param);
     }
     return param;
   });
