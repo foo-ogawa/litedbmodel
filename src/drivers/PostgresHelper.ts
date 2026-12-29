@@ -4,7 +4,7 @@
  * Provides type conversion utilities and PostgreSQL-specific helpers.
  */
 
-import { DBImmediateValue, escapeSqlQuotes, numberText } from '../DBValues';
+import { DBDynamicValue, DBImmediateValue, escapeSqlQuotes, numberText, unitText } from '../DBValues';
 
 // ============================================
 // Type Casting: DB -> TypeScript
@@ -341,14 +341,17 @@ export function TimeAfter(
   val: number,
   interval: 'second' | 'minute' | 'hour' | 'day'
 ): DBImmediateValue {
-  return new DBImmediateValue(`NOW() + INTERVAL '${numberText(val, 'TimeAfter value')} ${interval}'`);
+  return new DBImmediateValue(`NOW() + INTERVAL '${numberText(val, 'TimeAfter value')} ${unitText(interval, 'TimeAfter interval', ['second', 'minute', 'hour', 'day'])}'`);
 }
 
 /**
  * Generate interval after specific date
  */
-export function DayAfter(val: number, interval: string = 'day'): DBImmediateValue {
-  return new DBImmediateValue(`NOW() + INTERVAL '${numberText(val, 'DayAfter value')} ${interval}'`);
+export function DayAfter(val: number): DBImmediateValue;
+export function DayAfter(val: number, interval: string): DBDynamicValue;
+export function DayAfter(val: number, interval?: string): DBImmediateValue | DBDynamicValue {
+  const count = numberText(val, 'DayAfter value');
+  return interval === undefined ? new DBImmediateValue(`NOW() + INTERVAL '${count} day'`) : new DBDynamicValue('NOW() + ?::interval', [`${count} ${interval}`]);
 }
 
 // ============================================

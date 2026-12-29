@@ -45,6 +45,7 @@
 // TYPE-only (erased at compile time), so the tx module can import this one back without a cycle.
 import type { TxOp } from './tx';
 import { splitAtPlaceholders } from '../../DBValues';
+import { comparedAsGiven, exactLiteral, LITERAL_PLACEHOLDER } from '../../drivers/MysqlHelper';
 
 /** MySQL's duplicate-key error (`ER_DUP_ENTRY`): the conflict a {@link MysqlReselect.duplicateIsSkip} write skipped. */
 export const MYSQL_ER_DUP_ENTRY = 1062;
@@ -155,6 +156,57 @@ export interface MysqlReselect {
    * once it has run, so the pre-image IS the written row set (the same rows the DELETE removes).
    */
   readonly before: boolean;
+  /**
+   * The key columns of a batch write that {@link selectSql} reads out of the payload as text (`[]` ⇒ none), which
+   * {@link narrowedSelect} narrows by their written values.
+   */
+  readonly textKeys: readonly string[];
+}
+
+/** A JSON string, or a number outside one. */
+const JSON_TOKEN = /"[^"\\]*(?:\\.[^"\\]*)*"|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+
+/**
+ * The recovering SELECT of a batch write and the values it binds. MySQL compares a key read as text with a DECIMAL or
+ * BIGINT column as DOUBLE, which finds other keys too: a number column must hold the number of a key written as its
+ * text. Over several columns a key is that number or the text the column reads as — an ENUM compares with a number by
+ * its index, a text column as DOUBLE.
+ */
+export function narrowedSelect(reselect: MysqlReselect, binds: unknown[]): [string, unknown[]] {
+  const keys = reselect.textKeys;
+  if (keys.length === 0) return [reselect.selectSql, binds];
+  // A batch write binds one JSON payload, whose numbers are read as their texts (every digit of a bigint kept); a VALUES
+  // write binds its keys one by one.
+  const rows = reselect.binds[0]?.kind === 'json'
+    ? JSON.parse(String(binds[0]).replace(JSON_TOKEN, (token) => (token.startsWith('"') ? token : `"${token}"`))) as Record<string, unknown>[]
+    : binds.map((value) => ({ [keys[0]]: value }) as Record<string, unknown>);
+  const values: unknown[] = [];
+  let numbers = false;
+  const places = rows.map((row) => keys.map((key) => {
+    const value = row[key];
+    values.push(value);
+    // Only where the literal is the same number to a text column too.
+    const literal = typeof value === 'string' ? exactLiteral(value) : undefined;
+    if (literal === undefined || Number(literal) !== Number(value)) return '?';
+    numbers = true;
+    return LITERAL_PLACEHOLDER;
+  }));
+  if (!numbers) return [reselect.selectSql, binds];
+  const tuples = places.map((own) => `(${own.join(', ')})`);
+  const at = reselect.selectSql.indexOf(' WHERE ') + ' WHERE '.length;
+  // One column: the write's own predicate names a text or a date exactly, so only a number column is narrowed.
+  if (keys.length === 1) {
+    const one = `(${comparedAsGiven(keys[0])} OR ${keys[0]} IN (${tuples.join(', ')}))`;
+    return [`${reselect.selectSql.slice(0, at)}${one} AND ${reselect.selectSql.slice(at)}`, [...values, ...binds]];
+  }
+  const texts = tuples.map(() => `(${keys.map(() => '?').join(', ')})`).join(', ');
+  // MySQL reads no number of a one-row list of several columns as a date, so one row is compared column by column.
+  const numbered = places.length === 1
+    ? keys.map((key, i) => `${key} = ${places[0][i]}`).join(' AND ')
+    : `(${keys.join(', ')}) IN (${tuples.join(', ')})`;
+  const list = `((${numbered}) OR (${keys.map((key) => `CONCAT(${key})`).join(', ')}) IN (${texts}))`;
+  const read = values.map((value) => (typeof value === 'number' || typeof value === 'bigint' ? String(value) : value));
+  return [`${reselect.selectSql.slice(0, at)}${list} AND ${reselect.selectSql.slice(at)}`, [...values, ...read, ...binds]];
 }
 
 /** The `,`-separated INSERT column list (`INSERT [IGNORE] INTO t (a, b, c)` → `['a','b','c']`). */
@@ -315,7 +367,7 @@ export function buildMysqlReselect(sql: string): MysqlReselect | null {
   const orderBy = pk.length > 0 ? ` ORDER BY ${pk.join(', ')}` : '';
   const isBatch = lower.includes('json_table(');
   const done = (selectSql: string, binds: readonly ReselectBind[], written: WrittenRows | null = null, before = false, anchorSql = ''): MysqlReselect =>
-    ({ writeSql, selectSql, binds, written, before, anchorSql, lockSql: '', lockBinds: [], keyCols: [], duplicateIsSkip });
+    ({ writeSql, selectSql, binds, written, before, anchorSql, lockSql: '', lockBinds: [], keyCols: [], duplicateIsSkip, textKeys: [] });
   const writeCols = insertCols(writeSql);
   /**
    * Recover a BATCH write's rows by reading its key TUPLES back out of the SAME JSON payload it bound —
@@ -335,7 +387,8 @@ export function buildMysqlReselect(sql: string): MysqlReselect | null {
       if (read === undefined) throw new Error(`scp write(mysql): ${what} column '${k}' has no read expression in '${writeSql.slice(0, 60)}…', so its rows cannot be matched the way it wrote them`);
       return read;
     });
-    return done(`SELECT ${cols} FROM ${table} WHERE (${keys.join(', ')}) IN (SELECT ${reads.join(', ')} FROM ${batch.source})${orderBy}`, [{ kind: 'json' }], written);
+    const select = `SELECT ${cols} FROM ${table} WHERE (${keys.join(', ')}) IN (SELECT ${reads.join(', ')} FROM ${batch.source})${orderBy}`;
+    return { ...done(select, [{ kind: 'json' }], written), textKeys: reads.some((read) => /^JSON_UNQUOTE\(/i.test(read)) ? keys : [] };
   };
   /**
    * Recover a VALUES INSERT's rows by EVERY key column of EVERY row, each bound from its own param —
@@ -357,7 +410,8 @@ export function buildMysqlReselect(sql: string): MysqlReselect | null {
     const where = rows === 1
       ? keys.map((k) => `${k} = ?`).join(' AND ')
       : `(${keys.join(', ')}) IN (${Array.from({ length: rows }, () => `(${keys.map(() => '?').join(', ')})`).join(', ')})`;
-    return done(`SELECT ${cols} FROM ${table} WHERE ${where}${orderBy}`, binds, written);
+    // MySQL compares rows of one column as a list of values: written keys that are texts are narrowed like a batch's.
+    return { ...done(`SELECT ${cols} FROM ${table} WHERE ${where}${orderBy}`, binds, written), textKeys: rows > 1 && keys.length === 1 ? keys : [] };
   };
   const upsert = lower.includes('on duplicate key update');
   if (duplicateIsSkip && isBatch) {
@@ -421,7 +475,8 @@ export function buildMysqlReselect(sql: string): MysqlReselect | null {
   const whereSql = writeSql.slice(wherePos + ' where '.length).trim();
   const before = placeholders(writeSql.slice(0, wherePos));
   const binds: ReselectBind[] = [];
-  for (let i = 0; i < placeholders(whereSql); i++) binds.push({ kind: 'param', index: before + i });
+  // Counted once: each count reads the whole clause.
+  for (let i = 0, count = placeholders(whereSql); i < count; i++) binds.push({ kind: 'param', index: before + i });
   // The DELETE: its pre-image is a LOCKING read — it reads the latest committed rows (not an older
   // snapshot) and holds them, so no other session can remove them first — and the DELETE must remove
   // exactly those rows: its affected count is checked against the pre-image ('affected').
@@ -446,8 +501,8 @@ export function buildMysqlReselect(sql: string): MysqlReselect | null {
  * {@link MysqlReselect.selectSql} completed for `rows` locked keys: one `(?, …)` tuple per row, in the
  * declared PK order. Bind the locked rows' key values, row by row, in {@link MysqlReselect.keyCols} order.
  */
-export function keyedSelectSql(reselect: MysqlReselect, rows: number): string {
-  const tuple = `(${reselect.keyCols.map(() => '?').join(', ')})`;
+export function keyedSelectSql(reselect: MysqlReselect, rows: number, item = '?'): string {
+  const tuple = `(${reselect.keyCols.map(() => item).join(', ')})`;
   return `${reselect.selectSql}(${Array.from({ length: rows }, () => tuple).join(', ')}) ORDER BY ${reselect.keyCols.join(', ')}`;
 }
 

@@ -21,14 +21,19 @@
  */
 const KEY_SEP = '\u0000';
 
-/** The stringified key identity for dedupe/grouping. Single scalar → `String(v)`; tuple → joined. */
+/** One value of a key as text. Bytes are their hexadecimal digits: as UTF-8, bytes of no character are all the same. */
+function keyText(v: unknown): string {
+  return typeof v === 'object' && v instanceof Uint8Array ? `\\x${Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('hex')}` : String(v);
+}
+
+/** The stringified key identity for dedupe/grouping. Single scalar → {@link keyText}; tuple → joined. */
 export function keyIdentity(values: readonly unknown[]): string {
   // A single-column key — every hasMany/belongsTo FK — needs no intermediate array: `.map().join()`
   // allocated one per row, per relation level. Two columns concatenate directly. The rendering itself is
   // unchanged, so `1` and `"1"` still collapse exactly as `String(v)` makes them.
-  if (values.length === 1) return String(values[0]);
-  if (values.length === 2) return `${String(values[0])}${KEY_SEP}${String(values[1])}`;
-  return values.map((v) => String(v)).join(KEY_SEP);
+  if (values.length === 1) return keyText(values[0]);
+  if (values.length === 2) return `${keyText(values[0])}${KEY_SEP}${keyText(values[1])}`;
+  return values.map(keyText).join(KEY_SEP);
 }
 
 /**

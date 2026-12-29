@@ -1481,6 +1481,16 @@ export function getColumnMeta(
   return Reflect.getMetadata(COLUMNS_KEY, modelClass);
 }
 
+/**
+ * Is the column read as a number or a boolean, or as a list of them? One declared a decimal is read as a text.
+ * @internal
+ */
+export function isNumberColumn(modelClass: object, column: string): boolean {
+  const meta = getColumnMeta(modelClass);
+  const of = meta?.get(column) ?? [...(meta?.values() ?? [])].find((c) => c.columnName === column);
+  return of !== undefined && (of.oneValue === true || /^(?:int|bigint|boolean)\b|^numeric\[\]$/.test(of.sqlCast ?? ''));
+}
+
 /** Whether the declared type of a column says that its value is no list. A type that is not declared leaves it open. */
 function isOneValue(meta: ColumnMeta): boolean {
   if (meta.sqlCast !== undefined) return !meta.sqlCast.endsWith('[]') && !meta.sqlCast.startsWith('json');

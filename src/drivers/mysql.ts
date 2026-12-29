@@ -12,6 +12,7 @@ import { isResendableStatement } from '../scp/middleware';
 import { resolveTxOptions } from '../scp/tx-options';
 import { mysqlConnectionOptions, mysqlReturning, type MysqlQueryLike } from '../scp/makesql/pool-executor';
 import { buildMysqlReselect } from '../scp/makesql/mysql-returning';
+import { numbersWritten } from './MysqlHelper';
 
 // mysql2 types (loaded dynamically)
 interface Mysql2Pool {
@@ -177,13 +178,13 @@ async function runMysql(
   if (reselect !== null) {
     const { conn, done } = await connection();
     try {
-      const rows = (await mysqlReturning(conn, reselect, params)) as Record<string, unknown>[];
+      const rows = (await mysqlReturning(numbersWritten(conn), reselect, params)) as Record<string, unknown>[];
       return { rows, rowCount: rows.length };
     } finally {
       done();
     }
   }
-  const [result] = await query(sql, params);
+  const [result] = await numbersWritten({ query }).query(sql, params);
   if (Array.isArray(result)) {
     const rows = result as Record<string, unknown>[];
     return { rows, rowCount: rows.length };

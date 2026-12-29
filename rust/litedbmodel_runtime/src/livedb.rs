@@ -39,6 +39,7 @@ use behavior_contracts::Value;
 use deadpool_postgres::{Config as PgConfig, Pool as PgPool, Runtime as PgRuntime};
 use sqlx::mysql::{MySqlConnectOptions, MySqlRow};
 use sqlx::{Column, Connection as _, MySqlConnection, Row, TypeInfo, ValueRef as SqlxValueRef};
+use std::borrow::Cow;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::runtime::Runtime;
@@ -1383,6 +1384,149 @@ fn check_recovered(
     }
 }
 
+/// The largest integer whose DOUBLE is no other integer's (2^53 is the DOUBLE of 2^53+1 too).
+const EXACT_INT: u64 = (1 << 53) - 1;
+
+/// A recovering SELECT, how to bind it, and the keys it reads as text ([`MysqlReselect::text_keys`]).
+type ReselectPlan = (String, Vec<ReselectBind>, Vec<String>);
+
+/// Is `text` a plain number a MySQL DECIMAL holds: one sign, ASCII digits, at most one point, no exponent
+/// and no blank, 65 digits at most, 30 of them decimals? Only such a text is written into a SQL.
+fn is_exact_number(text: &str) -> bool {
+    let body = text.strip_prefix(|c| c == '+' || c == '-').unwrap_or(text);
+    let (whole, decimals) = body.split_once('.').unwrap_or((body, ""));
+    let digits = whole.len() + decimals.len();
+    digits > 0
+        && digits <= 65
+        && decimals.len() <= 30
+        && whole
+            .bytes()
+            .chain(decimals.bytes())
+            .all(|b| b.is_ascii_digit())
+}
+
+/// The recovering SELECT of a batch write and the values it binds (mysql-returning.ts `narrowedSelect`),
+/// `bound` being those of [`MysqlReselect::select_sql`]; `None` ⇒ that SELECT as it is. MySQL compares a
+/// key read as text with a DECIMAL or BIGINT column as DOUBLE, which finds other keys too. So a key written
+/// as the text of a number is also named either by its number (exact for a numeric column) or by its text
+/// against the column's own text (CONCAT: an ENUM or SET, which a number would compare by its index).
+/// Numbers are written into the SQL, so the statement binds no more values for them. Keys that are all
+/// integers below 2^53 in magnitude need none of this. The records are
+/// read from the list the write binds as its JSON payload.
+fn narrowed_select(rs: &MysqlReselect, bound: &[Value]) -> Option<(String, Vec<Value>)> {
+    if rs.text_keys.is_empty() {
+        return None;
+    }
+    let Some(Value::Arr(records)) = bound.first() else {
+        return None;
+    };
+    // Keys that are all integers below 2^53 in magnitude: the write's own comparison takes them exactly.
+    let exact_integer = |record: &Value| match record {
+        Value::Obj(fields) => rs.text_keys.iter().all(|key| {
+            fields.iter().any(|(k, v)| {
+                k == key && matches!(v, Value::Int(i) if i.unsigned_abs() <= EXACT_INT)
+            })
+        }),
+        _ => false,
+    };
+    if records.iter().all(exact_integer) {
+        return None;
+    }
+    // The values of the `?`s of one list; both lists take them in the same order.
+    let mut marked: Vec<Value> = Vec::new();
+    let mut by_number: Vec<String> = Vec::with_capacity(records.len());
+    let mut by_text: Vec<String> = Vec::with_capacity(records.len());
+    let mut one_row: Option<Vec<String>> = None;
+    let mut found = false;
+    for record in records.iter() {
+        let Value::Obj(fields) = record else {
+            return None;
+        };
+        let mut numbers: Vec<String> = Vec::with_capacity(rs.text_keys.len());
+        let mut texts: Vec<String> = Vec::with_capacity(rs.text_keys.len());
+        for key in &rs.text_keys {
+            let (_, value) = fields.iter().find(|(k, _)| k == key)?;
+            // The number, and whether the write's own comparison already takes it exactly: an integer a
+            // DOUBLE holds as no other's. A whole float is written as an integer, a fraction as its digits in a text.
+            let (number, exact_int) = match value {
+                Value::Int(i) => (Some(i.to_string()), i.unsigned_abs() <= EXACT_INT),
+                Value::Float(f) if f.is_finite() && f.fract() == 0.0 && f.abs() < 1e19 => {
+                    let i = *f as i128;
+                    (
+                        Some(i.to_string()),
+                        i.unsigned_abs() <= u128::from(EXACT_INT),
+                    )
+                }
+                Value::Float(f) if f.is_finite() => {
+                    let text = format!("{f:?}");
+                    (is_exact_number(&text).then_some(text), false)
+                }
+                Value::Str(s) if is_exact_number(s) => (Some(s.to_string()), false),
+                Value::Str(_) | Value::Null | Value::Bool(_) => (None, false),
+                _ => return None,
+            };
+            match number {
+                Some(n) => {
+                    texts.push(format!("'{n}'"));
+                    numbers.push(n);
+                    found |= !exact_int;
+                }
+                None => {
+                    texts.push("?".to_string());
+                    numbers.push("?".to_string());
+                    marked.push(value.clone());
+                }
+            }
+        }
+        by_number.push(format!("({})", numbers.join(", ")));
+        one_row = Some(numbers);
+        by_text.push(format!("({})", texts.join(", ")));
+    }
+    if !found {
+        return None;
+    }
+    let (head, tail) = rs.select_sql.split_once(" WHERE ")?;
+    // One column: the write's own predicate names a text or a date exactly, so only a number column is narrowed.
+    // A date must not be: MySQL reads a number of a list as a date only where every item of the list is one.
+    if let [k] = rs.text_keys.as_slice() {
+        let sql = format!(
+            "{head} WHERE (COERCIBILITY({k}) < 5 OR COERCIBILITY(IFNULL({k}, {k})) < 5 OR {k} IN ({})) AND {tail}",
+            by_number.join(", ")
+        );
+        marked.extend_from_slice(bound);
+        return Some((sql, marked));
+    }
+    let concat: Vec<String> = rs
+        .text_keys
+        .iter()
+        .map(|k| format!("CONCAT({k})"))
+        .collect();
+    // Nor does it in a one-row list of several columns, so one row is compared column by column.
+    let numbered = match one_row {
+        Some(items) if records.len() == 1 => rs
+            .text_keys
+            .iter()
+            .zip(&items)
+            .map(|(k, v)| format!("{k} = {v}"))
+            .collect::<Vec<_>>()
+            .join(" AND "),
+        _ => format!(
+            "({}) IN ({})",
+            rs.text_keys.join(", "),
+            by_number.join(", ")
+        ),
+    };
+    let sql = format!(
+        "{head} WHERE (({numbered}) OR ({}) IN ({})) AND {tail}",
+        concat.join(", "),
+        by_text.join(", ")
+    );
+    let mut values = marked.clone();
+    values.append(&mut marked);
+    values.extend_from_slice(bound);
+    Some((sql, values))
+}
+
 /// The MySQL RETURNING re-select derived from a write's baked SQL + its `/*scp:pk=…;conflict=…*/` hint.
 #[derive(Default)]
 struct MysqlReselect {
@@ -1414,6 +1558,9 @@ struct MysqlReselect {
     /// No affected count is read (sqlx opens every connection with CLIENT_FOUND_ROWS) and no lock is
     /// taken, so it holds under every isolation level.
     duplicate_is_skip: bool,
+    /// The key columns of a batch re-select that reads them as text (empty ⇒ none): [`narrowed_select`]
+    /// adds a condition that compares their numbers exactly.
+    text_keys: Vec<String>,
     /// Run the SELECT BEFORE the write instead of after. Only a DELETE needs this: its rows are gone
     /// once it has run, so the pre-image IS the written row set (the rows the DELETE removes).
     before: bool,
@@ -1547,9 +1694,7 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
     // other read can compare differently: a key the write reads as a JSON value (`v.k`) or as a
     // BIGINT, re-read as the JSON_UNQUOTE string, is compared with a BIGINT column as DOUBLE, which
     // past 2^53 matches the neighbouring keys too. A key with no read expression fails closed.
-    let json_select = |keys: &[String],
-                       what: &str|
-     -> Result<(String, Vec<ReselectBind>), SqlFailure> {
+    let json_select = |keys: &[String], what: &str| -> Result<ReselectPlan, SqlFailure> {
         let Some((source, read_of)) = batch_reads(&write_sql, &insert_cols) else {
             return Err(driver_failure(format!(
                 "scp write(mysql): cannot parse the JSON_TABLE source of '{write_sql}'"
@@ -1564,6 +1709,9 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
             };
             reads.push(read);
         }
+        let text = reads
+            .iter()
+            .any(|read| read.to_ascii_uppercase().starts_with("JSON_UNQUOTE("));
         Ok((
             format!(
                 "SELECT {cols} FROM {table} WHERE ({}) IN (SELECT {} FROM {source}){order_by}",
@@ -1571,6 +1719,7 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
                 reads.join(", ")
             ),
             vec![ReselectBind::JsonParam],
+            if text { keys.to_vec() } else { Vec::new() },
         ))
     };
     // Recover a VALUES INSERT's rows by EVERY key column of EVERY row, each bound from its own param —
@@ -1578,7 +1727,7 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
     // multi-row INSERT by its first row alone would drop the rest.
     let keyed_by_insert_params = |keys: &[String],
                                   what: &str|
-     -> Result<(String, Vec<ReselectBind>), SqlFailure> {
+     -> Result<ReselectPlan, SqlFailure> {
         let mut positions: Vec<usize> = Vec::new();
         for k in keys {
             let Some(idx) = insert_cols.iter().position(|c| c == k) else {
@@ -1617,10 +1766,11 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
         Ok((
             format!("SELECT {cols} FROM {table} WHERE {predicate}{order_by}"),
             binds,
+            Vec::new(),
         ))
     };
     let after = |write_sql: String,
-                 (select_sql, binds): (String, Vec<ReselectBind>),
+                 (select_sql, binds, text_keys): ReselectPlan,
                  written: Option<WrittenRows>| {
         Ok(Some(MysqlReselect {
             write_sql,
@@ -1628,6 +1778,7 @@ fn build_mysql_reselect(sql: &str) -> Result<Option<MysqlReselect>, SqlFailure> 
             binds,
             written,
             duplicate_is_skip,
+            text_keys,
             ..MysqlReselect::default()
         }))
     };
@@ -2166,10 +2317,16 @@ async fn my_returning_on_conn(
             ReselectBind::Param(i) => param_at(*i)?,
         });
     }
+    // A narrowed SELECT holds the payload's numbers, so its prepared statement is not kept.
+    let (select_sql, sel_params, kept) = match narrowed_select(rs, &sel_params) {
+        Some((sql, values)) => (Cow::Owned(sql), values, false),
+        None => (Cow::Borrowed(rs.select_sql.as_str()), sel_params, true),
+    };
     let rows = bind_my(
-        sqlx::query(sqlx::AssertSqlSafe(rs.select_sql.as_str())),
+        sqlx::query(sqlx::AssertSqlSafe(select_sql.as_ref())),
         &sel_params,
     )?
+    .persistent(kept)
     .fetch_all(&mut conn.raw)
     .await
     .map_err(|e| conn.fail(&format!("mysql re-select [{}]", rs.select_sql), e))?;
@@ -2738,5 +2895,44 @@ mod tests {
             bound::<Vec<i32>>(&PgParam::Array(vec![]), &PgType::INT4_ARRAY),
             Vec::<i32>::new()
         );
+    }
+}
+
+#[cfg(test)]
+mod reselect_keys {
+    use super::{build_mysql_reselect, narrowed_select};
+    use behavior_contracts::Value;
+
+    /// The re-select of a batch write is narrowed only where the write's own comparison can name other rows.
+    #[test]
+    fn narrowed_by_the_kind_of_the_key_values() {
+        let rs = build_mysql_reselect("INSERT INTO t (id, name) SELECT JSON_UNQUOTE(jt.id), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', name JSON PATH '$.name')) jt RETURNING id /*scp:pk=id;ai=*/")
+            .expect("plan")
+            .expect("returning");
+        let s = |v: &str| Value::Str(v.to_string());
+        for (ids, narrowed) in [
+            (
+                vec![Value::Int(1), Value::Int(-3), Value::Int((1 << 53) - 1)],
+                false,
+            ),
+            (vec![Value::Int(1 << 53)], true),
+            (vec![Value::Int(1), Value::Float(2.0)], false),
+            (vec![Value::Int((1 << 53) + 1)], true),
+            (vec![Value::Int(-1_234_567_890_123_456_781)], true),
+            (vec![Value::Int(1), s("2")], true),
+            (vec![s("12345678901234567.81")], true),
+            (vec![Value::Int(1), Value::Float(1.5)], true),
+        ] {
+            let records = Value::Arr(
+                ids.iter()
+                    .map(|id| Value::Obj(vec![("id".to_string(), id.clone())]))
+                    .collect(),
+            );
+            assert_eq!(
+                narrowed_select(&rs, &[records]).is_some(),
+                narrowed,
+                "{ids:?}"
+            );
+        }
     }
 }

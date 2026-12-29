@@ -11,8 +11,10 @@ paramstyle the bundle's dialect emits (`$N` for Postgres, `?`/`%s` for MySQL) �
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
+from decimal import Decimal
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Protocol, Sequence, Tuple
 
 from .tx_options import is_connection_error
@@ -549,6 +551,108 @@ class _MysqlReselect(NamedTuple):
     # the skipped conflict: MySQL rolls back only the statement, and the write returns ``[]``. No affected
     # count is read and no lock is taken, so it holds under every isolation level.
     duplicate_is_skip: bool = False
+    # The key columns of a batch re-select that reads them as text ([] ⇒ none): :func:`_narrowed_select`
+    # adds a condition that compares their numbers exactly.
+    text_keys: List[str] = []
+
+
+# MySQL's column types whose values a quoted key does not name exactly: BIGINT (LONGLONG) and DECIMAL
+# (NEWDECIMAL) — pool-executor.ts ``MYSQL_EXACT_KEY_TYPES``.
+_MYSQL_EXACT_KEY_TYPES = frozenset((8, 246))
+# A plain number: one sign, ASCII digits, at most one point, no exponent and no blank.
+_NUMBER_RE = re.compile(r"[+-]?(?=\.?[0-9])([0-9]*)(?:\.([0-9]*))?")
+
+
+def _exact_number(value: Any) -> Any:
+    """``value`` as a ``Decimal`` — which PyMySQL writes unquoted, so MySQL compares it exactly — when it is
+    the text of a number a MySQL DECIMAL holds (65 digits, 30 of them decimals); else ``value`` itself."""
+    m = _NUMBER_RE.fullmatch(value) if isinstance(value, str) else None
+    if m is None or len(m[1]) + len(m[2] or "") > 65 or len(m[2] or "") > 30:
+        return value
+    return Decimal(value)
+
+
+class _JsonNumber(str):
+    """A number of the JSON payload, kept as its text (every digit of it)."""
+
+
+# The largest integer whose DOUBLE is no other integer's (2^53 is the DOUBLE of 2^53+1 too).
+_EXACT_INT = 2 ** 53 - 1
+_INT_RE = re.compile(r"-?[0-9]{1,16}")
+
+
+def _is_exact_as_double(value: Any) -> bool:
+    """A number of the payload that the write's own comparison already takes exactly: an integer below 2^53 in magnitude."""
+    return isinstance(value, _JsonNumber) and _INT_RE.fullmatch(value) is not None and abs(int(value)) <= _EXACT_INT
+
+
+def _text_of(value: Any) -> Any:
+    """The text a column reads a number as; any other value as it is (a bool is compared as its 1 / 0)."""
+    if isinstance(value, str):
+        return str(value)
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    return str(value) if type(value) in (int, float) else value
+
+
+def _integer_keys(payload: str, keys: List[str]) -> bool:
+    """Is every value the JSON ``payload`` gives a key column an integer below 2^53 in magnitude? Read from the text after each
+    key (an unescaped quote cannot occur inside a JSON string), without decoding the payload. ``False`` also where the
+    text does not say."""
+    for key in keys:
+        values = re.findall(rf'(?<!\\)"{re.escape(key)}":([^,}}\]]*)', payload)
+        if not values or not all(_INT_RE.fullmatch(v) and -_EXACT_INT <= int(v) <= _EXACT_INT for v in values):
+            return False
+    return True
+
+
+def _narrowed_select(rs: "_MysqlReselect", binds: List[Any]) -> Tuple[str, List[Any]]:
+    """The recovering SELECT of a write of many keys and the values it binds (mysql-returning.ts
+    ``narrowedSelect``). MySQL compares a key read as text with a DECIMAL or BIGINT column as DOUBLE,
+    which finds other keys too. So a key written as the text of a number is also named either by its number
+    (exact for a numeric column) or by its text against the column's own text (CONCAT: an ENUM or SET, which
+    a number would compare by its index). Keys that are all integers below 2^53 in magnitude need none of this."""
+    if not rs.text_keys:
+        return rs.select_sql, binds
+    # A batch write binds one JSON payload, whose numbers are read as their texts; a VALUES write binds its keys
+    # one by one.
+    if rs.binds[0][0] == "json":
+        if isinstance(binds[0], str) and _integer_keys(binds[0], rs.text_keys):
+            return rs.select_sql, binds
+        rows = json.loads(binds[0], parse_int=_JsonNumber, parse_float=_JsonNumber)
+    else:
+        rows = [{rs.text_keys[0]: value} for value in binds]
+    exact_values: List[Any] = []
+    text_values: List[Any] = []
+    numbers = False
+    for row in rows:
+        for key in rs.text_keys:
+            if key not in row:
+                return rs.select_sql, binds
+            value = row[key]
+            exact = _exact_number(value)
+            if exact is not value:
+                numbers = numbers or not _is_exact_as_double(value)
+            elif isinstance(value, (_JsonNumber, dict, list)):
+                return rs.select_sql, binds  # not a value a placeholder says as the write read it
+            exact_values.append(exact)
+            text_values.append(_text_of(value))
+    if not numbers:
+        return rs.select_sql, binds
+    head, _, tail = rs.select_sql.partition(" WHERE ")
+    tuple_ = "(" + ", ".join("?" for _ in rs.text_keys) + ")"
+    tuples = ", ".join(tuple_ for _ in rows)
+    # One column: the write's own predicate names a text or a date exactly, so only a number column is narrowed.
+    # A date must not be: MySQL reads a number of a list as a date only where every item of the list is one.
+    if len(rs.text_keys) == 1:
+        k = rs.text_keys[0]
+        narrowed = f"(COERCIBILITY({k}) < 5 OR COERCIBILITY(IFNULL({k}, {k})) < 5 OR {k} IN ({tuples}))"
+        return f"{head} WHERE {narrowed} AND {tail}", exact_values + binds
+    # Nor does it in a one-row list of several columns, so one row is compared column by column.
+    numbered = (" AND ".join(f"{k} = ?" for k in rs.text_keys) if len(rows) == 1
+                else f"({', '.join(rs.text_keys)}) IN ({tuples})")
+    keyed = f"(({numbered}) OR ({', '.join(f'CONCAT({k})' for k in rs.text_keys)}) IN ({tuples}))"
+    return f"{head} WHERE {keyed} AND {tail}", exact_values + text_values + binds
 
 
 # What a SQL text holds that a `?` in it is not a placeholder of: an escape string (`E'…'`, where `\`
@@ -711,9 +815,10 @@ def _build_mysql_reselect(sql: str):
                     "so its rows cannot be matched the way it wrote them"
                 )
         reads = ", ".join(read_of[k] for k in keys)
+        text = any(read_of[k].upper().startswith("JSON_UNQUOTE(") for k in keys)
         return _MysqlReselect(write_sql, (
             f"SELECT {cols} FROM {table} WHERE ({', '.join(keys)}) IN (SELECT {reads} FROM {source}){order_by}"
-        ), [("json", 0)], written, False)
+        ), [("json", 0)], written, False, text_keys=list(keys) if text else [])
 
     def keyed_by_insert_params(keys, what: str, written):
         # Recover a VALUES INSERT's rows by EVERY key column of EVERY row, each bound from its own param —
@@ -735,7 +840,9 @@ def _build_mysql_reselect(sql: str):
         else:
             tuple_ = "(" + ", ".join("?" for _ in keys) + ")"
             where = f"({', '.join(keys)}) IN ({', '.join(tuple_ for _ in range(rows))})"
-        return _MysqlReselect(write_sql, f"SELECT {cols} FROM {table} WHERE {where}{order_by}", binds, written, False)
+        # MySQL compares rows of one column as a list of values: written keys that are texts are narrowed like a batch's.
+        return _MysqlReselect(write_sql, f"SELECT {cols} FROM {table} WHERE {where}{order_by}", binds, written, False,
+                              text_keys=list(keys) if rows > 1 and len(keys) == 1 else [])
 
     upsert = "on duplicate key update" in wl
     if duplicate_is_skip and is_batch:
@@ -881,8 +988,6 @@ def _scalar(v: Any) -> Any:
     """
     if v is None or isinstance(v, (bool, int, float, str)):
         return v
-    from decimal import Decimal
-
     if isinstance(v, Decimal):
         if v.is_finite() and v == v.to_integral_value():
             return int(v)
@@ -948,13 +1053,20 @@ def _conn_returning(conn: Any, rs: _MysqlReselect, params: Sequence[Any], xform)
     if rs.lock_sql:
         # UPDATE…RETURNING: recover the written rows by the keys locked BEFORE the write (never by the
         # WHERE re-evaluated after it).
-        keys = _conn_select(conn, xform(rs.lock_sql), _bind_reselect(rs.lock_binds, list(params), 0, 0))
+        cur = conn.cursor()
+        cur.execute(xform(rs.lock_sql), tuple(_bind_reselect(rs.lock_binds, list(params), 0, 0)))
+        # One DECIMAL / BIGINT key column: its values go back as numbers (a text one stays quoted).
+        exact = len(rs.key_cols) == 1 and cur.description[0][1] in _MYSQL_EXACT_KEY_TYPES
+        keys = _fetch_all(cur)
+        cur.close()
         cur = conn.cursor()
         cur.execute(xform(rs.write_sql), tuple(params))
         cur.close()
         if not keys:
             return []
         key_values = [k[c] for k in keys for c in rs.key_cols]
+        if exact:
+            key_values = [_exact_number(v) for v in key_values]
         rows = _conn_select(conn, xform(_keyed_select_sql(rs, len(keys))), key_values)
         return _check_recovered(rows, len(keys), rs.write_sql)
     if rs.anchor_sql:
@@ -976,7 +1088,8 @@ def _conn_returning(conn: Any, rs: _MysqlReselect, params: Sequence[Any], xform)
     written = _written_row_count(rs.written, affected)
     if written == 0:
         return []
-    rows = _conn_select(conn, xform(rs.select_sql), _bind_reselect(rs.binds, list(params), last_id, affected))
+    select_sql, values = _narrowed_select(rs, _bind_reselect(rs.binds, list(params), last_id, affected))
+    rows = _conn_select(conn, xform(select_sql), values)
     return _check_recovered(rows, written, rs.write_sql)
 
 

@@ -207,7 +207,7 @@ final class PdoConnection implements Connection
     public function execute(string $sql, array $params): array
     {
         $stmt = $this->stmts->for($sql);
-        $stmt->execute(array_values($params));
+        $stmt->execute(StaticBundle::pdoValues($params));
         $rows = $stmt->fetchAll(\PDO::FETCH_OBJ);
         return is_array($rows) ? array_values($rows) : [];
     }
@@ -215,7 +215,7 @@ final class PdoConnection implements Connection
     public function run(string $sql, array $params): RunInfo
     {
         $stmt = $this->stmts->for($sql);
-        $stmt->execute(array_values($params));
+        $stmt->execute(StaticBundle::pdoValues($params));
         return RunInfo::of($this->pdo, $stmt);
     }
 
@@ -400,7 +400,7 @@ final class PdoTxConnection
     public function all(string $sql, array $params): array
     {
         $stmt = $this->stmts->for($sql);
-        $stmt->execute(array_values($params));
+        $stmt->execute(StaticBundle::pdoValues($params));
         $rows = $stmt->fetchAll(\PDO::FETCH_OBJ);
         return is_array($rows) ? array_values($rows) : [];
     }
@@ -411,7 +411,7 @@ final class PdoTxConnection
     public function run(string $sql, array $params): RunInfo
     {
         $stmt = $this->stmts->for($sql);
-        $stmt->execute(array_values($params));
+        $stmt->execute(StaticBundle::pdoValues($params));
         return RunInfo::of($this->pdo, $stmt);
     }
 

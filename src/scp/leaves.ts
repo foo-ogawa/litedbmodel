@@ -48,7 +48,7 @@ import {
 import { assertRelationHardLimit, type RelationGuard } from './limit-config';
 import type { DynamicWhereFrag, DynamicWherePlan, ExecOptions, WriteMode } from './leaf-transport';
 import { renderPlaceholders, type Dialect } from './makesql/handler';
-import { encodeJsonArrayParam } from './makesql/json-array';
+import { encodeTypedList } from './makesql/json-array';
 import { resolvePgArrayCast } from './makesql/compile-relation';
 import { dedupeKeyTuples, groupByKey, attachToParent } from './grouping';
 
@@ -171,15 +171,15 @@ function toBcInt(v: number | bigint): bigint {
  * (`json_array_elements` / `JSON_TABLE` / `json_each`), which is what lets a composite relation ride
  * the same three-leaf transport as everything else instead of needing a per-column transpose (#159).
  *
- * The JSON encoding is the SHARED one ({@link encodeJsonArrayParam}) — the same encoder the imperative
- * `inListJson` path uses, so the generated and imperative paths cannot drift on bigint / boolean
+ * The JSON encoding is the SHARED one ({@link encodeTypedList}, over the encoder the imperative
+ * `inListJson` path uses), so the generated and imperative paths cannot drift on bigint / boolean
  * element handling.
  */
 function encodeParams(params: readonly unknown[], dialect: Dialect): unknown[] {
   return params.map((p) => {
     if (!Array.isArray(p)) return p;
     if (dialect === 'postgres' && !isTupleSet(p)) return p;
-    return encodeJsonArrayParam(dialect, p);
+    return encodeTypedList(dialect, p);
   });
 }
 

@@ -552,3 +552,316 @@ fn insert_ignore_race(d: &MysqlDriver, t: &str, ddl: &str, ignore: &str) {
         .expect("drop gate");
     assert_eq!(got, Vec::<Vec<String>>::new(), "READ COMMITTED race");
 }
+
+/// A batch write's records as the generated code binds them: a list of objects the driver writes as JSON.
+fn records(ids: &[&str]) -> Value {
+    Value::Arr(
+        ids.iter()
+            .map(|id| {
+                Value::Obj(vec![
+                    ("id".to_string(), s(id)),
+                    ("name".to_string(), s("mine")),
+                ])
+            })
+            .collect(),
+    )
+}
+
+/// A batch write's RETURNING names the written keys only: DECIMAL keys a DOUBLE cannot tell apart, and keys
+/// that look like numbers ('001', '1' and '1.0' are one number; a number compares an ENUM / SET by its index).
+/// Each key type has a table name of its own: a connection keeps its prepared statements, and MySQL the types
+/// it gave their params.
+#[test]
+fn mysql_returning_exact_keys() {
+    let d = driver();
+    let jt = "SELECT JSON_UNQUOTE(jt.id), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', name JSON PATH '$.name')) jt";
+    let create =
+        |t: &str| format!("INSERT INTO {t} (id, name) {jt} RETURNING id /*scp:pk=id;ai=*/");
+    let upsert = |t: &str| {
+        format!("INSERT INTO {t} (id, name) {jt} ON DUPLICATE KEY UPDATE name = VALUES(name) RETURNING id /*scp:pk=id;ai=;conflict=id*/")
+    };
+    let update_many = |t: &str| {
+        format!("UPDATE {t} AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', name JSON PATH '$.name')) AS v ON u.id = JSON_UNQUOTE(v.id) SET u.name = JSON_UNQUOTE(v.name) RETURNING id")
+    };
+    let update = |t: &str| {
+        format!("UPDATE {t} SET name = ? WHERE id = ? OR id = ? RETURNING id /*scp:pk=id;ai=*/")
+    };
+    let values = |t: &str| {
+        format!("INSERT INTO {t} (id, name) VALUES (?, ?), (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name) RETURNING id /*scp:pk=id;ai=;conflict=id*/")
+    };
+    let recreate = |t: &str, columns: &str, ids: &[&str]| {
+        let seed: Vec<String> = ids.iter().map(|i| format!("('{i}', 'seed')")).collect();
+        let insert = format!("INSERT INTO {t} (id, name) VALUES {}", seed.join(","));
+        table(
+            &d,
+            t,
+            columns,
+            if ids.is_empty() {
+                &[]
+            } else {
+                std::slice::from_ref(&insert)
+            },
+        );
+    };
+    // An updateMany declares no key to order by, so the keys are compared sorted.
+    let check = |label: &str, sql: String, want: &[&str], params: &[Value]| {
+        let mut got: Vec<String> = rows(&d, &sql, params)
+            .unwrap_or_else(|e| panic!("{label}: {e:?}"))
+            .concat();
+        got.sort();
+        let mut want: Vec<String> = want.iter().map(|i| format!("id={i}")).collect();
+        want.sort();
+        assert_eq!(got, want, "{label}");
+    };
+
+    let decimals = tbl("ekd");
+    for (ddl, ids) in [
+        (
+            "DECIMAL(20,0)",
+            [
+                "1234567890123456781",
+                "1234567890123456782",
+                "1234567890123456783",
+            ],
+        ),
+        (
+            "DECIMAL(20,2)",
+            [
+                "12345678901234567.81",
+                "12345678901234567.82",
+                "12345678901234567.83",
+            ],
+        ),
+    ] {
+        let t = decimals.as_str();
+        let columns = format!("(id {ddl} PRIMARY KEY, name VARCHAR(64))");
+        let [one, two, other] = ids;
+        recreate(t, &columns, &ids);
+        check(
+            "update",
+            update(t),
+            &[one, two],
+            &[s("mine"), s(one), s(two)],
+        );
+        recreate(t, &columns, &[other]);
+        check(
+            "createMany",
+            create(t),
+            &[one, two],
+            &[records(&[one, two])],
+        );
+        recreate(t, &columns, &ids);
+        check(
+            "upsertMany",
+            upsert(t),
+            &[one, two],
+            &[records(&[one, two])],
+        );
+    }
+
+    let texts = tbl("eks");
+    let t = texts.as_str();
+    let text = "(id VARCHAR(16) PRIMARY KEY, name VARCHAR(64))";
+    let written = ["001", "abc", "+2", "1e5"];
+    recreate(t, text, &["001", "1", "1.0", "abc", "+2", "1e5"]);
+    check("text upsertMany", upsert(t), &written, &[records(&written)]);
+    check(
+        "text updateMany",
+        update_many(t),
+        &written,
+        &[records(&written)],
+    );
+    check(
+        "text update",
+        update(t),
+        &["001", "1.0"],
+        &[s("mine"), s("001"), s("1.0")],
+    );
+    recreate(t, text, &["1", "1.0"]);
+    check("text createMany", create(t), &written, &[records(&written)]);
+
+    for kind in ["ENUM", "SET"] {
+        recreate(
+            t,
+            &format!("(id {kind}('10','20','30') PRIMARY KEY, name VARCHAR(64))"),
+            &["10", "20"],
+        );
+        check(kind, upsert(t), &["10"], &[records(&["10"])]);
+        check(kind, upsert(t), &["10", "30"], &[records(&["10", "30"])]);
+    }
+
+    // A multi-row VALUES upsert reads back the written keys only, as a batch does.
+    let multi = tbl("ekm");
+    let [one, two, other] = [
+        "1234567890123456781",
+        "1234567890123456782",
+        "1234567890123456783",
+    ];
+    for first in [s(one), Value::Int(1_234_567_890_123_456_781)] {
+        recreate(
+            &multi,
+            "(id DECIMAL(20,0) PRIMARY KEY, name VARCHAR(64))",
+            &[one, two, other],
+        );
+        check(
+            "multi-row VALUES",
+            values(&multi),
+            &[one, two],
+            &[first, s("mine"), s(two), s("mine")],
+        );
+    }
+    let labels = tbl("ekv");
+    recreate(
+        &labels,
+        "(id ENUM('10','20','30') PRIMARY KEY, name VARCHAR(64))",
+        &["10", "20"],
+    );
+    check(
+        "multi-row VALUES ENUM",
+        values(&labels),
+        &["10", "30"],
+        &[s("10"), s("mine"), s("30"), s("mine")],
+    );
+
+    // Past 65,535 records, the re-select still binds no value per number.
+    let ids: Vec<String> = (0..70_000u64)
+        .map(|i| (1_234_567_890_123_400_000 + i).to_string())
+        .collect();
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let many = tbl("ekn");
+    recreate(
+        &many,
+        "(id DECIMAL(20,0) PRIMARY KEY, name VARCHAR(64))",
+        &[],
+    );
+    let got = rows(&d, &create(&many), &[records(&ids)]).expect("createMany of 70,000");
+    assert_eq!(got.len(), ids.len());
+
+    for t in [decimals, texts, multi, labels, many] {
+        d.exec_ddl(&[format!("DROP TABLE IF EXISTS {t}")])
+            .expect("drop");
+    }
+}
+
+/// A composite key of a DECIMAL and a text: an UPDATE and a multi-row VALUES upsert name the written keys only.
+#[test]
+fn mysql_returning_composite_decimal_and_text_keys() {
+    let d = driver();
+    for (tag, ddl, [one, two, other]) in [
+        (
+            "cd0",
+            "DECIMAL(20,0)",
+            [
+                "1234567890123456781",
+                "1234567890123456782",
+                "1234567890123456783",
+            ],
+        ),
+        (
+            "cd2",
+            "DECIMAL(20,2)",
+            [
+                "12345678901234567.81",
+                "12345678901234567.82",
+                "12345678901234567.83",
+            ],
+        ),
+    ] {
+        let t = tbl(tag);
+        let columns = format!("(id {ddl}, k VARCHAR(16), name VARCHAR(16), PRIMARY KEY (id, k))");
+        // Beside the written (one, '001') and (two, 'abc'): the neighbouring DECIMAL with each text, and another
+        // text that is the same number.
+        let seed = vec![format!("INSERT INTO {t} (id, k, name) VALUES ({one},'001','s'), ({two},'abc','s'), ({two},'001','s'), ({one},'abc','s'), ({other},'001','s'), ({one},'1','s')")];
+        let want = vec![
+            vec![format!("id={one}"), "k=001".to_string()],
+            vec![format!("id={two}"), "k=abc".to_string()],
+        ];
+
+        table(&d, &t, &columns, &seed);
+        let got = rows(&d, &format!("UPDATE {t} SET name = ? WHERE (id = ? AND k = ?) OR (id = ? AND k = ?) RETURNING id, k /*scp:pk=id,k;ai=*/"), &[s("mine"), s(one), s("001"), s(two), s("abc")]).expect("update");
+        assert_eq!(got, want, "{ddl} update");
+
+        table(&d, &t, &columns, &seed);
+        let got = rows(&d, &format!("INSERT INTO {t} (id, k, name) VALUES (?, ?, ?), (?, ?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name) RETURNING id, k /*scp:pk=id,k;ai=;conflict=id,k*/"), &[s(one), s("001"), s("mine"), s(two), s("abc"), s("mine")]).expect("VALUES");
+        assert_eq!(got, want, "{ddl} VALUES");
+        d.exec_ddl(&[format!("DROP TABLE IF EXISTS {t}")])
+            .expect("drop");
+    }
+}
+
+/// 2^53 is the DOUBLE of 2^53+1 too: an integer key there is not read back with its neighbour.
+#[test]
+fn mysql_returning_integer_key_at_two_to_the_53() {
+    let d = driver();
+    let t = tbl("p53");
+    table(
+        &d,
+        &t,
+        "(id BIGINT PRIMARY KEY, name VARCHAR(64))",
+        &[format!(
+            "INSERT INTO {t} (id, name) VALUES (9007199254740993, 'seed')"
+        )],
+    );
+    let records = Value::Arr(
+        [1, 1_i64 << 53]
+            .iter()
+            .map(|id| {
+                Value::Obj(vec![
+                    ("id".to_string(), Value::Int(*id)),
+                    ("name".to_string(), s("mine")),
+                ])
+            })
+            .collect(),
+    );
+    let got = rows(&d, &format!("INSERT INTO {t} (id, name) SELECT JSON_UNQUOTE(jt.id), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', name JSON PATH '$.name')) jt RETURNING id /*scp:pk=id;ai=*/"), &[records]).expect("createMany");
+    assert_eq!(
+        got,
+        vec![
+            vec!["id=1".to_string()],
+            vec!["id=9007199254740992".to_string()]
+        ]
+    );
+    d.exec_ddl(&[format!("DROP TABLE IF EXISTS {t}")])
+        .expect("drop");
+}
+
+/// A DATE key written as digits is read back: beside a date of another form, or as the one row of two columns.
+#[test]
+fn mysql_returning_date_keys_written_as_digits() {
+    let d = driver();
+    let t = tbl("dates");
+    let select = "SELECT JSON_UNQUOTE(jt.day), jt.seat, JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(day JSON PATH '$.day', seat BIGINT PATH '$.seat', name JSON PATH '$.name')) jt";
+    for (key, written) in [
+        ("day", vec![("2024-01-04", 1), ("240105", 2)]),
+        ("day,seat", vec![("240105", 1)]),
+    ] {
+        let create = format!(
+            "INSERT INTO {t} (day, seat, name) {select} RETURNING day, seat /*scp:pk={key};ai=*/"
+        );
+        let upsert = format!("INSERT INTO {t} (day, seat, name) {select} ON DUPLICATE KEY UPDATE name = VALUES(name) RETURNING day, seat /*scp:pk={key};ai=;conflict={key}*/");
+        let records = Value::Arr(
+            written
+                .iter()
+                .map(|(day, seat)| {
+                    Value::Obj(vec![
+                        ("day".to_string(), s(day)),
+                        ("seat".to_string(), Value::Int(*seat)),
+                        ("name".to_string(), s("x")),
+                    ])
+                })
+                .collect(),
+        );
+        for sql in [create, upsert] {
+            table(
+                &d,
+                &t,
+                &format!("(day DATE, seat INT, name VARCHAR(20), PRIMARY KEY ({key}))"),
+                &[],
+            );
+            let got = rows(&d, &sql, std::slice::from_ref(&records)).expect("write");
+            assert_eq!(got.len(), written.len(), "{key}");
+        }
+    }
+    d.exec_ddl(&[format!("DROP TABLE IF EXISTS {t}")])
+        .expect("drop");
+}

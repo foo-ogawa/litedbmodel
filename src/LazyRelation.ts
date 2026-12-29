@@ -38,6 +38,7 @@ import { type Conds, createColumn, orderToString, condsToRecord } from './Column
 import type { SelectOptions } from './types';
 import { getSqlCastMap } from './decorators';
 import { keyIdentity, dedupeKeyTuples } from './scp/grouping';
+import { pageCountText } from './scp/makesql/compile-select';
 import { inferPgType, isDatetimeArray, pgAnyOf, pgUnnestArray, pgDatetimeArrayOfQuery } from './drivers/pg-array-param';
 
 // ============================================
@@ -273,10 +274,12 @@ export class LazyRelationContext {
       const targetKey = config.targetKey || this.inferTargetKey(relationType);
       targetKeys = [targetKey];
       
-      // Remove duplicates (primitives use Set directly; objects fall back to JSON)
+      // Remove duplicates (primitives use Set directly; bytes go by their identity; other objects fall back to JSON)
       let uniqueValues: unknown[];
       if (sourceKeyValues.length > 0 && typeof sourceKeyValues[0] !== 'object') {
         uniqueValues = [...new Set(sourceKeyValues)];
+      } else if (sourceKeyValues.some((v) => v instanceof Uint8Array)) {
+        uniqueValues = [...new Map(sourceKeyValues.map((v) => [keyIdentity([v]), v])).values()];
       } else {
         uniqueValues = [...new Set(sourceKeyValues.map(v => JSON.stringify(v)))].map(v => JSON.parse(v));
       }
@@ -594,7 +597,7 @@ export class LazyRelationContext {
     // Build final query using cte option
     const finalParams: unknown[] = [];
     const { sql } = TargetClass.buildSelectSQL(
-      { __raw__: `_rn <= ${limit}` },
+      { __raw__: `_rn <= ${pageCountText('LIMIT', limit)}` },
       {
         tableName: 'ranked',
         cte: { name: 'ranked', sql: cteSql, params: cteParams },
@@ -644,7 +647,7 @@ export class LazyRelationContext {
     // Build final query using cte option
     const finalParams: unknown[] = [];
     const { sql } = TargetClass.buildSelectSQL(
-      { __raw__: `_rn <= ${limit}` },
+      { __raw__: `_rn <= ${pageCountText('LIMIT', limit)}` },
       {
         tableName: 'ranked',
         cte: { name: 'ranked', sql: cteSql, params: cteParams },

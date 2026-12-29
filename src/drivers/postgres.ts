@@ -8,6 +8,7 @@
 import type { DBConfig, DBDriver, DBDriverOptions, DBConnection, QueryResult, Logger } from './types';
 import { defaultLogger } from './types';
 import { isConnectionError, guardLeasedClient, guardIdlePoolErrors, acquireCheckedConnection } from '../connection-errors';
+import { noteBits } from '../scp/coltype';
 import { configurePgDeboxTypeParsers } from '../scp/makesql/pool-executor';
 import { renderPlaceholders } from '../scp/makesql/handler';
 import { isResendableStatement } from '../scp/middleware';
@@ -203,7 +204,7 @@ class PostgresConnection implements DBConnection {
       ? await this.client.query(q.convertedSql, params)
       : await this.client.query({ name: q.name, text: q.convertedSql, values: params });
     return {
-      rows: result.rows as Record<string, unknown>[],
+      rows: noteBits(result).rows as Record<string, unknown>[],
       rowCount: result.rowCount ?? 0,
     };
   }
@@ -257,7 +258,7 @@ export class PostgresDriver implements DBDriver {
       const duration = Date.now() - startTime;
       this.logger.debug(`Query completed in ${duration}ms, rows: ${result.rowCount}`);
       return {
-        rows: result.rows as Record<string, unknown>[],
+        rows: noteBits(result).rows as Record<string, unknown>[],
         rowCount: result.rowCount ?? 0,
       };
     } catch (error) {
@@ -297,7 +298,7 @@ export class PostgresDriver implements DBDriver {
       const duration = Date.now() - startTime;
       this.logger.debug(`Write completed in ${duration}ms, rows: ${result.rowCount}`);
       return {
-        rows: result.rows as Record<string, unknown>[],
+        rows: noteBits(result).rows as Record<string, unknown>[],
         rowCount: result.rowCount ?? 0,
       };
     } catch (error) {

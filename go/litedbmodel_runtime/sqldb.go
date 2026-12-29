@@ -18,6 +18,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 	"unicode/utf8"
@@ -177,15 +178,17 @@ func driverValue(w wire.WireValue) any {
 	case "boolean":
 		return w.AsBool().Got
 	case "object", "array":
-		return string(appendJSON(nil, w))
+		return string(appendJSON(nil, w, false))
 	}
 	return nil
 }
 
 // appendJSON appends a wire value the way TS's `JSON.stringify` prints it: numbers as plain JSON numbers
 // (no `$bigint`/`{float}` tag — this is the DB-payload boundary, not the conformance corpus), a whole
-// float as an integer, object keys in their order.
-func appendJSON(b []byte, w wire.WireValue) []byte {
+// float as an integer, object keys in their order. With `mysql`, a fraction is its digits in a text, which MySQL reads
+// exactly: out of a JSON number it reads one to about 16 digits, and so stores another number. NaN and the infinities,
+// which it has no value for, stay what no JSON text holds, and the statement fails.
+func appendJSON(b []byte, w wire.WireValue, mysql bool) []byte {
 	switch w.WireType() {
 	case "string":
 		return appendJSONString(b, w.AsString().Got)
@@ -193,7 +196,16 @@ func appendJSON(b []byte, w wire.WireValue) []byte {
 		if n := w.AsInt(); n.Kind == wireProbeGot {
 			return strconv.AppendInt(b, n.Got, 10)
 		}
-		return strconv.AppendFloat(b, w.AsFloat().Got, 'g', -1, 64)
+		f := w.AsFloat().Got
+		if !mysql || math.IsNaN(f) || math.IsInf(f, 0) {
+			return strconv.AppendFloat(b, f, 'g', -1, 64)
+		}
+		// With an exponent only where TS writes one, as a column of text keeps the digits as they come.
+		format := byte('f')
+		if size := math.Abs(f); size != 0 && (size < 1e-6 || size >= 1e21) {
+			format = 'e'
+		}
+		return append(strconv.AppendFloat(append(b, '"'), f, format, -1, 64), '"')
 	case "boolean":
 		return strconv.AppendBool(b, w.AsBool().Got)
 	case "array":
@@ -202,7 +214,7 @@ func appendJSON(b []byte, w wire.WireValue) []byte {
 			if i > 0 {
 				b = append(b, ',')
 			}
-			b = appendJSON(b, e)
+			b = appendJSON(b, e, mysql)
 		}
 		return append(b, ']')
 	case "object":
@@ -212,7 +224,7 @@ func appendJSON(b []byte, w wire.WireValue) []byte {
 				b = append(b, ',')
 			}
 			b = append(appendJSONString(b, f.Key), ':')
-			b = appendJSON(b, f.Val)
+			b = appendJSON(b, f.Val, mysql)
 		}
 		return append(b, '}')
 	}

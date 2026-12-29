@@ -38,6 +38,9 @@ export function sqlTypeIsNotNull(sqlType: string): boolean {
   return /\bNOT\s+NULL\b/i.test(sqlType);
 }
 
+/** The SQL type of a column whose decorator states none (`@column.number()`): its values are any numbers, not integers only. */
+export const UNCAST_SQL_TYPE = 'INTEGER';
+
 /**
  * SQL 型（DDL のトークン。`DECIMAL(10,2)` 等の括弧やサイズは無視）→ bc outType スカラ。
  * spec §4.1 の正規表に一致。未知/曖昧は throw（fail-closed）。
@@ -257,6 +260,41 @@ function checkI64(v: bigint): bigint {
     throw new Error(`materialize int: ${v} is outside the i64 range behavior-contracts' \`int\` admits`);
   }
   return v;
+}
+
+/** The PostgreSQL types of bits: `BIT`, and `VARBIT` and the arrays of both, which PostgreSQL has no number of. */
+const PG_BIT = 1560;
+const PG_BITS: ReadonlySet<number> = new Set([PG_BIT, 1561, 1562, 1563]);
+
+/** The columns of bits of a row PostgreSQL returned, and whether each is a `BIT`. `pg` gives their digits as a text, as those of a number. */
+const BIT_COLUMNS = new WeakMap<object, ReadonlyMap<string, boolean>>();
+
+/** Keeps which columns of the rows of `result`, as `pg` returned it, are of bits. */
+export function noteBits<R extends { rows: object[]; fields?: readonly { readonly name: string; readonly dataTypeID: number }[] }>(result: R): R {
+  const bits = result.fields?.filter((f) => PG_BITS.has(f.dataTypeID));
+  if (bits !== undefined && bits.length > 0) {
+    const columns = new Map(bits.map((f) => [f.name, f.dataTypeID === PG_BIT]));
+    for (const row of result.rows) BIT_COLUMNS.set(row, columns);
+  }
+  return result;
+}
+
+/** The columns of bits of `rows`, as PostgreSQL returned them. */
+export const bitColumns = (rows: readonly object[] | undefined): ReadonlyMap<string, boolean> | undefined => rows?.[0] && BIT_COLUMNS.get(rows[0]);
+
+/** Keeps that `columns` of `rows` are of bits, which a middleware gave for the rows PostgreSQL returned: it may copy them. */
+export function keepBits(columns: ReturnType<typeof bitColumns>, rows: readonly object[] | undefined): void {
+  if (columns !== undefined && rows !== undefined) for (const row of rows) BIT_COLUMNS.set(row, columns);
+}
+
+/** Makes the integer of the bits of `row` in `made`, for the columns `isNumber` says are declared a number. */
+export function readBits(row: object, made: Record<string, unknown>, isNumber: (column: string) => boolean): void {
+  BIT_COLUMNS.get(row)?.forEach((isBit, column) => {
+    const bits = made[column];
+    if (typeof bits !== 'string' || !isNumber(column)) return;
+    if (!isBit) throw new Error(`the column '${column}' holds a bit string of no fixed length, which is no number: declare it @column.text()`);
+    made[column] = BigInt(`0b${bits}`);
+  });
 }
 
 /**

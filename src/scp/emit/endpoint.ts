@@ -164,7 +164,8 @@ export interface ReadEndpoint {
    * tail the v1 imperative builder also uses, so the declared read and an ad-hoc one lock identically.
    *
    * A locking read only has meaning inside a transaction, and only PostgreSQL / MySQL parse the
-   * clause — SQLite has no per-statement row lock (it serializes writers on the connection).
+   * clause — SQLite has no per-statement row lock (it serializes writers on the connection). It is refused beside a
+   * `view`: the clause locks no row that a query in the statement reads.
    */
   readonly lock?: 'update' | 'share';
   /** Eagerly-selected relations (batched, N+1-free). */

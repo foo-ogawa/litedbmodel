@@ -75,9 +75,8 @@
  *   - phpunit exiting non-zero for a reason none of the above explains. Unmodelled ⇒ red.
  *
  * Then PHASE 2, at the bottom of this file: the suite is run AGAIN against a database that is NOT THERE,
- * and a leg that PASSES anyway never dialled one. 30 of the 33 in LIVE_TESTS fail on a refused
- * connection; the other three are `ConformanceCorpusTest`'s offline corpus checks, named in
- * OFFLINE_CHECKS because they live in a gated FILE but read only the frozen corpus.
+ * and a leg that PASSES anyway never dialled one. The tests that need no server are named in
+ * OFFLINE_CHECKS: they live in a gated FILE but read only the frozen corpus, or run on SQLite in memory.
  *
  * Not proven, and it falls GREEN: that a leg asserted anything USEFUL about what it read. A body
  * reduced to a bare connect dials, so it satisfies both phases.
@@ -119,6 +118,7 @@ const PROVIDERS = [
   'LiteDbModel\\Runtime\\Tests\\MiddlewareTest::rawExecuteRoutingCases',
   'LiteDbModel\\Runtime\\Tests\\RenderTest::orderByNullsCases',
   'LiteDbModel\\Runtime\\Tests\\RenderTest::placeholderVectors',
+  'LiteDbModel\\Runtime\\Tests\\ScalarParamsLiveTest::dialects',
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::dialects',
 ];
 
@@ -162,12 +162,26 @@ const LIVE_TESTS = [
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::testRawExecuteAndRawQueryThroughLiveSeam',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::testRedProofUnregisteredDoesNotObserveTxControl',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::testRedProofUnregisteredIsBytePassthrough',
+  'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testAListKeepsEveryNumber',
   'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testBatchReturningComparesBigintKeysAsTheWriteDid',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testBatchReturningPastThePlaceholderLimit',
   'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testBulkAutoIncReturnsOnlyItsOwnRows',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testCompositeDecimalAndTextKeysNameNoNeighbour',
   'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testCompositeKeyMatchesEveryColumn',
   'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testDeleteReturnsOnlyTheRowsItDeleted',
   'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testInsertIgnoreReturnsOnlyTheInsertedRow',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testMultiRowValuesReturningNamesTheWrittenKeys',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testReselectIsNarrowedByTheKindOfTheKeyValues',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testReturningAnIntegerKeyAtTwoToThe53',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testReturningDateKeysWrittenAsDigits',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testReturningKeepsNumberShapedTextKeys',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testReturningNamesCompositeNumberShapedKeys',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testReturningNamesNeighbouringDecimalKeysExactly',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testReturningNamesNumberShapedLabels',
   'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testUpdateReturnsTheRowsItUpdated',
+  'LiteDbModel\\Runtime\\Tests\\ScalarParamsLiveTest::testAScalarIsStoredAsItIs',
+  'LiteDbModel\\Runtime\\Tests\\ScalarParamsLiveTest::testAScalarIsStoredAsItIsOnSqlite',
+  'LiteDbModel\\Runtime\\Tests\\ScalarParamsLiveTest::testTheTextOfAFloatIsOfNoSetting',
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::testGuardLive',
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::testIsolationBehaviorLive',
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::testIsolationSqlEmittedLive',
@@ -372,14 +386,16 @@ exitProblem(run, label, problems);
 // against a database that is NOT THERE, with the gates still open, and a leg that PASSES anyway never
 // touched a server.
 //
-// Measured: 30 of the 33 in LIVE_TESTS fail on a refused connection. The other three are the corpus
-// checks below — they are in LIVE_TESTS because they live in a gated FILE (the same file-level
-// derivation go uses), but they read the frozen corpus and the generated module and touch no database at
-// all. They are named here rather than dropped from LIVE_TESTS, so that deleting one is still loud.
+// Every test in LIVE_TESTS fails on a refused connection but the ones below. They are in LIVE_TESTS
+// because they live in a gated FILE (the same file-level derivation go uses), but they need no server:
+// they read the frozen corpus and the generated module, or run on SQLite in memory.
+// They are named here rather than dropped from LIVE_TESTS, so that deleting one is still loud.
 const OFFLINE_CHECKS = [
   'LiteDbModel\\Runtime\\Tests\\ConformanceCorpusTest::testCorpusCoversBothLiveDialectsWithTheSameCases',
   'LiteDbModel\\Runtime\\Tests\\ConformanceCorpusTest::testCorpusIsTheSupportedVersion',
   'LiteDbModel\\Runtime\\Tests\\ConformanceCorpusTest::testEveryVectorNamesAnEndpointTheGeneratedModuleExposes',
+  'LiteDbModel\\Runtime\\Tests\\ScalarParamsLiveTest::testAScalarIsStoredAsItIsOnSqlite',
+  'LiteDbModel\\Runtime\\Tests\\ScalarParamsLiveTest::testTheTextOfAFloatIsOfNoSetting',
 ];
 if (problems.length === 0) {
   const out = join(mkdtempSync(join(tmpdir(), 'litedbmodel-phpunit-p2-')), 'junit.xml');

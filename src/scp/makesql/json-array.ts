@@ -36,6 +36,7 @@ import { PG_ARRAY_CAST_TOKEN, inferPgArrayType } from './compile-relation';
 import { pgTypeSpecimen } from './tx';
 import type { Dialect } from './handler';
 import { pgUnnestArray } from '../../drivers/pg-array-param';
+import { INT64_MAX, INT64_MIN, isInt64, mysqlNumber } from '../../drivers/MysqlHelper';
 
 /** Dialects that use the single-JSON-param array forms (everything except PostgreSQL). */
 export type JsonArrayDialect = 'mysql' | 'sqlite';
@@ -218,14 +219,33 @@ export function encodeJsonArrayParam(dialect: Dialect, values: readonly unknown[
 }
 
 /**
+ * {@link encodeJsonArrayParam} of a list whose statement reads every value by its declared type, as those of the
+ * generated code do: the numbers go as {@link mysqlNumber} gives them.
+ */
+export function encodeTypedList(dialect: Dialect, values: readonly unknown[]): string {
+  if (dialect !== 'mysql') return encodeJsonParam(dialect, values);
+  const element = (e: unknown): unknown => {
+    if (typeof e !== 'object' || e === null) return mysqlNumber(e);
+    if (Array.isArray(e)) return e.map(mysqlNumber);
+    let row = e as Record<string, unknown>;
+    for (const k of Object.keys(e)) {
+      const v = row[k];
+      if (typeof v !== 'number' || isInt64(v)) continue;
+      if (row === e) row = { ...row };
+      row[k] = mysqlNumber(v);
+    }
+    return row;
+  };
+  return encodeJsonParam(dialect, values.map(element));
+}
+
+/**
  * Marks a bc `int` while it passes through `JSON.stringify`, which refuses a BigInt outright. The
  * sentinel is spliced back out as a bare JSON number token below, so the digits survive.
  */
 const BIGINT_SENTINEL = '\u0000int:';
 
 /** The signed 64-bit range — bc's `int`, and the integers MySQL's JSON `DECIMAL` read takes as numbers (#383). */
-const INT64_MIN = -(2n ** 63n);
-const INT64_MAX = 2n ** 63n - 1n;
 
 /**
  * The ONE JSON-param serializer every single-JSON-param form goes through — the array/tuple sets here and

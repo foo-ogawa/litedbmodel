@@ -347,8 +347,9 @@ describe('PostgresHelper', () => {
     });
 
     it('DayAfter should support custom interval', () => {
-      const result = DayAfter(2, 'week');
-      expect(result.value).toBe("NOW() + INTERVAL '2 week'");
+      const params: unknown[] = [];
+      expect(DayAfter(2, 'week').compile(params)).toBe('NOW() + ?::interval');
+      expect(params).toEqual(['2 week']);
     });
   });
 

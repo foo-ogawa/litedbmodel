@@ -82,6 +82,8 @@ export function literalize(value: unknown): TxExpr {
   // and no value inference. MUST be before the `typeof === 'object'` branch would ever see it (a bigint
   // is a primitive, so it would fall through to the bare `return value`).
   if (typeof value === 'bigint') return { int: value.toString() };
+  // Bytes have no literal: {@link evalAssemble} hands them to the driver as they are.
+  if (value instanceof Uint8Array) return value as unknown as TxExpr;
   if (typeof value === 'object') {
     const obj: Record<string, TxExpr> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) obj[k] = literalize(v);
@@ -561,7 +563,8 @@ function compileWriteNodeSql(node: WriteNodeLike, dialect: MakeSQLDialect, resol
           if (resolveColumnType === undefined) throw new Error(`compileWriteNode: batch insert on postgres needs the column-type resolver (schema SoT) to derive the UNNEST element casts — pass it through compileCreateManyBundle (the decorator-adapter batch write path).`);
           return pgBatchInsert(table, sorted, values, ports, resolveColumnType, dialect);
         }
-        const shapeOpts = { tableName: table, columns: sorted, records: [] as Record<string, unknown>[], ...onConflictJsonOpts(ports, sorted), ...(stringPort(ports, 'returning') !== undefined ? { returning: stringPort(ports, 'returning') } : {}) };
+        const columnTypes = resolveColumnType === undefined ? undefined : declaredColumnTypes(resolveColumnType, table, sorted);
+        const shapeOpts = { tableName: table, columns: sorted, records: [] as Record<string, unknown>[], ...onConflictJsonOpts(ports, sorted), ...(columnTypes !== undefined ? { columnTypes } : {}), ...(stringPort(ports, 'returning') !== undefined ? { returning: stringPort(ports, 'returning') } : {}) };
         const shape = dialect === 'mysql' ? mysqlInsertJson(shapeOpts) : sqliteInsertJson(shapeOpts);
         // The ONE json param = a deferred marker carrying the columns + their parallel array refs.
         const marker = { __batchRows: { columns: sorted, refs: sorted.map((c) => values[c]), dialect } };
@@ -722,8 +725,8 @@ function toDriverParam(v: Value, dialect: MakeSQLDialect): unknown {
   }
   // An emit payload evaluates to a plain object (`{obj:{…}}`); serialize it to the outbox JSON text
   // through the ONE JSON-param encoder, so a field that came off a read (a bc `int`, i.e. a BigInt that
-  // `JSON.stringify` refuses) is handled the same way the batch and array params handle it.
-  if (v !== null && typeof v === 'object' && !Array.isArray(v)) return encodeJsonParam(dialect, v);
+  // `JSON.stringify` refuses) is handled the same way the batch and array params handle it. Bytes are the driver's.
+  if (v !== null && typeof v === 'object' && !Array.isArray(v) && !((v as unknown) instanceof Uint8Array)) return encodeJsonParam(dialect, v);
   return v;
 }
 
@@ -737,7 +740,8 @@ function toDriverParam(v: Value, dialect: MakeSQLDialect): unknown {
  * placeholder-rendered {@link renderStatement} (async path + golden export).
  */
 function evalAssemble(op: TxOp, scope: Scope, dialect: MakeSQLDialect): { sql: string; params: unknown[] } {
-  const concrete: unknown[] = op.params.map((p) => evaluateExpression(p, scope));
+  // Bytes are a value already, which an expression has no form for.
+  const concrete: unknown[] = op.params.map((p) => ((p as unknown) instanceof Uint8Array ? p : evaluateExpression(p, scope)));
   const assembled = assembleMakeSQL({ sql: op.sql, params: concrete });
   return { sql: assembled.sql, params: assembled.params.map((p) => toDriverParam(p as Value, dialect)) };
 }

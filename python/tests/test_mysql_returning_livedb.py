@@ -343,3 +343,123 @@ def test_mysql_returning_bigint_key(driver):
     count("createMany, UUID key", f"INSERT INTO {TBL} (k, name, tenant_id) SELECT JSON_UNQUOTE(jt.k), JSON_UNQUOTE(jt.name), jt.tenant_id FROM JSON_TABLE(?, '$[*]' COLUMNS(k JSON PATH '$.k', name JSON PATH '$.name', tenant_id BIGINT PATH '$.tenant_id')) jt RETURNING k, tenant_id /*scp:pk=k;ai=*/")
 
     assert failures == []
+
+
+# ── A write's RETURNING names the written keys only: DECIMAL keys a DOUBLE cannot tell apart ─────
+
+_NEAR = [f"12345678901234567{n}" for n in (81, 82, 83)]
+_JT = ("SELECT JSON_UNQUOTE(jt.id), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' "
+       "COLUMNS(id JSON PATH '$.id', name JSON PATH '$.name')) jt")
+
+
+def _keys(d, sql: str, params):
+    return [str(r["id"]) for r in _rows(d, sql, params)]
+
+
+def _payload(*ids, name: str = "mine") -> str:
+    return json.dumps([{"id": i, "name": name} for i in ids])
+
+
+@pytest.mark.parametrize(
+    "ddl,keys",
+    [
+        ("DECIMAL(20,0)", _NEAR),
+        ("DECIMAL(20,2)", [f"12345678901234567.8{n}" for n in (1, 2, 3)]),
+    ],
+)
+def test_mysql_returning_neighbouring_decimal_keys(driver, ddl, keys):
+    one, two, other = keys
+    seed = f"INSERT INTO {TBL} (id, name) VALUES ({one}, 'seed'), ({two}, 'seed'), ({other}, 'seed')"
+    table = f"(id {ddl} PRIMARY KEY, name VARCHAR(64))"
+
+    _table(driver, table, seed)
+    update = f"UPDATE {TBL} SET name = ? WHERE id = ? OR id = ? RETURNING id /*scp:pk=id;ai=*/"
+    assert _keys(driver, update, ["mine", one, two]) == [one, two]
+
+    _table(driver, table, f"INSERT INTO {TBL} (id, name) VALUES ({other}, 'seed')")
+    create = f"INSERT INTO {TBL} (id, name) {_JT} RETURNING id /*scp:pk=id;ai=*/"
+    assert _keys(driver, create, [_payload(one, two)]) == [one, two]
+
+    _table(driver, table, seed)
+    upsert = (f"INSERT INTO {TBL} (id, name) {_JT} ON DUPLICATE KEY UPDATE name = VALUES(name) "
+              "RETURNING id /*scp:pk=id;ai=;conflict=id*/")
+    assert _keys(driver, upsert, [_payload(one, two)]) == [one, two]
+
+
+def test_mysql_returning_number_shaped_text_keys(driver):
+    """A text key that looks like a number still names itself only: '001', '1' and '1.0' are one number."""
+    ids = ["001", "1", "1.0", "abc", "+2", "1e5"]
+    written = ["001", "abc", "+2", "1e5"]
+    table = "(id VARCHAR(16) PRIMARY KEY, name VARCHAR(64))"
+    seed = f"INSERT INTO {TBL} (id, name) VALUES " + ", ".join(f"('{i}', 'seed')" for i in ids)
+
+    _table(driver, table, seed)
+    upsert = (f"INSERT INTO {TBL} (id, name) {_JT} ON DUPLICATE KEY UPDATE name = VALUES(name) "
+              "RETURNING id /*scp:pk=id;ai=;conflict=id*/")
+    assert sorted(_keys(driver, upsert, [_payload(*written)])) == sorted(written)
+
+    _table(driver, table, f"INSERT INTO {TBL} (id, name) VALUES ('1', 'seed'), ('1.0', 'seed')")
+    create = f"INSERT INTO {TBL} (id, name) {_JT} RETURNING id /*scp:pk=id;ai=*/"
+    assert sorted(_keys(driver, create, [_payload(*written)])) == sorted(written)
+
+    _table(driver, table, seed)
+    update_many = (f"UPDATE {TBL} AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id JSON PATH '$.id', name JSON PATH '$.name')) AS v "
+                   "ON u.id = JSON_UNQUOTE(v.id) SET u.name = JSON_UNQUOTE(v.name) RETURNING id")
+    assert sorted(_keys(driver, update_many, [_payload(*written)])) == sorted(written)
+    update = f"UPDATE {TBL} SET name = ? WHERE id = ? OR id = ? RETURNING id /*scp:pk=id;ai=*/"
+    assert _keys(driver, update, ["mine", "001", "1.0"]) == ["001", "1.0"]
+
+
+@pytest.mark.parametrize("kind", ["ENUM", "SET"])
+def test_mysql_returning_number_shaped_labels(driver, kind):
+    """A number compares an ENUM / SET by its index, so a label that looks like a number is named by its text."""
+    _table(driver, f"(id {kind}('10','20','30') PRIMARY KEY, name VARCHAR(64))", f"INSERT INTO {TBL} (id, name) VALUES ('10', 'seed'), ('20', 'seed')")
+    upsert = (f"INSERT INTO {TBL} (id, name) {_JT} ON DUPLICATE KEY UPDATE name = VALUES(name) "
+              "RETURNING id /*scp:pk=id;ai=;conflict=id*/")
+    assert _keys(driver, upsert, [_payload("10")]) == ["10"]
+    assert sorted(_keys(driver, upsert, [_payload("10", "30")])) == ["10", "30"]
+
+
+def test_mysql_returning_composite_number_shaped_keys(driver):
+    """Every column of a composite key is narrowed: a DECIMAL beside a number-shaped text."""
+    one, two, other = _NEAR
+    table = "(id DECIMAL(20,0), name VARCHAR(16), PRIMARY KEY (id, name))"
+    _table(driver, table, f"INSERT INTO {TBL} (id, name) VALUES ({one}, '001'), ({one}, '1'), ({other}, '001')")
+    upsert = (f"INSERT INTO {TBL} (id, name) {_JT} ON DUPLICATE KEY UPDATE name = VALUES(name) "
+              "RETURNING id, name /*scp:pk=id,name;ai=;conflict=id,name*/")
+    payload = json.dumps([{"id": one, "name": "001"}, {"id": two, "name": "1"}])
+    assert [(str(r["id"]), r["name"]) for r in _rows(driver, upsert, [payload])] == [(one, "001"), (two, "1")]
+
+
+def test_mysql_returning_multi_row_values_keys(driver):
+    """A multi-row VALUES upsert reads back the written keys only, as a batch does."""
+    upsert = (f"INSERT INTO {TBL} (id, name) VALUES (?, ?), (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name) "
+              "RETURNING id /*scp:pk=id;ai=;conflict=id*/")
+    one, two, other = _NEAR
+    seed = f"INSERT INTO {TBL} (id, name) VALUES ({one}, 'seed'), ({two}, 'seed'), ({other}, 'seed')"
+    for params in ([one, two], [int(one), two]):
+        _table(driver, "(id DECIMAL(20,0) PRIMARY KEY, name VARCHAR(64))", seed)
+        assert _keys(driver, upsert, [params[0], "mine", params[1], "mine"]) == [one, two]
+    _table(driver, "(id ENUM('10','20','30') PRIMARY KEY, name VARCHAR(64))", f"INSERT INTO {TBL} (id, name) VALUES ('10', 'seed'), ('20', 'seed')")
+    assert _keys(driver, upsert, ["10", "mine", "30", "mine"]) == ["10", "30"]
+
+
+def test_mysql_returning_integer_key_at_two_to_the_53(driver):
+    """2^53 is the DOUBLE of 2^53+1 too: an integer key there is not read back with its neighbour."""
+    _table(driver, "(id BIGINT PRIMARY KEY, name VARCHAR(64))", f"INSERT INTO {TBL} (id, name) VALUES (9007199254740993, 'seed')")
+    create = f"INSERT INTO {TBL} (id, name) {_JT} RETURNING id /*scp:pk=id;ai=*/"
+    assert _keys(driver, create, [_payload(1, 9007199254740992)]) == ["1", "9007199254740992"]
+
+
+@pytest.mark.parametrize("key,written", [("day", [("2024-01-04", 1), ("240105", 2)]), ("day,seat", [("240105", 1)])])
+def test_mysql_returning_date_keys_written_as_digits(driver, key, written):
+    """A DATE key written as digits is read back: beside a date of another form, or as the one row of two columns."""
+    select = ("SELECT JSON_UNQUOTE(jt.day), jt.seat, JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(day JSON "
+              "PATH '$.day', seat BIGINT PATH '$.seat', name JSON PATH '$.name')) jt")
+    create = f"INSERT INTO {TBL} (day, seat, name) {select} RETURNING day, seat /*scp:pk={key};ai=*/"
+    upsert = (f"INSERT INTO {TBL} (day, seat, name) {select} ON DUPLICATE KEY UPDATE name = VALUES(name) "
+              f"RETURNING day, seat /*scp:pk={key};ai=;conflict={key}*/")
+    payload = json.dumps([{"day": day, "seat": seat, "name": "x"} for day, seat in written], separators=(",", ":"))
+    for sql in (create, upsert):
+        _table(driver, f"(day DATE, seat INT, name VARCHAR(20), PRIMARY KEY ({key}))")
+        assert len(_rows(driver, sql, [payload])) == len(written)

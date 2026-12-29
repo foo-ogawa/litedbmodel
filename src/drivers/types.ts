@@ -250,6 +250,8 @@ export interface SelectPkeysOptions {
   pkeyColumns: string[];
   keyColumns: string[];
   keyValues: unknown[][];
+  /** Map of column name to SQL cast type */
+  sqlCastMap?: Map<string, string>;
   /**
    * The model's default filter as a WHERE fragment (`(<filter>)` + its values) the statement ANDs AFTER
    * its own predicate; the builder passes the alias it gives the table, if any, so the filter's columns
@@ -274,6 +276,35 @@ export interface FindByPkeysOptions {
    * are qualified by it. Absent / `undefined` result ⇒ no filter.
    */
   scope?: ScopeFragment;
+}
+
+/**
+ * Which rows a findById looks for
+ * @internal
+ */
+export interface PkeyMatchOptions {
+  /** The table the keys are of, or (`fromQuery`) the CTE of a query-based model. */
+  tableName: string;
+  fromQuery: boolean;
+  /** What the statement calls it: the key columns are qualified with this. Absent: they are written alone, and nothing is joined. */
+  ref?: string;
+  pkeyColumns: string[];
+  pkeyValues: unknown[][];
+  sqlCastMap?: Map<string, string>;
+}
+
+/**
+ * The rows of some primary keys, as a part of a SELECT: `cte` is one of its WITH, `join` follows its table and `where` is
+ * the first of its WHERE. `params` are the values of `cte` if there is one, else of the only other part.
+ * @internal
+ */
+export interface PkeyMatch {
+  cte?: string;
+  join?: string;
+  where?: string;
+  params: unknown[];
+  /** What the statement calls the table, where it is given to the builder */
+  ref?: string;
 }
 
 /**
@@ -307,8 +338,17 @@ export interface SqlBuilder {
    */
   buildSelectPkeys?(options: SelectPkeysOptions): SqlBuildResult;
 
+  /** Whether a key of several columns is matched by a JOIN, where there is a `ref` for the table */
+  readonly joinsCompositePkeys: boolean;
+
   /**
-   * Build SELECT for findById with multiple primary keys
+   * Match the rows of the primary keys of a findById
+   */
+  buildPkeyMatch(options: PkeyMatchOptions): PkeyMatch;
+
+  /**
+   * Build a whole SELECT of the rows of primary keys
+   * @deprecated `findById` does not use it. It is here for a caller that imports the builder.
    */
   buildFindByPkeys(options: FindByPkeysOptions): SqlBuildResult;
 
@@ -335,4 +375,19 @@ export function takeScope(scope: ScopeFragment | undefined, params: unknown[], q
   if (fragment === undefined) return '';
   params.push(...fragment.params);
   return fragment.sql;
+}
+
+/** {@link SqlBuilder.buildFindByPkeys} of each builder. @internal */
+export function selectByPkeys(builder: SqlBuilder, { tableName, pkeyColumns, pkeyValues, selectColumn, sqlCastMap, scope }: FindByPkeysOptions): SqlBuildResult {
+  const ref = builder.joinsCompositePkeys && pkeyColumns.length > 1 ? 't' : undefined;
+  const match = builder.buildPkeyMatch({ tableName, fromQuery: false, ref, pkeyColumns, pkeyValues, sqlCastMap });
+  const params = [...match.params];
+  const filter = takeScope(scope, params, ref);
+  const where = [match.where, filter].filter(Boolean).join(' AND ');
+  return {
+    sql:
+      `${match.cte === undefined ? '' : `WITH ${match.cte} `}SELECT ${ref !== undefined && selectColumn === '*' ? 't.*' : selectColumn} FROM ${tableName}` +
+      `${ref === undefined ? '' : ` AS t ${match.join}`}${where === '' ? '' : ` WHERE ${where}`}`,
+    params,
+  };
 }

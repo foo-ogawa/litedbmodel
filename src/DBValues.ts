@@ -27,7 +27,24 @@
 export type SqlCastFormatter = ((placeholder: string, sqlType: string) => string) & {
   /** The driver writes a list as its values, so that a list is never one value (mysql2). */
   readonly spreadsLists?: boolean;
+  /** The placeholder of one value of a list compared with a column whose `sqlCast` is `sqlCast`. */
+  readonly listPlaceholder?: (value: unknown, sqlCast: string | undefined) => string;
+  /** `value` as a key compared column with column with a column of `sqlCast`: `null` where it names no key. */
+  readonly heldKey?: (value: unknown, sqlCast: string | undefined) => unknown;
+  /** The placeholder of a value of a row of several in a list of tuples, where it is not a plain `?`. */
+  readonly timePlaceholder?: (value: unknown, sqlCast: string | undefined) => string;
+  /** The `sqlCast` of the column a condition key names, {@link UNKNOWN_COLUMN} where it is none of the model's table. */
+  readonly columnCast?: (key: string) => string | undefined;
+  /** The `sqlCast` a list is compared with where its column is an {@link UNKNOWN_COLUMN}. */
+  readonly unknownCast?: (values: readonly unknown[]) => string | undefined;
 };
+
+/** The `sqlCast` of a column no declaration says the type of: one of a joined table or an alias, or one inside a longer text. @internal */
+export const UNKNOWN_COLUMN = 'unknown';
+
+/** The `sqlCast` the list `values` is compared with, of a column of `sqlCast`. @internal */
+export const castOfList = (values: readonly unknown[], sqlCast: string | undefined, formatter?: SqlCastFormatter): string | undefined =>
+  (sqlCast === UNKNOWN_COLUMN ? formatter?.unknownCast?.(values) : sqlCast);
 
 // ============================================
 // DBToken - Base class for value wrappers
@@ -76,6 +93,14 @@ export function listItem(value: unknown, params: unknown[], placeholder = '?', f
   }
   params.push(value);
   return placeholder;
+}
+
+/** The items of a list compared with a column whose `sqlCast` is `sqlCast`, each bound as {@link listItem} binds it. @internal */
+export function comparedItems(values: unknown[], params: unknown[], sqlCast: string | undefined, formatter?: SqlCastFormatter, placeholder = '?', listed = values.length > 1): string[] {
+  // One value is compared as the column's type; MySQL compares a list of two or more strings as DOUBLE.
+  const typed = listed ? formatter?.listPlaceholder : undefined;
+  const cast = typed === undefined ? undefined : castOfList(values, sqlCast, formatter);
+  return values.map((v) => listItem(v, params, typed?.(v, cast) ?? placeholder, formatter));
 }
 
 /**
@@ -149,6 +174,14 @@ export function numberText(value: unknown, what: string): string {
   return String(value);
 }
 
+/** `value`, which is one of `units`, in any case. @internal */
+export function unitText(value: unknown, what: string, units: readonly string[]): string {
+  if (typeof value !== 'string' || !units.includes(value.toLowerCase())) {
+    throw new TypeError(`${what} must be one of ${units.join(', ')}`);
+  }
+  return value;
+}
+
 /**
  * What a SQL text holds that a `?` in it is not a placeholder of, then the placeholder itself: an escape
  * string (`E'…'`, where `\` escapes), a string, a quoted name (`"…"`, `` `…` ``), a line or block comment
@@ -166,6 +199,27 @@ export function replacePlaceholders(text: string, replace: () => string): string
   return text.replace(TEXT_OR_PLACEHOLDER, (part) => (part === '?' ? replace() : part));
 }
 
+/** `text` without its `mark` comments, `marked` being told the place of each placeholder `mark` follows. @internal */
+export function takeMarks(text: string, mark: string, marked: (place: number) => void): string {
+  // Without a quoted string or another comment, every `?` is a placeholder: the text is only cut, which is much cheaper.
+  if (!/['"`$]|--|\/\*(?![nl]\*\/)/.test(text)) {
+    const pieces = text.split('?');
+    for (let i = 1; i < pieces.length; i++) {
+      if (!pieces[i].startsWith(mark)) continue;
+      pieces[i] = pieces[i].slice(mark.length);
+      marked(i - 1);
+    }
+    return pieces.join('?');
+  }
+  let place = -1;
+  return text.replace(TEXT_OR_PLACEHOLDER, (found: string, _tag: string | undefined, at: number) => {
+    if (found !== '?') return found === mark ? '' : found;
+    place++;
+    if (text.startsWith(mark, at + 1)) marked(place);
+    return found;
+  });
+}
+
 /** `text` cut at its placeholders: one more piece than there are placeholders. @internal */
 export function splitAtPlaceholders(text: string): string[] {
   const pieces: string[] = [];
@@ -177,6 +231,33 @@ export function splitAtPlaceholders(text: string): string[] {
   }
   pieces.push(text.slice(start));
   return pieces;
+}
+
+const NAME = '(?:(?:`[^`]+`|[\\p{L}_$][\\p{L}\\p{N}_$]*)\\.)*(?:`[^`]+`|[\\p{L}_$][\\p{L}\\p{N}_$]*)';
+/** A `?`, a number, a text or a name. */
+const ITEM = `(?:\\?|[+-]?\\d+(?:\\.\\d+)?|'[^'\\\\]*'|${NAME})`;
+/** `(c, …) [NOT] IN ((?, …))` of one tuple, where a condition of its own may stand. */
+const ONE_TUPLE = new RegExp(
+  `((?:^|\\(|\\b(?:AND|OR|NOT)\\s)\\s*\\(\\s*${NAME}(?:\\s*,\\s*${NAME})+\\s*\\))\\s*(NOT\\s+)?IN\\s*\\(\\s*(\\(\\s*${ITEM}(?:\\s*,\\s*${ITEM})+\\s*\\))\\s*\\)`,
+  'giu',
+);
+
+/** Is `v` the text of a number of more digits than a DOUBLE keeps? */
+const isLongNumber = (v: unknown): boolean => typeof v === 'string' && v.length > 15 && /^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*$/.test(v);
+
+/**
+ * `text` with a list of ONE tuple written as `=` or `<>` where it has the text of a long number: MySQL compares that of such
+ * a list with a column of integers as a DOUBLE, which other rows have too. @internal
+ */
+export function oneTupleIsExact(text: string, values: readonly unknown[], formatter: SqlCastFormatter | undefined): string {
+  if (formatter?.listPlaceholder === undefined || !values.some(isLongNumber)) return text;
+  const before = (end: number): number => splitAtPlaceholders(text.slice(0, end)).length - 1;
+  return text.replace(ONE_TUPLE, (whole: string, columns: string, not: string | undefined, tuple: string, at: number) => {
+    const [first, end] = [before(at), before(at + whole.length)];
+    // A `?` in a quoted text or a comment is none.
+    const isOne = end - first === whole.split('?').length - 1 && values.slice(first, end).some(isLongNumber);
+    return isOne ? `${columns} ${not === undefined ? '=' : '<>'} ${tuple}` : whole;
+  });
 }
 
 /** What binds no tighter than AND in some dialect (`||` is OR on MySQL). */
@@ -313,7 +394,7 @@ export class DBArrayValue extends DBToken {
       return '1 = 0';
     }
 
-    const placeholders = arr.map((v) => listItem(v, params, '?', formatter));
+    const placeholders = comparedItems(arr, params, key === undefined ? undefined : formatter?.columnCast?.(key), formatter);
 
     if (key) {
       return `${key} IN (${placeholders.join(', ')})`;
@@ -426,12 +507,18 @@ export class DBTupleIn extends DBToken {
       return '1 = 0';
     }
 
-    const tuplePlaceholders = this.tuples.map(tuple => {
-      const placeholders = tuple.map(val => listItem(val, params, '?', formatter));
-      return `(${placeholders.join(', ')})`;
-    });
+    // MySQL compares rows of one column as a list of values, not column by column.
+    const tuplePlaceholders = this.columns.length === 1
+      // Where lists are rewritten (MySQL), the list of one column is written as a list of values.
+      ? comparedItems(this.tuples.flat(), params, formatter?.columnCast?.(this.columns[0]), formatter).map(item => (formatter?.listPlaceholder === undefined ? `(${item})` : item))
+      : this.tuples.map(tuple => `(${tuple.map((val, i) => {
+        const cast = formatter?.columnCast?.(this.columns[i]);
+        const placeholder = this.tuples.length > 1 ? formatter?.timePlaceholder?.(val, cast) : undefined;
+        return listItem(formatter?.heldKey === undefined ? val : formatter.heldKey(val, cast), params, placeholder ?? '?', formatter);
+      }).join(', ')})`);
 
-    return `(${this.columns.join(', ')}) IN (${tuplePlaceholders.join(', ')})`;
+    const sql = `(${this.columns.join(', ')}) IN (${tuplePlaceholders.join(', ')})`;
+    return this.tuples.length === 1 ? oneTupleIsExact(sql, this.tuples[0], formatter) : sql;
   }
 }
 
@@ -592,7 +679,7 @@ export class DBCastArray extends DBToken {
 
     const format = formatter ?? defaultFormatter;
     const placeholder = format('?', this.sqlType);
-    const placeholders = arr.map((v) => listItem(v, params, placeholder, formatter));
+    const placeholders = comparedItems(arr, params, this.sqlType, formatter, placeholder);
 
     if (key) {
       return `${key} IN (${placeholders.join(', ')})`;
@@ -808,7 +895,7 @@ export class DBSubquery extends DBToken {
   /**
    * Compile to SQL with parameter binding
    */
-  compile(params: unknown[], _key?: string): string {
+  compile(params: unknown[], _key?: string, formatter?: SqlCastFormatter): string {
     const whereParts: string[] = [];
 
     for (const cond of this.conditions) {
@@ -818,7 +905,7 @@ export class DBSubquery extends DBToken {
         whereParts.push(`${colRef} = ${cond.value.compile(params)}`);
       } else if (cond.value instanceof DBToken) {
         // Other DBToken types
-        whereParts.push(cond.value.compile(params, colRef));
+        whereParts.push(cond.value.compile(params, colRef, formatter));
       } else if (cond.value === null) {
         whereParts.push(`${colRef} IS NULL`);
       } else if (Array.isArray(cond.value)) {
@@ -826,7 +913,7 @@ export class DBSubquery extends DBToken {
         if (cond.value.length === 0) {
           whereParts.push('1 = 0');
         } else {
-          const placeholders = cond.value.map(v => listItem(v, params));
+          const placeholders = comparedItems(cond.value, params, (cond.column as { sqlCast?: string }).sqlCast, formatter);
           whereParts.push(`${colRef} IN (${placeholders.join(', ')})`);
         }
       } else {
@@ -887,7 +974,7 @@ export class DBExists extends DBToken {
   /**
    * Compile to SQL with parameter binding
    */
-  compile(params: unknown[], _key?: string): string {
+  compile(params: unknown[], _key?: string, formatter?: SqlCastFormatter): string {
     const whereParts: string[] = [];
 
     for (const cond of this.conditions) {
@@ -897,7 +984,7 @@ export class DBExists extends DBToken {
         whereParts.push(`${colRef} = ${cond.value.compile(params)}`);
       } else if (cond.value instanceof DBToken) {
         // Other DBToken types
-        whereParts.push(cond.value.compile(params, colRef));
+        whereParts.push(cond.value.compile(params, colRef, formatter));
       } else if (cond.value === null) {
         whereParts.push(`${colRef} IS NULL`);
       } else if (Array.isArray(cond.value)) {
@@ -905,7 +992,7 @@ export class DBExists extends DBToken {
         if (cond.value.length === 0) {
           whereParts.push('1 = 0');
         } else {
-          const placeholders = cond.value.map(v => listItem(v, params));
+          const placeholders = comparedItems(cond.value, params, (cond.column as { sqlCast?: string }).sqlCast, formatter);
           whereParts.push(`${colRef} IN (${placeholders.join(', ')})`);
         }
       } else {
