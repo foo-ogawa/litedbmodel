@@ -9,6 +9,7 @@ import type { DBConfig, DBDriver, DBDriverOptions, DBConnection, QueryResult, Lo
 import { defaultLogger } from './types';
 import { isConnectionError, isResendableStatement, acquireCheckedConnection, DEFAULT_RETRY_LIMIT } from '../connection-errors';
 import { replacePlaceholders } from '../DBValues';
+import { bitColumnsRead } from '../TypeCast';
 import { closeAfterRequestConnections, currentConnectionTable, currentRequestUsedWriter, type ConnectionTable } from '../RequestScope';
 import { scopedQuery, scopedConnection, type ScopedPools } from './scoped';
 
@@ -190,6 +191,22 @@ function clearQueryCache(): void {
 }
 
 // ============================================
+// Results
+// ============================================
+
+/** The type of a `BIT(n)` column (`pg_type.oid`). */
+const BIT_OID = 1560;
+
+function queryResult(result: import('pg').QueryResult): QueryResult {
+  const rows = result.rows as Record<string, unknown>[];
+  // Several statements in one text have no `fields` of their own
+  if (result.fields?.some((f) => f.dataTypeID === BIT_OID)) {
+    bitColumnsRead(rows, result.fields.filter((f) => f.dataTypeID === BIT_OID).map((f) => f.name));
+  }
+  return { rows, rowCount: result.rowCount ?? 0 };
+}
+
+// ============================================
 // PostgreSQL Connection Wrapper
 // ============================================
 
@@ -212,10 +229,7 @@ class PostgresConnection implements DBConnection {
     const result = q.isMulti
       ? await this.client.query(q.convertedSql, params)
       : await this.client.query({ name: q.name, text: q.convertedSql, values: params });
-    return {
-      rows: result.rows as Record<string, unknown>[],
-      rowCount: result.rowCount ?? 0,
-    };
+    return queryResult(result);
   }
 
   release(error?: Error | boolean): void {
@@ -284,10 +298,7 @@ export class PostgresDriver implements DBDriver {
         : await pool.query({ name: q.name, text: q.convertedSql, values: params });
       const duration = Date.now() - startTime;
       this.logger.debug(`Query completed in ${duration}ms, rows: ${result.rowCount}`);
-      return {
-        rows: result.rows as Record<string, unknown>[],
-        rowCount: result.rowCount ?? 0,
-      };
+      return queryResult(result);
     } catch (error) {
       if (isConnectionError(error as Error) && isResendableStatement(sql)) {
         this.logger.warn(`Connection error, retrying query: ${q.convertedSql}`);
@@ -326,10 +337,7 @@ export class PostgresDriver implements DBDriver {
         : await conn.query({ name: q.name, text: q.convertedSql, values: params });
       const duration = Date.now() - startTime;
       this.logger.debug(`Write completed in ${duration}ms, rows: ${result.rowCount}`);
-      return {
-        rows: result.rows as Record<string, unknown>[],
-        rowCount: result.rowCount ?? 0,
-      };
+      return queryResult(result);
     } catch (error) {
       this.logger.error(`Write failed: ${q.convertedSql}`, error);
       throw error;

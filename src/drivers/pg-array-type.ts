@@ -66,10 +66,11 @@ function arrayLike(element: string): string {
 /**
  * The array parameter of an `UNNEST` whose values belong to `table`.`column`. A datetime array takes its type
  * from the column. The field of a NULL row needs no privilege on it: a role that may only INSERT can write.
+ * The name of a QUERY (`fromQuery`) is no row type, so the column itself is named.
  */
-export function unnestParam(pgType: string, table: string, column: string): string {
+export function unnestParam(pgType: string, table: string, column: string, fromQuery = false): string {
   if (!isDatetime(pgType)) return `?::${pgType}[]`;
-  return arrayLike(isCatalogType(table) ? `(SELECT ${column} FROM ${table} LIMIT 0)` : `(NULL::${inQuotes(table)}).${column}`);
+  return arrayLike(fromQuery || isCatalogType(table) ? `(SELECT ${column} FROM ${table} LIMIT 0)` : `(NULL::${inQuotes(table)}).${column}`);
 }
 
 /**

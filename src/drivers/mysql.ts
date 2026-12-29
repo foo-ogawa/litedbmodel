@@ -35,6 +35,7 @@ interface Mysql2Module {
     connectionLimit?: number;
     connectTimeout?: number;
     idleTimeout?: number;
+    supportBigNumbers?: boolean;
     ssl?: string | object;
     serverPublicKey?: string | Buffer;
     allowPublicKeyRetrieval?: boolean;
@@ -80,6 +81,8 @@ function poolOptions(config: DBConfig): Parameters<Mysql2Module['createPool']>[0
     connectionLimit: config.max || 10,
     connectTimeout: (config.timeout || 30) * 1000,
     idleTimeout: config.idleTimeoutMillis ?? 10000,
+    // An integer that a number does not hold is read as its text, not as its neighbour.
+    supportBigNumbers: true,
     // Copied: mysql2 writes `rejectUnauthorized` into the object it is given.
     ...(ssl !== undefined ? { ssl: typeof ssl === 'string' ? ssl : { ...ssl } } : {}),
     ...(serverPublicKey !== undefined ? { serverPublicKey } : {}),
@@ -192,14 +195,16 @@ async function selectInserted(
   returning: string,
   result: unknown,
 ): Promise<QueryResult | undefined> {
-  const { insertId = 0, affectedRows = 1 } = result as { insertId?: number; affectedRows?: number };
+  const { insertId = 0, affectedRows = 1 } = result as { insertId?: number | string; affectedRows?: number };
   const table = /^\s*INSERT\s+(?:IGNORE\s+)?INTO\s+([\w.`]+)/i.exec(insertSql)?.[1];
-  if (table === undefined || affectedRows <= 0 || insertId <= 0) return undefined;
+  if (table === undefined || affectedRows <= 0 || Number(insertId) <= 0) return undefined;
   const key = /\/\*auto_increment=(.+)\*\/$/.exec(returning)?.[1] ?? 'id';
   const columns = returning.replace(/\s*\/\*auto_increment=.+\*\/$/, '');
+  // mysql2 gives an insertId above 2^53 as a text
+  const [first, end] = typeof insertId === 'string' ? [BigInt(insertId), BigInt(insertId) + BigInt(affectedRows)] : [insertId, insertId + affectedRows];
   const [rows] = await query(
     `SELECT ${columns} FROM ${table} WHERE ${key} >= ? AND ${key} < ? ORDER BY ${key}`,
-    [insertId, insertId + affectedRows],
+    [first, end],
   );
   return { rows: rows as Record<string, unknown>[], rowCount: (rows as unknown[]).length };
 }

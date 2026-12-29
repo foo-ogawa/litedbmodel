@@ -3,12 +3,96 @@
 [![npm version](https://img.shields.io/npm/v/litedbmodel.svg)](https://www.npmjs.com/package/litedbmodel)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
+## Declare DECIMAL columns with `@column.decimal()`
+
+**On MySQL, a DECIMAL column that is declared as a text (a bare `@column()` included) can make a list condition read, update or delete the neighbouring rows.**
+
+It happens when all three of these hold:
+
+1. The column is declared as a text: `@column()` on a `string` or `string | null` property, `@column()` without a type, or `@column.custom()` that reads a text.
+2. The values are texts of 16 or more significant digits.
+3. The list holds two or more values (`[Model.amount, [a, b]]`, `IN (?, ?)`).
+
+MySQL then compares them as DOUBLEs, which hold about 15 digits. This was reproduced on columns without an index. With an index, an `IN` list named the right rows in our tests, but that depends on the plan MySQL chooses: do not rely on it. A `NOT IN` list leaves the neighbouring rows out, with an index too.
+
+```typescript
+// amount DECIMAL(20,6) holds 12345678901.234567, 12345678901.234568 and 12345678901.234569
+@column() amount?: string;            // declared as a text
+await Payment.delete([[Payment.amount, ['12345678901.234567', '12345678901.234569']]]);
+// also deletes the row of 12345678901.234568
+```
+
+**How to find such columns.** List the DECIMAL columns of the database, and compare them with the declarations of your models:
+
+```sql
+SELECT table_name, column_name, column_type FROM information_schema.columns WHERE table_schema = DATABASE() AND data_type = 'decimal' ORDER BY table_name, ordinal_position;
+```
+
+**How to fix.** Upgrade to this version and declare the column with `@column.decimal()`: its lists are then compared exactly. On MySQL the values read and written stay strings, so no other code changes.
+
+```typescript
+@column.decimal() amount?: string;
+```
+
+Declaring the column does not help for SQL text on a column of another name that `tableName` gives the table (`t.amount IN (?, ?)` with `'payments AS t'`): write the column itself (`[Payment.amount, list]`), or an `=` for each value.
+
+A BIGINT column declared with `@column.number()` or a bare `@column()` has the same effect for a list that mixes texts with numbers or `null`; declare it with `@column.bigint()` (its values are then read as `bigint`).
+
+The lists that are compared exactly are those whose values are all given as values: `[Model.amount, [a, b]]`, `amount IN (?)` and `amount IN (?, ?)`. Text with a literal among the values (`amount IN (?, 0)`) or with parentheses around the column (`(amount) IN (?, ?)`) is sent as it is written, and is compared as DOUBLEs.
+
+## PostgreSQL: declare `TIMESTAMP` columns as `TIMESTAMPTZ`, or run in UTC
+
+**A `TIMESTAMP` column (without time zone) of PostgreSQL that is declared as a time can make a condition read, update or delete another row.**
+
+It happens when both of these hold:
+
+1. The column is a `TIMESTAMP` (`TIMESTAMP WITHOUT TIME ZONE`), and is declared with `@column.datetime()`, or with `@column()` on a property of the type `Date` in an application that is compiled with `emitDecoratorMetadata`.
+2. The time zone of the process (the `TZ` variable, or that of the host) is not UTC.
+
+litedbmodel writes a `Date` as its UTC time, and the driver reads the column in the time zone of the process. The value that is read is then off by the offset of the time zone, 9 hours in `Asia/Tokyo`. As the value of a condition, or as a key of `updateMany`, it names the row whose time is off by as much. Written back, it moves the time that is stored.
+
+```typescript
+// The process runs with TZ=Asia/Tokyo. ran_at TIMESTAMP holds 2026-01-02 03:04:05 and 2026-01-01 18:04:05
+const job = await Job.findOne([[Job.id, 1]]);       // the row of 2026-01-02 03:04:05
+await Job.delete([[Job.ran_at, job!.ran_at]]);      // deletes the row of 2026-01-01 18:04:05
+```
+
+**How to find such columns.**
+
+```sql
+SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema() AND data_type = 'timestamp without time zone' ORDER BY table_name, ordinal_position;
+```
+
+**First see what wrote each column.** A `Date` that is written through the model is stored as its UTC time. `DEFAULT now()`, triggers and `dbNow()` (`Model.now`) store the time of the time zone of the database session (`SHOW timezone`). Where that is not UTC, both ways below move the times that the database wrote, which may be read correctly now: name that zone in `USING` for a column that only the database writes, and do not change a column that holds both kinds with one statement.
+
+**How to avoid it.** Do one of these:
+
+- Change the columns to `TIMESTAMPTZ`. For times written as a `Date` through the model: `ALTER TABLE jobs ALTER COLUMN ran_at TYPE TIMESTAMPTZ USING ran_at AT TIME ZONE 'UTC';` It locks the table and rewrites it, which takes time for a large one.
+- Run the process in UTC (`TZ=UTC`).
+
+Version 2 (from 2.3.16) does not have this problem: it gives a time that it reads as a text.
+
+**Either one changes the values that are read of the rows you already have** in such columns, by the offset of the time zone (9 hours later in `Asia/Tokyo`): times that were written as a `Date` become the times that were written. If your code corrects the difference, or other programs write the column in local time, check them first.
+
+Columns of `TIMESTAMPTZ` are read as they were written in any time zone. A `DATETIME` column of MySQL holds the time of the zone of the process that wrote it: it is read as it was written as long as that zone stays the same, so changing the zone to UTC changes the values that are read of its rows too.
+
 **[📖 API Documentation](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/docs/api/README.md)**
 
 **Production-safe SQL-first Database Access Layer for AI-assisted development.**
 
 litedbmodel keeps SQL predictable, behavior reviewable, and operations safe — priorities that matter most when AI agents and humans co-develop production systems. Supports PostgreSQL, MySQL, and SQLite.
 
+
+## MySQL: dates and times written with offsets
+
+MySQL reads the offset of a text such as `2024-01-01T09:00:00+09:00` where it compares one value. A list of such texts is compared as each one alone where the column is declared `@column.datetime()`; in the four cases below it is not, and the condition can read, update or delete rows that it does not name:
+
+- A condition with the value on the left, `? IN (a, b)` or `? NOT IN (a, b)`. Pass a `Date`, or compare each column on its own: for `IN`, with `=` joined by `or()`; for `NOT IN`, with `<>`, one condition for each.
+- A list for a date and time column that is declared with a type other than `@column.datetime()` (such as a bare `@column()`, `@column.date()` or `@column.decimal()`). Declare it `@column.datetime()`.
+- A list in SQL text on a column of another name that `tableName` gives the table (`'orders AS t'` and `t.at IN (?, ?)`). Write the column itself (`[Order.at, list]`), or an `=` for each value: `(t.at = ? OR t.at = ?)`, and `NOT (…)` for `NOT IN`.
+- A list of two or more tuples in SQL text, `(at, id) IN ((?, ?), (?, ?))`. Write `((at = ? AND id = ?) OR (at = ? AND id = ?))`, and `NOT (…)` around it for `NOT IN`, or the columns themselves (`[[Order.at, Order.id], rows]`).
+
+A `Date` that is passed in the first case is written in the time zone of the process, as one value alone is: it names the right rows where that is the time zone of the connection.
 
 ## Philosophy
 
@@ -320,7 +404,7 @@ Databases distinguish between date-only and datetime columns. `@column.date()` r
 ```
 
 **Serialization behavior** (PostgreSQL):
-- `@column()` / `@column.datetime()` → ISO 8601 UTC: `2024-06-15T10:30:00.000Z`
+- `@column()` / `@column.datetime()` → ISO 8601 UTC: `2024-06-15T10:30:00.000Z`. Use `TIMESTAMPTZ`: a `TIMESTAMP` column is read in the time zone of the process ([see above](#postgresql-declare-timestamp-columns-as-timestamptz-or-run-in-utc))
 - `@column.date()` → date string: `2024-06-15`
 
 ### Date Utility Functions
@@ -340,6 +424,22 @@ formatUTCDate(new Date());    // '2024-06-15' (in UTC)
 const today = formatLocalDate(new Date());
 const meals = await Meal.find([Meal.date, today]);
 ```
+
+### Integers past 2^53, BIT, TIME and old dates
+
+| Column | Declare or read it as |
+|--------|-----------------------|
+| **A key** that can be past 2^53 - 1 (9007199254740991), such as a generated 64-bit ID: `BIGINT`, or `INTEGER` of SQLite | **`@column.bigint()`**, on every database. `@column.number()`, and `@column()` on a property of the type `number`, round such a value to the one next to it: `update()`, `delete()` or a relation by the key that was read then takes **another row**. |
+| **The same on MySQL, in a column without an index** | **`@column.bigint()`**. With a bare `@column()` of another type, `updateMany()` by that column, and `findById()` of a composite key with it, also take **the rows of nearby values**. So does a condition on one composite key, with an index too, such as `[[Order.a, Order.b], [['1234567890123456789', '1']]]`. SQL text such as `(a, b) IN ((?, ?))` does so however the column is declared: write `a = ? AND b = ?` there for `IN`, and `NOT (a = ? AND b = ?)` for `NOT IN`. |
+| `BIT(n)` of PostgreSQL | `@column.number()`, `@column.bigint()` or `@column.boolean()` to read its value. PostgreSQL refuses these as a value to write: write the binary digits as text (`'00000101'`), in a column declared `@column() bits?: string`. |
+| `BIT VARYING` of PostgreSQL | `@column() bits?: string`. Declared a number, it is read as the decimal number of its digits. |
+| `BIT(n)` of MySQL | `@column.boolean()` for `BIT(1)`. Declared a number or a `bigint`, it is read as `null`, without an error: use an integer column, or select `CAST(bits AS UNSIGNED)`. |
+| `TIME` | `@column() opens_at?: string`. With `@column.datetime()` it is read as `null`. |
+| A time with microseconds that is the key of a relation | Another key, or a column of milliseconds: a `Date` holds no microseconds, and the relation finds no rows. |
+| A time that is the key of a relation, in a process whose time zone is not UTC: a `TIMESTAMP` of PostgreSQL or a `DATETIME` of MySQL | Another key: the relation finds no rows, with milliseconds too. It finds them with a `TIMESTAMPTZ` of PostgreSQL, or in a process in UTC, which changes the values that are read of the rows you already have. |
+| A float of 4 bytes that is the key of a relation (`REAL` of PostgreSQL, `FLOAT` of MySQL) | A `DOUBLE PRECISION` / `DOUBLE` or a `DECIMAL` column: with a value such as 0.1, the relation finds no rows. |
+| A column of texts of SQLite that holds numbers (such as a `DECIMAL` column created as `TEXT`) | Write a text (`'0.1234567890123456789'`): a number that is written keeps 15 digits. |
+| `DATE` and `DATETIME` of MySQL before the year 100 | Select its text: `DATE_FORMAT(day, '%Y-%m-%d')`, and of a `DATETIME` `DATE_FORMAT(at, '%Y-%m-%d %H:%i:%s')`. The driver reads the year 99 as 1999, and `update()` or `delete()` by the value that is read then takes **the row of that later date**; a relation by it does not find its own rows. |
 
 ---
 
@@ -461,6 +561,8 @@ const [entry] = await TenantUser.findById({
 const result = await User.update(...);
 const users = await User.findById(result);
 ```
+
+It takes the options of `find()` as its second argument. The `order` and the `group` a model declares are for `find()` and are not added. On SQLite, which has no row locks, `forUpdate` fails: protect a read before a write by how the transaction that writes begins.
 
 **Generated SQL:**
 

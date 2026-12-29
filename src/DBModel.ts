@@ -3,20 +3,21 @@
  */
 
 import { AsyncLocalStorage } from 'async_hooks';
-import { DBBoolValue, DBNullValue, DBNotNullValue, DBImmediateValue, DBToken, sqlAsValue, DBSubquery, DBExists, type SubqueryCondition, type SqlCastFormatter } from './DBValues';
+import { DBBoolValue, DBNullValue, DBNotNullValue, DBImmediateValue, DBToken, sqlAsValue, DBSubquery, DBExists, dbTupleIn, type DBTupleIn, type SubqueryCondition, type SqlCastFormatter } from './DBValues';
 import { getSqlCastFormatter } from './drivers';
 import { DBConditions, normalizeConditions, putCondition, type ConditionObject } from './DBConditions';
+import { exactTuples, keyList } from './drivers/MysqlHelper';
 import { initDBHandler, getDBHandler, getTypeCastForDriver, createHandlerWithConnection, DBHandler, type DBConfig, type DBConnection } from './DBHandler';
 import type { SelectOptions, InsertOptions, UpdateOptions, DeleteOptions, UpdateManyOptions, TransactionOptions, LimitConfig, DBConfigOptions, PkeyResult, InternalInsertOptions, InternalUpdateOptions, InternalDeleteOptions } from './types';
 import { LimitExceededError, WriteOutsideTransactionError, WriteInReadOnlyContextError, TransactionClosedError } from './types';
-import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, assertOneEach, asText, orderToString, createOrCond, assertNoSkip, SKIP } from './Column';
+import { type Column, type OrderSpec, type CVs, type Conds, type CondsOf, type OrCondOf, type ColumnsOf, createColumn, columnsToNames, pairsToRecord, condsToRecord, serializeCondValue, assertOneEach, asCompared, orderToString, createOrCond, assertNoSkip, SKIP } from './Column';
 import { type SqlFragment, type SqlCondition, type SqlTypedFragment, isAnySqlFragment, assertNoFragment } from './SqlFragment';
 import { createMiddleware as createMiddlewareFn, type Middleware, type MiddlewareClass, type MiddlewareConfig, type CreatedMiddlewareClass, type ExecuteResult } from './Middleware';
-import { serializeRecord, getColumnMeta, isOneValueColumn, isTextColumn, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
+import { serializeRecord, getColumnMeta, bitValue, isOneValueColumn, isTextColumn, columnSqlType, joinedColumnType, getSqlCastMap, type KeyPair, type CompositeKeyPairs } from './decorators';
 import { getTypeCast, getSqlBuilder } from './drivers';
 import { castsWritten } from './drivers/pg-array-type';
-import { getTypeCast as getReadTypeCast, type TypeCastFunctions } from './TypeCast';
-import type { DriverTypeCast } from './drivers/types';
+import { bitColumnsOf, bitColumnsRead, getTypeCast as getReadTypeCast, type TypeCastFunctions } from './TypeCast';
+import type { DriverTypeCast, PkeyMatch } from './drivers/types';
 import { isConnectionError, isReadOnlyStatement, DEFAULT_RETRY_LIMIT } from './connection-errors';
 import { currentConnectionTable } from './RequestScope';
 import { isRequestConnection, runInRequestConnection } from './drivers/scoped';
@@ -74,9 +75,9 @@ export function getTransactionClient(): DBConnection | undefined {
  * A page count rendered INLINE as `LIMIT` / `OFFSET` text. The text becomes part of the statement, so
  * only a non-negative safe integer may reach it: a request value is a string at run time whatever the
  * `number` type says, and `limit: "1; DELETE …"` was spliced into the SQL and ran (#356). The ONE rule
- * for both select builders (`_buildSelectSQL` / `buildSelectSQL`).
+ * for both select builders (`_buildSelectSQL` / `buildSelectSQL`) and for the limit of a relation. @internal
  */
-function pageCountText(clause: 'LIMIT' | 'OFFSET', value: unknown): string {
+export function pageCountText(clause: 'LIMIT' | 'OFFSET', value: unknown): string {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     throw new TypeError(`${clause} must be a non-negative integer (got ${typeof value})`);
   }
@@ -365,6 +366,26 @@ export abstract class DBModel {
   }
 
   /**
+   * `conds` as the condition object of a statement of this model, each value bound as its column compares it.
+   * @internal
+   */
+  private static _conditionRecord(conds: Conds, join?: string): ConditionObject {
+    // A name that is no column of this model is one of a table that the statement joins
+    return condsToRecord(conds, this._getConditionTypeCast(), (name, text) => (text === true ? isTextColumn : isOneValueColumn)(this, name), (name, table) => columnSqlType(this, name, table) ?? (join === undefined ? undefined : joinedColumnType(join, name, table))) as ConditionObject;
+  }
+
+  /** The keys of a list on `column`, as the value of a condition. @internal */
+  static _keyList(column: string, values: unknown[]): unknown[] | DBToken {
+    return this._getConditionTypeCast()?.driverName === 'mysql' ? keyList(values, columnSqlType(this, column)) : values;
+  }
+
+  /** The rows of a list of keys of several `columns`. @internal */
+  static _tupleIn(columns: string[], tuples: unknown[][]): DBTupleIn {
+    const rows = dbTupleIn(columns, tuples);
+    return this._getConditionTypeCast()?.driverName === 'mysql' ? exactTuples(rows, columns.map((name) => columnSqlType(this, name))) : rows;
+  }
+
+  /**
    * The conversions a value read from this model's database goes through. They are the model's own driver's:
    * another database opened by the process reads its arrays and JSON differently.
    * @internal
@@ -594,7 +615,13 @@ export abstract class DBModel {
       return core(sql, params);
     }
     
-    let next = core;
+    // A middleware may give other rows than the driver's, such as copies: their BIT(n) columns are the same
+    let bits: readonly string[] = [];
+    let next: typeof core = async (s, p) => {
+      const result = await core(s, p);
+      bits = bitColumnsOf(result.rows);
+      return result;
+    };
     for (let i = this._middlewares.length - 1; i >= 0; i--) {
       const MWClass = this._middlewares[i];
       const instance = MWClass.getCurrentContext() as Partial<Middleware>;
@@ -603,7 +630,11 @@ export abstract class DBModel {
         next = (s, p) => instance.execute!(currentNext, s, p);
       }
     }
-    return next(sql, params);
+    return (async () => {
+      const result = await next(sql, params);
+      if (bits.length > 0 && Array.isArray(result?.rows)) bitColumnsRead(result.rows, bits);
+      return result;
+    })();
   }
 
   // ============================================
@@ -615,7 +646,7 @@ export abstract class DBModel {
    */
   private static _defaultFilter(): DBConditions | undefined {
     if (!this.FIND_FILTER) return undefined;
-    const filter = new DBConditions(condsToRecord(this.FIND_FILTER, this._getConditionTypeCast()) as ConditionObject);
+    const filter = new DBConditions(condsToRecord(this.FIND_FILTER, this._getConditionTypeCast(), undefined, (name, table) => columnSqlType(this, name, table)) as ConditionObject);
     return filter.isEmpty() ? undefined : filter;
   }
 
@@ -647,10 +678,16 @@ export abstract class DBModel {
 
   /**
    * The WITH clause of a SELECT, its values appended to `params`: the caller's CTE, then the model's QUERY. The
-   * QUERY is left out where the statement reads the caller's CTE in place of the model.
+   * QUERY is left out where the statement reads the caller's CTE in place of the model. The primary keys of a
+   * findById come first, where they are a member.
    */
-  private static _with(cte: SelectOptions['cte'], params: unknown[], readsModel = true): string {
+  private static _with(cte: SelectOptions['cte'], params: unknown[], readsModel = true, keys?: PkeyMatch): string {
+    if (!cte && this.QUERY === null && !keys?.with) return '';
     const members: string[] = [];
+    if (keys?.with) {
+      params.push(...keys.params);
+      members.push(keys.with);
+    }
     if (cte) {
       params.push(...(cte.params ?? []));
       members.push(`${cte.name} AS (${cte.sql})`);
@@ -664,24 +701,51 @@ export abstract class DBModel {
   }
 
   /**
+   * Fails where a FOR UPDATE would lock nothing, and nobody be told: a database does not take it for the tables of a query
+   * inside the statement, which are what a model with a QUERY and the name of a CTE stand for.
+   */
+  private static _assertRowLock(source: string, cte: SelectOptions['cte']): void {
+    const [read] = source.trim().split(/\s+/);
+    if (read.startsWith('(') || read === cte?.name || (this.isQueryBased() && read === this.getCTEAlias())) {
+      throw new Error(
+        `${this.name}: forUpdate locks the rows of a table, but what is read here is the result of a query (a QUERY, a cte or a subquery), and its rows would stay unlocked. ` +
+          'Read the rows with forUpdate from a model of the table first, or put FOR UPDATE into the SQL of the query.',
+      );
+    }
+  }
+
+  /**
    * Build SELECT SQL from conditions and options
+   *
+   * With the primary keys of a findById (`keys`) there are no conditions, and the group and the order the model
+   * declares are left out: they are those of its find.
    * @internal
    */
   protected static _buildSelectSQL<T extends typeof DBModel>(
     this: T,
     conditions: ConditionObject,
-    options: SelectOptions = {}
+    options: SelectOptions = {},
+    keys?: PkeyMatch
   ): { sql: string; params: unknown[] } {
     const params: unknown[] = [];
     const tableName = options.tableName || this._source();
     const selectCols = options.select || this.SELECT_COLUMN;
 
     // The values are bound in the order of the text: WITH, then JOIN, then WHERE
-    let sql = this._with(options.cte, params);
-    params.push(...(options.joinParams ?? []));
-    const whereClause = normalizeConditions(this._withFilter(conditions)).compile(params, this._getSqlCastFormatter());
-
+    let sql = this._with(options.cte, params, true, keys);
     sql += `SELECT ${selectCols} FROM ${tableName}`;
+    if (keys?.join) {
+      if (!keys.with) params.push(...keys.params);
+      sql += ` ${keys.join}${this._filterClause(params)}`;
+    }
+    params.push(...(options.joinParams ?? []));
+    let whereClause: string | undefined;
+    if (!keys) {
+      whereClause = normalizeConditions(this._withFilter(conditions)).compile(params, this._getSqlCastFormatter());
+    } else if (keys.where) {
+      params.push(...keys.params);
+      whereClause = `${keys.where}${this._filterClause(params)}`;
+    }
     
     // Add JOIN clause if provided
     if (options.join) {
@@ -692,12 +756,12 @@ export abstract class DBModel {
       sql += ` WHERE ${whereClause}`;
     }
 
-    const groupClause = options.group || this.getGroupByClause();
+    const groupClause = options.group || (keys ? null : this.getGroupByClause());
     if (groupClause) {
       sql += ` GROUP BY ${groupClause}`;
     }
 
-    const orderClause = options.order || orderToString(this.DEFAULT_ORDER);
+    const orderClause = options.order || (keys ? null : orderToString(this.DEFAULT_ORDER));
     if (orderClause) {
       sql += ` ORDER BY ${orderClause}`;
     }
@@ -711,6 +775,7 @@ export abstract class DBModel {
     }
 
     if (options.forUpdate) {
+      this._assertRowLock(tableName, options.cte);
       sql += ' FOR UPDATE';
     }
 
@@ -1059,10 +1124,11 @@ export abstract class DBModel {
           pkeyColumns: returned,
           keyColumns: key,
           keyValues,
+          sqlCastMap,
         });
         result = await this.execute(selectBuild.sql, selectBuild.params);
       }
-      const instances = (result.rows as Record<string, unknown>[]).map((row) => this._createInstance<T>(row));
+      const instances = this._createInstances<T>(result.rows);
       allResults.push(...instances);
     }
 
@@ -1129,7 +1195,7 @@ export abstract class DBModel {
     }
 
     const result = await this.execute(sql, params);
-    return (result.rows as Record<string, unknown>[]).map((row) => this._createInstance<T>(row));
+    return this._createInstances<T>(result.rows);
   }
 
   /**
@@ -1163,7 +1229,7 @@ export abstract class DBModel {
     }
 
     const result = await this.execute(sql, params);
-    return (result.rows as Record<string, unknown>[]).map((row) => this._createInstance<T>(row));
+    return this._createInstances<T>(result.rows);
   }
 
   /**
@@ -1178,6 +1244,23 @@ export abstract class DBModel {
     Object.assign(instance, row);
     instance.typeCastFromDB();
     return instance;
+  }
+
+  /**
+   * Create model instances from the rows of a result.
+   * @internal
+   */
+  private static _createInstances<T extends typeof DBModel>(
+    this: T,
+    rows: Record<string, unknown>[]
+  ): InstanceType<T>[] {
+    const bits = bitColumnsOf(rows);
+    if (bits.length === 0) return rows.map((row) => this._createInstance<T>(row));
+    return rows.map((row) => {
+      const read = { ...row };
+      for (const name of bits) if (name in row) read[name] = bitValue(this, name, row[name]);
+      return this._createInstance<T>(read);
+    });
   }
 
   /**
@@ -1217,7 +1300,7 @@ export abstract class DBModel {
     const selectSql = `SELECT DISTINCT ${pkeyColumnNames.join(', ')} FROM ${tableName} WHERE ${whereClause}${this._filterClause(selectParams)} FOR UPDATE`;
     const rows = (await this.execute(selectSql, selectParams)).rows as Record<string, unknown>[];
     const locked: ConditionObject = pkeyColumnNames.length === 1
-      ? { [pkeyColumnNames[0]]: rows.map(row => row[pkeyColumnNames[0]]) }
+      ? { [pkeyColumnNames[0]]: this._keyList(pkeyColumnNames[0], rows.map(row => row[pkeyColumnNames[0]])) }
       : { __or__: rows.map(row => Object.fromEntries(pkeyColumnNames.map(col => [col, row[col]]))) };
     return { rows, locked };
   }
@@ -1720,7 +1803,7 @@ export abstract class DBModel {
     const relationConfig: RelationConfig = {
       targetClass: TargetClass,
       conditions: config.where
-        ? (condsToRecord(config.where, TargetClass._getConditionTypeCast()) as ConditionObject)
+        ? (condsToRecord(config.where, TargetClass._getConditionTypeCast(), undefined, (name, table) => columnSqlType(TargetClass, name, table)) as ConditionObject)
         : undefined,
       order: config.order,
       limit: config.limit,
@@ -2096,7 +2179,7 @@ export abstract class DBModel {
     options?: SelectOptions
   ): Promise<InstanceType<T>[]> {
     const core = async (conds: Conds, opts?: SelectOptions): Promise<InstanceType<T>[]> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), (name, text) => (text === true ? isTextColumn : isOneValueColumn)(this, name)) as ConditionObject;
+      const conditionRecord = this._conditionRecord(conds, opts?.join);
       
       // Apply hardLimit + 1 to detect overflow without fetching all records
       const hardLimit = this._limitConfig.findHardLimit; // the calling model's own cap, not the root's (#354)
@@ -2142,7 +2225,7 @@ export abstract class DBModel {
     options?: SelectOptions
   ): Promise<InstanceType<T> | null> {
     const core = async (conds: Conds, opts?: SelectOptions): Promise<InstanceType<T> | null> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), (name, text) => (text === true ? isTextColumn : isOneValueColumn)(this, name)) as ConditionObject;
+      const conditionRecord = this._conditionRecord(conds, opts?.join);
       const results = await this._select(conditionRecord, { ...opts, limit: 1 });
       return results.length > 0 ? results[0] : null;
     };
@@ -2192,7 +2275,7 @@ export abstract class DBModel {
 
       const pkeyColumns = this._getPkeyColumnsWithDefault();
       const pkeyColumnNames = columnsToNames(pkeyColumns);
-      const tableName = this.getTableName();
+      const tableName = this.isQueryBased() ? this.getCTEAlias() : this.getTableName();
       const typeCast = this._getConditionTypeCast();
       for (const key of values) for (let i = 0; i < key.length; i++) {
         const value = key[i] as unknown;
@@ -2204,39 +2287,32 @@ export abstract class DBModel {
       }
       // MySQL compares a column of texts with texts
       const texts = typeCast?.driverName === 'mysql' && pkeyColumns.some((col) => col.text === true);
-      
-      const selectColumn = opts?.select || this.SELECT_COLUMN;
+      const given = texts ? values.map((key) => key.map((value, i) => asCompared(pkeyColumns[i], value, typeCast))) : values;
 
-      // Get sqlCast map for type casting
-      const sqlCastMap = getSqlCastMap(this);
       const driverType = this.getDriverType();
-      
-      // Use SqlBuilder to generate query
-      const sqlBuilder = getSqlBuilder(driverType);
-      const buildResult = sqlBuilder.buildFindByPkeys({
-        tableName,
-        pkeyColumns: pkeyColumnNames,
-        pkeyValues: texts ? values.map((key) => key.map((value, i) => asText(pkeyColumns[i], value, typeCast))) : values,
-        selectColumn,
-        sqlCastMap,
-        filter: (p) => this._filterClause(p),
-      });
-      
-      let sql = buildResult.sql;
-      const params = buildResult.params;
-
-      // Apply order if specified
-      if (opts?.order) {
-        const orderStr = typeof opts.order === 'string' 
-          ? opts.order 
-          : orderToString(opts.order);
-        if (orderStr) {
-          sql += ` ORDER BY ${orderStr}`;
-        }
+      if (driverType === 'sqlite' && opts?.forUpdate) {
+        throw new Error('findById(): SQLite has no row locks, so it takes no forUpdate. Protect a read before a write by how the transaction that writes begins.');
       }
+      const sqlBuilder = getSqlBuilder(driverType);
+
+      // A name the caller gives the table is not taken apart: the key columns stand alone beside it
+      const alias = !opts?.tableName && !opts?.join && pkeyColumns.length > 1 ? sqlBuilder.compositePkeyAlias : undefined;
+      const ref = opts?.join && !opts.tableName ? tableName : alias;
+      const keys = sqlBuilder.matchPkeys({
+        tableName,
+        fromQuery: this.isQueryBased(),
+        ref,
+        pkeyColumns: pkeyColumnNames,
+        pkeyValues: given,
+        sqlCastMap: getSqlCastMap(this),
+      });
+      const options: SelectOptions = { ...opts, tableName: opts?.tableName || (alias ? `${tableName} AS ${alias}` : tableName) };
+      if (keys.join && (opts?.select || this.SELECT_COLUMN) === '*') options.select = `${ref}.*`;
+      if (opts?.order && typeof opts.order !== 'string') options.order = orderToString(opts.order) ?? undefined;
+      const { sql, params } = this._buildSelectSQL({}, options, keys);
 
       const result = await this.execute(sql, params);
-      return (result.rows as Record<string, unknown>[]).map(row => this._createInstance<T>(row));
+      return this._createInstances<T>(result.rows);
     };
     return this._applyMiddleware('findById', core, [pkeyResult, options]);
   }
@@ -2257,7 +2333,7 @@ export abstract class DBModel {
     conditions: CondsOf<T>
   ): Promise<number> {
     const core = async (conds: Conds): Promise<number> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), (name, text) => (text === true ? isTextColumn : isOneValueColumn)(this, name)) as ConditionObject;
+      const conditionRecord = this._conditionRecord(conds);
       return this._count(conditionRecord);
     };
     return this._applyMiddleware('count', core, [conditions]);
@@ -2441,7 +2517,7 @@ export abstract class DBModel {
       vals: readonly (readonly [Column<any, any>, any])[],
       opts?: UpdateOptions
     ): Promise<PkeyResult | null> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), (name, text) => (text === true ? isTextColumn : isOneValueColumn)(this, name)) as ConditionObject;
+      const conditionRecord = this._conditionRecord(conds);
       const valueRecord = pairsToRecord(vals);
       
       if (!opts?.returning) {
@@ -2498,7 +2574,7 @@ export abstract class DBModel {
     options?: DeleteOptions
   ): Promise<PkeyResult | null> {
     const core = async (conds: Conds, opts?: DeleteOptions): Promise<PkeyResult | null> => {
-      const conditionRecord = condsToRecord(conds, this._getConditionTypeCast(), (name, text) => (text === true ? isTextColumn : isOneValueColumn)(this, name)) as ConditionObject;
+      const conditionRecord = this._conditionRecord(conds);
       
       if (!opts?.returning) {
         // No RETURNING - just delete
@@ -2591,7 +2667,7 @@ export abstract class DBModel {
         }
       }
       const rowRecords = rawRecords.map(r => serializeRecord(this, r, sqlBuilder.typeCast));
-      for (const col of keyColumnsArray) if (col.text === true) for (const record of rowRecords) if (col.columnName in record) record[col.columnName] = asText(col, record[col.columnName], sqlBuilder.typeCast);
+      for (const col of keyColumnsArray) if (col.text === true) for (const record of rowRecords) if (col.columnName in record) record[col.columnName] = asCompared(col, record[col.columnName], sqlBuilder.typeCast);
 
       // Get union of all value columns across all records (for SKIP support)
       const valueColumnSet = new Set<string>();
@@ -2657,12 +2733,14 @@ export abstract class DBModel {
       });
 
       // A driver without RETURNING re-selects the PKs of the rows by their keys
+      const keyValues = rowRecords.map(r => keyColumnNames.map(col => r[col]));
       const selectPkeys = async (lock = ''): Promise<PkeyResult> => {
         const selectBuild = sqlBuilder.buildSelectPkeys!({
           tableName,
           pkeyColumns: pkeyColumnNames,
           keyColumns: keyColumnNames,
-          keyValues: rowRecords.map(r => keyColumnNames.map(col => r[col])),
+          keyValues,
+          sqlCastMap,
           filter: (p) => this._filterClause(p),
         });
         const selected = await this.execute(selectBuild.sql + lock, selectBuild.params);
@@ -2779,7 +2857,7 @@ export abstract class DBModel {
       const result = await this.execute(s, p);
       
       // Create model instances from raw rows
-      const instances = result.rows.map((row) => this._createInstance<T>(row));
+      const instances = this._createInstances<T>(result.rows);
       
       // Defer relation context setup — only materialized on first relation access
       if (instances.length > 1) {

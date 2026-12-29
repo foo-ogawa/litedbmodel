@@ -19,6 +19,10 @@ interface BetterSqlite3Database {
 interface BetterSqlite3Statement {
   /** Whether the statement returns rows (SELECT, RETURNING, WITH … SELECT, a reading PRAGMA …) */
   readonly reader: boolean;
+  /** Whether the statement writes nothing */
+  readonly readonly: boolean;
+  /** Reads every integer as a `bigint` */
+  safeIntegers(): BetterSqlite3Statement;
   run(...params: unknown[]): { changes: number; lastInsertRowid: number | bigint };
   all(...params: unknown[]): unknown[];
   get(...params: unknown[]): unknown;
@@ -33,6 +37,7 @@ interface BetterSqlite3Statement {
  * - boolean -> 0/1
  * - Date -> ISO string
  * - undefined -> null
+ * - Buffer and Uint8Array -> as they are, for a BLOB
  */
 function convertParams(params: unknown[]): unknown[] {
   return params.map((param) => {
@@ -48,6 +53,9 @@ function convertParams(params: unknown[]): unknown[] {
     if (param instanceof Date) {
       return param.toISOString();
     }
+    if (param instanceof Uint8Array) {
+      return param;
+    }
     // Convert objects and arrays to JSON strings for SQLite storage
     // (SQLite doesn't have native JSON/Array types)
     if (typeof param === 'object') {
@@ -61,11 +69,37 @@ function convertParams(params: unknown[]): unknown[] {
 // Statement Execution
 // ============================================
 
+/** Whether a cell is, or may have been rounded from, an integer that a number does not hold. */
+function mayBeRounded(row: Record<string, unknown>): boolean {
+  for (const name in row) {
+    const v = row[name];
+    if (typeof v === 'number' && (v > Number.MAX_SAFE_INTEGER || v < Number.MIN_SAFE_INTEGER)) return true;
+  }
+  return false;
+}
+
+/** The rows of a statement. An integer that a number does not hold is its text, as the drivers of the other databases give it. */
+function readRows(stmt: BetterSqlite3Statement, params: unknown[]): Record<string, unknown>[] {
+  // Reading every integer as a `bigint` is slower, so a statement that only reads is run again where it matters
+  if (stmt.readonly) {
+    const rows = stmt.all(...params) as Record<string, unknown>[];
+    if (!rows.some(mayBeRounded)) return rows;
+  }
+  const rows = stmt.safeIntegers().all(...params) as Record<string, unknown>[];
+  for (const row of rows) {
+    for (const name in row) {
+      const v = row[name];
+      if (typeof v === 'bigint') row[name] = Number.isSafeInteger(Number(v)) ? Number(v) : String(v);
+    }
+  }
+  return rows;
+}
+
 /** Run one statement; the statement itself says whether it returns rows. */
 function runStatement(db: BetterSqlite3Database, sql: string, params: unknown[]): QueryResult {
   const stmt = db.prepare(sql);
   if (stmt.reader) {
-    const rows = stmt.all(...params) as Record<string, unknown>[];
+    const rows = readRows(stmt, params);
     return { rows, rowCount: rows.length };
   }
   return { rows: [], rowCount: stmt.run(...params).changes };

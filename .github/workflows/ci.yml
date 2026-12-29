@@ -19,6 +19,8 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci --ignore-scripts
+      - name: Rebuild native modules
+        run: npm_config_ignore_scripts=false npm rebuild better-sqlite3
       - name: Audit
         run: npm audit --audit-level=moderate
       - name: Verify npm signatures

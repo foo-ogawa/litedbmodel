@@ -20,9 +20,10 @@
 
 import { DBNoValue, DBArrayValue, dbTupleIn, DBCast, DBCastArray, DBToken, DBTupleIn, asNoValue, isPlainObject, listAsValue, replacePlaceholders } from './DBValues';
 import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment, assertNoFragment, columnNamed, columnsOf } from './SqlFragment';
-import { comparedWith, countPlaceholders, putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
+import { comparedWith, countPlaceholders, listsIn, placedIn, putCondition, type Compared, type ConditionObject, type ConditionValue } from './DBConditions';
 import type { DriverTypeCast } from './drivers/types';
 import { isDatetime } from './drivers/pg-array-type';
+import { DBExactList, DBExactLists, asBound, asTimes, exactTuples, isDecimalType, isExactList, itemsOf } from './drivers/MysqlHelper';
 
 // ============================================
 // OrderColumn Class (Type-safe ORDER BY)
@@ -983,7 +984,7 @@ export function isOrCond(cond: CondElement | CondElementOf<any>): cond is OrCond
 export function serializeCondValue(col: Column<any, any>, value: unknown, typeCast?: DriverTypeCast): unknown {
   // A text, a number and the like is no list, no object, no SQL and no SKIP: it is only written as the column stores it
   if (value === null || value === undefined || (typeof value !== 'object' && typeof value !== 'function' && typeof value !== 'symbol')) {
-    return value === undefined ? value : asText(col, col.serialize === undefined ? value : col.serialize(value, typeCast), typeCast);
+    return value === undefined ? value : asCompared(col, col.serialize === undefined ? value : col.serialize(value, typeCast), typeCast);
   }
   assertNoSkip(value, () => `column ${col.tableName}.${col.columnName}`);
   assertNoFragment(value, () => col.columnName);
@@ -994,16 +995,31 @@ export function serializeCondValue(col: Column<any, any>, value: unknown, typeCa
     return serialize === undefined || v instanceof DBToken ? v : serialize(v, typeCast);
   };
   const bound = Array.isArray(value) ? value.map(one) : one(value);
-  return asText(col, assertOneEach(bound, col.columnName, typeCast, () => col.oneValue === true), typeCast);
+  return asCompared(col, assertOneEach(bound, col.columnName, typeCast, () => col.oneValue === true), typeCast);
 }
 
 /**
- * `value` of a condition on `col`. MySQL compares a text with a number as numbers, where `'abc'` is 0: a number or a boolean
- * for a column of texts is sent as the text it is stored as there, so that it is compared as one.
+ * `value` that `=` or IN compares with `col`, as MySQL compares it with the column. It compares a text with a number as
+ * numbers, where `'abc'` is 0: a number or a boolean for a column of texts is sent as the text it is stored as there. It
+ * compares a list that holds a text with a column of numbers as DOUBLEs: see {@link exactList}.
  * @internal
  */
-export function asText(col: Column<any, any>, value: unknown, typeCast: DriverTypeCast | undefined): unknown {
-  return col.text === true && typeCast?.driverName === 'mysql' ? textOf(value) : value;
+export function asCompared(col: Column<any, any>, value: unknown, typeCast: DriverTypeCast | undefined): unknown {
+  if (typeCast?.driverName !== 'mysql') return value;
+  return col.text === true ? textOf(value) : listOf(value, col.sqlCast);
+}
+
+/** A list that IN compares with a column of `sqlCast`: as written, or by `dbIn()` and the like. */
+function listOf(value: unknown, sqlCast: string | undefined): unknown {
+  const values = itemsOf(value);
+  return isExactList(values, sqlCast) ? new DBExactList(values) : value;
+}
+
+/** Whether `value` is a text, or holds one. */
+function hasText(value: unknown): boolean {
+  if (typeof value === 'string') return true;
+  const list = value instanceof DBToken ? value.value : value;
+  return Array.isArray(list) ? list.some(hasText) : typeof list === 'string';
 }
 
 /** `value` as MySQL writes it in a column of texts: an exponent has no `+`, and one of -15 or more is written out. */
@@ -1038,25 +1054,62 @@ const isNumberOrBoolean = (value: unknown): boolean => {
   return typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean' || (v instanceof DBArrayValue || v instanceof DBCastArray ? (v.value as unknown[]).some(isNumberOrBoolean) : false);
 };
 
-/** {@link asText} of the values of the condition `text`: each `?` takes the one of the column it is compared with. `built` is what `sql` made of it. */
-function asTexts(value: unknown, text: string, typeCast: DriverTypeCast | undefined, isOneValue: ((column: string, text?: boolean) => boolean) | undefined, built: unknown): unknown {
-  if (typeCast?.driverName !== 'mysql' || !(Array.isArray(value) ? value.some(isNumberOrBoolean) : isNumberOrBoolean(value))) return value;
-  // A key without a `?` is the column itself
-  const { count, runs } = text.includes('?') ? comparedWith(text) : { count: 1, runs: [{ name: text.slice(text.lastIndexOf('.') + 1), end: 1 }] };
+/** The column a key without a `?` is, and what qualifies it. */
+function wholeKey(text: string): Compared {
+  const parts = text.replace(/[`"]/g, '').split('.');
+  return { count: 1, runs: [{ name: parts[parts.length - 1], table: parts[parts.length - 2], end: 1 }] };
+}
+
+/** {@link asCompared} of the values of the condition `text`: each `?` takes the one of the column it is compared with. `built` is what `sql` made of it. */
+function asComparedIn(value: unknown, text: string, typeCast: DriverTypeCast | undefined, isOneValue: ((column: string, text?: boolean) => boolean) | undefined, built: unknown, columnType: ColumnType | undefined): unknown {
+  if (typeCast?.driverName !== 'mysql') return value;
+  if (!(value instanceof DBTupleIn) && !(Array.isArray(value) ? value.some(isNumberOrBoolean) : isNumberOrBoolean(value)) && !hasText(value)) return value;
   const isText = (name: string | undefined): boolean => name !== undefined && (columnNamed(built, name)?.text ?? isOneValue?.(name, true)) === true;
-  if (!Array.isArray(value) || count === 1) return isText(runs[0]?.name) ? textOf(value) : value;
-  let sent = value;
+  const typeOf = (name: string | undefined, table: string | undefined): string | undefined => {
+    if (name === undefined) return undefined;
+    // A table that qualifies the name says which of the columns of that name it is
+    const given = table === undefined ? columnNamed(built, name) : columnsOf(built).find((col) => col.columnName === name && col.tableName.split('.').pop() === table);
+    return given ? given.sqlCast : columnType?.(name, table);
+  };
+  if (value instanceof DBTupleIn) return exactTuples(value, value.columns.map((name) => { const parts = name.split('.'); return typeOf(parts.pop(), parts.pop()); }));
+  // A key without a `?` is the column itself
+  if (!text.includes('?')) {
+    const [{ name, table }] = wholeKey(text).runs;
+    return isText(name) ? textOf(value) : asTimes(listOf(value, typeOf(name, table)), typeOf(name, table));
+  }
+  const { count, runs } = comparedWith(text);
+  const placed = placedIn(text);
+  /** The value of the `?` at `i`, as it is compared there. */
+  const sentAt = (v: unknown, i: number): unknown => (placed[i] !== undefined && isText(placed[i].name) ? textOf(v) : v);
+  const given = !Array.isArray(value) || count === 1 ? [value] : value;
+  const sent = given.map(sentAt);
+  // MySQL compares a DECIMAL between a text and a number as DOUBLEs
   let start = 0;
-  for (const { name, end } of runs) {
-    for (let i = start; i < end; i++) if (isNumberOrBoolean(value[i])) {
-      if (!isText(name)) break;
-      if (sent === value) sent = [...value];
-      sent[i] = textOf(value[i]);
+  for (const { name, table, between, end } of runs) {
+    const bounds = given.slice(start, end);
+    if (between && bounds.some((v) => typeof v === 'string') && bounds.some((v) => typeof v !== 'string') && isDecimalType(typeOf(name, table))) {
+      for (let i = start; i < end; i++) sent[i] = asBound(given[i]);
     }
     start = end;
   }
-  return sent;
+  // Times with offsets among several `?` of one column, or in the list of one
+  let from = 0;
+  for (const { name, table, end } of runs) {
+    const type = isText(name) ? undefined : typeOf(name, table);
+    if (type === 'timestamp') {
+      const times = end - from > 1 ? asTimes(sent.slice(from, end), type) as unknown[] : [asTimes(sent[from], type)];
+      times.forEach((time, i) => { sent[from + i] = time; });
+    }
+    from = end;
+  }
+  const lists = listsIn(text).filter(({ name, table, first, end }) => !isText(name) && isExactList(sent.slice(first, end).flatMap(itemsOf), typeOf(name, table)));
+  if (lists.length > 0 && sent.length === count) return new DBExactLists(sent, lists);
+  if (sent.every((v, i) => v === given[i])) return value;
+  return given === value ? sent : sent[0];
 }
+
+/** The declared SQL type of the column `name` of the model of the statement, qualified by `table` where something does. @internal */
+export type ColumnType = (name: string, table?: string) => string | undefined;
 
 /** The value a bare token holds: one value, whatever its operator. Any other value is itself. */
 const valueOf = (v: unknown): unknown => (v instanceof DBToken && v.constructor === DBToken ? v.value : v);
@@ -1122,7 +1175,7 @@ function valueless(text: string): [string, unknown] {
  * Convert a single condition to key-value pair.
  * Returns null if the condition should be skipped.
  */
-function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, isOneValue?: (column: string, text?: boolean) => boolean): [string, unknown] | null {
+function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, isOneValue?: (column: string, text?: boolean) => boolean, columnType?: ColumnType): [string, unknown] | null {
   if (cond.length === 1) {
     // No value condition like [${User.deleted_at} IS NULL]
     return valueless(cond[0] as string);
@@ -1142,7 +1195,8 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, isOneValue?: (col
       return bound;
     }));
     const columnNames = columns.map(col => col.columnName);
-    return ['__tuple__', dbTupleIn(columnNames, tuples)];
+    const rows = dbTupleIn(columnNames, tuples);
+    return ['__tuple__', typeCast?.driverName === 'mysql' ? exactTuples(rows, columns.map((col) => col.sqlCast)) : rows];
   }
 
   // Handle SqlTypedFragment tuple: [sql`${Col} > ?`, value]
@@ -1151,7 +1205,7 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, isOneValue?: (col
     // Of several `?`, each takes the value in its place, which is a list where the text has one
     const oneValue = () => namesOneValues(text, isOneValue, columnsOf(keyOrCol));
     const checked = countPlaceholders(text) > 1 ? assertOneInEach(value, text, typeCast, oneValue) : assertOneEach(value, text, typeCast, oneValue);
-    return [text, asTexts(checked, text, typeCast, isOneValue, keyOrCol)];
+    return [text, asComparedIn(checked, text, typeCast, isOneValue, keyOrCol, columnType)];
   }
   
   // Column object - check if it has sqlCast
@@ -1160,7 +1214,8 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, isOneValue?: (col
   
   // Don't wrap if value is already a DBToken (e.g., dbIn, dbNull, DBCast, etc.)
   if (value instanceof DBToken) {
-    return [col.columnName, asText(col, assertOneEach(value, col.columnName, typeCast, () => col.oneValue === true), typeCast)];
+    const compared = asCompared(col, assertOneEach(value, col.columnName, typeCast, () => col.oneValue === true), typeCast);
+    return [col.columnName, typeCast?.driverName === 'mysql' ? asTimes(compared, sqlCast) : compared];
   }
   const bound = serializeCondValue(col, value, typeCast);
   
@@ -1170,10 +1225,11 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, isOneValue?: (col
     if (Array.isArray(bound)) {
       return [col.columnName, new DBCastArray(bound, sqlCast)];
     }
+    if (bound instanceof DBExactList) return [col.columnName, bound];
     return [col.columnName, new DBCast(bound, sqlCast, '=')];
   }
   
-  return [col.columnName, bound];
+  return [col.columnName, typeCast?.driverName === 'mysql' ? asTimes(bound, sqlCast) : bound];
 }
 
 /**
@@ -1188,7 +1244,8 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, isOneValue?: (col
 function sqlFragmentToKeyValue(
   frag: SqlCondition | SqlFragment | SqlTypedFragment,
   typeCast?: DriverTypeCast,
-  isOneValue?: (column: string, text?: boolean) => boolean
+  isOneValue?: (column: string, text?: boolean) => boolean,
+  columnType?: ColumnType
 ): [string, unknown] | null {
   if (frag.params.length === 0) {
     // Value-free condition (e.g., IS NULL)
@@ -1200,13 +1257,14 @@ function sqlFragmentToKeyValue(
   const alone = frag.params.length === 1 && !Array.isArray(first) && !(first instanceof DBToken && !Array.isArray(first.value));
   const value = alone ? first : [...frag.params];
   const checked = assertOneEach(value, frag.sql, typeCast, () => namesOneValues(frag.sql, isOneValue, columnsOf(frag)));
-  return [frag.sql, asTexts(checked, frag.sql, typeCast, isOneValue, frag)];
+  return [frag.sql, asComparedIn(checked, frag.sql, typeCast, isOneValue, frag, columnType)];
 }
 
 export function condsToRecord(
   conditions: Conds,
   typeCast?: DriverTypeCast,
-  isOneValue?: (column: string, text?: boolean) => boolean
+  isOneValue?: (column: string, text?: boolean) => boolean,
+  columnType?: ColumnType
 ): Record<string, unknown> {
   const result: ConditionObject = {};
   
@@ -1216,17 +1274,17 @@ export function condsToRecord(
       continue;
     }
     if (isOrCond(cond)) {
-      const orGroups = cond.conditions.map(group => condsToRecord(group as Conds, typeCast, isOneValue));
+      const orGroups = cond.conditions.map(group => condsToRecord(group as Conds, typeCast, isOneValue, columnType));
       putCondition(result, '__or__', orGroups);
     } else if (isAnySqlFragment(cond)) {
       // Direct SqlCondition / SqlFragment / SqlTypedFragment as condition element
-      const kv = sqlFragmentToKeyValue(cond, typeCast, isOneValue);
+      const kv = sqlFragmentToKeyValue(cond, typeCast, isOneValue, columnType);
       if (kv !== null) {
         const [key, value] = kv;
         putCondition(result, key, value as ConditionValue);
       }
     } else {
-      const kv = condToKeyValue(cond as Cond, typeCast, isOneValue);
+      const kv = condToKeyValue(cond as Cond, typeCast, isOneValue, columnType);
       if (kv === null) continue;
       const [key, value] = kv;
       putCondition(result, key, value as ConditionValue);
