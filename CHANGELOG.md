@@ -48,6 +48,9 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - Python・Rust: MySQL の `BIT` の列を、型を宣言していない生の SQL で読むと、整数が返る。
 - TypeScript（MySQL）: `mysqlDeboxPoolOptions` から `typeCast` を外した。これを渡して自分で開いたプールで、`query` を直に呼ぶと、整数は `bigint` でなく mysql2 の値（`number` か文字）で返る。`litedbmodel` を通した読みは替わらない。
 - PostgreSQL の配列の列は、配列の型（`@column.stringArray()` など）で宣言する。文字の型で宣言した配列の列は、読む時に失敗になる。
+- 生成したコード（PostgreSQL。再生成後）: `TEXT` の列を `json()` と宣言して関連の鍵にすると、関連の読みが失敗する（`operator does not exist: text = jsonb`。2.3.17 では関連先が付いていた）。列を `JSONB` にする。
+- 生成したコード（MySQL。再生成後）: `json()` と宣言した `JSON` の列を鍵にした関連は、関連先が付かず、エラーにもならない（数に読める文字の `"7"` などには、付く場合がある。TypeScript では、2.3.17 で文字の値に付いていた）。TypeScript では、`json()` と宣言した `VARCHAR`・`TEXT` の列でも同じになる（2.3.17 では付いていた）。1 つの値を持つ型の列を鍵にする。
+- TypeScript の `DBModel`（MySQL）: `JSON` の列を関連の鍵にし、数の `7` と文字の `"7"` のように、書き方だけが同じ値の行を一緒に読むと、どの行にも、先に読んだ値の関連先だけが付く（2.3.17 では、両方の値の関連先が付いていた）。1 つの値を持つ型の列を鍵にする。
 - PHP: 終わったトランザクションの文脈で実行する文は、`TransactionClosedError` の失敗にする。文は、トランザクションの中で実行する。
 - PHP: Fiber が、トランザクション・`withWriter`・要求の範囲（`Middleware::run`・`Leaves::withTransport`）の中で止まっている間（`Fiber::suspend()` の後）に、ほかの所から来た文と、新しく開くこれらの範囲は、送る前に `ConcurrentFiberError`（種類は `concurrent_fiber`）の失敗にする。
   要求を Fiber やコルーチンで並べて動かす形では使えない。範囲の中で始めて、止まらずに終わる Fiber の文は、これまでどおりその範囲で実行する。

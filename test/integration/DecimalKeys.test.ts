@@ -34,7 +34,7 @@ describe('a key declared a decimal on MySQL', () => {
   const { methods } = boundAndDirect({
     source: 'test/integration/authored/decimal-keys-repo.ts', behavior: 'DecimalKeysRepo', target: DecimalKeysRepo, tables: ['dk_rows', 'dk_pairs'], schema: () => [], calls: {},
   }, 'mysql');
-  const direct = Object.fromEntries((['create', 'upsert', 'ignore', 'rename', 'among', 'notAmong', 'either', 'createPairs', 'upsertPairs'] as const).map((name) => [name, DecimalKeysRepo[name]]));
+  const direct = Object.fromEntries((['create', 'upsert', 'ignore', 'rename', 'among', 'firstAmong', 'notAmong', 'either', 'createPairs', 'upsertPairs'] as const).map((name) => [name, DecimalKeysRepo[name]]));
 
   describe.each(Object.entries(TYPES))('%s', (type, [beside, keys]) => {
     const given = keys.map(([id]) => id);
@@ -58,6 +58,7 @@ describe('a key declared a decimal on MySQL', () => {
         expect(await values(call('rename', rows('renamed'))), 'updateMany').toEqual(kept);
         expect((await DBModel.execute('SELECT note, COUNT(*) AS n FROM dk_rows GROUP BY note ORDER BY note')).rows).toEqual([{ note: 'beside', n: 1n }, { note: 'renamed', n: BigInt(keys.length) }]);
         expect(await found(call('among', given)), 'IN').toEqual(kept);
+        expect(await found(call('firstAmong', given, 9)), 'IN with a limit').toEqual(kept);
         expect(await found(call('notAmong', given)), 'NOT IN').toEqual([beside]);
         expect(await found(call('either', given, 'none')), 'OR').toEqual(kept);
         // A day is not the times of it, though MySQL finds it by the text of one in a subquery.

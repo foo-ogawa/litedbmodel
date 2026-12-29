@@ -1,5 +1,5 @@
 /** A model that declares its key a decimal, whatever the column of the table is. */
-import { behavior } from 'behavior-contracts';
+import { behavior, type Int } from 'behavior-contracts';
 import { column, DBModel, model, type ColumnsOf } from '../../../src/index';
 
 @model('dk_rows')
@@ -40,6 +40,11 @@ export class DecimalKeysRepo {
 
   @behavior static async notAmong(ids: string[]) {
     return await Row.find([['id NOT IN (?)', ids]], { order: Row.id.asc() });
+  }
+
+  /** A statement with the limit and one without it. */
+  @behavior static async firstAmong(ids: string[], limit?: Int) {
+    return await Row.find([[Row.id, ids]], { order: Row.id.asc(), limit });
   }
 
   @behavior static async either(ids: string[], note: string) {

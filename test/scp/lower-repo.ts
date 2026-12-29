@@ -210,6 +210,16 @@ export class Repo {
   @behavior static async byIds(ids: bigint[]) {
     return await User.findById({ values: ids.map((id) => [id]) });
   }
+  /** A statement for each argument that is left out: the list is one of its column in all of them. */
+  @behavior static async pageOf(ids: bigint[], limit?: Int, offset?: Int) {
+    return await User.find([[User.id, ids]], { order: User.id.asc(), limit, offset });
+  }
+  @behavior static async pageOfNames(names: string[], limit?: Int) {
+    return await User.find([[User.name, names]], { order: User.id.asc(), limit });
+  }
+  @behavior static async pageBut(ids: bigint[], limit?: Int) {
+    return await User.find([[`${User.id} NOT IN (?)`, ids]], { order: User.id.asc(), limit });
+  }
   @behavior static async counted(status: string) {
     return await User.count([[User.status, status]]);
   }

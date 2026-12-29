@@ -1674,9 +1674,9 @@ export class EmitContext {
   /** A bound value in the generated code: an argument's expression, or a constant. */
   // @implements GEN-1, GEN-4-1
   private slot(v: unknown): string {
-    // A time no column was found for is the instant.
+    // A time no column was found for is the instant. The column a value is bound to stays, for the next statement it is written in.
     if (v instanceof Dyn) {
-      const { text, type, uncast } = v.bindTo('TIMESTAMP').expr;
+      const { text, type, uncast } = v.again().bindTo('TIMESTAMP').expr;
       if (uncast === true && this.language !== 'typescript') throw new Unsupported(`'${text}' is a passthrough() column, which the other languages read as a text (base64 for bytes); declare its type, or write it with SQL (INSERT … SELECT)`);
       return typeof nonNull(type) === 'object' && 'obj' in (nonNull(type) as object) ? this.document(v).expr.text : text;
     }
