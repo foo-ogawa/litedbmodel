@@ -16,15 +16,9 @@ import threading
 
 import pytest
 
-from litedbmodel_runtime import (
-    MysqlDriver,
-    PostgresDriver,
-    TransactionOptions,
-    context_for_driver,
-    execute,
-    run_guarded,
-    transaction,
-)
+from litedbmodel_runtime import MysqlDriver, PostgresDriver, TransactionOptions, context_for_driver, transaction
+from litedbmodel_runtime.exec_context import execute
+from guarded_write import run_guarded
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("LITEDBMODEL_TX_ISOLATION") != "1", reason="set LITEDBMODEL_TX_ISOLATION=1 + docker up"
@@ -163,6 +157,7 @@ def _tx_retry_after_killed_pool(connect, cfg, dialect, id_sql, kill_sql, create_
         proxy.close()
 
 
+# @verifies TX-11-01, FR-032-02
 def test_tx_retry_after_killed_pool_postgres():
     _tx_retry_after_killed_pool(
         PostgresDriver.connect, _pg_cfg(), "postgres",
@@ -171,6 +166,8 @@ def test_tx_retry_after_killed_pool_postgres():
     )
 
 
+# @verifies TX-11-01, FR-032-02
+@pytest.mark.scope_per_tx
 def test_tx_retry_after_killed_pool_mysql():
     _tx_retry_after_killed_pool(
         MysqlDriver.connect, _mysql_cfg(), "mysql",
@@ -180,6 +177,7 @@ def test_tx_retry_after_killed_pool_mysql():
     )
 
 
+# @verifies TX-8-1, TX-1, FR-032-02
 def test_tx_retry_after_admin_shutdown_postgres():
     """A REAL pg_terminate_backend on the transaction's own connection, with no proxy: the server answers the
     statement in flight with ``FATAL 57P01 terminating connection due to administrator command`` and closes

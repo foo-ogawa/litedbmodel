@@ -3,7 +3,7 @@
  *
  * The GOLDEN is the ORIGINAL tuned builders' ACTUAL output. For each surface we DRIVE
  * the original (`DBConditions` / `DBValues`, `postgres|mysql|sqliteSqlBuilder`,
- * `LazyRelationContext` / `_update` / `_delete` text) to emit the expected
+ * `LazyRelationContext`) to emit the expected
  * `{ sql, params }`, freeze THAT, and assert the `makeSQL` compile + `assembleMakeSQL`
  * + `renderPlaceholders` reproduces it byte-for-byte. Nothing is compared v2-to-v2.
  *
@@ -11,10 +11,12 @@
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- capturing-model harness needs casts */
+import { isResendableStatement } from '../../src/scp/raw';
 import { describe, it, expect } from 'vitest';
+import 'reflect-metadata';
 import { DBModel } from '../../src/DBModel';
+import { column, model } from '../../src/decorators';
 import type { ConditionObject } from '../../src/DBConditions';
-import type { Scope } from 'behavior-contracts/runtime';
 import { LazyRelationContext } from '../../src/LazyRelation';
 import { DBConditions } from '../../src/DBConditions';
 import { dbNotNull, dbCast, dbCastIn, dbTupleIn, dbImmediate, dbDynamic, dbRaw, DBExists, DBSubquery, DBImmediateValue, parentRef } from '../../src/DBValues';
@@ -29,21 +31,17 @@ import {
   compileSelect,
   compileInsertMany,
   compileUpdateMany,
-  compileUpdateSingle,
-  compileDelete,
-  compileDeleteMany,
   compileSingleKeyUnlimited,
   compileSingleKeyLimited,
-  compileCompositeKeyUnlimited,
   compileCompositeKeyStaticUnlimited,
-  compileCompositeKeyLimited,
   compileCompositeKeyStaticLimited,
   compileWriteNode,
-  buildMysqlReselect,
-  renderTxStatement,
+  keysOfWhole,
   type Dialect,
   type MakeSQL,
 } from '../../src/scp/makesql';
+import { PLACEHOLDER_KEYS } from '../../src/scp/makesql/compile-relation';
+import { laidOut, LIST_MARK } from '../../src/scp/makesql/value-lists';
 
 type Rendered = { sql: string; params: unknown[] };
 
@@ -64,6 +62,7 @@ const builderOf: Record<Dialect, SqlBuilder> = {
 // ===========================================================================
 // A. WHERE / conditions / values — golden = DBConditions.compile output.
 // ===========================================================================
+// @verifies COND-1, COND-3, COND-10
 describe('A. WHERE — makeSQL byte-matches DBConditions (all constructs)', () => {
   const constructs: Array<[string, any]> = [
     ['equality', { status: 'active', author_id: 7 }],
@@ -91,29 +90,35 @@ describe('A. WHERE — makeSQL byte-matches DBConditions (all constructs)', () =
     ['empty AND → drop', {}],
   ];
 
-  // The single-column plain-array IN-list is the ONE construct that INTENTIONALLY
-  // deviates from v1 on MySQL/SQLite (epic #43/#45): v1's `col IN (?, ?, ?)` becomes the
-  // single-JSON-param server-side-expansion form. PG is unchanged. Every OTHER construct
-  // (incl. empty-IN → `1 = 0`, cast-array-IN, tuple-IN, custom-op arrays) stays v1
-  // byte-match on all three dialects. The NEW form is a frozen literal target here; its
-  // RESULT PARITY with v1 is proven on real MySQL 8 + SQLite in json-array-parity.test.ts.
-  const IN_LIST_JSON: Record<'mysql' | 'sqlite', Rendered> = {
-    mysql: { sql: "id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v JSON PATH '$')) jt)", params: ['[1,2,3]'] },
-    sqlite: { sql: 'id IN (SELECT value FROM json_each(?))', params: ['[1,2,3]'] },
+  // A list, and a list of key tuples, is ONE parameter on PostgreSQL and SQLite: `DBConditions` writes it with the formatter of the
+  // dialect, where the plain cast formatter gives a placeholder per value, as MySQL has one. That both name the same rows is in json-array-parity.test.ts.
+  const LISTS: Record<string, Record<Dialect, Rendered>> = {
+    'IN list': {
+      postgres: { sql: 'id = ANY($1)', params: [[1, 2, 3]] },
+      mysql: { sql: 'id IN (?, ?, ?)', params: [1, 2, 3] },
+      sqlite: { sql: 'id IN (SELECT +value FROM json_each(?))', params: ['[1,2,3]'] },
+    },
+    'cast array IN(::uuid)': {
+      postgres: { sql: 'id = ANY($1::uuid[])', params: [['u1', 'u2']] },
+      mysql: { sql: 'id IN (?, ?)', params: ['u1', 'u2'] },
+      sqlite: { sql: 'id IN (SELECT +value FROM json_each(?))', params: ['["u1","u2"]'] },
+    },
+    'tuple/composite IN': {
+      postgres: { sql: '(tenant_id, id) IN (SELECT * FROM UNNEST($1::bigint[], $2::bigint[]))', params: [[1, 2], [10, 20]] },
+      mysql: { sql: '(tenant_id, id) IN ((?, ?), (?, ?))', params: [1, 10, 2, 20] },
+      sqlite: { sql: "(tenant_id, id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))", params: ['[[1,10],[2,20]]'] },
+    },
   };
 
   for (const dialect of dialects) {
     for (const [name, cond] of constructs) {
       it(`[${dialect}] ${name}`, () => {
         const got = render(compileWhere(cond, dialect), dialect);
-        if (name === 'IN list' && dialect !== 'postgres') {
-          // NEW JSON form (deviation OVER v1) — frozen literal target.
-          const golden = IN_LIST_JSON[dialect];
-          expect(got.sql).toBe(golden.sql);
-          expect(got.params).toEqual(golden.params);
+        if (name in LISTS) {
+          expect(got).toEqual(LISTS[name][dialect]);
           return;
         }
-        // All other constructs (and all of PG): byte-match to v1 DBConditions output.
+        // Every other construct: byte-match to v1 DBConditions output.
         const params: unknown[] = [];
         const formatter = dialect === 'postgres' ? pgFmt : (ph: string) => ph;
         const goldenSql = new DBConditions(cond).compile(params, formatter);
@@ -128,6 +133,7 @@ describe('A. WHERE — makeSQL byte-matches DBConditions (all constructs)', () =
 // ===========================================================================
 // A/B. IN(subquery) / NOT IN / EXISTS / NOT EXISTS / correlated — via DBModel helpers.
 // ===========================================================================
+// @verifies COND-5
 describe('A. subquery / EXISTS — makeSQL byte-matches DBModel.inSubquery/exists', () => {
   class SubBase extends DBModel {
     static getDriverType(): Dialect {
@@ -248,6 +254,7 @@ describe('A. subquery / EXISTS — makeSQL byte-matches DBModel.inSubquery/exist
 // golden is kept by driving `compileWhere` directly. GOLDEN = v1 DBConditions.compile output (same
 // technique as section A).
 // ===========================================================================
+// @verifies COND-5, COND-2
 describe('A2 (#97). typed subquery / parentRef sugar — byte-matches v1 typed API', () => {
   for (const dialect of dialects) {
     const fmt = dialect === 'postgres' ? pgFmt : (ph: string) => ph;
@@ -313,8 +320,8 @@ function makeInsertModel(driver: Dialect): {
     }
     // Writes normally require a live transaction; the golden captures SQL only.
     protected static _checkWriteAllowed(): void {}
-    // `_insert` calls `this.execute(sql, params)` — record instead of running.
-    static execute(sqlOrFragment: any, params?: any): any {
+    // `_insert` calls `this._execute(sql, params, key)` — record instead of running.
+    static _execute(sqlOrFragment: any, params?: any): any {
       captures.push({ sql: sqlOrFragment as string, params: (params ?? []) as unknown[] });
       return Promise.resolve({ rows: [], rowCount: 0 });
     }
@@ -347,7 +354,7 @@ function renderComponents(components: MakeSQL[], dialect: Dialect): Rendered[] {
 // NEW JSON-form golden (MySQL/SQLite) — the INTENTIONAL deviation from v1's
 // N-placeholder multi-VALUES (epic #43/#45). This is an INDEPENDENT generator (it does
 // NOT call the v2 compile) so the golden is a real target: a group's rows go as ONE JSON
-// array-of-objects param, expanded server-side (MySQL JSON_TABLE / SQLite json_each).
+// param, expanded server-side: records for MySQL (JSON_TABLE), lists of values for SQLite (json_each).
 // RESULT PARITY with v1's multi-VALUES is proven on real DBs in json-array-parity.test.ts.
 // ---------------------------------------------------------------------------
 
@@ -362,12 +369,8 @@ function jtColType(col: string, rows: Record<string, unknown>[]): { t: string; s
 }
 
 /** Serialize a group's rows to the ONE JSON param string (undefined → null, cols only). */
-function groupJson(rows: Record<string, unknown>[], cols: string[]): string {
-  return JSON.stringify(rows.map((r) => {
-    const o: Record<string, unknown> = {};
-    for (const c of cols) o[c] = r[c] === undefined ? null : r[c];
-    return o;
-  }));
+function groupJson(dialect: 'mysql' | 'sqlite', rows: Record<string, unknown>[], cols: string[]): string {
+  return JSON.stringify(rows.map((r) => (dialect === 'sqlite' ? cols.map((c) => r[c] ?? null) : Object.fromEntries(cols.map((c) => [c, r[c] ?? null])))));
 }
 
 /** Expected NEW JSON-form INSERT statement for one homogeneous group. */
@@ -378,19 +381,19 @@ function goldenInsertJson(
   rows: Record<string, unknown>[],
   opts: { onConflict?: string[]; onConflictIgnore?: boolean; onConflictUpdate?: 'all' | string[]; returning?: string } = {}
 ): Rendered {
-  const param = groupJson(rows, cols);
+  const param = groupJson(dialect, rows, cols);
   let source: string;
   if (dialect === 'mysql') {
     const jt = cols.map((c) => `${c} ${jtColType(c, rows).t} PATH '$.${c}'`).join(', ');
     const sel = cols.map((c) => jtColType(c, rows).sel(`jt.${c}`)).join(', ');
     source = `SELECT ${sel} FROM JSON_TABLE(?, '$[*]' COLUMNS(${jt})) jt`;
   } else {
-    source = `SELECT ${cols.map((c) => `json_extract(value, '$.${c}')`).join(', ')} FROM json_each(?)`;
+    source = `SELECT ${cols.map((_, i) => `json_extract(value, '$[${i}]')`).join(', ')} FROM json_each(?)`;
   }
   let sql: string;
   const list = `${tableName} (${cols.join(', ')})`;
   if (opts.onConflict && opts.onConflictIgnore) {
-    sql = dialect === 'mysql' ? `INSERT IGNORE INTO ${list} ${source}` : `INSERT INTO ${list} ${source} WHERE true ON CONFLICT (${opts.onConflict.join(', ')}) DO NOTHING`;
+    sql = dialect === 'mysql' ? `INSERT INTO ${list} ${source}${opts.returning ? '' : ` ON DUPLICATE KEY UPDATE ${opts.onConflict[0]} = ${tableName}.${opts.onConflict[0]}`}` : `INSERT INTO ${list} ${source} WHERE true ON CONFLICT (${opts.onConflict.join(', ')}) DO NOTHING`;
   } else if (opts.onConflict && opts.onConflictUpdate) {
     const upd = opts.onConflictUpdate === 'all' ? cols : opts.onConflictUpdate;
     sql = dialect === 'mysql'
@@ -401,21 +404,22 @@ function goldenInsertJson(
   } else {
     sql = `INSERT INTO ${list} ${source}`;
   }
-  if (opts.returning) sql += ` RETURNING ${opts.returning}`;
+  if (opts.returning && dialect === 'sqlite') sql += ` RETURNING ${opts.returning}`; // MySQL has none (#130)
   return { sql, params: [param] };
 }
 
+// @verifies SQL-2, CRUD-5, COND-6
 describe('B. INSERT single & batch — makeSQL byte-matches REAL DBModel._insert (captured)', () => {
   for (const dialect of dialects) {
-    // PG golden = REAL `_insert` (UNNEST, byte-match v1). MySQL/SQLite golden = the NEW
-    // single-JSON-param form (independent `goldenInsertJson`, deviation OVER v1).
-    const isPg = dialect === 'postgres';
+    // PG and MySQL golden = REAL `_insert` (byte-match v1: UNNEST / a VALUES row per record). SQLite golden = the
+    // single-JSON-param form (independent `goldenInsertJson`).
+    const captured = dialect !== 'sqlite';
     const jd = dialect as 'mysql' | 'sqlite';
 
     it(`[${dialect}] single INSERT`, async () => {
       const records = [{ id: 1, name: 'a' }];
       const got = renderComponents(compileInsertMany(dialect, { tableName: 'users', records, rawRecords: records, returning: 'id' }), dialect);
-      const golden = isPg
+      const golden = captured
         ? await captureInsert(dialect, records, { returning: 'id' })
         : [goldenInsertJson(jd, 'users', ['id', 'name'], records, { returning: 'id' })];
       expect(got.length).toBe(golden.length);
@@ -425,13 +429,13 @@ describe('B. INSERT single & batch — makeSQL byte-matches REAL DBModel._insert
     it(`[${dialect}] homogeneous batch INSERT (single grouped statement)`, async () => {
       const records = [{ id: 1, name: 'a' }, { id: 2, name: 'b' }];
       const got = renderComponents(compileInsertMany(dialect, { tableName: 'users', records, rawRecords: records, returning: 'id' }), dialect);
-      const golden = isPg
+      const golden = captured
         ? await captureInsert(dialect, records, { returning: 'id' })
         : [goldenInsertJson(jd, 'users', ['id', 'name'], records, { returning: 'id' })];
       // Homogeneous → exactly ONE INSERT component (still ONE param for MySQL/SQLite).
       expect(golden.length).toBe(1);
       expect(got.length).toBe(1);
-      if (!isPg) expect(got[0].params.length).toBe(1); // single JSON param, no N-explosion
+      if (!captured) expect(got[0].params.length).toBe(1); // single JSON param, no N-explosion
       expect(got).toEqual(golden);
     });
 
@@ -442,7 +446,7 @@ describe('B. INSERT single & batch — makeSQL byte-matches REAL DBModel._insert
         compileInsertMany(dialect, { tableName: 'users', records, rawRecords: records, ...opts }),
         dialect
       );
-      const golden = isPg
+      const golden = captured
         ? await captureInsert(dialect, records, opts)
         : [goldenInsertJson(jd, 'users', ['id', 'name'], records, opts)];
       expect(got.length).toBe(golden.length);
@@ -461,7 +465,7 @@ describe('B. INSERT single & batch — makeSQL byte-matches REAL DBModel._insert
       ];
       const components = compileInsertMany(dialect, { tableName: 'users', records, rawRecords: records, returning: 'id' });
       const got = renderComponents(components, dialect);
-      const golden = isPg
+      const golden = captured
         ? await captureInsert(dialect, records, { returning: 'id' })
         : [
             goldenInsertJson(jd, 'users', ['id', 'name'], [records[0], records[2]], { returning: 'id' }),
@@ -473,7 +477,7 @@ describe('B. INSERT single & batch — makeSQL byte-matches REAL DBModel._insert
       // Grouping (same on all dialects): first-seen {id,name}, then {age,id,name}.
       expect(components[0].sql).toContain('(id, name)');
       expect(components[1].sql).toContain('(age, id, name)');
-      if (!isPg) {
+      if (!captured) {
         // Each group is ONE JSON param — no per-row placeholder explosion.
         got.forEach((g) => expect(g.params.length).toBe(1));
       }
@@ -492,7 +496,7 @@ describe('B. INSERT single & batch — makeSQL byte-matches REAL DBModel._insert
       ];
       const components = compileInsertMany(dialect, { tableName: 'users', records, rawRecords: records, returning: 'id' });
       const got = renderComponents(components, dialect);
-      const golden = isPg
+      const golden = captured
         ? await captureInsert(dialect, records, { returning: 'id' })
         : [
             goldenInsertJson(jd, 'users', ['age', 'id', 'name'], [records[0], records[3]], { returning: 'id' }),
@@ -510,6 +514,7 @@ describe('B. INSERT single & batch — makeSQL byte-matches REAL DBModel._insert
   }
 });
 
+// @verifies COND-8
 describe('B. createMany DBToken(NOW()) → v1 builder FALLBACK (not JSON form), byte-pinned', () => {
   // A DBToken value (e.g. NOW()) cannot be JSON-encoded, so its group MUST fall back to
   // the ORIGINAL multi-VALUES builder on MySQL/SQLite (the JSON_TABLE / json_each path is
@@ -532,6 +537,7 @@ describe('B. createMany DBToken(NOW()) → v1 builder FALLBACK (not JSON form), 
   }
 });
 
+// @verifies CRUD-2
 describe('B. RETURNING forms — bare / t.col alias (PG) / table.col (SQLite) / MySQL none', () => {
   it('buildReturning per dialect matches the anchor forms', () => {
     // PG batch UPDATE uses `t.col` alias; SQLite uses `table.col`; MySQL = undefined.
@@ -558,6 +564,7 @@ describe('B. RETURNING forms — bare / t.col alias (PG) / table.col (SQLite) / 
   });
 });
 
+// @verifies COND-6, SQL-2
 describe('B. batch UPDATE (+SKIP-column) — makeSQL byte-matches dialect builders', () => {
   const opts = {
     tableName: 'users',
@@ -568,36 +575,28 @@ describe('B. batch UPDATE (+SKIP-column) — makeSQL byte-matches dialect builde
     skipMap: new Map([[1, new Set(['age'])]]),
     returning: 'id',
   };
-  // NEW JSON-form goldens (frozen literals) for MySQL/SQLite — deviation OVER v1's
-  // VALUES-ROW-join (MySQL) / CASE-WHEN (SQLite). SKIP-column logic preserved. RESULT
+  // MySQL writes its rows as `VALUES ROW(…)`, as v1. SQLite golden = the JSON form (frozen literal), a deviation OVER v1's
+  // CASE-WHEN. SKIP-column logic preserved. RESULT
   // PARITY with v1 proven on real DBs in json-array-parity.test.ts.
-  const skipJson = JSON.stringify([
-    { id: 1, name: 'a', age: 10, _skip_age: 0 },
-    { id: 2, name: 'b', age: 20, _skip_age: 1 },
-  ]);
   const mysqlUpdGolden: Rendered = {
     sql:
-      "UPDATE users AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(" +
-      // The JOIN KEY with no declared type is compared as a JSON value (the one key rule, `mysqlKeyRead`).
-      "id JSON PATH '$.id', name JSON PATH '$.name', age BIGINT PATH '$.age', " +
-      "_skip_age BIGINT PATH '$._skip_age')) AS v ON u.id = v.id " +
-      'SET u.name = JSON_UNQUOTE(v.name), u.age = IF(v._skip_age, u.age, v.age) RETURNING id',
-    params: [skipJson],
+      'UPDATE users AS t JOIN (VALUES ROW(?, ?, ?, ?), ROW(?, ?, ?, ?)) AS v(id, name, age, _skip_age) ON t.id = v.id ' +
+      'SET t.name = v.name, t.age = IF(v._skip_age, t.age, v.age)',
+    params: [1, 'a', 10, false, 2, 'b', 20, true],
   };
   const sqliteUpdGolden: Rendered = {
     sql:
-      "UPDATE users SET " +
-      "name = (SELECT json_extract(je.value, '$.name') FROM json_each(?) je WHERE json_extract(je.value, '$.id') = users.id LIMIT 1), " +
-      "age = (SELECT CASE WHEN json_extract(je.value, '$._skip_age') THEN users.age ELSE json_extract(je.value, '$.age') END FROM json_each(?) je WHERE json_extract(je.value, '$.id') = users.id LIMIT 1) " +
-      "WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?)) RETURNING id",
-    params: [skipJson, skipJson, skipJson],
+      'UPDATE users SET name = v.name, age = CASE WHEN v._skip_age THEN users.age ELSE v.age END ' +
+      "FROM (SELECT json_extract(value, '$[0]') AS id, json_extract(value, '$[1]') AS name, json_extract(value, '$[2]') AS age, json_extract(value, '$[3]') AS _skip_age FROM json_each(?)) AS v " +
+      'WHERE users.id = v.id RETURNING id',
+    params: [JSON.stringify([[1, 'a', 10, 0], [2, 'b', 20, 1]])],
   };
 
   for (const dialect of dialects) {
     it(`[${dialect}] batch UPDATE + SKIP`, () => {
       const got = render(compileUpdateMany(dialect, opts as any), dialect);
       if (dialect === 'postgres') {
-        const golden = builderOf[dialect].buildUpdateMany(opts as any);
+        const golden = postgresSqlBuilder.buildUpdateMany(opts as any);
         expect(got.sql).toBe(renderPlaceholders(golden.sql, dialect));
         expect(got.params).toEqual(golden.params);
       } else {
@@ -607,154 +606,41 @@ describe('B. batch UPDATE (+SKIP-column) — makeSQL byte-matches dialect builde
   }
 });
 
-describe('B. single UPDATE / DELETE — makeSQL byte-matches original _update/_delete text', () => {
+// @verifies CRUD-6, COND-1
+describe('B. single UPDATE — the SET values are cast by their column types', () => {
   for (const dialect of dialects) {
-    it(`[${dialect}] single UPDATE SET/WHERE scaffold byte-matches v1 _update (captured)`, async () => {
-      // Golden = the REAL v1 `DBModel._update` statement, CAPTURED from `execute` (drives v1, not
-      // v2-v2). A model with NO column decorators → `serializeRecord` is identity, so the captured
-      // SET/WHERE scaffold is the pure v1 `UPDATE <t> SET … WHERE …[ RETURNING …]` text. Perturbing
-      // the v1 `_update` scaffold string MOVES this golden.
+    it(`[${dialect}] single UPDATE per-col cast (PG) — SET cast text`, async () => {
+      // The statement `DBModel._update` sends: a PG column of a cast type is written `?::<type>`, others bare.
       const { Model, captures } = makeWriteModel(dialect);
-      captures.length = 0;
-      await (Model as any)._update({ id: 5 }, { name: 'x', age: 3 }, { returning: 'id' });
-      expect(captures.length).toBe(1);
-      const golden = { sql: renderPlaceholders(captures[0].sql, dialect), params: captures[0].params };
-
-      const got = render(
-        compileUpdateSingle({ dialect, tableName: 'users', serializedValues: { name: 'x', age: 3 }, conditions: { id: 5 }, returning: 'id' }),
-        dialect
-      );
-      expect(got.sql).toBe(golden.sql);
-      expect(got.params).toEqual(golden.params);
-    });
-    it(`[${dialect}] single UPDATE per-col cast (PG) — SET cast text v1-sourced`, () => {
-      // The per-column `?::uuid` cast is applied by the SAME dialect formatter v1 `_update` uses
-      // (`_getSqlCastFormatter` → `getSqlCastFormatter(dialect)`), which is byte-identical to
-      // `formatterFor(dialect)` (compile.ts). Assert the compile applies v1's exact cast text.
-      const serialized = { name: 'x', id_ext: 'u1' };
-      const sqlCastMap = new Map([['id_ext', 'uuid']]);
-      const params: unknown[] = [];
-      const formatter = dialect === 'postgres' ? pgFmt : undefined;
-      const setClauses: string[] = [];
-      for (const [col, val] of Object.entries(serialized)) {
-        params.push(val);
-        const c = sqlCastMap.get(col);
-        if (c && formatter && c !== 'timestamp' && c !== 'date') setClauses.push(`${col} = ${formatter('?', c)}`);
-        else setClauses.push(`${col} = ?`);
+      @model('users')
+      class Users extends (Model as typeof DBModel) {
+        @column.bigint() id?: bigint;
+        @column.text() name?: string;
+        @column.uuid() id_ext?: string;
       }
-      const where = new DBConditions({ id: 5 }).compile(params, formatter);
-      const golden = { sql: renderPlaceholders(`UPDATE users SET ${setClauses.join(', ')} WHERE ${where} RETURNING id`, dialect), params };
-      const got = render(
-        compileUpdateSingle({ dialect, tableName: 'users', serializedValues: serialized, conditions: { id: 5 }, sqlCastMap, returning: 'id' }),
-        dialect
-      );
-      expect(got.sql).toBe(golden.sql);
-      expect(got.params).toEqual(golden.params);
-    });
-    it(`[${dialect}] single DELETE scaffold byte-matches v1 _delete (captured)`, async () => {
-      // Golden = the REAL v1 `DBModel._delete` statement, CAPTURED from `execute` (drives v1).
-      const { Model, captures } = makeWriteModel(dialect);
-      captures.length = 0;
-      await (Model as any)._delete({ id: [1, 2, 3] }, {});
+      await (Users as any)._update({ id: 5 }, { name: 'x', id_ext: 'u1' }, { returning: ['id'] });
       expect(captures.length).toBe(1);
-      const v1 = { sql: renderPlaceholders(captures[0].sql, dialect), params: captures[0].params };
-      const got = render(compileDelete({ dialect, tableName: 'users', conditions: { id: [1, 2, 3] } }), dialect);
-      if (dialect === 'postgres') {
-        // PG: byte-identical to v1 `_delete` (IN (?, ?, ?)).
-        expect(got.sql).toBe(v1.sql);
-        expect(got.params).toEqual(v1.params);
-      } else {
-        // MySQL/SQLite: the `DELETE FROM users WHERE <col> ` SCAFFOLD is byte-identical to v1; only the
-        // IN-list is the documented single-JSON-param deviation (result-parity proven on real DBs in
-        // json-array-parity.test.ts). Pin the scaffold prefix to v1, then the JSON-form IN-list.
-        expect(v1.sql).toBe('DELETE FROM users WHERE id IN (?, ?, ?)');
-        expect(got.sql.startsWith('DELETE FROM users WHERE id IN (')).toBe(true);
-        const golden = dialect === 'mysql'
-          ? { sql: "DELETE FROM users WHERE id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v JSON PATH '$')) jt)", params: ['[1,2,3]'] }
-          : { sql: 'DELETE FROM users WHERE id IN (SELECT value FROM json_each(?))', params: ['[1,2,3]'] };
-        expect(got).toEqual(golden);
-      }
+      expect(renderPlaceholders(captures[0].sql, dialect)).toBe(
+        {
+          postgres: 'UPDATE users SET name = $1, id_ext = $2::uuid WHERE id = $3 RETURNING id',
+          mysql: 'UPDATE users SET name = ?, id_ext = ? WHERE id = ?', // MySQL has no RETURNING
+          sqlite: 'UPDATE users SET name = ?, id_ext = ? WHERE id = ? RETURNING id',
+        }[dialect]
+      );
+      expect(captures[0].params).toEqual(['x', 'u1', 5]);
     });
   }
-  // deleteMany (V0 addition — the DONE-list gap): compileDeleteMany COMPOSES compileDelete
-  // (→ DBConditions/conditionsFor), so its per-statement text is byte-identical to what the v1
-  // condition path emits. Single PK → ONE DELETE with a v1 IN-list; composite PK → ONE DELETE per
-  // present-column-set group whose WHERE is the v1 conjunction of per-column IN-lists. PG stays
-  // byte-match v1 (IN (?, …)); MySQL/SQLite take the SAME single-column-IN JSON-form deviation the
-  // single DELETE / IN-list golden above uses (proven result-equal on real DBs elsewhere).
-  for (const dialect of dialects) {
-    it(`[${dialect}] deleteMany single-PK → v1 IN-list DELETE (byte-match)`, () => {
-      const keys = [{ id: 1 }, { id: 3 }, { id: 5 }];
-      const got = compileDeleteMany({ dialect, tableName: 'users', keyColumns: ['id'], keys }).map((c) => render(c, dialect));
-      expect(got.length).toBe(1);
-      if (dialect === 'postgres') {
-        const params: unknown[] = [];
-        const where = new DBConditions({ id: [1, 3, 5] }).compile(params, pgFmt);
-        const golden = { sql: renderPlaceholders(`DELETE FROM users WHERE ${where}`, dialect), params };
-        expect(got[0].sql).toBe(golden.sql);
-        expect(got[0].params).toEqual(golden.params);
-      } else {
-        const golden = dialect === 'mysql'
-          ? { sql: "DELETE FROM users WHERE id IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v JSON PATH '$')) jt)", params: ['[1,3,5]'] }
-          : { sql: 'DELETE FROM users WHERE id IN (SELECT value FROM json_each(?))', params: ['[1,3,5]'] };
-        expect(got[0]).toEqual(golden);
-      }
-    });
-
-    it(`[${dialect}] deleteMany composite-PK → ONE DELETE matching the key TUPLES (#377)`, () => {
-      // A composite PK's WHERE is the composite membership predicate over the key tuples — the SAME
-      // `tupleInPredicate` text relations and declared `tupleIn` endpoints use — never a per-column
-      // IN conjunction, which deletes the cross product. The keys differ in BOTH columns: a
-      // single-tenant key set is exactly what hid the cross product (the rows deleted are asserted live
-      // in ScpDialect).
-      const keys = [{ tenant_id: 100, id: 1 }, { tenant_id: 200, id: 2 }];
-      const got = compileDeleteMany({ dialect, tableName: 'comments', keyColumns: ['tenant_id', 'id'], keys }).map((c) => render(c, dialect));
-      const golden = {
-        postgres: {
-          sql: 'DELETE FROM comments WHERE (comments.tenant_id, comments.id) IN (SELECT * FROM UNNEST($1::int[], $2::int[]))',
-          params: [[100, 200], [1, 2]],
-        },
-        mysql: {
-          sql: "DELETE FROM comments WHERE (comments.tenant_id, comments.id) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 JSON PATH '$[0]', c1 JSON PATH '$[1]')) jt)",
-          params: ['[[100,1],[200,2]]'],
-        },
-        sqlite: {
-          sql: "DELETE FROM comments WHERE (comments.tenant_id, comments.id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))",
-          params: ['[[100,1],[200,2]]'],
-        },
-      }[dialect];
-      expect(got).toEqual([golden]);
-    });
-
-    it(`[${dialect}] deleteMany composite-PK: a key missing a PK column throws (#377)`, () => {
-      expect(() =>
-        compileDeleteMany({ dialect, tableName: 'comments', keyColumns: ['tenant_id', 'id'], keys: [{ id: 1 }] }),
-      ).toThrow(/PK column 'tenant_id'/);
-    });
-  }
-
-  it('DELETE without WHERE throws (v1 anchor)', () => {
-    expect(() => compileDelete({ dialect: 'postgres', tableName: 'users', conditions: {} })).toThrow(/DELETE requires conditions/);
-  });
-  it('UPDATE without WHERE throws (v1 anchor)', () => {
-    expect(() =>
-      compileUpdateSingle({ dialect: 'postgres', tableName: 'users', serializedValues: { a: 1 }, conditions: {} })
-    ).toThrow(/UPDATE requires conditions/);
-  });
 });
 
 // ---------------------------------------------------------------------------
 // v1-PINNED SELECT / write scaffold golden source (#47 Finding A).
 //
 // The SELECT scaffold (SELECT/FROM/JOIN/WHERE/GROUP BY/ORDER BY/LIMIT/OFFSET/
-// FOR UPDATE/append/CTE) and the write scaffolds (UPDATE SET…WHERE, DELETE FROM…
-// WHERE) are VERBATIM hand-copies of v1 `DBModel._buildSelectSQL` / `_update` /
-// `_delete`. A golden built by calling `compileSelect`/`compileUpdateSingle`/
-// `compileDelete` (the v2 copy) against ITSELF is v2-to-v2 — perturbing v1 leaves it
+// FOR UPDATE/append/CTE) is a VERBATIM hand-copy of v1 `DBModel._buildSelectSQL`. A golden built by
+// calling `compileSelect` (the v2 copy) against ITSELF is v2-to-v2 — perturbing v1 leaves it
 // GREEN (the #43 `::text[]` class of drift). These helpers DRIVE the REAL v1 methods
-// (the internal `_buildSelectSQL` the builder `find()` uses, and `_update`/`_delete`
-// via `execute` capture) so the golden MOVES when v1 source is perturbed. Negative
-// asserts below prove the pin (perturb → FAIL).
+// (the internal `_buildSelectSQL` the builder `find()` uses) so the golden MOVES when v1 source is
+// perturbed. Negative asserts below prove the pin (perturb → FAIL).
 // ---------------------------------------------------------------------------
 
 /** A DBModel subclass exposing the internal `_buildSelectSQL` for a given dialect. */
@@ -798,10 +684,11 @@ function makeWriteModel(driver: Dialect): { Model: typeof DBModel; captures: Ren
     static getDriverType(): Dialect { return driver; }
     // Writes normally require a live transaction; the golden captures SQL only.
     protected static _checkWriteAllowed(): void {}
-    // `_update`/`_delete`/`_count` call `this.execute(sql, params)` — record instead of running.
+    // `_update`/`_delete` call `this._execute(sql, params, key)`, `_count` `this.execute(sql, params)` (which runs
+    // `_execute`) — record instead of running.
     // Return a single `{ count: 0 }` row so `_count` (which reads `rows[0].count`) survives the
     // capture; `_update`/`_delete` map over `rows` (a `{count}` row is harmless — we assert on SQL).
-    static execute(sql: any, params?: any): any {
+    static _execute(sql: any, params?: any): any {
       captures.push({ sql: sql as string, params: (params ?? []) as unknown[] });
       return Promise.resolve({ rows: [{ count: 0 }], rowCount: 1 });
     }
@@ -813,7 +700,8 @@ function makeWriteModel(driver: Dialect): { Model: typeof DBModel; captures: Ren
   return { Model: Users as unknown as typeof DBModel, captures };
 }
 
-describe('B. SELECT tail — LIMIT/OFFSET inline, FOR UPDATE, GROUP BY', () => {
+// @verifies COND-3, MODEL-2
+describe('B. SELECT tail — LIMIT inline, OFFSET bound, FOR UPDATE, GROUP BY', () => {
   for (const dialect of dialects) {
     it(`[${dialect}] SELECT + GROUP BY + ORDER + LIMIT + OFFSET + FOR UPDATE`, () => {
       // Golden = the DIRECT output of v1 `DBModel._buildSelectSQL` (not compileSelect against
@@ -829,7 +717,7 @@ describe('B. SELECT tail — LIMIT/OFFSET inline, FOR UPDATE, GROUP BY', () => {
           group: 'author_id',
           order: 'created_at DESC',
           limit: 10,
-          offset: 5,
+          offset: { bind: 5 },
           forUpdate: true,
         }),
         dialect
@@ -870,29 +758,26 @@ describe('B. SELECT tail — LIMIT/OFFSET inline, FOR UPDATE, GROUP BY', () => {
   });
 });
 
+// @verifies COND-3
 describe('B. hand-roll removal — LIMIT/OFFSET tail v1-sourced (#47 item 5)', () => {
   // The retired ports/IR-based `compileSelectNode` (part of the removed authoring pipeline) used to
   // source its ` LIMIT `/` OFFSET ` KEYWORD text from the ORIGINAL `compileSelect` (v1 `_buildSelectSQL`)
   // rather than hand-rolling it. `compileSelectNode` is removed with no replacement; the SAME claim is
   // reasserted directly against `compileSelect` — the SSoT compiler `compileSelectNode` itself delegated
-  // to — driving v1 for the golden exactly as before (byte-for-byte, literal-inlined form: v1 never binds
-  // LIMIT/OFFSET as a placeholder, and neither does `compileSelect`).
+  // to — driving v1 for the golden exactly as before (byte-for-byte: v1 writes
+  // LIMIT into the text and binds OFFSET, and so does `compileSelect` with a bound offset).
   for (const dialect of dialects) {
     it(`[${dialect}] Select LIMIT/OFFSET keyword text == v1 _buildSelectSQL`, () => {
-      // v1 golden: the exact ` LIMIT <n>` tail v1 `_buildSelectSQL` emits.
-      // Golden DRIVES v1 `_buildSelectSQL` directly (perturbing its tail text moves the golden).
-      const v1Full = v1Select(dialect, 'posts', 'id', {}, { limit: 10 }).sql;
-      const v1Tail = v1Full.slice(`SELECT id FROM posts`.length); // ` LIMIT 10`
-      const got = render(compileSelect({ dialect, tableName: 'posts', select: 'id', limit: 10 }), dialect);
-      const gotTail = got.sql.slice(`SELECT id FROM posts`.length);
-      expect(gotTail).toBe(v1Tail);
-      // NEGATIVE (golden-from-originals): perturb v1's count and the golden tail moves.
-      const perturbed = v1Select(dialect, 'posts', 'id', {}, { limit: 42 }).sql.slice(`SELECT id FROM posts`.length);
-      expect(perturbed).not.toBe(v1Tail);
+      // Golden DRIVES v1 `_buildSelectSQL` directly (perturbing its tail text, or its count, moves the golden).
+      const golden = v1Select(dialect, 'posts', 'id', {}, { limit: 10, offset: 5 });
+      const got = render(compileSelect({ dialect, tableName: 'posts', select: 'id', limit: 10, offset: { bind: 5 } }), dialect);
+      expect([got.sql, got.params]).toEqual([golden.sql, golden.params]);
+      expect(golden).toEqual({ sql: `SELECT id FROM posts LIMIT 10 OFFSET ${dialect === 'postgres' ? '$1' : '?'}`, params: [5] });
     });
   }
 });
 
+// @verifies CRUD-1
 describe('B. COUNT — makeSQL byte-matches v1 DBModel._count head (#47 item 2)', () => {
   // The v1 `_count` (src/DBModel.ts) assembles `SELECT COUNT(*) as count FROM <t>` + a
   // `DBConditions`-built ` WHERE <clause>` and hands it to `execute`. The SCP `Count` leaf compiles
@@ -943,7 +828,13 @@ describe('B. COUNT — makeSQL byte-matches v1 DBModel._count head (#47 item 2)'
 // ===========================================================================
 // C. Relations — golden = LazyRelationContext ACTUAL output (captured).
 // ===========================================================================
+// @verifies REL-1-1, REL-3
 describe('C. Relations — makeSQL byte-matches LazyRelation (all shapes, all dialects)', () => {
+  const TUPLES = {
+    mysql: '(tenant_id, post_id) IN ((?, ?), (?, ?))',
+    sqlite: "(tenant_id, post_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))",
+  };
+
   function makeModels(driver: Dialect) {
     const captures: Rendered[] = [];
     class Base extends DBModel {
@@ -992,33 +883,6 @@ describe('C. Relations — makeSQL byte-matches LazyRelation (all shapes, all di
     return { sql: renderPlaceholders(captures[0].sql, driver), params: captures[0].params };
   }
 
-  // Rewrite a captured v1 single-key relation golden (`key IN (?, …)` with N element
-  // params) into the NEW single-JSON-param form (epic #43/#45). Only the single-column
-  // IN-list is rewritten; composite tuple-IN is unchanged (kept v1 on all dialects).
-  // This mirrors exactly what `conditionsFor` does, so the golden stays an INDEPENDENT
-  // target derived from the v1 capture rather than from the v2 compile.
-  function jsonifyRelation(v1: Rendered, dialect: 'mysql' | 'sqlite', col: string, values: unknown[]): Rendered {
-    const nPlaceholders = `${col} IN (${values.map(() => '?').join(', ')})`;
-    const jsonForm =
-      dialect === 'mysql'
-        ? `${col} IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v JSON PATH '$')) jt)`
-        : `${col} IN (SELECT value FROM json_each(?))`;
-    expect(v1.sql).toContain(nPlaceholders); // guard: the v1 capture really had the N-form
-    // Use a replacer FUNCTION so `$` in jsonForm (e.g. `'$[*]'`, `PATH '$'`) is inserted
-    // literally — a string replacement would treat `$'`/`$&` as special patterns.
-    const sql = v1.sql.replace(nPlaceholders, () => jsonForm);
-    // The N element params (wherever the IN-list sits in the param stream) collapse to
-    // ONE JSON string param, in the same position. Locate the contiguous `values` run.
-    const p = v1.params;
-    let at = -1;
-    for (let i = 0; i + values.length <= p.length; i++) {
-      if (values.every((v, k) => p[i + k] === v)) { at = i; break; }
-    }
-    expect(at).toBeGreaterThanOrEqual(0);
-    const params = [...p.slice(0, at), JSON.stringify(values), ...p.slice(at + values.length)];
-    return { sql, params };
-  }
-
   for (const dialect of dialects) {
     it(`[${dialect}] single-key belongsTo unlimited`, async () => {
       const { captures, Post, User } = makeModels(dialect);
@@ -1036,12 +900,10 @@ describe('C. Relations — makeSQL byte-matches LazyRelation (all shapes, all di
         captures
       );
       const got = render(
-        compileSingleKeyUnlimited({ dialect, tableName: 'users', targetKey: 'id', values: [10, 11] }),
+        compileSingleKeyUnlimited({ dialect, tableName: 'users', targetKey: 'id', values: [10, 11], sqlCastMap: new Map([['id', 'int']]) }),
         dialect
       );
-      const expected = dialect === 'postgres' ? golden : jsonifyRelation(golden, dialect, 'id', [10, 11]);
-      expect(got.sql).toBe(expected.sql);
-      expect(got.params).toEqual(expected.params);
+      expect(got).toEqual(golden);
     });
 
     it(`[${dialect}] single-key hasMany unlimited + ORDER + where-filter`, async () => {
@@ -1068,14 +930,13 @@ describe('C. Relations — makeSQL byte-matches LazyRelation (all shapes, all di
           tableName: 'comments',
           targetKey: 'post_id',
           values: [1, 2],
+          sqlCastMap: new Map([['post_id', 'int']]),
           order: 'created_at DESC',
           conditions: { status: 'published' },
         }),
         dialect
       );
-      const expected = dialect === 'postgres' ? golden : jsonifyRelation(golden, dialect, 'post_id', [1, 2]);
-      expect(got.sql).toBe(expected.sql);
-      expect(got.params).toEqual(expected.params);
+      expect(got).toEqual(golden);
     });
 
     it(`[${dialect}] single-key hasMany + per-parent LIMIT`, async () => {
@@ -1095,14 +956,13 @@ describe('C. Relations — makeSQL byte-matches LazyRelation (all shapes, all di
           tableName: 'comments',
           targetKey: 'post_id',
           values: [1, 2],
+          sqlCastMap: new Map([['post_id', 'int']]),
           limit: 5,
           order: 'created_at DESC',
         }),
         dialect
       );
-      const expected = dialect === 'postgres' ? golden : jsonifyRelation(golden, dialect, 'post_id', [1, 2]);
-      expect(got.sql).toBe(expected.sql);
-      expect(got.params).toEqual(expected.params);
+      expect(got).toEqual(golden);
     });
 
     it(`[${dialect}] composite-key hasMany unlimited`, async () => {
@@ -1124,17 +984,14 @@ describe('C. Relations — makeSQL byte-matches LazyRelation (all shapes, all di
         },
         captures
       );
-      const got = render(
-        compileCompositeKeyUnlimited({
-          dialect,
-          tableName: 'comments',
-          targetKeys: ['tenant_id', 'post_id'],
-          tuples: [[100, 1], [100, 2]],
-        }),
-        dialect
-      );
-      expect(got.sql).toBe(golden.sql);
-      expect(got.params).toEqual(golden.params);
+      expect(golden).toEqual({
+        postgres: {
+          sql: 'SELECT comments.* FROM comments JOIN unnest($1::int[], $2::int[]) AS _unnest_comments(_unnest_comments_tenant_id, _unnest_comments_post_id) ON comments.tenant_id = _unnest_comments._unnest_comments_tenant_id AND comments.post_id = _unnest_comments._unnest_comments_post_id',
+          params: [[100, 100], [1, 2]],
+        },
+        mysql: { sql: `SELECT * FROM comments WHERE ${TUPLES.mysql}`, params: [100, 1, 100, 2] },
+        sqlite: { sql: `SELECT * FROM comments WHERE ${TUPLES.sqlite}`, params: ['[[100,1],[100,2]]'] },
+      }[dialect]);
     });
 
     it(`[${dialect}] composite-key hasMany + per-parent LIMIT`, async () => {
@@ -1158,31 +1015,29 @@ describe('C. Relations — makeSQL byte-matches LazyRelation (all shapes, all di
         },
         captures
       );
-      const got = render(
-        compileCompositeKeyLimited({
-          dialect,
-          tableName: 'comments',
-          targetKeys: ['tenant_id', 'post_id'],
-          tuples: [[100, 1], [100, 2]],
-          limit: 3,
-          order: 'created_at DESC',
-        }),
-        dialect
-      );
-      expect(got.sql).toBe(golden.sql);
-      expect(got.params).toEqual(golden.params);
+      const ranked = (tuples: string, params: unknown[]): Rendered => ({
+        sql: `WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY tenant_id, post_id ORDER BY created_at DESC) AS _lm_rn FROM comments WHERE ${tuples}) SELECT * FROM ranked WHERE _lm_rn <= 3`,
+        params,
+      });
+      expect(golden).toEqual({
+        postgres: {
+          sql: 'SELECT comments.* FROM unnest($1::int[], $2::int[]) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM comments WHERE comments.tenant_id = _keys.key0 AND comments.post_id = _keys.key1 ORDER BY created_at DESC LIMIT 3) comments',
+          params: [[100, 100], [1, 2]],
+        },
+        mysql: ranked(TUPLES.mysql, [100, 1, 100, 2]),
+        sqlite: ranked(TUPLES.sqlite, ['[[100,1],[100,2]]']),
+      }[dialect]);
     });
   }
 });
 
-describe('C. Composite STATIC relation form (#47 item 1) — ONE key-tuple param on every dialect', () => {
+// @verifies REL-1-1
+describe('C. Composite STATIC relation form (#47 item 1) — a text that does not depend on the number of keys', () => {
   // The STATIC composite op (compileCompositeKeyStaticUnlimited) is length-INDEPENDENT so the op.sql
-  // is fixed. It binds the key set as the ONE array-of-tuples param `pluck` yields on EVERY dialect
-  // (#159): MySQL/SQLite expand it with JSON_TABLE / json_each, PG with json_array_elements + the
-  // declared per-column casts. That is a RESULT-parity deviation from v1's value-expanding text on
-  // every dialect — v1's own bytes stay pinned by `compileCompositeKeyUnlimited` above, and the
-  // deviating forms are proven live (ScpDialect / EmitterEndToEnd integration).
-  it('[postgres] the static composite JOIN binds ONE JSON key-tuple param, cast per declared column', () => {
+  // is fixed. SQLite takes the key set as ONE array of tuples (json_each), MySQL as a list and PG as an array of each
+  // column, of its declared type: the statement of DBModel. The forms are proven live
+  // (ScpDialect / EmitterEndToEnd integration).
+  it('[postgres] the static composite JOIN binds an array of each key column, cast per declared column', () => {
     const node = compileCompositeKeyStaticUnlimited({
       dialect: 'postgres',
       tableName: 'comments',
@@ -1190,13 +1045,12 @@ describe('C. Composite STATIC relation form (#47 item 1) — ONE key-tuple param
       targetKeys: ['tenant_id', 'post_id'],
       keyTypes: ['INTEGER', 'BIGINT'],
     });
-    // Every declared integer width is bc's one `int` (i64), so both key rows cast to `bigint`.
+    // Every declared integer width is bc's one `int` (i64), so both arrays cast to `bigint[]`.
     expect(renderPlaceholders(assembleMakeSQL(node).sql, 'postgres')).toBe(
-      'SELECT tenant_id, post_id FROM comments JOIN (SELECT (_t->>0)::bigint AS key0, (_t->>1)::bigint AS key1 ' +
-        'FROM json_array_elements($1::json) AS _t) AS _keys ' +
-        'ON comments.tenant_id = _keys.key0 AND comments.post_id = _keys.key1',
+      'SELECT tenant_id, post_id FROM comments JOIN unnest($1::bigint[], $2::bigint[]) AS _unnest_comments(_unnest_comments_tenant_id, _unnest_comments_post_id) ' +
+        'ON comments.tenant_id = _unnest_comments._unnest_comments_tenant_id AND comments.post_id = _unnest_comments._unnest_comments_post_id',
     );
-    expect(node.params).toEqual([[[null]]]); // ONE param — the key TUPLE set
+    expect(node.params).toEqual([PLACEHOLDER_KEYS, PLACEHOLDER_KEYS]); // one param for each column
   });
 
   it('[postgres] a composite batch without the declared key types is a LOUD compile error', () => {
@@ -1207,21 +1061,30 @@ describe('C. Composite STATIC relation form (#47 item 1) — ONE key-tuple param
         select: 'tenant_id, post_id',
         targetKeys: ['tenant_id', 'post_id'],
       }),
-    ).toThrow(/composite key column 'comments.tenant_id' has no declared type/);
+    ).toThrow(/the type of the key 'tenant_id' of 'comments' is not declared/);
   });
 
-  // NEGATIVE (golden-from-originals): perturb the v1 composite builder (drop a key column) → the
-  // golden moves, proving the assertion is pinned to the ORIGINAL unnest text, not a v2 constant.
-  it('negative: perturbing the v1 composite key set moves the golden', () => {
-    const twoKey = render(
-      compileCompositeKeyUnlimited({ dialect: 'postgres', tableName: 'comments', select: 'tenant_id, post_id', targetKeys: ['tenant_id', 'post_id'], tuples: [[100, 1]] }),
-      'postgres',
-    ).sql;
-    const oneKey = render(
-      compileCompositeKeyUnlimited({ dialect: 'postgres', tableName: 'comments', select: 'tenant_id', targetKeys: ['tenant_id'], tuples: [[100]] }),
-      'postgres',
-    ).sql;
-    expect(oneKey).not.toBe(twoKey); // fewer key columns → different unnest arity → golden moves
+});
+
+// @verifies REL-1-1, SQL-2
+describe('C. MySQL: a relation of the generated code takes a list for each key column', () => {
+  const posts = { dialect: 'mysql', tableName: 'posts', select: 'id, author_id', targetKey: 'author_id', values: PLACEHOLDER_KEYS, order: 'id ASC' } as const;
+  const comments = { dialect: 'mysql', tableName: 'comments', select: 'body', targetKeys: ['tenant_id', 'post_id'], order: 'id ASC' } as const;
+
+  it('one key: a value stands once for each of the list, as its type is read', () => {
+    for (const [keyType, place] of [['BIGINT', '?'], ['VARCHAR(20)', '?'], [undefined, '?'], ['BYTEA', 'UNHEX(?)']] as const) {
+      const got = render(compileSingleKeyUnlimited({ ...posts, ...(keyType === undefined ? {} : { keyType }), conditions: { status: 'live' } }), 'mysql');
+      expect(got.sql).toBe(`SELECT id, author_id FROM posts WHERE author_id IN (/*[*/${place}/*]*/) AND status = ? ORDER BY id ASC`);
+      expect(got.params).toEqual([PLACEHOLDER_KEYS, 'live']);
+      expect(isResendableStatement(laidOut(LIST_MARK + got.sql, [['1', '2'], 'live']).sql)).toBe(true);
+    }
+  });
+
+  it('several keys: a `?` of a tuple each', () => {
+    const got = render(compileCompositeKeyStaticUnlimited({ ...comments, targetKeys: [...comments.targetKeys], keyTypes: ['INTEGER', 'TEXT'] }), 'mysql');
+    expect(got.sql).toBe("SELECT body FROM comments WHERE (tenant_id, post_id) IN (SELECT c0, JSON_UNQUOTE(c1) FROM JSON_TABLE(JSON_ARRAY(/*[*/JSON_ARRAY(?, ?)/*]*/), '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 JSON PATH '$[1]')) _lm_keys) ORDER BY id ASC");
+    expect(got.params).toEqual([PLACEHOLDER_KEYS, PLACEHOLDER_KEYS]);
+    expect(isResendableStatement(laidOut(LIST_MARK + got.sql, [[1, 2], ['1', '2']]).sql)).toBe(true);
   });
 });
 
@@ -1229,94 +1092,46 @@ describe('C. Composite STATIC relation form (#47 item 1) — ONE key-tuple param
 // C. Composite STATIC per-parent-LIMIT relation form (#47 LAST completeness gap).
 //
 // The STATIC composite-limited op (compileCompositeKeyStaticLimited) is length-INDEPENDENT so the
-// op.sql is fixed — ONE JSON array-of-tuples param on every dialect. Both dialect families keep v1's
-// per-parent WINDOW verbatim and deviate only in how the key set enters (#159), the owner-sanctioned
-// RESULT-parity deviation the composite UNLIMITED form and the single-key IN-list already use:
-//   - PG: v1's `CROSS JOIN LATERAL` window over key rows expanded from the ONE JSON tuple param
-//     instead of `unnest(?::t1[], ?::t2[])`.
-//   - MySQL/SQLite: v1's EXACT ROW_NUMBER window + `_rn <= limit` filter, with the static JSON-tuple
-//     membership predicate (compositeJsonMembership) in place of `(k1,k2) IN ((?,?),…)`.
-// v1's own bytes stay pinned by compileCompositeKeyLimited (proven above to byte-match LazyRelation's
-// batchLoadWithLateralComposite / batchLoadWithRowNumberComposite); the deviating forms are proven
-// live (ScpDialect / EmitterEndToEnd integration).
+// op.sql is fixed: the per-parent window is LATERAL on PG, over the arrays of the key columns, and ROW_NUMBER on
+// MySQL, over a list of each, and SQLite, over ONE JSON array of tuples. The forms are proven live
+// (ScpDialect / EmitterEndToEnd integration).
 // ===========================================================================
+// @verifies REL-1-1, REL-3
 describe('C. Composite STATIC per-parent-LIMIT relation form (#47 last gap)', () => {
   const keys = ['tenant_id', 'doc_id'];
   const sel = 'tenant_id, doc_id, rev';
 
-  it("[postgres] static composite-LIMITED keeps v1's LATERAL window over the ONE JSON key-tuple param", () => {
-    // v1 (proven == LazyRelation.batchLoadWithLateralComposite) with concrete int keys.
-    const v1 = render(
-      compileCompositeKeyLimited({
-        dialect: 'postgres', tableName: 'revs', select: sel,
-        targetKeys: keys, tuples: [[1, 10], [1, 11]], limit: 2, order: 'rev ASC',
-      }),
-      'postgres',
-    ).sql;
+  it('[postgres] static composite-LIMITED is a LATERAL window over the arrays of the key columns', () => {
     const node = compileCompositeKeyStaticLimited({
       dialect: 'postgres', tableName: 'revs', select: sel,
       targetKeys: keys, limit: 2, order: 'rev ASC', keyTypes: ['INTEGER', 'INTEGER'],
     });
     const sql = renderPlaceholders(assembleMakeSQL(node).sql, 'postgres');
-    // The WINDOW is v1's, verbatim — same LATERAL, same inner SELECT, same per-parent cap.
-    const window = v1.slice(v1.indexOf('CROSS JOIN LATERAL'));
-    expect(sql).toContain(window);
-    // Only the key SOURCE differs: the ONE JSON tuple param, expanded to typed key rows.
-    expect(sql).toContain(
-      'FROM (SELECT (_t->>0)::bigint AS key0, (_t->>1)::bigint AS key1 FROM json_array_elements($1::json) AS _t) AS _keys',
-    );
-    expect(v1).toContain('FROM unnest($1::int[], $2::int[]) AS _keys(key0, key1)'); // v1's key source
-    expect(node.params).toEqual([[[null]]]); // ONE param — the key TUPLE set (the cap is inlined)
+    expect(sql).toContain('CROSS JOIN LATERAL (SELECT tenant_id, doc_id, rev FROM revs WHERE revs.tenant_id = _keys.key0 AND revs.doc_id = _keys.key1 ORDER BY rev ASC LIMIT 2) revs');
+    expect(sql).toContain('FROM unnest($1::bigint[], $2::bigint[]) AS _keys(key0, key1)');
+    expect(node.params).toEqual([PLACEHOLDER_KEYS, PLACEHOLDER_KEYS]); // one param for each column (the cap is inlined)
   });
 
   for (const dialect of ['mysql', 'sqlite'] as const) {
-    it(`[${dialect}] static composite-LIMITED keeps v1's ROW_NUMBER window; deviates only to the static JSON predicate`, () => {
-      const v1 = render(
-        compileCompositeKeyLimited({
-          dialect, tableName: 'revs', select: sel,
-          targetKeys: keys, tuples: [[1, 10], [1, 11]], limit: 2, order: 'rev ASC',
-        }),
-        dialect,
-      );
+    it(`[${dialect}] static composite-LIMITED is a ROW_NUMBER window over the predicate of the keys`, () => {
       const got = render(
         compileCompositeKeyStaticLimited({
           dialect, tableName: 'revs', select: sel,
-          targetKeys: keys, limit: 2, order: 'rev ASC', deferPgArrayCast: true,
+          targetKeys: keys, limit: 2, order: 'rev ASC',
         }),
         dialect,
       );
-      // The window + `_rn <= N` shell is v1-IDENTICAL (partition/order/limit/CTE wrap).
-      expect(got.sql).toContain('ROW_NUMBER() OVER (PARTITION BY tenant_id, doc_id ORDER BY rev ASC) AS _rn');
-      expect(got.sql).toContain('SELECT * FROM ranked WHERE _rn <= 2');
-      expect(v1.sql).toContain('ROW_NUMBER() OVER (PARTITION BY tenant_id, doc_id ORDER BY rev ASC) AS _rn');
-      expect(v1.sql).toContain('SELECT * FROM ranked WHERE _rn <= 2');
-      // v1 uses the VALUE-DEPENDENT tuple-IN (grows with tuple count); the static form MUST NOT.
-      expect(v1.sql).toContain('(tenant_id, doc_id) IN ((?, ?), (?, ?))');
-      expect(got.sql).not.toContain('IN ((?, ?)');
-      // The static membership predicate is the SAME one the composite UNLIMITED static form emits
-      // (JSON_TABLE for MySQL / json_each for SQLite) — the sanctioned result-parity deviation.
-      const jsonPred = dialect === 'mysql'
-        ? `(revs.tenant_id, revs.doc_id) IN (SELECT c0, c1 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 JSON PATH '$[0]', c1 JSON PATH '$[1]')) jt)`
-        : `(revs.tenant_id, revs.doc_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))`;
-      expect(got.sql).toContain(jsonPred);
-      // The whole key set binds as ONE JSON param (value-length-independent) → static op.
-      expect(got.params).toEqual([[null]]);
+      expect(got.sql).toContain('ROW_NUMBER() OVER (PARTITION BY tenant_id, doc_id ORDER BY rev ASC) AS _lm_rn');
+      expect(got.sql).toContain('SELECT tenant_id, doc_id, rev FROM ranked WHERE _lm_rn <= 2');
+      const predicate = dialect === 'mysql'
+        ? "(tenant_id, doc_id) IN (SELECT c0, c1 FROM JSON_TABLE(JSON_ARRAY(/*[*/JSON_ARRAY(?, ?)/*]*/), '$[*]' COLUMNS(c0 JSON PATH '$[0]', c1 JSON PATH '$[1]')) _lm_keys)"
+        : `(tenant_id, doc_id) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))`;
+      expect(got.sql).toContain(predicate);
+      // The keys are ONE list of tuples on SQLite, and a list for each column on MySQL: the text does not depend on their number.
+      expect(got.params).toEqual(dialect === 'mysql' ? [PLACEHOLDER_KEYS, PLACEHOLDER_KEYS] : [PLACEHOLDER_KEYS]);
     });
   }
 
-  // NEGATIVE (golden-from-originals): perturb the v1 composite-limited builder (change the limit) →
-  // the v1 golden moves, so the assertion is pinned to the ORIGINAL text, not a v2 constant.
-  it('negative: perturbing the v1 composite-limited window moves the golden', () => {
-    const limit2 = render(
-      compileCompositeKeyLimited({ dialect: 'postgres', tableName: 'revs', select: sel, targetKeys: keys, tuples: [[1, 10]], limit: 2, order: 'rev ASC' }),
-      'postgres',
-    ).sql;
-    const limit5 = render(
-      compileCompositeKeyLimited({ dialect: 'postgres', tableName: 'revs', select: sel, targetKeys: keys, tuples: [[1, 10]], limit: 5, order: 'rev ASC' }),
-      'postgres',
-    ).sql;
-    expect(limit5).not.toBe(limit2); // a different per-parent LIMIT → the golden moves
-  });
 });
 
 // ===========================================================================
@@ -1336,6 +1151,7 @@ describe('C. Composite STATIC per-parent-LIMIT relation form (#47 last gap)', ()
 // text differs. This still covers R2 (subquery/EXISTS), R3-remainder (BETWEEN/LIKE/ILIKE/cast/
 // dynamic/immediate/tuple-IN + FOR UPDATE), R4 (CTE), R5 (JOIN), R6 (append/HAVING).
 // ===========================================================================
+// @verifies COND-8, COND-5, COND-2, CRUD-9
 describe('D. compileSelect renders V1-SOURCED SQL for the WHERE primitives / SELECT_PORTS (V0 R2–R6, all dialects)', () => {
   /** v1 golden: a bare SELECT head + a DBConditions-built WHERE (the exact v1 assembly). */
   function v1Where(cond: ConditionObject, dialect: Dialect, table = 'posts', cols = 'id'): Rendered {
@@ -1369,9 +1185,6 @@ describe('D. compileSelect renders V1-SOURCED SQL for the WHERE primitives / SEL
     it(`[${dialect}] dbImmediate NOW() — compileSelect byte-matches v1 dbImmediate`, () => {
       expect(selectWhere({ created_at: dbImmediate('NOW()') }, dialect)).toEqual(v1Where({ created_at: dbImmediate('NOW()') }, dialect));
     });
-    it(`[${dialect}] tuple-IN — compileSelect byte-matches v1 dbTupleIn`, () => {
-      expect(selectWhere({ __tuple__: dbTupleIn(['tenant_id', 'id'], [[1, 10], [2, 20]]) }, dialect)).toEqual(v1Where({ __tuple__: dbTupleIn(['tenant_id', 'id'], [[1, 10], [2, 20]]) }, dialect));
-    });
     it(`[${dialect}] IN(subquery) / NOT IN(subquery) — compileSelect byte-matches v1 DBSubquery`, () => {
       const sub = new DBSubquery(
         [{ columnName: 'id', tableName: 'users' }], 'orders',
@@ -1403,7 +1216,7 @@ describe('D. compileSelect renders V1-SOURCED SQL for the WHERE primitives / SEL
       // imperative builder and `compileSelect` render one identical tail (there is no second impl).
       const v1 = v1Select(dialect, 'posts', 'id', { id: 5 }, { forShare: true });
       const got = render(compileSelect({ dialect, tableName: 'posts', select: 'id', conditions: { id: 5 }, forShare: true }), dialect);
-      expect(v1.sql.endsWith(' FOR SHARE')).toBe(true);
+      expect(v1.sql.endsWith(' FOR SHARE')).toBe(dialect !== 'sqlite'); // where the lock is a statement of its own
       expect(got.sql).toBe(v1.sql);
     });
     it(`[${dialect}] the two row locks are mutually exclusive (loud reject, no silent precedence)`, () => {
@@ -1462,6 +1275,7 @@ describe('D. compileSelect renders V1-SOURCED SQL for the WHERE primitives / SEL
 // v1 builder / formatter so a v1 regression MOVES the golden (golden-from-originals),
 // pinning the fix so the latent bug cannot recur.
 // ---------------------------------------------------------------------------
+// @verifies COND-8, CRUD-4-1
 describe('H1. single-row tx-write per-column PG cast — byte-matches v1 (all 3 dialects)', () => {
   // A representative cast column set: jsonb (object payload), uuid (string key), int[] (array).
   // `timestamp`/`date` are DELIBERATELY excluded from the cast (v1 skips them — pg serializes Date).
@@ -1482,7 +1296,7 @@ describe('H1. single-row tx-write per-column PG cast — byte-matches v1 (all 3 
   };
 
   // The authored write node carrying `sqlCast.<field>` ports (the additive bundle-shape extension).
-  const insertPorts: Record<string, unknown> = { table: 'docs', returning: 'id' };
+  const insertPorts: Record<string, unknown> = { table: 'docs', returning: 'id', pk: 'id', autoInc: 'id' };
   for (const c of insertCols) insertPorts[`values.${c}`] = { ref: [c] };
   for (const [c, t] of castMap) if (insertCols.includes(c)) insertPorts[`sqlCast.${c}`] = t;
 
@@ -1502,7 +1316,7 @@ describe('H1. single-row tx-write per-column PG cast — byte-matches v1 (all 3 
         dialect
       );
       const op = compileWriteNode({ id: 'ins', component: 'Insert', ports: insertPorts } as never, dialect);
-      const got = renderTxStatement(op, insertRow as Scope, dialect);
+      const got = { sql: renderPlaceholders(op.sql, dialect) };
       // The tx-write compile serializes the payload object to JSON at the driver boundary; compare the
       // SQL TEXT byte-for-byte (the cast placeholders) — the SQL is where H1 diverged.
       expect(got.sql).toBe(golden.sql);
@@ -1532,17 +1346,18 @@ describe('H1. single-row tx-write per-column PG cast — byte-matches v1 (all 3 
         else setClauses.push(`${col} = ?`);
       }
       const where = new DBConditions({ id: 5 }).compile(params, formatter);
-      const goldenSql = renderPlaceholders(`UPDATE docs SET ${setClauses.join(', ')} WHERE ${where} RETURNING id`, dialect);
+      const goldenSql = renderPlaceholders(`UPDATE docs SET ${setClauses.join(', ')} WHERE ${where}${dialect === 'mysql' ? '' : ' RETURNING id'}`, dialect);
 
       const updPorts: Record<string, unknown> = {
         table: 'docs',
-        where: { arr: [{ eq: [{ ref: ['id'] }, { ref: ['id_val'] }] }] },
+        where: { id: 5 },
         returning: 'id',
+        pk: 'id',
       };
       for (const c of Object.keys(setVals)) updPorts[`set.${c}`] = { ref: [c] };
       for (const [c, t] of castMap) if (c in setVals) updPorts[`sqlCast.${c}`] = t;
       const op = compileWriteNode({ id: 'upd', component: 'Update', ports: updPorts } as never, dialect);
-      const got = renderTxStatement(op, { ...setVals, id_val: 5 }, dialect);
+      const got = { sql: renderPlaceholders(op.sql, dialect) };
       expect(got.sql).toBe(goldenSql);
       if (dialect === 'postgres') {
         expect(got.sql).toContain('payload = $2::jsonb');
@@ -1561,8 +1376,8 @@ describe('H1. single-row tx-write per-column PG cast — byte-matches v1 (all 3 
     const asText = render(builderOf.postgres.buildInsert({ tableName: 'docs', columns: ['payload'], records: [{ payload: { k: 1 } }], rawRecords: [{ payload: { k: 1 } }], sqlCastMap: new Map([['payload', 'text']]) }), 'postgres').sql;
     expect(asJsonb).not.toBe(asText); // the v1 builder's cast type genuinely drives the golden
     const op = compileWriteNode({ id: 'n', component: 'Insert', ports: { table: 'docs', 'values.payload': { ref: ['payload'] }, 'sqlCast.payload': 'jsonb' } } as never, 'postgres');
-    expect(renderTxStatement(op, { payload: { k: 1 } }, 'postgres').sql).toBe(asJsonb);
-    expect(renderTxStatement(op, { payload: { k: 1 } }, 'postgres').sql).not.toBe(asText);
+    expect(renderPlaceholders(op.sql, 'postgres')).toBe(asJsonb);
+    expect(renderPlaceholders(op.sql, 'postgres')).not.toBe(asText);
   });
 
   // The OLD bug (bare `?`, no cast) must NOT reappear: on PG a cast column WITHOUT the fix would render
@@ -1570,57 +1385,53 @@ describe('H1. single-row tx-write per-column PG cast — byte-matches v1 (all 3 
   it('regression: the sqlCast port changes the PG placeholder (a bare-? render would be wrong)', () => {
     const withCast = compileWriteNode({ id: 'w', component: 'Insert', ports: { table: 'docs', 'values.payload': { ref: ['payload'] }, 'sqlCast.payload': 'jsonb' } } as never, 'postgres');
     const noCast = compileWriteNode({ id: 'w', component: 'Insert', ports: { table: 'docs', 'values.payload': { ref: ['payload'] } } } as never, 'postgres');
-    const a = renderTxStatement(withCast, { payload: { k: 1 } }, 'postgres').sql;
-    const b = renderTxStatement(noCast, { payload: { k: 1 } }, 'postgres').sql;
+    const a = renderPlaceholders(withCast.sql, 'postgres');
+    const b = renderPlaceholders(noCast.sql, 'postgres');
     expect(a).toContain('::jsonb');
     expect(b).not.toContain('::');
     expect(a).not.toBe(b);
   });
 
-  // ── #130: the MySQL RETURNING recovery is DERIVED from the declared key, never guessed ─────────
-  //
-  // MySQL parses no RETURNING, so a write that declares one is run stripped and its rows recovered
-  // by a SELECT. WHICH select is a function of the model's declared key — that is the whole point:
-  // the recovery used to hard-code `WHERE id >= LAST_INSERT_ID() …`, which answers nothing at all
-  // for a UUID, a client-supplied int, or a composite key (`LAST_INSERT_ID()` is 0 for such a write)
-  // while the row sits committed in the table.
-  describe('#130 mysql RETURNING recovery', () => {
-    const insert = (ports: Record<string, unknown>): string =>
-      compileWriteNode({ id: 'w', component: 'Insert', ports } as never, 'mysql').sql;
+  // #130: MySQL has no RETURNING. How the keys of the rows are known follows from what the write is and the declared key.
+  describe('#130 the keys a MySQL write returns', () => {
+    const TYPES: Record<string, string> = { id: 'BIGINT', order_id: 'BIGINT', line_no: 'INT', code: 'VARCHAR(9)', price: 'DECIMAL(10,2)', title: 'TEXT' };
+    const node = (component: string, ports: Record<string, unknown>) => compileWriteNode({ id: 'w', component, ports: { table: 't', returning: ports.pk, ...ports } } as never, 'mysql', (_t, c) => TYPES[c]);
+    const none = { idColumn: '', before: null, after: null, anchorSql: '', counted: false, skipsDuplicate: false, duplicates: null };
+    const v = (...columns: string[]) => Object.fromEntries(columns.map((c) => [`values.${c}`, `$${c}`]));
 
-    it('an AUTO_INCREMENT key recovers by the inserted id RANGE', () => {
-      const rs = buildMysqlReselect(insert({ table: 't', 'values.title': { ref: ['title'] }, returning: 'id, title', pk: 'id', autoInc: 'id' }));
-      expect(rs?.selectSql).toBe('SELECT id, title FROM t WHERE id >= ? AND id < ? ORDER BY id');
-      expect(rs?.binds).toEqual([{ kind: 'lastId' }, { kind: 'highId' }]);
+    it.each([
+      ['an AUTO_INCREMENT key: the insert id', { ...v('title'), pk: 'id', autoInc: 'id' }, 'INSERT INTO t (title) VALUES (?)', { plan: { ...none, idColumn: 'id' }, given: [] }],
+      ['a key the call gives: that', { ...v('code', 'title'), pk: 'code' }, 'INSERT INTO t (code, title) VALUES (?, ?)', { plan: null, given: ['code'] }],
+      ['a composite one', { ...v('order_id', 'line_no'), pk: 'order_id,line_no' }, 'INSERT INTO t (line_no, order_id) VALUES (?, ?)', { plan: null, given: ['order_id', 'line_no'] }],
+      ['one MySQL may write another way: read by it', { ...v('price'), pk: 'price' }, 'INSERT INTO t (price) VALUES (?)', { plan: { ...none, after: { sql: 'SELECT price FROM t WHERE price = ?', params: ['$price'], tail: ' ORDER BY price' }, counted: true }, given: [] }],
+      ['an upsert by another key: read by that', { ...v('code'), pk: 'id', autoInc: 'id', onConflict: 'code' }, 'INSERT INTO t (code) VALUES (?) ON DUPLICATE KEY UPDATE code = VALUES(code)', { plan: { ...none, after: { sql: 'SELECT id FROM t WHERE code = ?', params: ['$code'], tail: ' ORDER BY id' } }, given: [] }],
+      ['an upsert by the key', { ...v('id', 'title'), pk: 'id', autoInc: 'id', onConflict: 'id' }, 'INSERT INTO t (id, title) VALUES (?, ?) ON DUPLICATE KEY UPDATE id = VALUES(id), title = VALUES(title)', { plan: { ...none, idColumn: 'id' }, given: [], idOrGiven: true }],
+      ['an insert-or-ignore: a plain INSERT', { ...v('code'), pk: 'code', onConflict: 'code', onConflictAction: 'ignore' }, 'INSERT INTO t (code) VALUES (?)', { plan: { ...none, skipsDuplicate: true }, given: ['code'] }],
+    ])('of a create, %s', (_what, ports, sql, keys) => {
+      const op = node('Insert', ports);
+      expect([op.sql, op.keys]).toEqual([sql, keys]);
     });
 
-    it('a CLIENT-supplied key recovers by the VALUE the write bound, not an id range', () => {
-      const rs = buildMysqlReselect(insert({ table: 't', 'values.id': { ref: ['id'] }, 'values.title': { ref: ['title'] }, returning: 'id, title', pk: 'id' }));
-      expect(rs?.selectSql).toBe('SELECT id, title FROM t WHERE id = ? ORDER BY id');
-      expect(rs?.binds).toEqual([{ kind: 'param', index: 0 }]); // canonical column order: id, title
+    it('of an update and a delete: read, and locked, before', () => {
+      const before = { sql: 'SELECT id FROM t WHERE title = ?', params: ['a'], tail: ' ORDER BY id FOR UPDATE' };
+      const update = node('Update', { 'set.title': 'b', where: { title: 'a' }, pk: 'id' });
+      expect([update.sql, keysOfWhole(update)?.plan]).toEqual(['UPDATE t SET title = ? WHERE title = ?', { ...none, before }]);
+      const del = node('Delete', { where: { title: 'a' }, pk: 'id' });
+      expect([del.sql, keysOfWhole(del)?.plan]).toEqual(['DELETE FROM t WHERE title = ?', { ...none, before, counted: true }]);
     });
 
-    it('a COMPOSITE key recovers by every key column the write bound', () => {
-      const rs = buildMysqlReselect(insert({ table: 't', 'values.order_id': { ref: ['o'] }, 'values.line_no': { ref: ['l'] }, 'values.sku': { ref: ['s'] }, returning: 'order_id, line_no', pk: 'order_id,line_no' }));
-      expect(rs?.selectSql).toBe('SELECT order_id, line_no FROM t WHERE order_id = ? AND line_no = ? ORDER BY order_id, line_no');
+    it('takes the type of a passthrough key as not known', () => {
+      const typed = (component: string, ports: Record<string, unknown>) => compileWriteNode({ id: 'w', component, ports: { table: 't', returning: 'code', pk: 'code', ...ports } } as never, 'mysql', (_t, c) => TYPES[c], new Set(['code']));
+      expect(typed('Insert', v('code')).keys).toMatchObject({ plan: { after: { sql: 'SELECT code FROM t WHERE code = ?' } }, given: [] });
+      const scope = (): { sql: string; params: unknown[] } => ({ sql: 'u.archived = ?', params: [0] });
+      expect(() => typed('Update', { batch: 'true', 'key.title': { ref: ['title'] }, 'set.code': { ref: ['code'] }, scope })).toThrow('MySQL cannot return the primary key of an update that changes it');
     });
 
-    it('a DELETE is recovered BEFORE the write — its pre-image IS the written row set', () => {
-      const sql = compileWriteNode({ id: 'w', component: 'Delete', ports: { table: 't', where: { arr: [{ eq: [{ ref: ['id'] }, { ref: ['id'] }] }] }, returning: 'id, title', pk: 'id' } } as never, 'mysql').sql;
-      const rs = buildMysqlReselect(sql);
-      expect(rs?.before).toBe(true);
-    });
-
-    it('an UNIDENTIFIABLE key THROWS — it must never answer [] for a row it wrote', () => {
-      // No pk hint: the producer failed to pass the model's declared key.
-      expect(() => buildMysqlReselect('INSERT INTO t (id, title) VALUES (?, ?) RETURNING id, title')).toThrow(/carries no pk hint/);
-      // An upsert whose conflict target is unknown.
-      expect(() => buildMysqlReselect('INSERT INTO t (id) VALUES (?) ON DUPLICATE KEY UPDATE id = id RETURNING id /*scp:pk=id;ai=*/')).toThrow(/needs its conflict key/);
-    });
-
-    it('a statement with no RETURNING has no recovery (it runs unchanged)', () => {
-      expect(buildMysqlReselect('SELECT id FROM t')).toBeNull();
-      expect(buildMysqlReselect(insert({ table: 't', 'values.title': { ref: ['title'] } }))).toBeNull();
+    it('fails where they cannot be known', () => {
+      expect(() => node('Insert', { ...v('title'), pk: 'code' })).toThrow("'code' needs a value");
+      expect(() => node('Insert', { ...v('title'), pk: 'id', autoInc: 'id', onConflict: 'code' })).toThrow("'code' needs a value");
+      expect(() => node('Update', { 'set.id': 1, where: { id: 2 }, pk: 'id' })).toThrow('MySQL cannot return the primary key of an update that changes it');
+      expect(() => node('Insert', { ...v('title'), pk: 'id', autoInc: 'id', returning: 'id, title' })).toThrow('returns the primary key');
     });
   });
 });

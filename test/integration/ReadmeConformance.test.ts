@@ -18,7 +18,7 @@
  *
  * README section → test coverage map (see the `it(...)` titles):
  *   Quick Start / CRUD .................. crud + returning PkeyResult + findById + findOne
- *   Column decorators (bare @column) .... the string→string / number→number / boolean→boolean / date read contract
+ *   Column decorators (bare @column) .... the string→string / integer→bigint / boolean→boolean / date read contract
  *   Model Options ....................... order / filter / select defaults applied by find()
  *   PkeyResult / upsert / updateMany .... returning shapes + onConflict ignore/update + composite unique
  *   Type-Safe Conditions + sql + OR ..... tuple / sql`` operators / IN(?) list / IS NULL / OR + order
@@ -29,6 +29,7 @@
  *   Transactions ........................ basic / return value / rollbackOnly / one-connection proof / retry option
  *   Middleware .......................... execute sees all SQL / method-level find hook / per-request state
  *   Query-Based Models .................. static QUERY as CTE + find() with conditions
+ *   Connection setup (setConfig) ........ the session values a configured connection carries
  */
 
 import 'reflect-metadata';
@@ -55,6 +56,9 @@ aroundEach(async (runTest) => {
 });
 import type { Column, ColumnsOf } from '../../src';
 import { skipIntegrationTests, pgConfig, mysqlConfig, sqliteConfig } from '../helpers/setup';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // ============================================================================
 // README models — copied VERBATIM from README.md (decorators + shapes unchanged).
@@ -64,7 +68,7 @@ import { skipIntegrationTests, pgConfig, mysqlConfig, sqliteConfig } from '../he
 // Quick Start / CRUD / Conditions / Middleware model (README §Quick Start, §CRUD, §Conditions)
 @model('rc_users')
 class UserModel extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.text() name?: string;
   @column.text() email?: string;
   @column.boolean() is_active?: boolean;
@@ -73,9 +77,9 @@ class UserModel extends DBModel {
   // extra columns exercised by README condition/subquery/upsert examples
   @column.text() status?: string;
   @column.text() role?: string;
-  @column.number() age?: number;
-  @column.number() tenant_id?: number;
-  @column.number() group_id?: number;
+  @column.bigint() age?: bigint;
+  @column.bigint() tenant_id?: bigint;
+  @column.bigint() group_id?: bigint;
   // README §Date vs DateTime: every column states its family, and `@column.datetime()` reads back a
   // TZ-attached STRING (not a JS Date) — the declared type says so.
   @column.datetime() deleted_at?: string | null;
@@ -110,8 +114,8 @@ type User = UserModel;
 
 @model('rc_posts')
 class PostModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() author_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() author_id?: bigint;
   @column.text() title?: string;
 
   @belongsTo(() => [Post.author_id, User.id])
@@ -125,8 +129,8 @@ type Post = PostModel;
 
 @model('rc_comments')
 class CommentModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() post_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() post_id?: bigint;
   @column.text() body?: string;
 }
 const Comment = CommentModel as typeof CommentModel & ColumnsOf<CommentModel>;
@@ -134,8 +138,8 @@ type Comment = CommentModel;
 
 @model('rc_user_profiles')
 class UserProfileModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() user_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() user_id?: bigint;
   @column.text() bio?: string;
 }
 const UserProfile = UserProfileModel as typeof UserProfileModel & ColumnsOf<UserProfileModel>;
@@ -144,23 +148,23 @@ type UserProfile = UserProfileModel;
 // README §Subqueries target tables
 @model('rc_orders')
 class OrderModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() user_id?: number;
-  @column.number() group_id?: number;
-  @column.number() tenant_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() user_id?: bigint;
+  @column.bigint() group_id?: bigint;
+  @column.bigint() tenant_id?: bigint;
   @column.text() status?: string;
 }
 const Order = OrderModel as typeof OrderModel & ColumnsOf<OrderModel>;
 
 @model('rc_banned_users')
 class BannedUserModel extends DBModel {
-  @column.number() user_id?: number;
+  @column.bigint() user_id?: bigint;
 }
 const BannedUser = BannedUserModel as typeof BannedUserModel & ColumnsOf<BannedUserModel>;
 
 @model('rc_complaints')
 class ComplaintModel extends DBModel {
-  @column.number() user_id?: number;
+  @column.bigint() user_id?: bigint;
 }
 const Complaint = ComplaintModel as typeof ComplaintModel & ColumnsOf<ComplaintModel>;
 
@@ -170,7 +174,7 @@ const Complaint = ComplaintModel as typeof ComplaintModel & ColumnsOf<ComplaintM
 // to MySQL. We keep the README's INTENT (composite-unique-key upsert) with a portable column name.
 @model('rc_user_prefs')
 class UserPrefModel extends DBModel {
-  @column.number() user_id?: number;
+  @column.bigint() user_id?: bigint;
   @column.text() pref_key?: string;
   @column.text() value?: string;
 }
@@ -183,7 +187,7 @@ const UserPref = UserPrefModel as typeof UserPrefModel & ColumnsOf<UserPrefModel
   select: 'id, title, created_at',
 })
 class EntryModel extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.text() title?: string;
   @column.datetime() created_at?: string;
   @column.boolean() is_deleted?: boolean;
@@ -193,7 +197,7 @@ const Entry = EntryModel as typeof EntryModel & ColumnsOf<EntryModel>;
 // README §Column Decorators — the Date vs DateTime distinction
 @model('rc_events')
 class EventModel extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.date() birth_date?: string; // DATE → 'YYYY-MM-DD' string
   @column.datetime() updated_at?: string; // TIMESTAMP → Date/string
 }
@@ -202,8 +206,8 @@ const Event = EventModel as typeof EventModel & ColumnsOf<EventModel>;
 // README §Composite Key Relations
 @model('rc_tenant_users')
 class TenantUserModel extends DBModel {
-  @column.number({ primaryKey: true }) tenant_id?: number;
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) tenant_id?: bigint;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.text() name?: string;
 }
 const TenantUser = TenantUserModel as typeof TenantUserModel & ColumnsOf<TenantUserModel>;
@@ -211,9 +215,9 @@ type TenantUser = TenantUserModel;
 
 @model('rc_tenant_posts')
 class TenantPostModel extends DBModel {
-  @column.number({ primaryKey: true }) tenant_id?: number;
-  @column.number({ primaryKey: true }) id?: number;
-  @column.number() author_id?: number;
+  @column.bigint({ primaryKey: true }) tenant_id?: bigint;
+  @column.bigint({ primaryKey: true }) id?: bigint;
+  @column.bigint() author_id?: bigint;
 
   @belongsTo(() => [
     [TenantPost.tenant_id, TenantUser.tenant_id],
@@ -226,9 +230,9 @@ const TenantPost = TenantPostModel as typeof TenantPostModel & ColumnsOf<TenantP
 // README §Query-Based Models
 @model('rc_user_stats')
 class UserStatsModel extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.text() name?: string;
-  @column.number() post_count?: number;
+  @column.bigint() post_count?: bigint;
 
   static QUERY = `
     SELECT
@@ -322,8 +326,8 @@ function recordingMiddleware(sink: string[]) {
 // Per-dialect conformance run
 // ============================================================================
 
-for (const d of dialects) {
-  describe.skipIf(skipIntegrationTests)(`README conformance — ${d.name}`, () => {
+// @verifies CONF-10, FR-007-01
+describe.skipIf(skipIntegrationTests).each(dialects.map((d) => [d.name, d] as const))('README conformance — %s', (_name, d) => {
     beforeAll(async () => {
       DBModel.setConfig(d.cfg);
       DBModel.clearMiddlewares();
@@ -401,8 +405,8 @@ for (const d of dialects) {
         ),
       );
       const [u] = await User.find([[User.email, 'alice@example.com']]);
-      // README declared types: name/email text, id number, is_active boolean
-      expect(typeof u.id).toBe('number');
+      // README declared types: name/email text, id bigint, is_active boolean
+      expect(typeof u.id).toBe('bigint');
       expect(typeof u.name).toBe('string');
       expect(u.name).toBe('Alice');
       expect(typeof u.email).toBe('string');
@@ -735,11 +739,11 @@ for (const d of dialects) {
       const c = await DBModel.transaction(async () =>
         User.create([[User.name, 'author'], [User.email, 'author@x.com']], { returning: true }),
       );
-      const uid = c!.values[0][0] as number;
+      const uid = c!.values[0][0] as bigint;
       const p = await DBModel.transaction(async () =>
         Post.create([[Post.author_id, uid], [Post.title, 'Hello']], { returning: true }),
       );
-      const pid = p!.values[0][0] as number;
+      const pid = p!.values[0][0] as bigint;
       await DBModel.transaction(async () => {
         await Comment.create([[Comment.post_id, pid], [Comment.body, 'c1']]);
         await Comment.create([[Comment.post_id, pid], [Comment.body, 'c2']]);
@@ -781,7 +785,7 @@ for (const d of dialects) {
           { returning: true },
         ),
       );
-      const [ua, ub] = c!.values.map((v) => v[0] as number);
+      const [ua, ub] = c!.values.map((v) => v[0] as bigint);
       await DBModel.transaction(async () => {
         for (let i = 0; i < 8; i++) await Post.create([[Post.author_id, ua], [Post.title, `a${i}`]]);
         for (let i = 0; i < 8; i++) await Post.create([[Post.author_id, ub], [Post.title, `b${i}`]]);
@@ -804,7 +808,7 @@ for (const d of dialects) {
           { returning: true },
         ),
       );
-      const uids = c!.values.map((v) => v[0] as number);
+      const uids = c!.values.map((v) => v[0] as bigint);
       await DBModel.transaction(async () => {
         for (const uid of uids) {
           await Post.create([[Post.author_id, uid], [Post.title, `post-${uid}`]]);
@@ -847,7 +851,7 @@ for (const d of dialects) {
       const c = await DBModel.transaction(async () =>
         User.create([[User.name, 'owner'], [User.email, 'owner@x.com']], { returning: true }),
       );
-      const uid = c!.values[0][0] as number;
+      const uid = c!.values[0][0] as bigint;
       await DBModel.transaction(async () => {
         for (let i = 0; i < 20; i++) await Post.create([[Post.author_id, uid], [Post.title, `t${i}`]]);
       });
@@ -911,6 +915,7 @@ for (const d of dialects) {
       expect(await User.findOne([[User.email, 'retry@x.com']])).not.toBeNull();
     });
 
+    // @verifies FR-007-01
     it('README §Transactions — the tx body runs on ONE transactional connection (writes are atomic; a mid-tx failure rolls BOTH back)', async () => {
       // The observable "one connection" guarantee through the PUBLIC decorator API: the two writes
       // in a tx body either BOTH commit or (on any failure) BOTH roll back — they share one
@@ -962,9 +967,9 @@ for (const d of dialects) {
         // (2) DEPENDENT WRITE: the child's FK is the parent's id, read back above — the hand-written
         // equivalent of a `$.ref` into the parent statement.
         const post = await Post.create([[Post.author_id, author!.id!], [Post.title, 'procedural']], { returning: true });
-        const postId = post!.values[0][0] as number;
+        const postId = post!.values[0][0] as bigint;
         await Comment.create([[Comment.post_id, postId], [Comment.body, 'child of a read-back parent']]);
-        return { authorId: author!.id! as number, postId };
+        return { authorId: author!.id!, postId };
       });
       un();
 
@@ -1060,7 +1065,7 @@ for (const d of dialects) {
           { returning: true },
         ),
       );
-      const [qa, qb] = c!.values.map((v) => v[0] as number);
+      const [qa, qb] = c!.values.map((v) => v[0] as bigint);
       await DBModel.transaction(async () => {
         for (let i = 0; i < 3; i++) await Post.create([[Post.author_id, qa], [Post.title, `qa${i}`]]);
         await Post.create([[Post.author_id, qb], [Post.title, 'qb0']]);
@@ -1079,5 +1084,53 @@ for (const d of dialects) {
       const cteSql = seen.find((s) => /with .*rc_user_stats/i.test(s));
       expect(cteSql).toBeTruthy();
     });
-  });
-}
+
+    // ---------------------------------------------------------------- Connection setup (setConfig)
+    // @verifies CONF-10
+    it('setConfig — a configured connection carries the session values (SHOW VARIABLES / SHOW / PRAGMA)', async () => {
+      // One row per statement; its last column is the value (MySQL `Value`, PG the setting, SQLite the pragma).
+      const valueOf = async (base: typeof DBModel, statement: string): Promise<string> => {
+        const { rows } = await base.execute(statement);
+        expect(rows.length).toBe(1);
+        return String(Object.values(rows[0]).at(-1));
+      };
+      const expected: Record<string, Record<string, string>> = {
+        mysql: {
+          "SHOW VARIABLES LIKE 'character_set_client'": 'utf8mb4',
+          "SHOW VARIABLES LIKE 'character_set_connection'": 'utf8mb4',
+          "SHOW VARIABLES LIKE 'character_set_results'": 'utf8mb4',
+          "SHOW VARIABLES LIKE 'collation_connection'": 'utf8mb4_unicode_ci',
+          "SHOW VARIABLES LIKE 'time_zone'": 'SYSTEM',
+          "SHOW VARIABLES LIKE 'sql_mode'":
+            'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION',
+        },
+        postgres: {
+          'SHOW client_encoding': 'UTF8',
+          'SHOW search_path': '"$user", public',
+          'SHOW TimeZone': 'UTC',
+          'SHOW statement_timeout': '30s',
+        },
+        sqlite: {
+          'PRAGMA foreign_keys': '1',
+          'PRAGMA busy_timeout': '5000',
+          'PRAGMA journal_mode': 'memory', // `:memory:` cannot be WAL; a file database is below
+          'PRAGMA synchronous': '2',
+        },
+      };
+      const actual: Record<string, string> = {};
+      for (const statement of Object.keys(expected[d.name])) actual[statement] = await valueOf(DBModel, statement);
+      expect(actual).toEqual(expected[d.name]);
+
+      if (d.name === 'sqlite') {
+        const dir = mkdtempSync(join(tmpdir(), 'litedbmodel-conf-'));
+        try {
+          const FileDB = DBModel.createDBBase({ database: join(dir, 'conf.sqlite'), driver: 'sqlite' });
+          const fileActual: Record<string, string> = {};
+          for (const statement of Object.keys(expected.sqlite)) fileActual[statement] = await valueOf(FileDB, statement);
+          expect(fileActual).toEqual({ ...expected.sqlite, 'PRAGMA journal_mode': 'wal' });
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
+        }
+      }
+    });
+});

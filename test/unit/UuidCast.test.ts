@@ -12,6 +12,7 @@ import { formatSqlCast, needsSqlCast, getSqlCastFormatter } from '../../src/driv
 import { DBModel, model, column } from '../../src/index';
 import { getSqlCastMap, getColumnMeta } from '../../src/decorators';
 
+// @verifies COND-8, COND-12
 describe('UUID SQL Casting', () => {
   const testUuid = '123e4567-e89b-12d3-a456-426614174000';
   const testUuid2 = '987fcdeb-51a2-43e8-b8c6-123456789abc';
@@ -317,6 +318,7 @@ describe('UUID SQL Casting', () => {
 // @column.uuid() Decorator Tests
 // ============================================
 
+// @verifies COL-1, COL-5
 describe('@column.uuid() Decorator', () => {
   describe('column.uuid() with ColumnOptions', () => {
     it('should accept string column name', () => {
@@ -400,7 +402,7 @@ describe('@column.uuid() Decorator', () => {
     it('should return empty map for models without uuid columns', () => {
       @model('test_no_uuid')
       class TestModel extends DBModel {
-        @column.number({ primaryKey: true }) id?: number;
+        @column.text({ primaryKey: true }) id?: string;
         @column.text() name?: string;
       }
 
@@ -435,6 +437,7 @@ describe('@column.uuid() Decorator', () => {
 // inferPgArrayType Tests
 // ============================================
 
+// @verifies COL-1
 describe('inferPgArrayType with sqlCast', () => {
   // Import the function from LazyRelation to test directly
   // Since it's not exported, we test via getSqlCastMap behavior
@@ -448,7 +451,7 @@ describe('inferPgArrayType with sqlCast', () => {
 
     @model('test_child_fk')
     class ChildModel extends DBModel {
-      @column.number({ primaryKey: true }) id?: number;
+      @column.bigint({ primaryKey: true }) id?: bigint;
       @column.uuid() parent_id?: string;
     }
 
@@ -473,6 +476,7 @@ describe('inferPgArrayType with sqlCast', () => {
 // Batch Operation SQL Generation Tests
 // ============================================
 
+// @verifies SQL-2, COL-1
 describe('Batch operations with UUID columns', () => {
   // Test models for batch operations
   @model('batch_uuid_users')
@@ -484,7 +488,7 @@ describe('Batch operations with UUID columns', () => {
 
   @model('batch_uuid_posts')
   class BatchUuidPost extends DBModel {
-    @column.number({ primaryKey: true }) id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
     @column.uuid() author_id?: string;
     @column.text() title?: string;
   }
@@ -506,7 +510,7 @@ describe('Batch operations with UUID columns', () => {
     it('should return uuid cast for UUID foreign key', () => {
       const sqlCastMap = getSqlCastMap(BatchUuidPost);
       expect(sqlCastMap.get('author_id')).toBe('uuid');
-      expect(sqlCastMap.get('id')).toBeUndefined();
+      expect(sqlCastMap.get('id')).toBe('bigint');
     });
 
     it('should return uuid cast for composite UUID primary keys', () => {
@@ -549,6 +553,7 @@ describe('Batch operations with UUID columns', () => {
 // DBCast in batch context Tests
 // ============================================
 
+// @verifies COND-8, SQL-2
 describe('DBCast behavior in batch SQL generation', () => {
   const testUuids = [
     '11111111-1111-1111-1111-111111111111',

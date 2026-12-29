@@ -3,7 +3,6 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { DBImmediateValue } from '../../src/DBValues';
 import {
   castToDatetime,
   castToBoolean,
@@ -11,24 +10,20 @@ import {
   castToNumericArray,
   castToStringArray,
   castToBooleanArray,
-  castToDatetimeArray,
   castToJson,
   pgArrayParse,
   makeLikeString,
-  pgTypeToTsType,
   Now,
   Null,
   True,
   False,
   pgIntArray,
-  pgNumericArray,
   pgStringArray,
-  pgDateArray,
   TimeAfter,
   DayAfter,
-  empty2null,
 } from '../../src/drivers/PostgresHelper';
 
+// @verifies COND-4
 describe('PostgresHelper', () => {
   describe('castToDatetime', () => {
     it('should convert Date to Date', () => {
@@ -190,36 +185,6 @@ describe('PostgresHelper', () => {
     });
   });
 
-  describe('pgTypeToTsType', () => {
-    it('should convert integer types', () => {
-      expect(pgTypeToTsType('integer')).toBe('number');
-      expect(pgTypeToTsType('bigint')).toBe('number');
-      expect(pgTypeToTsType('smallint')).toBe('number');
-    });
-
-    it('should convert text types', () => {
-      expect(pgTypeToTsType('text')).toBe('string');
-      expect(pgTypeToTsType('varchar')).toBe('string');
-    });
-
-    it('should convert boolean', () => {
-      expect(pgTypeToTsType('boolean')).toBe('boolean');
-    });
-
-    it('should convert date/time types', () => {
-      expect(pgTypeToTsType('timestamp')).toBe('Date');
-      expect(pgTypeToTsType('date')).toBe('Date');
-    });
-
-    it('should convert json types', () => {
-      expect(pgTypeToTsType('jsonb')).toBe('Record<string, unknown>');
-    });
-
-    it('should return unknown for unsupported types', () => {
-      expect(pgTypeToTsType('unknown_type')).toBe('unknown');
-    });
-  });
-
   describe('castToBooleanArray', () => {
     it('should convert array of booleans', () => {
       expect(castToBooleanArray([true, false, true])).toEqual([true, false, true]);
@@ -239,25 +204,6 @@ describe('PostgresHelper', () => {
     });
   });
 
-  describe('castToDatetimeArray', () => {
-    it('should convert array of dates', () => {
-      const dates = [new Date('2024-01-01'), new Date('2024-01-02')];
-      const result = castToDatetimeArray(dates);
-      expect(result.length).toBe(2);
-      expect(result[0]).toBeInstanceOf(Date);
-    });
-
-    it('should convert array of date strings', () => {
-      const result = castToDatetimeArray(['2024-01-01', '2024-01-02']);
-      expect(result.length).toBe(2);
-      expect(result[0]).toBeInstanceOf(Date);
-    });
-
-    it('should return empty array for null/undefined', () => {
-      expect(castToDatetimeArray(null)).toEqual([]);
-      expect(castToDatetimeArray(undefined)).toEqual([]);
-    });
-  });
 
   describe('Immediate value generators', () => {
     it('Now() should return NOW() SQL', () => {
@@ -297,16 +243,6 @@ describe('PostgresHelper', () => {
       expect(result.value).toBe('ARRAY[1,2]::BIGINT[]');
     });
 
-    it('pgNumericArray should generate numeric array', () => {
-      const result = pgNumericArray([1.5, 2.5, null]);
-      expect(result.value).toBe('ARRAY[1.5,2.5,NULL]::NUMERIC[]');
-    });
-
-    it('pgNumericArray should handle empty array', () => {
-      const result = pgNumericArray([]);
-      expect(result.value).toBe('ARRAY[]::NUMERIC[]');
-    });
-
     it('pgStringArray should generate string array', () => {
       const result = pgStringArray(['a', 'b', 'c']);
       expect(result.value).toBe("ARRAY['a','b','c']::TEXT[]");
@@ -322,17 +258,6 @@ describe('PostgresHelper', () => {
       expect(result.value).toBe('ARRAY[]::TEXT[]');
     });
 
-    it('pgDateArray should generate timestamp array', () => {
-      const dates = [new Date('2024-01-01T00:00:00Z'), new Date('2024-01-02T00:00:00Z')];
-      const result = pgDateArray(dates);
-      expect(result.value).toContain('ARRAY[');
-      expect(result.value).toContain('::TIMESTAMP[]');
-    });
-
-    it('pgDateArray should handle empty array', () => {
-      const result = pgDateArray([]);
-      expect(result.value).toBe('ARRAY[]::TIMESTAMP[]');
-    });
   });
 
   describe('Time calculation helpers', () => {
@@ -343,35 +268,12 @@ describe('PostgresHelper', () => {
 
     it('DayAfter should generate day interval', () => {
       const result = DayAfter(7);
-      expect(result.value).toBe("NOW() + INTERVAL '7 day'");
+      expect([result.func, result.values]).toEqual(['NOW() + ?::interval', ['7 day']]);
     });
 
     it('DayAfter should support custom interval', () => {
-      const params: unknown[] = [];
-      expect(DayAfter(2, 'week').compile(params)).toBe('NOW() + ?::interval');
-      expect(params).toEqual(['2 week']);
-    });
-  });
-
-  describe('empty2null', () => {
-    it('should convert empty string to NULL', () => {
-      // `empty2null` returns its input OR a DBImmediateValue, so the branch is asserted before its value
-      // (the old spelling read `.value` off the union — which the collapsed `unknown` return type hid).
-      const result = empty2null('');
-      expect(result).toBeInstanceOf(DBImmediateValue);
-      expect((result as DBImmediateValue).value).toBe('NULL');
-    });
-
-    it('should convert undefined to NULL', () => {
-      const result = empty2null(undefined);
-      expect(result).toBeInstanceOf(DBImmediateValue);
-      expect((result as DBImmediateValue).value).toBe('NULL');
-    });
-
-    it('should pass through non-empty values', () => {
-      expect(empty2null('test')).toBe('test');
-      expect(empty2null(123)).toBe(123);
-      expect(empty2null(null)).toBe(null);
+      const result = DayAfter(2, 'week');
+      expect([result.func, result.values]).toEqual(['NOW() + ?::interval', ['2 week']]);
     });
   });
 

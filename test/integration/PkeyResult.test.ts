@@ -36,7 +36,7 @@ const skipIntegrationTests = process.env.SKIP_INTEGRATION_TESTS === '1';
 
 @model('users')
 class UserModel extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.text() name?: string;
   @column.text() email?: string;
   @column.boolean() is_active?: boolean;
@@ -55,8 +55,8 @@ const User = UserModel as typeof UserModel & ColumnsOf<UserModel>;
 
 @model('post_tags')
 class PostTagModel extends DBModel {
-  @column.number({ primaryKey: true }) post_id?: number;
-  @column.number({ primaryKey: true }) tag_id?: number;
+  @column.bigint({ primaryKey: true }) post_id?: bigint;
+  @column.bigint({ primaryKey: true }) tag_id?: bigint;
   @column.datetime() created_at?: string;
 }
 const PostTag = PostTagModel as typeof PostTagModel & ColumnsOf<PostTagModel>;
@@ -88,7 +88,8 @@ async function setupTestPostsForTags() {
 // Tests
 // ============================================
 
-describe.skipIf(skipIntegrationTests)('PkeyResult - create/createMany', () => {
+// @verifies CRUD-2-01, FR-009-01
+describe.skipIf(skipIntegrationTests)('PkeyResult on postgres - create/createMany', () => {
   beforeAll(() => {
     DBModel.setConfig(testConfig);
   });
@@ -129,7 +130,7 @@ describe.skipIf(skipIntegrationTests)('PkeyResult - create/createMany', () => {
       expect(result!.key[0].columnName).toBe('id');
       expect(result!.values).toHaveLength(1);
       expect(result!.values[0]).toHaveLength(1);
-      expect(typeof result!.values[0][0]).toBe('number');
+      expect(typeof result!.values[0][0]).toBe('bigint');
     });
   });
 
@@ -158,12 +159,13 @@ describe.skipIf(skipIntegrationTests)('PkeyResult - create/createMany', () => {
       // Each value array should have 1 element (single PK)
       result!.values.forEach(v => {
         expect(v).toHaveLength(1);
-        expect(typeof v[0]).toBe('number');
+        expect(typeof v[0]).toBe('bigint');
       });
     });
   });
 });
 
+// @verifies CRUD-2-01, CRUD-3, CRUD-3-01
 describe.skipIf(skipIntegrationTests)('PkeyResult - update', () => {
   beforeAll(() => {
     DBModel.setConfig(testConfig);
@@ -213,6 +215,7 @@ describe.skipIf(skipIntegrationTests)('PkeyResult - update', () => {
   });
 });
 
+// @verifies CRUD-6-01, CRUD-2-01, CRUD-7-01
 describe.skipIf(skipIntegrationTests)('PkeyResult - updateMany', () => {
   beforeAll(() => {
     DBModel.setConfig(testConfig);
@@ -288,6 +291,7 @@ describe.skipIf(skipIntegrationTests)('PkeyResult - updateMany', () => {
   });
 });
 
+// @verifies CRUD-2-01, CRUD-3, CRUD-3-01
 describe.skipIf(skipIntegrationTests)('PkeyResult - delete', () => {
   beforeAll(() => {
     DBModel.setConfig(testConfig);
@@ -336,6 +340,7 @@ describe.skipIf(skipIntegrationTests)('PkeyResult - delete', () => {
   });
 });
 
+// @verifies CRUD-1-01, CRUD-7-01
 describe.skipIf(skipIntegrationTests)('PkeyResult - findById', () => {
   beforeAll(() => {
     DBModel.setConfig(testConfig);
@@ -404,6 +409,7 @@ describe.skipIf(skipIntegrationTests)('PkeyResult - findById', () => {
   });
 });
 
+// @verifies CRUD-1-01, CRUD-2-01
 describe.skipIf(skipIntegrationTests)('PkeyResult - Composite Primary Key', () => {
   beforeAll(() => {
     DBModel.setConfig(testConfig);
@@ -456,6 +462,7 @@ describe.skipIf(skipIntegrationTests)('PkeyResult - Composite Primary Key', () =
   });
 });
 
+// @verifies CRUD-2-01, CRUD-1-01
 describe.skipIf(skipIntegrationTests)('PkeyResult - Round-trip workflow', () => {
   beforeAll(() => {
     DBModel.setConfig(testConfig);

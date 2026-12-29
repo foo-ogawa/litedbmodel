@@ -3,9 +3,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { DBConditions, DBOrConditions, and, or } from '../../src/DBConditions';
+import { DBConditions } from '../../src/DBConditions';
 import { DBBoolValue, DBNullValue, DBArrayValue, DBDynamicValue } from '../../src/DBValues';
 
+// @verifies COND-1-01, COND-3, COND-8, COND-10-1
 describe('DBConditions', () => {
   describe('compile', () => {
     it('should compile simple equality condition', () => {
@@ -149,11 +150,10 @@ describe('DBConditions', () => {
       expect(params).toEqual([1, 2, 3]);
     });
 
-    it('should expand an EMPTY `IN (?)` list to `IN (NULL)` (valid, matches nothing; no params)', () => {
-      const cond = new DBConditions({ 'status IN (?)': [] });
+    it('should expand an EMPTY `IN (?)` or `NOT IN (?)` list to `(NULL)` (valid, matches nothing; no params)', () => {
       const params: unknown[] = [];
-      const sql = cond.compile(params);
-      expect(sql).toBe('status IN (NULL)');
+      expect(new DBConditions({ 'status IN (?)': [] }).compile(params)).toBe('status IN (NULL)');
+      expect(new DBConditions({ 'status NOT IN (?)': [] }).compile(params)).toBe('status NOT IN (NULL)');
       expect(params).toEqual([]);
     });
 
@@ -178,9 +178,9 @@ describe('DBConditions', () => {
     });
   });
 
-  describe('DBOrConditions', () => {
+  describe('OR conditions', () => {
     it('should compile with OR operator', () => {
-      const cond = new DBOrConditions({ status: 'active', role: 'admin' });
+      const cond = new DBConditions({ status: 'active', role: 'admin' }, 'OR');
       const params: unknown[] = [];
       const sql = cond.compile(params);
 
@@ -193,7 +193,7 @@ describe('DBConditions', () => {
     it('should handle nested conditions with __ prefix', () => {
       const cond = new DBConditions({
         user_id: 1,
-        __or1: new DBOrConditions({ status: 'active', status2: 'pending' }),
+        __or1: new DBConditions({ status: 'active', status2: 'pending' }, 'OR'),
       });
       const params: unknown[] = [];
       const sql = cond.compile(params);
@@ -204,7 +204,7 @@ describe('DBConditions', () => {
 
     it('should handle add method', () => {
       const cond = new DBConditions({ user_id: 1 });
-      cond.add(new DBOrConditions({ status: 'active', role: 'admin' }), 'AND');
+      cond.add(new DBConditions({ status: 'active', role: 'admin' }, 'OR'), 'AND');
 
       const params: unknown[] = [];
       const sql = cond.compile(params);
@@ -214,22 +214,5 @@ describe('DBConditions', () => {
     });
   });
 
-  describe('helper functions', () => {
-    it('and() should create AND conditions', () => {
-      const cond = and({ id: 1, name: 'test' });
-      const params: unknown[] = [];
-      const sql = cond.compile(params);
-
-      expect(sql).toBe('id = ? AND name = ?');
-    });
-
-    it('or() should create OR conditions', () => {
-      const cond = or({ id: 1, name: 'test' });
-      const params: unknown[] = [];
-      const sql = cond.compile(params);
-
-      expect(sql).toBe('id = ? OR name = ?');
-    });
-  });
 });
 

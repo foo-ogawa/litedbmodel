@@ -16,6 +16,7 @@ declare(strict_types=1);
  *
  * @return array<string,mixed>
  */
+// @implements BENCH-1
 function lm_bench_load_setup(string $dialect): array
 {
     $path = __DIR__ . '/../benchmark/crosslang/.setup/' . $dialect . '.json';
@@ -36,10 +37,14 @@ function lm_bench_load_setup(string $dialect): array
  * @param mixed $value
  * @return mixed
  */
+// @implements BENCH-1
 function lm_bench_resolve_it($value, int $it)
 {
     if (is_string($value)) {
         return str_replace('{it}', (string) $it, $value);
+    }
+    if (is_int($value[0] ?? null)) { // a list of numbers has one for each iteration
+        return $value[($it + count($value) - 1) % count($value)];
     }
     if (is_array($value)) {
         return array_map(static fn ($v) => lm_bench_resolve_it($v, $it), $value);
@@ -55,6 +60,7 @@ function lm_bench_resolve_it($value, int $it)
  * @param array<string,mixed> $doc
  * @return array<string,mixed>
  */
+// @implements BENCH-1
 function lm_bench_op_input(array $doc, string $op, int $it): array
 {
     $declared = $doc['inputs'][$op] ?? null;
@@ -69,8 +75,9 @@ function lm_bench_op_input(array $doc, string $op, int $it): array
  * RETURNING itself (every PostgreSQL and SQLite statement, and most MySQL ones).
  *
  * @param array<string,mixed> $doc
- * @return array{writeSql:string,selectSql:string,binds:list<array{kind:string,index?:int}>,lockSql:string,lockBinds:list<array{kind:string,index?:int}>,keyCols:list<string>}|null
+ * @return array{writeSql:string,selectSql:string,binds:list<array{kind:string,index?:int}>,lockSql:string,lockBinds:list<array{kind:string,index?:int}>,keyCols:list<string>,keysAreRows:bool,idColumn:string}|null
  */
+// @implements BENCH-1, BENCH-2
 function lm_bench_recovery(array $doc, string $op, int $index): ?array
 {
     $entries = $doc['recover'][$op] ?? [];
@@ -84,6 +91,7 @@ function lm_bench_recovery(array $doc, string $op, int $index): ?array
  * @param array<string,mixed> $doc
  * @return list<string>
  */
+// @implements BENCH-1
 function lm_bench_batch_columns(array $doc, string $op): array
 {
     $cols = $doc['batchColumns'][$op] ?? null;
@@ -103,10 +111,64 @@ function lm_bench_batch_columns(array $doc, string $op): array
  * `exec()` returns cleanly and only the FOLLOWING statement fails. `query()` + `closeCursor()` frees the
  * result set (a no-op for the DDL/DML statements that return none), leaving the connection ready.
  */
+// @implements BENCH-1
 function lm_bench_seed_apply(\PDO $pdo, string $sql): void
 {
     $stmt = $pdo->query($sql);
     if ($stmt instanceof \PDOStatement) {
         $stmt->closeCursor();
     }
+}
+
+/**
+ * The CRC-32 of what a read returned: a line for each row (`name=value`, tab-separated, `\N` for a NULL), followed by
+ * those of its relations. Each list is sorted, for a read may leave the order of equal rows to the database. Every cell of every
+ * language prints it in its proof line, so run-cells.sh sees that all returned the same values, each under its parent. $levels is how many
+ * relations, one in another, the read has.
+ */
+// @implements BENCH-1
+function lm_bench_digest(mixed $result, int $levels = 2): string
+{
+    // Every column a read of the bench returns, in the order a row is written.
+    $columns = ['tenantid', 'id', 'commentid', 'postid', 'userid', 'email', 'name', 'title', 'content', 'published', 'authorid', 'body', 'createdat'];
+    $text = static function (mixed $row, int $levels) use (&$text, $columns): string {
+        if (is_array($row)) {
+            $rows = array_map(static fn (mixed $r): string => $text($r, $levels), $row);
+            sort($rows, SORT_STRING);
+
+            return implode('', $rows);
+        }
+        if ($row === null) {
+            return '';
+        }
+        $own = [];
+        foreach (get_object_vars($row) as $name => $value) {
+            $own[strtolower(str_replace('_', '', $name))] = $value;
+        }
+        $cells = [];
+        foreach ($columns as $name) {
+            if (array_key_exists($name, $own)) {
+                $cells[] = $name . '=' . ($own[$name] ?? '\\N');
+            }
+        }
+
+        $line = implode("\t", $cells) . "\n";
+        foreach ($levels > 0 ? ['posts', 'comments'] : [] as $relation) {
+            $line .= $text(method_exists($row, $relation) ? $row->{$relation}() : $own[$relation] ?? null, $levels - 1);
+        }
+
+        return $line;
+    };
+
+    return hash('crc32b', $text($result, $levels));
+}
+
+/** The CRC-32 of what a write left in the database: the lines the `written` statement of the setup doc reads, sorted. */
+// @implements BENCH-1
+function lm_bench_written_digest(\PDO $pdo, array $doc): string
+{
+    $lines = $pdo->query($doc['written'])->fetchAll(\PDO::FETCH_COLUMN);
+    sort($lines, SORT_STRING);
+
+    return hash('crc32b', implode('', array_map(static fn (string $line): string => $line . "\n", $lines)));
 }

@@ -5,20 +5,12 @@ declare(strict_types=1);
 namespace LiteDbModel\Runtime;
 
 /**
- * litedbmodel v2 SCP — the SHARED relation-grouping CORE (#141), PHP port.
+ * The grouping of a relation: the keys its children are read by, and the children of each parent (TS
+ * `src/scp/grouping.ts`). Nothing here touches SQL or a driver.
  *
- * The ONE implementation of relation key-identity + dedupe + parent grouping over `\stdClass`
- * record rows, behaviour-identical to the TS SSoT `src/scp/grouping.ts` (and the Rust port
- * `rust/litedbmodel_runtime/src/grouping.rs`). It is consumed by BOTH relation surfaces so there
- * is a single source of truth (no duplicated grouping logic):
- *
- *   - the EAGER graph — the op-independent `pluck` / `group` leaves ({@link Leaves});
- *   - already-fetched rows, grouped over the SAME algorithm,
- *     which groups already-fetched rows over the SAME core.
- *
- * Nothing here touches SQL or a driver: it is pure in-memory grouping over already-fetched rows
- * (`\stdClass` records). Ordered TUPLE keys are supported (composite keys), matching TS.
+ * @internal
  */
+// @implements REL-1
 final class Grouping
 {
     /**
@@ -31,9 +23,10 @@ final class Grouping
     /**
      * Mirror TS `String(v)` for the key-identity used by dedupe + grouping: bool → 'true'/'false',
      * a whole float prints as an integer (a scanned INT column arrives as a whole float / int),
-     * a fractional float its default string form, string/int verbatim. A null key is dropped before
+     * a fractional float the digits that read back as it, string/int verbatim. A null key is dropped before
      * it is ever stringified, so it never affects a grouping result.
      */
+    // @implements REL-1
     private static function stringifyKey(mixed $v): string
     {
         if (is_bool($v)) {
@@ -48,121 +41,129 @@ final class Grouping
             if ($v === floor($v) && $v >= -9223372036854775808.0 && $v < 9223372036854775808.0) {
                 return (string) (int) $v;
             }
-            return (string) $v;
+            return StaticBundle::floatText($v);
         }
         return (string) $v;
     }
 
     /**
-     * The stringified key identity for dedupe/grouping. Single scalar → its `String(v)` rendering;
-     * a tuple → the renderings joined by a single space (mirror of TS `keyIdentity`).
-     *
-     * @param list<mixed> $values
+     * The identity of a key: a value, or for a composite key a pair of them (`a`, `b`, either again a pair). Null where
+     * any of them is null.
      */
-    public static function keyIdentity(array $values): string|int
+    // @implements REL-1
+    public static function identity(mixed $key): string|int|null
     {
-        // A single-column key — every hasMany/belongsTo FK — rides as the CELL. PHP array keys are int or
-        // string and an integer-like string is cast to the int, so `1` and `"1"` land in one bucket exactly
-        // as the rendering did; an int key skips the string conversion entirely. Two columns concatenate
-        // directly. Only a wider key pays `array_map` + `implode`, and no relation uses one.
-        $n = count($values);
-        if ($n === 1) {
-            $v = $values[0];
-            return is_int($v) ? $v : self::stringifyKey($v);
+        if ($key === null || is_int($key)) {
+            return $key;
         }
-        if ($n === 2) {
-            return self::stringifyKey($values[0]) . self::KEY_SEP . self::stringifyKey($values[1]);
+        if (!is_object($key)) {
+            return self::stringifyKey($key);
         }
-        return implode(self::KEY_SEP, array_map([self::class, 'stringifyKey'], $values));
+        $a = self::identity($key->a);
+        $b = self::identity($key->b);
+        return $a === null || $b === null ? null : $a . self::KEY_SEP . $b;
     }
 
     /**
-     * The deduped, non-null key TUPLES of `$rows` over `$keyCols` (insertion order preserved —
-     * deterministic). A tuple is dropped if ANY of its key columns is absent/null (no partial
-     * keys); deduped on the stringified tuple identity. Port of TS `dedupeKeyTuples`.
+     * The keys, each once, without null, in the order they appear.
      *
-     * @param list<\stdClass> $rows
-     * @param list<string> $keyCols
-     * @return list<list<mixed>>
+     * @template K
+     * @param list<K|null> $keys
+     * @return list<K>
      */
-    public static function dedupeKeyTuples(array $rows, array $keyCols): array
+    // @implements REL-1
+    public static function distinct(array $keys): array
     {
         $seen = [];
-        $out = [];
-        foreach ($rows as $r) {
-            $tuple = self::tupleOrNull($r, $keyCols);
-            if ($tuple === null) {
-                continue;
+        foreach ($keys as $key) {
+            $id = is_int($key) ? $key : self::identity($key);
+            if ($id !== null) {
+                $seen[$id] ??= $key;
             }
-            $id = self::keyIdentity($tuple);
-            if (isset($seen[$id])) {
-                continue;
-            }
-            $seen[$id] = true;
-            $out[] = $tuple;
         }
-        return $out;
+        return array_values($seen);
     }
 
     /**
-     * Group `$children` by their `$fkCols` tuple identity (a null/absent key drops the child).
-     * Child order within a bucket is the input order. Port of TS `groupByKey`.
+     * The children of each key, by its {@see identity()}.
      *
-     * @param list<\stdClass> $children
-     * @param list<string> $fkCols
-     * @return array<string, list<\stdClass>>
+     * @template C of object
+     * @param list<C> $children
+     * @param list<mixed> $keys the key of each child
+     * @return array<string|int, list<C>>
      */
-    public static function groupByKey(array $children, array $fkCols): array
+    // @implements REL-1
+    public static function byKey(array $children, array $keys): array
     {
         $byKey = [];
-        foreach ($children as $c) {
-            $tuple = self::tupleOrNull($c, $fkCols);
-            if ($tuple === null) {
-                continue;
+        foreach ($keys as $i => $key) {
+            $id = is_int($key) ? $key : self::identity($key);
+            if ($id !== null) {
+                $byKey[$id][] = $children[$i];
             }
-            $byKey[self::keyIdentity($tuple)][] = $c;
         }
         return $byKey;
     }
 
     /**
-     * Distribute grouped children onto ONE parent per cardinality (port of TS `attachToParent`):
-     * `$single === false` (hasMany) → the child list ([] when none); `$single === true`
-     * (belongsTo/hasOne) → the single child (or null). Keyed by the parent's `$pkCols` tuple
-     * identity; a null/absent parent key matches nothing ([]/null).
+     * The `keysToMatch` leaf: the `$keys` to ask the database about, which of its keys are equal to them: all, when a child has a
+     * key that is written as none of them is; else, with `$always`, those without a child; else none.
      *
-     * @param list<string> $pkCols
-     * @param array<string, list<\stdClass>> $byKey
-     * @return list<\stdClass>|\stdClass|null
+     * @template K
+     * @param list<K> $keys
+     * @param list<K|null> $childKeys
+     * @return list<K>
      */
-    public static function attachToParent(\stdClass $parent, array $pkCols, array $byKey, bool $single): mixed
+    // @implements REL-1
+    public static function keysToMatch(array $keys, array $childKeys, bool $always): array
     {
-        $tuple = self::tupleOrNull($parent, $pkCols);
-        $rows = $tuple === null ? null : ($byKey[self::keyIdentity($tuple)] ?? null);
-        if (!$single) {
-            return $rows ?? [];
+        $asked = [];
+        foreach ($keys as $key) {
+            $asked[self::identity($key)] = $key;
         }
-        return ($rows !== null && count($rows) > 0) ? $rows[0] : null;
+        $known = $asked;
+        foreach ($childKeys as $key) {
+            $id = self::identity($key);
+            if ($id === null) {
+                continue;
+            }
+            if (!array_key_exists($id, $known)) {
+                return $keys;
+            }
+            unset($asked[$id]);
+        }
+        return $always && count($asked) < count($known) ? array_values($asked) : [];
     }
 
     /**
-     * The ordered key TUPLE of `$row` over `$cols`, or null if ANY column is absent/null (the TS
-     * `v === undefined || v === null` drop). `$row->{$c} ?? null` coalesces both an ABSENT property
-     * and a present-null to null, matching the TS drop.
+     * The `$children` in their order and the key of each, and each once more with every other key of `$asked` the database
+     * takes for equal to its own: `$equal` has the number of the key in `$asked`, from 1, and the key of a child.
      *
-     * @param list<string> $cols
-     * @return list<mixed>|null
+     * @template C of object
+     * @param list<C> $children
+     * @param list<mixed> $childKeys
+     * @param list<mixed> $asked
+     * @param list<object{a: int, b: mixed}> $equal
+     * @return array{list<C>, list<mixed>}
      */
-    private static function tupleOrNull(\stdClass $row, array $cols): ?array
+    // @implements REL-1
+    public static function withEqualKeys(array $children, array $childKeys, array $asked, array $equal): array
     {
-        $tuple = [];
-        foreach ($cols as $c) {
-            $v = $row->{$c} ?? null;
-            if ($v === null) {
-                return null;
+        $others = [];
+        foreach ($equal as $pair) {
+            [$id, $key] = [self::identity($pair->b), $asked[$pair->a - 1]];
+            if (self::identity($key) !== $id) {
+                $others[$id][$pair->a] = $key;
             }
-            $tuple[] = $v;
         }
-        return $tuple;
+        $found = $keys = [];
+        foreach ($childKeys as $i => $key) {
+            $id = self::identity($key);
+            foreach ([$key, ...array_values($id === null ? [] : $others[$id] ?? [])] as $of) {
+                $found[] = $children[$i];
+                $keys[] = $of;
+            }
+        }
+        return [$found, $keys];
     }
 }

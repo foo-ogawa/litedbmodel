@@ -4,10 +4,10 @@ The python mirror of the TS ``test/integration/ConnectionRouting.test.ts`` (#87)
 of ``connection_for(intent)``'s resolution (design §3 steps 2-4) on the Phase A/B exec-context seam,
 against REAL databases, with a faithful-mutation RED proof for every claim:
 
-  C1 reader/writer separation + writer-sticky + withWriter
+  C1 reader/writer separation + the writer of a scope + withWriter
     - a READ → the READER pool; a WRITE → the WRITER pool (recording pools capture the split);
-    - after a committed transaction, an in-window read → the WRITER (read-your-writes, injectable
-      clock), then back to the READER after expiry;
+    - after a committed transaction, the reads of the scope → the WRITER (read-your-writes) to its end,
+      and the next scope starts on the READER;
     - with_writer(fn) forces the WRITER for reads in its scope, and REJECTS a write (read-only).
   C2 multi-DB connection registry + name→connection routing (PG = A, MySQL = B)
     - an untagged statement → DB A (default); a "B"-tagged statement → DB B — live cross-DB;
@@ -39,25 +39,25 @@ import pytest
 
 from litedbmodel_runtime import (
     ConnectionConfig,
-    ConnectionRegistry,
     ConnectionSetup,
     RoutingConfig,
     TransactionOptions,
     WriteInReadOnlyContextError,
-    WriterStickyClock,
     build_routing_config,
-    check_write_allowed_ambient,
-    configured_pool,
-    execute,
     mysql_pool_factory,
     pg_pool_factory,
-    reader_writer_pair,
-    resolve_connection_config,
-    run,
-    run_guarded,
     transaction,
     with_writer,
 )
+from litedbmodel_runtime.connection_routing import (
+    ConnectionRegistry,
+    ReaderWriterPools,
+    ConnectionRegistryBuilder,
+    single_pool_pair,
+    resolve_connection_config,
+)
+from litedbmodel_runtime.exec_context import check_write, execute, run
+from guarded_write import run_guarded
 from litedbmodel_runtime.connection_routing import ConnectionPool, RawConnectionPool
 from litedbmodel_runtime.driver import _ConnectionPool, _dollar_to_pyformat, _qmark_to_pyformat
 from litedbmodel_runtime.exec_context import ExecutionContext, MiddlewareChain, StatementIntent, current_context
@@ -190,10 +190,13 @@ def _setup_my():
 
 
 # ════════════════════════════════════════════════════════════════════════════════
-# C1 — reader/writer separation + writer-sticky + withWriter
+# C1 — reader/writer separation + the writer of a scope + withWriter
 # ════════════════════════════════════════════════════════════════════════════════
 
 
+# @verifies RW-1-01
+@pytest.mark.no_ambient_scope
+@pytest.mark.scope_per_call
 def test_c1_reader_writer_split():
     raw = _setup_pg()
     try:
@@ -201,8 +204,7 @@ def test_c1_reader_writer_split():
         reader = _RecordingPool(_pg_pool(raw), "reader", log)
         writer = _RecordingPool(_pg_pool(raw), "writer", log)
         routing = RoutingConfig(
-            ConnectionRegistry.from_default(reader_writer_pair(reader, writer)).build(),
-            WriterStickyClock(use_writer_after_transaction=False),
+            ConnectionRegistryBuilder().add("default", ReaderWriterPools(reader, writer)).build(),
         )
         ctx = _ctx(routing)
 
@@ -214,7 +216,7 @@ def test_c1_reader_writer_split():
         # MUTATION (RED): collapse reader/writer to ONE pool → both statements land on it.
         mlog = []
         solo = _RecordingPool(_pg_pool(raw), "solo", mlog)
-        mctx = _ctx(RoutingConfig(ConnectionRegistry.from_default(reader_writer_pair(solo, solo)).build(), WriterStickyClock(use_writer_after_transaction=False)))
+        mctx = _ctx(RoutingConfig(ConnectionRegistryBuilder().add("default", ReaderWriterPools(solo, solo)).build()))
         execute(mctx, "SELECT 1 AS one", [], StatementIntent(write=False))
         run(mctx, "INSERT INTO %s (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING" % TBL, [1, "a"], StatementIntent(write=True))
         assert mlog == ["solo", "solo"]  # split was load-bearing
@@ -222,80 +224,51 @@ def test_c1_reader_writer_split():
         raw.close()
 
 
-def test_c1_writer_sticky_after_commit():
+# @verifies RW-2
+@pytest.mark.no_ambient_scope
+def test_c1_a_scope_that_used_the_writer_reads_from_it_to_its_end_and_the_next_starts_on_the_reader():
+    from litedbmodel_runtime.driver import run_in_connection_scope
+
     raw = _setup_pg()
     try:
         log = []
-        clock = {"t": 1_000_000}
         reader = _RecordingPool(_pg_pool(raw), "reader", log)
         writer = _RecordingPool(_pg_pool(raw), "writer", log)
-        sticky = WriterStickyClock(use_writer_after_transaction=True, writer_sticky_duration=5000, now=lambda: clock["t"])
-        ctx = _ctx(RoutingConfig(ConnectionRegistry.from_default(reader_writer_pair(reader, writer)).build(), sticky))
+        ctx = _ctx(RoutingConfig(ConnectionRegistryBuilder().add("default", ReaderWriterPools(reader, writer)).build()))
 
-        execute(ctx, "SELECT 1", [], StatementIntent(write=False))
-        assert log[-1] == "reader"  # sticky not armed
+        def writes_then_reads():
+            execute(ctx, "SELECT 1", [], StatementIntent(write=False))
+            assert log[-1] == "reader"
+            transaction(
+                ctx,
+                lambda: run_guarded(current_context(ctx), "INSERT INTO %s (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING" % TBL, [2, "b"], "INSERT"),
+                TransactionOptions(),
+                "postgres",
+            )
+            execute(ctx, "SELECT 1", [], StatementIntent(write=False))
+            assert log[-1] == "writer"
+            time.sleep(0.05)
+            execute(ctx, "SELECT 1", [], StatementIntent(write=False))
+            assert log[-1] == "writer"
 
-        # Commit a tx → arms the sticky clock.
-        transaction(
-            ctx,
-            lambda: run_guarded(ctx, "INSERT INTO %s (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING" % TBL, [2, "b"], "INSERT"),
-            TransactionOptions(),
-            "postgres",
-        )
-
-        clock["t"] += 100  # within the 5s window → WRITER (read-your-writes)
-        execute(ctx, "SELECT 1", [], StatementIntent(write=False))
-        assert log[-1] == "writer"
-
-        clock["t"] += 6000  # window elapsed → back to READER
-        execute(ctx, "SELECT 1", [], StatementIntent(write=False))
-        assert log[-1] == "reader"
-
-        # #134 — PER-TRANSACTION opt-out on the SAME globally-sticky ctx: this commit does NOT arm the
-        # clock, so the immediately-following read still goes to the READER. The very next tx, with the
-        # option left at its default, DOES arm it — proving the suppression is per-tx, not a teardown.
-        transaction(
-            ctx,
-            lambda: run_guarded(ctx, "INSERT INTO %s (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING" % TBL, [4, "d"], "INSERT"),
-            TransactionOptions(use_writer_after_transaction=False),
-            "postgres",
-        )
-        clock["t"] += 100
-        execute(ctx, "SELECT 1", [], StatementIntent(write=False))
-        assert log[-1] == "reader"  # per-tx opt-out ⇒ sticky NOT armed
-        transaction(
-            ctx,
-            lambda: run_guarded(ctx, "INSERT INTO %s (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING" % TBL, [5, "e"], "INSERT"),
-            TransactionOptions(),
-            "postgres",
-        )
-        clock["t"] += 100
-        execute(ctx, "SELECT 1", [], StatementIntent(write=False))
-        assert log[-1] == "writer"  # the default still arms stickiness on the SAME ctx
-        clock["t"] += 6000  # let the window elapse again
-
-        # MUTATION (RED): sticky OFF → the in-window post-commit read lands on the READER.
-        mlog = []
-        mclock = {"t": 2_000_000}
-        mreader = _RecordingPool(_pg_pool(raw), "reader", mlog)
-        mwriter = _RecordingPool(_pg_pool(raw), "writer", mlog)
-        mctx = _ctx(RoutingConfig(ConnectionRegistry.from_default(reader_writer_pair(mreader, mwriter)).build(), WriterStickyClock(use_writer_after_transaction=False, now=lambda: mclock["t"])))
-        transaction(mctx, lambda: run_guarded(mctx, "INSERT INTO %s (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING" % TBL, [3, "c"], "INSERT"), TransactionOptions(), "postgres")
-        mlog.clear()  # ignore the tx's own writer acquisitions
-        mclock["t"] += 100
-        execute(mctx, "SELECT 1", [], StatementIntent(write=False))
-        assert mlog == ["reader"]  # sticky off ⇒ read-your-writes lost
+        run_in_connection_scope(writes_then_reads)
+        log.clear()
+        run_in_connection_scope(lambda: execute(ctx, "SELECT 1", [], StatementIntent(write=False)))
+        assert log == ["reader"]
     finally:
         raw.close()
 
 
-def test_c1_with_writer_scope():
+# @verifies RW-3, RW-3-01, FR-036-05
+@pytest.mark.no_ambient_scope
+@pytest.mark.scope_per_call
+def test_c1_with_writer_scope_postgres():
     raw = _setup_pg()
     try:
         log = []
         reader = _RecordingPool(_pg_pool(raw), "reader", log)
         writer = _RecordingPool(_pg_pool(raw), "writer", log)
-        ctx = _ctx(RoutingConfig(ConnectionRegistry.from_default(reader_writer_pair(reader, writer)).build(), WriterStickyClock(use_writer_after_transaction=False)))
+        ctx = _ctx(RoutingConfig(ConnectionRegistryBuilder().add("default", ReaderWriterPools(reader, writer)).build()))
 
         def read_in_scope():
             rows = execute(ctx, "SELECT 1 AS one", [], StatementIntent(write=False))
@@ -310,7 +283,7 @@ def test_c1_with_writer_scope():
 
         # A write inside with_writer is REJECTED (read-your-writes scope is read-only) — v1 parity.
         def reject_body():
-            check_write_allowed_ambient("INSERT", "X")
+            check_write(ctx, "INSERT", "X")
 
         with pytest.raises(WriteInReadOnlyContextError):
             with_writer(reject_body)
@@ -406,102 +379,104 @@ def _run_threads(targets, timeout=60):
     return results
 
 
-def test_c1_writer_sticky_is_per_thread_live():
-    """Writer-sticky is read-your-writes for the thread that committed. One thread commits and then reads
-    (→ WRITER, and it sees its row); five other threads, alive at the same time, read inside that same
-    sticky window (→ READER, each of them). On PG and on MySQL, with two distinct pools."""
-    for name, d in _DIALECTS.items():
-        raw = d["setup"]()
-        try:
-            tlog = _ThreadLog()
-            reader = _RecordingPool(d["pool"](raw), "reader", tlog)
-            writer = _RecordingPool(d["pool"](raw), "writer", tlog)
-            # A 60s window: every read below happens inside it, however slow the machine.
-            sticky = WriterStickyClock(use_writer_after_transaction=True, writer_sticky_duration=60_000)
-            ctx = _ctx(RoutingConfig(ConnectionRegistry.from_default(reader_writer_pair(reader, writer)).build(), sticky))
-            readers = ["reader-%d" % i for i in range(5)]
-            started = threading.Barrier(1 + len(readers), timeout=30)
-            committed = threading.Event()
-            read_done = threading.Barrier(1 + len(readers), timeout=30)
+# @verifies REQ-3, RW-2-01, FR-018-03
+@pytest.mark.parametrize("name", list(_DIALECTS))
+def test_c1_the_writer_of_a_request_is_per_thread_live(name):
+    """The writer a request used is read-your-writes for the thread that committed. One thread commits and then reads
+    (→ WRITER, and it sees its row); five other threads, each its own request, read at the
+    same time (→ READER, each of them). On PG and on MySQL, with two distinct pools."""
+    d = _DIALECTS[name]
+    raw = d["setup"]()
+    try:
+        tlog = _ThreadLog()
+        reader = _RecordingPool(d["pool"](raw), "reader", tlog)
+        writer = _RecordingPool(d["pool"](raw), "writer", tlog)
+        ctx = _ctx(RoutingConfig(ConnectionRegistryBuilder().add("default", ReaderWriterPools(reader, writer)).build()))
+        readers = ["reader-%d" % i for i in range(5)]
+        started = threading.Barrier(1 + len(readers), timeout=30)
+        committed = threading.Event()
+        read_done = threading.Barrier(1 + len(readers), timeout=30)
 
-            def committer():
+        def committer():
+            started.wait()
+            transaction(ctx, lambda: run_guarded(current_context(ctx), d["insert"], [100, "mine"], "INSERT"), TransactionOptions(), name)
+            committed.set()
+            first = execute(ctx, d["select_val"], [100], _READ)
+            first_pool = tlog.last("committer")
+            read_done.wait()  # the other threads have read inside the window
+            later = execute(ctx, d["select_val"], [100], _READ)
+            return first, first_pool, later, tlog.last("committer")
+
+        def other(me):
+            def body():
                 started.wait()
-                transaction(ctx, lambda: run_guarded(current_context(ctx), d["insert"], [100, "mine"], "INSERT"), TransactionOptions(), name)
-                committed.set()
-                first = execute(ctx, d["select_val"], [100], _READ)
-                first_pool = tlog.last("committer")
-                read_done.wait()  # the other threads have read inside the window
-                later = execute(ctx, d["select_val"], [100], _READ)
-                return first, first_pool, later, tlog.last("committer")
+                assert committed.wait(30)
+                execute(ctx, "SELECT 1 AS one", [], _READ)
+                pool = tlog.last(me)
+                read_done.wait()
+                return pool
 
-            def other(me):
-                def body():
-                    started.wait()
-                    assert committed.wait(30)
-                    execute(ctx, "SELECT 1 AS one", [], _READ)
-                    pool = tlog.last(me)
-                    read_done.wait()
-                    return pool
+            return body
 
-                return body
-
-            res = _run_threads([("committer", committer)] + [(r, other(r)) for r in readers])
-            first, first_pool, later, later_pool = res["committer"]
-            assert (first_pool, later_pool) == ("writer", "writer"), name
-            assert first[0]["val"] == "mine" and later[0]["val"] == "mine", name
-            assert {r: res[r] for r in readers} == {r: "reader" for r in readers}, name
-            assert sticky.is_sticky() is False, name  # the test's own thread never committed
-        finally:
-            raw.close()
+        res = _run_threads([("committer", committer)] + [(r, other(r)) for r in readers])
+        first, first_pool, later, later_pool = res["committer"]
+        assert (first_pool, later_pool) == ("writer", "writer"), name
+        assert first[0]["val"] == "mine" and later[0]["val"] == "mine", name
+        assert {r: res[r] for r in readers} == {r: "reader" for r in readers}, name
+    finally:
+        raw.close()
 
 
-def test_c1_concurrent_transactions_each_own_a_connection():
+# @verifies REQ-1, REQ-2, FR-007-05, FR-007-06
+@pytest.mark.parametrize("name", list(_DIALECTS))
+def test_c1_concurrent_transactions_each_own_a_connection(name):
     """Four threads hold a transaction open at the same time while a fifth runs plain statements. Each
     transaction is on its own server session and sees only its own uncommitted row; the fifth thread's
     statements run on none of those sessions and see none of those rows. After COMMIT every row is
     there. On PG and on MySQL."""
-    for name, d in _DIALECTS.items():
-        raw = d["setup"]()
-        try:
-            ctx = _ctx(RoutingConfig(ConnectionRegistry.single_default(d["pool"](raw)), WriterStickyClock(use_writer_after_transaction=False)))
-            ids = [200, 201, 202, 203]
-            all_open = threading.Barrier(len(ids) + 1, timeout=30)
-            checked = threading.Barrier(len(ids) + 1, timeout=30)
+    d = _DIALECTS[name]
+    raw = d["setup"]()
+    try:
+        ctx = _ctx(RoutingConfig(ConnectionRegistry({"default": single_pool_pair(d["pool"](raw))})))
+        ids = [200, 201, 202, 203]
+        all_open = threading.Barrier(len(ids) + 1, timeout=30)
+        checked = threading.Barrier(len(ids) + 1, timeout=30)
 
-            def tx_thread(my_id):
-                def body():
-                    tx_ctx = current_context(ctx)
-                    run_guarded(tx_ctx, d["insert"], [my_id, "tx"], "INSERT")
-                    sid = execute(tx_ctx, d["session_id"], [], _READ)[0]["sid"]
-                    all_open.wait()  # every transaction is open and has written, none committed
-                    seen = [int(r["id"]) for r in execute(tx_ctx, d["select_ids"], [200, 300], _READ)]
-                    checked.wait()
-                    return sid, seen
-
-                return lambda: transaction(ctx, body, TransactionOptions(), name)
-
-            def outside():
-                assert current_context(ctx) is None  # another thread's tx pin is not visible here
-                all_open.wait()
-                sid = execute(ctx, d["session_id"], [], _READ)[0]["sid"]
-                seen = [int(r["id"]) for r in execute(ctx, d["select_ids"], [200, 300], _READ)]
+        def tx_thread(my_id):
+            def body():
+                tx_ctx = current_context(ctx)
+                run_guarded(tx_ctx, d["insert"], [my_id, "tx"], "INSERT")
+                sid = execute(tx_ctx, d["session_id"], [], _READ)[0]["sid"]
+                all_open.wait()  # every transaction is open and has written, none committed
+                seen = [int(r["id"]) for r in execute(tx_ctx, d["select_ids"], [200, 300], _READ)]
                 checked.wait()
                 return sid, seen
 
-            res = _run_threads([("tx-%d" % i, tx_thread(i)) for i in ids] + [("outside", outside)])
-            tx_sids = [res["tx-%d" % i][0] for i in ids]
-            assert len(set(tx_sids)) == len(ids), "%s: concurrent transactions shared a session: %r" % (name, tx_sids)
-            for i in ids:
-                assert res["tx-%d" % i][1] == [i], "%s: tx %d saw %r" % (name, i, res["tx-%d" % i][1])
-            out_sid, out_seen = res["outside"]
-            assert out_sid not in tx_sids, "%s: a non-tx statement ran on a transaction's connection" % name
-            assert out_seen == [], "%s: a non-tx read saw uncommitted rows %r" % (name, out_seen)
-            committed = [int(r["id"]) for r in execute(ctx, d["select_ids"], [200, 300], _READ)]
-            assert committed == ids, name
-        finally:
-            raw.close()
+            return lambda: transaction(ctx, body, TransactionOptions(), name)
+
+        def outside():
+            assert current_context(ctx) is None  # another thread's tx pin is not visible here
+            all_open.wait()
+            sid = execute(ctx, d["session_id"], [], _READ)[0]["sid"]
+            seen = [int(r["id"]) for r in execute(ctx, d["select_ids"], [200, 300], _READ)]
+            checked.wait()
+            return sid, seen
+
+        res = _run_threads([("tx-%d" % i, tx_thread(i)) for i in ids] + [("outside", outside)])
+        tx_sids = [res["tx-%d" % i][0] for i in ids]
+        assert len(set(tx_sids)) == len(ids), "%s: concurrent transactions shared a session: %r" % (name, tx_sids)
+        for i in ids:
+            assert res["tx-%d" % i][1] == [i], "%s: tx %d saw %r" % (name, i, res["tx-%d" % i][1])
+        out_sid, out_seen = res["outside"]
+        assert out_sid not in tx_sids, "%s: a non-tx statement ran on a transaction's connection" % name
+        assert out_seen == [], "%s: a non-tx read saw uncommitted rows %r" % (name, out_seen)
+        committed = [int(r["id"]) for r in execute(ctx, d["select_ids"], [200, 300], _READ)]
+        assert committed == ids, name
+    finally:
+        raw.close()
 
 
+# @verifies CONF-8
 def test_c1_pool_contention_waits_then_succeeds():
     """More threads than connections: twelve threads (six transactions, six plain reads) on a pool of
     TWO. Every acquire past the second waits for a release and then succeeds — no hang, no lost result,
@@ -510,7 +485,7 @@ def test_c1_pool_contention_waits_then_succeeds():
         d["setup"]().close()  # a fresh table
         raw = d["raw"](size=2)
         try:
-            ctx = _ctx(RoutingConfig(ConnectionRegistry.single_default(d["pool"](raw)), WriterStickyClock(use_writer_after_transaction=False)))
+            ctx = _ctx(RoutingConfig(ConnectionRegistry({"default": single_pool_pair(d["pool"](raw))})))
             peak = {"v": 0}
             lock = threading.Lock()
 
@@ -550,6 +525,7 @@ def test_c1_pool_contention_waits_then_succeeds():
 # ════════════════════════════════════════════════════════════════════════════════
 
 
+# @verifies GEN-6
 def test_c2_multi_db_name_routing():
     pg_raw = _setup_pg()
     my_raw = _setup_my()
@@ -557,8 +533,8 @@ def test_c2_multi_db_name_routing():
         log = []
         a = _RecordingPool(_pg_pool(pg_raw), "A", log)
         b = _RecordingPool(_my_pool(my_raw), "B", log)
-        registry = ConnectionRegistry({"default": reader_writer_pair(a, a), "B": reader_writer_pair(b, b)})
-        ctx = _ctx(RoutingConfig(registry, WriterStickyClock(use_writer_after_transaction=False)))
+        registry = ConnectionRegistry({"default": ReaderWriterPools(a, a), "B": ReaderWriterPools(b, b)})
+        ctx = _ctx(RoutingConfig(registry))
 
         ra = execute(ctx, "SELECT 42 AS n", [], StatementIntent(write=False))
         assert int(ra[0]["n"]) == 42  # untagged → A (PG)
@@ -578,7 +554,7 @@ def test_c2_multi_db_name_routing():
 
         # MUTATION (RED): if routing IGNORED intent.db and used the default (A = PG), the MySQL-placeholder
         # `... WHERE id=?` query sent to PG (which uses $N) would THROW. Force it onto the default pool.
-        forced = _ctx(RoutingConfig(ConnectionRegistry({"default": reader_writer_pair(a, a)}), WriterStickyClock(use_writer_after_transaction=False)))
+        forced = _ctx(RoutingConfig(ConnectionRegistry({"default": ReaderWriterPools(a, a)})))
         with pytest.raises(Exception):
             execute(forced, "SELECT val FROM %s WHERE id=?" % TBL, [200], StatementIntent(write=False))
     finally:
@@ -586,18 +562,22 @@ def test_c2_multi_db_name_routing():
         my_raw.close()
 
 
+# @verifies GEN-6
 def test_c2_missing_name_is_loud():
     pg_raw = _setup_pg()
     try:
         a = _pg_pool(pg_raw)
-        ctx = _ctx(RoutingConfig(ConnectionRegistry.single_default(a), WriterStickyClock(use_writer_after_transaction=False)))
+        ctx = _ctx(RoutingConfig(ConnectionRegistry({"default": single_pool_pair(a)})))
         with pytest.raises(ValueError, match=r"no connection registered under name 'ghost'"):
             execute(ctx, "SELECT 1", [], StatementIntent(write=False, db="ghost"))
     finally:
         pg_raw.close()
 
 
-def test_c2_named_db_tx_pin_takes_precedence_over_routing():
+# @verifies GEN-6, RW-1-01, FR-008-01, FR-036-02
+@pytest.mark.no_ambient_scope
+@pytest.mark.scope_per_call
+def test_c2_named_db_tx_pin_takes_precedence_over_routing_mysql():
     """A NAMED-DB transaction runs entirely on ONE pinned writer connection: every statement in the body
     that belongs to that database resolves the SAME tx-owned connection (the active-tx pin comes first) —
     Phase B unbroken; one naming a DIFFERENT database is rejected instead. A
@@ -616,8 +596,8 @@ def test_c2_named_db_tx_pin_takes_precedence_over_routing():
         rlog, wlog = [], []
         b_reader = _RecordingPool(_my_pool(my_raw), "B-reader", rlog)
         b_writer = _RecordingPool(_my_pool(my_raw), "B-writer", wlog)
-        registry = ConnectionRegistry({"default": reader_writer_pair(_pg_pool(pg_raw), _pg_pool(pg_raw)), "B": reader_writer_pair(b_reader, b_writer)})
-        ctx = _ctx(RoutingConfig(registry, WriterStickyClock(use_writer_after_transaction=False)))
+        registry = ConnectionRegistry({"default": ReaderWriterPools(_pg_pool(pg_raw), _pg_pool(pg_raw)), "B": ReaderWriterPools(b_reader, b_writer)})
+        ctx = _ctx(RoutingConfig(registry))
 
         def body():
             # A write AND a read inside the tx — both must run on the ONE pinned tx connection (from the
@@ -657,31 +637,37 @@ def test_c2_named_db_tx_pin_takes_precedence_over_routing():
 # ════════════════════════════════════════════════════════════════════════════════
 
 
+# @verifies TX-6-01, FR-040-03
 def test_c3_query_timeout_fires_pg():
     raw = _setup_pg()
     try:
-        cfg = resolve_connection_config(ConnectionConfig(driver="postgres", query_timeout=200))
-        pool = configured_pool(_pg_pool(raw), cfg)
-        ctx = _ctx(RoutingConfig(ConnectionRegistry.single_default(pool), WriterStickyClock(use_writer_after_transaction=False)))
+        kw = _pg_kwargs()
+        config = ConnectionConfig(driver="postgres", host=kw["host"], port=kw["port"], database=kw["dbname"], user=kw["user"], password=kw["password"], query_timeout=200, max_pool=1)
+        routing, close = build_routing_config([ConnectionSetup(pool_factory=pg_pool_factory(), config=config)])
+        ctx = _ctx(routing)
 
         # pg_sleep(2) (2s) exceeds the 200ms server statement_timeout → the SERVER aborts it.
         with pytest.raises(Exception, match=r"(?i)statement timeout|canceling statement"):
             execute(ctx, "SELECT pg_sleep(2)", [], StatementIntent(write=False))
 
         # MUTATION (RED): the SAME slow query on an UNCONFIGURED pool does NOT time out at 200ms.
-        plain = _ctx(RoutingConfig(ConnectionRegistry.single_default(_pg_pool(raw)), WriterStickyClock(use_writer_after_transaction=False)))
+        plain = _ctx(RoutingConfig(ConnectionRegistry({"default": single_pool_pair(_pg_pool(raw))})))
         ok = execute(plain, "SELECT pg_sleep(0.3) AS done", [], StatementIntent(write=False))  # 300ms; no timeout set ⇒ succeeds
         assert len(ok) == 1
     finally:
+        close()
         raw.close()
 
 
+# @verifies TX-6-01, FR-040-03
 def test_c3_query_timeout_fires_mysql():
     raw = _setup_my()
     try:
-        cfg = resolve_connection_config(ConnectionConfig(driver="mysql", query_timeout=200))
-        pool = configured_pool(_my_pool(raw), cfg)
-        ctx = _ctx(RoutingConfig(ConnectionRegistry.single_default(pool), WriterStickyClock(use_writer_after_transaction=False)))
+        config = _my_conn_config()
+        config.query_timeout = 200
+        config.max_pool = 1
+        routing, close = build_routing_config([ConnectionSetup(pool_factory=mysql_pool_factory(), config=config)])
+        ctx = _ctx(routing)
 
         # A CPU-heavy SELECT (cross-join + SHA2) burns past 200ms; max_execution_time aborts it (NOT SLEEP,
         # which max_execution_time is documented to ignore). SELECT-only ⇒ read intent.
@@ -693,7 +679,7 @@ def test_c3_query_timeout_fires_mysql():
             execute(ctx, heavy, [], StatementIntent(write=False))
 
         # MUTATION (RED): the SAME (smaller) heavy query on an UNCONFIGURED pool COMPLETES.
-        plain = _ctx(RoutingConfig(ConnectionRegistry.single_default(_my_pool(raw)), WriterStickyClock(use_writer_after_transaction=False)))
+        plain = _ctx(RoutingConfig(ConnectionRegistry({"default": single_pool_pair(_my_pool(raw))})))
         small = (
             "SELECT COUNT(*) AS n FROM information_schema.COLLATIONS a, information_schema.COLLATIONS b "
             "WHERE SHA2(CONCAT(a.ID, b.ID), 256) > ''"
@@ -701,9 +687,11 @@ def test_c3_query_timeout_fires_mysql():
         ok = execute(plain, small, [], StatementIntent(write=False))
         assert int(ok[0]["n"]) > 0  # uncapped ⇒ completes
     finally:
+        close()
         raw.close()
 
 
+# @verifies CONF-8, CONF-1-1
 def test_c3_max_pool_is_sole_cap_and_close():
     """max_pool is the SOLE cap, applied at CONSTRUCTION: build via the factory from config → the pool
     ceiling is max_pool; fire N>max_pool concurrent slow queries and prove no more than max_pool
@@ -767,49 +755,30 @@ def test_c3_max_pool_is_sole_cap_and_close():
         execute(ctx, "SELECT 1", [], StatementIntent(write=False))
 
 
-def test_c3_search_path_reset_on_release_no_session_leak():
-    """searchPath is applied on checkout AND RESET on release, so the SAME pooled connection does NOT
-    leak the search_path to the next caller. Pool size 1 forces reuse of the ONE connection: a configured
-    (search_path=phase_c_routing_py) checkout resolves the schema-unqualified table; the NEXT unconfigured
-    checkout of that SAME connection must NOT still see the search_path (RESET on release)."""
-    raw = _setup_pg()
+# @verifies CONF-8
+@pytest.mark.no_ambient_scope
+@pytest.mark.scope_per_call
+def test_c3_search_path_is_a_startup_value_and_the_writer_has_its_own():
+    """The search path is set when a connection is made: the reader and the writer each carry their OWN
+    configured value, and no statement is sent when a connection is taken."""
+    from litedbmodel_runtime import DBModel, Middleware, leaves
+
+    kw = _pg_kwargs()
+    base = dict(driver="postgres", host=kw["host"], port=kw["port"], database=kw["dbname"], user=kw["user"], password=kw["password"], max=1)
+    DBModel.set_config({**base, "search_path": "public"}, {"writer_config": {**base, "search_path": "pg_catalog,public"}})
     try:
-        # Seed a row into the schema table.
-        c = raw.acquire()
-        cur = c.cursor()
-        cur.execute("DELETE FROM %s" % TBL)
-        cur.execute("INSERT INTO %s (id, val) VALUES (1, 'sp')" % TBL)
-        cur.close()
-        raw.release(c)
+        ctx = leaves._bound()[0]
 
-        # ONE shared connection so config-set state would LEAK without a reset.
-        raw1 = _pg_raw_pool(size=1)
-        try:
-            cfg = resolve_connection_config(ConnectionConfig(driver="postgres", search_path=PG_SCHEMA))
-            configured = configured_pool(_pg_pool(raw1), cfg)
-            ctx_cfg = _ctx(RoutingConfig(ConnectionRegistry.single_default(configured), WriterStickyClock(use_writer_after_transaction=False)))
-            # search_path=phase_c_routing_py ⇒ the UNQUALIFIED name resolves to phase_c_routing_py.scp_route_py.
-            rows = execute(ctx_cfg, "SELECT val FROM scp_route_py WHERE id = $1", [1], StatementIntent(write=False))
-            assert rows[0]["val"] == "sp"
+        def shown():
+            return execute(ctx, "SHOW search_path", [], StatementIntent(write=False))[0]["search_path"]
 
-            # NOW use the SAME underlying pool WITHOUT the config (plain pool over raw1). If the search_path
-            # leaked (no reset), the unqualified name would STILL resolve; with the reset it must NOT (the
-            # schema is not on the default search_path) ⇒ a "relation does not exist" error.
-            plain = _pg_pool(raw1)
-            ctx_plain = _ctx(RoutingConfig(ConnectionRegistry.single_default(plain), WriterStickyClock(use_writer_after_transaction=False)))
-            with pytest.raises(Exception, match=r"(?i)does not exist|relation"):
-                execute(ctx_plain, "SELECT val FROM scp_route_py WHERE id = $1", [1], StatementIntent(write=False))
-
-            # MUTATION (RED): the schema-QUALIFIED name always resolves — proves the DB + row are fine, so
-            # the failure above is specifically the search_path RESET (no session leak), not a missing row.
-            ok = execute(ctx_plain, "SELECT val FROM %s WHERE id = $1" % TBL, [1], StatementIntent(write=False))
-            assert ok[0]["val"] == "sp"
-        finally:
-            raw1.close()
+        assert Middleware.run(shown) == "public"
+        assert Middleware.run(lambda: DBModel.with_writer(shown)) == "pg_catalog,public"
     finally:
-        raw.close()
+        leaves.set_process_binding(None)
 
 
+# @verifies CONF-10-01
 def test_c3_mysql_multibyte_charset_keeps_bound_value_as_data():
     """#353: with a multibyte MySQL ``charset`` (sjis / cp932 / gbk / big5), a bound value stays a value.
     PyMySQL escapes and encodes ``%s`` params on the client, so the client must escape/encode in the SAME
@@ -844,6 +813,7 @@ def test_c3_mysql_multibyte_charset_keeps_bound_value_as_data():
             close()
 
 
+# @verifies CONF-1
 def test_c3_pg_and_mysql_factories_end_to_end():
     """Exercise the SHIPPED factories (the ones the ports mirror) end-to-end: build via
     build_routing_config from config → query live → close, against real PG and MySQL."""
@@ -879,26 +849,30 @@ def _built(d, **knobs):
     return _ctx(routing), captured["raw"], close
 
 
-def test_c3_connect_timeout_bounds_the_wait_for_a_free_connection():
+# @verifies CONF-8
+# @verifies FR-041-05, FR-041-06
+@pytest.mark.parametrize("name", list(_DIALECTS))
+def test_c3_connect_timeout_bounds_the_wait_for_a_free_connection(name):
     """With the pool at ``max_pool`` and nothing released, getting a connection fails after
     ``connect_timeout_millis`` — not sooner, and not never. Once a connection is released the same
     statement succeeds. On PG and on MySQL, through the shipped factories."""
-    for name, d in _DIALECTS.items():
-        ctx, raw, close = _built(d, max_pool=1, connect_timeout_millis=400)
-        try:
-            held = raw.acquire()  # the only connection is checked out
-            t0 = time.monotonic()
-            with pytest.raises(TimeoutError, match="acquire timed out after 0.4s"):
-                execute(ctx, "SELECT 1 AS one", [], _READ)
-            elapsed = time.monotonic() - t0
-            assert 0.4 <= elapsed < 3.0, "%s: waited %.2fs for a 400ms bound" % (name, elapsed)
-            raw.release(held)
-            assert int(execute(ctx, "SELECT 1 AS one", [], _READ)[0]["one"]) == 1, name
-        finally:
-            close()
+    d = _DIALECTS[name]
+    ctx, raw, close = _built(d, max_pool=1, connect_timeout_millis=400)
+    try:
+        held = raw.acquire()  # the only connection is checked out
+        t0 = time.monotonic()
+        with pytest.raises(TimeoutError, match="acquire timed out after 0.4s"):
+            execute(ctx, "SELECT 1 AS one", [], _READ)
+        elapsed = time.monotonic() - t0
+        assert 0.4 <= elapsed < 3.0, "%s: waited %.2fs for a 400ms bound" % (name, elapsed)
+        raw.release(held)
+        assert int(execute(ctx, "SELECT 1 AS one", [], _READ)[0]["one"]) == 1, name
+    finally:
+        close()
 
 
 
+# @verifies CONF-8
 def test_c3_connect_timeout_zero_waits_without_limit():
     """``connect_timeout_millis=0`` is no limit: with the pool exhausted, a statement keeps waiting —
     well past any short bound — and completes once the connection is released. On PG and on MySQL,
@@ -923,35 +897,190 @@ def test_c3_connect_timeout_zero_waits_without_limit():
             close()
 
 
-def test_c3_idle_connection_is_closed_on_the_server():
+# @verifies CONF-11, FR-041-07
+@pytest.mark.no_ambient_scope
+@pytest.mark.scope_per_call
+@pytest.mark.parametrize("name", list(_DIALECTS))
+def test_c3_idle_connection_is_closed_on_the_server(name):
     """A pooled connection unused for ``idle_timeout_millis`` is closed — its server session is gone
     (checked from a separate connection), with no further query needed — and the next statement opens
-    a new session. On PG and on MySQL, through the shipped factories."""
-    for name, d in _DIALECTS.items():
-        ctx, raw, close = _built(d, idle_timeout_millis=300)
-        probe = d["raw"](size=1)
-        try:
+    a new session. Through the shipped factories."""
+    d = _DIALECTS[name]
+    ctx, raw, close = _built(d, idle_timeout_millis=300)
+    probe = d["raw"](size=1)
+    try:
 
-            def alive(sid):
-                conn = probe.acquire()
-                try:
-                    cur = conn.cursor()
-                    cur.execute(d["session_alive"], [sid])
-                    n = cur.fetchone()[0]
-                    cur.close()
-                    return int(n)
-                finally:
-                    probe.release(conn)
+        def alive(sid):
+            conn = probe.acquire()
+            try:
+                cur = conn.cursor()
+                cur.execute(d["session_alive"], [sid])
+                n = cur.fetchone()[0]
+                cur.close()
+                return int(n)
+            finally:
+                probe.release(conn)
 
-            sid = execute(ctx, d["session_id"], [], _READ)[0]["sid"]
-            assert raw._opened == 1 and alive(sid) == 1, name
-            deadline = time.monotonic() + 5.0
-            while alive(sid) and time.monotonic() < deadline:
-                time.sleep(0.05)
-            assert alive(sid) == 0, "%s: the idle session %s is still open on the server" % (name, sid)
-            assert raw._opened == 0, name
-            again = execute(ctx, d["session_id"], [], _READ)[0]["sid"]
-            assert again != sid, name
-        finally:
-            probe.close()
-            close()
+        sid = execute(ctx, d["session_id"], [], _READ)[0]["sid"]
+        assert raw._opened == 1 and alive(sid) == 1, name
+        deadline = time.monotonic() + 5.0
+        while alive(sid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert alive(sid) == 0, "%s: the idle session %s is still open on the server" % (name, sid)
+        assert raw._opened == 0, name
+        again = execute(ctx, d["session_id"], [], _READ)[0]["sid"]
+        assert again != sid, name
+    finally:
+        probe.close()
+        close()
+
+# @verifies CONF-8
+def test_a_mysql_connection_runs_its_set_statements_once_per_connection():
+    """The character set, collation and client flags are fixed when the connection is made: the number of
+    SET statements the session has run does not grow with statements or requests."""
+    from litedbmodel_runtime import DBModel, Middleware, leaves
+
+    DBModel.set_config(
+        dict(driver="mysql", host=os.environ.get("TEST_MYSQL_HOST", "127.0.0.1"), port=int(os.environ.get("TEST_MYSQL_PORT", "3307")),
+             database=os.environ.get("TEST_MYSQL_DB", "testdb"), user=os.environ.get("TEST_MYSQL_USER", "testuser"),
+             password=os.environ.get("TEST_MYSQL_PASSWORD", "testpass"), max=1)
+    )
+    try:
+        ctx = leaves._bound()[0]
+
+        def sets():
+            return int(execute(ctx, "SHOW SESSION STATUS LIKE 'Com_set_option'", [])[0]["Value"])
+
+        def one_request():
+            before = sets()
+            for _ in range(20):
+                execute(ctx, "SELECT 1", [])
+            return before, sets()
+
+        first = Middleware.run(one_request)
+        second = Middleware.run(one_request)  # the pool of one hands out the same connection again
+        assert first[0] == first[1], "statements add no SET"
+        assert second[0] == first[1], "a request adds no SET"
+        assert second[1] <= 2, "only SET NAMES (charset + collation) and the autocommit mode are run at connect"
+    finally:
+        leaves.set_process_binding(None)
+
+
+# @verifies CONF-8, TX-6
+def test_a_postgres_connection_carries_its_statement_timeout_from_startup():
+    """The statement timeout is a startup parameter of the connection: no pool wrapper runs a SET when a
+    request takes the connection, and every request sees the value."""
+    from litedbmodel_runtime import DBModel, Middleware, leaves
+
+
+    DBModel.set_config(
+        dict(driver="postgres", host=os.environ.get("TEST_DB_HOST", "localhost"), port=int(os.environ.get("TEST_DB_PORT", "5433")),
+             database=os.environ.get("TEST_DB_NAME", "testdb"), user=os.environ.get("TEST_DB_USER", "testuser"),
+             password=os.environ.get("TEST_DB_PASSWORD", "testpass"), max=1, query_timeout=7)
+    )
+    try:
+        ctx = leaves._bound()[0]
+
+
+        def timeout():
+            return execute(ctx, "SHOW statement_timeout", [])[0]["statement_timeout"]
+
+        assert [Middleware.run(timeout) for _ in range(3)] == ["7s"] * 3
+    finally:
+        leaves.set_process_binding(None)
+
+
+# @verifies RAW-2-01, FR-022-01
+def test_a_mysql_update_reports_the_rows_it_matched():
+    """An UPDATE that writes the value a row already has reports 1 (the matched row), as in the other
+    runtimes; one that matches nothing reports 0."""
+    raw = _setup_my()
+    config = _my_conn_config()
+    config.max_pool = 1
+    routing, close = build_routing_config([ConnectionSetup(pool_factory=mysql_pool_factory(), config=config)])
+    try:
+        ctx = _ctx(routing)
+        run(ctx, "INSERT INTO %s (id, val) VALUES (?, ?)" % MY_TBL, [1, "a"])
+        assert run(ctx, "UPDATE %s SET val = ? WHERE id = ?" % MY_TBL, ["a", 1]).changes == 1  # same value
+        assert run(ctx, "UPDATE %s SET val = ? WHERE id = ?" % MY_TBL, ["b", 1]).changes == 1  # new value
+        assert run(ctx, "UPDATE %s SET val = ? WHERE id = ?" % MY_TBL, ["b", 2]).changes == 0  # no such row
+    finally:
+        close()
+        raw.close()
+
+
+# @verifies CONF-8, TX-6
+def test_a_postgres_driver_connection_carries_the_same_statement_timeout_as_a_configured_one():
+    from litedbmodel_runtime import PostgresDriver
+
+    driver = PostgresDriver.connect(**_pg_kwargs(), pool_size=1)
+    try:
+        assert driver.prepare("SHOW statement_timeout").all([]) == [{"statement_timeout": "0"}]
+    finally:
+        driver.close()
+
+
+# @verifies CONF-10
+def test_a_mysql_timestamp_is_read_in_the_session_time_zone_and_the_session_starts_on_the_global_one():
+    """(1) A TIMESTAMP written under +00:00 is read, on the same connection, under +09:00 as the time of that
+    zone: the library reads what the server returns. (2) A new connection keeps the server's time zone."""
+    from litedbmodel_runtime import DBModel, Middleware, leaves
+    from litedbmodel_runtime.driver import row_dicts
+
+    DBModel.set_config(
+        dict(driver="mysql", host=os.environ.get("TEST_MYSQL_HOST", "127.0.0.1"), port=int(os.environ.get("TEST_MYSQL_PORT", "3307")),
+             database=os.environ.get("TEST_MYSQL_DB", "testdb"), user=os.environ.get("TEST_MYSQL_USER", "testuser"),
+             password=os.environ.get("TEST_MYSQL_PASSWORD", "testpass"), max=1)
+    )
+    try:
+        ctx = leaves._bound()[0]
+
+        def zone_is_global():
+            return execute(ctx, "SELECT @@session.time_zone = @@global.time_zone AS same", [])[0]["same"]
+
+        def through_a_zone():
+            run(ctx, "DROP TABLE IF EXISTS scp_tz_py", [])
+            run(ctx, "CREATE TABLE scp_tz_py (id INT PRIMARY KEY, at TIMESTAMP NOT NULL)", [])
+            run(ctx, "SET time_zone = '+00:00'", [])
+            run(ctx, "INSERT INTO scp_tz_py (id, at) VALUES (1, '2026-01-02 03:04:05')", [])
+            run(ctx, "SET time_zone = '+09:00'", [])
+            value = row_dicts(leaves.execute_sql(**{"sql": "SELECT at FROM scp_tz_py WHERE id = ?", "params": [1]}))[0]["at"]
+            run(ctx, "DROP TABLE scp_tz_py", [])
+            return value
+
+        assert int(Middleware.run(zone_is_global)) == 1  # (2) a new connection: the server's zone
+        value = Middleware.run(through_a_zone)  # one scope: every statement on the same connection
+        assert value == "2026-01-02 12:04:05"  # (1)
+    finally:
+        from litedbmodel_runtime import close_all_pools
+
+        close_all_pools()  # closes the pool: its session is left on +09:00
+
+
+# @verifies GEN-6, FR-037-01
+def test_a_named_database_of_another_driver_takes_its_own_dialect_sqlite(tmp_path):
+    """A database ``create_db_base`` registers with another driver than the default: a statement naming it is
+    rendered and bound for its own driver (a list as the JSON SQLite's json_each reads), and a statement of the
+    default database for PostgreSQL."""
+    from litedbmodel_runtime import DBModel, Middleware, leaves
+    from litedbmodel_runtime.driver import row_dicts
+
+    DBModel.set_config(
+        dict(driver="postgres", host=os.environ.get("TEST_DB_HOST", "localhost"), port=int(os.environ.get("TEST_DB_PORT", "5433")),
+             database=os.environ.get("TEST_DB_NAME", "testdb"), user=os.environ.get("TEST_DB_USER", "testuser"),
+             password=os.environ.get("TEST_DB_PASSWORD", "testpass"))
+    )
+    DBModel.create_db_base(dict(driver="sqlite", database=str(tmp_path / "named.db")), {"connection": "named_sqlite"})
+
+    def opts(db):
+        return {"db": db, "parts": None, "guard": None, "cast": None}
+
+    try:
+        named, default = Middleware.run(lambda: (
+            leaves.execute_sql("SELECT value FROM json_each(?) ORDER BY value", [[3, 1, 2]], opts=opts("named_sqlite")),
+            leaves.execute_sql("SELECT v FROM unnest(?::int[]) AS v ORDER BY v", [[3, 1, 2]], opts=opts(None)),
+        ))
+    finally:
+        leaves.set_process_binding(None)
+    assert [int(r["value"]) for r in row_dicts(named)] == [1, 2, 3], "the named SQLite database"
+    assert [int(r["v"]) for r in row_dicts(default)] == [1, 2, 3], "the default PostgreSQL database"

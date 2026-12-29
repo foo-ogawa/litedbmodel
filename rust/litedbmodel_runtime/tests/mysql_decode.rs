@@ -7,11 +7,15 @@
 
 mod common;
 
-use litedbmodel_runtime::{Driver, MysqlDriver, SqlFailure, Value, WireValue};
+use litedbmodel_runtime::internal::ExecDdl;
+use litedbmodel_runtime::internal::WireValue;
+use litedbmodel_runtime::{Driver, MysqlDriver, SqlFailure, Value};
 
+// @implements GEN-12, COL-8-1
 const GATE: &str = "LITEDBMODEL_TX_ISOLATION";
 
 /// #372 — BIGINT UNSIGNED reads as its value or fails, never negative; DECIMAL reads as its exact text.
+// @verifies GEN-12, COL-8-1
 #[test]
 fn mysql_decode_decimal_and_unsigned_bigint() {
     common::require_live_db(GATE);
@@ -47,10 +51,11 @@ fn mysql_decode_decimal_and_unsigned_bigint() {
         Ok(_) => {
             panic!("BIGINT UNSIGNED 18446744073709551615 read as a non-int, want a decode error")
         }
-        Err(e) => assert!(
-            format!("{e:?}").contains("18446744073709551615"),
-            "the error names the value: {e:?}"
-        ),
+        Err(e) => {
+            let shown = format!("{e:?}");
+            assert!(shown.contains("col big: a BIGINT UNSIGNED"), "{shown}");
+            assert!(!shown.contains("18446744073709551615"), "{shown}");
+        }
     }
 
     // DECIMAL: its exact decimal text, never an f64.

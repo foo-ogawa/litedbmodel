@@ -1,3 +1,4 @@
+# @implements PUB-1
 name: Publish Runtime to crates.io
 
 # Publishes the Rust SCP runtime crate (`litedbmodel_runtime`) to crates.io when a GitHub Release
@@ -9,8 +10,8 @@ name: Publish Runtime to crates.io
 # is already on crates.io it skips (a release that didn't touch the crate must not fail here).
 #
 # The owner gate is the PR approval into `main`, which only the owner can give — not the `release`
-# Environment this job targets, which carries no protection rules on purpose (RELEASING.md, "Where the
-# owner signs off"). Requires the repo secret CARGO_REGISTRY_TOKEN (crates.io → Account Settings → API
+# Environment this job targets, which carries no protection rules on purpose (the approval of the pull request is
+# the release decision). Requires the repo secret CARGO_REGISTRY_TOKEN (crates.io → Account Settings → API
 # Tokens; scope: publish-update, and publish-new for the first upload).
 
 on:

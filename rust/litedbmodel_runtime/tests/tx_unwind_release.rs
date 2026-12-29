@@ -25,10 +25,10 @@
 
 use std::panic::AssertUnwindSafe;
 
-use litedbmodel_runtime::{
-    for_driver, seam_execute, seam_run, with_transaction, ExecutionContext, MysqlDriver,
-    PostgresDriver, SqlFailure, StatementIntent,
-};
+use litedbmodel_runtime::internal::with_transaction;
+use litedbmodel_runtime::internal::ExecDdl;
+use litedbmodel_runtime::internal::{seam_execute, seam_run, StatementIntent};
+use litedbmodel_runtime::{for_driver, ExecutionContext, MysqlDriver, PostgresDriver, SqlFailure};
 
 mod common;
 
@@ -37,18 +37,23 @@ use common::{
 };
 
 /// The gate this suite runs behind (declared in `livedb-gates.env`).
+// @implements TX-15
 const GATE: &str = "LITEDBMODEL_TX_UNWIND";
 
 // rust-namespaced so the other ports sharing docker PG:5433 / MySQL:3307 never collide with it.
+// @implements TX-15
 const PG_SCHEMA: &str = "tx_unwind_rust";
+// @implements TX-15
 const TBL: &str = "tx_unwind_rust";
 
+// @implements TX-15
 fn pg_tbl() -> String {
     format!("{PG_SCHEMA}.{TBL}")
 }
 
 /// Run `body` inside a live transaction and PANIC mid-transaction (after a real DATA statement, so the
 /// transaction exists as far as the server is concerned). Returns once the panic has been caught.
+// @implements TX-15
 fn panic_inside_transaction(ctx: &ExecutionContext, insert: &str) {
     let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
         let _: Result<(), SqlFailure> = with_transaction(ctx, |tx_ctx| {
@@ -62,80 +67,88 @@ fn panic_inside_transaction(ctx: &ExecutionContext, insert: &str) {
     );
 }
 
+// @verifies TX-15
 #[test]
 fn tx_body_panic_leaves_no_open_transaction_pg() {
-    common::require_live_db(GATE);
+    common::scoped(|| {
+        common::require_live_db(GATE);
 
-    let setup = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
-    setup
-        .exec_ddl(&[
-            format!("CREATE SCHEMA IF NOT EXISTS {PG_SCHEMA}"),
-            format!("DROP TABLE IF EXISTS {}", pg_tbl()),
-            format!(
-                "CREATE TABLE {} (id INTEGER PRIMARY KEY, val TEXT NOT NULL)",
-                pg_tbl()
+        let setup = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
+        setup
+            .exec_ddl(&[
+                format!("CREATE SCHEMA IF NOT EXISTS {PG_SCHEMA}"),
+                format!("DROP TABLE IF EXISTS {}", pg_tbl()),
+                format!(
+                    "CREATE TABLE {} (id INTEGER PRIMARY KEY, val TEXT NOT NULL)",
+                    pg_tbl()
+                ),
+            ])
+            .expect("pg reset");
+
+        // The tx runs on ITS pool; the probe asks over a SEPARATE one, so a connection the defect returns
+        // to the pool dirty stays idle there instead of being checked out (and made `active`) by the probe.
+        let driver = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
+        let ctx = for_driver(&driver);
+        let probe_driver = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
+        let probe = for_driver(&probe_driver);
+
+        assert_eq!(
+            first_i64(
+                &seam_execute(&probe, PG_OPEN_TX, &[], &StatementIntent::read()).expect("probe")
             ),
-        ])
-        .expect("pg reset");
+            0,
+            "precondition: no connection may already be idle in transaction"
+        );
 
-    // The tx runs on ITS pool; the probe asks over a SEPARATE one, so a connection the defect returns
-    // to the pool dirty stays idle there instead of being checked out (and made `active`) by the probe.
-    let driver = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
-    let ctx = for_driver(&driver);
-    let probe_driver = PostgresDriver::connect(&pg_conn_string()).expect("pg connect");
-    let probe = for_driver(&probe_driver);
+        panic_inside_transaction(
+            &ctx,
+            &format!("INSERT INTO {} (id, val) VALUES (1, 'panic')", pg_tbl()),
+        );
 
-    assert_eq!(
-        first_i64(&seam_execute(&probe, PG_OPEN_TX, &[], &StatementIntent::read()).expect("probe")),
-        0,
-        "precondition: no connection may already be idle in transaction"
-    );
-
-    panic_inside_transaction(
-        &ctx,
-        &format!("INSERT INTO {} (id, val) VALUES (1, 'panic')", pg_tbl()),
-    );
-
-    assert_eq!(
-        open_tx_count(&probe, PG_OPEN_TX),
-        0,
-        "a panicking tx body must not leave a connection idle in transaction (#239)"
-    );
+        assert_eq!(
+            open_tx_count(&probe, PG_OPEN_TX),
+            0,
+            "a panicking tx body must not leave a connection idle in transaction (#239)"
+        );
+    });
 }
 
+// @verifies TX-15
 #[test]
 fn tx_body_panic_leaves_no_open_transaction_mysql() {
-    common::require_live_db(GATE);
+    common::scoped(|| {
+        common::require_live_db(GATE);
 
-    let setup = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-    setup
-        .exec_ddl(&[
-            format!("DROP TABLE IF EXISTS {TBL}"),
-            format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val TEXT NOT NULL)"),
-        ])
-        .expect("mysql reset");
+        let setup = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
+        setup
+            .exec_ddl(&[
+                format!("DROP TABLE IF EXISTS {TBL}"),
+                format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val TEXT NOT NULL)"),
+            ])
+            .expect("mysql reset");
 
-    let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-    let ctx = for_driver(&driver);
-    let probe_driver = MysqlDriver::connect(&mysql_probe_url()).expect("mysql connect");
-    let probe = for_driver(&probe_driver);
+        let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
+        let ctx = for_driver(&driver);
+        let probe_driver = MysqlDriver::connect(&mysql_probe_url()).expect("mysql connect");
+        let probe = for_driver(&probe_driver);
 
-    assert_eq!(
-        first_i64(
-            &seam_execute(&probe, MYSQL_OPEN_TX, &[], &StatementIntent::read()).expect("probe")
-        ),
-        0,
-        "precondition: no transaction may already be open on the server"
-    );
+        assert_eq!(
+            first_i64(
+                &seam_execute(&probe, MYSQL_OPEN_TX, &[], &StatementIntent::read()).expect("probe")
+            ),
+            0,
+            "precondition: no transaction may already be open on the server"
+        );
 
-    panic_inside_transaction(
-        &ctx,
-        &format!("INSERT INTO {TBL} (id, val) VALUES (1, 'panic')"),
-    );
+        panic_inside_transaction(
+            &ctx,
+            &format!("INSERT INTO {TBL} (id, val) VALUES (1, 'panic')"),
+        );
 
-    assert_eq!(
-        open_tx_count(&probe, MYSQL_OPEN_TX),
-        0,
-        "a panicking tx body must not leave an open transaction on a pooled connection (#239)"
-    );
+        assert_eq!(
+            open_tx_count(&probe, MYSQL_OPEN_TX),
+            0,
+            "a panicking tx body must not leave an open transaction on a pooled connection (#239)"
+        );
+    });
 }

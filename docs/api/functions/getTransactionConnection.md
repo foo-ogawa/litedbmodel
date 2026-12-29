@@ -6,11 +6,15 @@
 function getTransactionConnection(): DBConnection | undefined;
 ```
 
-Defined in: [DBModel.ts:94](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts#L94)
+Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Get current transaction connection (if in a transaction)
 
 ## Returns
 
-`DBConnection | undefined`
+[`DBConnection`](../interfaces/DBConnection.md)`| undefined`
 
+
+<!--@embedoc:api_examples name="getTransactionConnection"-->
+<!-- no example -->
+<!--@embedoc:end-->

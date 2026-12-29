@@ -2,7 +2,7 @@
 
 # Interface: Column\<ValueType, ModelType\>
 
-Defined in: [Column.ts:147](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L147)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Type-safe column reference as a callable function.
 
@@ -11,7 +11,7 @@ Type-safe column reference as a callable function.
 | Type Parameter | Description |
 | ------ | ------ |
 | `ValueType = unknown` | The TypeScript type of the column value |
-| `ModelType = unknown` | The model class this column belongs to (for relation type safety)<br><br>- Call `User.id()` to get the column name as a string (for computed property keys) - Use methods like `User.id.eq(1)` for condition builders - Use in template literals: `${User.id}` (calls toString()) |
+| `ModelType = unknown` | The model class this column belongs to (for relation type safety)<br><br>- Call `User.id()` to get the column name as a string (for computed property keys) - Use `asc()` / `desc()` (and the NULLS FIRST / LAST variants) to order by the column - Use in template literals: `${User.id}` (calls toString()) |
 
 ## Call Signature
 
@@ -19,7 +19,7 @@ Type-safe column reference as a callable function.
 (): string;
 ```
 
-Defined in: [Column.ts:149](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L149)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Call to get column name as string (for computed property keys)
 
@@ -31,14 +31,14 @@ Call to get column name as string (for computed property keys)
 
 | Property | Type | Description | Defined in |
 | ------ | ------ | ------ | ------ |
-| <a id="columnname"></a> `columnName` (readonly) | `string` | The database column name | [Column.ts:152](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L152) |
-| <a id="propertyname"></a> `propertyName` (readonly) | `string` | The property name on the model class (may differ from columnName) | [Column.ts:155](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L155) |
-| <a id="tablename"></a> `tableName` (readonly) | `string` | The database table name | [Column.ts:158](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L158) |
-| <a id="modelname"></a> `modelName` (readonly) | `string` | The model class name (for debugging and static analysis) | [Column.ts:161](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L161) |
-| <a id="_brand"></a> `_brand` (readonly) | `'Column'` | Brand for type discrimination - enables static analysis to distinguish from regular variables | [Column.ts:171](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L171) |
-| <a id="sqlcast"></a> `sqlCast?` (readonly) | `string` | SQL type for automatic casting in conditions (e.g., 'uuid') | [Column.ts:174](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L174) |
-| <a id="serialize"></a> `serialize?` (readonly) | `(value: unknown, typeCast?: DriverTypeCast) => unknown` | The column family's serializer: a condition value binds exactly as a written value does | [Column.ts:183](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L183) |
-| <a id="__model"></a> `__model?` (readonly) | `ModelType` | Phantom type for model association (compile-time only, not used at runtime) | [Column.ts:186](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L186) |
+| <a id="columnname"></a> `columnName` (readonly) | `string` | The database column name | [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts) |
+| <a id="propertyname"></a> `propertyName` (readonly) | `string` | The property name on the model class (may differ from columnName) | [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts) |
+| <a id="tablename"></a> `tableName` (readonly) | `string` | The database table name | [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts) |
+| <a id="modelname"></a> `modelName` (readonly) | `string` | The model class name (for debugging and static analysis) | [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts) |
+| <a id="_brand"></a> `_brand` (readonly) | `'Column'` | Brand for type discrimination - enables static analysis to distinguish from regular variables | [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts) |
+| <a id="sqlcast"></a> `sqlCast?` (readonly) | `string` | SQL type for automatic casting in conditions (e.g., 'uuid') | [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts) |
+| <a id="serialize"></a> `serialize?` (readonly) | `(value: unknown, typeCast?: DriverTypeCast) => unknown` | The column family's serializer: a condition value binds exactly as a written value does | [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts) |
+| <a id="__model"></a> `__model?` (readonly) | `ModelType` | Phantom type for model association (compile-time only, not used at runtime) | [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts) |
 
 ## Methods
 
@@ -48,13 +48,9 @@ Call to get column name as string (for computed property keys)
 eq(value: ValueType): Record<string, ValueType | DBCast>;
 ```
 
-Defined in: [Column.ts:196](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L196)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Equal condition (column = value)
-
-#### Example
-
-User.id.eq(1) → { id: 1 }
 
 #### Parameters
 
@@ -64,7 +60,7 @@ User.id.eq(1) → { id: 1 }
 
 #### Returns
 
-`Record<string, ValueType | DBCast>`
+`Record<string, ValueType |`[`DBCast`](../classes/DBCast.md)`>`
 
 ***
 
@@ -74,13 +70,9 @@ User.id.eq(1) → { id: 1 }
 ne(value: ValueType): Record<string, ValueType | DBCast>;
 ```
 
-Defined in: [Column.ts:202](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L202)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Not equal condition (column != value)
-
-#### Example
-
-User.status.ne('deleted') → { 'status != ?': 'deleted' }
 
 #### Parameters
 
@@ -90,7 +82,7 @@ User.status.ne('deleted') → { 'status != ?': 'deleted' }
 
 #### Returns
 
-`Record<string, ValueType | DBCast>`
+`Record<string, ValueType |`[`DBCast`](../classes/DBCast.md)`>`
 
 ***
 
@@ -100,13 +92,9 @@ User.status.ne('deleted') → { 'status != ?': 'deleted' }
 gt(value: ValueType): Record<string, ValueType | DBCast>;
 ```
 
-Defined in: [Column.ts:208](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L208)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Greater than condition (column > value)
-
-#### Example
-
-User.age.gt(18) → { 'age > ?': 18 }
 
 #### Parameters
 
@@ -116,7 +104,7 @@ User.age.gt(18) → { 'age > ?': 18 }
 
 #### Returns
 
-`Record<string, ValueType | DBCast>`
+`Record<string, ValueType |`[`DBCast`](../classes/DBCast.md)`>`
 
 ***
 
@@ -126,13 +114,9 @@ User.age.gt(18) → { 'age > ?': 18 }
 gte(value: ValueType): Record<string, ValueType | DBCast>;
 ```
 
-Defined in: [Column.ts:214](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L214)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Greater than or equal condition (column >= value)
-
-#### Example
-
-User.age.gte(18) → { 'age >= ?': 18 }
 
 #### Parameters
 
@@ -142,7 +126,7 @@ User.age.gte(18) → { 'age >= ?': 18 }
 
 #### Returns
 
-`Record<string, ValueType | DBCast>`
+`Record<string, ValueType |`[`DBCast`](../classes/DBCast.md)`>`
 
 ***
 
@@ -152,13 +136,9 @@ User.age.gte(18) → { 'age >= ?': 18 }
 lt(value: ValueType): Record<string, ValueType | DBCast>;
 ```
 
-Defined in: [Column.ts:220](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L220)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Less than condition (column < value)
-
-#### Example
-
-User.age.lt(65) → { 'age < ?': 65 }
 
 #### Parameters
 
@@ -168,7 +148,7 @@ User.age.lt(65) → { 'age < ?': 65 }
 
 #### Returns
 
-`Record<string, ValueType | DBCast>`
+`Record<string, ValueType |`[`DBCast`](../classes/DBCast.md)`>`
 
 ***
 
@@ -178,13 +158,9 @@ User.age.lt(65) → { 'age < ?': 65 }
 lte(value: ValueType): Record<string, ValueType | DBCast>;
 ```
 
-Defined in: [Column.ts:226](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L226)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Less than or equal condition (column <= value)
-
-#### Example
-
-User.age.lte(65) → { 'age <= ?': 65 }
 
 #### Parameters
 
@@ -194,7 +170,7 @@ User.age.lte(65) → { 'age <= ?': 65 }
 
 #### Returns
 
-`Record<string, ValueType | DBCast>`
+`Record<string, ValueType |`[`DBCast`](../classes/DBCast.md)`>`
 
 ***
 
@@ -204,13 +180,9 @@ User.age.lte(65) → { 'age <= ?': 65 }
 like(pattern: string): Record<string, string>;
 ```
 
-Defined in: [Column.ts:232](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L232)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 LIKE condition (column LIKE pattern)
-
-#### Example
-
-User.name.like('%test%') → { 'name LIKE ?': '%test%' }
 
 #### Parameters
 
@@ -230,13 +202,9 @@ User.name.like('%test%') → { 'name LIKE ?': '%test%' }
 notLike(pattern: string): Record<string, string>;
 ```
 
-Defined in: [Column.ts:238](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L238)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 NOT LIKE condition (column NOT LIKE pattern)
-
-#### Example
-
-User.name.notLike('%test%') → { 'name NOT LIKE ?': '%test%' }
 
 #### Parameters
 
@@ -256,13 +224,9 @@ User.name.notLike('%test%') → { 'name NOT LIKE ?': '%test%' }
 ilike(pattern: string): Record<string, string>;
 ```
 
-Defined in: [Column.ts:244](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L244)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 ILIKE condition (case-insensitive LIKE, PostgreSQL specific)
-
-#### Example
-
-User.name.ilike('%TEST%') → { 'name ILIKE ?': '%TEST%' }
 
 #### Parameters
 
@@ -282,13 +246,9 @@ User.name.ilike('%TEST%') → { 'name ILIKE ?': '%TEST%' }
 between(from: ValueType, to: ValueType): Record<string, [ValueType, ValueType]>;
 ```
 
-Defined in: [Column.ts:250](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L250)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 BETWEEN condition (column BETWEEN from AND to)
-
-#### Example
-
-User.age.between(18, 65) → { 'age BETWEEN ? AND ?': [18, 65] }
 
 #### Parameters
 
@@ -306,17 +266,13 @@ User.age.between(18, 65) → { 'age BETWEEN ? AND ?': [18, 65] }
 ### in()
 
 ```ts
-in(values: ValueType[]): Record<string, ValueType[] | DBCastArray>;
+in(values: ValueType[]): Record<string, DBArrayValue | DBCastArray>;
 ```
 
-Defined in: [Column.ts:257](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L257)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 IN condition (column IN (values))
 Note: Arrays are automatically converted to IN clause by litedbmodel
-
-#### Example
-
-User.status.in(['active', 'pending']) → { status: ['active', 'pending'] }
 
 #### Parameters
 
@@ -326,7 +282,7 @@ User.status.in(['active', 'pending']) → { status: ['active', 'pending'] }
 
 #### Returns
 
-`Record<string, ValueType[] | DBCastArray>`
+`Record<string,`[`DBArrayValue`](../classes/DBArrayValue.md)`|`[`DBCastArray`](../classes/DBCastArray.md)`>`
 
 ***
 
@@ -336,13 +292,9 @@ User.status.in(['active', 'pending']) → { status: ['active', 'pending'] }
 notIn(values: ValueType[]): Record<string, ValueType[] | DBCastArray>;
 ```
 
-Defined in: [Column.ts:263](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L263)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 NOT IN condition (column NOT IN (values))
-
-#### Example
-
-User.status.notIn(['deleted', 'banned'])
 
 #### Parameters
 
@@ -352,47 +304,39 @@ User.status.notIn(['deleted', 'banned'])
 
 #### Returns
 
-`Record<string, ValueType[] | DBCastArray>`
+`Record<string, ValueType[] |`[`DBCastArray`](../classes/DBCastArray.md)`>`
 
 ***
 
 ### isNull()
 
 ```ts
-isNull(): Record<string, null>;
+isNull(): Record<string, true>;
 ```
 
-Defined in: [Column.ts:269](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L269)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 IS NULL condition
 
-#### Example
-
-User.deleted_at.isNull() → { deleted_at: null }
-
 #### Returns
 
-`Record<string, null>`
+`Record<string, true>`
 
 ***
 
 ### isNotNull()
 
 ```ts
-isNotNull(): Record<string, DBNotNullValue>;
+isNotNull(): Record<string, true>;
 ```
 
-Defined in: [Column.ts:275](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L275)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 IS NOT NULL condition
 
-#### Example
-
-User.email.isNotNull() → { email: DBNotNullValue }
-
 #### Returns
 
-`Record<string, DBNotNullValue>`
+`Record<string, true>`
 
 ***
 
@@ -402,13 +346,9 @@ User.email.isNotNull() → { email: DBNotNullValue }
 asc(): OrderColumn<ModelType>;
 ```
 
-Defined in: [Column.ts:285](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L285)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Ascending order
-
-#### Example
-
-User.created_at.asc() → OrderColumn('created_at', 'ASC')
 
 #### Returns
 
@@ -422,13 +362,9 @@ User.created_at.asc() → OrderColumn('created_at', 'ASC')
 desc(): OrderColumn<ModelType>;
 ```
 
-Defined in: [Column.ts:291](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L291)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Descending order
-
-#### Example
-
-User.created_at.desc() → OrderColumn('created_at', 'DESC')
 
 #### Returns
 
@@ -442,13 +378,9 @@ User.created_at.desc() → OrderColumn('created_at', 'DESC')
 ascNullsFirst(): OrderColumn<ModelType>;
 ```
 
-Defined in: [Column.ts:297](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L297)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Ascending order with NULLS FIRST
-
-#### Example
-
-User.updated_at.ascNullsFirst() → OrderColumn with NULLS FIRST
 
 #### Returns
 
@@ -462,13 +394,9 @@ User.updated_at.ascNullsFirst() → OrderColumn with NULLS FIRST
 ascNullsLast(): OrderColumn<ModelType>;
 ```
 
-Defined in: [Column.ts:303](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L303)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Ascending order with NULLS LAST
-
-#### Example
-
-User.updated_at.ascNullsLast() → OrderColumn with NULLS LAST
 
 #### Returns
 
@@ -482,13 +410,9 @@ User.updated_at.ascNullsLast() → OrderColumn with NULLS LAST
 descNullsFirst(): OrderColumn<ModelType>;
 ```
 
-Defined in: [Column.ts:309](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L309)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Descending order with NULLS FIRST
-
-#### Example
-
-User.updated_at.descNullsFirst() → OrderColumn with NULLS FIRST
 
 #### Returns
 
@@ -502,13 +426,9 @@ User.updated_at.descNullsFirst() → OrderColumn with NULLS FIRST
 descNullsLast(): OrderColumn<ModelType>;
 ```
 
-Defined in: [Column.ts:315](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L315)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Descending order with NULLS LAST
-
-#### Example
-
-User.updated_at.descNullsLast() → OrderColumn with NULLS LAST
 
 #### Returns
 
@@ -522,15 +442,15 @@ User.updated_at.descNullsLast() → OrderColumn with NULLS LAST
 toString(): string;
 ```
 
-Defined in: [Column.ts:325](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts#L325)
+Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/Column.ts)
 
 Returns column name (for template literals)
-
-#### Example
-
-`${User.id}` → 'id'
 
 #### Returns
 
 `string`
 
+
+<!--@embedoc:api_examples name="Column"-->
+<!-- no example -->
+<!--@embedoc:end-->

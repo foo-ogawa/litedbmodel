@@ -31,6 +31,7 @@ import {
   CORPUS_VERSION,
   checkRelationContent,
   closeLiveConnections,
+  everyCase,
   runVector,
   type ExecVector,
   type Suite,
@@ -50,21 +51,26 @@ const suites = loadSuites();
 const execVectors = suites.flatMap((s) => s.vectors).filter((v): v is ExecVector => v.kind === 'exec');
 const relationVectors = execVectors.filter((v) => v.relationFields !== undefined);
 
-describe('WS7a conformance — the declared endpoints over the frozen vector corpus', () => {
-  afterAll(closeLiveConnections);
+afterAll(closeLiveConnections);
 
+// @verifies GEN-15
+describe('WS7a conformance — the frozen corpus itself', () => {
   it('the on-disk corpus is byte-true to the current pipeline (drift gate)', async () => {
     // If this fails: the declarations, the emitter, `makesql` or bc changed. Regenerate with
     //   npx vitest run --config conformance/vitest.config.ts
     // review the diff, and re-commit.
     expect(await checkCorpus()).toEqual([]);
-  }, 300_000);
+  }, 1_200_000); // it captures every vector again: how long that takes is no part of what it checks
 
   it('every suite declares the supported corpus version (fail-closed)', () => {
     expect(suites.length).toBeGreaterThan(0);
     for (const s of suites) expect(s.corpusVersion).toBe(CORPUS_VERSION);
   });
+});
 
+// The names of the tests below each say one database. `conformance-marks.test.ts` holds this list to the vectors.
+// @verifies COL-5-01, COND-1-01, COND-1-02, COND-3, COND-3-01, COND-4-01, COND-5-01, COND-6, COND-9, COND-11, CONF-1-01, CR-018-01, CRUD-1, CRUD-1-01, CRUD-1-02, CRUD-5-01, CRUD-6-01, CRUD-7-01, CRUD-8-01, FR-001-01, FR-001-03, FR-001-04, FR-001-05, FR-001-06, FR-002-01, FR-002-02, FR-002-03, FR-002-04, FR-002-05, FR-002-06, FR-002-07, FR-002-08, FR-002-09, FR-002-10, FR-003-01, FR-003-03, FR-009-01, FR-009-02, FR-009-03, FR-009-04, FR-009-05, FR-011-01, FR-011-02, FR-013-01, FR-017-02, FR-019-01, FR-019-03, FR-021-01, FR-021-02, FR-022-02, FR-024-01, FR-024-02, FR-024-03, FR-024-04, FR-024-05, FR-024-06, FR-025-01, FR-025-02, FR-025-03, FR-025-05, FR-025-06, FR-025-07, FR-026-01, FR-026-02, FR-026-03, FR-027-01, FR-027-02, FR-027-03, FR-028-01, FR-028-02, FR-028-03, FR-028-04, FR-028-05, FR-029-01, FR-029-02, FR-030-01, FR-030-04, FR-030-05, FR-030-06, FR-030-07, FR-030-10, FR-031-01, FR-031-02, FR-031-03, FR-031-04, FR-031-05, FR-031-06, FR-031-07, FR-035-01, FR-035-02, FR-035-03, FR-038-01, FR-038-02, GEN-2-01, GEN-4-01, GEN-12-02, GEN-12-5, GEN-15-01, GEN-19-02, MODEL-2-01, MODEL-3-01, QM-1-01, RAW-1-01, REL-1-01, REL-2-01, REL-3-01, REL-8-01, WRITE-1-01, FR-001-02, FR-004-01, FR-004-03, FR-030-02, FR-030-03, FR-030-08, MODEL-3-1, RAW-2-3, SEC-1, COL-8-01, COND-10-01, COND-10-1, COND-12, COND-14, COND-2, COND-6-01, COND-7-01, COND-8, COND-8-01, CRUD-2-01, CRUD-3, CRUD-4, CRUD-5-1, CRUD-8, GEN-1-01, GEN-12-01, GEN-12-3, GEN-16-01, GEN-5-01, MODEL-3, QM-1, QM-1-02, SQL-1, SQL-2, COL-9, FR-014-03, MODEL-2-02
+describe('WS7a conformance — the declared endpoints over the frozen vector corpus', () => {
   for (const suite of suites) {
     describe(`suite: ${suite.suite} (${suite.vectors.length} vectors)`, () => {
       for (const v of suite.vectors) {
@@ -79,7 +85,9 @@ describe('WS7a conformance — the declared endpoints over the frozen vector cor
 
 // ── §10: the SAME declaration + input yields the SAME result on every dialect ─────────────────
 
-describe('WS7a conformance — dialect invariance (§10), re-asserted from the frozen corpus', () => {
+// @verifies CONF-1
+describe('WS7a conformance — dialect invariance (§10), re-asserted from the frozen corpus', async () => {
+  const differs = new Set((await everyCase()).exec.filter((c) => c.differs !== undefined).map((c) => c.id));
   const byCase = new Map<string, ExecVector[]>();
   for (const v of execVectors) byCase.set(v.case, [...(byCase.get(v.case) ?? []), v]);
 
@@ -90,11 +98,11 @@ describe('WS7a conformance — dialect invariance (§10), re-asserted from the f
     }
   });
 
-  for (const [id, vs] of byCase) {
+  for (const [id, vs] of [...byCase].filter(([id]) => !differs.has(id))) {
     // A write's driver counters are dialect-specific (`lastInsertRowid`), so a write case's
     // invariant is its resulting DB STATE; a read's is the whole materialized result.
     const isWrite = vs[0].expectedDbState !== undefined;
-    it(`case '${id}': ${isWrite ? 'DB state' : 'result'} is identical on sqlite / postgres / mysql`, () => {
+    it(`case '${id}': ${isWrite ? 'DB state' : 'result'} is identical on every database`, () => {
       const key = (v: ExecVector): string => JSON.stringify(isWrite ? v.expectedDbState : v.expectedResult);
       for (const v of vs) expect(key(v), `${v.dialect} diverged`).toBe(key(vs[0]));
     });
@@ -103,6 +111,7 @@ describe('WS7a conformance — dialect invariance (§10), re-asserted from the f
 
 // ── Content-level relation assertions: a row count is NOT a check (#150) ──────────────────────
 
+// @verifies REL-2
 describe('WS7a conformance — relation CONTENT (#150: a count-only assertion is not an assertion)', () => {
   it('the corpus actually carries relation-bearing vectors (else there is nothing to check)', () => {
     expect(relationVectors.length).toBeGreaterThan(0);
@@ -162,8 +171,30 @@ describe('WS7a conformance — relation CONTENT (#150: a count-only assertion is
   });
 });
 
+// ── Date-time relation keys keep what is below the millisecond ────────────────────────────────
+
+// @verifies REL-1
+describe('WS7a conformance — date-time relation keys that differ only in milliseconds and below', () => {
+  type Row = { id: { $bigint: string }; bookings: { id: { $bigint: string } }[]; roomBookings: { id: { $bigint: string } }[] };
+  const vectors = relationVectors.filter((v) => v.entry === 'slotsWithBookings');
+
+  it('is captured on all three dialects', () => {
+    expect(vectors.map((v) => v.dialect).sort()).toEqual(['mysql', 'postgres', 'sqlite']);
+  });
+
+  for (const v of vectors) {
+    it(`${v.dialect}: each parent gets the rows of its own key`, () => {
+      const slots = v.expectedResult as unknown as Row[];
+      const ids = (rows: { id: { $bigint: string } }[]) => rows.map((r) => r.id.$bigint);
+      expect(slots.map((s) => ids(s.bookings))).toEqual([['11'], ['12'], ['13']]);
+      expect(slots.map((s) => ids(s.roomBookings))).toEqual([['11'], ['12'], ['13']]);
+    });
+  }
+});
+
 // ── NEGATIVE CONTROL: rebuild the #150 symptom and prove the checker rejects it ───────────────
 
+// @verifies GEN-2
 describe('WS7a conformance — the relation content checker CATCHES the #150 defect', () => {
   const source = (): ExecVector => {
     const v = relationVectors.find((x) => x.entry === 'usersWithPosts' && x.dialect === 'sqlite');

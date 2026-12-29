@@ -1,11 +1,15 @@
-
+# @implements DOCS-1
 version: "1.0"
 
 targets:
+  - pattern: "./README.md"
+    comment_style: html
   - pattern: "./docs/**/*.md"
     comment_style: html
     exclude:
       - "**/node_modules/**"
+  - pattern: "./{go,rust,python,php}/README.md"
+    comment_style: html
 
 datasources:
   benchmark_results:
@@ -15,25 +19,94 @@ datasources:
   # The public API of the package root (`litedbmodel`), read from src/ for the API reference under
   # docs/api/ (`npm run docs`). `@internal`, private members and external declarations are left out
   # (the datasource defaults). The source link is pinned to a branch, never derived from the git remote
-  # or HEAD, so every checkout regenerates the same bytes and the docs-drift job can diff them (#264).
+  # or HEAD, so every checkout regenerates the same bytes and the docs check can diff them (#264).
   api:
     type: typescript
     entry_points:
       - "./src/index.ts"
-    source_link_template: "https://github.com/foo-ogawa/litedbmodel/blob/{gitRevision}/{path}#L{line}"
+    source_link_template: "https://github.com/foo-ogawa/litedbmodel/blob/{gitRevision}/{path}"
     git_revision: main
     # One page per class / interface / function; every other kind is written in full on the index
     # (docs/api/README.md, the `api_index` embed in embeds/index.ts). The only place that decides it:
     # the generator, the page template and the index all read the records' `hasPage` / `page`.
     pages: [class, interface, function]
+    # `prune` deletes the page of a symbol that is no longer exported, so a removed export cannot
+    # leave a stale page behind that the docs check would accept. One generator per kind: a single
+    # `{kindDir}` pattern would also prune the index of each language (docs/api/<language>/README.md).
     generators:
-      # `prune` deletes the page of a symbol that is no longer exported, so a removed export cannot
-      # leave a stale page behind that the docs-drift diff would accept.
-      - output_path: "./docs/api/{kindDir}/{name}.md"
+      - output_path: "./docs/api/classes/{name}.md"
         template: api_page.hbs
         overwrite: true
-        where:
-          hasPage: "true"
+        where: { hasPage: "true", kind: class }
+        prune: true
+      - output_path: "./docs/api/interfaces/{name}.md"
+        template: api_page.hbs
+        overwrite: true
+        where: { hasPage: "true", kind: interface }
+        prune: true
+      - output_path: "./docs/api/functions/{name}.md"
+        template: api_page.hbs
+        overwrite: true
+        where: { hasPage: "true", kind: function }
+        prune: true
+
+  # The public API of the four language runtimes, with the same records and pages as `api`. Each reads
+  # its own toolchain (python3, php, go, cargo).
+  api_python:
+    type: python
+    package_dir: "./python/litedbmodel_runtime"
+    source_link_template: "https://github.com/foo-ogawa/litedbmodel/blob/{gitRevision}/{path}"
+    git_revision: main
+    pages: [class, interface, function]
+    generators:
+      - output_path: "./docs/api/python/{kindDir}/{name}.md"
+        template: language_api_page.hbs
+        overwrite: true
+        where: { hasPage: "true" }
+        prune: true
+
+  api_php:
+    type: php
+    source_dirs:
+      - "./php/src"
+    source_link_template: "https://github.com/foo-ogawa/litedbmodel/blob/{gitRevision}/{path}"
+    git_revision: main
+    pages: [class, interface, function]
+    generators:
+      - output_path: "./docs/api/php/{kindDir}/{name}.md"
+        template: language_api_page.hbs
+        overwrite: true
+        where: { hasPage: "true" }
+        prune: true
+
+  api_go:
+    type: go
+    package_dirs:
+      - "./go/litedbmodel_runtime"
+      - "./go/litedbmodel_runtime/wire"
+    source_link_template: "https://github.com/foo-ogawa/litedbmodel/blob/{gitRevision}/{path}"
+    git_revision: main
+    pages: [class, interface, function]
+    generators:
+      - output_path: "./docs/api/go/{kindDir}/{name}.md"
+        template: language_api_page.hbs
+        overwrite: true
+        where: { hasPage: "true" }
+        prune: true
+
+  # rustdoc's JSON output is tied to the toolchain: Rust 1.100 (format version 61).
+  api_rust:
+    type: rust
+    manifest_path: "./rust/litedbmodel_runtime/Cargo.toml"
+    features: [livedb, web]
+    source_link_template: "https://github.com/foo-ogawa/litedbmodel/blob/{gitRevision}/{path}"
+    git_revision: main
+    pages: [class, interface, function]
+    generators:
+      - output_path: "./docs/api/rust/{kindDir}/{name}.md"
+        template: language_api_page.hbs
+        overwrite: true
+        where: { hasPage: "true" }
         prune: true
 
 embeds_dir: "./embeds"

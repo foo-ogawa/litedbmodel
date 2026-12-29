@@ -2,34 +2,28 @@
 // Unified ORM-bench DOMAIN — schema + seed for the 19-op cross-lang bench.
 // ════════════════════════════════════════════════════════════════════════════
 //
-// The tables the ORM-vs-ORM bench measures against (`benchmark/setup.ts`): benchmark_users /
+// The tables of both benches, of the languages and of the other libraries (`libs/`): benchmark_users /
 // benchmark_posts / benchmark_comments + the composite-key tenant_* tables. Every language's live leg
 // creates these in an ISOLATED per-bench namespace (PG schema `scp_ts_bench` via search_path, MySQL
 // database `scp_ts_bench`, sqlite fresh :memory:) so the bench never collides with the
 // conformance/integration fixtures.
 //
-// The seed is deterministic and identical across dialects, and it is sized to `benchmark/setup.ts`
-// (`ORM_SEED`) so the 19 ops read the SAME number of rows the ORM-bench litedbmodel column reads —
-// rows/op parity is what makes the two columns comparable AND what makes a per-row regression visible
-// (#170). `scaleSeed` re-sizes the child fan-outs for the fixed-overhead-vs-per-row-cost sweep.
+// The seed (`ORM_SEED`) is deterministic and identical across dialects, and large enough that a per-row
+// regression is visible (#170). `scaleSeed` re-sizes the child fan-outs for the fixed-overhead-vs-per-row-cost sweep.
 
+// @implements BENCH-1
 export type OrmDialect = 'sqlite' | 'mysql' | 'postgres';
 
 /**
  * The fixture shape. Every count an op's row yield depends on is a field here, so the fixture can be
  * re-sized from one place and the SAME ops re-run at several scales (`scaleSeed`).
  */
+// @implements BENCH-1
 export interface SeedShape {
   /** Total `benchmark_users` rows. */
   readonly users: number;
-  /** Users `1..nestedUsers` carry the deep graph (posts + comments) — the window every relation op reads. */
-  readonly nestedUsers: number;
-  /** Posts per deep-graph user. */
-  readonly nestedPostsPerUser: number;
-  /** Comments per deep-graph post. */
+  readonly postsPerUser: number;
   readonly commentsPerPost: number;
-  /** Posts per user OUTSIDE the deep-graph window (they carry no comments) — table bulk, as in the ORM bench. */
-  readonly shallowPostsPerUser: number;
   readonly tenants: number;
   readonly usersPerTenant: number;
   readonly postsPerTenantUser: number;
@@ -37,31 +31,20 @@ export interface SeedShape {
 }
 
 /**
- * The fixture the ORM-vs-ORM bench measures against (`benchmark/setup.ts`): 1000 users, of which the
- * first 100 carry 10 posts × 10 comments (the `100 → 1000 → 10000` graph its "Nested relations" op
- * traverses), the rest 5 posts each; and the composite-key tenant graph whose LIMIT-100 window is
- * likewise `100 → 1000 → 10000`.
- *
- * The cross-lang bench MUST read the same number of rows per op as that bench, or the two columns are
- * not comparable and the per-row cost of the runtime is not observable: at the previous 110-user
- * fixture `nestedRelations` read 700 rows against the ORM bench's 11,100, so a per-row regression could
- * not show up as anything but noise against the fixed per-call overhead (#170).
+ * The fixture: two graphs of the same size, one of single keys and one of composite keys, in which every parent has 10
+ * children: 1000 users, 10000 posts, 100000 comments, and 1000 tenant_users, 10000 tenant_posts, 100000 tenant_comments.
+ * `nestedRelations` and `compositeRelations` read 50 to 150 users (`parents.ts`) with all that is below them: about a tenth of
+ * each table.
  *
  * `tenants` × `usersPerTenant` = 1000 tenant_users, EVERY tenant carrying comments. `compositeRelations`
- * reads a NATURAL `ORDER BY user_id LIMIT 100` (no tenant filter shaped around which tenants happen to
- * have comments) → 100 tenant_users → 1000 posts → 10000 comments, whichever 100 the window lands on.
- *
- * The record counts match the ORM-vs-ORM bench (`benchmark/setup.ts`) EXACTLY: 1000 users, 5500 posts,
- * 10000 comments, 1000 tenant_users, 10000 tenant_posts, 100000 tenant_comments — so the two benches
- * measure identical data (only the table format differs: the ORM bench adds a `benchmark_tenants` parent
- * + FK constraints its Prisma model requires, which the dialect-invariant cross-lang schema omits).
+ * reads a NATURAL `ORDER BY user_id LIMIT ?` (no tenant filter shaped around which tenants happen to
+ * have comments) → n tenant_users → 10n posts → 100n comments, whichever users the window lands on.
  */
+// @implements BENCH-1
 export const ORM_SEED: SeedShape = {
   users: 1000,
-  nestedUsers: 100,
-  nestedPostsPerUser: 10,
+  postsPerUser: 10,
   commentsPerPost: 10,
-  shallowPostsPerUser: 5,
   tenants: 10,
   usersPerTenant: 100,
   postsPerTenantUser: 10,
@@ -70,18 +53,18 @@ export const ORM_SEED: SeedShape = {
 
 /**
  * The SAME fixture with every per-parent FAN-OUT multiplied by `factor` (each floored at 1). The parent
- * counts — `users`, `nestedUsers`, `tenants`, `usersPerTenant` — are deliberately NOT scaled: every op
+ * counts — `users`, `tenants`, `usersPerTenant` — are deliberately NOT scaled: every op
  * reads a LIMIT-100 parent window, so holding the parents fixed while the children scale makes the rows
  * an op touches the ONLY thing that moves. Latency regressed on rows then separates the fixed per-call
  * overhead (the intercept) from the per-row cost (the slope).
  */
+// @implements BENCH-1
 export function scaleSeed(shape: SeedShape, factor: number): SeedShape {
   const f = (n: number): number => Math.max(1, Math.round(n * factor));
   return {
     ...shape,
-    nestedPostsPerUser: f(shape.nestedPostsPerUser),
+    postsPerUser: f(shape.postsPerUser),
     commentsPerPost: f(shape.commentsPerPost),
-    shallowPostsPerUser: f(shape.shallowPostsPerUser),
     postsPerTenantUser: f(shape.postsPerTenantUser),
     commentsPerTenantPost: f(shape.commentsPerTenantPost),
   };
@@ -89,6 +72,7 @@ export function scaleSeed(shape: SeedShape, factor: number): SeedShape {
 
 // Child→parent order — a table is dropped/emptied BEFORE the table it references (FK-safe). `tenant_users`
 // references `benchmark_tenants`, so `benchmark_tenants` comes after it.
+// @implements BENCH-1
 const DROP_ORDER = [
   'benchmark_tenant_comments',
   'benchmark_tenant_posts',
@@ -99,6 +83,7 @@ const DROP_ORDER = [
   'benchmark_users',
 ] as const;
 
+// @implements BENCH-1
 export function dropStatements(dialect: OrmDialect): string[] {
   const cascade = dialect === 'postgres' ? ' CASCADE' : '';
   return DROP_ORDER.map((t) => `DROP TABLE IF EXISTS ${t}${cascade}`);
@@ -106,6 +91,7 @@ export function dropStatements(dialect: OrmDialect): string[] {
 
 // Empty every table in child→parent order (the same order as DROP) so a per-op re-seed starts from a
 // clean fixture WITHOUT dropping/recreating the schema. Derived from the SAME DROP_ORDER SSoT.
+// @implements BENCH-1
 export function deleteStatements(_dialect: OrmDialect): string[] {
   return DROP_ORDER.map((t) => `DELETE FROM ${t}`);
 }
@@ -122,6 +108,7 @@ export function deleteStatements(_dialect: OrmDialect): string[] {
 //
 // PostgreSQL and SQLite were already fast here, but a freshly bulk-loaded table has no current stats on
 // either, so analyzing keeps all three dialects on the realistic footing a real deployment has.
+// @implements BENCH-1
 export function analyzeStatements(dialect: OrmDialect): string[] {
   if (dialect === 'mysql') return [`ANALYZE TABLE ${DROP_ORDER.join(', ')}`];
   // PostgreSQL and SQLite both spell it `ANALYZE <table>`, one table per statement.
@@ -134,6 +121,7 @@ export function analyzeStatements(dialect: OrmDialect): string[] {
 // an index took the same query to 6.6ms. A real deployment indexes these; a bench that does not is
 // measuring a full scan, not a relation. `CREATE INDEX … ON … (…)` is byte-identical across sqlite /
 // mysql / postgres, so this is ONE list, spread into each dialect's DDL — not restated three times.
+// @implements BENCH-1
 const BENCH_INDEXES: readonly string[] = [
   `CREATE INDEX ix_posts_author ON benchmark_posts (author_id)`, // User.posts (relation FK)
   `CREATE INDEX ix_comments_post ON benchmark_comments (post_id)`, // Post.comments (relation FK)
@@ -142,6 +130,7 @@ const BENCH_INDEXES: readonly string[] = [
   `CREATE INDEX ix_posts_published ON benchmark_posts (published)`, // filterPaginateSort predicate — matches the ORM bench's idx_posts_published
 ];
 
+// @implements BENCH-1
 export function ddl(dialect: OrmDialect): string[] {
   if (dialect === 'sqlite') {
     return [
@@ -155,9 +144,7 @@ export function ddl(dialect: OrmDialect): string[] {
       `CREATE TABLE benchmark_users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         email TEXT NOT NULL UNIQUE,
-        name TEXT,
-        created_at TEXT DEFAULT (datetime('now')),
-        updated_at TEXT DEFAULT (datetime('now'))
+        name TEXT
       )`,
       `CREATE TABLE benchmark_posts (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -172,7 +159,6 @@ export function ddl(dialect: OrmDialect): string[] {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         body TEXT NOT NULL,
         post_id INTEGER,
-        created_at TEXT DEFAULT (datetime('now')),
         FOREIGN KEY (post_id) REFERENCES benchmark_posts(id) ON DELETE CASCADE
       )`,
       `CREATE TABLE benchmark_tenants (
@@ -210,9 +196,7 @@ export function ddl(dialect: OrmDialect): string[] {
       `CREATE TABLE benchmark_users (
         id INT AUTO_INCREMENT PRIMARY KEY,
         email VARCHAR(255) NOT NULL UNIQUE,
-        name VARCHAR(255),
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        name VARCHAR(255)
       )`,
       `CREATE TABLE benchmark_posts (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -227,7 +211,6 @@ export function ddl(dialect: OrmDialect): string[] {
         id INT AUTO_INCREMENT PRIMARY KEY,
         body TEXT NOT NULL,
         post_id INT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (post_id) REFERENCES benchmark_posts(id) ON DELETE CASCADE
       )`,
       `CREATE TABLE benchmark_tenants (
@@ -265,9 +248,7 @@ export function ddl(dialect: OrmDialect): string[] {
     `CREATE TABLE benchmark_users (
       id SERIAL PRIMARY KEY,
       email VARCHAR(255) NOT NULL UNIQUE,
-      name VARCHAR(255),
-      created_at TIMESTAMP DEFAULT NOW(),
-      updated_at TIMESTAMP DEFAULT NOW()
+      name VARCHAR(255)
     )`,
     `CREATE TABLE benchmark_posts (
       id SERIAL PRIMARY KEY,
@@ -286,7 +267,6 @@ export function ddl(dialect: OrmDialect): string[] {
       id SERIAL PRIMARY KEY,
       body TEXT NOT NULL,
       post_id INTEGER,
-      created_at TIMESTAMP DEFAULT NOW(),
       FOREIGN KEY (post_id) REFERENCES benchmark_posts(id) ON DELETE CASCADE
     )`,
     `CREATE TABLE benchmark_tenants (
@@ -323,9 +303,10 @@ export function ddl(dialect: OrmDialect): string[] {
 /**
  * One table's seed rows. Row-oriented rather than statement-oriented because the fixture is now large
  * enough (tens of thousands of rows, re-applied per op) that it MUST go in as multi-row INSERTs — the
- * emitter batches these rows into `VALUES (…),(…),…` exactly as `benchmark/setup.ts` does. Deterministic
+ * emitter batches these rows into `VALUES (…),(…),…`. Deterministic
  * and identical across dialects (`published` is SMALLINT everywhere, so booleans go in as 1/0).
  */
+// @implements BENCH-1
 export interface SeedTable {
   readonly table: string;
   readonly columns: readonly string[];
@@ -340,6 +321,7 @@ export interface SeedTable {
  * seconds, formatted `YYYY-MM-DD HH:MM:SS` — a literal every dialect stores + reads back identically
  * (sqlite TEXT / pg + mysql TIMESTAMP; the read path canonicalizes the TIMESTAMP back to this string).
  */
+// @implements BENCH-1
 export function seedCreatedAt(seq: number): string {
   const d = new Date(Date.UTC(2020, 0, 1, 0, 0, 0) + seq * 1000);
   const p = (n: number) => String(n).padStart(2, '0');
@@ -349,11 +331,10 @@ export function seedCreatedAt(seq: number): string {
 /**
  * The whole fixture, one entry per table in parent→child order (the order it must be INSERTed in).
  *
- * The graph mirrors `benchmark/setup.ts`: users `1..nestedUsers` carry `nestedPostsPerUser` posts each,
- * every one of those posts carries `commentsPerPost` comments, and the remaining users carry
- * `shallowPostsPerUser` commentless posts (table bulk). Ids are explicit and deterministic so the ops'
- * fixed inputs (`id = 1`, `user500@example.com`, ids 1..10 for `updateMany`) always resolve.
+ * Every user carries `postsPerUser` posts, and every post `commentsPerPost` comments. Ids are explicit and deterministic so
+ * the ops' fixed inputs (`id = 1`, `user500@example.com`, ids 1..10 for `updateMany`) always resolve.
  */
+// @implements BENCH-1
 export function seedTables(shape: SeedShape = ORM_SEED): SeedTable[] {
   // `published` is SMALLINT on every dialect (see `ddl`), so the seed writes 1/0 everywhere — a JS
   // boolean would only fit a PostgreSQL BOOLEAN column, which is the divergence that DDL removed.
@@ -364,32 +345,18 @@ export function seedTables(shape: SeedShape = ORM_SEED): SeedTable[] {
     users.push([id, `user${id}@example.com`, `User ${id}`]);
   }
 
-  // The deep-graph posts come FIRST (ids 1..nestedUsers*nestedPostsPerUser) so the comment ids that
-  // hang off them are a contiguous prefix too — `nestedRelations` reads users 1..100 by LIMIT, and its
-  // posts/comments levels are then exactly the seeded deep graph.
+  // The ids of the children follow those of their parents: the first users, which `nestedRelations` reads, have the
+  // first posts and the first comments.
   const posts: unknown[][] = [];
-  let postId = 1;
-  const deepPostIds: number[] = [];
-  for (let uid = 1; uid <= shape.nestedUsers; uid++) {
-    for (let p = 0; p < shape.nestedPostsPerUser; p++) {
-      posts.push([postId, `Post ${postId}`, `Content ${postId}`, bool(postId % 3 === 0), uid, seedCreatedAt(postId)]);
-      deepPostIds.push(postId);
-      postId++;
-    }
-  }
-  for (let uid = shape.nestedUsers + 1; uid <= shape.users; uid++) {
-    for (let p = 0; p < shape.shallowPostsPerUser; p++) {
-      posts.push([postId, `Post ${postId}`, `Content ${postId}`, bool(postId % 3 === 0), uid, seedCreatedAt(postId)]);
-      postId++;
-    }
-  }
-
   const comments: unknown[][] = [];
-  let commentId = 1;
-  for (const pid of deepPostIds) {
-    for (let c = 0; c < shape.commentsPerPost; c++) {
-      comments.push([commentId, `Comment ${commentId} for post ${pid}`, pid]);
-      commentId++;
+  for (let uid = 1; uid <= shape.users; uid++) {
+    for (let p = 0; p < shape.postsPerUser; p++) {
+      const postId = posts.length + 1;
+      posts.push([postId, `Post ${postId}`, `Content ${postId}`, bool(postId % 3 === 0), uid, seedCreatedAt(postId)]);
+      for (let c = 0; c < shape.commentsPerPost; c++) {
+        const commentId = comments.length + 1;
+        comments.push([commentId, `Comment ${commentId} for post ${postId}`, postId]);
+      }
     }
   }
 
@@ -434,6 +401,7 @@ export function seedTables(shape: SeedShape = ORM_SEED): SeedTable[] {
 // After the explicit-id seed, advance the PG SERIAL sequences past MAX(id) so the first Create
 // (INSERT without id) does not collide. sqlite AUTOINCREMENT + mysql AUTO_INCREMENT derive next
 // id from MAX(id) automatically (no fixup).
+// @implements BENCH-1
 export function pgSeqResetStatements(): string[] {
   return [
     `SELECT setval(pg_get_serial_sequence('benchmark_users', 'id'), (SELECT MAX(id) FROM benchmark_users))`,

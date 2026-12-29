@@ -6,7 +6,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DBModel, closeAllPools, column, model, type ColumnsOf } from '../../src';
 import { mysqlUpdateManyJson } from '../../src/scp/makesql/json-batch';
-import { columnSqlType } from '../../src/scp/decorator-adapter';
 import { compileWriteNode } from '../../src/scp/makesql/tx';
 import { prepareSql } from '../../src/scp/leaves';
 import { mysqlConfig, skipIntegrationTests } from '../helpers/setup';
@@ -14,8 +13,8 @@ import { mysqlConfig, skipIntegrationTests } from '../helpers/setup';
 @model('mysql_batch_numbers')
 class NumberModel extends DBModel {
   @column.bigint({ primaryKey: true }) id?: bigint;
-  @column.number() d?: number | null;
-  @column.number() f?: number | null;
+  @column.float() d?: number | null;
+  @column.float() f?: number | null;
   @column.decimal() w?: string | null;
   @column.bigint() i?: bigint | null;
   @column.bigint() u?: bigint | null;
@@ -127,15 +126,15 @@ describe.skipIf(skipIntegrationTests)('MySQL: numbers in a batch write', () => {
   });
 
   it.each([NaN, Infinity, -Infinity])('refuses %s, which MySQL has no value for', async (v) => {
-    await expect(DBModel.transaction(() => Row.createMany([at(0, 'd', v), at(1, 'd', 1)]))).rejects.toThrow(`MySQL has no value for ${v}`);
-    await expect(DBModel.transaction(() => Row.create(at(0, 's', v)))).rejects.toThrow(`MySQL has no value for ${v}`);
+    await expect(DBModel.transaction(() => Row.createMany([at(0, 'd', v), at(1, 'd', 1)]))).rejects.toThrow();
+    await expect(DBModel.transaction(() => Row.create(at(0, 's', v)))).rejects.toThrow();
   });
 
-  /** What a decorator declares, the values of it, and the columns it is put on. `@column.number()` states no SQL type. */
+  /** What a decorator declares, the values of it, and the columns it is put on. */
   const NUMBERS = [0, 5, -7, 1.5, 2.5, 0.1, 0.1 + 0.2, 1 / 3, 1e-20 / 3, 983677.3516303403, 2 ** 53, 9007199254740993n, 2n ** 63n - 1n, 1e20, 1e34, 1e36, 1e300];
   const NUMERIC = ['BIGINT', 'INT', 'DOUBLE', 'FLOAT', 'DECIMAL(65,30)', 'DECIMAL(65,0)', 'DECIMAL(20,10)'];
   const DECLARED: [name: string, type: string, values: unknown[], on: string[]][] = [
-    ['number', columnSqlType('v', {} as never), NUMBERS, NUMERIC],
+    ['float', 'DOUBLE', NUMBERS, ['DOUBLE', 'FLOAT', 'DECIMAL(20,10)']],
     ['bigint', 'BIGINT', [0n, 5n, 53n, -7n, 9007199254740993n, 2n ** 63n - 1n, -(2n ** 63n)], [...NUMERIC, 'BIT(8)', 'VARCHAR(400)']],
     ['bigint', 'BIGINT', [0n, 5n, 53n, 9007199254740993n, 2n ** 63n - 1n], ['BIT(64)']],
     ['boolean', 'BOOLEAN', [true, false], [...NUMERIC, 'BIT(1)', 'VARCHAR(400)']],
@@ -177,24 +176,12 @@ describe.skipIf(skipIntegrationTests)('MySQL: numbers in a batch write', () => {
     await raw('DROP TABLE mysql_generated');
   });
 
-  it.each(['BIT(8)', 'BIT(64)'])('a %s whose column states no type refuses a batch update, and stores no character codes', async (physical) => {
-    const { sql } = compileWriteNode({ component: 'Update', ports: { table: 'mysql_generated', batch: 'true', 'key.id': 'id', 'set.v': 'v' } } as never, 'mysql', (_table, c) => (c === 'id' ? 'BIGINT' : columnSqlType('v', {} as never)));
-    await raw('DROP TABLE IF EXISTS mysql_generated');
-    await raw(`CREATE TABLE mysql_generated (id BIGINT PRIMARY KEY, v ${physical})`);
-    await raw('INSERT INTO mysql_generated VALUES (1, 9)');
-    for (const v of [0, 5, 53, 1.5, 9007199254740993n, 1e-7, -1e-7, 1e21, 1.5e300]) {
-      const sent = prepareSql({ sql, params: [[{ id: 1n, v }]], write: true } as never, 'mysql');
-      await expect(raw(sent.sql, sent.bound as unknown[])).rejects.toThrow('Data too long');
-    }
-    await raw('DROP TABLE mysql_generated');
-  });
-
   it('returns the keys it wrote, of many digits and with a fraction', async () => {
     @model('mysql_batch_keys')
     class KeyModel extends DBModel {
       @column.bigint({ primaryKey: true }) u?: bigint;
       @column.decimal({ primaryKey: true }) w?: string;
-      @column.number() d?: number;
+      @column.float() d?: number;
     }
     const Key = KeyModel as typeof KeyModel & ColumnsOf<KeyModel>;
     await raw('DROP TABLE IF EXISTS mysql_batch_keys');

@@ -9,9 +9,9 @@ const configs = { sqlite: sqliteConfig, postgres: { ...pgConfig, driver: 'postgr
 
 // Every column has a default, so a column left out reads as it and one written as NULL does not
 const DDL = {
-  sqlite: `t TEXT DEFAULT 'd', n INTEGER DEFAULT 7, b INTEGER DEFAULT 1, at TEXT DEFAULT '2024-01-01 00:00:00', m TEXT DEFAULT '1.50', j TEXT DEFAULT '{"k":1}', c TEXT DEFAULT 'c'`,
-  postgres: `t text DEFAULT 'd', n int DEFAULT 7, b boolean DEFAULT true, at timestamp DEFAULT '2024-01-01', m numeric(9,2) DEFAULT 1.50, j jsonb DEFAULT '{"k":1}', c text DEFAULT 'c'`,
-  mysql: `t VARCHAR(20) DEFAULT 'd', n INT DEFAULT 7, b TINYINT(1) DEFAULT 1, at DATETIME DEFAULT '2024-01-01', m DECIMAL(9,2) DEFAULT 1.50, j JSON DEFAULT (JSON_OBJECT('k', 1)), c VARCHAR(20) DEFAULT 'c'`,
+  sqlite: `t TEXT DEFAULT 'd', n INTEGER DEFAULT 7, b INTEGER DEFAULT 1, at TEXT DEFAULT '2024-01-01 00:00:00', m TEXT DEFAULT '1.50', j TEXT DEFAULT '{"k":1}', c TEXT DEFAULT '["c"]'`,
+  postgres: `t text DEFAULT 'd', n int DEFAULT 7, b boolean DEFAULT true, at timestamp DEFAULT '2024-01-01', m numeric(9,2) DEFAULT 1.50, j jsonb DEFAULT '{"k":1}', c text[] DEFAULT '{c}'`,
+  mysql: `t VARCHAR(20) DEFAULT 'd', n INT DEFAULT 7, b TINYINT(1) DEFAULT 1, at DATETIME DEFAULT '2024-01-01', m DECIMAL(9,2) DEFAULT 1.50, j JSON DEFAULT (JSON_OBJECT('k', 1)), c JSON DEFAULT (JSON_ARRAY('c'))`,
 };
 const NAMES = ['t', 'n', 'b', 'at', 'm', 'j', 'c'] as const;
 
@@ -19,20 +19,21 @@ function defineModel(db: keyof typeof configs) {
   const Base = DBModel.createDBBase(configs[db]);
   @model('uv_row')
   class RowModel extends Base {
-    @column.number({ primaryKey: true }) id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
     @column.text() t?: string;
-    @column.number() n?: number;
+    @column.bigint() n?: bigint;
     @column.boolean() b?: boolean;
     @column.datetime() at?: string;
     @column.decimal() m?: string;
     @column.json<unknown>() j?: unknown;
-    @column.custom((v) => v as string, (v) => (v === undefined ? null : v)) c?: string;
+    @column.stringArray() c?: string[];
   }
   return { Base, Row: RowModel as typeof RowModel & ColumnsOf<RowModel> };
 }
 
 afterAll(() => closeAllPools());
 
+// @verifies COND-6-01, CRUD-6, FR-025-01, FR-025-02, FR-025-07
 describe.each(['sqlite', 'postgres', 'mysql'] as const)('%s', (db) => {
   let m: ReturnType<typeof defineModel>;
   const drop = () => m.Base.execute('DROP TABLE IF EXISTS uv_row');
@@ -62,13 +63,14 @@ describe.each(['sqlite', 'postgres', 'mysql'] as const)('%s', (db) => {
     expect(await nulls(5)).toEqual(NAMES);
   });
 
+  // @verifies FR-025-03
   it('update and updateMany keep what the column holds', async () => {
     const { Base, Row } = m;
     await Base.transaction(async () => {
       await Row.createMany([1, 2, 3].map((id) => [[Row.id, id]]) as never);
       await Row.update([[Row.id, 1]] as never, all(undefined) as never);
       await Row.update([[Row.id, 1]] as never, [...all(undefined).slice(1), [Row.t, 'new']] as never);
-      // `n` declares no type, and takes it from a value
+      // `n` takes a value where the others are NULL
       await Row.updateMany([[[Row.id, 2], ...all(undefined)], [[Row.id, 3], ...all(null).filter(([c]) => c !== Row.n), [Row.n, 9]]] as never, { keyColumns: Row.id } as never);
     });
     expect(await nulls(1)).toEqual([]);

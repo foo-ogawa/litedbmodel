@@ -60,6 +60,7 @@ const BEFORE = '2027-02-06';
 const AFTER = '2027-02-07';
 const evaluate = (report: unknown, today: string) => mod.evaluateAudit(report, today, [EXCEPTION]);
 
+// @verifies DEP-4, CR-021-01
 describe('check-audit evaluateAudit', () => {
   it('ships no exception: with the shipped list every gated finding fails', () => {
     expect(mod.EXCEPTIONS).toEqual([]);

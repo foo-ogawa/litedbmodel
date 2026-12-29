@@ -1,3 +1,4 @@
+# @implements CI-1
 # WS7g (#36) — host-access override for the coordinated cross-language live-DB validation pass.
 #
 # The base docker-compose.test.yml puts postgres+mysql on an INTERNAL-ONLY network (no published

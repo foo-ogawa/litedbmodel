@@ -5,6 +5,526 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-30
+
+**`bc generate` の生成物を使用している場合は、更新後に再生成が必要。Python・PHP では、行の読み方と引数の渡し方が替わる。**
+
+### 更新の前に確認する変更
+
+- 5 言語: 関連の鍵が文字（PostgreSQL 以外の UUID を含む）の時、DB は同じと見るが書き方の違う鍵（MySQL の既定の照合順序での大文字と小文字、PostgreSQL の桁数の違う `CHAR` など）で結ばれる行が在る時だけ、関連の SQL が 1 本増える。`belongsTo` では、`NULL` でない参照に相手の行が無い時も増える。ほかの読みは、これまでどおり 1 本。
+  親の鍵に `ab` と `AB` のように DB が同じと見る値が一緒に在る `hasMany`・`hasOne` では、書き方の違う親に行が付かない場合がある（書いたままの鍵が合う親には、いつも付く。一緒に読む行に、どの親とも書き方の合わない鍵が在る時は、全部の親に付く）。親の鍵の列に `UNIQUE` を付けると起きない。
+- TypeScript（MySQL）: `JSON` の列（`@column.json()`）を関連（`hasMany`・`belongsTo` など）の鍵にすると、配列の値の行が在る時、読みが失敗する（`a list is no value of a column`）。2.3 系では、値によって子が付く場合と付かない場合が在った。鍵には、値を 1 つだけ持つ型の列を使う。
+- Go（MySQL）: `sql.Open("mysql", dsn)` で開いた `*sql.DB` を渡している所は、`OpenMysql(dsn)` か `DBModel` の `SetConfig` に替える。1 つの要求は 1 本の接続を使い続けるようになり、`sql.Open` で開いた DB では、準備した文を要求をまたいで使い回せない。トランザクションの外の読みが、2.3 までより遅くなる。`OpenMysql` の DSN は同じ書き方で、替えれば 2.3 までと同じ往復の数になる。トランザクションの中は替わらない。
+- Go: `OpenSqlite` と `SetConfig` で開いた SQLite の接続に、`modernc.org/sqlite` の `Limit` は使えない（失敗を返す）。使う時は、`sql.Open("sqlite", …)` で開いた `*sql.DB` を渡す。`Backup`・`Serialize`・フックの登録などは、これまでどおり `(*sql.Conn).Raw` から使える。
+- Python・PHP・Rust: 列・関連・モデルの名前が、生成先の言語の予約語や標準の型と同じ時は、生成したコードの名前だけを替える。SQL の列名と、DB に保存する JSON の鍵は、宣言のまま。違う宣言が、言語の中で同じ名前になる時は、生成が両方の名前を示して失敗する。
+  Python は後ろに `_` を付ける（列 `class`。前: `row["class"]`、後: `row.class_`。宣言に `class_` も在れば、そちらは `class__`）。PHP は `this` だけで、`$row->this_`。
+  モデルの名前は、Rust の `Option`・`Result`・`Vec` などが `p_Option` の形、PHP の `List`・`Enum` などが `BC_List` の形になる。行をそのまま JSON にする時の鍵も、替えた後の名前になる（Python の `dataclasses.asdict()` では、列 `class` は `{"class_": …}`。PHP の `json_encode()` では、列 `class` は `{"class": …}` のままで、列 `this` は `{"this_": …}`）。
+- Go（PostgreSQL）: `REAL` に入らない数（約 ±3.4e38 を超える数と 0 に丸まる小さい数）の書き込みと条件は、失敗になる。これまでは無限大や 0 を保存し、`=` の条件は無限大の行に当たった。`<`・`>` の条件に渡した場合も失敗になる（上限の目印に大きな数を渡している時は、`REAL` の範囲の数にするか、`?::float8` を使う）。
+- TypeScript: SQLite のファイルの接続は、`idleTimeoutMillis` を指定していると、要求もトランザクションも使わない時間がそれを超えた時に閉じ、次の文で開き直す（これまでは閉じなかった。接続の `ATTACH`・`PRAGMA`・一時テーブルは引き継がない）。指定しない場合と `:memory:` は今までと同じ。
+- TypeScript: PostgreSQL・SQLite の設定に `mysql2` を書くと、`setConfig`・`createDBBase` などで失敗する（これまでは黙って無視した）。`mysql2` は MySQL の設定にだけ書く。ほかの 4 言語は、同じ指定を以前から失敗にする。
+- Go・Python・Rust: SQLite の `queryTimeout` を指定すると、超える文は失敗する（これまでは無視した）。TypeScript・PHP は、SQLite のドライバーに文を止める口が無いので、指定すると警告を出す。Go の SQLite の読みは、最初の行より後は行の間で確かめるので、次の行が出るまでの長い走査は止まらない（集計と並べ替えは最初の行の前に処理するので止まる）。
+- TypeScript: `datetimeArray()` の列は、1 値の `datetime()` の列と同じ文字を要素ごとに返す（2.3 系までは UTC の形に直していた）。例（Asia/Tokyo）: `timestamp[]` の `2026-06-01 04:30:00` は、`2026-05-31T19:30:00.000Z` でなく `2026-06-01 04:30:00`。`timestamptz[]` は、`+09` の付く形になる。同じプロセスで `pg` を直接使うコードでも、日付・日時の配列は文字列の配列になる。 `find()` は、時刻でない要素が在ると失敗する（これまでは `null` を返していた）。
+- TypeScript: `intArray()` の列に、安全な整数の範囲（±9007199254740991）を超える要素が在る時は、読みが失敗する（2.3 系までは、近い数に丸めて返していた）。
+- TypeScript: `intArray()`・`stringArray()` の列に `NULL` の要素が在る時は、`find()` も生成した関数と同じく失敗する（これまで `find()` は、`intArray()` は `0`、`stringArray()` は文字の `"null"` を返していた）。`intArray()` は整数でない要素（文字・小数・真偽値）も、`stringArray()` はオブジェクトと一覧の要素も、`find()` で失敗する。壊れた JSON も失敗する（これまでは空の一覧）。PostgreSQL の `enum[]` のように配列の文字で届く列も、`NULL` の要素は `text[]` と同じく扱う（これまでは文字の `"NULL"`。引用付きの `"NULL"` は文字のまま）。
+- 5 言語: `transaction()` の関数の中で、自身で書いた `COMMIT`・`ROLLBACK` を実行した後の書き込みは、`WriteOutsideTransactionError` の失敗にするようにした（Go・Rust は種類が `write_outside_transaction` の `SqlFailure`。読みは実行する）。
+  続ける書き込みは、新しい `transaction()` の中で実行する。関数の中で保存が済んだ後（MySQL の `CREATE TABLE` などの、実行の前に保存する文を含む）は、失敗しても関数を実行し直さない。
+- 5 言語: `findById` は、渡した指定の全部を、`find` と同じ形で使うようにした（`limit`・`offset`・`join`・`joinParams`・`group`・`append`・`tableName`・`cte`・`forUpdate`・`forShare`）。これまでは `select` と `order` だけを使い、ほかは受け取って捨てていた。返る行が替わる場合がある。
+  モデルの既定の並び・まとめと、件数の上限（`findHardLimit`）は、これまでどおり付けない。
+- TypeScript: `QUERY`・`withQuery()` のモデルの `findById` は、`DBModel` でも、その SQL の結果から読むようにした（`find` と、生成したコードと同じ）。同じ名前の表が在る場合は、これまでその表の行を返していたので、返る値が替わる。表が無い場合は、失敗していた呼び出しが動くようになる。
+- TypeScript: `DBModel` で読む `hasOne`・`belongsTo` の関連には、`hasManyHardLimit` を掛けないようにした（文書のとおり、`hasMany` だけに掛かる。生成したコードと同じ）。親の数が上限を超える読みは、これまで `LimitExceededError` で失敗していた。
+- 5 言語: `QUERY`・`withQuery()` のモデルと、`cte` の名前や副問い合わせを `tableName` に書いた読みは、`forUpdate`・`forShare`（`reload(true)` を含む）を指定すると失敗する。`DBModel` は文を送る前に、生成したコードは生成する時に断る。PostgreSQL と MySQL は、`WITH` などの内側の表の行を外側の `FOR UPDATE` ではロックしないので、これまではエラーなしで、ロックが無いまま動いていた。
+  直し方: 元の表のモデルで先に行をロックするか、`QUERY` の SQL の中に `FOR UPDATE` を書く。
+- TypeScript: `DBModel` の読みの `offset` は、SQL の文に書かず、引数で送る（`LIMIT 20 OFFSET ?`）。middleware の `execute` が受け取る文と引数が替わる。引数は一覧の最後に入る。`limit` と件数の上限（`findHardLimit`・`hasManyHardLimit`）は、これまでどおり数字を文に書くので、文は件数の種類だけ増える。`buildSelectSQL()` が返す文は替わらない。
+- Rust: middleware の `execute` と設定の `logger` が受け取る一覧の引数は、SQLite と、MySQL の一括の書き込みでは、DB に送る JSON の文字列（`Value::Str`）になる（ほかの 4 言語と同じ）。MySQL の条件の一覧は、値の数だけの引数になる。
+  前: `Value::Arr`。hook で `Value::Arr` を読んでいる場合は、文字列を読む。PostgreSQL は `Value::Arr` のまま。
+- Node.js は 22 以上が必要（これまでは 18 以上）。
+- Node.js 26 で SQLite を使う場合は、`better-sqlite3` の 13.2.0 以上を導入する（使える範囲に `^13.2.0` を足した）。11 系までは Node.js 26 に導入できないため、2.4.0 より前の版では、Node.js 26 で SQLite を使えない。Node.js 22・24 では、今までの版も 13.2.0 も使える。
+- PHP: MySQL に書く整数と真偽値（`?` だけを書いた値と、それをそのまま返す式の `?`〔`COALESCE`・`IFNULL`・`IF`・`CASE`・`NULLIF(?, NULL)`・`+?`・`(SELECT MAX(?))` など〕。`INSERT`・`REPLACE` の `VALUES` の行・`SET 列 = ?`・`SELECT` の列、`UPDATE … SET 列 = ?`、`ON DUPLICATE KEY UPDATE 列 = ?`、`CALL` の引数、文の中で作る表〔`FROM (SELECT ? AS …)`・`WITH`〕の列のうち書く値にだけ使う物）は、数として渡す。条件の値は文字のまま渡す。生の SQL で `ENUM` の列に整数や `true` を書くと番号の指定（エラーなしで値が替わる: `ENUM('2','1')` の列に `1` を書くと、`'1'` でなく 1 番目の `'2'`）、`SET` の列ではビットの指定になり、`JSON` の列に書くと失敗する。`ENUM`・`SET` の列には文字を、`JSON` の列には `json_encode` した文字を渡す。`YEAR` の列に `0` を書くと `0000` になる。日付・日時の列に整数を書く場合は、6 桁（`260102`）・8 桁（`20260102`）・14 桁の値は替わらず、ほかの桁数の値は MySQL の数の読み方になる（エラーなしで値が替わる: `20101` は `2020-10-01` でなく `2002-01-01`。失敗しなくなる: `123` は `2000-01-23`）。
+  次の値は、文字のまま渡す: 文の中で作る表の列のうち、比べ・並べ替え・ほかの式にも使う物、別の表に渡す物、名前の無い物（`*` で読む物を含む）。変数（`SET @a = ?`）。`ELT(1, ?)`・`CONCAT(?)` などのほかの関数の中の値。これらと、`COALESCE(?, 文字の列)` のように文字の列と並べた値を通して `BIT` の列に整数か真偽値を書く場合は、`CAST(? AS SIGNED)` と書く。書かない場合、`false` は前の版と値が替わる（`BIT(64)` の列には `0` でなく `48` がエラーなしで入り、`BIT(1)` の列では失敗する）。
+- Python・Rust: MySQL の `BIT` の列を、型を宣言していない生の SQL で読むと、整数が返る。
+- TypeScript（MySQL）: `mysqlDeboxPoolOptions` から `typeCast` を外した。これを渡して自分で開いたプールで、`query` を直に呼ぶと、整数は `bigint` でなく mysql2 の値（`number` か文字）で返る。`litedbmodel` を通した読みは替わらない。
+- PostgreSQL の配列の列は、配列の型（`@column.stringArray()` など）で宣言する。文字の型で宣言した配列の列は、読む時に失敗になる。
+- PHP: 終わったトランザクションの文脈で実行する文は、`TransactionClosedError` の失敗にする。文は、トランザクションの中で実行する。
+- PHP: Fiber が、トランザクション・`withWriter`・要求の範囲（`Middleware::run`・`Leaves::withTransport`）の中で止まっている間（`Fiber::suspend()` の後）に、ほかの所から来た文と、新しく開くこれらの範囲は、送る前に `ConcurrentFiberError`（種類は `concurrent_fiber`）の失敗にする。
+  要求を Fiber やコルーチンで並べて動かす形では使えない。範囲の中で始めて、止まらずに終わる Fiber の文は、これまでどおりその範囲で実行する。
+- PHP（MySQL）: `*` を含む文は、実行のたびに、その時の表の列名で読む。前に実行した後で、列の名前や順を替えた場合も正しい。
+- PHP（SQLite）: `*` を含む文は、要求（`Middleware::run`・`Leaves::withTransport` の一番外側）ごとに準備し直す。同じ要求の中で列の名前や順を替えた場合は、その要求の間は前の列名で読む。
+- TypeScript: MySQL の `passthrough()` の列へ、`createMany`・`updateMany` で `Date` をそのまま渡すと、実行環境の時間帯の時刻の文字（`2026-01-02 12:04:05.006` の形）で書く。JSON の列へは、オブジェクトの中の値として渡す（UTC の ISO の文字になる）。
+- TypeScript（MySQL の `DBModel`）: `createMany` と `updateMany` で、`datetime()`・`passthrough()` の列に無効な `Date`（`new Date(NaN)`）を渡すと、SQL を送る前に失敗する。これまでは、`updateMany` と、middleware を登録している時の `createMany` が `NULL` を書いた。`NULL` を書く時は `null` を渡す。1 行の `create`・`update` と、`date()` の列は、これまでどおり。
+- TypeScript: `@hasMany` の `limit` に、0 以上の整数でない値を渡すと失敗するようにした。
+- TypeScript: `litedbmodel/drivers` の `pgTimeAfter`・`mysqlTimeAfter`・`sqliteTimeAfter` の単位に、型にある 4 つの語（`pgTimeAfter` と `mysqlTimeAfter` は `second`・`minute`・`hour`・`day`、`sqliteTimeAfter` は `seconds`・`minutes`・`hours`・`days`。大文字と小文字は区別しない）でない値を渡すと失敗するようにした。`pgDayAfter` の単位は、これまでどおり PostgreSQL が読む書き方をすべて受け付ける（単位は引数で渡すので、返る値の `value` は `null` になる）。
+- TypeScript: MySQL の `passthrough()` の列に書いた一覧やオブジェクトの中の `true`・`false` を、そのまま保存する（例: `{ a: true }`）。これまでは `1`・`0` で保存した。`1`・`0` として読んでいる所は、`true`・`false` を受けるように直す。
+- TypeScript: 次の値は、文を送る前に失敗する（配列の列・JSON の列・passthrough の列に書く一覧の値は今までどおり）。
+  - 書き込みの値と鍵（`createMany`・`updateMany` を含む）、`findById` の鍵に書く一覧。
+  - 条件の値 1 つの所に渡す一覧とオブジェクト（`dbCast()`・`dbUuid()` の値、複合の鍵の組、副問い合わせの条件、JOIN した表の列を含む）。JSON の列と passthrough の列に渡すオブジェクトは今までどおり。
+    列の型が決まらない条件では、オブジェクトを断らない: 別の表の列を文字で書いた物（`['notes.name <> ?', 値]`）と、列を関数や式で包んだ物（`LOWER(列) <> ?`）。外から来る値は、渡す前に文字か数かを確かめる。
+  - 書き込みの値と鍵、`findById` の鍵に書く `sql` の断片（`` sql`…` ``）。SQL を書く値は `dbRaw()` を使う（`sql` の条件の中に埋める書き方は変わらない）。
+  - SQLite・PostgreSQL の `updateMany` の鍵に書く `dbRaw()` などの SQL の値。
+  - MySQL の `returning` を指定した `createMany` で、主キーの列に書く SQL の値。
+  - 書き込みの値と鍵、`findById` の鍵、条件の値に渡す関数（`[User.a, User.b]` のように列を値の位置に書いた場合を含む）。列どうしの比較は、`` sql`${User.a} = ${User.b}` `` のように `sql` の条件で書く。
+- TypeScript（DBModel と、5 言語の生成コード）: MySQL で、文字の列と UUID の列の条件に渡す数と真偽値は、文字として比べる（真偽値は `1`・`0`）。`[User.code, 7]` は `'7'` の行にだけ当たり、`'07'` と `'7abc'` の行には当たらなくなる。`ENUM` の列を `text()` で宣言している時、`[Item.kind, 1]` は、1 番目の値でなく、値が `'1'` の行に当たる。列を関数で包んだ条件（`JSON_EXTRACT(doc, ...) = ?` など）は替わらない。PHP と Go では、1e-4 より小さいか 1e15 以上の小数は、別の書き方（Go の `createMany` を含む）や別の言語で書いた行に当たらない事が在る。文字で渡す。数として比べるには `` sql`${User.code} + 0 = ${7}` `` のように書く。
+- TypeScript（MySQL）: 文字の列に数を `createMany()`・`onConflict` で書くと、`create()` と同じ文字で保存する（例: `1.5`・`7`）。これまでは、小数の混ざる一覧の数が `'1.500000…'`・`'7.000000…'`（小数が 30 桁）の形で保存されていた。前の版でその形に書いた行は、そのまま残る。`[列, 7]`・`[列, 1.5]` では当たらず、`<>`・`NOT IN` では残る側になるので、`` sql`${列} + 0 = ${7}` `` のように数として比べて引き、文字の列には文字を書く。`text()` で宣言した `ENUM` の列に、`createMany()`・`updateMany()` で文字と数を混ぜて渡すと、数は番号でなく値として書かれる（2.3.15 と同じ。`create()`・`update()` では番号）。文字にそろえて渡す。
+- MySQL（TypeScript は `updateMany()` も。ほかは生成し直した後の一括の書き込み）: 整数か真偽値と宣言した列が、DB では文字の列（`VARCHAR`・`CHAR`・`TEXT`）の時も、1 行の `create()` と同じ文字で保存する（`5`・`1`）。2.3 系の `updateMany` は、生成したコードで `5.000…`（小数が 30 桁）と保存していた。TypeScript の `createMany()`・`onConflict` は、`BIT(64)` の列に 2^63 以上の値も書ける（これまでは失敗した）。 整数と宣言した列に、一括の書き込みで小数を渡すと、整数に丸める。
+- TypeScript: 次の所に書いた `dbRaw()` は、失敗せず、SQL として実行する（2.3.16 では `TypeError`）: `findById` の鍵、PostgreSQL の `updateMany` の値、MySQL の `returning: true` の `updateMany` の鍵。
+- Python（生成したコード、MySQL・SQLite）: 値 1 つの引数に一覧を渡しても、JSON の文字にして比べない。SQLite と、MySQL の空か 2 つ以上の一覧は失敗になり、MySQL の要素が 1 つの一覧は、その値と同じになる。一覧を受ける引数（`IN` の一覧、まとめて書く行）と、手で書いた SQL に渡す一覧は変わらない。
+- PHP（生成したコード）: 引数は宣言した型を持つ（これまでは `mixed`）。値 1 つの引数に一覧を渡すと `TypeError` になる。
+- PHP: ライブラリが開く SQLite の接続は、外部キーを有効にする（ほかの 4 言語と同じ）。制約に合わない書き込みは失敗になる。
+- PHP: 接続は最初に使う時に開くようにした。接続して初めて分かる誤り（届かない host、違う password、存在しない database、SQLite のフォルダが無いなど）は、`setConfig`・`createDBBase` でなく最初の文で失敗する。設定の値の誤りは、今までどおり設定の時に失敗する。起動の時に確かめる場合は、起動の時に文を 1 つ実行する。
+- PHP: `DECIMAL` の列は、`@column.decimal()` で宣言する。小数の型（`float`）で宣言した `DECIMAL` の列は、PHP 8.3 では読めるが、8.4 では失敗する。
+- 5 言語（PostgreSQL・MySQL）: `writerConfig`（Python・Rust は `writer_config`、Go は `WriterConfig`）に書かない値は、主の設定の値を使う（`user`・`password`・MySQL の TLS の指定を含む）。
+  既定値で動かす値は、`writerConfig` に書く。Go の全部の欄と Rust の `database` は、ゼロ値（`""`・`0`・`nil`）を、書かない値とする。`queryTimeout`（`query_timeout`・`QueryTimeout`）の `0` は、5 言語とも書かない値とする。
+- MySQL: `writerConfig` の `queryTimeout`（3 など）が、writer の文に効くようになった（2.3 までは、主の設定の値のままだった）。
+- TypeScript・Go・Rust: PostgreSQL の接続の設定（`ConnectionConfig` の `charset`、Go は `Charset`）に UTF8 以外を書くと、設定の時に失敗する。文字は UTF8 で送る。これまでは失敗せず、UTF8 の文字を別の符号化の文字として保存した。`DBConfig` にこの設定は無い。
+- TypeScript: 生成した関数で JSON の列に JSON の文字を渡すと、失敗せずに、文書でなく JSON の文字列として保存される（`DBModel` と同じ。これまでの生成した関数は文書として
+  保存した）。文字で渡している所は、object を渡すか `dbCast(text, 'jsonb')` にする。
+- 5 言語: `returning` を付けない生成した書き込みは `null` を返し、書いた件数も採番の番号（`lastInsertRowid`）も返らない（これまでは `[{ changes: n, lastInsertRowid }]`）。番号が要る所は `returning: true` を付けて、返り値の `values` の主キーを使う。件数が要る所は、手で書いた SQL なら `DBModel.execute` の `rowCount`、モデルの書き込みなら `returning: true` を付けた返り値の
+  `values` の数を数える。`rowCount` は `@behavior` のメソッドの中でも読める（DDL の後は 0。`rows` は読めないので、行を読むなら `query`・`find` を使う）。
+- TypeScript: 生成した関数は、PostgreSQL の `INT[]` の列を `number[]` で読む（これまでは `bigint[]`）。要素を `bigint` として扱う所を直す。
+- Go・Python・PHP: MySQL の `UPDATE` の件数は、条件に一致した行の数になる。件数で「値が替わったか」を見ていた所は、条件に、書く値と違う行だけを選ぶ指定を足す。
+- 5 言語（MySQL の生成したコード。再生成後）: 条件に渡した一覧・関連を読む時の鍵・鍵の組は、JSON の 1 つの引数でなく、`DBModel` と同じく、値の数だけの引数（`IN (?, ?, …)`）で渡す。Go・Rust・PHP（`setConfig()` で開いた接続と、`PDO::ATTR_EMULATE_PREPARES` を `false` にした `PDO`）では、1 つの文の引数が 65,535 個を超えると、MySQL が文を断って失敗する（ほかの条件の引数も数える。2 列の鍵の組なら 32,768 組から）。数の列の条件に文字で渡す一覧（`decimal()` の列など）と、`decimal()`・`datetime()` の列を鍵にした関連は、値 1 つに引数を 2 つ使うため、32,768 個からになる。それより長い一覧は、分けて渡す。関連を先に読む時の鍵も同じで、親が 65,535 行を超えると失敗する（鍵の組と、`decimal()`・`datetime()` の鍵は、上の数まで）。親の読みを、`limit` か条件で分ける。middleware や logger で、この文や引数を調べている所は直す。
+- 5 言語（MySQL の生成したコード）: 数の列の一覧に、空の文字か数でない文字を混ぜると、その文字は `NULL` と同じに扱う（`IN` ではどの行にも当たらず、`NOT IN` は 1 行も返さない）。`DBModel` は、値 0 と同じと見るか、失敗する。
+- TypeScript: `DBModel` の `findById` が返す行の関連は、一度にまとめて読むようにした（`find` と同じ）。文の本数が減り、関連の行数の上限（`hardLimit`・`hasManyHardLimit`）は、一緒に読んだ親の全部を通して数える。
+- Go・Rust・Python・PHP と、TypeScript の生成したコード（再生成後）: 関連を読む文を替えた（PostgreSQL と SQLite では、`DBModel` の文と同じ）。鍵が 2 列以上の関連は、PostgreSQL では、鍵の組の JSON（`json_array_elements`）でなく、列ごとの配列（`unnest`）で渡し、SQLite と MySQL では、鍵の列に表の名前を付けない。`QUERY` のモデルへの関連は、`WITH` の位置と、PostgreSQL の鍵の型の決め方が替わる。返る行は替わらない。middleware や logger で、この文や引数を調べている所は直す。
+- TypeScript: 親ごとの件数を `limit` で書いた関連は、`hasManyHardLimit` より多い行を返しても、`LimitExceededError` にせず、行を返す（README の説明と、生成したコードの動きのとおり）。この例外を件数の確かめに使っている所は、件数を自分で見る。
+- TypeScript: 2 回目の `DBModel.setConfig` は、前の指定を残さずに入れ替える。書き込み先を分けている時は、2 回目にも `writerConfig` を渡す（これまでは、
+  PostgreSQL・MySQL で前の書き込み先へ書き続けていた）。
+- Go・Python・PHP・Rust の生成した関数は、`@column.passthrough()` の列を文字で読む（整数は `"5"`、バイト列は base64）。これまで整数で読んでいた列を
+  整数として使う所は、`@column.bigint()` に書き替える。
+- TypeScript・Python・Go・Rust: SQL は、リクエストの範囲の中だけで実行する。範囲の外では `SqlOutsideScopeError`（Rust は種類 `sql_outside_scope` の失敗）になる。
+  Node の HTTP サーバのリクエストと、Go の `net/http` のリクエスト（その context を渡す）、Python の Starlette・FastAPI・Django・Flask のリクエスト（`DBModel.set_config` の後）は、それ自体が範囲になる。Python のほかの ASGI は `LiteDBModelMiddleware`、Rust の axum（tower）は `LiteDBModelLayer` を、起動の時に登録する。script・batch・queue の処理・起動時の処理は、`Middleware.run`（Go は `Middleware.Run`、Rust は `litedbmodel_runtime::middleware::Middleware::run`）で囲む。
+  `transaction()`・`withWriter()`（Python・Rust の `with_writer`、Go の `WithWriter`）は、範囲の外で呼ぶと、自分が範囲になる。
+  PHP は、要求ごとに終わる動かし方（FPM・CGI・Apache のモジュール・LiteSpeed・組み込みサーバ）では変わらない。CLI の script では、範囲の外の SQL は `SqlOutsideScopeError` になるので、`Middleware::run` で囲む。
+  - 前: script の最上位で `await User.find([[User.name, 'Alice']])`
+  - 後: `await Middleware.run(async () => User.find([[User.name, 'Alice']]))`
+- PHP: 対象は、要求かコマンドごとに、スクリプトが初めから終わりまで動く形（FPM・CLI など）。1 つのスクリプトが動き続けて、要求や仕事を次々に受ける形（Swoole・RoadRunner・FrankenPHP の worker mode・キューの worker など）は、対象外とする。
+- PHP・Rust: MySQL でない DB に MySQL の TLS の指定（`mysql`）を書くと、`setConfig`・`createDBBase`（`set_config`・`create_db_base`）が、接続を開く前に `driver_error` の `SqlFailure` で失敗する。PHP では、キー `mysql2` と、driver の違う `writerConfig` も同じく失敗する。
+- TypeScript: `create`・`createMany`・`updateMany`・条件の `[列, 値]` は、列の型と違う値を書くと型の誤りになる（2.3 系までは通った。例: `[User.id, 'abc']`・`[User.name, 1]`・boolean の列の `1`・decimal の列（型は `string`）の `createMany` の行に書く数 `[User.price, 5]`）。文字や数の選択肢を型にした列（`'a' | 'b'`・`1 | 2`。JSON のフィールドと配列の要素を含む）は、条件と `createMany`・`updateMany` の行では `string`・`number` の型の値を受け付け、そこに直に書いた選択肢に無い値も通る（`create`・`update` で書く値は、直に書いた選択肢に無い値を断る。`Conditions`・`Values` の `add` は、値そのものに直に書いた時は断り、オブジェクトや配列の中は通る）。型の列名を引数にした補助関数などで、別の列の組と混ぜて渡すと型の誤りになる時は、値に `as unknown` を付ける。自分で宣言した `class Base extends DBModel` の型で受けていた条件は、`CondsOf<typeof DBModel>` の型にする。条件を型付けする時は、列の型を足した後のクラスで書く（`const User = UserModel as typeof UserModel & ColumnsOf<UserModel>` なら `CondsOf<typeof User>`）。`CondsOf<typeof UserModel>` で型付けした条件は、`User.find` などに渡すと型の誤りになる（`UserModel.find` には渡せる）。別のモデルで型付けした条件は、その列が全部相手にあっても（相手の列の一部だけを持つモデルでも）型の誤りになる。
+- 5 言語: 自分で `BEGIN`（`START TRANSACTION` を含む）を実行して始めたトランザクションの中で `transaction()` を呼ぶと、関数を実行せずに失敗する。自分で始めたトランザクションは、そのまま続く。
+  書き直し方: 自分の `BEGIN` と `COMMIT` をやめ、全部の文を 1 つの `transaction()` の関数の中に入れる。または、自分のトランザクションを終わらせてから `transaction()` を呼ぶ。
+  要求が終わる時に開いたままのトランザクションは、取り消される（TypeScript の SQLite は、全部の要求が 1 本の接続を使うので、開いたまま残る）。
+- Go: アプリケーションが自分で開いた MySQL の接続を渡して `transaction()` を呼ぶと、その前にその接続で実行した `SET TRANSACTION READ ONLY`（次の 1 回だけの指定）は効かない。
+  書き直し方: `SET SESSION TRANSACTION READ ONLY` で指定する。分離レベルの指定（`SET TRANSACTION ISOLATION LEVEL …`）は、これまでどおり効く。
+- TypeScript: `transaction()` の `connection` に、別の DB の `acquireConnection()` で取った接続を渡すと、関数を実行せずに失敗する（ほかの 4 言語と同じ）。書き直し方: 接続を取った物と同じクラス（`DBModel` か、同じ `createDBBase()` の戻り値）の `transaction()` を呼ぶ。
+- 5 言語: トランザクションの `BEGIN`・分離レベルの `SET`・`COMMIT`・`ROLLBACK` を、middleware の `execute` が受ける（TypeScript の `DBModel.transaction` は、これまでどれも渡さなかった）。文の数を数える middleware は、トランザクション 1 回につき 2 回以上増える。
+- 5 言語: DB が取り消したトランザクションは、成功を返さずに失敗する（TypeScript・Python・PHP は `TransactionRolledBackError`、Go・Rust は種類 `transaction_rolled_back` の失敗）。
+- 5 言語: middleware の hook が `BEGIN`・`COMMIT` を DB へ渡さない場合、`transaction()` は失敗する。`COMMIT` の後に hook が投げた例外は、確定した後の失敗として返る（トランザクションは流し直さない）。
+- TypeScript: `@column.number()` は使えない（モデルの宣言で失敗する）。`bigint()`・`float()`・`decimal()` に書き替える。`DECIMAL`・`NUMERIC` の列は `decimal()` にする（MySQL でも PostgreSQL でも、`float()` と宣言すると読みが失敗する。2.3 系の `number()` は値を返していた）。生成した関数の引数の型の `number` も同じ。
+- コードの生成（`generateBehaviors`）には、TypeScript 5 か 6 の compiler API が要る（`npm install --save-dev typescript@6`）。TypeScript 7 を使うプロジェクトは、typescript はそのままで、`@typescript/typescript6` を追加する。
+- コードの生成: 関連の `where`・`order`、モデルの `filter`・`order`・`group`、`@behavior` のメソッドで使うオブジェクトと一覧の定数は、`as const` を付けて宣言する（`const STATUS = { ACTIVE: 'active' } as const`）。日時の定数は文字で宣言し、`new Date(AT)` と書く。
+  付けていない場合、Go・Python・PHP・Rust は、直す場所と書き方を示して生成が失敗する。TypeScript では、読みに使う関連の `where` とモデルの `filter` は、生成したコードが読むたびに評価する。ほかは、そのメソッドを生成せず、書いたままで動かす。
+- TypeScript: `@column.custom()` は無い。列は `@column.text()` などで読み、変換は getter か使う所で書く。
+- TypeScript: `litedbmodel/scp` の宣言エンドポイントの API（`Endpoint`・`EndpointSet`・`…Endpoint`・述語の型・`emitBehaviorModule`）は無い。使っていた所は、クラスの `@behavior` のメソッドに書き替えて、`generateBehaviors` で生成し直す。
+- TypeScript: 2.3.12 の入口 `litedbmodel` に在った名前のうち、無くなった物がある（条件の古い書き方・`castTo*`・列のメタ情報の関数など）。「Removed」と、「1 系から移る人の手順」の「1 系の名前と替わり」の表で確かめる。
+- Rust: 自分で `Driver` と `TxConnection` を実装して渡していた接続は、`UserConnection` の実装に替え、`with_connection` で渡す。`prepare(sql).all(params)` は `query(sql, params)`、
+  `prepare(sql).run(params)` は `execute(sql, params)` になり、行は `Row::new` で作る。`begin_tx` は要らない（`BEGIN`・`COMMIT`・`ROLLBACK` は `execute` に渡る）。
+- Go・Python・PHP・Rust: 起動の設定は `DBModel`（`SetConfig`・`set_config`・`setConfig`）で行い、欄の名前と単位は TypeScript の `DBConfig` と同じ。接続を待つ時間は `timeout`（秒。0 は上限なし。指定が無ければ 30 秒。これまでの `connectTimeoutMillis` はミリ秒）、`queryTimeout` も秒で書く。
+- Go: `DBModel.SetConfig` で開く SQLite は、`:memory:` の時は接続を 1 本にし、同時の 2 つ目の要求は `timeout` まで待つ。ファイルの DB では、使わない接続を `idleTimeoutMillis`（指定が無ければ 10 秒）で閉じる。その接続に付けた `ATTACH`・`PRAGMA`・一時の表は、閉じた時に消えるので、残したい時は値を大きくする。`OpenSqlite` を自分で呼ぶ時の動きは替わらない。
+- TypeScript: middleware を登録している時も、`DBConfig` の `timeout: 0` は待ちの上限なし、MySQL の `max: 0` は本数の上限なしになる（これまでは、登録すると 30 秒と 10 本になった）。上限が要る時は、値を書く。
+- 5 言語: 接続の設定（`SET`）は、接続を作る時に 1 回だけ送り、返す時に戻さない。同じ接続に自分で `SET` を送ると、次にその接続を使うリクエストに残る。
+- 5 言語: `returning: true` の戻りは `PkeyResult`（`key`・`values`。主キーだけ）になる（これまでの生成した関数は、指定した列の行の一覧を返した）。Go・Python・PHP・Rust で、鍵が文字の列か型の混ざる複合キーの時は、専用のクラスになる。
+- 5 言語: MySQL で、DB の trigger が主キーを書き替える表では `returning: true` を使わない。返る主キーは、書き替える前の値になる。
+- 5 言語: MySQL の手で書いた `INSERT`・`UPDATE … RETURNING` は、`/*scp:pk=…*/` の注釈を付けても失敗する。書いた行は別の `SELECT` で読む。
+- SQLite: `updateMany` に同じ行を 2 回渡すと、どちらの値が残るかは決まらない。1 回の呼び出しに同じキーを 2 回入れない。
+- TypeScript の PostgreSQL: `DBModel` も生成したコードも、同じ文の 2 回目から準備した文（prepared statement）を使う。PgBouncer を transaction の方式で `max_prepared_statements` を設定せずに使う場合、Amazon RDS Proxy で接続の固定を避けたい場合、アプリケーションを動かしたまま表の定義を変える場合は、接続の設定に `preparedStatements: false` を指定する。動かしたまま列の型を替えた場合は、process を起こし直すか、`preparedStatements: false` を指定する。
+- TypeScript: `DBModel` の読みの `OFFSET` は、値を文に書かず引数で送る（`LIMIT` の数は、これまでどおり文に書く）。middleware が受け取る文と引数が替わる。返る行と `buildSelectSQL` の結果は替わらない。
+- Go: PostgreSQL の接続は、`PGSSLMODE` の指定に従う（指定が無ければ今までと同じ）。
+- Go: トランザクションの間、同じリクエストの別の goroutine の SQL は、トランザクションが終わるまで待つ。`DBModel.Transaction` の関数の中の SQL には、関数が受け取った context を渡す（外の context を使うと、待ちの上限で失敗する）。
+- Rust: `DBConfig`・`ConnectionConfig`・`ResolvedConnectionConfig` に欄 `postgres`（PostgreSQL の TLS）が増える。全部の欄を書いて作るコードは、`postgres: None` か `..Default::default()` を足す（`ResolvedConnectionConfig` は `Default` が無いので、`postgres: None` を足す）。
+- TypeScript: 生成した `create`・`createMany` の PostgreSQL・MySQL の失敗は、driver の失敗のまま出る（これまでは `SqlFailure`）。失敗の種類は、driver の番号（PostgreSQL の `23505`、MySQL の `1062` など）で分ける。
+- TypeScript・Python・Go・Rust: 1 つのリクエストは、使う pool ごとに接続 1 本を、リクエストの終わりまで持つ。pool の大きさ（`max`）は、同時に動くリクエストの数に合わせる。
+- 生成した `createMany` の一覧の要素には、行でなく `null`（Python は `None`）を入れない（宣言の型に反する。PHP は警告が出て、主キーを返すものは失敗する）。
+- TypeScript の生成した関数: 型で必須の欄（`name: string`）を持たない行を、一覧の引数に入れない（宣言の型に反する）。書いたままのメソッドではその列に DB の既定値が入り、生成した関数では `NULL` が入る。渡さない事の在る欄は `name?: string` と宣言する（どちらも既定値になる）。
+- Go・Rust・Python・PHP（再生成後）: 生成した関数が返す行の関連は、欄でなくメソッド（Python は property）で読む。行の型は `UserWithPosts` などでなく、モデルの
+  名前（`User`）になる。
+  - Go: `users[i].Posts` → `posts, err := users[i].Posts(ctx)`。
+  - Rust: `user.posts` → `user.posts()?`（`&[Post]`。1 行の関連は `Option<&User>`）。
+  - Python: `user.posts` のまま（名前はモデルに宣言したとおり）。型の名前を書いている所を `User` に直す。
+  - PHP: `$user->posts` → `$user->posts()`。
+- Go・Rust・Python・PHP・TypeScript（再生成後）: 全部の列を読む行の型の名前は、モデルの名前から終わりの `Model` を除いた物になる。一部の列だけを読む行の型は、その前にメソッドか関連の名前が付く。`UserModel` と `User` のように、除くと同じ名前になる 2 つのモデル（別のファイルの、同じ名前のクラスを含む）を 1 つのクラスのメソッドで読むと、生成が両方の名前と表を示して失敗する（公開版では、行の型の名前がメソッドごとに付くので、生成できた）。モデルのクラスの片方の名前を替える。表の名前（`@model('users')`）は替えなくてよい。
+- Go・Rust・Python・PHP: 関連を宣言したモデルの行を JSON にしても、関連は出ない（列だけが出る。TypeScript と同じ）。関連を JSON に含める所は、行と読んだ関連を応答用の型に詰める。
+- Go: 関連を宣言したモデルの行は、欄の名前を書かずに（`User{1, "a"}` のように）作れない。欄の名前を書く（`User{Id: 1, Name: "a"}`）。別々の読みで返った行は `==` で等しくならないので、列を比べる。
+- Rust: 関連を宣言したモデルの行には、ライブラリが使う欄（`_row`。読み書きしない）が増える。自分で作る時は `User { id: 1, ..Default::default() }` のように書き、分解する時は `..` を足す。欄の取り出し（`let name = user.name;`）は替わらない。
+- PHP: 関連を宣言したモデルの行どうしの `==` は、列だけでなく、関連を読むための参照も比べる。行を比べる所は、列を比べる。
+- TypeScript の SQLite: バイト列（`Buffer`・`Uint8Array`）は BLOB で保存する。公開版はオブジェクトの JSON の文字（`{"0":1,"1":2}` など）で保存していたので、公開版で書いた行は、その文字のまま残る。
+- TypeScript: MySQL の JSON の列を `@column.passthrough()` で宣言し、`createMany`・`updateMany` に `Date` をそのまま渡すと、失敗せずに、環境の時間帯の時刻が文字で入る（例: 日本時間の環境で `"2026-01-02 12:04:05.000"`）。2.3 系では失敗していた。UTC で入れる場合は `toISOString()` の文字を渡す。1 行の `create`・`update` は、2.3 系と同じに失敗する。
+- TypeScript: 条件に渡した `Date` は、`[列, 値]` と `[列, [値]]` のほか、`dbIn()`、列の `eq()`・`in()`・`lte()`・`between()` など、列と同じ型の `dbCast()`・`dbCastArray()`、副問い合わせの条件でも、書いた時と同じ形で比べる。これまでは、PostgreSQL ではタイムゾーンの無い `TIMESTAMP` の列（UTC でない時間帯で動かす時）、MySQL と SQLite では日付の列（時間帯に依らない）で、書いた行が見つからない場合や、違う行に当たる場合が在った。値をずらして合わせている所は、ずらさずに `Date` を渡す。
+- Go（PostgreSQL）: middleware が受け取る引数のうち、`DBModel.Execute`・`DBModel.Query` に `[]byte` で渡した値は、`string` の型ではなくなる（文字列を基にした、公開しない型）。`arg.(string)` で受けている middleware は、`fmt.Sprint(arg)` で文字列にする。`string` で渡した値は、これまでどおり `string`。
+- 5 言語: 関連の鍵に、4 バイトの小数の列（PostgreSQL の `REAL`、MySQL の `FLOAT`）を使わない。`0.1` のように 4 バイトでちょうど表せない値の鍵では、エラーにならずに子が空になるか、データベースの `JOIN` では付かない子が付く（親が 4 バイト、子が 8 バイトの時）。TypeScript の `DBModel` では、2.3 系までと同じ動き。鍵は `DOUBLE PRECISION`・`DOUBLE` か `DECIMAL`・`NUMERIC` にし、2 つの列を同じ型にする。PostgreSQL の列を替える時は `ALTER TABLE 表 ALTER COLUMN 列 TYPE DOUBLE PRECISION USING 列::text::double precision` と書く（`USING` を書かないと、`0.1` が `0.10000000149011612` になる）。MySQL の `ALTER TABLE 表 MODIFY 列 DOUBLE` でも、`0.1` が `0.10000000149011612` になるので、列を替えた後に、元の値から書き直す。
+
+### Added
+
+- TypeScript: `BIGINT[]` の列の宣言 `@column.bigintArray()` を足した。値は `(bigint | null)[]` で、安全な整数の範囲を超える値も、そのまま読み書きする（MySQL・SQLite は JSON の文字で持つ。生成する Go・Rust・Python・PHP の要素は 64 bit の整数か null）。
+
+- TypeScript の `litedbmodel/eslint-plugin`: 別の DB で取った接続と、`BEGIN` を送った接続を、`transaction()` の `connection` に渡している所と、`execute()` で `BEGIN` を送った後に `transaction()` を開いている所を知らせる規則 `no-misused-transaction-connection`（`recommended` に error で含む）。型情報つきの lint では、ファイルをまたいで宣言を追う。
+- 5 言語: `@behavior` のメソッドで読んでいない関連も、返った行から読める（最初に使う時に、同じ読みで返った全部の行の分を 1 文で読む）。Go は `user.Posts(ctx)`、Rust は `user.posts()`、Python は `user.posts`、PHP は `$user->posts()`、TypeScript はモデルのプロパティ。メソッドの中で関連を読むのは、先に読むだけで、型も読み方も変わらない。
+- Go・Python・PHP・Rust: いまトランザクションの中かを聞く口を、`DBModel` と `createDBBase` で作った基底に足した（`InTransaction(ctx)`・`in_transaction()`・`inTransaction()`）。TypeScript の `DBModel.inTransaction()` と同じで、その DB のトランザクションの中だけ真になる。
+- Python: psycopg・PyMySQL で自分で開いた接続を、`PostgresDriver.from_connection(conn)`・`MysqlDriver.from_connection(conn)` で渡せる。
+  接続は閉じず、設定も変えない。autocommit でない接続でも、トランザクションの外の文は、文ごとに確定する。自分で始めたトランザクションの中では、呼び出しはその一部になる。
+  autocommit でない接続では、自分で流した `SELECT` でもトランザクションが始まるので、続く書き込みは自分で `commit()` するまで確定しない。
+- Rust: 自分で開いた接続に `UserConnection` を実装し、`with_connection(&connection, || …)` の中で、生成した関数と `DBModel` を呼べる。失敗は
+  `SqlFailure::of_code` に DB の番号を渡して作る。
+- 5 言語: `@behavior` のメソッドの中に `transaction()`・`withWriter()` を書ける（`createDBBase()` で作った基底でも書ける）。生成したコードは、メソッドと同じ所で、渡した指定のとおりに開く。`connection` の指定は、生成の時に失敗する。
+- Go・Python・PHP・Rust: `DBModel` と `createDBBase()` の基底に `execute`・`query` を足した（Go は `Execute`・`Query`）。自身で書いた SQL を、設定した DB で実行できるようにした。
+  トランザクションの中で呼ぶとその一部になり、外では書き込みも実行する。`execute` は行と件数、`query` は行を返す。
+- Go・Python・PHP・Rust の生成: `or()` の中の条件も `SKIP` で省ける（1 つの `or()` につき、省ける条件は 4 つまで。5 つからは生成が失敗する）。
+- Go・Python・PHP・Rust の生成: バイト列の列に、`Uint8Array` の引数で書き、条件にできる（`create`・`createMany`・`updateMany`・条件）。4 言語では base64 の文字列で渡す。一覧（`IN`）と `updateMany` の鍵には使えない（生成が失敗する）。SQLite は 3.41 以上が要る。
+- Go・Python・PHP・Rust の生成: `createMany`・`updateMany` で、どの行にも同じ SQL の値（`dbNow()`・`dbRaw()`）を書ける。
+- 生成できない書き方の失敗の文に、代わりの書き方を出す。
+- PHP: 生成したコードは、行の欄の型を `assert` で確かめる。開発と CI では `zend.assertions=1` にすると、型の食い違いが最初の呼び出しで分かる。
+
+- TypeScript: 条件を、列の関数が返すオブジェクトでも渡せる（`User.find({ ...User.age.gt(18), ...User.is_active.eq(true) })`）。
+  同じ列の条件を 2 つ重ねて書ける。`Conditions` の `build()` の結果も、そのまま渡せる。
+- TypeScript: `sql` の一覧の値に `bigint[]` を書ける。
+- TypeScript: 書き込みの値に `dbNow()`・`dbRaw()`・`dbDynamic()` を書ける。`dbNow()` は、その DB の今の時刻になる。
+- TypeScript: `ascNullsFirst()`・`ascNullsLast()`・`descNullsFirst()`・`descNullsLast()` を MySQL でも使える。
+- TypeScript: `returning: true` を付けた書き込みの型は `PkeyResult` で、そのまま `findById` に渡せる。
+- Go・Python・PHP・Rust: 操作の種類ごとの middleware で、書く値と返す行を替えられる。生成したコードの再生成が要る。
+  - 値: `values(列)` で読み、`set(列, 値…)` で替える（値が 1 つなら全部の行に、行の数だけ渡せば行ごとに）。文が書かない列、値が SQL の列、`updateMany` の鍵、行によって省く列、MySQL で返す主キーを知るために使う列は替えられず、SQL を送らずに失敗する。バイト列は base64 の文字で読み書きする。
+  - 行: `next` の後の行を `rows` で読み、`setRows`（Python・Rust は `set_rows`）で替える。`next` を呼ばずに行を渡すこともできる。
+  - 例（Python）: `if call.has_column("tenant_id"): call.set("tenant_id", tenant)`
+- TypeScript: `Middleware.run(fn, { inherit: false })` は、`DBModel.use` で登録した middleware を引き継がないリクエストの範囲を開く。中で登録した物は、その範囲だけで働く。Python・PHP の `with_middleware_scope`・`withMiddlewareScope` の `inherit`、Go の `WithEmptyMiddlewareScope`、Rust の `with_middleware_scope_opts` と同じ。
+- Rust: `remove_middleware` と `remove_method_hook` で、登録した middleware を 1 つずつ外せる。
+- Go・PHP・Rust・Python: `DBModel` の全部の接続 pool を閉じられるようにした（Go の `CloseAllPools()`、PHP の `DBModel::closeAllPools()`、Rust の `close_all_pools()`、Python は `close_all_pools()` を引数無しで呼ぶ）。閉じた後の文は設定の前と同じ失敗になり、設定し直せば使える。PHP の `keepAlive` の持続接続は、プロセスの終了まで残る。
+- TypeScript: `closeAllPools()` は、`createDBBase()` で作った SQLite の接続も閉じるようにした。
+- PHP: SQLite で `timeout` を指定すると、ロックされた DB を文が待つ秒数になるようにした。指定が無ければ、PDO の 60 秒で待つ。
+- Rust: 上限を超えた読みの失敗（`LIMIT_EXCEEDED`）の `source()` から、`LimitExceededError`（`limit`・`count`・`context`・`model`・`relation`・`message`）を取れるようにした。定数 `LIMIT_CONTEXT_FIND`・`LIMIT_CONTEXT_RELATION` も使える。
+- 5 言語: `@behavior` のメソッドの `limit`・`offset` は、省ける引数（`limit?: Int`）にできる。省くとその句は文に入らず、`limit` を省いた時はモデルの `findHardLimit` が効く（`find()` と同じ）。`limit`・`offset` は 0 以上だけを受け、負の数は `DBModel` と同じ文で失敗する（引数で受けた時は文を送る前、定数で書いた時は生成の時）。MySQL と SQLite では、`offset` は `limit` と一緒に渡す。
+- Go・Python・PHP・Rust: トランザクションを、先に取った接続で開ける（TypeScript の `acquireConnection()` と `connection` の指定）。接続は `DBModel` と基底の `AcquireConnection`・`acquire_connection`・`acquireConnection` で取る。Go（`ConnectionOf(conn)`）・Python・PHP では、自身で開いた接続も渡せる。
+- Go・Python・PHP・Rust: 読みの接続の pool を取り出せる（Go は `Pool`、Python は `get_pool`、PHP は `getPdo`）。Rust は、開いている本数と空いている本数を `pool_status` で返す。
+- 5 言語: PostgreSQL の TLS を接続の設定の `postgres.ssl`（Go は `DBConfig.Postgres.SSL`）で指定できる。欄は MySQL の TLS の設定と同じ（`ca`・`cert`・`key`・証明書の確認・名前の確認）。指定した接続は `PGSSLMODE` に関わらず TLS だけで接続し、`false` を指定しない限り証明書と名前を確認する。指定しない接続は今までと同じ。`ca` などは TypeScript・Go・Rust が PEM の内容、Python・PHP が file の path。`ca` を省く確認は、PHP では libpq 16 以上の `sslrootcert=system`、Python では Python の `ssl` の既定の CA の一覧の file（`SSL_CERT_FILE`、無ければ OpenSSL の既定）を使う。Python では、その file が無い環境で `ca` を省くと、接続に失敗する。MySQL・SQLite の設定に `postgres.ssl` を書くと、`setConfig`・`createDBBase` で失敗する。Rust の PostgreSQL は、この設定で初めて TLS を使える。
+
+### Changed
+
+- 5 言語: 生成したコードは、`@column.bigint()` と宣言した列の `SUM` などの計算の値（PostgreSQL の `numeric`、MySQL の `DECIMAL`）を、整数として読む（`DBModel` と同じ）。小数と、符号付き 64 bit を超える値は失敗になる。
+- PHP: SQLite に、整数・真偽値・小数を、数として渡す（ほかの 4 言語と同じ）。集計や VIEW の列を、数と比べられる。
+- TypeScript・Go・Python・Rust: MySQL の `BIT(1)` の列を `boolean`、`BIT(n)` の列を整数と宣言すると、入っている値のまま読む。整数の範囲（符号付き 64 bit）を超える値は、TypeScript・Go・Rust では失敗になり、Python ではそのまま返る。
+- PHP: MySQL の `BIT` の列に、整数と `true` を入っている値のまま書く（数として渡す位置は、「更新の前に確認する変更」に記載）。
+- TypeScript: `litedbmodel/scp` の `LimitExceededError` は、`litedbmodel` の入口の物と同じクラスになる。`count`・`model`・`relation` のほかに、`actualCount`・`modelName`・`relationName` でも読める。
+- 5 言語: 生成した関数の `LimitExceededError` の `model` は、モデルのクラスの名前になる。関連の上限では、関連を宣言したモデルの名前（どちらも `DBModel` と同じ）。
+  - 前: 読みはメソッドの名前（`posts`）、関連は表の名前（`conf_posts`）。後: `PostModel`・`UserModel`。
+- 5 言語: 生成したコードで関連が上限を超えた時、`LimitExceededError` の `count` は、全部の件数でなく上限 + 1 になる（上限 + 1 件で読みを止める。`DBModel` と同じ）。
+- Python・PHP・Go・Rust（再生成後）: 生成した関数の失敗の文が替わる（`operation 'n0' failed under 'fail' policy: …` → 前置きの無い、元の失敗の文）。
+  文を照合せず、元の失敗を見る（Python は `__cause__`、PHP は `getPrevious()`、Go は `errors.As`、Rust は `source()`）。
+- Go・Python・PHP・Rust: PostgreSQL・MySQL の制約の違反の失敗の種類は、`constraint_violation` になる（これまでは `driver_error`）。
+- 5 言語: PostgreSQL・MySQL の失敗の文の先頭に `non-SQLite driver error:` を付けず、driver の文を返すようにした。`[SQLITE_…]` は変わらない。
+  文で判定している場合は、`kind` に替える。一意・NOT NULL などの区別は、元の失敗の番号（PostgreSQL の SQLSTATE、MySQL の番号）で見る。
+- Rust: PostgreSQL の `UUID` の列を読む時間を縮めた。
+- 5 言語（再生成後）: 生成したコードは、DB の行を途中の形にせず、宣言した型で直に読む。返る値は替わらない。
+- 5 言語: 値の型の失敗の文は、期待した型と届いた型、分かる場合は列の名前を示す。
+- TypeScript: MySQL の失敗の例外の `sql` は、引数が `?` のままの文。
+- TypeScript: 生成した関数は、列の実際の型が宣言と違う時、宣言の型に直せる値は直して返し、直せない値は失敗になる。どの組み合わせが直せるかは約束しない。列の型と合う宣言を書く（ほかの 4 言語は失敗）。
+- 中の口（leaf・自前の接続・`SqlFailure` の struct 式）を直に使うコードは、`bc generate` の再生成と、型・欄の書き替えが要る。TypeScript の PostgreSQL で、型の分からない鍵（`@column.passthrough()`）の関連は、生成の時に失敗する。
+- 5 言語: MySQL で `returning: true` を付けた時、middleware の `execute` が受ける文の末尾に `RETURNING id` は付かない。
+- MySQL の生成したコード: 関連を読む SQL の形が替わる。親が 1 つの読み（`findById`・`findOne` から始まる整数 1 列の関連）は `WHERE 鍵の列 = ?`、ほかは `IN (?, ?, …)` の形になる。ログと middleware の `execute` が受ける文が替わる。返る行は同じ。`DBModel` が関連の鍵を渡す形は、これまでどおり。
+- 5 言語: 1 つのリクエストの範囲は、接続プールごとに接続を 1 本使う。同じ範囲の中で並行に呼んだ SQL は、その接続で順に実行される。トランザクションの再試行も同じ接続で行う。
+- TypeScript: 条件を作る関数の返すオブジェクトの鍵が替わる（例: `{ age: … }` → `{ 'age > ?': … }`）。`find` などに渡す使い方は替わらない。
+- 5 言語（再生成後）: `@column.date()` の列に渡した `Date` は、プログラムが動く所の時間帯の日付になる。3 つの DB と `DBModel` で同じ。
+- TypeScript（PostgreSQL・SQLite）: 条件に渡した一覧、`findById` の複数のキー、関連を読む時の親のキーは、件数に依らず 1 つの引数で渡す
+  （PostgreSQL は配列、SQLite は JSON）。返る行は替わらない。MySQL では、値の数だけの引数（`IN (?, ?, …)`）で渡す。
+- TypeScript: 条件の SQL に渡した `Date`（`sql` タグ、文字の条件）は、比べる列と同じ形で渡す。
+
+- TypeScript: `behavior-contracts` は peerDependencies になった。npm が 1 つだけ入れる。
+- Go・Python・PHP の MySQL で、`UPDATE` の件数が、替わった行の数から、条件に一致した行の数になる（TypeScript・Rust・PostgreSQL と同じ）。
+- 5 言語: `writerStickyDuration`・`useWriterAfterTransaction`（接続の設定と `transaction` の指定）を削除。書き込み用の接続を一度使ったリクエストは、終わりまで書き込み用を使い、次のリクエストには持ち越さない。2 つの指定を書いているコードは、書いた行を消す。TypeScript の型と、Go・Rust の欄と引数は build が失敗する。Python は接続の設定（`build_routing_config`）と `TransactionOptions` に渡すと `TypeError`、PHP は名前付きの引数で渡すと `Error`（`setConfig`・`buildRoutingConfig`・`TransactionOptions`。`DBModel::transaction` の指定の array に書いた分も同じ）。PHP で位置で渡していた分は、失敗せずに使われない。
+- Python・PHP・TypeScript: 生成した関数は、行を宣言した型のクラスで返す。
+- Go・Rust: 生成した関数が返す行の型の名前が、メソッドの名前に基づく名前（`PostsRow` など）から、モデルのクラスの名前（`Post` など）になる。一部の列だけを読む行の型は、その前にメソッドか関連の名前が付く。型の名前を書いている所は書き替える。
+  - Python: `user[0]["email"]` を `user[0].email` に書き替える。
+  - PHP: 読み方（`$user[0]->email`）は同じ。型を `\stdClass` と宣言した関数に渡している箇所は、生成されたクラスか `object` に書き替える。
+  - TypeScript: 読み方は同じ。
+- Python・PHP: オブジェクトの引数は、生成されたクラスで渡す。
+  - Python: `create_many([{"email": "a@x", "name": "A"}])` を `create_many([NewUser(email="a@x", name="A")])` に書き替える。
+  - PHP: `createMany([(object) ['email' => 'a@x', 'name' => 'A']])` を `createMany([new NewUser(email: 'a@x', name: 'A')])` に書き替える。
+- Python: 使用できる版は 3.12 以上（これまでは 3.9 以上）。3.9〜3.11 は、この版から対象外。
+- Python: 計算した `NUMERIC`・`DECIMAL` の値（`SUM` など）は、小数部の有無にかかわらず文字列で返す。ほかの 4 言語と同じ値になる。
+  `SELECT SUM(amount) AS total` を整数で受けている箇所は、SQL に `CAST` を書くか、`int(…)`・`Decimal(…)` で受ける。
+  - 前: `total` は `3`。後: `total` は `"3"`。
+  - `NUMERIC` の列をキーにした関連を、列の型を宣言せずに `@behavior` で記述している場合も、キーが文字列になる。
+- Go・Rust: MySQL の `DATETIME(n)`・`TIMESTAMP(n)` の列は、宣言した桁数の小数を返す（`DATETIME(6)` の `04:30:00.5` が `04:30:00.500000` になる）。
+- Go・Rust: PostgreSQL の `TIMESTAMPTZ` の列は、時差を付けて返す（`2024-06-15 10:30:00` が `2024-06-15 10:30:00+00` になる）。
+- Go: middleware が受け取る読み取りの行は `Rows` 型になる。行数は `rows.Len()`、中身は `rows.Maps()`、作る時は `NewRows` を使う。
+  - 前: `if rows, ok := out.([]wire.WireValue); ok { n += len(rows) }`
+  - 後: `if rows, ok := out.(litedbmodel_runtime.Rows); ok { n += rows.Len() }`
+- Go: `query` の middleware の `next` は `Rows` を返し、hook が返した `Rows` が読みの結果になる（`RawQuery` も生成した読みも同じ）。
+  - 前: `rows, _ := out.([]bc.Value)`
+  - 後: `rows := out.(litedbmodel_runtime.Rows).Maps()`
+- Rust: `is_connection_error` は、`SqlFailure` のほかに、生成した関数と `DBModel::transaction` の失敗（`BehaviorError`）も受ける。
+- Go: `RawExecute`・`RawQuery` は、行を `[]map[string]any` で返す。
+  - 前: `name, _ := rows[0].(*bc.Obj).Get("name")`
+  - 後: `name := rows[0]["name"]`
+- Rust: middleware の `SeamResult::Rows` と `raw_query`・`raw_execute` は、行を `Row` 型で返す。列の値は `row.get` で読み、作る時は `Row::new` を使う。
+  - 前: `if let WireValue::Row(r) = &rows[0] { … r.entries … }`
+  - 後: `let name: Option<String> = rows[0].get("name")?;`
+- Rust: `bc generate` の `--shared-types-import` を `litedbmodel_runtime::generated` に替える（これまでは `litedbmodel_runtime`）。
+- Rust: 関連の組み立ての関数（`attach_to_parent`・`dedupe_key_tuples`・`group_by_key`・`key_identity`）は公開しない。生成コードは使わない。
+- Go・Rust: `behavior-contracts` のパッケージに依存しない。Rust の `litedbmodel_runtime::Value` の書き方は変わらない。
+- 5 言語: 使う人が書かない名前を公開しない。公開する名前は [API の一覧](docs/api/README.md) を参照。
+  - Go: `Execute`・`Run`・`RunGuarded` の代わりに `DBModel.Execute`・`DBModel.Query` を使う。
+  - Rust: モジュールの経路は `litedbmodel_runtime::middleware`・`web`・`exec_context`（`Middleware` trait）が残る。ほかはクレートの直下から import する。`seam_execute`・`seam_run` の代わりに `DBModel::execute`・`DBModel::query` を使う。
+  - Python・PHP: 名前はサブモジュール・名前空間に残るが、版の間の互換は保証しない（PHP は `@internal` を付けた）。
+  - Rust・Python・PHP: `run_guarded`（PHP は `runGuarded`）は削除した。SQL を直接書く書き込みは、`transaction` の中で `DBModel` の `execute` を使う。
+- Python・PHP・Go・Rust: 操作の種類ごとの middleware（`find`〜`delete`・`query`）が、生成したメソッドでも呼ばれる（公開版は登録できても、生成したメソッドからは呼ばれなかった）。hook の形は公開版と同じ。生成したメソッドでは、hook が受ける引数は `MethodCall` 1 つで、条件を足す・書く値を替える・返す行を替える・`next` を呼ばずに行を無しにすることができる（`create`・`createMany` には条件を足せない）。`query` の hook は公開版のまま（Go の `next` の型は「`query` の middleware の `next`」の項）。TypeScript の `DBModel.use` で登録した hook は、4 言語の生成したコードでは働かない。その種類の hook（`count` を含む）を登録したまま 4 言語を生成すると、2.3.13 と同じく、場所を示して失敗する。登録は、生成が読むファイル（モデルと `@behavior` のクラス）の外の、アプリケーションの起動の所に置き、hook は使う言語ごとに書いて登録する。
+- `litedbmodel/scp`: 呼ばれていなかった、操作の種類ごとの middleware の設定（`methods`・`find`・`create`・`query` など）を削除。
+  SQL ごとの `execute` を使う。`DBModel` の middleware は変わらない。
+- TypeScript: `litedbmodel/scp` の middleware の登録の口（`use`・`createMiddleware` など）と型を公開しない。`litedbmodel` の
+  `DBModel.createMiddleware` で作り、`DBModel.use` で登録する。
+- 5 言語: MySQL の `returning: true` は、主キーが分かっている時（渡した値・AUTO_INCREMENT の 1 件）は何も読まず、ほかの時は、書いた接続の同じトランザクションで読む（多くは 1 文。AUTO_INCREMENT の `createMany` と、複数行の `onConflictIgnore` は、複数の読みを送る）。
+  `updateMany` は、書く行を先に読んで押さえる。
+  渡した値を返す列は、整数・`text()`・`uuid()` と宣言した主キー。DB の列が日付や数で、DB の持つ書き方と違う値を渡した時（`DATE` の列に `'20240102'`、`DECIMAL` の列に `'1e2'`）も、渡した値が返る（`DBModel` の `createMany` は、前は DB の値 `'2024-01-02'` を返していた）。DB の値が要る列は、`date()`・`decimal()` など、列の型で宣言する。
+- 5 言語: MySQL で、`update` が主キーを違う値に書き替える時の `returning: true` は、送る前に失敗する（同じ値を書く時は成功する）。
+- 5 言語: MySQL の `updateMany` で主キーの列を書く時、`returning: true` は書いた後の主キーを返す（`DBModel` は、前は書く前の値を返していた）。
+- 5 言語: MySQL で、`filter` の在るモデルの `updateMany` に `returning: true` を付けられる（これまでの生成したコードは、生成の時に断った）。返るのは、filter に当たって書いた行の鍵。
+- 5 言語: MySQL の `onConflictIgnore` は、キーの重複だけを飛ばす。値の誤りなど、ほかの失敗はそのまま失敗になる。複数行の `returning: true` は、書けた行だけを返す。 重複があるときは、重なる行を調べる文が 3 つ増え、そのぶん時間がかかる。
+- 5 言語: 生成したコードの書き込みは、トランザクションの中で呼ぶ。外で呼ぶと、SQL を送らずに `WriteOutsideTransactionError`
+  （Go・Rust は `SqlFailure` の `write_outside_transaction`）になる。`DBModel` の書き込みと同じ。
+  - TypeScript: `await transaction(ctx, () => repo.create(…))`。SQLite は better-sqlite3 の `db.transaction` の中でもよい。
+  - Python: `DBModel.transaction(lambda: repo.create(…))`、PHP: `DBModel::transaction(fn () => $repo::create(…))`
+  - Go: `DBModel.Transaction(ctx, func(ctx context.Context) error { … })`、Rust: `DBModel::transaction(|| repo::create(…), …)`
+- TypeScript: `litedbmodel/scp` から `WireValue`・`AuthoringFailure`・`AuthoringFailureCode` を公開しない。使用している場合は `behavior-contracts` から import する。
+- TypeScript: まとめて渡す引数（`createMany` など）を JSON にする時の鍵の順が、渡したオブジェクトの順から宣言の順になる。ほかの 4 言語と同じ順で、DB に入る値は変わらない。
+- TypeScript（SQLite）: `DBModel` の `createMany`・`updateMany` は、まとめて渡す行を、列の順の値の配列（`[[1,"a"]]`）で渡す。生成したコードは、列の名前の付いた形（`[{"id":1,"name":"a"}]`）のまま。ログに出る SQL と引数が、この分だけ違う。DB に入る値は同じ。
+- Python: `SqliteDriver` に渡した接続の、トランザクションの外の書き込みは、文ごとに確定する。`with conn:` や `conn.rollback()` ではまとめて取り消さないので、
+  まとめて取り消す場合と、1 件ずつ多くの行を書く場合は、`transaction()` を使う。
+
+### Added
+
+- Go・Python・PHP: MySQL の接続の設定に、TLS と公開鍵の指定（TypeScript の `DBConfig.mysql2` の `ssl`・`serverPublicKey`・`allowPublicKeyRetrieval` に当たる `Mysql` / `mysql`）を追加した。4 言語の TLS の指定は、既定で証明書の名前も検査する（TypeScript の既定は替わらない）。`ca`・`cert`・`key` には、Python・PHP はファイルの場所、Go・Rust（と TypeScript）は PEM の本文を渡す。
+- Rust: MySQL の接続の設定に、同じ指定（`DBConfig` の `mysql`）を追加した。driver が受けられない指定（`server_public_key` など）は設定の失敗になる。指定が無ければ、今までどおり TLS を使わない。
+- Go・Python・PHP・Rust: 接続の設定（`ConnectionConfig`）で組み立てる場合も、`DBModel` の設定と同じく、MySQL でない driver に `Mysql` / `mysql` を指定すると、接続を開く前に失敗する。
+
+### Removed
+
+- TypeScript: `litedbmodel` の入口から次の名前を削除した（替わりは下の表）: `getTransactionContext`・`getTransactionClient`・`castToBoolean`・`castToIntegerArray`・`castToNumericArray`・`castToStringArray`・`castToBooleanArray`・`castToDatetimeArray`・`getTypeCast`・`setTypeCastImpl`・`resetTypeCastImpl`・`TypeCastFunctions`・`isSqlFragment`・`isSqlTypedFragment`・`isSqlCondition`・`isAnySqlFragment`・`isSqlRaw`・`isSqlRef`・`ColumnMeta`・`getDBConfig`・`condsToRecord`・`LazyLoadingDBModel`。
+- TypeScript: `StatisticsMiddleware` を削除した。件数や時間は、`execute` の hook で数える（`DBModel.use(DBModel.createMiddleware({ execute: async function (next, sql, params) { /* 数える・測る */ return next(sql, params); } }))`）。
+- Rust: `LimitExceededError::new`・`LimitExceededError::check` を公開しない（2.3 系では公開していた）。上限を超えた読みの失敗は、`source()` で `LimitExceededError` を取り出す。
+- Go の `WithTransactionDecidedIsolated` と Rust の `with_transaction_decided_isolated` を削除した。分離レベルは、`TransactionDecided`・`transaction_decided` に渡す `TransactionOptions` で書く。
+- TypeScript: `litedbmodel/drivers` の SQL builder（`postgresSqlBuilder`・`mysqlSqlBuilder`・`sqliteSqlBuilder`）と型 `SqlBuilder` から、`buildFindByPkeys`・`buildSelectPkeys`・`supportsReturning`・`buildUpdateMany` を削除した（`postgresSqlBuilder` の `buildUpdateMany` は残る）。
+- TypeScript: `litedbmodel/scp` から次の名前を削除した: `compileCreateBundle`・`compileUpdateBundle`・`compileDeleteBundle`・`compileCreateManyBundle`・`compileUpdateManyBundle`・`compileDeleteManyBundle`・`SqlBundle`・`executeTransactionAsync`・`renderTxStatement`・`TransactionPlan`・`TxStatement`・`StatementRole`・`WriteLifecyclePhase`・`TransactionResult`・`WriteExecOptions`・`compileUpdateSingle`・`compileDeleteMakeSQL`・`compileDeleteMany`・`composeMakeSQL`・`andTrailing`・`compileRelationOps`・`deriveRelationDecls`・`relationKeyTypeResolver`・`KeyTypeResolver`・`runRelationOp`・`distributeToParent`・`RELATION_KEYS_HEAD`・`RelationBatch`・`RelationDriver`・`RelationTarget`・`buildResultSet`・`readRelationContext`・`RelationContext`・`RELATION_CONTEXT`・`HydrateFactory`・`ReadOptions`・`runGuarded`・`runGuardedAsync`・`rawQuery`・`rawQueryAsync`・`schemaColumnTypeResolver`・`parseSchemaColumnTypes`・`materializeResolverFromColumnMap`・`whereClause`・`PgPoolLike`・`MysqlPoolLike`・`PgModuleLike`・`Mysql2ModuleLike`・`LEAF_TRANSPORT_SYMBOLS`・`materializeClassOrUndefined`・`failClosedMaterializeResolverFromColumnMap`・`MaterializeResolver`・`TxOptions`・`ConflictAction`・`ConnectionRegistry.distinctPools`、`Dialect` の `insertVerb`・`insertConflictClause`・`guardInsert`・`finalizePlaceholders`・`ignoreIsTrailingClause`。`litedbmodel/drivers` の型 `DriverTypeCast` の `serializeDate`、PHP の `ConnectionRegistry::distinctPools` も削除した。
+- TypeScript: `litedbmodel/scp` から次の名前を削除した（替わり: 無し（内部の部品））: `AssembledSql`・`BcScalar`・`COLUMN_FAMILY_SQL_TYPE`・`ColumnTypeResolver`・`DEFAULT_UNCAST_SQL_TYPE`・`DeriveColumnsOptions`・`DialectName`・`LITEDBMODEL_MAKESQL_CATALOG`・`MAKESQL`・`MYSQL`・`MakeSQL`・`MakeSQLDialect`・`MakeSQLSelectDesc`・`MaterializeClass`・`ModelColumns`・`PG_ARRAY_CAST_TOKEN`・`POSTGRES`・`PgTypesLike`・`RawResult`・`RelationCompileBase`・`RelationDecl`・`RelationKind`・`RelationOp`・`RelationSelection`・`SQLITE`・`SqlExecutor`・`SqlExecutorSync`・`SqlParam`・`TxOp`・`assembleMakeSQL`・`builderFor`・`columnSqlType`・`columnTypeResolverFromColumnMap`・`compileCompositeKeyLimited`・`compileCompositeKeyStaticUnlimited`・`compileCompositeKeyUnlimited`・`compileInsertMakeSQL`・`compileInsertMany`・`compileRelationOp`・`compileSelectMakeSQL`・`compileSingleKeyLimited`・`compileSingleKeyUnlimited`・`compileUpdateMany`・`compileWhere`・`deriveModelColumns`・`dialectFor`・`formatterFor`・`inferPgArrayType`・`isMakeSQL`・`makeSqlCatalogEntry`・`makeSqlHandler`・`makeSqlHandlerSync`・`mapSqliteError`・`materializeCell`・`modelColumnResolver`・`mysqlPkHint`・`nestedMakeSQL`・`noCastFormatter`・`opt`・`pgCastFormatter`・`pluck`・`prepareSql`・`relationDeclOf`・`renderPlaceholders`・`renderPorts`・`resolvePgArrayCast`・`sessionResetStatements`・`sessionStatements`・`sleep`・`sqlTypeToBcScalar`・`sqlTypeToMaterializeClass`・`stripMysqlPkHint`・`tableNameOf`・`toDollarPlaceholders`。
+- TypeScript: `litedbmodel/scp` から次の名前を削除した（替わり: `@behavior` のメソッドに書き替え、`generateBehaviors` で生成し直す）: `ComparePredicate`・`ComparisonOp`・`CorrelationTerm`・`CreateEndpoint`・`CreateManyEndpoint`・`DeleteEndpoint`・`DeleteManyEndpoint`・`DynamicWhereFrag`・`DynamicWherePlan`・`EmitResult`・`EmitSpec`・`EmittedEndpoint`・`ExistsPredicate`・`InPredicate`・`NullPredicate`・`PageBound`・`Predicate`・`QueryView`・`ReadEndpoint`・`Registry`・`SubqueryPredicate`・`TupleInPredicate`・`TxExpr`・`UpdateEndpoint`・`UpdateManyEndpoint`・`ValueBinding`・`assembleDynamicWhere`・`register`。
+- TypeScript: `litedbmodel/scp` から次の名前を削除した（替わり: 接続は `DBModel.setConfig`）: `ConnectionRegistry`・`ConnectionRegistryBuilder`・`DEFAULT_CONNECTION`・`ReaderWriterPools`・`ResolvedConnectionConfig`・`WriterStickyClock`・`configuredPool`・`connectionForDriver`・`currentRegistry`・`refsConnection`・`resolveConnectionConfig`・`resolvePool`・`singlePoolPair`。
+- TypeScript: `litedbmodel/scp` から次の名前を削除した（替わり: `litedbmodel` の入口から読み込む）: `LimitConfig`・`Logger`・`MiddlewareConfig`・`WriteInReadOnlyContextError`・`dbCast`・`dbCastIn`。
+- TypeScript: `litedbmodel/scp` から次の名前を削除した（替わり: `DBModel.createMiddleware`・`DBModel.use`）: `LogEntry`・`LoggerOptions`・`MethodHook`・`MethodHookFn`・`MethodKind`・`MethodNext`・`MiddlewareChain`・`MiddlewareDescriptor`・`MiddlewareHandle`・`MiddlewareStackSource`・`SeamNext`・`SqlHook`・`SqlNext`・`activeSqlMiddlewares`・`clearMiddlewares`・`runMethod`。
+- TypeScript: `litedbmodel/scp` から次の名前を削除した（替わり: `DBModel.transaction`（指定は `TransactionOptions`））: `ResolvedTxOptions`・`beginStatements`・`isInTransaction`・`isRetryableTxError`・`isolationPhrase`・`resolveTxOptions`・`runInTransactionScope`・`withTransactionAsync`。
+- TypeScript: `litedbmodel/scp` から次の名前を削除した（替わり: DBModel の設定の `findHardLimit`・`hasManyHardLimit`）: `assertFindHardLimit`・`getLimitConfig`・`resetLimitConfig`・`resolveFindHardLimit`・`resolveHasManyHardLimit`・`setLimitConfig`。
+- TypeScript: `litedbmodel/scp` から次の名前を削除した（替わり: `DBModel.execute`・`query`・`withWriter`・`transaction`）: `checkWriteAllowed`・`compileWriteNode`・`executeAsync`・`executeSQL`・`executeSQLAsync`・`executeSafe`・`inWriterScope`・`isReadOnly`・`rawExecute`・`rawExecuteAsync`・`readerWriterPair`・`run`・`runAsync`・`withReadOnly`・`withWriter`。
+- Python: `litedbmodel_runtime` から次の名前を削除した（替わり: 接続は `DBModel.set_config`）: `ConfiguredPool`・`Connection`・`ConnectionPool`・`ConnectionRegistry`・`ConnectionRegistryBuilder`・`DEFAULT_CONNECTION`・`PoolConnection`・`RawConnectionPool`・`ReaderWriterPools`・`Registry`・`ResolvedConnectionConfig`・`WriterStickyClock`・`configured_pool`・`current_registry`・`resolve_connection_config`・`resolve_pool`・`single_pool_pair`。
+- Python: `litedbmodel_runtime` から次の名前を削除した（替わり: `create_middleware`・`use`）: `METHOD_KINDS`・`MethodKind`・`MiddlewareChain`・`MiddlewareConfig`・`SqlHook`・`active_sql_middlewares`・`register_middleware`。
+- Python: `litedbmodel_runtime` から次の名前を削除した（替わり: 無し（内部の部品））: `MYSQL`・`POSTGRES`・`PreparedStatement`・`READ_INTENT`・`SQLITE`・`StatementIntent`・`WRITE_INTENT`・`as_context`・`check_write_allowed`・`check_write_allowed_ambient`・`current_context`・`dialect_for`・`group_children`・`map_sqlite_error`・`pluck_keys`・`register`・`render_placeholders`・`session_reset_statements`・`session_statements`・`to_dollar_placeholders`。
+- Python: `litedbmodel_runtime` から次の名前を削除した（替わり: `DBModel.transaction`（指定は `TransactionOptions`））: `ambient_in_transaction`・`begin_statements`・`is_retryable_tx_error`・`isolation_prelude`・`routed_begin_tx`・`with_transaction`。
+- Python: `litedbmodel_runtime` から次の名前を削除した（替わり: `DBModel.execute`・`query`・`with_writer`・`transaction`）: `ambient_read_only`・`execute_sql`・`in_writer_scope`・`reader_writer_pair`・`run`・`run_method`・`run_with_pinned_context`。
+- Python: `litedbmodel_runtime` から次の名前を削除した（替わり: 無し（上限は、生成元の宣言で決まる。実行時の設定は無い））: `check_find_hard_limit`。
+- PHP: 公開のクラスと名前から次の名前を削除した（替わり: 接続は `DBModel::setConfig`）: `ConnectionRegistry::fromDefault`・`ConnectionRegistry::singleDefault`・`ReaderWriterPools::__construct`・`WriterStickyClock`・`WriterStickyClock::__construct`・`WriterStickyClock::isSticky`・`WriterStickyClock::mark`・`WriterStickyClock::reset`。
+- PHP: 公開のクラスと名前から次の名前を削除した（替わり: 無し（内部の部品））: `Dialect::forName`・`Dialect::orderByNulls`・`Dialect::toDollarPlaceholders`・`Grouping::attachToParent`・`Grouping::dedupeKeyTuples`・`Grouping::groupByKey`・`Grouping::keyIdentity`・`Leaves::groupChildren`・`Leaves::pluckKeys`・`MysqlLivePdo`・`MysqlLivePdo::prepare`・`MysqlReselect`・`MysqlReselect::__construct`・`MysqlReturning::bind`・`MysqlReturning::build`・`MysqlReturning::checkRecovered`・`MysqlReturning::keyedSelectSql`・`MysqlReturning::stripPkHint`・`MysqlReturning::writtenRowCount`・`MysqlReturningStatement`・`MysqlReturningStatement::fetchAll`・`PreparedStatements::for`・`ReselectBind`・`ReselectBind::__construct`・`RetryClassifierFlags`・`StaticBundle::resolvePgArrayCast`・`ConfiguredPdoPool`・`ConfiguredPdoPool::__construct`・`ConfiguredPdoPool::acquire`・`ConfiguredPdoPool::backingDriver`・`ConfiguredPdoPool::driver`・`ConfiguredPdoPool::release`・`PdoConnection`・`PdoConnection::__construct`・`PdoConnection::control`・`PdoConnection::pdo`・`PdoConnection::run`・`PlainPdoPool::__construct`・`RoutedConnection::__construct`。
+- PHP: 公開のクラスと名前から次の名前を削除した（替わり: `createMiddleware`・`registerMiddleware`）: `MethodKind`・`MethodKind::ALL`・`MethodKind::COUNT`・`MethodKind::CREATE`・`MethodKind::CREATE_MANY`・`MethodKind::DELETE`・`MethodKind::FIND`・`MethodKind::FIND_BY_ID`・`MethodKind::FIND_ONE`・`MethodKind::QUERY`・`MethodKind::UPDATE_MANY`。
+- Go: `litedbmodel_runtime` から次の名前を削除した（替わり: `DBModel.Transaction`（指定は `TransactionOptions`））: `BeginStatements`・`IsRetryableTxError`・`TransactionClosed`・`TxDB`・`WithTransaction`・`WriteOutsideTransaction`。
+- Go: `litedbmodel_runtime` から次の名前を削除した（替わり: 無し（上限は、生成元の宣言で決まる。実行時の設定は無い））: `CheckFindHardLimit`。
+- Go: `litedbmodel_runtime` から次の名前を削除した（替わり: `DBModel.Execute`・`Query`・`WithWriter`・`Transaction`）: `CheckWriteAllowed`・`ExecuteSQL`・`ExecutionContext.InWriterScope`・`WriteInReadOnly`・`WriteIntent`。
+- Go: `litedbmodel_runtime` から次の名前を削除した（替わり: 無し（内部の部品））: `CloseDBStmtCache`・`ContextForDB`・`ContextForDBWith`・`DefaultSqliteBusyTimeoutMillis`・`DefaultSqliteJournalMode`・`DefaultSqliteSynchronous`・`DialectFor`・`ExecutionContext.DB`・`GroupChildren`・`PluckKeys`・`ReadIntent`・`SessionResetStatements`・`SessionStatements`・`StatementIntent`。
+- Go: `litedbmodel_runtime` から次の名前を削除した（替わり: 接続は `DBModel.SetConfig`）: `ConfiguredPool`・`Connection`・`ConnectionRegistry.Names`・`ConnectionRegistry.PairFor`・`ConnectionRegistryBuilder`・`ConnectionRegistryBuilder.Add`・`ConnectionRegistryBuilder.Build`・`ContextForRouting`・`DefaultConnection`・`DefaultPoolSize`・`ExecutionContext.ConnectionFor`・`ExecutionContext.Routing`・`ExecutionContext.WithTxConnection`・`NewConnectionRegistry`・`NewConnectionRegistryBuilder`・`NewWriterStickyClock`・`PooledConn`・`ReaderWriterPair`・`ReaderWriterPools`・`Registry`・`RegistryFromDefault`・`ResolveConnectionConfig`・`SingleDefaultRegistry`・`SinglePoolPair`・`StickyOptions`・`StickyScope`・`WriterStickyClock`・`WriterStickyClock.IsSticky`・`WriterStickyClock.Mark`。
+- Go: `litedbmodel_runtime` から次の名前を削除した（替わり: `NewMiddleware`・`RegisterMiddleware`）: `MiddlewareChain`・`MiddlewareChain.IsEmpty`・`NewMiddlewareChain`。
+- Go: `litedbmodel_runtime` から次の名前を削除した（替わり: 無し（生成コードの内部。生成し直す））: `BoolProbe`・`FloatProbe`・`IntProbe`・`ListProbe`・`ProbeBoolOf`・`ProbeFloatOf`・`ProbeIntOf`・`ProbeListOf`・`ProbeRowOf`・`ProbeStringOf`・`RowProbe`・`StringProbe`・`WireBool`・`WireField`・`WireFloat`・`WireInt`・`WireList`・`WireList.ElemBool`・`WireList.ElemFloat`・`WireList.ElemInt`・`WireList.ElemList`・`WireList.ElemRow`・`WireList.ElemString`・`WireList.ElemValue`・`WireList.Items`・`WireListOf`・`WireNull`・`WireRow`・`WireRow.Entries`・`WireRow.ProbeBool`・`WireRow.ProbeBoolAt`・`WireRow.ProbeFloat`・`WireRow.ProbeFloatAt`・`WireRow.ProbeInt`・`WireRow.ProbeIntAt`・`WireRow.ProbeList`・`WireRow.ProbeListAt`・`WireRow.ProbeRow`・`WireRow.ProbeRowAt`・`WireRow.ProbeString`・`WireRow.ProbeStringAt`・`WireRow.ProbeValue`・`WireRow.ProbeValueAt`・`WireRowOf`・`WireRowOfFields`・`WireStr`・`WireValue.ArrayOrNil`・`WireValue.AsBool`・`WireValue.AsFloat`・`WireValue.AsInt`・`WireValue.AsList`・`WireValue.AsRow`・`WireValue.AsString`・`WireValue.BoolOrNil`・`WireValue.FloatOrNil`・`WireValue.IntOrNil`・`WireValue.IsNull`・`WireValue.StringOrNil`・`WireValue.WireType`。
+- Rust: `litedbmodel_runtime` クレートから次の名前を削除した（替わり: 無し（内部の部品））: `BehaviorError::detail`・`BehaviorError::with_detail`・`Clock`・`ConfiguredDriver`・`ConfiguredDriver::session`・`Dialect::finalize_placeholders`・`Dialect::order_by_nulls`・`KeyIdentity`・`ManualClock`・`ManualClock::advance`・`MysqlDriver::exec_ddl`・`PG_ARRAY_CAST_TOKEN`・`PostgresDriver::exec_ddl`・`RuntimeError`・`RuntimeError::as_limit`・`SystemClock`・`active_sql_empty`・`compact_value`・`count_parent_keys`・`dialect_for`・`driver`・`finalize_sql`・`group_children`・`pluck_keys`・`re_error_to_sql_failure`・`render_placeholders`・`resolve_key_indices`・`resolve_pg_array_cast`・`session_reset_statements`・`session_statements`・`to_dollar_placeholders`・`dialect`・`grouping`・`sql_render`・`value_codec`。
+- Rust: `litedbmodel_runtime` クレートから次の名前を削除した（替わり: 接続は `DBModel::set_config`）: `ExecutionContext::mark_sticky`・`RoutingConfig::single`・`RoutingHandle::routing`・`SessionConnection`・`StickyOptions`・`WriterStickyClock`・`WriterStickyClock::disabled`・`WriterStickyClock::is_sticky`・`WriterStickyClock::mark`・`resolve_pool`。
+- Rust: `litedbmodel_runtime` クレートから次の名前を削除した（替わり: 無し（生成コードの内部。生成し直す））: `Probe`・`WireRow::take_at`・`WireValue::array_or_none`・`WireValue::bool_or_none`・`WireValue::float_or_none`・`WireValue::int_or_none`・`WireValue::string_or_none`・`WireValue::wire_type`・`probe_bool_at`・`probe_float_at`・`probe_int_at`・`probe_list_at`・`probe_row_at`・`probe_string_at`。
+- Rust: `litedbmodel_runtime` クレートから次の名前を削除した（替わり: `DBModel::transaction`（指定は `TransactionOptions`））: `begin_statements`。
+- Rust: `litedbmodel_runtime` クレートから次の名前を削除した（替わり: 無し（上限は、生成元の宣言で決まる。実行時の設定は無い））: `check_find_hard_limit`。
+- Rust: `litedbmodel_runtime` クレートから次の名前を削除した（替わり: module の path でなく、クレートの根から読み込む）: `connection_routing`・`leaves`・`livedb`・`tx_options`・`wire`。
+- Rust: `litedbmodel_runtime` クレートから次の名前を削除した（替わり: `DBModel::execute`・`query`・`with_writer`・`transaction`）: `seam_execute`・`seam_run`。
+- TypeScript: `DBModel.getQueryParams` と、`litedbmodel/scp` の `Db.executeSQL`・`Db.pluck`・`Db.group`・`RoutingConfig.sticky`・`PooledAsyncContext.stickyClock` を削除した。
+
+### Fixed
+
+- TypeScript と、生成したコード（PostgreSQL）: `BIT(n)` の列を `@column.bigint()` と宣言して読むと、ビットの文字を 10 進の数として読んでいた（値 5 が 101 になる。Go・Python・Rust の生成したコードも同じで、PHP は失敗する場合があった）。ビットの表す数で読み、`BIT(1)` を `@column.boolean()` と宣言すれば、1 を真、0 を偽で読む。`@column.text()`・`@column.decimal()` の列と、自分で書いた SQL の行は、ビットの文字のまま。`VARBIT` の列とビットの配列を、数・真偽値か、その一覧と宣言した時は、読むと失敗する（これまでは違う数を返していた）。書く時と条件に使う時は、`@column.text()` で宣言し、ビットの文字を渡す。
+- TypeScript と、生成したコード（PostgreSQL）: `JSON` 型の列（`JSONB` でない）を `@column.json()` で宣言し、`updateMany` で一部の行だけその列を `SKIP` で省くと、`CASE/WHEN could not convert type json to jsonb` で失敗していた。省いた行の文書は、書いた文字のまま残る。
+- 5 言語: 2 列以上の列の組の一覧の条件と `join` を一緒に使い、JOIN した表に同じ名前の列が在ると、列があいまいで失敗していたのを修正した。`DBModel` では条件の全部で、生成したコードでは、鍵を直に書いた条件と、モデルの既定の条件（`filter`）で起きていた。`tableName` を指定した読みは、これまでどおり、列を名前だけで書く。
+- 5 言語（MySQL・SQLite）: 上限（`limit`）の付いた関連は、相手の表に `_rn` という列が在っても、正しい行を返す。これまでは、文の中で付ける番号の名前と重なり、SQLite では違う行を返し、MySQL では失敗した。
+- 5 言語: 生成したコードの `find`・`findOne` で、2 列以上の列の組の一覧の条件と、`tableName`（別名など、モデルと違う名前）を一緒に渡すと、列が見つからない失敗になっていたのを修正した。
+- TypeScript と、生成したコード: JOIN した表のモデルの列を条件に書いた時（例: `[Line.price, 一覧]`、列の関数 `{ ...Line.due.eq(date) }`、複合の鍵 `[[Order.id, Line.ref], 組]`）、値をその表の列の型で比べる。これまでは、複合の鍵が PostgreSQL で失敗した。
+- TypeScript（MySQL）: `DECIMAL` の列の条件に、文字の値を 2 つ以上並べた一覧（`[列, ['0.1', '5']]`）を渡すと、桁の多い値の行に、近い値でも当たっていた（`0.1` で `0.10000000000000001` の行にも当たる）のを、同じ値の行だけに当たるようにした。JOIN した表の列は、モデルの列で書く（`[Line.price, 一覧]`）。
+- Go・Python・PHP・Rust: 設定の `logger` は、DB に送った文を出す（TypeScript と同じ）。これまでは middleware の外側に置いていたので、middleware が文を書き替えると書き替える前の文を出し、`COMMIT` を渡さない時は、送っていない `COMMIT` を出して `ROLLBACK` を出さなかった。このため、ログに出る所要時間は middleware の時間を含まず、middleware が DB に送らずに答えた文は出ない（どちらも TypeScript と同じ）
+- Python・Rust: SQLite が自分で戻したトランザクション（`ON CONFLICT ROLLBACK` など）の後に、接続を捨てない。メモリ上のデータベースは内容を失っていた。
+- 5 言語（SQLite）: ロックを求めた読み（`forUpdate`・`forShare`、TypeScript の `reload(true)`）が使えるようになった。これまでは構文の誤りで失敗していた。トランザクションの中では、終わるまで、ほかの接続の書き込みがデータベース全体で待つ。同じトランザクションで先に読みをした後にロックを求めると、ほかの接続が書いている時や書いた後は、待たずに失敗する。ロックを求める読みを最初に書く。
+- Python（SQLite）: 上の、待たずに断られた失敗（`SQLITE_BUSY_SNAPSHOT`）などの混み合いの失敗の種類を、`driver_error` でなく `retryable` にした（ほかの言語と同じ）。
+- TypeScript: MySQL の型を宣言しない列へ、1 行の `create`・`update` で一覧やオブジェクトを書くと、`[object Object]` などでなく、`createMany` と同じ JSON の文字になる（middleware の有無とも）。
+- TypeScript: MySQL で middleware を登録している時も、リクエストの中で `closeAllPools()` を呼んだ後に接続を待つ時間は、設定の `timeout` までになる（PostgreSQL と、登録していない時と同じ）。
+- Rust: SQLite の一覧の条件と一括の書き込みで、64 ビットの整数の範囲を超える値の小数が、別の整数の値に替わる不具合を修正した。小数のまま送り、ほかの 4 言語と同じ結果になる。
+- TypeScript: SQLite のトランザクションの中で失敗した文も、設定の `logger` の `error` に渡す（トランザクションの外、PostgreSQL・MySQL、ほかの 4 言語と同じ）。
+- TypeScript: 条件の一覧に `or()` を 2 つ以上並べ、2 つ目以後の条件が全部 `SKIP` の時に、文が構文の誤りで失敗していた。条件の残らない `or()` は、書かない時と同じ文になる。
+- 5 言語: MySQL の insert id は、どの言語でも符号付きの 64 bit の整数として返す。
+- Python: トランザクションの終わりの待ち合わせに signal の例外が入っても、鍵を残さないようにした。
+- Rust: PostgreSQL の列を型を宣言せずに読む時（生の SQL など）、`inet`・`cidr`・`macaddr`・`interval`・`bit`・`hstore`・範囲型を、サーバが書くのと同じ文字で読み、`bytea` を base64 で読むようにした。
+- Go・Python・PHP: PostgreSQL の `bytea` の列を型を宣言せずに読む時（生の SQL など）、base64 の文字で読むようにした。
+- 2.0〜2.3.12 の PostgreSQL・MySQL で、書き込みがトランザクションの外に出る事があった。直した版に上げる。
+- TypeScript: トランザクションの間は、始めた時の接続で全部の文を流すようにした。
+- PHP: 利用者が開いた `\PDO` でも、PostgreSQL の SQL の引数が渡り、失敗はエラーの設定に関わらず例外になる。SQLite で、値が引数より少ない時は失敗する。
+- PHP・Python: PostgreSQL の `$N` が順に並んでいない SQL には、番号のとおりに値を渡す。
+- PHP: PostgreSQL の `$$…$$` の中と、`'\'` の後の文字列の `?` は、文字として扱う。
+- Python: SQLite で `WITH` で始まる書き込みは、件数を返す。接続の `row_factory` の指定に関わらず、行を読む。
+- Python: PostgreSQL で、行を返さない `WITH` で始まる書き込みを実行しても、例外にならない。
+- Go・Python・PHP・Rust（再生成後）: PostgreSQL で、文字の列（`text()`。`CHAR`・`VARCHAR`・`TEXT`・`ENUM`）の条件に渡した整数・小数・真偽値を、`DBModel` と同じ文字にして送る（`7`・`0.1`・`1e+21`・`true`）。これまで Go・Python・Rust では、値の型によって失敗した。PHP では、`1e15` 以上か `1e-4` より小さい小数と真偽値を、別の書き方の文字で送った。
+- Python: SQLite で、トランザクションの開始の直後に割り込みなどの例外が来ても、トランザクションを開いたまま残さない。
+- Go・Python・PHP・Rust: トランザクションを再試行するかは、DB の失敗の番号で決める（失敗の文に番号が含まれるだけでは再試行しない）。
+- MySQL: 主キーを渡した 2 件以上の `createMany` で `returning: true` を使える。
+- MySQL の `createMany`・`returning: true` で、採番の列に 0・null・番号が混ざった時、書いた全部の行の鍵が渡した順に返る（生成したコードは再生成後）。
+- TypeScript: SQLite で、バイト列（`Buffer`・`Uint8Array`）の値を BLOB として渡す。
+- TypeScript: バイト列を、`updateMany` の値と鍵、複合キーの一覧、関連の鍵に使える。
+- Go・PHP: 利用者が開いた普通の MySQL の接続でも、生成した `returning` の書き込みが動く。
+- SQLite: 値の数が 32,766 個を超える `createMany` を実行できる（大きさが 1e115 を超えるか 1e-80 に満たない数を含む時を除く）。
+- Rust: MySQL の `raw_execute` で、`SAVEPOINT` と `RELEASE SAVEPOINT` を実行できる。
+
+- Python: PostgreSQL・MySQL の列は、宣言した型の値を返し、ほかの言語と同じ値になる。
+  - `DECIMAL`・`NUMERIC` の列は、小数部の有無にかかわらず文字列を返す。
+  - PostgreSQL の `JSON`・`JSONB` の列は、JSON の文字列を返す。
+  - PostgreSQL の配列の列は、配列を返す。
+  - PostgreSQL の `TIMESTAMP`・`TIME` の秒の小数は、末尾に `0` を付けない。MySQL の `TIME` の時は 2 桁以上で返す（24 時間以上も `1 day, …` の形にしない）。
+
+- TypeScript: PostgreSQL・MySQL で、`DBModel` のトランザクションの接続を、設定ごとに 1 つにそろえた。
+- TypeScript: `DBModel` のトランザクションの外の読み取りは、接続の失敗の後に 1 回だけ送り直す
+  （`DBModel.use()` の middleware の有無に依らない）。コメントは空白として読む。関数を呼ぶ `SELECT`、2 つの文を並べた文、`/*!` を含む文、
+  コメントの範囲が文だけからは決まらず `(` を含む文（`#` と `(` を含む文など）は送り直さない。
+- TypeScript: MySQL でも、使われていない接続を `idleTimeoutMillis`（指定しない時は 10000）で閉じる。閉じたくない時は、0 を指定する。
+- TypeScript: MySQL で `DBModel.use()` の middleware を使う時も、`queryTimeout` を適用する。
+- TypeScript: MySQL で、閉じた接続に送った文の失敗を、接続の失敗として扱う。
+- PHP（PostgreSQL、`keepAlive`）: 接続の設定（`searchPath`・`queryTimeout`・`charset`）を、接続を開く時に入れ、設定の違う接続どうしを分けるようにした。`keepAlive` を使っている場合は、この版への更新を勧める。
+- PHP（MySQL）: `keepAlive` を使うと接続に失敗していたのを修正した。`queryTimeout`・`charset` の違う設定は、別の接続を使う。
+- PHP: PostgreSQL の `no connection to the server` を接続の失敗として扱い、次の `transaction()` は接続し直す。
+- 5 言語: 生成した関数は、MySQL・SQLite の `BOOLEAN` の列を真偽値で、SQLite の `DECIMAL`・`NUMERIC` の列を文字列で返す。
+- Rust: PostgreSQL の `NUMERIC`・`TIME`・`JSON`・`JSONB`・列挙型・配列の列と、MySQL の `TIME`・`JSON` の列は、宣言した型の値を返す。
+- Go・Rust: PostgreSQL の `REAL` の列の `1.1` は、`1.1` を返す。
+- Go・Python・PHP・Rust（再生成後）: 生成したコードは、配列の列（`@column.stringArray()` など）を、3 つの DB とも配列で返す（これまでは読む時に失敗した）。`numericArray()` の要素は小数の数で、`numericArray()`・`booleanArray()`・`datetimeArray()` の要素は null を持てる型になる（TypeScript と同じ）。
+- 5 言語（再生成後）: 配列の列に書くメソッドを生成できる（これまでは生成の時に失敗した）。SQLite・MySQL では、`DBModel` と同じ JSON の配列で保存する。
+- TypeScript（再生成後）: 生成したコードは、配列の列を 3 つの DB とも `find()` と同じ値で返す（これまで、`numericArray()` の列・null の要素を持つ配列・SQLite の配列の列・PostgreSQL の `datetimeArray()` の列は、読む時に失敗した）。
+- Rust: PostgreSQL の `NUMERIC`・`TIME`・`JSONB` の列は、書き込みと検索に使える。
+- Rust: PostgreSQL の列の型を `INT` から `BIGINT` に替えるなど、列が受け取れる値が増えた後に、同じ接続で前に使った文が、新しく入る値で失敗し続けない。
+- PHP: 引数の `false` は、偽の値として送る。
+- Python: PostgreSQL の `REAL` の列は、小数で検索すると一致する行を返す。
+- Go・Rust: MySQL の `FLOAT` の列は数値を返し、`1.1` は `1.1` になる。
+- TypeScript: 生成したコードを読み込んだ `@behavior` のメソッドは、`JSON`・`JSONB` の列を、`find()` と同じ解析した値で返す。
+- TypeScript: SQLite の真偽値の引数は、`1`・`0` で送る。
+- 5 言語（再生成後）: PostgreSQL の生成したコードは、キーの列とまとめて書く列の値を、宣言した型（`UUID`・`NUMERIC`・`CHAR(n)`・`JSONB` など）で渡す。まとめて書く `CHAR` の列の値は `text` で渡し、末尾の空白を保つ。
+- PostgreSQL（生成したコード、再生成後）: `CHAR` と宣言した鍵は、末尾の空白を区別しない。`TEXT`・`VARCHAR` の列は、その型で宣言する。
+- TypeScript: PostgreSQL の `DBModel` の `updateMany` は、`JSONB` の列と配列の列をキーにできる。
+- TypeScript: `DBModel` の関連で読んだ行は、同じモデルの `find()` で読んだ行と同じ列を持つ。
+- TypeScript: 表の名前に別名か schema を付けたモデル（`schema.t AS x`）で、関連と複数のキーの `findById` を使える。
+- 5 言語: PostgreSQL の生成したコードの複合キーの関連は、親か途中の段が 0 行の時、空の結果を返す。
+- 5 言語: PostgreSQL で、列の型を宣言していない `= ANY(?)` に空の配列を渡すと、0 行を返す（`@behavior` のメソッドを自身で記述して、関連や `IN` の検索をする場合。型を宣言したモデルから生成したコードの SQL には、型の指定が付く）。
+- Rust: 名前付きの DB に送る SQL のプレースホルダは、その DB の方言になる。
+- Go（PostgreSQL）: `REAL`・`REAL[]` に、`float32` に入らない数（約 ±3.4e38 を超える数と、0 に丸まる小さい数）を渡すと、エラーなく無限大や 0 になっていたのを修正した。DB の失敗になる。条件の値も同じで、無限大の行には当たらない。
+- 5 言語: DB は同じと見るが書き方の違う鍵の関連で、行が付かない事があったのを修正した。桁数の違う `DECIMAL`（`1.5` と `1.50`）と MySQL の日時、大文字と小文字の違う MySQL の UUID、MySQL の照合順序や PostgreSQL の `CHAR` の終わりの空白で同じと見る文字。Go・Python・PHP・Rust では、1 行だけを読んだ時は付き、何行かをまとめて読むと付かなかった。
+- 生成したコード: 2 列以上の鍵の一覧に、`null` を許す日時の欄（MySQL）かバイト列の欄（MySQL・SQLite）が在ると、生成が失敗していたのを修正した。`null` を含む鍵は、どの行にも当たらない。
+- 生成したコード: 関連の先のモデルに `@model` の `order`・`group` が在ると、関連の読みでも効く（`limit` を書いた関連には効かない。関連に `order` を書いた時は、並びだけがその `order` になる）。これまでは `DBModel` だけで効き、生成したコードでは、並びが付かず、まとめも行われなかった。
+- 生成したコード: `@column.passthrough()` のバイト列の列（`BYTEA`・`BLOB`）を鍵にした関連で、行が返らなかったのを修正した。プロパティの型が `Uint8Array` の時に、鍵をバイト列として比べる。型が `unknown`・`any` の列を鍵にした関連は、値の種類が分からないので、生成が失敗する。バイト列は `token?: Uint8Array`、ほかの値は `kind?: string` のように、プロパティの型を書く。列の宣言（`@column.passthrough()`）は替えなくてよい。
+- 生成したコード: SQLite の `create`・`createMany` で、値に `dbImmediate('DEFAULT')` を渡すと構文の誤りになっていたのを修正した。列を書かずに、DB の既定値が入る。全部の値が `dbImmediate('DEFAULT')` の時は、SQLite では生成が失敗するので、1 つの列に値を渡す。
+- 5 言語: MySQL の一括の書き込みと、一覧の条件、2 列以上の鍵（関連を含む）で、小数の最後の桁が変わり、在る行が見つからない事があったのを修正した。NaN・無限大は、失敗になる（TypeScript は列の名前を添える。これまでは NULL を書く事があった）。
+- TypeScript（MySQL の `DBModel`）: 一覧（`[列, [値, …]]`・`IN (?)`・`dbIn`・2 列以上の鍵・`updateMany()` の鍵・`findById()`）は、1 つずつの `=` と同じ行に当たる。次の時に、値の違う行にも当たる事が在ったのを修正した。
+  - `BIGINT` の列を `text()` で宣言し、16 桁以上の数を文字で渡した時（2.3.16 では、列に索引の無い時）。
+  - `?` が 2 つ以上の条件の中の `IN (?)` と、文字と数を混ぜた `BETWEEN ? AND ?` に、16 桁以上の数を文字で渡した時。`DECIMAL` の列の `BETWEEN ? AND ?` は、桁の数に関わらない。`BETWEEN` は、`(列 >= ? AND 列 <= ?)` の形で送る。
+  - `DECIMAL` の列の一覧に、小数が 31 桁以上の値を渡した時。40 桁の値と小数を持つ値を 1 つの一覧に混ぜた時は、行が見つからなかった。
+  - 文字で書いた条件の `(a, b) IN ((?, ?))` に組が 1 つだけの時と、条件の中の副問い合わせの `WHERE` などの直後に書いた一覧に、16 桁以上の数の文字や小数を渡した時。
+- 5 言語（生成したコードは再生成後）: MySQL で、`decimal()` の列の一覧と `updateMany()` の鍵に、小数が 31 桁以上の値（`1e-31` など）を渡すと、値が 0 の行に当たる不具合を修正した。`decimal()` で宣言した列が、DB では文字の列（`VARCHAR` など）の時も、`['001', '2']` は `'001'` と `'2'` の行だけに当たる（生成したコードは、2.3.16 では `'1'`・`'1.0'` の行にも当たる）。
+- Go: MySQL で、自身で書いた `DELETE … RETURNING` が、行の多い時（200 行など）に、文字の値をほかの行の値で返す不具合を修正した。
+  2.3.16 以前で、MySQL の `FLOAT`・`DOUBLE` の列に桁の多い小数を一括で書いていた場合は、保存されている値が元のデータと同じかを確かめる。
+- Rust: PostgreSQL で、小数（`f64`）を `NUMERIC` の列に書く時や、小数の一覧・関連の鍵で行を探す時に、16 桁目から後が丸められ、保存される値が変わる事や、在る行が見つからない事があったのを修正した。NaN は、これまで失敗したが、`numeric` の NaN として書く。無限大は、これまでどおり失敗する。
+  2.3.17 以前の Rust で、`NUMERIC` の列に 16 桁以上の小数を `f64` で書いていた場合は、保存されている値が元のデータと同じかを確かめる。
+- Python: MySQL の一括の書き込みで、64 bit を超える整数が失敗するか、別の値になったのを修正した。
+- PHP: 1 件ずつの書き込みと条件の小数が、14 桁に丸められていたのを修正した（3 つの DB）。
+- PHP: 小数の列を鍵にした関連で、14 桁目より後だけが違う 2 つの鍵を同じ鍵と見て、別の親に子を付けることがあった（`0.3` と `0.30000000000000004` など）。元の値に戻る桁で比べる。整数・文字など、ほかの型の鍵の比べは変わらない。
+- MySQL: 一括の書き込みで、64 bit を超える数と `DECIMAL(65,30)` に収まらない小数が、失敗するか、NULL や違う値になったのを修正した。
+- MySQL（生成し直した後）: 生成した `createMany` で、整数と宣言した `BIT` の列に数字の文字コードが入るのと、`updateMany` で `DECIMAL` の列の大きい値が NULL になるのを修正した。
+- MySQL: 整数・真偽・float と宣言した列に、数でない文字列（`'abc'`・空の文字列など）を `updateMany`（生成し直した後は、生成した `createMany`・一括の upsert も）で書くと、失敗せずに NULL や 0 が入るのを修正した。失敗の文は `Invalid JSON value for CAST …`（エラー番号 3156）になる。
+- PHP: MySQL で、表の列の順か名前を替えた後に、同じ接続で同じ `SELECT *` を実行すると、値を前の列名で返していたのを修正した。
+- PHP: MySQL の `BIT` の列に `false` を書くと、失敗するか違う値が入ったのを修正した。書く位置（「更新の前に確認する変更」に記載）の `false` は整数の 0 で送る。条件の中の `false` は、文字の `'0'` のまま送る。
+- Rust: 範囲の外の値は失敗にする（i64 の範囲の外の整数の値の float を、JSON の引数・文書にする時。MySQL の条件の一覧は、値ごとの引数で渡すので、失敗しない）。
+- Rust: `tokio` の下限を 1.54.1 に上げる（`tokio::time::Interval` の競合の修正、GHSA-5wjr-9356-4wc8 を含む版）。
+- 5 言語: 値の変換の失敗の文に、受け取った値を含めないようにした。文は、期待した型と届いた型、分かる場合は列の名前を示す。値を確かめる時は、`DBModel.execute` などの SQL で列を読む。
+- TypeScript: `Date` の値を鍵にした関連は、ミリ秒まで区別して、親ごとに自分の行を返すようにした。
+- Go: 利用者が始めた `*sql.Tx` で実行する文にも、context を渡すようにした。
+- Go: 書き込んだ行の数を取得できない時は、0 行とせずに、失敗を返すようにした。
+- Python・PHP: MySQL の書き込みのトランザクションの取り消し（`ROLLBACK`）に失敗した時も、書き込みの失敗を返すようにした。
+- TypeScript・Python・PHP: 接続の設定の `close` は、全部の pool を閉じた後に、閉じる時の最初の失敗を返すようにした。
+- TypeScript: `closeAllPools()` は、1 つの pool を閉じるのに失敗しても残りを閉じて、最初の失敗を返すようにした。
+- Go（PostgreSQL）・Python・PHP・Rust: 使っていない間に切れた接続の後の要求は、別の接続で成功する。Rust と PHP の MySQL を除き、接続を使う前に、サーバに何も送らずに切れたかを見る。PHP の `keepAlive` で要求の後も残る接続は、次の要求が接続を開く時に見る。1 つの PHP のスクリプトの中で要求の範囲を続けて開く時と、Rust の MySQL は、範囲の最初の文で分かる。トランザクションの始まりと、関数を呼ばない読み（`COUNT` は呼んでよい）は、切れていたら別の接続で 1 回だけ送り直す。ほかの文は送り直さない。Rust は、接続を 1 秒以上使っていない時だけ、送る前に 1 往復で確かめる。
+- MySQL が、使われていない接続を閉じた時の失敗（4031）を、接続の失敗として扱う（5 言語）。
+- Go・Python・PHP・Rust: 別の DB のトランザクションの中でも、その DB のトランザクションを開けるようにした。
+- Go（PostgreSQL）: `DBModel.Execute`・`DBModel.Query` に `[]byte` で渡した値（`[]any` の中の `[]byte` も）を、`BYTEA` の列にそのまま保存し、`=` と `= ANY` の条件でも同じバイト列の行に当たる。これまでは文字として送っていたので、逆斜線（`0x5c`）を含む値が別のバイト列で保存される場合があり、`0x00` や UTF-8 でないバイトを含む値は失敗した。`string` で渡した値と、`BYTEA` でない列に `[]byte` で渡した値の動きは変わらない。
+
+### Performance
+
+- TypeScript（MySQL）: 整数と `BIT` の列の値を、値ごとの `typeCast` でなく、列の型ごとにまとめて変換する。
+- TypeScript（再生成後）: 書き込みで返る鍵の列を、呼ぶたびでなく、読み込みの時に 1 回だけ決める。SQLite の行は、途中の一覧を行ごとに作らずにモデルにする。
+- TypeScript: 1 文ごとの Promise の生成を減らした。範囲・middleware・トランザクションの状態を、1 つの `AsyncLocalStorage` で持つ。
+- TypeScript: 生成したコードの PostgreSQL の文も、2 回目から準備した文を使い回す。
+- TypeScript の SQLite: 接続ごとに、用意した文を 128 個まで使い回す。
+- 5 言語（再生成後）: 1 行だけを読む時（`findOne` と、1 つの主キーの `findById`）の関連は、行とキーを一覧に入れずに組み立てる。返る値と SQL は替わらない。
+- Rust: 関連の読み取りで、行を複製せずに結び付ける。
+- Go・Rust・PHP: PostgreSQL・MySQL の形に書き替えた SQL を覚え、同じ文で繰り返さない（1,024 件まで）。
+- Go: 同じリクエストの中の文で、`ExecutionContext` を作り直さない。
+- Rust: PostgreSQL・MySQL の行の列の名前と型を、結果ごとに 1 回だけ調べる。
+- Go: `OpenMysql` と `SetConfig` で開いた MySQL は、接続ごとに、準備した文を 512 件まで使い回す。
+- Go: `OpenSqlite` と `SetConfig` で開いた SQLite は、接続ごとに、準備した文を 512 件まで使い回す。自分で開いた `*sql.DB` を渡した時は、1 つのリクエストの中の 2 回目から使い回す。
+- Go: SQLite の driver（modernc.org/sqlite）を 1.50.0 に上げ、同じ接続で準備した文を、準備し直さずに実行するようにした。
+- Python: 行ごとに辞書を作らない。DB の値は、ドライバーが読む時に決まった型の値になり、読んだ後に 1 つずつ直さない。
+
+### 直っていない物
+
+- MySQL の `DBModel` で、宣言の型が分からない列（JOIN した表・別名など）を含む 2 組以上の組の一覧に、時差の付いた日時の文字を渡す形（2.3.17 と同じ）。避け方: `((a = ? AND b = ?) OR (a = ? AND b = ?))` のように列ごとの条件に分ける。`NOT IN` は、その全体を `NOT ( … )` で囲む。
+- TypeScript（PostgreSQL）: `BYTEA` の列に文字を渡した `create` と条件（`=`・`IN`）は、文字を PostgreSQL の書き方（`\x` の 16 進と、逆斜線の記法）として読む（2.3.17 と同じ）。文字のとおりに渡すには `Buffer.from(text)` を使う。文字とバイト列を一緒に渡した `createMany`・`updateMany`・`findById` は、文字を UTF-8 のバイト列にする。
+- TypeScript（MySQL の `DBModel`。どれも、宣言と DB の型が違う列）:
+  - `float()` と宣言した `DECIMAL`（`NUMERIC`）の列は、読むと失敗する（PostgreSQL の `NUMERIC` も同じ）。`decimal()` と宣言する。
+  - `text()` と宣言した `INT` の列に、数でない文字を渡した一覧と、小数や数でない文字を渡した組の一覧の `update`・`delete` は失敗する（2.3.17 も同じ）。
+  - 関連の鍵の一方が文字の列、もう一方が `DECIMAL` の列で、両方を `decimal()` と宣言した時は、書き方の違う同じ数（`1.5` と `1.50`）の子が抜ける場合がある（2.3.17 も同じ）。2 つの列を同じ型（`DECIMAL`）にそろえる。
+  - `text()` と宣言した `DECIMAL` の列に、小数の在る数とほかの値を混ぜた一覧（`IN`・`findById`）は、近い値の行にも当たる（`delete` でも同じ）。2.3.17 より当たる行が多い場合がある。`decimal()` と宣言する。
+  - `VARCHAR` の列を `decimal()` と宣言した時の、文字と数を混ぜた `BETWEEN`。文字の列は `text()` と宣言する。
+
+### 公開版（2.3.17）より大きく遅くなる所
+
+次の書き方は、2.3.17 より遅くなる。避け方が在る物は、書き添える。
+
+- TypeScript（MySQL の `DBModel`）
+  - 件数の多い小数の一覧の条件（`IN` など）。名指した値の行だけを返すため。避け方は無い。
+  - 小数か、16 桁以上の数を文字で書いた値が入った、組（2 列以上）の一覧の条件。避け方は無い。
+  - 数の形の文字とほかの文字が混ざる、件数の多い組（2 列以上）の一覧の読み。避け方は無い。
+  - `returning` を指定した `updateMany` で、行が多く、鍵が `DECIMAL` の列か、値を文字で渡す `BIGINT` の列の時。避け方: 返す行が要らなければ、`returning` を指定しない。
+  - `where` を指定した、文字の鍵の `belongsTo` の先読み（文が 1 本増える）。避け方: 鍵を数の列にする。
+- TypeScript（SQLite の `DBModel`）
+  - 列の多い `createMany`。避け方は無い。
+  - 文字の列に数を渡す `createMany`。避け方: 文字の列には文字（`String(n)`）を渡す。
+- Go（MySQL）
+  - `sql.Open` で開いた `*sql.DB` を渡している時の、トランザクションの外の読み。避け方: `OpenMysql` か `DBModel` の `SetConfig` で開く。
+- 生成したコード（MySQL。5 言語）
+  - 文字の列の一覧だけの条件の読み。避け方は無い。
+  - 件数の多い、主キーの一覧の読み。避け方は無い。
+  - 小数の列の一覧の条件の読み。避け方は無い。
+
+### 1 系から移る人の手順
+
+上の「更新の前に確認する変更」に加えて、1 系（1.2.x）のコードでは次を直す。
+
+- `Middleware.run` で囲まずに SQL を実行するスクリプト・バッチ・キューの処理・試験は、`await Middleware.run(async () => …)` で囲み、処理を Promise で返す（Node の HTTP サーバのリクエストは、それ自体が範囲）。
+- 型を書かない `@column()` はモデルの宣言でエラー。型を書く: `@column.text()`・`.bigint()`・`.float()`・`.decimal()`・`.boolean()`・`.datetime()`・`.date()`・`.uuid()`・`.json<T>()`・各配列・`.passthrough()`。`@column.number()` は `bigint()`・`float()`・`decimal()` に書き替える。
+- `@column.custom(cast, serialize)` は、列を `@column.text()` などで読み、変換は getter か使う所で書く。
+- `@column.datetime()` の値は、DB の文字の形の `string`（時差を持つ列は時差付き）。`.datetimeArray()` の要素も、同じ文字の `string`。`Date` が要る所で `new Date(value)` にする。書く値には `Date` も渡せる。
+- `execute()`・`query()` の行、`returning` の `PkeyResult.values`、`.text()`・`.passthrough()` の整数の列は、整数が `bigint`（SQLite の `.passthrough()` は `number`、2^53 を超える値は文字列）。比較は `1n` で行い、`JSON.stringify` の前に変換する（`count()` は `number` のまま）。
+- PostgreSQL・MySQL の日付・時刻は、`execute()`・`query()` の行でも DB の文字の形の `string`。
+- 同じプロセスで `pg` を直接使うコードは、litedbmodel の PostgreSQL の driver を読み込んだ後、`pg` の型の変換が替わる（整数は `bigint`、日付・時刻は文字列）。
+- `update`・`updateMany` の `undefined` の列は書かない（`SKIP` と同じ）。NULL を書く所は `null` を渡す。
+- `transaction()` の中で失敗した文の例外を捕まえてそのまま戻ると、DB がトランザクションを取り消していた時は `TransactionRolledBackError` になる。失敗を外へ出すか、savepoint の中で実行する。
+- `litedbmodel/drivers` の `FindByPkeysOptions`・`SelectPkeysOptions` の型は無くなる。
+- 公開しなくなった名前は次の替わりを使う。
+
+| 1 系の名前 | 替わり |
+|---|---|
+| `DBConditions`・`DBOrConditions`・`and`・`_legacyOr`・`normalizeConditions`・`ConditionValue` | `[Column, value]` の tuple、`Model.or()`、`Conditions` |
+| `dbTupleIn`・`DBTupleIn` | 複数の列の tuple の条件 |
+| `getTransactionContext`・`getTransactionClient` | `DBModel.inTransaction()`・`DBModel.getCurrentConnection()` |
+| `getDBConfig` | `DBModel.getDBConfig()` |
+| `createHandlerWithConnection`・`createHandlerWithClient` | 無し |
+| `preloadRelations`・`createRelationContext`・`LazyRelationContext`・`RelationConfig` | 無し（関連はプロパティを読むとまとめて読み込む） |
+| `LazyLoadingDBModel` | `DBModel` |
+| `castTo*`・`getTypeCast`・`setTypeCastImpl`・`resetTypeCastImpl`・`TypeCastFunctions` | 列の型の decorator（変換の差し替えは無い） |
+| `getColumnMeta`・`getRelationMeta`・`getModelPropertyNames`・`createColumn`・`isOrderColumn`・`isOrCond`・`isSql*`・`columnsToNames`・`orderToString`・`pairsToRecord`・`condsToRecord` | 無し |
+| 型の名前 `CV`・`ColumnMeta`・`ColumnOf`・`CondElement`・`CondOf`・`ModelOfColumn`・`OrCond`・`OrderColumnOf`・`RelationMeta`・`RelationType`・`SubqueryCondition`・`DBToken` | 無し |
+
 ## [2.3.17] - 2026-12-30
 
 **上げる前に、次の 8 つを確かめる。**
@@ -41,13 +561,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 例: `DECIMAL(20,6)` の `amount` を `@column.text() amount?: string` と宣言すると、`[[Order.amount, ['12345678901.234561', '1.5']]]` は `12345678901.234562` の行にも当たる。
 
-探し方: `DECIMAL` と `BIGINT` の列を次の SQL で出し、モデルの宣言と見比べる。
-
-```sql
-SELECT table_name, column_name, column_type FROM information_schema.columns
-WHERE table_schema = DATABASE() AND data_type IN ('decimal', 'bigint')
-ORDER BY table_name, ordinal_position;
-```
+探し方: `DECIMAL` と `BIGINT` の列を次の SQL で出し、モデルの宣言と見比べる: `SELECT table_name, column_name, column_type FROM information_schema.columns WHERE table_schema = DATABASE() AND data_type IN ('decimal', 'bigint') ORDER BY table_name, ordinal_position`
 
 直し方: この版に上げて、宣言を `@column.decimal()`・`@column.bigint()` に替える。`decimal()` の値は、読む値も書く値も文字のままで、ほかのコードは変わらない。
 
@@ -107,6 +621,8 @@ ORDER BY table_name, ordinal_position;
 - 値を左に置く `? IN (x.a, x.b)` で、列の型が分からない時（JOIN した表・別名の列）に、小数の在る数か 16 桁以上の数の文字を渡す形。`(x.a = ? OR x.b = ?)`、`NOT IN` は `NOT (x.a = ? OR x.b = ?)` と書く。
 - `DECIMAL` の列を `bigint()` と宣言し、2^53 未満の整数の文字の一覧を渡した時。
 - Python・PHP・Go・Rust の `returning` の読み直しは、小数の在る `DECIMAL` の鍵で、約 1.4×10^14 を超える整数の値と、その 0.01 違いの行を区別しない。
+- 条件を文字で書き、列の名前を、宣言と違う大文字・小文字で書いた一覧。宣言のとおりに書くか、モデルの列で渡す。
+- MySQL の生成したコードで、関連の `where` に `DECIMAL` の列の一覧を渡す形。`IN` は値ごとの `=` を `or()` に並べ、`NOT IN` は値ごとの `<>` を並べる。
 
 **2.3.16 と替わるので、気を付ける物**: `DECIMAL`・`BIGINT` と宣言した列が、DB では文字の列の時、小数が 31 桁以上か 66 桁以上の数の文字を、`updateMany()` か 2 列の組の鍵にすると、その行は更新されない（2.3.16 では更新された）。
 
@@ -176,29 +692,11 @@ ORDER BY table_name, ordinal_position;
 **前の版で書いたバイト列の行**: 中身を元に戻せる。直す前に、表の写しを取る。戻す処理は、版を上げた後に 1 回だけ流す。
 
 1. 直す行を探す。列に JSON の文字を正しい中身として入れている場合は、その行も見つかるので、除く。
+   - SQLite: `SELECT id FROM files WHERE typeof(content) = 'text'`
+   - MySQL: `SELECT id FROM files WHERE content LIKE '{"data": [%"type": "Buffer"}' OR content LIKE '{"0": %}' OR content = '{}'`
+   - PostgreSQL: `SELECT id FROM files WHERE substring(content FROM 1 FOR 5) = convert_to('{"0":', 'UTF8') OR content = convert_to('{}', 'UTF8')`
 
-```sql
--- SQLite
-SELECT id FROM files WHERE typeof(content) = 'text';
--- MySQL
-SELECT id FROM files WHERE content LIKE '{"data": [%"type": "Buffer"}' OR content LIKE '{"0": %}' OR content = '{}';
--- PostgreSQL
-SELECT id FROM files WHERE substring(content FROM 1 FOR 5) = convert_to('{"0":', 'UTF8') OR content = convert_to('{}', 'UTF8');
-```
-
-2. 見つけた行を読み、次の関数で戻した値を `update()` で書く。
-
-```ts
-import { isDeepStrictEqual } from 'node:util';
-
-function restore(value: unknown): Buffer {
-  const saved = JSON.parse(Buffer.isBuffer(value) ? value.toString() : String(value));
-  const bytes = Buffer.from(saved?.data ?? Object.values(saved ?? {}));
-  const written = [bytes, Uint8Array.from(bytes)].map((b) => JSON.parse(JSON.stringify(b)));
-  if (!written.some((w) => isDeepStrictEqual(w, saved))) throw new Error('前の版が書いたバイト列ではありません');
-  return bytes;
-}
-```
+2. 見つけた行を読み、[2.3.17 の変更履歴](https://github.com/foo-ogawa/litedbmodel/blob/v2.3.17/CHANGELOG.md)の同じ節に在る関数 `restore()` で戻した値を `update()` で書く。
 
 前の版が書いた形でない値は、エラーになる。`{}` だけは、空の `Uint8Array` を書いた行と見分けられない。
 
@@ -384,902 +882,7 @@ Go・Rust・Python・PHP の動きは変わらない。生成コードの作り�
 
 - Go・Python・PHP・Rust の実行部と、TypeScript の `litedbmodel/scp` の `transaction`: あるデータベースのトランザクションの中で、接続の名前を指定して別のデータベースのトランザクションを開くと、失敗するようにした。同じ接続の名前を指定した場合と、名前を指定しない場合は、これまでどおり外側のトランザクションに加わる。同じデータベースを指す別の名前の接続でも失敗するので、同じ名前を使うか、名前を指定しないで開く。2 つのデータベースに書く場合は、トランザクションを入れ子にせず、順に開く。TypeScript の `DBModel` の動きは変わらない。
 
-## [2.3.12] - 2026-12-23
+## 2.3.12 以前
 
-**Go・Rust・Python・PHP の runtime が誤った結果を返す不具合を 3 件修正した。該当する言語を使用している場合は、2.3.12 に更新する。生成コードの再生成は不要。**
-
-### Fixed
-
-- PHP（2.2.0〜2.3.11）: SQLite・MySQL で、`RETURNING` の無い書き込みの結果の `lastInsertRowid` が常に `0` だった。採番された値を返すよう修正した。
-  この値を使用している場合は、2.3.12 に更新する（#444）。
-- Go・Rust・Python・PHP（2.0.1〜2.3.11）: PostgreSQL で、列の型を宣言していないキーの配列に 2^31 以上の整数があると、エラーになっていた。
-  `@behavior` のメソッドを自身で記述し、BIGINT のキーで関連や `IN` の検索を行っている場合は、2.3.12 に更新する（#445）。
-- Go（2.0.1〜2.3.11）: PostgreSQL で、列の型を宣言していないキーの配列に整数値と小数が混在すると、小数に一致する行が返らなかった。
-  `@behavior` のメソッドを自身で記述し、小数の列をキーにしている場合は、2.3.12 に更新する（#446）。
-
-### Performance
-
-- Go: 関連の読み取りで、結合のたびに行っていた全行の複製を廃止した。
-- Go: 配列の引数（関連のキー、`createMany`・`updateMany` などの行）を、値の複製や中間の値への変換を行わずに渡す。
-- Rust: 配列の引数を JSON にする時に、要素を複製しない。
-- Go: 準備済みの文を再利用する時に、SQL の種別を判定しない。
-
-## [2.3.11] - 2026-12-23
-
-**behavior-contracts を 0.13.34 に更新した。`bc generate` の生成物を使用している場合は、更新後に再生成が必要。**
-
-### Security
-
-- Go の module の golang.org/x/text を 0.41.0（GO-2026-5970・GO-2026-6629 の修正版。不正な入力による無限ループと panic）、
-  golang.org/x/sys を 0.44.0（GO-2026-5024 の修正版。Windows の文字列の長さの桁あふれ）に引き上げた。
-- Rust の `livedb` の feature の futures-util の下限を 0.3.7 に引き上げた（RUSTSEC-2020-0059・RUSTSEC-2020-0062 の修正版。データ競合）。
-- Rust の `livedb` の feature の rust_decimal の下限を 1.10.0 に引き上げ、RUSTSEC-2026-0178 に該当する tokio-postgres 0.6 以前を範囲から除外した（サービス停止）。
-- Python の extra `test` の pytest の下限を 9.0.3 に引き上げた（GHSA-6w46-j5rx-g56g の修正版。一時ディレクトリの扱いの不備）。
-  pytest 9.0.3 は Python 3.10 以上を要求するため、Python 3.9 では extra `test` を導入できない。ランタイム本体は、これまでどおり
-  Python 3.9 で使用できる。
-
-### Changed
-
-- behavior-contracts を 0.13.3 から 0.13.34 に更新した（npm・Go・Rust。#440）。
-  - `bc generate` の生成物を再生成し、各言語の litedbmodel のランタイムを同時に 2.3.11 に更新する。再生成するまで、`bc check` は
-    差分を報告する。
-  - behavior-contracts を自身の `dependencies` に置いている場合は、`0.13.34` に固定する。
-- Python・PHP の生成物で、`createMany`・`updateMany` などの行の配列の引数は、宣言に無いキーを除外し、省略された nullable の列を
-  `null` として扱う。MySQL・SQLite に渡す JSON の引数は、キーの順序が変わることがある。実行する SQL と書き込まれる値は同じ。
-- デコレーターで宣言したモデルとエンドポイントは、変更せずに再生成できる。`@behavior` のメソッドを自身で記述している場合は、
-  次の記述が生成時にエラーになる。全ての項目は behavior-contracts の CHANGELOG に記載がある。
-  - 引数の既定値（`a = 1`）。`a?: T` と宣言し、本体で `a ?? 1` と記述する。
-  - 省略可能な配列への `map`・`filter`・`some`・`reduce`。`(xs ?? [])` とするか、`null` の検査で分岐する。
-  - 省略可能なメンバーの `x === null`。`x == null` とする。欠損を `null` として返す場合は `return v ?? null` とする。
-  - Unicode フラグの無い正規表現。`/\S/u` のように `u` を付ける。
-  - 並べ替えていない `Object.keys(m)` の順序の使用。`Object.keys(m).toSorted()` とする。
-  - 宣言した型に無いメンバーを持つ値を `@leaf` に渡すこと。必要なメンバーだけを渡す（`L.read({ id: row.id })`）。
-  - `int` と `float` が混在する算術と大小の比較。`x * 100.0` のように型をそろえる。
-  - 同じ class の `@behavior` のメソッドの `this.m(...)` での呼び出し。共通の処理は、`@behavior` を付けないメソッドに移す。
-
-### Fixed
-
-- 真偽値などを返す `@leaf` の呼び出しを `&&`・`||`・`??` の右辺に直接記述すると、条件に関わらず実行されていた。該当する `@behavior` は、
-  再生成すると修正される。
-
-## [2.3.10] - 2026-12-22
-
-**同じ名前の class のモデルが複数ある場合に、relation が別のモデルを読む誤りを修正した。**
-
-### Fixed
-
-- 別々のファイルや DB に同じ名前の class のモデルがあると、`@hasMany`・`@belongsTo`・`@hasOne` が、宣言した相手ではなく、後から
-  登録された同名のモデルを読んでいた（#437）。relation は、宣言に渡した列を持つモデルを読む。SCP の relation も同じ。
-
-## [2.3.9] - 2026-12-22
-
-**`create`・`createMany`・`update`・`updateMany` で、値が `undefined` の列を書き込まないようにした。日時の残る誤りを修正した。**
-
-### Changed
-
-- 値が `undefined` の列を、`SKIP` と同じく書き込みの対象から除外する（#430）。`create`・`createMany` は列の既定値になり、
-  `update`・`updateMany` は現在の値を保つ。これまでは、列の種類・操作・DB によって、`NULL` を書き込む場合と除外する場合が
-  あった。`NULL` を書き込むには `null` を指定する。1.2 系の動作は変更しない。
-
-### Fixed
-
-- PostgreSQL のセッションの時間帯が UTC 以外の場合に、次の日時の値がずれていた（#427）。
-  - `QUERY` を持つモデルへの、複合キーまたは `limit` 付きの relation のキー
-  - `@column.datetimeArray` の `timestamptz[]` の列への `createMany`・`updateMany`
-- SQLite・MySQL の `@column.datetimeArray` の列を、PostgreSQL の配列の形式で書き込んでいた（#435）。SQLite では読み出すと空の
-  配列になり、MySQL ではエラーになっていた。2.3.8 以前で SQLite に書き込んだ値は、`{…}` の形式の文字列で DB に残っている。
-  読み出すには、JSON の配列の形式（`["…",null]`）に変換する。
-- `@column.datetimeArray` の列に、文字列の配列を `createMany`・`updateMany` で書き込むと、エラーになっていた。
-- PostgreSQL の `createMany`・`updateMany` で、型の宣言の無い列の値が全ての行で `null` の場合に、エラーになっていた（#433）。
-- Rust の runtime が、`Z` またはオフセットの付いた日時の文字列を、PostgreSQL の引数として受け付けていなかった（#428）。
-
-### Notes
-
-- `timestamptz` の値の形とセッションの時間帯は、言語間の保証に含めない（#429）。生成物で `timestamptz` を扱う場合は、
-  セッションの時間帯を UTC にする。詳細は docs/architecture.md の 13 節に記載した。
-- `filter` の列に表の名前を付けると、`updateMany` と複合主キーの `findById` がエラーになることを README に記載した。
-
-## [2.3.8] - 2026-12-22
-
-**PostgreSQL の日時の値、配列・整数の値、SQL の中のプレースホルダーの判定などの誤りを修正した。**
-
-### Fixed
-
-- PostgreSQL のセッションの時間帯が UTC 以外の場合に、`createMany`・`updateMany`・条件・キーの日時の値がずれていた。
-  日時の値を列の型（`timestamp`・`timestamptz`）として解釈する。残る経路は #427 に記載した。
-- 日時・UUID・真偽値などの列の条件に `null` を指定した場合に、`IS NULL` としていなかった。
-- PostgreSQL の文字列の配列で、空の文字列・`null` という文字列・前後の空白が、別の値として保存されていた。
-- 型を宣言していない列で、32 ビットを超える整数、または整数と小数が混在する一括の書き込みが失敗していた。
-- 複数の種類の DB を使用するプロセスで、配列と JSON の列が、後から開いた DB の規則で読み取られていた。
-- SQLite・MySQL の `@column.numericArray` が、小数を切り捨て、`null` を 0 にしていた。
-- `hasOne`・`belongsTo` に複数の行が一致した場合に、並び順の最初の行ではなく最後の行を返していた。
-- `DBModel.execute` の `rowCount` が、PostgreSQL・MySQL の更新・削除で 0 になっていた。
-- middleware を登録した場合に、PostgreSQL の deadlock と直列化の失敗を再試行していなかった。
-- `find` の `limit: 0` が、`findHardLimit` を設定した場合に適用されていなかった。
-- SQLite の `onConflictIgnore` が、指定した列の重複以外の制約の違反も無視していた。
-- `QUERY` を持つモデルへの `limit` 付きの relation と、そのモデルの `buildSelectSQL` が、`QUERY` を使用していなかった（#426）。
-- `litedbmodel` の値（`dbNull()`・`sql` など）を `litedbmodel/scp`・`litedbmodel/drivers` に渡した場合に、正しく認識されなかった。
-- SQL の中のプレースホルダーの判定から、PostgreSQL の E の引用符とドル引用符の中を除いた。5 言語の判定をそろえた（#425）。
-- Go・Rust の runtime が、日時の値の秒未満を捨てていた。Go は `DATE` の列に `00:00:00` を付けていた。
-  Go の SQLite の日時の列は、driver が日時の値に変換するため、保存した文字列の書式（`T`・`Z`）は戻らない。
-- Go の runtime が、64 ビットの整数の範囲を超える小数を、誤った整数に変換していた。
-- Python の runtime で、SQLite の `COMMIT` が失敗した後に、トランザクションが開いたまま残っていた。
-- PHP・Python の runtime が、PostgreSQL の SQL の文字列の中の `$1` などを、プレースホルダーとして扱っていた。
-
-### Notes
-
-- 日時の列を使用する生成物と、SQLite の `onConflictIgnore` を使用する生成物は、`bc generate` で作り直す。
-
-## [2.3.7] - 2026-12-22
-
-**mysql2 の宣言の下限を、GHSA-f763-mv98-7rv9 の修正版 3.25.0 に引き上げ、mysql2 の TLS・公開鍵の設定を指定できるようにした。**
-
-### Security
-
-- `peerDependencies`・`devDependencies` の mysql2 の下限を `^3.25.0` にした（GHSA-f763-mv98-7rv9・high の修正版）。
-  これまでの下限 `^3.23.1` は、修正前の版を範囲に含んでいた。mysql2 3.24.6 以前を使用している場合は、3.25.0 以上に更新する。
-- lockfile（`package-lock.json`）の mysql2 を 3.24.6 から 3.27.0 に更新した（#420）。
-
-### Added
-
-- `DBConfig.mysql2`（`ssl`・`serverPublicKey`・`allowPublicKeyRetrieval`）を追加した。値は `mysql2` にそのまま渡し、
-  指定しない項目は `mysql2` の既定のままとする。mysql2 3.26.0 以降は、TLS なしの接続で `caching_sha2_password`
-  （MySQL 8 の既定の認証）を既定で拒否する。これまでの litedbmodel には、この 3 つを指定する方法が無かった。
-  `serverPublicKey`・`allowPublicKeyRetrieval` が有効なのは mysql2 3.26.0 以上で、3.25.x では警告が出て無視される。
-
-### Fixed
-
-- 条件を連結するときに、必要な括弧を付けるようにした。既に括弧で囲まれた条件と、括弧が不要な条件の SQL は変わらない。
-  relation の `where` に該当する条件を宣言している場合は、`bc generate` で生成物を作り直す（5 言語共通。runtime の変更はない）。
-- 条件の値の束縛と、PostgreSQL の v1 の driver のプレースホルダーの変換で、引用符の中の文字をプレースホルダーとして扱わないようにした（#423）。
-- `updateMany` の値と key に、`create`・`update` と同じ列の変換を適用するようにした。
-- SQLite の接続を 1 件ずつ順に貸し出し、重なった `transaction()` を順に実行するようにした。トランザクションの外の文は、
-  進行中のトランザクションの終了を待つ。待ち時間の上限は `DBConfig.timeout`（既定 30 秒）で、超えた場合は例外とする。
-- `BEGIN` に失敗した場合は `ROLLBACK` を発行しないようにした。
-- SQLite のトランザクションの中で、`WITH` で始まる一部の読み取りが結果を返さなかった問題を修正した。
-
-## [2.3.6] - 2026-12-10
-
-**rust の依存の advisory（RUSTSEC-2026-0459・RUSTSEC-2023-0071・RUSTSEC-2026-0592・RUSTSEC-2026-0002・RUSTSEC-2026-0253）を修正した。**
-
-### Security
-
-- `litedbmodel_runtime` の rusqlite を 0.41（libsqlite3-sys 0.39.1。RUSTSEC-2026-0459 の修正版）にした。
-- `litedbmodel_runtime` の `livedb` の feature の sqlx を 0.9.1 にし、MySQL の RSA 認証を保つため `mysql-rsa` を有効にした。rsa は 0.10.0 に解決される（RUSTSEC-2023-0071 の修正版）。
-- `livedb` の feature に url の下限 2.5.9 を宣言した（RUSTSEC-2026-0592 の修正版）。
-- `rust/orm_bench_sdk`（公開しない）の rusqlite を 0.41、mysql を 28（lru 0.18 以上。RUSTSEC-2026-0002・RUSTSEC-2026-0253 の修正版）にした。
-- 修正版の無い chrono（RUSTSEC-2026-0543）は変更していない（#418）。
-
-## [2.3.5] - 2026-12-10
-
-**rust の公開しない crate の serde_json の advisory（RUSTSEC-2026-0649・RUSTSEC-2026-0650・RUSTSEC-2026-0659）を修正した。**
-
-### Security
-
-- `rust/livedb_runner`・`rust/orm_bench`・`rust/orm_bench_sdk`・`rust/orm_bench_common` の serde_json の宣言の下限を 1.0.157 にし、
-  各 Cargo.lock の serde_json を 1.0.157 に更新した。公開している `litedbmodel_runtime` は serde_json に依存しない（#415）。
-
-## [2.3.4] - 2026-12-05
-
-**間接の依存の minimatch の脆弱性（GHSA-3924-r96c-gp9w）を修正した。**
-
-### Security
-
-- lockfile（`package-lock.json`・`benchmark/package-lock.json`）の minimatch を 11.0.8 から 11.0.10 に更新した。
-  minimatch 11.0.6〜11.0.9 に、共有のマッチャーのキャッシュで proto のキーがキーの重み付けを回避できる脆弱性
-  （GHSA-3924-r96c-gp9w・low）があった。minimatch は開発時の依存（eslint・glob）の間接の依存で、公開物の実行経路には含まれない（#412）。
-
-## [2.3.3] - 2026-12-02
-
-**Go ランタイムが SQLite のファイルを開けるようにし、nullable の列の write と read の行の組み立てを修正し、behavior-contracts を 0.13.3 に統一した。**
-
-### Added
-
-- Go ランタイムに、SQLite のファイルの DB を開く `OpenSqlite` を追加した。`journal_mode`・`synchronous`・
-  `busy_timeout`・`foreign_keys` の PRAGMA を、modernc の DSN の `_pragma` で接続プールの全接続に適用する（#404）。
-
-### Fixed
-
-- write の引数・レコード（`values`・`set`・`createMany`・`updateMany`）の型が、nullable の列でも `T` だった。NOT NULL
-  の有無を列の宣言から導き、nullable の列は `T | null` にする。`executeSQL` の params を `(WireValue | null)[]` にし、NULL を
-  束縛できる。Go・Rust の runner の型は `*T`・`Option` に揃えた（#405）。
-- Go ランタイムの read が、行を中間の `Obj`（map）に組み立ててから wire の行へ変換していた。`Execute` の経路の行を
-  `wire.WireValue` に揃え、map を経ずに wire の行へ直接組み立てる。`RawExecute` は境界で bc の行へ戻す（#406）。
-
-### Changed
-
-- behavior-contracts を 0.13.3 に統一した（npm `0.13.3`・`go/go.mod` の `require` `v0.13.3`・Rust `0.13.3`）。bc 0.13.3 で
-  生成物（5 言語の conformance・bench のモジュールと共有の wire のモジュール）を再生成した。
-
-## [2.3.2] - 2026-11-21
-
-**npm の利用者が `litedbmodel/scp` の `Db` を呼ぶ behavior から生成できるようにし、behavior-contracts を 1 つの版に固定した。**
-
-### Fixed
-
-- npm の litedbmodel を導入した利用者が、`litedbmodel/scp` の `Db` を呼ぶ `@behavior` のメソッド（`emitBehaviorModule` の
-  出力と同じ形）から `bc generate --from` を実行すると、`'Db' is not a statically resolvable binding` で失敗していた。
-  `@leaf` はデコレーターで、宣言ファイル（`dist/scp/index.d.ts`）には残らないため、bc が `Db` を leaf のクラスと識別
-  できなかった。`exports` の `./scp` に export の条件 `behavior-contracts-source`（`./src/scp/index.ts`）を置き、`files` に
-  `src` を加えた。bc は 0.13.1 からこの条件でソースを読む。利用者の `tsc` と Node.js の実行は、従来どおり `dist` を使う（#401）。
-- `dependencies` の behavior-contracts を、範囲（`^0.12.0`）ではなく `0.13.1` に固定した。範囲では、利用者が範囲内の
-  新しい版の生成器を受け取り、各言語のランタイムと呼び出しの形が合わない生成物が出る可能性があった。また、利用者の
-  木に behavior-contracts が 2 つ導入されると、bc が `Db` を識別できない。利用者が behavior-contracts を自身の
-  `dependencies` に置く場合は、範囲ではなく同じ版（`0.13.1`）に固定する（#401）。
-
-### Changed
-
-- behavior-contracts を 0.13.1 に統一した（npm `0.13.1`・`go/go.mod` の `require` `v0.13.1`・Rust `0.13.1`）。bc 0.13.1 で生成物を再生成した（差分は
-  `go/litedbmodel_runtime/wire/wire.go` のコメントの 1 行）。
-- `.npmignore` の `src/`・`docs/` の行を削除した（`files` が優先されるため効果は無く、公開の内容と記載が食い違っていた）。
-
-## [2.3.1] - 2026-11-20
-
-**条件の組み立て・値の埋め込み・接続の設定・公開の workflow の欠陥を修正した。**
-
-### Fixed
-
-- 条件の配列に同じキーの要素（2 個目の `or()`・同じ列の 2 個目の条件・2 個目の `exists()` など）があると、前の要素が
-  WHERE から消えていた。各要素を AND の 1 項として保持する。relation の条件の結合と、SCP の宣言 endpoint の条件の
-  組み立ても同じ規則に揃えた。
-- `?` を含む条件のキーで、値の数がキーの `?` の数と異なる場合に、後ろの条件の値が別の `?` に束縛されていた。
-  数が一致しない場合は例外を送出する。値が `true`・`false`・`null` の場合と、`sql` タグに boolean を埋め込んだ場合も、
-  値を `?` に束縛する。
-- `DBModel.groupByProperty` が、値が `constructor`・`__proto__` の行で例外を送出し、`hashByProperty` が値が
-  `__proto__` の行を落としていた。
-- 対象のモデルが `@model({ filter })` を持つ場合に、`limit` 付きの hasMany の読み込みだけ filter が適用されていなかった。
-- SCP の宣言 endpoint の生成物（5 言語）の relation が、relation の `where` と対象のモデルの `@model({ filter })` を適用していなかった。
-- `litedbmodel/drivers` の JSON の補助関数（SQLite の `jsonStringArray`・`jsonObject`・`jsonIntArray`、MySQL の
-  `mysqlJson*`）が、値を SQL の文字列の規則で encode せずに文面へ埋め込んでいた。SQLite は `'` を二重化し、MySQL は
-  UTF-8 の 16 進の literal として埋め込む。数値の補助関数（`pgIntArray`・`pgNumericArray`・`*TimeAfter`・`*DayAfter`）は、
-  有限の数でない値を例外とする。
-- v1 の driver（PostgreSQL・MySQL）の接続プールの cache が `host:port/database` だけを key にしており、user・password の
-  異なる設定（`writerConfig` など）が最初の設定の接続プールを共有していた。接続プールを作る設定の全項目を key にする。
-- rust の `PostgresDriver::connect` が、接続文字列の `sslmode` を接続プールの設定に写していなかった。`sslmode=require`
-  を指定した場合に、TLS なしで接続していた。指定を写し、TLS で接続できない場合は接続を失敗とする。
-- php の `routedTransaction` が、接続プールの session の設定（`queryTimeout`・`searchPath`・`charset`）を適用せずに
-  transaction を実行していた。transaction の接続を writer の接続プールから取り出し、終了時に session の設定を戻す。
-- 公開の workflow（npm・PyPI・crates.io）の `workflow_run` の起動の条件が、起動元の run がこのリポの `release.yml` で
-  あることを確認していなかった。起動元の event・リポジトリ・workflow の path を確認する。
-- `npm-audit-remediate.yml` が、依存を導入・実行する段と、書き込みの権限で push・issue の作成を行う段を、同じ job で
-  実行していた。依存を実行する job を読み取りの権限だけにし、push・issue の作成を別の job に分けた。書き込みの job は
-  lockfile 以外の変更を含む差分を適用しない。
-
-### Changed
-
-- **`@model({ filter })` を、モデルの既存の行を対象にする全ての操作に適用する。** `find`・`findOne`・`count` に加えて、`findById`・`update`・`delete`・`updateMany`、対象のモデルへの relation の読み込み、SCP の宣言 endpoint の生成物（read・update・delete・`updateMany`・`deleteMany`）にも適用する。操作の自身の条件の後ろに 1 つの括弧の組として AND で加える。`update`・`delete` は、filter を除いた自身の条件が無ければ従来どおり例外とする。`create`・`createMany`・upsert・生の SQL・`exists()`／`inSubquery()` の副問い合わせには適用しない。
-  - 従来は `find`・`findOne`・`count`・limit の無い relation の読み込みだけに適用していた。`findById`・`update`・`delete`・`updateMany` で filter の外の行を読み書きしていた利用者は、挙動が変わる。
-  - MySQL の宣言 endpoint の `updateMany` を `returning` 付きで宣言し、対象のモデルが filter を持つ場合は、生成の時に誤りとする（書き込んだ行だけを正しく返せないため）。
-
-### Removed
-
-- 未使用の devDependencies の `terser` と、rust の workspace の未使用の依存の宣言（`serde`・`serde_json`）を削除した。
-
-## [2.3.0] - 2026-11-17
-
-**python / php の生成モジュールを native のコードに切り替えた。** 生成モジュールは behavior-contracts の
-`python-native` / `php-native` の出力で、IR を持たず、リーフ転送を直接呼ぶ。python / php の runtime は
-behavior-contracts に依存しない。behavior-contracts を 0.12.0 に更新した（5言語）。rust の MySQL の接続プールを
-deadpool に替え、文ごとに加わっていた往復を無くした。あわせて、接続設定の値の扱い・MySQL の接続が切れたときの
-再試行・言語間ベンチの比較の欠陥を修正した。Closes #387, #388, #389, #390, #391, #392。
-
-### Changed
-
-- python / php の conformance・ORM ベンチの生成モジュールを `--lang python-native` / `--lang php-native` で生成する。
-  実行時に IR を解釈しない。
-- python のリーフ転送は `litedbmodel_runtime.leaves` の `execute_sql` / `pluck_keys` / `group_children`、php は
-  `Leaves::executeSQL` / `Leaves::pluckKeys` / `Leaves::groupChildren` になった。実行コンテキストは呼び出しを
-  `with_leaf_transport(conn_or_ctx, dialect, fn)` / `Leaves::withTransport($pdoOrCtx, $dialect, $fn)` で囲んで束縛する。
-  python の束縛は `ContextVar` で、並列 stage の worker にも引き継がれる。
-- リーフの失敗（`SqlFailure`・`LimitExceededError`）は例外として送出し、生成モジュールが `OP_FAILED` の
-  `BehaviorError` に包む（元の例外を cause / previous に保持する）。
-- python のエントリは snake_case の関数名になった（引数は authored の名前のまま）。php のエントリは生成ファイルの
-  `require` が返すオブジェクトの static メソッドになった。
-- rust の MySQL の接続プールは、I/O エラーが起きた接続を、次に取り出すときに閉じる。
-- rust の MySQL の `min_pool` は、作成時に開く接続の数と、使われていない接続を閉じるときの下限である。
-  接続が切れて下限を下回ったときは、補充しない。
-- rust の MySQL の接続プールは、sqlx の既定の `max_lifetime`（30分を超えた接続の入れ替え）を行わない。
-  PostgreSQL の接続プールと同じである。
-
-### Fixed
-
-- rust の MySQL の接続プール（sqlx の `MySqlPool`）が、接続を取り出すとき・返すときに ping を送っていた。
-  1文の操作が、同じ文を実行する SDK の約2倍の時間になっていた。接続プールを PostgreSQL と同じ `deadpool` に
-  替え、接続を取り出すとき・返すときは何も送らない（#389）。
-- 言語間ベンチの SDK のセルが、MySQL の `UPDATE … RETURNING` の lock-and-key に追随しておらず、
-  `derive-ops` で停止していた（#388）。
-- rust の MySQL で、トランザクションの途中で接続が切れたときに、再試行せずにエラーを返していた。sqlx の I/O
-  エラー（`error communicating with database: …`）を、接続のエラーと判定していなかった（#391）。
-- 接続設定のユーザー名・パスワード・DB 名に `/` `#` `?` を含むと、rust の MySQL と go の PostgreSQL で接続を
-  作れなかった。`%` に続く16進2桁は、別の文字に置き換わっていた。値をエスケープせずに URL へ埋め込んで
-  いたため、ユーザー名の `/` 以降が切り落とされ、別のホストに接続しようとすることもあった。rust は値を接続の
-  設定に直接渡し、go は URL の各部分をエスケープする（#390）。
-- 言語間ベンチの SDK のセル（5言語）が、MySQL の単独の `upsert` で、runtime が読み直しを囲む BEGIN … COMMIT を
-  実行していなかった。MySQL の `upsert` の native/sdk の比が、全言語で 1.37〜2.77倍と大きく出ていた。修正後は
-  0.71〜1.19倍である（#392）。
-
-### Removed
-
-- python / php のリーフの handler 契約（`make_handlers` / `Leaves::makeHandlers`、`{"ok"|"error"}` の戻り値）。
-- python の `behavior-contracts` への依存（`pyproject.toml`）。
-- php の vendored な behavior-contracts（`php/src/BehaviorContracts/`）と、その同期スクリプト
-  （`scripts/vendor-behavior-contracts-php.mjs`、`npm run vendor:bc-php` / `vendor:bc-php:check`）。
-
-## [2.2.15] - 2026-11-13
-
-**依存とセキュリティの更新、および全言語のセキュリティ監査で確認した欠陥の修正。** MySQL の RETURNING の emulation、
-MySQL の JSON の param による key の照合、SQL の断片の埋め込み、トランザクションの pin、接続エラーのあとの再試行を修正した。
-API リファレンスの生成を typedoc から embedoc に移行した。
-Closes #335, #343〜#384。
-
-### Security
-
-- `sql` タグ付きテンプレートが、JSON 由来の `{_tag:'SqlFragment'}` や `{TABLE_NAME}` の形の値を SQL として埋め込んでいた。
-  `sql` が作った断片だけを断片として扱い、それ以外の値は bind する（#344）。
-- SCP の makeSQL の組み立てが、実行時の `{sql, params}` の形の値を SQL として埋め込んでいた。入れ子の makeSQL は
-  `nestedMakeSQL()` で印を付けたものだけを受け付ける（#345）。
-- `find()` / `buildSelectSQL()` の `limit`・`offset` を、検査せずに SQL に埋め込んでいた。0 以上の整数でなければ
-  `TypeError` を送出し、何も送信しない（#356）。
-- Python の MySQL で `charset` にマルチバイトの文字コードを指定すると、bind した値が SQL として実行されえた。charset を
-  `pymysql.connect` に渡し、`SET NAMES` を使わない（#353）。
-- MySQL の RETURNING の emulation（TS・go・rust・python・php、および v1 の driver）が、書き込んでいない行を返していた。
-  - 複合の衝突 key・JOIN key・PK を最初の列だけで再取得していた。全列で照合する（#358）。
-  - insert-or-ignore で、書き込まなかった既存の（他のテナントの）行を返していた。素の INSERT と重複キーのエラー（1062）で
-    判定し、どの分離レベルでも書き込んだ行だけを返す（#359）。
-  - createMany で AUTO_INCREMENT の id の連続を仮定し、並行する他のセッションの行を返していた。最初の id から読み、
-    書き込んだ行数と照合する（#360）。
-  - UPDATE を書き込み後に自身の WHERE で再評価し、状態遷移の更新で空の結果を返していた。書き込み前に対象行をロックして
-    key を取得する（#361）。
-  - DELETE の pre-image をロックせずに無条件に返し、削除していない行を削除済みとして報告していた。ロックして読み、
-    削除した行数と照合する（#362）。
-  - v1 の driver の upsert が id+1 の行も返していた。v1 の driver の複製を削除し、SCP と同じ executor で実行する（#367）。
-  - 複数行の VALUES の INSERT を最初の行の key だけで再取得していた（#382）。
-  - バッチの再取得が key を `JSON_UNQUOTE` の文字列で比較し、BIGINT を DOUBLE で照合していた。書き込み自身が key を
-    読む式（JSON_TABLE の宣言と照合の式）をそのまま使って比較する（#379、#384）。
-- MySQL の JSON の param による key の照合（IN リスト・tuple IN・バッチ UPDATE の JOIN）が BIGINT / DECIMAL の key を
-  DOUBLE で比較し、近い値の他のテナントの行の読み取り・更新・削除が発生していた。列の宣言型で読み、型の情報が無い場合も
-  DOUBLE の比較にしない（#376、#378、#381）。2^63 以上の BigInt は JSON の数字の文字列で送信する（#383）。
-- SCP の複合 PK の deleteMany が key の直積を削除し、PK の列が欠けた tuple では全テナントの行を削除していた。tuple の
-  まま照合し、欠けた列があれば例外を送出する（#377）。
-- v1 の updateMany の returning が、複合 key を列ごとの IN で照合し、更新していない行の PK を返していた（#375）。
-- トランザクションの pin が実行コンテキストごとに分かれておらず、独立したコンテキストの文が別の DB のトランザクションで
-  実行されていた（php #351、python #371）。
-- go: leaf の transport が int64 の param を float64 に丸めていた（#346）。トランザクション本体の panic で BEGIN が開いた
-  ままの接続を pool に戻していた（#347）。txStmtCache の map の競合でプロセスが停止していた（#348）。
-- rust: PG の binder が値を切り詰め・別の型として書き込んでいた（#349）。非 ASCII の uuid の param で panic していた（#350）。
-- SQL middleware の state（Logger の entries）を scope の外でプロセス全体に保持し、他のリクエストから参照できた。
-  `Middleware.run` を registry の scope にした（5 言語、#364）。
-- 公開する宣言範囲の下限を、既知の脆弱な版を含まないように引き上げた。npm の peer `mysql2 ^3.23.1`・`pg ^8.4.0`、
-  PyPI `pymysql>=1.1.1`、crates `tokio 1.53.3`・`sqlx 0.8.1`・`tokio-postgres 0.7.18`・`chrono 0.4.20`（#365）。
-
-### Fixed
-
-- v1 の `execute` が副作用のある SELECT（関数の呼び出し、`COUNT(*)` を含む）を接続エラーのあとに再送し、コミット済みの
-  書き込みが二重に実行されていた。reader に送ってよいか（`isReadOnlyStatement`）と再送してよいか（`isResendableStatement`）を
-  分けた。FOR UPDATE / FOR SHARE / INTO を含む SELECT は writer に送る（5 言語、#366）。
-- 接続エラーのあとの再試行が、接続を確認せずに本番の文を送っていた。`SELECT 1` で確認した接続でだけ文を送り、確認に
-  失敗した接続は破棄して `retryLimit` まで取り直す（5 言語、#368）。PostgreSQL の backend の終了（SQLSTATE 57P01）を
-  接続エラーとして扱う（#380）。
-- `createDBBase` / `Base.setLimitConfig` で設定した `findHardLimit`・`hasManyHardLimit` が効いていなかった（#354）。
-- SCP の経路で `DBModel.withWriter()` の中の読み取りが reader に送られていた（#355）。
-- lazy relation で FK が NULL のレコードが、key が文字列 `'null'` の行に結び付いていた（#357）。
-- php: `withTransaction` / `withTransactionDecided` の入れ子が外のトランザクションに合流していなかった（#352）。
-- python: live driver が NUMERIC / DECIMAL を float に丸め、bytes を置換で decode していた（#363）。`transaction()` が
-  本体のアプリの例外を `SqlFailure` に包み替えていた（#373）。
-- rust: MySQL の DECIMAL の列を読めず、BIGINT UNSIGNED の 2^63 以上が負の値になっていた（#372）。
-- `npm run verify` が起動時の自己検査で停止していた（`audit:check` を STEPS に追加、#374）。
-- api-guide.md の SKIP へのリンクが切れていた（#370）。
-
-### Changed
-
-- API リファレンス（docs/api）を embedoc 0.14.13 の typescript datasource で生成する。typedoc・typedoc-plugin-markdown・
-  typedoc.json を削除し、minimatch の audit の例外を解消した（#369、#335）。`npm run docs:watch` は削除した。
-- MySQL で RETURNING を求める書き込みは、回収の文と同じトランザクション（呼び出し側のもの、無ければ開く）で実行する。
-  v1 の MySQL で PK の hint の無い `DBModel.execute('INSERT … RETURNING …')` は、行を特定できないため送信前に例外を送出する。
-- rust: BIGINT UNSIGNED の 2^63 以上の値は、i64 に収まらないため値を示すエラーにする。
-- 依存を範囲内で最新に更新した（npm・cargo、#343）。behavior-contracts を 0.11.22 に更新した（5 言語）。
-
-## [2.2.14] - 2026-11-07
-
-**SCP 経路の `getCurrentConnection()` が SQL を実行しなかったのを直す。`execute()` の `RETURNING` 付きの書き込みが reader へ送られ、送り直されていたのを直す。確保済みの接続でトランザクションを開く `acquireConnection()` と `TransactionOptions.connection` を追加する。**
-Closes #329, Closes #331, Closes #332。
-
-### Added
-
-- `DBModel.acquireConnection()` と `TransactionOptions.connection`: 確保した書き込み用の接続でトランザクションを開く（解放は確保した側。接続エラーは再試行せず、deadlock・直列化の失敗は同じ接続で再試行する）。v1 分岐・SCP 経路の両方で使える。SCP の pin は実行コンテキストごとに持つようにし、別の runtime の入れ子が互いの接続に合流しないようにした。
-
-### Changed
-
-- `litedbmodel/scp` の `runWithPinnedAsyncConnection(owner, pin, fn)` と `currentPinnedAsyncConnection(owner)` は、実行コンテキスト（owner）を引数に取る形になった。`PinnedTx` に外のトランザクションが開いた素の接続 `opened` が増えた。理由: pin が全 runtime で 1 つ共有されていたため、別の runtime（別の `createDBBase`）の `transaction` が外の runtime の接続に合流していた欠陥の直し。
-
-### Fixed
-
-- SCP 経路のトランザクションの中で `getCurrentConnection()` / `getTransactionConnection()` が返す接続の `query` が、SQL を実行せず
-  空の結果を黙って返していた。トランザクションの接続（pin。本体の決着後は `TransactionClosedError`）で実行し、結果を返す。
-- `execute()` の `INSERT/UPDATE/DELETE ... RETURNING` が読み取りと判定され、reader に送られ、接続エラーで送り直されていた。
-  振り分けと再試行は「確かに読み取り専用の文」（`isReadOnlyStatement`）だけを読み取りとする。select・show・pragma・values・table で
-  始まり `RETURNING` を含まない物が読み取り。`with`・`explain` で始まる物は insert・update・delete・merge の語を含めば書き込み
-  （`EXPLAIN ANALYZE DELETE …` は文を実行する）。確かでない物は書き込みとして writer に送り、送り直さない。
-
-## [2.2.13] - 2026-11-06
-
-**トランザクションの接続まわりの欠陥を直す（v1 分岐と SCP 経路の両方）。**
-Refs #330。
-
-### Fixed
-
-- 貸し出し中の pg Client が切られると 'error' を受ける所が無く、プロセスが落ちた。`'error'` を受けてログに出し、返却時に
-  その接続を破棄する。SCP の pool の idle の接続の `'error'` も受ける。
-- COMMIT の段の接続エラーで本体を再実行して二重に書きうる状態だった。COMMIT の段の接続エラーは再試行せずそのまま投げる。
-- 本体が決着した後に、トランザクションの接続を通る問い合わせが DB へ送られた。`TransactionClosedError` にして送らない。
-  返す Promise にはライブラリの側で no-op の catch を付け、`await` の付け忘れで `unhandledRejection`（プロセスの停止）にしない（失敗は logger の `error` に出す）。
-- 本体が決着した時点で、待たずに走らせた問い合わせが未完了のまま COMMIT されていた。未完了が 1 件でもあれば、その問い合わせが終わるのを待って ROLLBACK し、`transaction()` を `TransactionClosedError` で失敗させる（再試行しない）。
-  本体が失敗して決着した場合も、未完了があれば本体のエラーではなく `TransactionClosedError` を投げ（本体のエラーは `cause`）、
-  本体のエラーが deadlock・接続エラーでも再試行しない。
-- `queryTimeout` が SCP の接続に渡らず、時間切れが無かった。`DBModel` から使うとき、秒を ms にして渡す。pg は未指定・0 を
-  v1 と同じ 30 秒にし、pg の Pool の `statement_timeout`（接続の起動時のパラメータ）として効かせる（1 文ごとの
-  `SET`/`RESET` はしない）。v1 分岐の pg Pool にも `statement_timeout` を渡す。MySQL は未指定・0 で時間切れなし（v1 と同じ）、
-  明示の値だけ `max_execution_time` にする。SCP を直接使うときの `queryTimeout` の既定は 0 のまま。自前の `PoolFactory` を
-  使う場合は factory 側で `statement_timeout` を渡す。
-- `DBModel` の MySQL で SCP の接続の設定に `driver` が渡らず、pg 用の文が選ばれていた。`driver` を渡す。
-- SCP の BEGIN が失敗すると接続が返らなかった。
-- v1 のドライバの `executeWrite` が、接続エラーで書込を送り直していた。そのまま投げる（読み取りの再試行は変えない。
-  writer に回した読み取りは再試行する）。
-
-## [2.2.12] - 2026-10-26
-
-**writer sticky が、トランザクションの前に `await` がある関数越しのコミットで効かなかったのを直す。`execute()` の DDL・保守がリーダーへ流れていたのを直す。**
-Closes #325。
-
-### Fixed
-
-- **writer sticky が、トランザクションを開いた関数の呼び出し元に効かないことがあった（2.2.11 で入った）。**
-  トランザクションの前に `await` がある関数越しにコミットすると、同じ要求の続きの読みがリーダーへ行き、書いた直後の
-  行が見えなかった。要求は `Middleware.run(fn)` の範囲で、コミット時刻はその範囲に置く。`await` の深さに関係なく、
-  コミットした要求の読みは `writerStickyDuration` の間ライターへ行く。**`Middleware.run` の外ではコミット後もリーダーで
-  読む。** 要求の入口を `Middleware.run` で囲む（例: Fastify の `onRequest` で `Middleware.run(done)`）。
-- **reader / writer を分けると、`DBModel.execute()` の DDL・保守（VACUUM、CREATE INDEX CONCURRENTLY など）がリーダーへ
-  流れて拒まれていた（#325）。** トランザクションの外では、行を返す文はリーダー、それ以外はライターで実行する（SCP 経路と
-  v1 経路で同じ規則）。書き込む関数の呼び出し（`SELECT fn()`）は `transaction()` の中で呼ぶ。
-
-## [2.2.11] - 2026-10-26
-
-**1 プロセスで多数の要求を同時にさばくとき（Lambda Web Functions、HTTP サーバー）に、要求の間で状態が共有されていたのを直す。**
-Closes #314, #315, #316, #318, #319, #320, #321, #322, #323。
-
-### Fixed
-
-- **writer sticky がプロセス全体で 1 つだった（#314）。** どれかの要求がコミットすると、プロセス中の全要求の読み取りが
-  `writerStickyDuration` の間ライターへ寄っていた。コミットの時刻は要求（TS は非同期の連鎖、python は contextvars の
-  Context、rust はスレッド）ごとに持ち、コミットした要求の読みだけが writer に行く。同時に動く他の要求は reader の
-  まま。1 つの要求の中で同時に走るトランザクションも、全部終わればまとめて数える。
-- **Middleware の state が要求をまたいで共有されることがあった（#314）。** `getCurrentContext()` が最初に触った非同期の
-  連鎖に居座ったため、起動時（`listen` の前）に一度触ると、その後の全要求が同じインスタンスを共有していた。要求の
-  境界は `Middleware.run(fn)`。要求の入口を `run` で囲む（例: Fastify の `onRequest` で `Middleware.run(done)`）。
-  `run` の外では、触るたびにその場限りのインスタンスになる。
-- **Middleware の `init()` が一度も呼ばれていなかった（#316）。** インスタンスを作ったときに呼ぶ。
-- **SCP 経路のプールが `DBConfig.timeout` を受け取っておらず、プールが埋まると接続待ちが終わらなかった（#314）。**
-  接続設定の契約に `connectTimeoutMillis`（既定 30000、`0` は上限なし）と `idleTimeoutMillis`（既定 10000）を加え、
-  5 言語のプールに効かせる。`DBConfig.idleTimeoutMillis` を追加した。mysql の空き待ちにも上限を付けた。
-- **[pg] 1 回しか流れない SQL も名前付き prepared statement にしていた（#314）。** `IN (${ids})` のように件数ごとに
-  文が変わる SQL で、クライアントのキャッシュとサーバー側の prepared statement が増え続けていた。2 回目に来た SQL
-  だけ名前を付け、名前付きの数に上限を置く。
-- **[rust] PG プールが満杯のとき、接続の空き待ちが無期限に続いていた（#321）。**
-- **[py] 設定から作るプールが、接続確立の上限を DB ドライバに渡していなかった（#322）。**
-- **[go] 既定設定（MinPool=0）でアイドル接続を残さず、文ごとに接続し直していた（#318）。** アイドルの上限は `MaxPool`。
-- **[go] keepAlive が TCP keepalive ではなく接続の寿命（10 秒ごとの作り直し）になっていた（#320）。**
-- **[php] 引数なしの `PdoPoolFactory` が pg / mysql で `PgLivePdo` を見つけられず落ちていた（#319）。**
-- **[go] 生成エントリを同時に呼ぶゴルーチンが、他のゴルーチンのトランザクション接続に乗っていた（#315）。**
-  生成エントリが SQL を流す先がパッケージのグローバル 1 つで、`WithAmbientTransaction` はトランザクションの
-  間それを差し替えていたため、同じプロセスで同時に要求をさばくと（Go の HTTP サーバーの通常の形）、他の
-  ゴルーチンの読み書きがそのトランザクションの接続で走り、未コミットの行が見え、書き込みがロールバックに
-  巻き込まれ、同じ接続の同時使用でプロセスが落ちることもあった。実行文脈は呼び出しの `context.Context` で
-  渡る: `BindLeafTransport(execCtx, dialect)` が返す context で生成エントリを呼び（`Posts(ctx, 1)`）、
-  `WithAmbientTransaction(ctx, func(txCtx context.Context) error { … })` は本体に tx 用の context を渡す。
-  `UnbindLeafTransport` は無くなった。生成エントリが `context.Context` を取るのは behavior-contracts の
-  go-typed-native の生成形の変更による。
-- **[go] writer sticky がプロセス全体で 1 つだった（#315）。** コミットの時刻は要求単位
-  （`ExecutionContext` の生成ごと）に持ち、コミットした要求の読みだけが writer に行く。
-  `WriterStickyClock.Mark` / `IsSticky` は要求の `StickyScope` を取り、`Reset` は無くなった。
-- **[php] 型不一致の Error Value を作るときに `Class "…\BehaviorContracts\Canonical" not found` で落ちていた（#323）。**
-  float や配列・オブジェクトの値で型不一致が起きると、vendor した `Behavior.php` が呼ぶ `Canonical` が
-  vendor されていなかったため、構造化された失敗（TYPE_MISMATCH 等）にならずにクラス未定義で落ちていた。
-
-### Changed
-
-- behavior-contracts を全言語で 0.11.20 に揃えた（npm / Go / Python / Rust / PHP vendor）。
-
-## [2.2.10] - 2026-10-25
-
-**relation の初回に同時アクセスすると、一括読み込みがレコードの数だけ流れていたのを直す。** Closes #311。
-
-### Fixed
-
-- **relation の一括読み込みが、同時アクセスで重複していた（#311）。** `find()` で読んだ複数レコードの同じ
-  relation に初回を同時にアクセスすると（`Promise.all(records.map((r) => r.posts))` など）、読み込み済みか
-  だけを見て判定していたため、読み込み中に来た呼び出しがそれぞれ一括読み込みを走らせ、レコードの数だけ
-  （各本が全件分を読む）クエリが流れていた。読み込み中のものも共有し、同時の呼び出しは 1 本の読み込みを待つ。
-  失敗した読み込みは従来どおり残さず、次のアクセスで読み直す。
-
-## [2.2.9] - 2026-10-25
-
-**配列列（`*Array`）を含む `createMany` が PostgreSQL で 2 行以上のとき失敗していたのを直す。** Closes #307, #308。
-
-### Fixed
-
-- **[pg] `@column.stringArray()` などの配列列を持つ `createMany` が、同じ列の組み合わせの行が 2 行以上あると
-  `cannot extract elements from a scalar` で失敗していた（#307）。** 一括 INSERT（UNNEST）は配列列を
-  直列化前の値から JSON 配列にして束ねるが、列の serializer が入力のレコードをその場で書き換えていたため、
-  直列化前の値として PostgreSQL の配列リテラル文字列（`{x,y}`）を JSON 化していた。serializer は入力を
-  書き換えず新しいレコードを返す。1 行の `create` / `createMany` はこの経路を通らないので影響を受けていなかった。
-- **dev 依存（vitest / vite / markdown-it）の advisory で audit が赤だった（#308）。** vitest を 4.1.12 に、
-  markdown-it を 14.3.3 に上げる。新しい vite は各ファイルを最寄りの `tsconfig.json` で変換するため、テスト木の
-  tsconfig（旧 `tsconfig.test.json`）を `test/tsconfig.json` に移した。公開パッケージの依存は変わらない。
-
-## [2.2.8] - 2026-10-08
-
-**json / jsonb 列のスカラー値の読み出し、NUMERIC 列の一括書き込み、WHERE の Date のタイムゾーン依存を直す。**
-Closes #298, #295, #296, #302, #294。
-
-### Added
-
-- **`@column.decimal()`**（NUMERIC / DECIMAL）。正確な10進文字列で読み、`numeric` として書く。
-
-### Fixed
-
-- **[pg] NUMERIC 列の `createMany` / `updateMany` が `column "…" is of type numeric but expression is of type
-  text` で失敗していた（#295）。** NUMERIC 列は `@column.text()`（TEXT と宣言）で書かれており、一括書き込みは
-  UNNEST の配列型を値の JS 型から推測して `text[]` で束ねていた。列が NUMERIC であることを宣言する
-  `@column.decimal()` を追加し、一括書き込みも `numeric[]` で束ねる。litedbmodel-gen は NUMERIC / DECIMAL を
-  `@column.decimal()` で生成する。
-- **[pg] WHERE の `Date` がプロセスの TZ が UTC のときしか一致しなかった（#296）。** 書き込みは列の family の
-  serializer（ISO 8601 UTC）で束ねるのに、条件の値は `Date` のまま driver に渡り、`::timestamp` のキャストで
-  オフセットが落ちていた。条件の値（IN リスト・複合キー・サブクエリ条件・relation の `where` を含む）も
-  書き込みと同じ family の serializer で束ねる。
-- **PR の CI の audit が `--omit=dev` で、`release.yml`（devDeps 込み）と食い違っていた（#302）。** 緑の PR を
-  マージしても publish が止まっていた。CI を release と同じ基準にした。lockfile の脆弱性（brace-expansion /
-  markdown-it / source-map-js、benchmark の brace-expansion）を `npm audit fix --package-lock-only` で解消（#294）。
-- **[pg][mysql][sqlite] JSON 列のスカラー値が `@column.json()` 経由の読み出しで消えていた。** DB には正しく
-  書き込まれるのに、`find` で読むと `"abc"` / `42` / `true` が `null` になっていた（1.2.10・2.2.7 で実測）。
-  pg（json/jsonb の OID）と mysql2（JSON の field type）は列の型で JSON 値を既に decode して渡すのに、
-  `castToJson` が値の形から推測して文字列をもう一度 `JSON.parse` していた。読み出しの decode は列の型で
-  一度だけ行う形にした（pg / mysql は driver が decode した値をそのまま、JSON 型の無い sqlite は保存
-  テキストを一度 decode）。JSON に見える文字列（`'{"a":1}'`）も、書いた文字列のまま戻る。
-- `litedbmodel/drivers` の `deserializeJson` も同じロジックの複製だったため、各 driver の `castToJson` に委譲した。
-
-### 書き換えが必要な箇所
-
-- NUMERIC / DECIMAL 列は `@column.decimal()` で宣言する（`@column.text()` のままでは一括書き込みが失敗する）。
-- 条件の値は列の family の serializer を通る。`@column.text()` の列を `Date` やオブジェクトで絞り込んでいた
-  場合は、書き込みと同じく例外になる。
-- `castToJson` の戻り型は JSON 値全体（`unknown`）になった。`Record<string, unknown> | unknown[] | null`
-  はスカラーを取りこぼしていた型。
-- pg / MySQL で json / jsonb ではない列（TEXT など）に `@column.json()` を付けていた場合、値は保存テキスト
-  （文字列）のまま返る。列を json / jsonb で宣言する。
-
-## [2.2.7] - 2026-09-10
-
-**標準デコレータ（TypeScript 5 既定）に対応し、列の型は `@column.*` family が唯一の権威になる。**
-Closes #286, #287。**モデル定義の書き換えが必要 — 下の移行手順を参照。**
-
-### Fixed
-
-- **[mysql][sqlite] モデル経由の書き込みで 2^53 を超える整数が黙って丸まっていた。** 書き込みは単一
-  JSON パラメータで束ねられ、その JSON 化で bc の `int`(bigint) が `Number()` に落とされていた
-  （`src/scp/makesql/json-array.ts`）。実測: `9007199254740993` を書くと **DB には
-  `9007199254740992` が保存される**。生 `execute` は厳密なので、モデル経由だけが壊れていた。JSON は
-  任意精度の数値リテラルを許すので、桁を保ったまま出す形にした（`JSON_TABLE` / `json_each` は
-  i64 の整数リテラルを厳密に読む）。
-- **未宣言の整数列が relation の子行で number/文字列へ戻されていた**（`src/scp/relation.ts`）。
-  1つの列の読み型を値の大きさで分岐させており、driver が揃えたものを崩していた。
-- **[sqlite] `@column.text()` の宣言 `string` が破られていた。** SQLite は動的型付けで `NUMERIC` 列に
-  JS number を返すため、宣言と実値が方言単位でズレていた。family が保証する。
-
-- **標準デコレータでモデル定義が実行時に落ちていた（#287）** — `registerColumn` が legacy デコレータの
-  signature（`target.constructor`）を前提にしており、TC39 標準デコレータでは `target` が `undefined` の
-  ため `TypeError: Cannot read properties of undefined (reading 'constructor')` で import 時に落ちた。
-  標準デコレータは TypeScript 5 の既定で、esbuild / tsx / vite / Next.js が出す形。
-  `registerColumn` / `registerRelation` / `applyModelDecorator` の3入口が両プロトコルを受けるようにし、
-  プロトコルは「どのメタデータ袋を渡すか」だけを決める。
-- **宣言した型と `find()` が返す値の型が一致していなかった（#286）** — 7列中5列がズレていた（実機
-  PostgreSQL で再現・確認）。原因は2つ。
-  - `@column.datetime()` / `.date()` / `.bigint()` は #9 の read 契約（2.1.0 で出荷）で**文字列**を返すように
-    なっていたが、README・`.d.ts` の例・litedbmodel-gen の生成物はいずれも `Date` / `bigint` を宣言した
-    ままだった。宣言側を実際の戻り値に合わせた。
-  - 無印 `@column()` の型推論は `design:type`（= `emitDecoratorMetadata`）に依存していた。**esbuild は
-    このメタデータを実装していない**ため、tsx / vite / vitest 経由では推論が黙って効かず、キャストの
-    無い列として登録され、生の driver 値（`integer` → `bigint`、`numeric` → `string`）がそのまま返って
-    いた。`tsconfig` に `emitDecoratorMetadata: true` と書いても効かないので、利用側の設定では直せない。
-- **共通ベースを継承した兄弟モデルが互いの列を持っていた** — `Reflect.getMetadata` は prototype chain を
-  辿るため、サブクラスが**継承した列 Map をそのまま破壊的に更新**していた。`A` が `b_only` を、`B` が
-  `a_only` を持つ状態になり、SELECT する列とキャストが壊れる。継承時にコピーするようにした。
-- **[litedbmodel-gen] 主キー列が family を失っていた** — 生成器は主キーに限り型マッピングを捨てて
-  `@column({ primaryKey: true })` を出しており、型の宣言が完全に消えていた。
-
-### Changed
-
-- **整数は幅を問わず JS `bigint` で読み戻る — behavior-contracts の `int` に統一。** bc の値モデルは
-  整数型を1つしか持たない（`int` = TS 平面では JS bigint、checked i64。`ts/src/canonical.ts` /
-  `ts/src/behavior.ts`）。driver は既にそれを返すよう設定されており（`configurePgDeboxTypeParsers` /
-  `mysqlDeboxPoolOptions` / better-sqlite3 `safeIntegers`）、`sqlTypeToBcScalar` も `INTEGER`/`BIGINT` を
-  `int` と宣言していたのに、**materializer だけが int32→`number` / int64→**文字列** に割り戻していた**。
-  `MaterializeClass` の `int32`/`int64` を1つの `int` に畳み、`@column.bigint()` の宣言型を `bigint` に戻した。
-  `JSON.stringify` は bigint を受け付けないので、境界で変換する（README に例）。
-
-
-- **`emitDecoratorMetadata` は不要になった**（有効でも無害・参照しない）。`experimentalDecorators` も
-  任意。同じモデルソースが tsc / esbuild / tsx / vite のどれでも同じモデルを登録する。
-- **`@column.text()` を追加** — 唯一欠けていた明示 family（文字列列は無印 `@column()` でしか書けなかった）。
-- **`@column.passthrough()` を追加** — キャストが存在しない列（`BYTEA` / `BLOB` / 未知の型）の明示宣言。
-- **全 family が `ColumnOptions` を受け取る** — `@column.number({ primaryKey: true })` のように、無印
-  `@column()` が受けていた引数をそのまま渡せる。
-- **標準デコレータでは `@column.*` が宣言フィールドの型を検査する** — `@column.datetime() x?: Date` が
-  コンパイルエラーになる（legacy デコレータは型情報を渡さないため検査できない）。
-- **`WriteValue<V>` を追加** — read が文字列の列も、write では `Date` / `bigint` を受ける（方言ごとの
-  日時整形はライブラリの仕事であって呼び出し側の仕事ではない）。
-
-### 書き換えが必要なモデル定義
-
-仕様は変わっていない。**欠陥に依存していた書き方**が、仕様どおりに動かないと分かった箇所であり、
-`@column.datetime()` などの**戻り値の挙動は 2.1.0 から一切変わっていない**（変わったのは、実装と食い違って
-いた宣言と README の側）。
-
-- **無印 `@column()` は列を宣言しない。** 列は family で型を宣言する。
-  - 無印が **`docs/architecture.md` §4.1 の規律「型が曖昧/未指定なら error（no-assume・no-fallback）」に
-    反していた**のがこの変更の根拠。型を述べていない列を error にせず素通りさせ、`emitDecoratorMetadata`
-    が無い環境（esbuild = tsx / vite / vitest）では黙って型無しの列になっていた。
-  - なお §4.1 が SoT と呼んでいるのは `schema.sql` の SQL 型であって「family」ではない。デコレータ経路に
-    ついては `src/decorators.ts` の #9 契約が「The v1 decorator IS the static type source」と述べており、
-    **その「source」を family だけに限定したのは本リリースで導入した規則**（従来はそこに `design:type`
-    推論が含まれていた）。
-  - 書き換え先はエラーメッセージにも出る:
-
-  | 旧 | 新 |
-  |---|---|
-  | `@column() name?: string` | `@column.text() name?: string` |
-  | `@column() count?: number` | `@column.number() count?: number` |
-  | `@column() flag?: boolean` | `@column.boolean() flag?: boolean` |
-  | `@column() at?: Date` | `@column.datetime() at?: string` |
-  | `@column() big?: bigint` | `@column.bigint() big?: string` |
-  | `@column({ primaryKey: true }) id?: number` | `@column.number({ primaryKey: true }) id?: number` |
-
-  litedbmodel-gen を使っているなら `npx embedoc build` で生成区間はそのまま置き換わる。
-- **`@column.datetime()` / `.date()` / `.bigint()` の宣言型が `string` になる。** 実行時の値は 2.1.0 から
-  文字列で、**型注釈の側が間違っていた**。`Date` が要るなら `new Date(row.created_at)`。PostgreSQL の
-  `timestamptz` は `2026-11-01 10:00:00+00`（`T` は無い）で返り、`new Date()` はその形をそのまま解釈する。
-- **標準デコレータで relation を書くときだけ `declare` が使えない**（TypeScript が `TS1206` で拒否する）。
-  `posts!: Promise<Post[]>` と書く。legacy デコレータは従来どおり `declare` で、変更は無い。
-
-### 記録されていなかったこと
-
-- **`@column.datetime()` / `.bigint()` の戻り値が `Date` / `bigint` から文字列に変わったのは 2.1.0 で、
-  CHANGELOG に項目が無い。** 2.0.0 は `castToDatetime` が `Date` を、`bigint` family が `BigInt` を返して
-  いた（`git show v2.0.0:src/TypeCast.ts` / `:src/decorators.ts`）。#9 の裁定（2026-07-15）を実装した
-  `b13842e` を最初に含むタグが `v2.1.0`。**値の挙動が変わったリリースが無告知で出た**ことが、宣言と
-  README が実装から取り残された起点であり、本リリースが直している drift の発生源。
-
-## [2.2.6] - 2026-08-06
-
-**依存の脆弱性を塞ぐ。出荷コードの変更は無い。**
-
-### Fixed
-
-- **`overrides` の完全固定ピンが `npm audit remediate` を恒久的に赤にしていた（#269）** — ピンは
-  「安全な最低バージョン」の意図で入れられたが、キャレットが無いため天井として働き、
-  `brace-expansion@5.0.8` に GHSA-rgw5-rvv9-x895 (high) が出た時点で修正版 5.0.9 へ上げられなくなった。
-  workflow は `package.json` の変更を拒否する設計なので、この形のピンがある限り自力で緑にできない。
-  キャレット範囲へ戻し、`brace-expansion` の床は脆弱版 5.0.8 ではなく修正版 5.0.9 にした。
-  再現バージョンの固定は lockfile が担う。
-- **`benchmark/package-lock.json` に high 8 / moderate 2 が残っていた（#273）** — `conformance.yml` は
-  `benchmark` で `npm ci` を実行するが `npm audit` を走らせるステップが無く、両 audit ゲートは
-  リポジトリ直下の lockfile しか読まない。**インストールはするが監査はしない**状態だった。
-  `drizzle-orm` を 0.45.2、`kysely` を 0.29.4 へ上げて解消（どちらも修正版が宣言レンジの外にあり
-  lockfile だけでは届かない）。ベンチ実測値は再計測していないので `benchmark-results.csv` は据え置き。
-
-## [2.2.5] - 2026-08-01
-
-**Go モジュールが v2 系で初めて `go get` 可能になる。** Closes #265。
-
-### Fixed
-
-- **[go] モジュールパスが `/v2` で終わっておらず、v2 のタグを1つも解決できなかった（#265）** — Go は
-  major 2 以上でモジュールパスが `/vN` で終わることを要求する。`go/go.mod` は
-  `github.com/foo-ogawa/litedbmodel/go` を宣言したままタグだけ v2 だったため、proxy は
-  `invalid version: module contains a go.mod file, so module path must match major version` を返し、
-  **v2.0.0 / v2.2.0 / v2.2.3 / v2.2.4 のすべてが 404**、`@v/list` も空だった。
-  5リリース連続で、誰も取得できない Go ターゲットを宣伝していたことになる。
-
-### Changed
-
-- **[breaking][go] import パスが `github.com/foo-ogawa/litedbmodel/go/v2` になる。**
-  実害は無い — 旧パスは v2 のどのバージョンでも解決できなかったので、壊れる利用者が存在しない。
-- モジュールパスを生成器が `go/go.mod` から読むようになった（`benchmark/crosslang/gen-native.sh` /
-  `conformance/gen-livedb.ts`）。同じ値が3箇所にリテラルで書かれていたのが食い違いの原因だったので、
-  次のメジャー更新は1行で済む。
-
-### Added
-
-- **`release.yml` がタグを push したあと proxy.golang.org に解決可否を問い合わせ、解決できなければ
-  リリースを落とす。** これが無かったことが5回見逃した理由 — Go だけアップロード step が無いので
-  **赤を出す場所が存在せず**、CI の go テストはリポジトリ内で動くのでモジュールパスを解決しない。
-- `npm run verify` が python/php の native suite が import する ORM-bench seed fixture を emit する
-  （CI は専用 step で実行している・#185）。新規 worktree で環境未整備をテスト失敗として報告していた。
-
-## [2.2.4] - 2026-08-01
-
-ベンチ再計測（#232 / #233 / #234 / #172）の過程で露出した欠陥をまとめて修正。出荷物に影響する実バグ4件を含む。
-公表ベンチ（`benchmark/CROSS-LANG.md` / `docs/`）は全3方言・5言語で再計測した値に更新。
-Closes #138, #249, #252, #254, #255, #256, #257, #258, #259, #260, #261, #262, #264。
-
-### Fixed
-
-- **[go] grouping キーが 2^63 の float と `MaxInt64` を同一バケットに入れる（#262）** — 整数値 float を
-  整数キーへ畳む判定を `f == float64(int64(f))` の round-trip で書いており、`int64(f)` の範囲外変換が
-  Go では実装定義。**arm64 は `MaxInt64` に飽和**し、`float64(MaxInt64)` が 2^63 に丸まるため一致してしまう
-  （x86-64 は `MinInt64` になるので一致しない）。relation の子が 2^63 のキーで来ると `MaxInt64` の親にぶら下がっていた。
-  rust / php と同じ明示的な範囲テストへ統一。**CI は x86-64 なので検出できず、2.2.3 まで出荷されていた。**
-- **[php] native ランタイムに prepared statement キャッシュが無い（#257）** — 4 つの seam すべてが毎回
-  `prepare()` を発行しており、PDO の `prepare` は PostgreSQL / MySQL で**サーバ往復1回**。`PdoDriver` が所有する
-  単一の `PreparedStatements` に集約（`beginTx()` は tx ごとに新ハンドルを返すので tx 側に置くと機能しない）。
-  `LiveDb.php` の mysql RETURNING 再 SELECT も statement ごとに1回だけ prepare するように。
-  native÷sdk 比が **PostgreSQL 17/19 op・MySQL 17/19 op** で改善（pg `updateMany` 10.98× → 1.25×）。
-- **[php] `SplObjectStorage::contains()` / `attach()` が PHP 8.5 で deprecated（#260）** — PHP 9 でエラー化する。
-  `offsetExists()` / `offsetSet()`（同一操作の別名）へ。
-- **[tooling] `devEngines` がリポジトリ全体を起動不能にしていた（#253）** — npm は `devEngines` を
-  install だけでなく `npm run` / `npx` にも適用するため、拒否範囲に入れた npm 11.6.2（このリポジトリが要求する
-  Node 24.13 の同梱版）ではすべてのゲートが起動しなかった。判定は既存の `deps:installed` 1 本へ戻した。
-- **[ci] `docs-drift` が構造的に充足不能（#264）** — typedoc の source link が git remote と HEAD SHA に依存し、
-  ローカル（SSH ホストエイリアス）と CI（`https://`）で必ず異なり、かつ CI 出力は SHA を埋め込むので次のコミットで
-  陳腐化していた。`sourceLinkTemplate` と `gitRevision` を pin。
-- **[gate][rust] run gate が live-DB でない integration テストを live と誤分類（#261）** — Rust では
-  `tests/*.rs` が別ターゲットなのに live 判定をディレクトリ単位で行っていた。
-
-### Removed
-
-- **gate-first トランザクション解釈（#256）** — `GateRule` / `gateShortCircuit` / `ShortCircuitReason` /
-  `TransactionResult.shortCircuit` / `TransactionPlan.onIdempotentHit` / `IdempotentHitPolicy`。
-  5 言語のどこからも到達せず、「未知の gate は fail-closed」という安全側の主張が一度も実行されていなかった。
-  `writeouttype` が全言語の write out 型へ注いでいた `shortCircuit` フィールドも除去。
-  **公開型 `GateRule` / `IdempotentHitPolicy` / `ShortCircuitReason` の re-export がなくなる**が、
-  これらを生成できる経路は存在しなかった。
-
-### Changed
-
-- **[perf][rust] SQLite seam が prepared statement を再利用（#138）** — 容量 128。sqlite の中央値で
-  `findUnique` −67% / `upsert` −55% / `update` −50% / `nestedFindUnique` −47% / `delete` −47%。
-  `findFirst`（唯一の `LIKE ?` op）だけ 2µs 遅くなる — SQLite の LIKE 最適化がバインド値依存の plan を持つため。
-  実測表と機構は `SQLITE_STATEMENT_CACHE_CAPACITY` の docstring に記載。
-- **[perf][rust] relation の親行を move（#138）** — 各レベルで行もセルも複製しない。
-- 内部述語 `isBatchPlan` を 1 箇所へ統合（#259）。
-
-### Added
-
-- **`npm run verify`** — CI がゲートする 27 ステップを 1 コマンドで実行。一覧が CI の呼ぶ npm script を
-  網羅していることを集合差で自己検査し、非 arm64 ツールチェーンを拒否する（CI は x86-64、これが arm64 側。
-  #262 はその分担が必要である実証）。
-- `run-cells.sh` が pinned node のネイティブモジュール load 可否を検査（#252）。
-- ORM-bench セルの `LM_CPUPROFILE` / `LM_ONLY_OP`（go / rust）。
-
-## [2.2.2] - 2026-07-29
-
-typed-native（go/rust）が **SKIP 動的 WHERE** と **relation runaway cap** を codegen できるようになり、
-cross-language livedb conformance が **4 言語（py/php/go/rust）** に復帰。`behavior-contracts` を **0.11.18**
-（typed-native opt-value lowering）へ。外向き ORM API・挙動は不変（TS consumer への影響なし）。Closes #163, #191。
-
-### Changed
-
-- **behavior-contracts 0.11.18**: typed-native が `opt<T>` port へ非 null / nullable 値を lower 可能に
-  （`optSome` / `optMapWireBox`）。これにより SKIP / guard の制御ポートを **optional な具体 struct**
-  （`whereDynamic?: DynamicWherePlan | null`, `guard?: CapGuard | null`）で go/rust typed-native codegen
-  （§2: bounded read / write は port 省略＝native-clean、SKIP read だけ plan、guarded child だけ cap）。
-  断片は §2 の `{skipped, sql, params}` 固定 struct（cond-to-null variant を廃止）。
-- **ランタイム leaf（go/rust/py/php）**: `assembleDynamicWhere`（skipped 断片を落とし、WHERE を最初の
-  tail keyword の前に splice、WHERE params を base params の前に bind）+ single optional guard。4 言語 byte-parity。
-
-### Fixed
-
-- **go/rust livedb conformance runner を復活**（#163 で削除放置されていた）。`conformance:livedb:docker` が
-  実 PostgreSQL + MySQL で 4/4 green（各 52 ベクタ、#130 の RETURNING ベクタ含む）。
-- **go PG TIMESTAMP**（#195）: 列スキャン SSoT `scanValue` に `time.Time` ケースが無く pgx の TIMESTAMP が
-  Go 既定表記になっていたのを canonical `%Y-%m-%d %H:%M:%S`（rust と一致）に。go leg が未実行で見逃していた。
-
-Follow-ups: #192（§2: 境界のある述語を静的 SQL へ焼く native-clean 精緻化）, #193（executeSQL 位置固定引数 →
-options / mode 構造化 + dead `bigint` port 削除）。
-
-## [2.2.0] - 2026-07-28
-
-**初の安定版 v2。** 2.0.x / 2.1.0 の alpha 線を安定版へ昇格し、npm `latest` を v2 に切り替える
-（v1.2.10 は published のまま `latest` から外れる）。5 言語 conformance + live-DB 検証は緑。
-
-### Added
-
-- **宣言主キー + RETURNING write**（#130）: モデルが主キーを宣言し、RETURNING write が書き込んだ行を
-  取り戻す。MySQL でも RETURNING 相当を返す（RETURNING-strip + 協調 SELECT）。
-- **バッチ write の RETURNING**（#166, #167）: バッチ write が RETURNING を宣言し、各 write は行を
-  キー順に整列して返す。
-- **per-transaction writer override**（#134）: `TransactionOptions` でトランザクション単位に
-  writer-after-tx を上書き可能。
-
-### Changed (BREAKING)
-
-- **bc 0.11.16 追従**（`feat(bc)!` 0.11.9〜）: wire が数値をネイティブに運び、クローンしない。IR/wire の
-  境界型が変わるため、旧生成物は再生成が必要。
-- **複合キー述語 = IN-subquery**（`perf(scp)!` #174）: SQLite でも相関 EXISTS ではなく IN-subquery に統一。
-
-### Fixed
-
-- 遅延 relation 読みで整数が 2^53 を超えると暗黙に丸められていた（#173）。INTEGER 列は
-  PostgreSQL / MySQL で bc の int モデル（BigInt）として読み戻す。
-- relation キー同一性の 5 つの不整合（BigInt キーが throw する等）を修正。
-- bc int（BigInt）write パラメータは raw ノードではなく bc の `{int:"…"}` リテラルで渡す。
-- `closeAllPools()` が SCP 経路の開いたプールを閉じず、consumer プロセスが終了できなかった。
-- codegen 経路で relation の hardLimit を強制（#160）。
-- 複合キー relation バッチが PostgreSQL でも 1 個のキー・タプル param をバインドする（#159）。
-- プール接続の SQL がロガーに届く（全 3 ドライバ）。
-
-### Performance
-
-- relation grouping を、言語が許す各セルでキー化（#138）。
-
-## [2.0.0] - 2026-07-10
-
-**BREAKING — v2.0 系リリース。** litedbmodel は「独自 ORM」から
-**behavior-contracts の汎用 SCP レイヤを consume する SQL バックエンド consumer** へ再構成された
-（graphddb=DynamoDB backend と対）。公開境界は CQRS（Query/Command）契約で、TS / Python / Rust /
-Go / PHP の薄い runtime が **同一 IR から同一 SQL・同一結果**を出す（5 言語 conformance）。
-
-v1.x はメンテナンスブランチ `v1.x` で保全（別トラック）。移行は下の "Migration: v1 → v2" を参照。
-
-### Added
-
-- **SCP IR レイヤ**（`litedbmodel/scp`）: Authoring Parse → 内部 IR → Backend Compile（IR→dialect
-  SQL）→ 薄い Runtime。コンパイル経路は1本、実行モードが3つ（TS 直接 eager / SCP 宣言ブロックの
-  事前コンパイル / 多言語 runtime での実行）。
-- **全 CRUD × 全方言**: Select / Insert / Update / Delete × PostgreSQL / MySQL / SQLite。
-- **write-time relations + tx DAG**: 複合 write（複数 base write / nested write）を 1 トランザクション
-  へ導出。各 write は名前を持ち、後続 write は先行 write の RETURNING 行を `$.ref.<name>.<field>` で
-  参照する。データ依存グラフ + gate-first 制約をトポロジカルソートし、byte-identical な SQL 列を生成。
-  依存サイクル / 宙ぶらりんの `$.ref` / RETURNING 欠落は loud-reject（暗黙フォールバック無し）。
-- **5 言語 runtime**: Python (`litedbmodel-runtime` / PyPI)、Rust (`litedbmodel_runtime` / crates.io)、
-  Go (`github.com/foo-ogawa/litedbmodel/go`、VCS タグ `go/vX.Y.Z`)、PHP (`litedbmodel/runtime` /
-  Packagist)。いずれも Expression-IR 評価を behavior-contracts へ委譲。
-- **モノレポ統合**: `src/`(TS SSoT) + `python/ go/ php/ rust/` を同居。単一 `conformance/` +
-  単一 CI + 単一 `sync-versions.mjs`（package.json = version SSoT）。
-- **codegen**: bc 共有ジェネレータに SQL catalog を供給して各言語コードを生成。
-- **live-DB conformance**: 実 PostgreSQL + MySQL に対する 4 言語 runtime の live-DB 検証。
-
-### Changed (BREAKING)
-
-- **結果オブジェクト: DBModel インスタンス → typed-object。** クエリ結果は own props が
-  データのみの typed-object になった。インスタンスメソッドは持たない。ドメインメソッドが必要なら
-  `hydrate: (raw) => new Domain(raw)` で回復する（破壊度: 中〜大）。
-- **カラム順の正規化**: 生成 SQL のカラム列は決定的な**アルファベット順（canonical order）**に固定
-  （多言語 byte 一致のため）。SQL テキストに依存したスナップショットは影響を受ける。
-- **単一コンパイル経路**: 公開 API 呼び出しも SCP 宣言も同一の Authoring Parse → 内部 IR を通る
-  （別解釈系を持たない）。実行時文字列組み立ての内部経路は IR 経由に置き換わった。
-- **`sql` / dbDynamic / dbRaw**: 実行時文字列から Dynamic Slot 語彙（lower 可能サブセット）へ。
-- **完全動的 Raw SQL**: `execute` / `query` は「契約付き Raw SQL」（方言別 SQL 同梱・IR 不透明）に隔離。
-
-### Preserved (v1 parity)
-
-- CRUD + condition タプル + SKIP はほぼ不変（内部が IR 経路になっただけ）。
-- `await post.author`（lazy relation）は getter として残置（事前コンパイル relation op 起動）。
-- Middleware / TypeCast は Runtime 関心事として存続。
-
-### Migration: v1 → v2
-
-詳細は仕様書 [`docs/architecture.md`](docs/architecture.md)
-§12（TS 公開 API の v1 → v2 移行）を参照。要点:
-
-1. **結果はインスタンスではない。** `row instanceof MyModel` は成立しない。`row.someMethod()` は
-   `TypeError`。ドメインメソッドは `model({ ..., hydrate: (raw) => new MyDomain(raw) })` で復元し、
-   `hydrate` した戻り値に対して呼ぶ。own props はデータのみなので `{ ...row }` / `JSON` は安全。
-2. **カラム順に依存しない。** SQL 文字列の完全一致を検証しているテストは、v2 の canonical
-   アルファベット順に合わせて再スナップショットする。
-3. **動的 SQL の見直し。** ランタイム文字列を組み立てていた箇所は Dynamic Slot 語彙へ移す。lower
-   できない完全動的 SQL は契約付き Raw SQL（`execute`/`query`、方言別 SQL 同梱）へ隔離する。
-4. **多言語で使う場合**は publish された §8 bundle を各言語 runtime（PyPI/crates.io/Go/Packagist）
-   から呼ぶ。同一 IR → 同一 SQL・同一結果（conformance で保証）。
-5. **v1 のまま留まる場合**は `v1.x` メンテナンスブランチを使う（`litedbmodel@^1`）。
-
-[2.0.0]: https://github.com/foo-ogawa/litedbmodel/releases/tag/v2.0.0
+2.3.12 までの変更は [v2.3.12 の CHANGELOG](https://github.com/foo-ogawa/litedbmodel/blob/v2.3.12/CHANGELOG.md)、
+1 系の保守版の変更は [v1.x の枝の CHANGELOG](https://github.com/foo-ogawa/litedbmodel/blob/v1.x/CHANGELOG.md) にあります。

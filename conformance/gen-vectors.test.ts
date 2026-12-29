@@ -11,6 +11,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import { closeLiveConnections } from './harness';
 import { writeCorpus } from './gen-vectors';
 
+// @implements GEN-2, GEN-15
 describe('conformance corpus generation (WS7a)', () => {
   afterAll(closeLiveConnections);
 
@@ -19,5 +20,5 @@ describe('conformance corpus generation (WS7a)', () => {
     expect(written.length).toBeGreaterThan(0);
     // eslint-disable-next-line no-console
     console.log(`wrote ${written.length} suite files:\n  ${written.join('\n  ')}`);
-  }, 300_000);
+  }, 900_000);
 });

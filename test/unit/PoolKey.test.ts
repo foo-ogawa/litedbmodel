@@ -13,6 +13,7 @@ afterAll(async () => {
 
 const cfg = (user: string, password: string, port: number) => ({ host: 'pool-key.invalid', port, database: 'd', user, password });
 
+// @verifies CONF-7
 describe('pool cache key', () => {
   it('postgres: a different user gets its own pool and credentials', () => {
     const reader = new PostgresDriver({ config: cfg('reader', 'r', 5432) } as never);

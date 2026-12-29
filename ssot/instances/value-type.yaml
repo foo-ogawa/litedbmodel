@@ -1,0 +1,964 @@
+# DB × 列の型ごとの、書き込む定数（lit）と読み戻す値（want）。conformance の matrix の値の試験はこの表を読む。
+id: VAL-postgres-i2
+dialect: postgres
+name: "i2"
+ddl: "SMALLINT"
+declared: SMALLINT
+samples:
+  - lit: "32767"
+    want: { kind: "int", text: "32767" }
+  - lit: "-32768"
+    want: { kind: "int", text: "-32768" }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-i4
+dialect: postgres
+name: "i4"
+ddl: "INTEGER"
+declared: INTEGER
+samples:
+  - lit: "2147483647"
+    want: { kind: "int", text: "2147483647" }
+  - lit: "-2147483648"
+    want: { kind: "int", text: "-2147483648" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-postgres-i8
+dialect: postgres
+name: "i8"
+ddl: "BIGINT"
+declared: BIGINT
+samples:
+  - lit: "9223372036854775807"
+    want: { kind: "int", text: "9223372036854775807" }
+  - lit: "-9223372036854775808"
+    want: { kind: "int", text: "-9223372036854775808" }
+  - lit: "9007199254740993"
+    want: { kind: "int", text: "9007199254740993" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-postgres-tx
+dialect: postgres
+name: "tx"
+ddl: "TEXT"
+declared: TEXT
+samples:
+  - lit: "'日本語'"
+    want: { kind: "string", text: "日本語" }
+  - lit: "'😀 絵文字'"
+    want: { kind: "string", text: "😀 絵文字" }
+  - lit: "''"
+    want: { kind: "string", text: "" }
+  - lit: "' 前後の空白 '"
+    want: { kind: "string", text: " 前後の空白 " }
+  - lit: "'引用符 '' \" \\ 改行\n'"
+    want: { kind: "string", text: "引用符 ' \" \\ 改行\n" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-postgres-vc
+dialect: postgres
+name: "vc"
+ddl: "VARCHAR(40)"
+declared: VARCHAR
+samples:
+  - lit: "'日本語'"
+    want: { kind: "string", text: "日本語" }
+  - lit: "'😀 絵文字'"
+    want: { kind: "string", text: "😀 絵文字" }
+  - lit: "''"
+    want: { kind: "string", text: "" }
+  - lit: "' 前後の空白 '"
+    want: { kind: "string", text: " 前後の空白 " }
+  - lit: "'引用符 '' \" \\ 改行\n'"
+    want: { kind: "string", text: "引用符 ' \" \\ 改行\n" }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-ch
+dialect: postgres
+name: "ch"
+ddl: "CHAR(3)"
+declared: CHAR
+samples:
+  - lit: "'ab'"
+    want: { kind: "string", text: "ab " }
+    text: "ab"
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-uu
+dialect: postgres
+name: "uu"
+ddl: "UUID"
+declared: UUID
+samples:
+  - lit: "'6ba7b810-9dad-11d1-80b4-00c04fd430c8'"
+    want: { kind: "string", text: "6ba7b810-9dad-11d1-80b4-00c04fd430c8" }
+  - lit: "'00000000-0000-0000-0000-000000000000'"
+    want: { kind: "string", text: "00000000-0000-0000-0000-000000000000" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-postgres-bo
+dialect: postgres
+name: "bo"
+ddl: "BOOLEAN"
+declared: BOOLEAN
+samples:
+  - lit: "TRUE"
+    want: { kind: "bool", text: "true" }
+  - lit: "FALSE"
+    want: { kind: "bool", text: "false" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-postgres-da
+dialect: postgres
+name: "da"
+ddl: "DATE"
+declared: DATE
+samples:
+  - lit: "'2026-06-01'"
+    want: { kind: "string", text: "2026-06-01" }
+  - lit: "'0001-01-01'"
+    want: { kind: "string", text: "0001-01-01" }
+  - lit: "'9999-12-31'"
+    want: { kind: "string", text: "9999-12-31" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-postgres-ts
+dialect: postgres
+name: "ts"
+ddl: "TIMESTAMP"
+declared: TIMESTAMP
+samples:
+  - lit: "'2026-06-01 04:30:00'"
+    want: { kind: "string", text: "2026-06-01 04:30:00" }
+  - lit: "'2026-06-01 04:30:00.5'"
+    want: { kind: "string", text: "2026-06-01 04:30:00.5" }
+  - lit: "'2026-06-01 04:30:00.123456'"
+    want: { kind: "string", text: "2026-06-01 04:30:00.123456" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-mysql-i1
+dialect: mysql
+name: "i1"
+ddl: "TINYINT"
+declared: TINYINT
+samples:
+  - lit: "127"
+    want: { kind: "int", text: "127" }
+  - lit: "-128"
+    want: { kind: "int", text: "-128" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-b1
+dialect: mysql
+name: "b1"
+ddl: "TINYINT(1)"
+declared: TINYINT
+samples:
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+  - lit: "1"
+    want: { kind: "int", text: "1" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-i2
+dialect: mysql
+name: "i2"
+ddl: "SMALLINT"
+declared: SMALLINT
+samples:
+  - lit: "32767"
+    want: { kind: "int", text: "32767" }
+  - lit: "-32768"
+    want: { kind: "int", text: "-32768" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-i3
+dialect: mysql
+name: "i3"
+ddl: "MEDIUMINT"
+declared: MEDIUMINT
+samples:
+  - lit: "8388607"
+    want: { kind: "int", text: "8388607" }
+  - lit: "-8388608"
+    want: { kind: "int", text: "-8388608" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-i4
+dialect: mysql
+name: "i4"
+ddl: "INT"
+declared: INT
+samples:
+  - lit: "2147483647"
+    want: { kind: "int", text: "2147483647" }
+  - lit: "-2147483648"
+    want: { kind: "int", text: "-2147483648" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-mysql-u4
+dialect: mysql
+name: "u4"
+ddl: "INT UNSIGNED"
+declared: INT
+samples:
+  - lit: "4294967295"
+    want: { kind: "int", text: "4294967295" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-i8
+dialect: mysql
+name: "i8"
+ddl: "BIGINT"
+declared: BIGINT
+samples:
+  - lit: "9223372036854775807"
+    want: { kind: "int", text: "9223372036854775807" }
+  - lit: "-9223372036854775808"
+    want: { kind: "int", text: "-9223372036854775808" }
+  - lit: "9007199254740993"
+    want: { kind: "int", text: "9007199254740993" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-mysql-u8
+dialect: mysql
+name: "u8"
+ddl: "BIGINT UNSIGNED"
+declared: BIGINT
+samples:
+  - lit: "5"
+    want: { kind: "int", text: "5" }
+  - lit: "9223372036854775807"
+    want: { kind: "int", text: "9223372036854775807" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-f4
+dialect: mysql
+name: "f4"
+ddl: "FLOAT"
+declared: FLOAT
+samples:
+  - lit: "1.1"
+    want: { kind: "float", text: "1.1" }
+  - lit: "16777216"
+    want: { kind: "float", text: "16777216" }
+    perLang:
+      ts: { kind: "float", text: "16777200" }
+      go: { kind: "float", text: "16777216" }
+      rust: { kind: "float", text: "16777216" }
+      py: { kind: "float", text: "16777200" }
+      php: { kind: "float", text: "16777200" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-f8
+dialect: mysql
+name: "f8"
+ddl: "DOUBLE"
+declared: DOUBLE
+samples:
+  - lit: "1.1"
+    want: { kind: "float", text: "1.1" }
+  - lit: "2"
+    want: { kind: "float", text: "2" }
+    text: "2"
+  - lit: "1e20"
+    want: { kind: "float", text: "1e20" }
+    text: "1e20"
+  - lit: "1e300"
+    want: { kind: "float", text: "1e300" }
+    text: "1e300"
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-dc
+dialect: mysql
+name: "dc"
+ddl: "DECIMAL(12,2)"
+declared: DECIMAL
+samples:
+  - lit: "'500.00'"
+    want: { kind: "string", text: "500.00" }
+  - lit: "'-0.50'"
+    want: { kind: "string", text: "-0.50" }
+  - lit: "'123.45'"
+    want: { kind: "string", text: "123.45" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-nu
+dialect: mysql
+name: "nu"
+ddl: "DECIMAL(40,10)"
+declared: NUMERIC
+samples:
+  - lit: "'12345678901234567890.1234567890'"
+    want: { kind: "string", text: "12345678901234567890.1234567890" }
+  - lit: "'500.0000000000'"
+    want: { kind: "string", text: "500.0000000000" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-mysql-tx
+dialect: mysql
+name: "tx"
+ddl: "TEXT"
+declared: TEXT
+samples:
+  - lit: "'日本語'"
+    want: { kind: "string", text: "日本語" }
+  - lit: "'😀 絵文字'"
+    want: { kind: "string", text: "😀 絵文字" }
+  - lit: "''"
+    want: { kind: "string", text: "" }
+  - lit: "' 前後の空白 '"
+    want: { kind: "string", text: " 前後の空白 " }
+  - lit: "'引用符 '' \" \\\\ 改行\n'"
+    want: { kind: "string", text: "引用符 ' \" \\ 改行\n" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-mysql-vc
+dialect: mysql
+name: "vc"
+ddl: "VARCHAR(40)"
+declared: VARCHAR
+samples:
+  - lit: "'日本語'"
+    want: { kind: "string", text: "日本語" }
+  - lit: "'😀 絵文字'"
+    want: { kind: "string", text: "😀 絵文字" }
+  - lit: "''"
+    want: { kind: "string", text: "" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-ch
+dialect: mysql
+name: "ch"
+ddl: "CHAR(3)"
+declared: CHAR
+samples:
+  - lit: "'ab'"
+    want: { kind: "string", text: "ab" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-vi
+dialect: mysql
+name: "vi"
+ddl: "VARCHAR(30)"
+declared: BIGINT
+samples:
+  - lit: "'5'"
+    want: { kind: "int", text: "5" }
+  - lit: "'0'"
+    want: { kind: "int", text: "0" }
+  - lit: "'-1'"
+    want: { kind: "int", text: "-1" }
+  - lit: "'9007199254740993'"
+    want: { kind: "int", text: "9007199254740993" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-ci
+dialect: mysql
+name: "ci"
+ddl: "CHAR(30)"
+declared: BIGINT
+samples:
+  - lit: "'5'"
+    want: { kind: "int", text: "5" }
+  - lit: "'0'"
+    want: { kind: "int", text: "0" }
+  - lit: "'-1'"
+    want: { kind: "int", text: "-1" }
+  - lit: "'9007199254740993'"
+    want: { kind: "int", text: "9007199254740993" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-xi
+dialect: mysql
+name: "xi"
+ddl: "TEXT"
+declared: BIGINT
+samples:
+  - lit: "'5'"
+    want: { kind: "int", text: "5" }
+  - lit: "'0'"
+    want: { kind: "int", text: "0" }
+  - lit: "'-1'"
+    want: { kind: "int", text: "-1" }
+  - lit: "'9007199254740993'"
+    want: { kind: "int", text: "9007199254740993" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-uu
+dialect: mysql
+name: "uu"
+ddl: "CHAR(36)"
+declared: UUID
+samples:
+  - lit: "'6ba7b810-9dad-11d1-80b4-00c04fd430c8'"
+    want: { kind: "string", text: "6ba7b810-9dad-11d1-80b4-00c04fd430c8" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-da
+dialect: mysql
+name: "da"
+ddl: "DATE"
+declared: DATE
+samples:
+  - lit: "'2026-06-01'"
+    want: { kind: "string", text: "2026-06-01" }
+  - lit: "'1000-01-01'"
+    want: { kind: "string", text: "1000-01-01" }
+  - lit: "'9999-12-31'"
+    want: { kind: "string", text: "9999-12-31" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-mysql-dt
+dialect: mysql
+name: "dt"
+ddl: "DATETIME"
+declared: DATETIME
+samples:
+  - lit: "'2026-06-01 04:30:00'"
+    want: { kind: "string", text: "2026-06-01 04:30:00" }
+  - lit: "'2026-06-01 00:00:00'"
+    want: { kind: "string", text: "2026-06-01 00:00:00" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-mysql-ts
+dialect: mysql
+name: "ts"
+ddl: "TIMESTAMP NULL"
+declared: TIMESTAMP
+samples:
+  - lit: "'2026-06-01 04:30:00'"
+    want: { kind: "string", text: "2026-06-01 04:30:00" }
+verifiesTargets: [FR-027]
+---
+id: VAL-sqlite-i4
+dialect: sqlite
+name: "i4"
+ddl: "INTEGER"
+declared: INTEGER
+samples:
+  - lit: "9223372036854775807"
+    want: { kind: "int", text: "9223372036854775807" }
+  - lit: "-9223372036854775808"
+    want: { kind: "int", text: "-9223372036854775808" }
+  - lit: "9007199254740993"
+    want: { kind: "int", text: "9007199254740993" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-sqlite-i8
+dialect: sqlite
+name: "i8"
+ddl: "BIGINT"
+declared: BIGINT
+samples:
+  - lit: "9223372036854775807"
+    want: { kind: "int", text: "9223372036854775807" }
+  - lit: "-9223372036854775808"
+    want: { kind: "int", text: "-9223372036854775808" }
+  - lit: "9007199254740993"
+    want: { kind: "int", text: "9007199254740993" }
+  - lit: "0"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-sqlite-f8
+dialect: sqlite
+name: "f8"
+ddl: "REAL"
+declared: REAL
+samples:
+  - lit: "1.1"
+    want: { kind: "float", text: "1.1" }
+  - lit: "2"
+    want: { kind: "float", text: "2" }
+    text: "2.0"
+verifiesTargets: [FR-027]
+---
+id: VAL-sqlite-tx
+dialect: sqlite
+name: "tx"
+ddl: "TEXT"
+declared: TEXT
+samples:
+  - lit: "'日本語'"
+    want: { kind: "string", text: "日本語" }
+  - lit: "'😀 絵文字'"
+    want: { kind: "string", text: "😀 絵文字" }
+  - lit: "''"
+    want: { kind: "string", text: "" }
+  - lit: "' 前後の空白 '"
+    want: { kind: "string", text: " 前後の空白 " }
+  - lit: "'引用符 '' \" \\ 改行\n'"
+    want: { kind: "string", text: "引用符 ' \" \\ 改行\n" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-sqlite-vc
+dialect: sqlite
+name: "vc"
+ddl: "VARCHAR(40)"
+declared: VARCHAR
+samples:
+  - lit: "'日本語'"
+    want: { kind: "string", text: "日本語" }
+  - lit: "'😀 絵文字'"
+    want: { kind: "string", text: "😀 絵文字" }
+  - lit: "''"
+    want: { kind: "string", text: "" }
+  - lit: "' 前後の空白 '"
+    want: { kind: "string", text: " 前後の空白 " }
+  - lit: "'引用符 '' \" \\ 改行\n'"
+    want: { kind: "string", text: "引用符 ' \" \\ 改行\n" }
+verifiesTargets: [FR-027]
+---
+id: VAL-sqlite-uu
+dialect: sqlite
+name: "uu"
+ddl: "UUID"
+declared: UUID
+samples:
+  - lit: "'6ba7b810-9dad-11d1-80b4-00c04fd430c8'"
+    want: { kind: "string", text: "6ba7b810-9dad-11d1-80b4-00c04fd430c8" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-sqlite-da
+dialect: sqlite
+name: "da"
+ddl: "DATE"
+declared: DATE
+samples:
+  - lit: "'2026-06-01'"
+    want: { kind: "string", text: "2026-06-01" }
+  - lit: "'9999-12-31'"
+    want: { kind: "string", text: "9999-12-31" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-sqlite-dt
+dialect: sqlite
+name: "dt"
+ddl: "DATETIME"
+declared: DATETIME
+samples:
+  - lit: "'2026-06-01 04:30:00'"
+    want: { kind: "string", text: "2026-06-01 04:30:00" }
+verifiesTargets: [FR-027]
+---
+id: VAL-sqlite-ts
+dialect: sqlite
+name: "ts"
+ddl: "TIMESTAMP"
+declared: TIMESTAMP
+samples:
+  - lit: "'2026-06-01 04:30:00'"
+    want: { kind: "string", text: "2026-06-01 04:30:00" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-sqlite-tz
+dialect: sqlite
+name: "tz"
+ddl: "TIMESTAMPTZ"
+declared: TIMESTAMPTZ
+samples:
+  - lit: "'2026-06-01T04:30:00+09:00'"
+    want: { kind: "string", text: "2026-06-01T04:30:00+09:00" }
+verifiesTargets: [FR-027]
+---
+id: VAL-sqlite-tm
+dialect: sqlite
+name: "tm"
+ddl: "TIME"
+declared: TIME
+samples:
+  - lit: "'08:05:00'"
+    want: { kind: "string", text: "08:05:00" }
+  - lit: "'08:05:00.25'"
+    want: { kind: "string", text: "08:05:00.25" }
+verifiesTargets: [FR-027]
+---
+id: VAL-sqlite-js
+dialect: sqlite
+name: "js"
+ddl: "JSON"
+declared: JSON
+samples:
+  - lit: "'{\"a\": 1, \"b\": [true, null, \"日本語\"], \"c\": {\"d\": 1.5}}'"
+    want: { kind: "string", text: "{\"a\": 1, \"b\": [true, null, \"日本語\"], \"c\": {\"d\": 1.5}}" }
+  - lit: "'null'"
+    want: { kind: "string", text: "null" }
+  - lit: "'\"s\"'"
+    want: { kind: "string", text: "\"s\"" }
+  - lit: "'[1, 2]'"
+    want: { kind: "string", text: "[1, 2]" }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-nm
+dialect: postgres
+name: "nm"
+ddl: "NUMERIC(12,2)"
+declared: NUMERIC
+samples:
+  - lit: "'500.00'"
+    want: { kind: "string", text: "500.00" }
+  - lit: "'0.1'"
+    want: { kind: "string", text: "0.10" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-postgres-rl
+dialect: postgres
+name: "rl"
+ddl: "REAL"
+declared: REAL
+samples:
+  - lit: "'500.00'"
+    want: { kind: "float", text: "500" }
+  - lit: "'0.1'"
+    want: { kind: "float", text: "0.1" }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-db
+dialect: postgres
+name: "db"
+ddl: "DOUBLE PRECISION"
+declared: DOUBLE
+samples:
+  - lit: "'500.00'"
+    want: { kind: "float", text: "500" }
+  - lit: "'0.1'"
+    want: { kind: "float", text: "0.1" }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-tz
+dialect: postgres
+name: "tz"
+ddl: "TIMESTAMPTZ"
+declared: TIMESTAMPTZ
+samples:
+  - lit: "'2026-06-01 04:30:00+00'"
+    want: { kind: "string", text: "2026-06-01 04:30:00+00" }
+  - lit: "'2026-06-01 04:30:00.5+09'"
+    want: { kind: "string", text: "2026-05-31 19:30:00.5+00" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-postgres-tm
+dialect: postgres
+name: "tm"
+ddl: "TIME"
+declared: TIME
+samples:
+  - lit: "'08:05:00'"
+    want: { kind: "string", text: "08:05:00" }
+  - lit: "'08:05:00.25'"
+    want: { kind: "string", text: "08:05:00.25" }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-jb
+dialect: postgres
+name: "jb"
+ddl: "JSONB"
+declared: JSONB
+samples:
+  - lit: "'{\"a\": 1}'"
+    want: { kind: "string", text: "{\"a\": 1}" }
+  - lit: "'[1, 2]'"
+    want: { kind: "string", text: "[1, 2]" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-bl
+dialect: mysql
+name: "bl"
+ddl: "BOOLEAN"
+declared: BOOLEAN
+samples:
+  - lit: "TRUE"
+    want: { kind: "bool", text: "true" }
+    text: "1"
+  - lit: "FALSE"
+    want: { kind: "bool", text: "false" }
+    text: "0"
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-mysql-js
+dialect: mysql
+name: "js"
+ddl: "JSON"
+declared: JSON
+samples:
+  - lit: "'{\"a\": 1}'"
+    want: { kind: "string", text: "{\"a\": 1}" }
+  - lit: "'[1, 2]'"
+    want: { kind: "string", text: "[1, 2]" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-tm
+dialect: mysql
+name: "tm"
+ddl: "TIME"
+declared: TIME
+samples:
+  - lit: "'08:05:00'"
+    want: { kind: "string", text: "08:05:00" }
+  - lit: "'23:59:59'"
+    want: { kind: "string", text: "23:59:59" }
+verifiesTargets: [FR-027]
+---
+id: VAL-sqlite-bl
+dialect: sqlite
+name: "bl"
+ddl: "BOOLEAN"
+declared: BOOLEAN
+samples:
+  - lit: "TRUE"
+    want: { kind: "bool", text: "true" }
+    text: "1"
+  - lit: "FALSE"
+    want: { kind: "bool", text: "false" }
+    text: "0"
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-sqlite-dc
+dialect: sqlite
+name: "dc"
+ddl: "DECIMAL(12,2)"
+declared: DECIMAL
+samples:
+  - lit: "'500.00'"
+    want: { kind: "string", text: "500" }
+  - lit: "'0.1'"
+    want: { kind: "string", text: "0.1" }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-ta
+dialect: postgres
+name: "ta"
+ddl: "TEXT[]"
+declared: "TEXT[]"
+samples:
+  - lit: "ARRAY['a', 'b c']"
+    want: { kind: "list", text: "", items: [{ kind: "string", text: "a" }, { kind: "string", text: "b c" }] }
+  - lit: "'{}'"
+    want: { kind: "list", text: "", items: [] }
+  - lit: "ARRAY['a', NULL]::text[]"
+    want: { kind: "list", text: "", items: [{ kind: "string", text: "a" }, { kind: "null", text: "" }] }
+    fails: true
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-ia
+dialect: postgres
+name: "ia"
+ddl: "INT[]"
+declared: "INT[]"
+samples:
+  - lit: "ARRAY[1, 2]"
+    want: { kind: "list", text: "", items: [{ kind: "int", text: "1" }, { kind: "int", text: "2" }] }
+  - lit: "'{}'"
+    want: { kind: "list", text: "", items: [] }
+  - lit: "ARRAY[1, NULL]::int[]"
+    want: { kind: "list", text: "", items: [{ kind: "int", text: "1" }, { kind: "null", text: "" }] }
+    fails: true
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-dc
+dialect: postgres
+name: "dc"
+ddl: "DECIMAL(30,10)"
+declared: DECIMAL
+samples:
+  - lit: "'12345678901234567890.1234567890'"
+    want: { kind: "string", text: "12345678901234567890.1234567890" }
+  - lit: "'500.0000000000'"
+    want: { kind: "string", text: "500.0000000000" }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-mo
+dialect: postgres
+name: "mo"
+ddl: "MONEY"
+declared: TEXT
+samples:
+  - lit: "'1234.50'"
+    want: { kind: "string", text: "$1,234.50" }
+  - lit: "'0'"
+    want: { kind: "string", text: "$0.00" }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-jn
+dialect: postgres
+name: "jn"
+ddl: "JSON"
+declared: JSON
+samples:
+  - lit: "'{\"a\": 1}'"
+    want: { kind: "string", text: "{\"a\": 1}" }
+  - lit: "'[1, 2]'"
+    want: { kind: "string", text: "[1, 2]" }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-ba
+dialect: postgres
+name: "ba"
+ddl: "BIGINT[]"
+declared: "BIGINT[]"
+samples:
+  - lit: "ARRAY[1, 9007199254740993]::bigint[]"
+    want: { kind: "list", text: "", items: [{ kind: "int", text: "1" }, { kind: "int", text: "9007199254740993" }] }
+  - lit: "ARRAY[-9223372036854775808, 9223372036854775807]::bigint[]"
+    want: { kind: "list", text: "", items: [{ kind: "int", text: "-9223372036854775808" }, { kind: "int", text: "9223372036854775807" }] }
+  - lit: "ARRAY[1, 2147483648]::bigint[]"
+    want: { kind: "list", text: "", items: [{ kind: "int", text: "1" }, { kind: "int", text: "2147483648" }] }
+  - lit: "'{}'"
+    want: { kind: "list", text: "", items: [] }
+  - lit: "ARRAY[1, NULL]::bigint[]"
+    want: { kind: "list", text: "", items: [{ kind: "int", text: "1" }, { kind: "null", text: "" }] }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-na
+dialect: postgres
+name: "na"
+ddl: "NUMERIC[]"
+declared: "NUMERIC[]"
+samples:
+  - lit: "ARRAY[1.5, -0.25]::numeric[]"
+    want: { kind: "list", text: "", items: [{ kind: "float", text: "1.5" }, { kind: "float", text: "-0.25" }] }
+  - lit: "'{}'"
+    want: { kind: "list", text: "", items: [] }
+  - lit: "ARRAY[1.5, NULL]::numeric[]"
+    want: { kind: "list", text: "", items: [{ kind: "float", text: "1.5" }, { kind: "null", text: "" }] }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-ob
+dialect: postgres
+name: "ob"
+ddl: "BOOLEAN[]"
+declared: "BOOLEAN[]"
+samples:
+  - lit: "ARRAY[TRUE, FALSE]"
+    want: { kind: "list", text: "", items: [{ kind: "bool", text: "true" }, { kind: "bool", text: "false" }] }
+  - lit: "'{}'"
+    want: { kind: "list", text: "", items: [] }
+  - lit: "ARRAY[TRUE, NULL]"
+    want: { kind: "list", text: "", items: [{ kind: "bool", text: "true" }, { kind: "null", text: "" }] }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-fa
+dialect: postgres
+name: "fa"
+ddl: "DOUBLE PRECISION[]"
+declared: "DOUBLE[]"
+samples:
+  - lit: "ARRAY[1.5, -2]::double precision[]"
+    want: { kind: "list", text: "", items: [{ kind: "float", text: "1.5" }, { kind: "float", text: "-2" }] }
+  - lit: "'{}'"
+    want: { kind: "list", text: "", items: [] }
+  - lit: "ARRAY[1.5, NULL]::double precision[]"
+    want: { kind: "list", text: "", items: [{ kind: "float", text: "1.5" }, { kind: "null", text: "" }] }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-sa
+dialect: postgres
+name: "sa"
+ddl: "TIMESTAMP[]"
+declared: "TIMESTAMP[]"
+samples:
+  - lit: "ARRAY['2026-06-01 04:30:00']::timestamp[]"
+    want: { kind: "list", text: "", items: [{ kind: "string", text: "2026-06-01 04:30:00" }] }
+  - lit: "'{}'"
+    want: { kind: "list", text: "", items: [] }
+  - lit: "ARRAY['2026-06-01 04:30:00', NULL]::timestamp[]"
+    want: { kind: "list", text: "", items: [{ kind: "string", text: "2026-06-01 04:30:00" }, { kind: "null", text: "" }] }
+verifiesTargets: [FR-027]
+---
+id: VAL-sqlite-nu
+dialect: sqlite
+name: "nu"
+ddl: "NUMERIC"
+declared: NUMERIC
+samples:
+  - lit: "'500.00'"
+    want: { kind: "string", text: "500" }
+  - lit: "'0.1'"
+    want: { kind: "string", text: "0.1" }
+verifiesTargets: [FR-027, FR-030]
+---
+id: VAL-postgres-b1
+dialect: postgres
+name: "b1"
+ddl: "BIT(1)"
+declared: BOOLEAN
+readOnly: true
+samples:
+  - lit: "B'1'"
+    want: { kind: "bool", text: "true" }
+  - lit: "B'0'"
+    want: { kind: "bool", text: "false" }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-b8
+dialect: postgres
+name: "b8"
+ddl: "BIT(8)"
+declared: BIGINT
+readOnly: true
+samples:
+  - lit: "B'00000101'"
+    want: { kind: "int", text: "5" }
+  - lit: "B'10000001'"
+    want: { kind: "int", text: "129" }
+  - lit: "B'00000000'"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-bw
+dialect: postgres
+name: "bw"
+ddl: "BIT(64)"
+declared: BIGINT
+readOnly: true
+samples:
+  - lit: "9223372036854775807::bit(64)"
+    want: { kind: "int", text: "9223372036854775807" }
+  - lit: "0::bit(64)"
+    want: { kind: "int", text: "0" }
+verifiesTargets: [FR-027]
+---
+id: VAL-postgres-bx
+dialect: postgres
+name: "bx"
+ddl: "BIT(4)"
+declared: TEXT
+samples:
+  - lit: "B'0101'"
+    want: { kind: "string", text: "0101" }
+  - lit: "B'0000'"
+    want: { kind: "string", text: "0000" }
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-bt
+dialect: mysql
+name: "bt"
+ddl: "BIT(1)"
+declared: BOOLEAN
+samples:
+  - lit: "b'1'"
+    want: { kind: "bool", text: "true" }
+    text: "\u0001"
+  - lit: "b'0'"
+    want: { kind: "bool", text: "false" }
+    text: "\u0000"
+verifiesTargets: [FR-027]
+---
+id: VAL-mysql-en
+dialect: mysql
+name: "en"
+ddl: "ENUM('a','b')"
+declared: TEXT
+samples:
+  - lit: "'a'"
+    want: { kind: "string", text: "a" }
+  - lit: "'b'"
+    want: { kind: "string", text: "b" }
+verifiesTargets: [FR-027]

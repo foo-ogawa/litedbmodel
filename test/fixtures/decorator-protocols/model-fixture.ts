@@ -7,19 +7,20 @@
  * compares the runs — the gate for issue #287.
  */
 import 'reflect-metadata';
-import { DBModel, model, column, hasMany, getColumnMeta, getRelationMeta } from '../../../src';
+import { DBModel, model, column, hasMany } from '../../../src';
+import { getColumnMeta, getRelationMeta } from '../../../src/decorators';
 import type { ColumnsOf } from '../../../src';
 
 @model('proto_posts')
 class PostModel extends DBModel {
-  @column.number({ primaryKey: true, autoIncrement: true }) id?: number;
-  @column.number() author_id?: number;
+  @column.bigint({ primaryKey: true, autoIncrement: true }) id?: bigint;
+  @column.bigint() author_id?: bigint;
 }
 const Post = PostModel as typeof PostModel & ColumnsOf<PostModel>;
 
 @model('proto_users')
 class UserModel extends DBModel {
-  @column.number({ primaryKey: true, autoIncrement: true }) id?: number;
+  @column.bigint({ primaryKey: true, autoIncrement: true }) id?: bigint;
   @column.text() name?: string;              // `name` also collides with `Function.name`
   @column.text('mail_addr') email?: string;
   @column.boolean() is_active?: boolean;
@@ -38,7 +39,7 @@ const User = UserModel as typeof UserModel & ColumnsOf<UserModel>;
 @model
 class BareModel extends DBModel {
   static TABLE_NAME = 'proto_bare';
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.boolean() flag?: boolean;
 }
 

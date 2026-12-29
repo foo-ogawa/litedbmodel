@@ -26,8 +26,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { ORM_OPS, ORM_OP_INPUT, type OrmOpInputValue } from '../../benchmark/crosslang/contract.js';
-import { derive } from '../../benchmark/crosslang/derive-ops.js';
+import { ORM_OPS, ORM_OP_INPUT, type OrmDialect, type OrmOpInputValue } from '../../benchmark/crosslang/contract.js';
+import { derive, generatedStatements } from '../../benchmark/crosslang/derive-ops.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (p: string): string => readFileSync(join(ROOT, p), 'utf8');
@@ -46,16 +46,12 @@ const CELLS = [
   'php/orm_bench/OrmBench.php',
   'php/orm_bench_sdk/main.php',
   'benchmark/crosslang/ts-cell/mode-sdk.ts',
-  'benchmark/crosslang/ts-cell/mode-codegen.ts',
+  'benchmark/crosslang/ts-cell/mode-library.ts',
+  'benchmark/crosslang/call.ts',
 ];
 
-/**
- * The TypeScript `runtime` cell measures the IMPERATIVE DBModel path, so it declares models the way a
- * DBModel consumer does — `@model('benchmark_users')` — and those table names are the ORM's API, not a
- * hand-written statement. It is checked for values like every other cell, and its table names are
- * required to appear ONLY in a model decorator.
- */
-const RUNTIME_CELL = 'benchmark/crosslang/ts-cell/mode-runtime.ts';
+/** The operations: they declare the models, which name the tables, and hold neither a value nor another mention of a table. */
+const OPERATIONS = 'benchmark/crosslang/behaviors.ts';
 
 /** Every string a declared input carries, records included. */
 function declaredStrings(value: OrmOpInputValue): string[] {
@@ -77,6 +73,7 @@ function needlesFor(value: string): string[] {
     .flatMap((fragment) => (fragment.length >= 5 ? [fragment] : [`"${fragment}"`, `'${fragment}'`]));
 }
 
+// @verifies CR-009-01, CR-017-01
 describe('cross-lang bench: one source for every statement and every value (#172)', () => {
   const inputStrings = [...new Set(ORM_OPS.flatMap((op) => Object.values(op.input).flatMap(declaredStrings)))];
 
@@ -94,7 +91,7 @@ describe('cross-lang bench: one source for every statement and every value (#172
     expect(inputStrings.length).toBeGreaterThanOrEqual(19);
 
     const offenders: string[] = [];
-    for (const cell of [...CELLS, RUNTIME_CELL]) {
+    for (const cell of [...CELLS, OPERATIONS]) {
       const text = read(cell);
       for (const value of inputStrings) {
         for (const needle of needlesFor(value)) {
@@ -114,77 +111,59 @@ describe('cross-lang bench: one source for every statement and every value (#172
       const text = read(cell);
       for (const table of tables) if (text.includes(table)) offenders.push(`${cell} names the table ${table}`);
     }
-    // The imperative cell declares its models; every OTHER mention would be a statement it wrote itself.
-    const runtime = read(RUNTIME_CELL);
+    const operations = read(OPERATIONS);
+    expect(operations.split('@model(').length - 1, `the models of ${OPERATIONS}`).toBe(6);
     for (const table of tables) {
-      const total = runtime.split(table).length - 1;
-      const declared = runtime.split(`@model('${table}')`).length - 1;
-      if (total !== declared) offenders.push(`${RUNTIME_CELL} names ${table} outside a @model() declaration`);
+      const total = operations.split(table).length - 1;
+      const declared = operations.split(`@model('${table}')`).length - 1;
+      if (total !== declared) offenders.push(`${OPERATIONS} names ${table} outside a @model() declaration`);
     }
     expect(offenders, offenders.join('\n')).toEqual([]);
   });
 });
 
+// @verifies CRUD-4-1, CR-017-01
 describe('cross-lang bench: the MySQL RETURNING recovery is derived, never copied (#172)', () => {
-  /** Every distinct statement the committed MySQL module issues — the derivation's real input. */
-  function mysqlStatements(): string[] {
-    const text = read('benchmark/crosslang/ts-cell/behaviors_mysql.ts');
-    const found = [...text.matchAll(/"sql": "((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`) as string);
-    return [...new Set(found)];
+  /** The statements the generated code gives its leaves, by operation. */
+  async function statements(dialect: OrmDialect): Promise<Record<string, string[]>> {
+    const ran = await generatedStatements(dialect);
+    expect(Object.keys(ran)).toEqual(ORM_OPS.map((op) => op.id));
+    for (const [op, of] of Object.entries(ran)) expect(of.length, `${op} on ${dialect} runs a statement`).toBeGreaterThan(0);
+    return Object.fromEntries(Object.entries(ran).map(([op, of]) => [op, of.map((s) => s.sql)]));
   }
 
-  it('derives exactly what the runtime issues for every RETURNING write', () => {
-    const statements = mysqlStatements();
-    expect(statements.length, 'the committed mysql module should carry statements').toBeGreaterThan(0);
+  it('derives exactly what the runtime issues for every RETURNING write', async () => {
+    const { recover } = await derive(await statements('mysql'), 'mysql');
+    const [upserted, created] = ['upsert', 'nestedCreate'].map((op) => ({ ...recover[op][0]! }));
+    expect(Object.keys(recover).sort()).toEqual(['delete', 'nestedCreate', 'nestedUpsert', 'upsert']);
+    expect([recover.nestedUpsert[0], recover.delete[0]]).toEqual([upserted, created]);
 
-    const { recover } = derive({ all: statements }, 'mysql');
-    const derived = (recover.all ?? []).filter((r) => r !== null).map((r) => ({ ...r! }));
-
-    // The recoveries `src/scp/makesql/mysql-returning.ts` builds for this model's RETURNING writes. An
-    // UPDATE…RETURNING is recovered by locking and keying its rows BEFORE the write (#361), which every
-    // cell runs in that order. A change there that the cells would silently stop matching turns this red.
-    const none = { lockSql: '', lockBinds: [], keyCols: [] };
-    expect(derived).toEqual([
+    // What `src/scp/makesql/mysql-returning.ts` makes for this model's writes. A change there that the cells would silently stop
+    // matching turns this red.
+    expect([upserted, created]).toEqual([
       {
         writeSql:
-          'INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE email = VALUES(email), name = VALUES(name)',
+          'INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)',
         selectSql: 'SELECT id FROM benchmark_users WHERE email = ? ORDER BY id',
-        binds: [{ kind: 'param', index: 0 }],
-        ...none,
+        binds: [0],
+        idColumn: '',
       },
       {
         writeSql: 'INSERT INTO benchmark_users (email, name) VALUES (?, ?)',
-        selectSql: 'SELECT id FROM benchmark_users WHERE id >= ? AND id < ? ORDER BY id',
-        binds: [{ kind: 'lastId' }, { kind: 'highId' }],
-        ...none,
-      },
-      {
-        writeSql: 'UPDATE benchmark_users SET name = ? WHERE id = ?',
-        selectSql: 'SELECT id FROM benchmark_users WHERE (id) IN ',
+        selectSql: '',
         binds: [],
-        lockSql: 'SELECT id FROM benchmark_users WHERE id = ? ORDER BY id FOR UPDATE',
-        lockBinds: [{ kind: 'param', index: 1 }],
-        keyCols: ['id'],
+        idColumn: 'id',
       },
     ]);
   });
 
-  it('derives no recovery for the dialects that execute RETURNING themselves', () => {
-    for (const dialect of ['postgres', 'sqlite'] as const) {
-      const text = read(`benchmark/crosslang/ts-cell/behaviors_${dialect}.ts`);
-      const statements = [...new Set([...text.matchAll(/"sql": "((?:[^"\\]|\\.)*)"/g)].map((m) => JSON.parse(`"${m[1]}"`) as string))];
-      expect(Object.keys(derive({ all: statements }, dialect).recover), dialect).toEqual([]);
-    }
+  it('derives no recovery for the dialects that execute RETURNING themselves', async () => {
+    for (const dialect of ['postgres', 'sqlite'] as const) expect(Object.keys((await derive(await statements(dialect), dialect)).recover), dialect).toEqual([]);
   });
 
-  it('reads each batch write column list off the statement, in the order it binds them', () => {
-    // PostgreSQL binds one array PER COLUMN, so the order is the statement's; go used to sort its record
-    // keys and rust to pin a tuple position, and both agreed with `AS v(id, name)` only by coincidence.
-    const pg = read('benchmark/crosslang/ts-cell/behaviors_postgres.ts');
-    const updateMany = [...pg.matchAll(/"sql": "((?:[^"\\]|\\.)*)"/g)]
-      .map((m) => JSON.parse(`"${m[1]}"`) as string)
-      .filter((s) => s.includes('UNNEST') && s.startsWith('UPDATE'));
-    expect(updateMany.length).toBeGreaterThan(0);
-    expect(derive({ updateMany }, 'postgres').batchColumns.updateMany).toEqual(['id', 'name']);
+  it('reads each batch write column list off the statement, in the order it binds them', async () => {
+    // PostgreSQL binds one array PER COLUMN, so the order is the statement's.
+    const { batchColumns } = await derive(await statements('postgres'), 'postgres');
+    expect(batchColumns).toEqual({ createMany: ['email', 'name'], upsertMany: ['email', 'name'], updateMany: ['id', 'name'] });
   });
 });

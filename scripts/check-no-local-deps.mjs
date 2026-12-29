@@ -12,12 +12,8 @@
 // like `path = "../litedbmodel_runtime"`, a package `exports` self-reference) is fine; only paths
 // that ESCAPE the repo root are flagged.
 //
-// The language runtimes that depend on behavior-contracts consume it from PUBLISHED coordinates only:
-//   npm  -> behavior-contracts                   (published)
-//   crates.io -> behavior-contracts              (published)
-//   Go   -> github.com/foo-ogawa/behavior-contracts/go  (VCS tag; private repo, GOPRIVATE)
-// The python and php runtimes have no behavior-contracts dependency: their generated modules
-// (`python-native` / `php-native`) are runtime-free.
+// Only the npm package depends on behavior-contracts, from its PUBLISHED coordinate. The Go, Rust, Python and PHP runtimes
+// do not: the modules generated for them are runtime-free.
 //
 // Runs as a CI gate and a git pre-push hook. To intentionally keep a local sibling link during
 // development, set ALLOW_LOCAL_DEPS=1 (loud notice, exit 0).
@@ -28,10 +24,13 @@ import { readFileSync, existsSync, globSync } from 'node:fs';
 import { dirname, join, resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// @implements DEP-2
 const ROOT = resolve(join(dirname(fileURLToPath(import.meta.url)), '..'));
+// @implements DEP-2
 const findings = [];
 
 /** True if resolving `p` relative to `baseAbs` lands outside the repo root. */
+// @implements DEP-2
 function escapesRepo(baseAbs, p) {
   const abs = resolve(baseAbs, p);
   const rel = relative(ROOT, abs);
@@ -39,16 +38,19 @@ function escapesRepo(baseAbs, p) {
 }
 
 /** Strip a dependency-spec scheme (file:/link:) → the bare path, or null. */
+// @implements DEP-2
 function pathOf(spec) {
   const m = /^(?:file:|link:)?(\.\.?\/.*|\/.*|\.\.?)$/.exec(spec.trim());
   return m ? m[1] : null;
 }
 
+// @implements DEP-2
 function flag(relFile, lineNo, text, why) {
   findings.push({ file: relFile, line: lineNo, text: text.trim(), why });
 }
 
 /** Find the 1-indexed line of `needle` in a file's text (for JSON findings). */
+// @implements DEP-2
 function lineOf(text, needle) {
   const idx = text.indexOf(needle);
   if (idx < 0) return 0;
@@ -56,6 +58,7 @@ function lineOf(text, needle) {
 }
 
 // ── npm: package.json dependency sections (NOT exports/main/types) ──────────
+// @implements DEP-2
 {
   const rel = 'package.json';
   const abs = join(ROOT, rel);
@@ -74,6 +77,7 @@ function lineOf(text, needle) {
 }
 
 // ── npm: package-lock.json (link deps + resolved paths that escape) ─────────
+// @implements DEP-2
 {
   const rel = 'package-lock.json';
   const abs = join(ROOT, rel);
@@ -91,6 +95,7 @@ function lineOf(text, needle) {
 }
 
 // ── cargo: every Cargo.toml `path = "…"` that escapes the repo ──────────────
+// @implements DEP-2
 for (const toml of globSync('rust/**/Cargo.toml', { cwd: ROOT }).filter((p) => !p.includes(`${sep}target${sep}`) && !p.includes('/target/'))) {
   const abs = join(ROOT, toml);
   const lines = readFileSync(abs, 'utf8').split('\n');
@@ -102,6 +107,7 @@ for (const toml of globSync('rust/**/Cargo.toml', { cwd: ROOT }).filter((p) => !
 }
 
 // ── go: replace directives whose target escapes the repo ───────────────────
+// @implements DEP-2
 {
   const rel = 'go/go.mod';
   const abs = join(ROOT, rel);
@@ -117,6 +123,7 @@ for (const toml of globSync('rust/**/Cargo.toml', { cwd: ROOT }).filter((p) => !
 }
 
 // ── composer: a `repositories` path entry that escapes the repo ─────────────
+// @implements DEP-2
 {
   const rel = 'php/composer.json';
   const abs = join(ROOT, rel);
@@ -132,11 +139,13 @@ for (const toml of globSync('rust/**/Cargo.toml', { cwd: ROOT }).filter((p) => !
 }
 
 // ── python + CI workflows: local editable / file installs ──────────────────
+// @implements DEP-2
 scanRegexEscaping('python/pyproject.toml', join(ROOT, 'python'), /@\s*file:\/\/(\S+)|path\s*=\s*"([^"]+)"/);
 for (const wf of globSync('.github/workflows/*.yml', { cwd: ROOT })) {
   scanRegexEscaping(wf, ROOT, /pip install[^\n]*?\s(?:-e\s+)?((?:\.\.?)\/\S+|file:\/\/\S+)/);
 }
 
+// @implements DEP-2
 function scanRegexEscaping(relFile, baseAbs, re) {
   const abs = join(ROOT, relFile);
   if (!existsSync(abs)) return;
@@ -149,11 +158,14 @@ function scanRegexEscaping(relFile, baseAbs, re) {
 }
 
 // ── report ──────────────────────────────────────────────────────────────
+// @implements DEP-2
 if (findings.length === 0) {
   console.log('✓ no-local-deps: no dependency references escape the repository.');
   process.exit(0);
 }
+// @implements DEP-2
 const allow = process.env.ALLOW_LOCAL_DEPS === '1';
+// @implements DEP-2
 console.error(`\n${allow ? '⚠️ ' : '✗ '}no-local-deps: ${findings.length} dependency reference(s) escape the repository:\n`);
 for (const f of findings) {
   console.error(`  ${f.file}:${f.line}  — ${f.why}`);

@@ -1,7 +1,7 @@
 """The DYNAMIC (SKIP) WHERE assembled by the ``executeSQL`` leaf (#192, python port).
 
 The python leg of "the same behaviour in all five languages" — the twin of the rust
-``dynamic_where_continues_a_bounded_where``, the go ``TestExecuteSQL_DynamicWhereContinuesBoundedWhere``,
+``dynamic_where_continues_a_bounded_where``, the go ``TestExecuteSQL_DynamicWhereContinuesBoundedWhere_sqlite``,
 the php ``DynamicWhereTest`` and the TS ``leaves.test.ts`` SKIP tests.
 
 CLAUDE.md §2: the emitter lowers a read's BOUNDED predicates into the statement's own static WHERE and
@@ -17,11 +17,18 @@ import sqlite3
 import pytest
 
 from litedbmodel_runtime import (
-    ConnectionRegistry,
     LimitExceededError,
     RoutingConfig,
-    WriterStickyClock,
-    reader_writer_pair,
+    WriteInReadOnlyContextError,
+    WriteOutsideTransactionError,
+    context_for_driver,
+    transaction,
+    with_writer,
+)
+from litedbmodel_runtime.connection_routing import (
+    ConnectionRegistry,
+    ReaderWriterPools,
+    ConnectionRegistryBuilder,
     single_pool_pair,
 )
 from litedbmodel_runtime.connection_routing import ConnectionPool
@@ -36,13 +43,25 @@ from litedbmodel_runtime.exec_context import (
     with_transaction_decided,
 )
 from litedbmodel_runtime.exec_context import execute as seam_execute
-from litedbmodel_runtime.leaves import execute_sql, group_children, pluck_keys, with_leaf_transport
+from litedbmodel_runtime.leaves import execute_sql, with_leaf_transport, write_returning_sql, write_sql
+
+from leaf_rows import dicts
 
 #: A MIXED read exactly as the emitter now lowers it: the bounded `id > ?` IS the statement's WHERE, so
 #: the ``sql`` port is the HEAD (up to that WHERE region) and the plan carries what finishes it — the
 #: connector ``AND``, the ` ORDER BY … LIMIT ?` tail and the tail's own bound count.
 BASE_HEAD = "SELECT id FROM t WHERE id > ?"
 BASE_TAIL = {"lead": "AND", "tail": " ORDER BY id LIMIT ?", "tailParams": [2]}
+
+
+def where(items, t):
+    """A WHERE part as the SELECT builder lowers it: the remaining items joined with `` AND ``, the first after ``lead``."""
+    return {"lead": f" {t['lead']} ", "join": " AND ", "items": items, "tail": t["tail"], "tailParams": t["tailParams"], "needed": False}
+
+
+def opts(**fields):
+    """The control record a statement declares; the facts it does not set are ``None``."""
+    return {"db": None, "parts": None, "guard": None, "cast": None, **fields}
 
 
 @pytest.fixture()
@@ -58,18 +77,19 @@ def read(driver, frags):
         driver,
         "sqlite",
         lambda: execute_sql(
-            {
+            **{
                 "sql": BASE_HEAD,
                 "params": [1],
                 # Everything besides the statement rides in the ONE ``opts`` control record (#193). The
                 # plan carries the frags AND the three facts that finish the statement (lead / tail /
                 # tailParams).
-                "opts": {"db": None, "write": None, "whereDynamic": {"frags": frags, **BASE_TAIL}, "guard": None},
+                "opts": opts(parts=[where(frags, BASE_TAIL)]),
             }
         ),
     )
 
 
+# @verifies GEN-15
 def test_dynamic_where_continues_a_bounded_where(driver):
     # `id > 1 AND v = 'c' ORDER BY id LIMIT 2` selects exactly row 3. Any other assembly fails loud or
     # empty: a second ` WHERE ` is a syntax error, and any other param order binds `id > 'c'` / `v = 1`.
@@ -77,6 +97,7 @@ def test_dynamic_where_continues_a_bounded_where(driver):
     assert [r["id"] for r in rows] == [3]
 
 
+# @verifies GEN-15
 def test_a_skipped_fragment_is_dropped_from_text_and_binding(driver):
     # The skipped fragment's param is never bound (else the bind count would not match the `?`s).
     rows = read(
@@ -89,117 +110,11 @@ def test_a_skipped_fragment_is_dropped_from_text_and_binding(driver):
     assert [r["id"] for r in rows] == [3]
 
 
+# @verifies GEN-15
 def test_every_fragment_skipped_runs_the_statement_as_compiled(driver):
     # No survivor ⇒ the emitted statement is untouched: its OWN bounded WHERE + page tail still apply.
     rows = read(driver, [{"skipped": True, "sql": "v = ?", "params": [None]}])
     assert [r["id"] for r in rows] == [2, 3]
-
-
-# #205 — a field ABSENT from a PRESENT struct, or present with the WRONG TYPE, is an ABI BREAK, never an
-# absent VALUE. bc types a port by the literal wired into it and REJECTS a partial struct, so a generated
-# module always spells every field of every struct it wires, with the type the port declares (``None`` is
-# how absence is spelled). Neither shape came from one, and defaulting or coercing it would silently
-# downgrade a write to a read, drop a relation cap, or erase a SKIP predicate. The five languages must
-# agree; this is the python leg.
-#: A well-formed plan tail with NO static WHERE in the head — the survivor OPENS a WHERE, the
-#: ` ORDER BY id` rides the tail. The head is the bare table read.
-_PLAN_HEAD = "SELECT id, v FROM t"
-_PLAN_TAIL = {"lead": "WHERE", "tail": " ORDER BY id", "tailParams": []}
-
-
-def _plan(frag):
-    """Ports whose control record carries a `whereDynamic` plan of ONE fragment (the #209 cases). The
-    plan's own three fields are spelled valid so a fragment-field case reaches the FRAGMENT check."""
-    return {
-        "sql": _PLAN_HEAD,
-        "params": [],
-        "opts": {"db": None, "write": None, "whereDynamic": {"frags": [frag], **_PLAN_TAIL}, "guard": None},
-    }
-
-
-def _opts(**kw):
-    """Ports whose control record has ONE field replaced (every other field spelled as its null)."""
-    return {
-        "sql": "SELECT id, v FROM t ORDER BY id",
-        "params": [],
-        "opts": {"db": None, "write": None, "whereDynamic": None, "guard": None, **kw},
-    }
-
-
-def test_a_missing_or_mistyped_field_of_a_present_struct_is_loud(driver):
-    sql = "SELECT id, v FROM t ORDER BY id"
-    cap = {"limit": 2, "model": "t", "relation": "things"}
-
-    # Each case breaks exactly ONE declared field of a struct that is present — by DROPPING it first…
-    cases = [
-        ({"params": []}, "'sql' field"),
-        ({"sql": sql}, "'params' field"),
-        ({"sql": sql, "params": [], "opts": {"guard": None, "whereDynamic": None, "write": None}}, "'db' field"),
-        ({"sql": sql, "params": [], "opts": {"db": None, "whereDynamic": None, "guard": None}}, "'write' field"),
-        ({"sql": sql, "params": [], "opts": {"db": None, "write": None, "guard": None}}, "'whereDynamic' field"),
-        ({"sql": sql, "params": [], "opts": {"db": None, "write": None, "whereDynamic": None}}, "'guard' field"),
-        ({"sql": sql, "params": [], "opts": {"db": None, "write": {}, "whereDynamic": None, "guard": None}}, "'returning' field"),
-        (
-            {"sql": sql, "params": [], "opts": {"db": None, "write": None, "whereDynamic": None, "guard": {"limit": 2, "relation": "things"}}},
-            "'model' field",
-        ),
-        # …and the PLAN and its FRAGMENTS, one level further down (#209).
-        ({"sql": sql, "params": [], "opts": {"db": None, "write": None, "whereDynamic": {}, "guard": None}}, "'frags' field"),
-        # The plan's OWN three fields (#198/#202): without ``lead`` the clause cannot know whether it OPENS
-        # a WHERE or CONTINUES one, and without ``tail``/``tailParams`` the statement loses its ORDER BY and
-        # page — a different, unbounded row set that still looks like a successful read.
-        ({"sql": sql, "params": [], "opts": {"db": None, "write": None, "whereDynamic": {"frags": [], "tail": "", "tailParams": []}, "guard": None}}, "'lead' field"),
-        ({"sql": sql, "params": [], "opts": {"db": None, "write": None, "whereDynamic": {"frags": [], "lead": "WHERE", "tailParams": []}, "guard": None}}, "'tail' field"),
-        ({"sql": sql, "params": [], "opts": {"db": None, "write": None, "whereDynamic": {"frags": [], "lead": "WHERE", "tail": ""}, "guard": None}}, "'tailParams' field"),
-        (_plan({"sql": "v = ?", "params": ["zzz"]}), "'skipped' field"),
-        (_plan({"skipped": False, "params": ["zzz"]}), "'sql' field"),
-        (_plan({"skipped": False, "sql": "v = ?"}), "'params' field"),
-        # A SKIPPED fragment is unboxed too — it is spelled in full like any other.
-        (_plan({"skipped": True, "params": ["zzz"]}), "'sql' field"),
-        # A field of the WRONG TYPE is the same ABI break, in every one of those positions: bc emits the
-        # literal the port's type says, so nothing else can arrive from a generated module, and coercing
-        # it is how a ``returning`` that is not a bool ran an INSERT on the READ seam and a ``skipped``
-        # that is not a bool applied a predicate the call SKIPPED — the #209 failure modes, reached by
-        # another route.
-        ({"sql": 42, "params": []}, "payload's 'sql' must be string"),
-        ({"sql": sql, "params": "x"}, "payload's 'params' must be list"),
-        ({"sql": sql, "params": [], "opts": "nope"}, "payload's 'opts' must be record|null"),
-        (_opts(write="nope"), "control record's 'write' must be record|null"),
-        (_opts(write={"returning": "nope"}), "'write' mode's 'returning' must be bool"),
-        (_opts(write={"returning": 0}), "'write' mode's 'returning' must be bool"),
-        (_opts(whereDynamic="nope"), "control record's 'whereDynamic' must be record|null"),
-        (_opts(whereDynamic={"frags": "nope"}), "'whereDynamic' plan's 'frags' must be list"),
-        (_opts(whereDynamic={"frags": [], "lead": 42, "tail": "", "tailParams": []}), "'whereDynamic' plan's 'lead' must be string"),
-        (_opts(whereDynamic={"frags": [], "lead": "WHERE", "tail": "", "tailParams": "z"}), "'whereDynamic' plan's 'tailParams' must be list"),
-        (_opts(guard="nope"), "control record's 'guard' must be record|null"),
-        (_opts(guard={"limit": "nope", "model": "t", "relation": "things"}), "'guard' cap's 'limit' must be int"),
-        (_opts(guard={"limit": 2.5, "model": "t", "relation": "things"}), "'guard' cap's 'limit' must be int"),
-        (_opts(guard={"limit": 2, "model": 42, "relation": "things"}), "'guard' cap's 'model' must be string|null"),
-        (_opts(guard={"limit": 2, "model": "t", "relation": 42}), "'guard' cap's 'relation' must be string"),
-        (_plan("nope"), "fragment must be record"),
-        (_plan({"skipped": "no", "sql": "v = ?", "params": ["zzz"]}), "fragment's 'skipped' must be bool"),
-        (_plan({"skipped": False, "sql": 42, "params": []}), "fragment's 'sql' must be string"),
-        (_plan({"skipped": False, "sql": "v = ?", "params": "z"}), "fragment's 'params' must be list"),
-    ]
-    def body():
-        for ports, want in cases:
-            with pytest.raises(ValueError) as ei:
-                execute_sql(ports)
-            assert want in str(ei.value), f"{ports}: {ei.value} does not name the broken field ({want})"
-
-        # The LEGAL absences stay silent: an omitted record is a plain read, and a null FIELD is how an
-        # absent write mode / plan / cap is spelled.
-        assert len(execute_sql({"sql": sql, "params": []})) == 3
-        all_null = {"db": None, "write": None, "whereDynamic": None, "guard": None}
-        assert len(execute_sql({"sql": sql, "params": [], "opts": all_null})) == 3
-        # …and a cap that IS spelled still trips (the fail-closed reads did not disarm it).
-        with pytest.raises(LimitExceededError):
-            execute_sql({"sql": sql, "params": [], "opts": {**all_null, "guard": cap}})
-        # A WELL-FORMED plan still assembles: the surviving fragment applies, the skipped one does not.
-        assert [r["id"] for r in execute_sql(_plan({"skipped": False, "sql": "v = ?", "params": ["c"]}))] == [3]
-        assert len(execute_sql(_plan({"skipped": True, "sql": "v = ?", "params": [None]}))) == 3
-
-    with_leaf_transport(driver, "sqlite", body)
 
 
 # #207 — the leaf hands the central seam ONE StatementIntent, derived from the statement's RUN MODE, and
@@ -231,113 +146,100 @@ class _RecordingPool(ConnectionPool):
         pass
 
 
-def test_the_run_mode_not_the_seam_branch_picks_the_pool():
+# @verifies RW-1-01, FR-036-01
+def test_the_run_mode_not_the_seam_branch_picks_the_pool_sqlite():
     conn = sqlite3.connect(":memory:")
     conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
     log: list = []
     routing = RoutingConfig(
-        ConnectionRegistry.from_default(
-            reader_writer_pair(_RecordingPool("reader", conn, log), _RecordingPool("writer", conn, log))
+        ConnectionRegistryBuilder().add("default", 
+            ReaderWriterPools(_RecordingPool("reader", conn, log), _RecordingPool("writer", conn, log))
         ).build(),
-        WriterStickyClock(use_writer_after_transaction=False),
     )
     ctx = ExecutionContext(None, MiddlewareChain(), routing=routing)
 
     def body():
         # A plain READ — the bounded payload that omits the control record entirely → the READER.
-        execute_sql({"sql": "SELECT id FROM users", "params": []})
+        execute_sql(**{"sql": "SELECT id FROM users", "params": []})
         assert log == ["reader"]
 
         # A RETURNING write → the WRITER, even though it runs on the ROW seam. This is the #207 case: with
         # the intent taken from the branch it landed on the reader above.
-        returning = execute_sql(
+        def write(ports):
+            leaf = write_returning_sql if "keys" in ports else write_sql
+            return transaction(ctx, lambda: leaf(**ports), None, "sqlite")
+
+        returning = write(
             {
                 "sql": "INSERT INTO users (name) VALUES (?) RETURNING id",
                 "params": ["A"],
-                "opts": {"db": None, "write": {"returning": True}, "whereDynamic": None, "guard": None},
+                "keys": None,
             }
         )
         assert log == ["reader", "writer"]
         # …and the two decisions are INDEPENDENT, not accidentally aligned: it really did take the ROW seam.
-        assert returning == [{"id": 1}]
+        assert dicts(returning) == [{"id": 1}]
 
         # A NON-returning write → the WRITER too (the half that was already right stays right).
-        summary = execute_sql(
+        summary = write(
             {
                 "sql": "INSERT INTO users (name) VALUES (?)",
                 "params": ["B"],
-                "opts": {"db": None, "write": {"returning": False}, "whereDynamic": None, "guard": None},
+                "opts": None,
             }
         )
-        assert log == ["reader", "writer", "writer"]
-        assert summary == [{"changes": 1, "lastInsertRowid": 2}]
+        assert log == ["reader", "writer"]
+        assert summary == 1
 
     with_leaf_transport(ctx, "sqlite", body)
 
 
-# #213 — ``pluck`` / ``group`` read their ports through the SAME fail-closed reader as the SQL transport.
-# Their ports are FLAT, which is not a reason to trust them: the generator spells every one with the type
-# the catalog declares, so anything else is an ABI break — and on ``group`` the break is SILENT and
-# changes the SHAPE of the returned graph. A ``single`` that is not a bool flipped the relation's
-# CARDINALITY, an ``into`` that is not a string nested the children under a stringified number, and an
-# absent ``pk``/``col`` surfaced as a bare ``KeyError`` that named no port at all. The python leg.
+# @verifies TX-9-01, RW-3, FR-008-03
+@pytest.mark.parametrize("returning,tail", [(False, ""), (True, " RETURNING id")])
+def test_a_write_requires_a_transaction_of_its_own_context_sqlite(returning, tail):
+    """Outside one it fails before any SQL is issued, whatever it returns."""
 
+    def open_driver():
+        conn = sqlite3.connect(":memory:", isolation_level=None)
+        conn.execute("CREATE TABLE t (id INTEGER)")
+        return SqliteDriver(conn)
 
-def test_a_missing_or_mistyped_pluck_or_group_port_is_loud():
-    rows = [{"id": 1}, {"id": 2}]
-    kids = [{"post_id": 1, "t": "a"}, {"post_id": 1, "t": "b"}]
-    pluck_ports = lambda **kw: {"rows": rows, "col": ["id"], **kw}  # noqa: E731
-    group_ports = lambda **kw: {  # noqa: E731
-        "parents": rows, "children": kids, "pk": ["id"], "fk": ["post_id"], "into": "kids",
-        "single": False, **kw,
-    }
-    drop = lambda ports, name: {k: v for k, v in ports.items() if k != name}  # noqa: E731
+    driver, other = open_driver(), open_driver()
+    ctx, other_ctx = context_for_driver(driver), context_for_driver(other)
+    statement = {"sql": "INSERT INTO t (id) VALUES (1)" + tail, "params": []}
 
-    for name in ("rows", "col"):
-        with pytest.raises(ValueError, match=rf"the pluck payload is missing its '{name}' field"):
-            pluck_keys(drop(pluck_ports(), name))
-    for name in ("parents", "children", "pk", "fk", "into", "single"):
-        with pytest.raises(ValueError, match=rf"the group payload is missing its '{name}' field"):
-            group_children(drop(group_ports(), name))
+    def write():
+        return write_returning_sql(**statement, keys=None) if returning else write_sql(**statement)
 
-    # The MISTYPED ports — the silent failures the issue measured.
-    mistyped = [
-        (pluck_keys, pluck_ports(rows="x"), "the pluck payload's 'rows' must be list"),
-        (pluck_keys, pluck_ports(col=[1]), "the pluck payload's 'col' must be string[]"),
-        (group_children, group_ports(single="yes"), "the group payload's 'single' must be bool"),
-        (group_children, group_ports(into=42), "the group payload's 'into' must be string"),
-        (group_children, group_ports(pk=[1]), "the group payload's 'pk' must be string[]"),
-        (group_children, group_ports(fk="post_id"), "the group payload's 'fk' must be string[]"),
-        (group_children, group_ports(parents="x"), "the group payload's 'parents' must be list"),
-        (group_children, group_ports(children="x"), "the group payload's 'children' must be list"),
-        # A KEYED map is a ``record`` on this plane, never a list. php's ``is_array`` used to say
-        # otherwise, so the case is pinned in all three of the legs that can spell it.
-        (pluck_keys, pluck_ports(rows={"a": 1}), "the pluck payload's 'rows' must be list"),
-        (pluck_keys, pluck_ports(col={"a": "id"}), "the pluck payload's 'col' must be string[]"),
-    ]
-    for leaf, ports, want in mistyped:
-        with pytest.raises(ValueError) as ei:
-            leaf(ports)
-        assert want in str(ei.value), f"{ports}: {ei.value} does not name the broken port ({want})"
+    def bound(fn):
+        return with_leaf_transport(ctx, "sqlite", fn)
 
-    # The LEGAL shapes stay silent, and the CARDINALITY the ports declare is the one that comes out: a
-    # hasMany nests the LIST, ``single`` nests the ONE child. (The mistyped ``single`` above used to land
-    # on the other branch without a word.)
-    assert pluck_keys(pluck_ports()) == [1, 2]
-    assert group_children(group_ports()) == [{"id": 1, "kids": kids}, {"id": 2, "kids": []}]
-    assert group_children(group_ports(single=True)) == [{"id": 1, "kids": kids[0]}, {"id": 2, "kids": None}]
+    with pytest.raises(WriteOutsideTransactionError):
+        bound(write)
+    with pytest.raises(WriteOutsideTransactionError):
+        transaction(other_ctx, lambda: bound(write), None, "sqlite")
+    with pytest.raises(WriteInReadOnlyContextError):
+        with_writer(lambda: bound(write))
+    assert driver.conn.execute("SELECT count(*) FROM t").fetchone() == (0,)
+
+    # The caller's own transaction on its `sqlite3` connection is one.
+    driver.conn.execute("BEGIN")
+    bound(write)
+    driver.conn.execute("ROLLBACK")
+    assert driver.conn.execute("SELECT count(*) FROM t").fetchone() == (0,)
 
 
 # #215 — a covered-plane transaction is the runtime's ONE transaction: it acquires from the WRITER pool,
 # PINS that connection for the whole body, issues its tx-control THROUGH the seam (so a registered
-# middleware sees BEGIN/COMMIT) and arms writer-sticky on COMMIT. Python gets all four from
+# middleware sees BEGIN/COMMIT), and the scope reads from the writer after it. Python gets all four from
 # ``with_transaction`` because the CTX answers WHICH connection a transaction opens on
 # (``ExecutionContext.begin_tx`` → ``routed_begin_tx``); go and rust each ran a private BEGIN/COMMIT
 # beside the central one and lost some of them. The single-pool conformance/livedb setups cannot tell
 # (reader IS writer there), so the gate SPLITS the pair — the python leg of the five.
 
 
-def test_a_covered_transaction_opens_on_the_writer_and_is_seam_visible():
+# @verifies GEN-3-01, RW-1-01, RW-2-01, FR-008-01, FR-007-01
+def test_a_covered_transaction_opens_on_the_writer_and_is_seam_visible_sqlite():
     from litedbmodel_runtime import with_middleware_scope, create_middleware, use
     from litedbmodel_runtime.exec_context import with_transaction
     from litedbmodel_runtime.middleware import active_sql_middlewares
@@ -348,18 +250,16 @@ def test_a_covered_transaction_opens_on_the_writer_and_is_seam_visible():
     conn.isolation_level = None
     conn.execute("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
     pools: list = []
-    clock = [1_000_000]
     routing = RoutingConfig(
-        ConnectionRegistry.from_default(
-            reader_writer_pair(_RecordingPool("reader", conn, pools), _RecordingPool("writer", conn, pools))
+        ConnectionRegistryBuilder().add("default", 
+            ReaderWriterPools(_RecordingPool("reader", conn, pools), _RecordingPool("writer", conn, pools))
         ).build(),
-        WriterStickyClock(use_writer_after_transaction=True, writer_sticky_duration=5000, now=lambda: clock[0]),
     )
     ctx = ExecutionContext(None, MiddlewareChain(active_sql_middlewares), routing=routing)
     seen: list = []
 
     def read():
-        return execute_sql({"sql": "SELECT id FROM users", "params": []})
+        return execute_sql(**{"sql": "SELECT id FROM users", "params": []})
 
     def observe(_state, next_, sql, params):
         seen.append(sql)
@@ -367,29 +267,28 @@ def test_a_covered_transaction_opens_on_the_writer_and_is_seam_visible():
 
     def body():
         use(create_middleware(execute=observe))
-        # Before any transaction: a plain read ⇒ the READER (the sticky clock is unarmed).
+        # Before any transaction: a plain read ⇒ the READER.
         read()
 
         def in_tx(_tx_ctx):
             # A READ inside the tx: its intent says READER, but the tx PIN wins — and it acquires NO
             # further connection, because the pinned one is not drawn from a pool per statement.
             read()
-            return execute_sql(
-                {
+            return write_sql(
+                **{
                     "sql": "INSERT INTO users (name) VALUES (?)",
                     "params": ["A"],
-                    "opts": {"db": None, "write": {"returning": False}, "whereDynamic": None, "guard": None},
+                    "opts": None,
                 }
             )
 
         with_transaction(ctx, in_tx)
-        # The COMMIT armed writer-sticky: the SAME plain read now routes to the WRITER (read-your-writes).
-        clock[0] += 100
+        # The scope used the writer: the SAME plain read now routes to the WRITER (read-your-writes).
         read()
 
     with_middleware_scope(lambda: with_leaf_transport(ctx, "sqlite", body))
 
-    assert pools == ["reader", "writer", "writer"]
+    assert pools == ["reader", "writer"]
     assert seen == [
         "SELECT id FROM users",
         "BEGIN",
@@ -432,10 +331,9 @@ def _named_db_context():
     b.isolation_level = None
     log: list = []
     routing = RoutingConfig(
-        ConnectionRegistry.from_default(single_pool_pair(_RecordingPool("A", a, log)))
+        ConnectionRegistryBuilder().add("default", single_pool_pair(_RecordingPool("A", a, log)))
         .add("B", single_pool_pair(_RecordingPool("B", b, log)))
         .build(),
-        WriterStickyClock(use_writer_after_transaction=False),
     )
     return ExecutionContext(None, MiddlewareChain(), routing=routing), log
 
@@ -444,17 +342,18 @@ def _named_db_reader(ctx):
     """The leaf's `executeSQL` transport, bound to `ctx`, reading the table that exists ONLY in "B"."""
 
     def read(db):
-        return with_leaf_transport(
+        rows = with_leaf_transport(
             ctx,
             "sqlite",
             lambda: execute_sql(
-                {
+                **{
                     "sql": "SELECT id, name FROM named_users ORDER BY id",
                     "params": [],
-                    "opts": {"db": db, "write": None, "whereDynamic": None, "guard": None},
+                    "opts": opts(db=db),
                 }
             ),
         )
+        return dicts(rows)
 
     return read
 
@@ -464,6 +363,7 @@ def _named_db_handler():
     return _named_db_reader(ctx), log
 
 
+# @verifies GEN-6, GEN-6-01
 def test_named_db_routes_the_statement():
     read, log = _named_db_handler()
     # NAMED ⇒ B served it. The rows are unforgeable: `named_users` exists in NO other registered db.
@@ -481,7 +381,8 @@ def test_named_db_routes_the_statement():
         read("ghost")
 
 
-def test_named_db_routes_the_relation_batch(relation_through_leaves):
+# @verifies GEN-6, REL-1, FR-037-02
+def test_named_db_routes_the_relation_batch_sqlite(relation_through_leaves):
     """A CROSS-DB RELATION through the production path: the parent page reads from the DEFAULT connection
     and the batched child fetch names the TARGET model's database, so one relation's two statements land
     on DIFFERENT servers. The emitter bakes that name into the child fetch's ``db`` control field; here
@@ -505,6 +406,7 @@ def test_named_db_routes_the_relation_batch(relation_through_leaves):
         relation_through_leaves(ctx, "sqlite", parent_sql, child_sql, "id", "id", "kids", "ghost")
 
 
+# @verifies GEN-6, GEN-6-1
 def test_named_db_on_a_non_routed_context_is_loud():
     # A named statement on a single-driver ctx has no registry to resolve the name against, so it must be
     # LOUD. Running it on the primary driver anyway is the silent wrong-database execution named-DB
@@ -514,14 +416,14 @@ def test_named_db_on_a_non_routed_context_is_loud():
     ports = lambda db: {  # noqa: E731 — one expression, read twice
         "sql": "SELECT id FROM t",
         "params": [],
-        "opts": {"db": db, "write": None, "whereDynamic": None, "guard": None},
+        "opts": opts(db=db),
     }
 
     def body():
         with pytest.raises(ValueError, match="a statement names connection 'analytics'"):
-            execute_sql(ports("analytics"))
+            execute_sql(**ports("analytics"))
         # The DEFAULT connection is the single-driver case itself and still runs.
-        assert execute_sql(ports(None)) == []
+        assert dicts(execute_sql(**ports(None))) == []
 
     with_leaf_transport(SqliteDriver(conn), "sqlite", body)
 
@@ -529,47 +431,38 @@ def test_named_db_on_a_non_routed_context_is_loud():
 # ── #217 R1/R2 — inside a transaction the named db must AGREE, or be LOUD ──────────────────────────
 
 
-def test_named_db_inside_a_transaction_must_agree():
-    """The pin is resolved BEFORE routing (per-execution ownership depends on it), so ``intent.db`` used to
-    be dropped unread: a ``db="B"`` statement inside a tx on the DEFAULT connection ran on the DEFAULT one,
-    silently, and an UNREGISTERED name never surfaced at all. A transaction is ONE connection on ONE
-    database, so the two cannot both be honored.
-
-    The whole matrix is asserted, the NORMAL cases included: an unnamed in-body statement, and one naming
-    the tx's OWN database, must NOT become loud. The python leg; twins in TS / go / rust / php."""
+# @verifies GEN-6, GEN-6-1
+def test_inside_a_transaction_a_statement_runs_on_its_own_database():
+    """One of the transaction's database runs in it, one of another database outside it, and a name nothing is registered
+    under is refused. The python leg; twins in go / rust / php."""
     ctx, log = _named_db_context()
 
     # A transaction on the DEFAULT connection (the ctx names none).
     def default_body(tx_ctx):
         read = _named_db_reader(tx_ctx)
-        # A statement naming ANOTHER database is LOUD. Before this it ran on the tx's own (DEFAULT)
-        # connection, where `named_users` does not exist — a table error, not a routing one.
-        with pytest.raises(ValueError, match="transaction opened on 'default'"):
-            read("B")
-        # An UNREGISTERED name is loud too (the pin used to swallow it whole).
-        with pytest.raises(ValueError, match="names connection 'ghost'"):
+        assert len(read("B")) == 2
+        with pytest.raises(ValueError, match="under name 'ghost'"):
             read("ghost")
         return commit(None)
 
     with_transaction_decided(ctx, default_body)
 
-    # A transaction on "B": the statement naming "B" AGREES and runs on the pin — the rows are unforgeable
-    # (`named_users` exists in NO other registered db) — the UNNAMED one does too, and "default" now
-    # disagrees in the other direction.
+    # A transaction on "B": the statement naming "B" runs on the pin — the rows are unforgeable (`named_users` exists in
+    # NO other registered db) — and one of the default database, named or not, on that, which has no such table.
     def named_body(tx_ctx):
         read = _named_db_reader(tx_ctx)
         assert read("B") == [{"id": 1, "name": "Ada"}, {"id": 2, "name": "Bob"}]
-        assert read(None) == [{"id": 1, "name": "Ada"}, {"id": 2, "name": "Bob"}]
-        with pytest.raises(ValueError, match="transaction opened on 'B'"):
-            read("default")
+        for db in (None, "default"):
+            with pytest.raises(sqlite3.OperationalError, match="no such table"):
+                read(db)
         return commit(None)
 
     with_transaction_decided(ctx.with_connection_name("B"), named_body)
-    # The transcript, READ rather than discarded (the php and rust twins assert theirs too): ONE checkout per
-    # transaction, each on its own database, and the REJECTED statements reached no pool at all.
-    assert log == ["A", "B"], "ONE checkout per tx, each on its own db, got %r" % log
+    # The request has one connection of each database: that of a transaction, then of the statements outside another.
+    assert log == ["A", "B"], log
 
 
+# @verifies GEN-6
 def test_named_db_on_a_non_routed_context_is_loud_inside_a_transaction_too():
     """A NON-ROUTED ctx rejects a named statement IDENTICALLY inside a transaction and outside it. The
     guard used to sit BEFORE the pin on the TS/php planes and AFTER it here, so "a named statement in a
@@ -580,21 +473,22 @@ def test_named_db_on_a_non_routed_context_is_loud_inside_a_transaction_too():
     ports = lambda db: {  # noqa: E731 — one expression, read twice
         "sql": "SELECT id FROM t",
         "params": [],
-        "opts": {"db": db, "write": None, "whereDynamic": None, "guard": None},
+        "opts": opts(db=db),
     }
     with pytest.raises(ValueError, match="names connection 'analytics'"):
-        with_leaf_transport(ctx, "sqlite", lambda: execute_sql(ports("analytics")))
+        with_leaf_transport(ctx, "sqlite", lambda: execute_sql(**ports("analytics")))
 
     def body(tx_ctx):
         with pytest.raises(ValueError, match="names connection 'analytics'"):
-            with_leaf_transport(tx_ctx, "sqlite", lambda: execute_sql(ports("analytics")))
+            with_leaf_transport(tx_ctx, "sqlite", lambda: execute_sql(**ports("analytics")))
         # …and the ordinary unnamed statement still runs on the pin.
-        assert with_leaf_transport(tx_ctx, "sqlite", lambda: execute_sql(ports(None))) == []
+        assert dicts(with_leaf_transport(tx_ctx, "sqlite", lambda: execute_sql(**ports(None)))) == []
         return commit(None)
 
     with_transaction_decided(ctx, body)
 
 
+# @verifies GEN-6
 def test_named_db_agreement_survives_the_read_only_derivation():
     """#217 (2nd remand) — the READ-ONLY DERIVATION of a tx-scoped ctx must carry the transaction's
     connection NAME.
@@ -623,31 +517,3 @@ def test_named_db_agreement_survives_the_read_only_derivation():
     # ONE checkout for the whole transaction, on B (the pool records every acquire): the derivation did not
     # turn an in-body statement into a second connection, and nothing was taken from the default.
     assert log == ["B"], "ONE checkout for the whole tx, on B, got %r" % log
-
-
-@pytest.mark.parametrize(
-    "outer, inner, refused",
-    [(None, None, False), (None, "default", False), (None, "B", True), ("B", None, False), ("B", "B", False), ("B", "default", True)],
-)
-def test_a_nested_transaction_names_the_database_of_the_outer_one(outer, inner, refused):
-    """A nested ``transaction`` joins the one that is open when it names the same database or none, and is refused when
-    it names another. The twin of the tests in the other four languages."""
-    from litedbmodel_runtime import transaction
-
-    ctx, log = _named_db_context()
-    table = "named_users" if outer == "B" else "only_in_a"
-    ran = []
-
-    def body():
-        ran.append(len(seam_execute(current_context(ctx), f"SELECT id FROM {table}", [])))
-
-    def nested():
-        transaction(ctx, lambda: transaction(ctx, body, None, "sqlite", inner), None, "sqlite", outer)
-
-    if refused:
-        with pytest.raises(ValueError, match="transaction opened on"):
-            nested()
-    else:
-        nested()
-    assert ran == ([] if refused else [2])
-    assert len(log) == 1

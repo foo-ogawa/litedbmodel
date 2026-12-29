@@ -15,8 +15,10 @@ use function LiteDbModel\Runtime\currentContext;
 use function LiteDbModel\Runtime\execute;
 use function LiteDbModel\Runtime\routedTransaction;
 use function LiteDbModel\Runtime\routingContext;
-use function LiteDbModel\Runtime\runGuarded;
 use function LiteDbModel\Runtime\setConfig;
+use function LiteDbModel\Runtime\withMiddlewareScope;
+
+require_once __DIR__ . '/GuardedWrite.php';
 
 /**
  * LIVE-DB: a transaction retry after a connection error runs only on a connection that passed a `SELECT 1`
@@ -71,6 +73,7 @@ final class ConnRetryLiveTest extends TestCase
         ];
     }
 
+    // @verifies TX-11-01, TX-1, FR-032-02
     #[\PHPUnit\Framework\Attributes\DataProvider('dialects')]
     public function testTransactionRetryAfterTheConnectionWasKilledCommitsOnce(
         string $driver,
@@ -106,18 +109,21 @@ final class ConnRetryLiveTest extends TestCase
             ))]);
             $ctx = routingContext($built->routing);
 
-            $id = (int) execute($ctx, $idSql, [], new StatementIntent(write: true))[0]->id;
-            fwrite($pipes[0], "stale\n");
-            $this->assertSame('ok', trim((string) fgets($pipes[1])));
-            $admin->query(sprintf($killSql, $id));
+            // One request scope: the transaction runs on the connection the first statement checked out.
+            withMiddlewareScope(function () use ($ctx, $idSql, $pipes, $admin, $killSql, $driver): void {
+                $id = (int) execute($ctx, $idSql, [], new StatementIntent(write: true))[0]->id;
+                fwrite($pipes[0], "stale\n");
+                $this->assertSame('ok', trim((string) fgets($pipes[1])));
+                $admin->query(sprintf($killSql, $id));
 
-            $insert = 'INSERT INTO ' . self::TBL . ' (label) VALUES (?)';
-            routedTransaction(
-                $ctx,
-                static fn () => runGuarded(currentContext($ctx), $insert, ['after-kill'], 'INSERT', self::TBL),
-                new TransactionOptions(retryDurationMs: 1),
-                $driver,
-            );
+                $insert = 'INSERT INTO ' . self::TBL . ' (label) VALUES (?)';
+                routedTransaction(
+                    $ctx,
+                    static fn () => runGuarded(currentContext($ctx), $insert, ['after-kill'], 'INSERT', self::TBL),
+                    new TransactionOptions(retryDurationMs: 1),
+                    $driver,
+                );
+            });
             $this->assertSame(1, (int) $admin->query('SELECT count(*) FROM ' . self::TBL)->fetchColumn());
             $built->closeAllPools();
         } finally {
@@ -136,7 +142,8 @@ final class ConnRetryLiveTest extends TestCase
      * ({@see \LiteDbModel\Runtime\isConnectionError()}), so the transaction is retried on a new connection and
      * commits once.
      */
-    public function testTransactionRetryAfterAdminShutdownCommitsOnce(): void
+    // @verifies TX-8-1, TX-1, FR-032-02
+    public function testTransactionRetryAfterAdminShutdownCommitsOnce_postgres(): void
     {
         [, $host, $port, $database, $user, $password] = self::dialects()['postgres'];
         $dsn = "pgsql:host=$host;port=$port;dbname=$database";

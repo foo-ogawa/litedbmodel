@@ -2,14 +2,14 @@
  * #64 — v1 ORM SQL parity golden capture harness.
  *
  * Captures the ACTUAL SQL that the litedbmodel v1 ORM path emits for every op in
- * the ORM-comparison bench (benchmark/benchmark.ts -> testCategories), across all
+ * the ORM-comparison bench (the 19 of benchmark/crosslang/contract.ts), across all
  * three dialects (sqlite in-proc / mysql :3307 / postgres :5433), by running the
  * real litedbmodel `fn` of each op against a real seeded database and capturing what
  * the driver receives via a SqlLoggerMiddleware hook (see
  * test/integration/LazyRelation.test.ts:38 for the middleware pattern).
  *
  * NO FABRICATION: every SQL string in the golden comes from an actual execution.
- * The litedbmodel models + each op's `fn` are copied verbatim from benchmark.ts so
+ * The litedbmodel models + each op's `fn` are those the bench of the libraries was written with, so
  * the captured SQL is exactly what the bench exercises.
  *
  * The middleware hook sits ABOVE the driver's placeholder rewrite, so it captures
@@ -18,14 +18,13 @@
  *     is a mechanical driver detail, not part of the litedbmodel SQL contract.
  *   - MySQL driver strips `RETURNING` and issues an internal follow-up SELECT below
  *     the middleware to simulate RETURNING; that internal SELECT is a driver detail.
- *   - Transaction BEGIN/COMMIT are raw connection.query() below the middleware and
- *     are therefore NOT captured here (they are dialect-standard and identical).
+ *   - The middleware is given the BEGIN and the COMMIT of a transaction, too.
  *
  * By default this only COMPARES the live capture against the committed golden and FAILS on drift; it
  * REWRITES the golden only under `npm run parity:capture` (which sets PARITY_CAPTURE_WRITE=1), so a
  * plain `vitest run` never leaves a tracked file dirty.
  *
- * Run:  see benchmark/parity/README (regeneration) or the npm script `parity:capture`.
+ * Run:  the npm script `parity:capture` regenerates the golden.
  */
 import 'reflect-metadata';
 import { describe, it, aroundEach } from 'vitest';
@@ -95,12 +94,12 @@ class SqlLoggerMiddleware extends Middleware {
 }
 
 // ============================================
-// litedbmodel v1 Models — copied verbatim from benchmark.ts (~57-135)
+// litedbmodel v1 Models — those the bench of the libraries was written with
 // ============================================
 
 @model('benchmark_users')
 class LiteUserModel extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.text() email?: string;
   @column.text() name?: string;
   @column.datetime() created_at?: string;
@@ -113,11 +112,11 @@ const LiteUser = LiteUserModel as typeof LiteUserModel & ColumnsOf<LiteUserModel
 
 @model('benchmark_posts')
 class LitePostModel extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.text() title?: string;
   @column.text() content?: string;
   @column.boolean() published?: boolean;
-  @column.number() author_id?: number;
+  @column.bigint() author_id?: bigint;
   @column.datetime() created_at?: string;
 
   @belongsTo(() => [LitePost.author_id, LiteUser.id])
@@ -130,9 +129,9 @@ const LitePost = LitePostModel as typeof LitePostModel & ColumnsOf<LitePostModel
 
 @model('benchmark_comments')
 class LiteCommentModel extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.text() body?: string;
-  @column.number() post_id?: number;
+  @column.bigint() post_id?: bigint;
   @column.datetime() created_at?: string;
 
   @belongsTo(() => [LiteComment.post_id, LitePost.id])
@@ -143,8 +142,8 @@ const LiteComment = LiteCommentModel as typeof LiteCommentModel & ColumnsOf<Lite
 // Composite key models (multi-tenant)
 @model('benchmark_tenant_users')
 class LiteTenantUserModel extends DBModel {
-  @column.number({ primaryKey: true }) tenant_id?: number;
-  @column.number({ primaryKey: true }) user_id?: number;
+  @column.bigint({ primaryKey: true }) tenant_id?: bigint;
+  @column.bigint({ primaryKey: true }) user_id?: bigint;
   @column.text() name?: string;
 
   @hasMany(() => [[LiteTenantUser.tenant_id, LiteTenantPost.tenant_id], [LiteTenantUser.user_id, LiteTenantPost.user_id]])
@@ -154,9 +153,9 @@ const LiteTenantUser = LiteTenantUserModel as typeof LiteTenantUserModel & Colum
 
 @model('benchmark_tenant_posts')
 class LiteTenantPostModel extends DBModel {
-  @column.number({ primaryKey: true }) tenant_id?: number;
-  @column.number({ primaryKey: true }) post_id?: number;
-  @column.number() user_id?: number;
+  @column.bigint({ primaryKey: true }) tenant_id?: bigint;
+  @column.bigint({ primaryKey: true }) post_id?: bigint;
+  @column.bigint() user_id?: bigint;
   @column.text() title?: string;
 
   @belongsTo(() => [[LiteTenantPost.tenant_id, LiteTenantUser.tenant_id], [LiteTenantPost.user_id, LiteTenantUser.user_id]])
@@ -169,9 +168,9 @@ const LiteTenantPost = LiteTenantPostModel as typeof LiteTenantPostModel & Colum
 
 @model('benchmark_tenant_comments')
 class LiteTenantCommentModel extends DBModel {
-  @column.number({ primaryKey: true }) tenant_id?: number;
-  @column.number({ primaryKey: true }) comment_id?: number;
-  @column.number() post_id?: number;
+  @column.bigint({ primaryKey: true }) tenant_id?: bigint;
+  @column.bigint({ primaryKey: true }) comment_id?: bigint;
+  @column.bigint() post_id?: bigint;
   @column.text() body?: string;
 
   @belongsTo(() => [[LiteTenantComment.tenant_id, LiteTenantPost.tenant_id], [LiteTenantComment.post_id, LiteTenantPost.post_id]])
@@ -181,7 +180,7 @@ const LiteTenantComment = LiteTenantCommentModel as typeof LiteTenantCommentMode
 
 // ============================================
 // Ops — the litedbmodel `fn` of every testCategories entry (verbatim behavior).
-// Mutating counters mirror benchmark.ts. Each op is run ONCE per dialect.
+// Mutating counters. Each op is run ONCE per dialect.
 // ============================================
 
 let createCounter = 10000;
@@ -778,89 +777,21 @@ async function main(): Promise<void> {
   };
 
   const jsonPath = path.join(OUT_DIR, 'v1-sql.golden.json');
-  const jsonStr = JSON.stringify(doc, null, 2) + '\n';
-
-  // Human-readable markdown
-  const md: string[] = [];
-  md.push('# litedbmodel v1 ORM-path SQL parity golden (#64)');
-  md.push('');
-  md.push('Captured live via `SqlLoggerMiddleware.execute` (driver-reach hook) by running each');
-  md.push('bench op once against a real seeded DB, for all three dialects. No SQL is hand-written.');
-  md.push('');
-  md.push('- `?` placeholders are the litedbmodel portable form. The postgres driver rewrites');
-  md.push('  `?`->`$N` **inside** the driver (post-middleware), so it is not shown here.');
-  md.push('- MySQL strips `RETURNING` and issues an internal follow-up `SELECT` below the');
-  md.push('  middleware to simulate it; that internal SELECT is a driver detail, not captured.');
-  md.push('- Transaction `BEGIN`/`COMMIT` are raw `connection.query()` below the middleware; not captured.');
-  md.push('');
-  md.push('Regenerate: `npm run parity:capture` (see `benchmark/parity/README.md`).');
-  md.push('');
-  md.push('## Statement counts (op x dialect)');
-  md.push('');
-  md.push('| Op | sqlite | mysql | postgres |');
-  md.push('| --- | ---: | ---: | ---: |');
-  for (const name of opNames) {
-    const cell = (d: Dialect) => {
-      const v = golden[name][d];
-      return 'error' in v ? 'ERR' : String(v.statements.length);
-    };
-    md.push(`| ${name} | ${cell('sqlite')} | ${cell('mysql')} | ${cell('postgres')} |`);
-  }
-  md.push('');
-  md.push('## Full captured SQL');
-  md.push('');
-  for (const name of opNames) {
-    md.push(`### ${name}`);
-    md.push('');
-    for (const d of dialects) {
-      const v = golden[name][d];
-      md.push(`**${d}**`);
-      md.push('');
-      if ('error' in v) {
-        md.push('```');
-        md.push(`ERROR: ${v.error}`);
-        md.push('```');
-        md.push('');
-        continue;
-      }
-      if (v.statements.length === 0) {
-        md.push('_(no statements captured)_');
-        md.push('');
-        continue;
-      }
-      md.push('```sql');
-      v.statements.forEach((s, i) => {
-        md.push(`-- [${i + 1}] params: ${JSON.stringify(s.params)}`);
-        md.push(s.sql.trim());
-      });
-      md.push('```');
-      md.push('');
-    }
-  }
-  const mdPath = path.join(OUT_DIR, 'v1-sql.golden.md');
-  const mdStr = md.join('\n') + '\n';
+  const jsonStr = JSON.stringify(doc, (_key, v: unknown) => (typeof v === 'bigint' ? Number(v) : v), 2) + '\n';
 
   if (WRITE) {
     await fs.mkdir(OUT_DIR, { recursive: true });
     await fs.writeFile(jsonPath, jsonStr);
-    await fs.writeFile(mdPath, mdStr);
-    process.stderr.write(`\nWrote ${jsonPath}\n${mdPath}\n`);
+    process.stderr.write(`\nWrote ${jsonPath}\n`);
     return;
   }
 
   // Compare-only (default): the live capture must MATCH the committed golden, byte for byte, without
   // touching it. A missing golden is drift too — there is nothing to compare against.
-  const drift: string[] = [];
-  for (const [file, got] of [
-    [jsonPath, jsonStr],
-    [mdPath, mdStr],
-  ] as const) {
-    const want = await fs.readFile(file, 'utf8').catch(() => null);
-    if (want !== got) drift.push(path.basename(file));
-  }
-  if (drift.length > 0) {
+  const want = await fs.readFile(jsonPath, 'utf8').catch(() => null);
+  if (want !== jsonStr) {
     throw new Error(
-      `v1 SQL parity golden DRIFT in ${drift.join(', ')}: the live capture no longer matches the committed ` +
+      `v1 SQL parity golden DRIFT in ${path.basename(jsonPath)}: the live capture no longer matches the committed ` +
         `benchmark/parity/ golden. If the change is intended, regenerate it with the dedicated command:\n` +
         `      npm run parity:capture\n` +
         `(A plain \`vitest run\` only compares — it must not rewrite a tracked file.)`,
@@ -870,6 +801,7 @@ async function main(): Promise<void> {
 
 // Run as a vitest test so it inherits the working experimentalDecorators transform
 // and the built-in DB driver resolution. Generous timeout: it seeds three DBs.
+// @verifies BENCH-1
 describe('#64 v1 ORM SQL parity golden capture', () => {
   it('captures every bench op x 3 dialects into benchmark/parity/', async () => {
     await main();

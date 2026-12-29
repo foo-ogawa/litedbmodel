@@ -1,3 +1,4 @@
+# @implements BENCH-1, BENCH-2
 name: Cross-lang codegen gates (#107 / #113)
 
 # The unified cross-language benchmark (benchmark/crosslang) drives ONE codegen path through bc's CLI
@@ -40,14 +41,14 @@ jobs:
         with:
           go-version: '1.24'
       - name: Set up Rust (for rust-native purity + conformance compile checks)
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+        run: rustup toolchain install stable --profile minimal --component rustfmt && rustup default stable
       - name: Install
         run: npm ci --ignore-scripts
       # `npm ci --ignore-scripts` skips better-sqlite3's native install; rebuild it (conformance:codegen
       # executes the emitted TS module against an in-memory sqlite DB).
       - name: Build the better-sqlite3 native addon (skipped by ignore-scripts)
         run: npm_config_ignore_scripts=false npm rebuild better-sqlite3 --build-from-source=false || (cd node_modules/better-sqlite3 && npx node-gyp rebuild --release)
-      - name: Build SCP dist (consume-only source for the bench)
-        run: npm run build:scp
+      - name: Build dist (consume-only source for the bench)
+        run: npm run build
       - name: Drift gate — committed codegen modules match a fresh bc-CLI regeneration (#111)
         run: npm run bench:codegen:drift

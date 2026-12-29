@@ -1,6 +1,6 @@
 /**
- * An SQL value (`dbRaw()`) as a key or a value of a write, and as a key of `findById`: it is written as SQL, or the call fails
- * before a statement is sent. It is never written as a text, nor is a row left out without an error.
+ * An SQL value (`dbRaw()`) as a value of a write, and as a key of `findById`, is SQL there. As a key of `updateMany` it fails
+ * before a statement is sent, but on MySQL. It is never written as a text, nor is a row left out without an error.
  * Live PostgreSQL (:5433) and MySQL (:3307); tables are suffixed with the process id.
  */
 import 'reflect-metadata';
@@ -11,7 +11,7 @@ import { mysqlConfig, pgConfig, skipIntegrationTests, sqliteConfig } from '../he
 /** A statement is built another way while a middleware is registered. */
 const WAYS = [['sqlite', false], ['sqlite', true], ['postgres', false], ['postgres', true], ['mysql', false], ['mysql', true]] as const;
 let statements = 0;
-const Count = DBModel.createMiddleware({ execute: async function (next, sql, params) { statements++; return next(sql, params); } });
+const Count = DBModel.createMiddleware({ execute: async function (next, sql, params) { if (!/^\s*(BEGIN|START|SET|SAVEPOINT|RELEASE|COMMIT|ROLLBACK)\b/i.test(sql)) statements++; return next(sql, params); } });
 
 describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value written on %s, with a middleware: %s', (kind, middleware) => {
   let remove = (): void => {};
@@ -23,8 +23,8 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value written on %s, wi
 
   @model(WORDS)
   class WordModel extends Base {
-    @column.custom((value) => value, (value) => value, { primaryKey: true }) id?: string;
-    @column.custom((value) => value, (value) => value) name?: string;
+    @column.passthrough({ primaryKey: true }) id?: string;
+    @column.passthrough() name?: string;
     @column.json<{ n: number }>() doc?: { n: number };
   }
   const Word = WordModel.asModel();
@@ -48,17 +48,24 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value written on %s, wi
   const refused = async (call: () => Promise<unknown>, columnName: string) => {
     statements = 0;
     const sent = (await Base.transaction(call).then(() => 'written', (error: Error) => error)) as Error;
-    expect(sent).toBeInstanceOf(TypeError);
-    expect(sent.message).toBe(`an SQL value such as dbRaw() is not taken here (in '${columnName}')`);
+    expect(sent).toBeInstanceOf(Error);
+    expect(sent.message).toContain(`the key '${columnName}' of a row`);
     expect(statements).toBe(0);
     expect(await names()).toEqual(['a x', 'b y']);
   };
   const byKey = (returning: boolean) => () => Word.updateMany([[[Word.id, a], [Word.name, 'k']], [[Word.id, 'b'], [Word.name, 'q']]], { keyColumns: Word.id, returning });
   const values = () => Word.updateMany([[[Word.id, 'a'], [Word.name, ada]], [[Word.id, 'b'], [Word.name, 'q']]], { keyColumns: Word.id });
 
-  it('fails as a key of findById', () => refused(() => Word.findById({ values: [[a], ['b']] }), 'id'));
+  it('is SQL as a key of findById', async () => {
+    expect((await Word.findById({ values: [[a], ['b']] }, { order: 'id' })).map((word) => word.id)).toEqual(['a', 'b']);
+  });
 
-  it('fails as a key of updateMany that gives the keys', () => refused(byKey(true), 'id'));
+  it('as a key of updateMany that gives the keys is among them, or fails', async () => {
+    if (kind !== 'mysql') return refused(byKey(true), 'id');
+    const keys = await Base.transaction(byKey(true));
+    expect(await names()).toEqual(['a k', 'b q']);
+    expect(keys?.values.map(([id]) => id).sort()).toEqual(['a', 'b']);
+  });
 
   it('as a key of updateMany names its row, or fails', async () => {
     if (kind !== 'mysql') return refused(byKey(false), 'id');
@@ -66,8 +73,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value written on %s, wi
     expect(await names()).toEqual(['a k', 'b q']);
   });
 
-  it('as a value of updateMany is written as SQL, or fails', async () => {
-    if (kind === 'postgres') return refused(values, 'name');
+  it('as a value of updateMany is written as SQL', async () => {
     await Base.transaction(values);
     expect(await names()).toEqual(['a ADA', 'b q']);
   });
@@ -90,9 +96,8 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value written on %s, wi
       await Word.update([[Word.id, 'a']], [[Word.doc, doc]]);
     });
     const each = () => Word.updateMany([[[Word.id, 'b'], [Word.doc, doc]], [[Word.id, 'e'], [Word.doc, { n: 3 }]]], { keyColumns: Word.id });
-    if (kind === 'postgres') await expect(Base.transaction(each)).rejects.toThrow("(in 'doc')");
-    else await Base.transaction(each);
-    expect(await docs()).toEqual({ a: { n: 1 }, b: kind === 'postgres' ? null : { n: 1 }, c: { n: 1 }, d: { n: 1 }, e: { n: kind === 'postgres' ? 2 : 3 } });
+    await Base.transaction(each);
+    expect(await docs()).toEqual({ a: { n: 1 }, b: { n: 1 }, c: { n: 1 }, d: { n: 1 }, e: { n: 3 } });
   });
 
   // Only what dbRaw() and the like make is SQL. A value from outside of the application can have the same members.

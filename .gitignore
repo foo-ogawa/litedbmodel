@@ -85,3 +85,12 @@ python/build/
 
 # Compiled output of the TypeScript bench cell (benchmark/crosslang/ts-cell, built by tsc).
 benchmark/crosslang-build/
+benchmark-build/
+# The generated code of the bench of many rows (benchmark/many/gen.ts)
+benchmark/many/gen/
+go/lm_bench/many/gen/
+php/orm_bench_many/gen/
+python/orm_bench_many/gen/
+rust/orm_bench/benches/many/gen/
+# The Prisma clients of the libraries' bench (`npm run prisma:generate` in benchmark/).
+benchmark/crosslang/libs/generated/

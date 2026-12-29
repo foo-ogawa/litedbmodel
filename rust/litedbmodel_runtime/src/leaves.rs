@@ -1,63 +1,66 @@
-//! litedbmodel v2 SCP — the op-INDEPENDENT runtime leaves (#141 / #164), Rust wire-passthrough port
-//! of `src/scp/leaves.ts`.
-//!
-//! The whole per-DSL execution surface is THREE op-agnostic leaves — the transport symbols the
-//! native codegen calls DIRECTLY at each covered node (`execute_sql` / `pluck_keys` /
-//! `group_children`, matching `LEAF_TRANSPORT_SYMBOLS` in leaves.ts). They are NOT per-op and own NO
-//! grouping logic of their own: `pluck_keys` / `group_children` delegate to the shared grouping CORE
-//! ([`crate::grouping`]) — the SAME SSoT the runtime lazy/relation path ([`crate::relation`])
-//! consumes (no duplicated dedupe/grouping). `execute_sql` funnels through the central execute/run
-//! seam ([`crate::exec_context`]) — the ONLY driver contact.
-//!
-//! ## Wire-passthrough (#164) — the leaves speak `WireValue` end-to-end
-//!
-//! Under #164 the covered runner holds intermediate node results as RAW wire (`Vec<WireValue>`) and
-//! NEVER de-boxes them; only the terminal node de-boxes to its concrete outType. The READ RESULT is
-//! materialized DIRECTLY as [`WireValue`] by the driver ([`crate::driver`] / [`crate::livedb`]) — one
-//! pass, no bc [`Value`] detour — so `execute_sql` returns those rows verbatim and the grouping core
-//! ([`crate::grouping`]) keys on `WireValue` too. The ONLY place a `WireValue` becomes a bc [`Value`]
-//! is the handful of SQL bind PARAMS (`wire_to_value`), because the driver's param binder takes
-//! [`Value`]; no read datum ever round-trips through `Value`.
+//! What a statement leaf runs: its parts, its params, its method hook and the central seam ([`crate::seam`]), and the
+//! context it runs on. The leaves the generated code calls, with their types, are in [`crate::query`]; here are the ones that
+//! need none (`run_with_writer`, `now`, `date_text`, `like_text`, `page_count`).
 //!
 //! ## Ambient execution context — the leaves are free functions, the CONTEXT is scoped
 //!
 //! The covered runner (the generated `<method>()` entry) takes NO context argument — it calls the leaf
-//! transport symbols as free functions with ONE generic `WireRow` payload each (the node's ports as
-//! named fields). `execute_sql` resolves the [`ExecutionContext`] from a thread-scoped ambient set by
+//! transport symbols as free functions with the leaf's declared arguments in declaration order (the
+//! `opts` record as named fields). `execute_sql` resolves the [`ExecutionContext`] from a thread-scoped ambient set by
 //! [`with_ambient_context`] (the consumer brackets each op call). The ambient is the CONTEXT, not a
 //! bare [`Driver`](crate::driver::Driver): the ctx is what carries the connection ROUTING (reader/writer split, named DB,
-//! writer-sticky), so this — the only path a bc typed-native module reaches a connection by — is where
+//! writer scope), so this — the only path a bc typed-native module reaches a connection by — is where
 //! a routed consumer configuration has to arrive. Synthesizing the ctx inside the leaf instead
-//! (`exec_context::for_driver`, whose `routing` is `None`) left every routed setup inert (#214). This
+//! (`seam::for_driver`, whose `routing` is `None`) left every routed setup inert (#214). This
 //! is the rust analogue of the TS `LeafContext.exec` bc injects at `bindBehaviors` time (C4 — never on
 //! the IR).
 
-use std::cell::Cell;
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
 
-use behavior_contracts::Value;
+use crate::value::{Row, Value};
 
-use crate::exec_context::{self, ExecutionContext, StatementIntent, TxDecision};
-use crate::sql_render::finalize_sql;
-use crate::wire::{BehaviorError, Probe, WireList, WireRow, WireValue};
+use crate::cast::{cast_columns, CastColumns};
+use crate::cell::{WireList, WireRow, WireValue};
+use crate::errors::{LimitExceededError, SqlFailure};
+use crate::middleware::{
+    method_hooks_registered, query_args, run_method, split_call, Dyn, MethodCall, MethodKind,
+};
+use crate::seam::{
+    self, ExecutionContext, KeyRead, ReadSpec, StatementIntent, TxDecision, WrittenKeys,
+};
+use crate::sql_render::{final_sql, FinalSql};
+use crate::tx_options::check_write_allowed;
+use crate::wire::BehaviorError;
 
 // ── Ambient execution context (thread-scoped) ────────────────────────────────────────────────────
 
 /// A type-erased pointer to the ambient [`ExecutionContext`]. Set only for the duration of a
 /// [`with_ambient_context`] scope (which brackets the whole covered-op call), then restored — so the
 /// pointer never outlives the borrow it was made from.
+// @implements REQ-1
 #[derive(Clone, Copy)]
 struct CtxPtr(*const ExecutionContext<'static, 'static>);
 
+// @implements REQ-1
 thread_local! {
     static AMBIENT_CTX: Cell<Option<CtxPtr>> = const { Cell::new(None) };
 }
 
 /// Run `f` with `ctx` installed as the thread's ambient [`ExecutionContext`] (the covered runner's
 /// `execute_sql` transport resolves it). The previous ambient is restored on return / unwind, so
-/// scopes nest. The consumer brackets each covered-op call with this (the context argument the
+/// scopes nest. The call is also the request's connection scope: per pool, the first SQL takes one
+/// connection and every later SQL of the call runs on it; a transaction runs on (and COMMITs on, without
+/// returning it) the writer connection of its database, and once a database's writer was used (a
+/// transaction, a writer-scope read, a write) its later reads run on that writer too, to the end of the
+/// scope; the next scope starts on the reader. A nested call
+/// joins the outer scope; the outermost end returns every connection to its pool. SQL outside any
+/// scope is an error ([`crate::tx_options::sql_outside_scope_error`]); a ctx that holds its driver only by borrow
+/// ([`seam::for_driver`]) keeps no connection for a scope another call decided. The consumer brackets each covered-op call with this (the context argument the
 /// op-agnostic leaves no longer take explicitly) — and because it is the CONTEXT that is installed, a
-/// routed one ([`exec_context::for_routing`]) carries its reader/writer split, named-DB registry and
-/// writer-sticky clock all the way into the leaf's `connection_for` resolution.
+/// routed one ([`seam::for_routing`]) carries its reader/writer split, named-DB registry and
+/// writer scope all the way into the leaf's `connection_for` resolution.
+// @implements REQ-1, RW-1
 pub fn with_ambient_context<R>(ctx: &ExecutionContext, f: impl FnOnce() -> R) -> R {
     // SAFETY: the raw pointer is installed ONLY for the span of `f` and cleared before this function
     // returns (the `Restore` guard runs on normal return AND on unwind), so it can never be
@@ -74,19 +77,61 @@ pub fn with_ambient_context<R>(ctx: &ExecutionContext, f: impl FnOnce() -> R) ->
         }
     }
     let _restore = Restore(prev);
+    // The request scope: the connections of this call are held per pool and returned when the
+    // outermost scope of this driver set ends (on return or unwind).
+    let _scope = crate::connection_routing::enter_scope(
+        Some(ctx.scope_identity()),
+        !ctx.keeps_connections(),
+    );
     f()
 }
 
-/// The current ambient [`ExecutionContext`], or a fail-closed [`BehaviorError`] if none is installed
-/// (the consumer must bracket the op call with [`with_ambient_context`]). The returned reference is
-/// bounded by the caller's frame (SAFETY note on [`with_ambient_context`]).
-fn current_context() -> Result<&'static ExecutionContext<'static, 'static>, BehaviorError> {
-    AMBIENT_CTX.with(|c| c.get()).map(|p| unsafe { &*p.0 }).ok_or_else(|| {
-        BehaviorError::new(
-            "NO_AMBIENT_CONTEXT",
-            "scp leaf: execute_sql called with no ambient execution context — bracket the op with with_ambient_context",
-        )
+/// The ambient [`ExecutionContext`] installed by [`with_ambient_context`], if any. The returned reference
+/// is bounded by the caller's frame (SAFETY note on [`with_ambient_context`]).
+// @implements REQ-1
+fn ambient_context() -> Option<&'static ExecutionContext<'static, 'static>> {
+    AMBIENT_CTX.with(|c| c.get()).map(|p| unsafe { &*p.0 })
+}
+
+/// Is a transaction on the database `db` (`None`: the default one) open in the context of the call?
+// @implements TX-10, GEN-6
+pub(crate) fn in_transaction_of(db: Option<&str>) -> bool {
+    ambient_context().is_some_and(|ctx| ctx.has_transaction_of(db))
+}
+
+/// The transaction the caller is in, 0 outside one.
+// @implements REL-6
+pub(crate) fn current_transaction() -> usize {
+    ambient_context().map_or(0, ExecutionContext::transaction_id)
+}
+
+/// [`with_current_context`] for a statement of a model of the database `db` (`None`: the default one): inside the transaction
+/// open on that database, outside any when there is none.
+// @implements GEN-6, MDB-1
+pub(crate) fn with_context_of<R>(
+    db: Option<&str>,
+    f: impl FnOnce(&ExecutionContext<'_, '_>) -> Result<R, BehaviorError>,
+) -> Result<R, BehaviorError> {
+    with_current_context(|ctx| {
+        if ctx.in_transaction() && ctx.routing().is_some() {
+            return f(&ctx.with_connection_name(db));
+        }
+        f(ctx)
     })
+}
+
+/// Run `f` on the context of the call: the one a `with_ambient_context` / `DBModel::transaction` installed,
+/// else the process's configuration ([`crate::db_model::DBModel::set_config`]).
+// @implements CONF-1, REQ-1
+pub(crate) fn with_current_context<R>(
+    f: impl FnOnce(&ExecutionContext<'_, '_>) -> Result<R, BehaviorError>,
+) -> Result<R, BehaviorError> {
+    if let Some(ctx) = ambient_context() {
+        return f(ctx);
+    }
+    let configured = crate::db_model::configured().map_err(sql_failure_to_behavior_error)?;
+    let ctx = seam::for_routing(configured.routing()).map_err(sql_failure_to_behavior_error)?;
+    f(&ctx)
 }
 
 // ── Transaction scope for the covered plane (the CONSUMER's tx-boundary responsibility) ────────────
@@ -94,22 +139,22 @@ fn current_context() -> Result<&'static ExecutionContext<'static, 'static>, Beha
 // The DB transaction boundary (BEGIN/COMMIT/ROLLBACK + atomicity) is litedbmodel's job, NOT a bc
 // feature and NOT emitted into the generated runner — the covered runner just runs its body statements
 // via `execute_sql` and returns `Result`. THIS wrapper brackets that runner in the runtime's ONE
-// transaction ([`exec_context::with_transaction_decided`]) and swaps the ambient for the tx-scoped ctx
+// transaction ([`seam::with_transaction_decided`]) and swaps the ambient for the tx-scoped ctx
 // that boundary derives — no second tx engine, no parallel exec path. Statement execution stays the
-// ONE seam ([`execute_sql`] → [`exec_context`]); this only decides WHERE the body runs.
+// ONE seam ([`execute_sql`] → [`seam`]); this only decides WHERE the body runs.
 
 /// Run `body` inside a transaction on `ctx`, with the tx-scoped ctx installed as the ambient so a
 /// covered runner's `execute_sql` executes ON the transaction: `Ok` ⇒ COMMIT, `Err` ⇒ ROLLBACK + the
 /// body error re-raised (the atomicity guarantee). This is the covered plane's tx boundary — the
 /// runtime owns it (the generated runner emits NO BEGIN/COMMIT).
 ///
-/// The transaction itself is the CENTRAL one ([`exec_context::with_transaction_decided`], the same
-/// mechanism the public [`exec_context::transaction`] boundary drives), so the covered plane gets what
+/// The transaction itself is the CENTRAL one ([`seam::with_transaction_decided`], the same
+/// mechanism the public [`seam::transaction`] boundary drives), so the covered plane gets what
 /// running its own BEGIN/COMMIT never did: the owned connection is acquired from the ctx's WRITER pool
 /// ([`ExecutionContext::tx_driver`] → `acquire_tx`), the tx-control is issued THROUGH the seam (a
 /// registered middleware OBSERVES the BEGIN/COMMIT/ROLLBACK), the connection is released — destroyed
-/// when poisoned — and a successful COMMIT arms the writer-sticky clock, so reads after a covered tx
-/// route to the writer (read-your-writes). Duplicating any of that here is what #215 removed.
+/// when poisoned — and the scope that ran the covered tx
+/// reads from the writer after it (read-your-writes). Duplicating any of that here is what #215 removed.
 ///
 /// The body's failure is a [`BehaviorError`] and the boundary transports [`SqlFailure`], so a body
 /// error rides out as the boundary's non-error [`TxDecision::Rollback`] value: the ROLLBACK is
@@ -122,12 +167,13 @@ fn current_context() -> Result<&'static ExecutionContext<'static, 'static>, Beha
 /// covered plane says the same thing in all three. A failure of the tx-control itself (BEGIN / COMMIT /
 /// ROLLBACK) with NO body error arrives as a `SqlFailure` and is mapped to the leaf transport's one
 /// error channel.
+// @implements GEN-3, TX-10
 pub fn with_ambient_transaction<R>(
     ctx: &ExecutionContext,
     body: impl FnOnce() -> Result<R, BehaviorError>,
 ) -> Result<R, BehaviorError> {
     let mut rolled_back_for: Option<BehaviorError> = None;
-    let outcome = exec_context::with_transaction_decided(ctx, |tx_ctx| {
+    let outcome = seam::with_transaction_decided(ctx, |tx_ctx| {
         // The tx-scoped ctx is the ambient: `connection_for` resolves its pinned owned connection
         // (STEP 1) for every statement the body issues through `execute_sql` that belongs to the tx's own
         // database — one naming a DIFFERENT database is rejected rather than run on the pin.
@@ -146,607 +192,965 @@ pub fn with_ambient_transaction<R>(
     }
 }
 
-// ── WireValue ↔ Value boundary codec (the ONLY place the two value models meet) ───────────────────
-
-/// A BC-owned [`WireValue`] → bc [`Value`] for the SQL bind PARAMS ONLY (the driver's param binder
-/// takes [`Value`] — and the MySQL RETURNING emulation re-binds the keys it read, `livedb.rs`). The wire carries a number natively, so an `Int` maps to the driver's INTEGER model
-/// and a `Float` to its REAL model with nothing parsed. Read RESULTS never use this — they stay
-/// `WireValue`.
-pub(crate) fn wire_to_value(w: &WireValue) -> Value {
-    match w {
-        WireValue::Str(s) => Value::Str(s.to_string()),
-        WireValue::Int(i) => Value::Int(*i),
-        WireValue::Float(f) => Value::Float(*f),
-        WireValue::Bool(b) => Value::Bool(*b),
-        WireValue::Null => Value::Null,
-        WireValue::Row(r) => Value::Obj(
-            r.entries
-                .iter()
-                .map(|(k, v)| (k.to_string(), wire_to_value(v)))
-                .collect(),
-        ),
-        WireValue::List(l) => Value::Arr(l.items.iter().map(wire_to_value).collect()),
-    }
-}
-
 /// Adapt a transport-level SQL failure to the shared [`BehaviorError`] the covered runner transports.
 /// A SQL failure carries no de-box Error Value (that is the type-mismatch classifier's job), so
-/// `detail` is `None`.
-fn sql_failure_to_behavior_error(e: crate::errors::SqlFailure) -> BehaviorError {
-    BehaviorError::new("SQL_FAILURE", e.message)
+/// `detail` is `None`; the SQL failure itself is the `cause`.
+// @implements API-1
+pub(crate) const SQL_FAILURE: &str = "SQL_FAILURE";
+
+// @implements API-1
+pub(crate) fn sql_failure_to_behavior_error(e: crate::errors::SqlFailure) -> BehaviorError {
+    let mut failure = BehaviorError::new(SQL_FAILURE, e.message.clone());
+    failure.cause = Some(std::sync::Arc::new(e));
+    failure
 }
 
-// ── Port unbox — the generic-wire payload → the leaf's declared ports ──────────────────────────────
+// ── The `opts` record: the statement's control fields, by name ──────────────────────────────────────
 //
-// A leaf transport takes ONE generic `WireRow` payload whose fields ARE the node's ports (the covered
-// runner assembles it by name; divergent port SETS across leaves are just different field lists, so
-// ONE signature `<leaf>(payload: WireRow) -> Result<WireValue, BehaviorError>` serves every role).
-// The transport OWNS the payload, so a port is MOVED out (`swap_remove`) — the large `rows` /
-// `parents` / `children` lists transfer with NO clone. Unbox is FAIL-CLOSED: an absent or
-// wrong-variant port is a loud failure, never a silent default (a port that is not there is an ABI
-// break, not a data case).
+// The generated module calls each leaf with its declared arguments, in order, and builds the `opts` record
+// from its declaration, so every field of it is there and has its declared type. A wire `Null` is how a
+// nullable field spells its absence. The leaf OWNS its arguments, so the large `rows` / `parents` /
+// `children` lists transfer with NO clone, and a field is MOVED out of the record.
 
-/// The fail-closed ABSENT failure — the ONE place "this key is not there" is spelled, for every port and
-/// every nested field (the twin of [`port_mismatch`], which spells the wrong-variant half).
-fn port_absent(name: &str) -> BehaviorError {
-    BehaviorError::new(
-        "LEAF_PORT",
-        format!("scp leaf: port `{name}` is absent from the payload"),
-    )
+/// Move the field `name` out of a record.
+// @implements GEN-15
+fn arg(payload: &mut WireRow, name: &str) -> WireValue {
+    payload
+        .take(name)
+        .expect("the generated module spells every declared field")
 }
 
-/// Move field `key` OUT of `payload` (no clone), reporting an absence as `at`. Fail-closed: an absent
-/// port is a loud failure. `at` is what the failure NAMES — the same as `key` for a top-level port, and
-/// the QUALIFIED path (`whereDynamic.tail`) for a field of a nested struct, which would otherwise not
-/// say where the ABI break is.
-fn take_port_as(payload: &mut WireRow, key: &str, at: &str) -> Result<WireValue, BehaviorError> {
-    match payload.entries.iter().position(|(k, _)| k == key) {
-        Some(i) => Ok(payload.entries.swap_remove(i).1),
-        None => Err(port_absent(at)),
+// @implements GEN-15
+fn text(v: WireValue) -> std::borrow::Cow<'static, str> {
+    match v {
+        WireValue::Str(s) => s,
+        _ => unreachable!("declared a string"),
     }
 }
 
-/// Move a TOP-LEVEL port OUT of the payload — [`take_port_as`] where the port names itself.
-fn take_port(payload: &mut WireRow, name: &str) -> Result<WireValue, BehaviorError> {
-    take_port_as(payload, name, name)
+// @implements GEN-15
+fn string(v: WireValue) -> String {
+    text(v).into_owned()
 }
 
-/// The fail-closed wrong-variant failure. The ACTUAL wire tag is read off the BC-owned probe
-/// classifier (`probe_string_at`'s `actual_wire_type`), so the tag rendering stays bc's. The probe
-/// consumes its value, so the error path clones — errors are not the hot path.
-fn port_mismatch(name: &str, expected: &str, got: &WireValue) -> BehaviorError {
-    let actual = match crate::wire::probe_string_at(Some(got.clone())) {
-        Probe::Got(_) => "S".to_string(),
-        Probe::Wrong {
-            actual_wire_type, ..
-        }
-        | Probe::Null {
-            actual_wire_type, ..
-        } => actual_wire_type.to_string(),
-        Probe::Absent => "ABSENT".to_string(),
-    };
-    BehaviorError::new(
-        "LEAF_PORT",
-        format!("scp leaf: port `{name}` expected a wire {expected}, got {actual}"),
-    )
+// @implements GEN-15
+fn opt_string(v: WireValue) -> Option<String> {
+    (v != WireValue::Null).then(|| string(v))
 }
 
-/// A `bool` port (the control record's `write` / `returning`, or `group_children`'s `single`).
-fn port_bool(payload: &mut WireRow, name: &str) -> Result<bool, BehaviorError> {
-    match take_port(payload, name)? {
-        WireValue::Bool(b) => Ok(b),
-        other => Err(port_mismatch(name, "bool", &other)),
+// @implements GEN-15
+fn boolean(v: WireValue) -> bool {
+    v == WireValue::Bool(true)
+}
+
+// @implements GEN-15
+fn list(v: WireValue) -> Vec<WireValue> {
+    match v {
+        WireValue::List(l) => l.items,
+        _ => unreachable!("declared a list"),
     }
 }
 
-/// A `string` port (`sql` / `into`).
-fn port_string(payload: &mut WireRow, name: &str) -> Result<String, BehaviorError> {
-    match take_port(payload, name)? {
-        WireValue::Str(s) => Ok(s.into_owned()),
-        other => Err(port_mismatch(name, "string", &other)),
+// @implements GEN-15
+fn opt_row(v: WireValue) -> Option<WireRow> {
+    match v {
+        WireValue::Row(r) => Some(r),
+        _ => None,
     }
 }
 
-/// A list port (`params` / `rows` / `parents` / `children`), MOVED out as the transport's own `Vec`.
-fn port_list(payload: &mut WireRow, name: &str) -> Result<Vec<WireValue>, BehaviorError> {
-    match take_port(payload, name)? {
-        WireValue::List(l) => Ok(l.items),
-        other => Err(port_mismatch(name, "list", &other)),
+/// An ordered key-column TUPLE (`col` / `pk` / `fk`).
+// @implements GEN-15
+fn strings(v: WireValue) -> Vec<String> {
+    list(v).into_iter().map(string).collect()
+}
+
+// @implements GEN-15
+fn opt_strings(v: WireValue) -> Vec<String> {
+    match v {
+        WireValue::Null => Vec::new(),
+        v => strings(v),
     }
 }
 
-/// Take a NULLABLE STRUCT field out of a struct that IS present. A wire `Null` is the declared ABSENCE
-/// (no cap / no plan / a read); an ABSENT KEY is an ABI BREAK, and the two must not collapse: bc types
-/// a port by the literal wired into it and REJECTS a partial struct, so a generated module ALWAYS
-/// spells every field (`null` is how absence is spelled). A key that is not there did not come from
-/// one, and reading it as null would silently drop a relation cap, erase a SKIP predicate, or run a
-/// write as a read (#205).
-fn take_opt_row(row: &mut WireRow, name: &str) -> Result<Option<WireRow>, BehaviorError> {
-    match take_port(row, name)? {
-        WireValue::Null => Ok(None),
-        WireValue::Row(r) => Ok(Some(r)),
-        other => Err(port_mismatch(name, "row", &other)),
-    }
+/// The row cap a statement carries, plus the identity the raised error reports (`None` ⇒ "unknown"). `relation`
+/// `""` is the cap of a `find` (`findHardLimit`). Rust twin of the TS `CapGuard`.
+#[derive(Clone)]
+// @implements LIMIT-1, GEN-10
+pub(crate) struct CapGuard {
+    pub(crate) limit: i64,
+    pub(crate) model: Option<String>,
+    pub(crate) relation: String,
 }
 
-/// The unboxed `guard` port: the relation runaway cap the emitter baked onto a guarded relation child
-/// fetch, plus the identity the raised error reports (the Rust twin of the litedbmodel `RelationGuard`
-/// record). On the WIRE `model`'s key is always spelled — bc types a port by the literal wired into it
-/// and rejects a partial struct — so "no model" rides as a wire null (`None` ⇒ "unknown" in the error),
-/// and the key itself is read fail-closed rather than defaulted when absent.
-struct RelationGuard {
-    limit: i64,
-    model: Option<String>,
-    relation: String,
-}
-
-/// Read the `guard` field of the control record. A wire NULL ⇒ `None` ⇒ the statement is uncapped and NO
-/// check runs; an ABSENT KEY is LOUD ([`take_opt_row`]), because a guard read as "no cap" is the runaway
-/// the cap exists to stop. PRESENT but malformed is equally loud, never a silently dropped guard — a
-/// guard that fails to unbox is a runaway that would otherwise sail through.
-fn port_relation_guard(opts: &mut WireRow) -> Result<Option<RelationGuard>, BehaviorError> {
-    let row = match take_opt_row(opts, "guard")? {
-        None => return Ok(None),
-        Some(r) => r,
-    };
-    let field = |name: &str| row.entries.iter().find(|(k, _)| k == name).map(|(_, v)| v);
-    let limit = match field("limit") {
-        Some(WireValue::Int(n)) => *n,
-        Some(other) => return Err(port_mismatch("guard.limit", "int", other)),
-        None => return Err(port_absent("guard.limit")),
-    };
-    let relation = match field("relation") {
-        Some(WireValue::Str(s)) => s.to_string(),
-        Some(other) => return Err(port_mismatch("guard.relation", "string", other)),
-        None => return Err(port_absent("guard.relation")),
-    };
-    let model = match field("model") {
-        Some(WireValue::Str(s)) => Some(s.to_string()),
-        Some(WireValue::Null) => None,
-        Some(other) => return Err(port_mismatch("guard.model", "string", other)),
-        None => return Err(port_absent("guard.model")),
-    };
-    Ok(Some(RelationGuard {
-        limit,
-        model,
-        relation,
-    }))
-}
-
-/// One unboxed dynamic-WHERE fragment (leaves.ts `DynamicWhereFrag`): its SQL text, its bound params
-/// (wire), and the per-call SKIP flag. The homogeneous fragment vocabulary CLAUDE.md §2 fixes — SQL
-/// text + params + a SKIP flag — a skipped fragment is PRESENT with `skipped` true, never a null element.
-struct DynamicWhereFrag {
-    skipped: bool,
-    sql: String,
-    params: Vec<WireValue>,
-}
-
-/// The unboxed `whereDynamic` plan: the fragments plus the three facts that FINISH the statement.
-/// `lead` is the connector the first surviving fragment joins the head with (`"AND"` when the head
-/// already ends in a static WHERE, `"WHERE"` when it does not); `tail` is the text that follows the WHERE
-/// region (` ORDER BY …` / the page / the row lock, `""` when the statement ends there) and `tail_params`
-/// its own bound values. They come from the emitter's SELECT builder, which is what put the WHERE in the
-/// statement — so assembly is a CONCATENATION and no scan of the base SQL is involved. Rust twin of the
-/// TS `DynamicWherePlan`.
-struct DynamicWherePlan {
-    frags: Vec<DynamicWhereFrag>,
-    lead: String,
-    tail: String,
-    tail_params: Vec<WireValue>,
-}
-
-/// A `string` field of the dynamic-WHERE plan, named QUALIFIED in any failure.
-fn plan_string(row: &mut WireRow, name: &str) -> Result<String, BehaviorError> {
-    let at = format!("whereDynamic.{name}");
-    match take_port_as(row, name, &at)? {
-        WireValue::Str(s) => Ok(s.into_owned()),
-        other => Err(port_mismatch(&at, "string", &other)),
-    }
-}
-
-/// A `list` field of the dynamic-WHERE plan, named QUALIFIED in any failure.
-fn plan_list(row: &mut WireRow, name: &str) -> Result<Vec<WireValue>, BehaviorError> {
-    let at = format!("whereDynamic.{name}");
-    match take_port_as(row, name, &at)? {
-        WireValue::List(l) => Ok(l.items),
-        other => Err(port_mismatch(&at, "list", &other)),
-    }
-}
-
-/// Read the `whereDynamic` field of the control record — a wire row `{frags, lead, tail, tailParams}`. A
-/// wire NULL ⇒ `None` ⇒ no dynamic WHERE (the statement passes through unchanged): only a read that
-/// declares an OPTIONAL predicate carries a plan (CLAUDE.md §2). An ABSENT KEY is LOUD ([`take_opt_row`]),
-/// because a plan read as "no plan" erases the call's SKIP predicates. PRESENT but wrong-variant, or a
-/// malformed fragment, is equally loud — and so is a missing `lead` / `tail` / `tailParams`: defaulting
-/// `lead` opens a second WHERE (or continues an absent one), and defaulting the tail DROPS the statement's
-/// ORDER BY and page while still returning rows.
-fn port_dynamic_where(opts: &mut WireRow) -> Result<Option<DynamicWherePlan>, BehaviorError> {
-    let mut row = match take_opt_row(opts, "whereDynamic")? {
-        None => return Ok(None),
-        Some(r) => r,
-    };
-    let frags = plan_list(&mut row, "frags")?
-        .into_iter()
-        .map(parse_where_frag)
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Some(DynamicWherePlan {
-        frags,
-        lead: plan_string(&mut row, "lead")?,
-        tail: plan_string(&mut row, "tail")?,
-        tail_params: plan_list(&mut row, "tailParams")?,
-    }))
-}
-
-/// Unbox ONE dynamic-WHERE fragment row `{skipped, sql, params}`. Fail-closed: a missing or mistyped
-/// field is a LOUD failure (the fragment vocabulary is fixed, never partial).
-fn parse_where_frag(frag: WireValue) -> Result<DynamicWhereFrag, BehaviorError> {
-    let row = match frag {
-        WireValue::Row(r) => r,
-        other => return Err(port_mismatch("whereDynamic.frags element", "row", &other)),
-    };
-    let (mut skipped, mut sql, mut params): (Option<bool>, Option<String>, Option<Vec<WireValue>>) =
-        (None, None, None);
-    for (k, v) in row.entries {
-        match (k.as_ref(), v) {
-            ("skipped", WireValue::Bool(b)) => skipped = Some(b),
-            ("sql", WireValue::Str(s)) => sql = Some(s.into_owned()),
-            ("params", WireValue::List(l)) => params = Some(l.items),
-            _ => {}
-        }
-    }
-    match (skipped, sql, params) {
-        (Some(skipped), Some(sql), Some(params)) => Ok(DynamicWhereFrag {
-            skipped,
-            sql,
-            params,
-        }),
-        _ => Err(BehaviorError::new(
-            "LEAF_PORT",
-            "scp leaf: a whereDynamic fragment must be {skipped: bool, sql: string, params: list}",
-        )),
-    }
-}
-
-/// The UNBOXED control record of one statement (the `opts` port — the TS `ExecOptions`): how to run it
-/// plus the two optional control structs. Everything the transport branches on besides the statement
-/// itself lives here, so a new fact is a new FIELD and no call site's arguments shift (#193). The
-/// default is the PLAIN READ the absent port denotes.
-#[derive(Default)]
-struct ExecOptions {
-    /// The NAMED connection (database) the statement runs on — `None` ⇒ the DEFAULT connection. Baked
-    /// at emit from the statement's model (the litedbmodel `connectionOf`), or, for a relation child
-    /// fetch, from the compiled op's TARGET model. It reaches the router as [`StatementIntent::db`].
-    db: Option<String>,
-    write: Option<WriteMode>,
-    where_plan: Option<DynamicWherePlan>,
-    guard: Option<RelationGuard>,
-}
-
-/// The unboxed `write` field: `None` ⇒ the statement is a READ, `Some` ⇒ a write carrying its OWN
-/// `returning`. ONE field with three values, so "returns rows but is not a write" is not a state this
-/// transport can be handed (#206) — there is nothing to reject at run time because it cannot exist.
-struct WriteMode {
-    returning: bool,
-}
-
-/// Read the `write` field of the control record. A wire NULL ⇒ `None` ⇒ a READ; an ABSENT KEY is LOUD
-/// ([`take_opt_row`]), and PRESENT but malformed is equally loud — a write read as a read runs an INSERT
-/// on the read seam.
-fn port_write_mode(opts: &mut WireRow) -> Result<Option<WriteMode>, BehaviorError> {
-    let mut row = match take_opt_row(opts, "write")? {
-        None => return Ok(None),
-        Some(r) => r,
-    };
-    Ok(Some(WriteMode {
-        returning: port_bool(&mut row, "returning")?,
-    }))
-}
-
-/// Read the OPTIONAL `opts` control record. ABSENT (or null) ⇒ the DEFAULT record — a plain READ with no
-/// dynamic WHERE and no cap, which is the ONE statement shape that omits the port (such a payload
-/// carries `sql` and `params` alone). PRESENT ⇒ every field is read FAIL-CLOSED: the record is what
-/// says whether the statement writes, so a missing field is an ABI break, never a default.
-fn port_exec_options(payload: &mut WireRow) -> Result<ExecOptions, BehaviorError> {
-    let mut row = match payload.entries.iter().position(|(k, _)| k == "opts") {
-        None => return Ok(ExecOptions::default()),
-        Some(i) => match payload.entries.swap_remove(i).1 {
-            WireValue::Null => return Ok(ExecOptions::default()),
-            WireValue::Row(r) => r,
-            other => return Err(port_mismatch("opts", "row", &other)),
+// @implements LIMIT-1, GEN-10
+fn cap_guard(mut row: WireRow) -> CapGuard {
+    CapGuard {
+        limit: match arg(&mut row, "limit") {
+            WireValue::Int(n) => n,
+            _ => unreachable!("declared an int"),
         },
+        model: opt_string(arg(&mut row, "model")),
+        relation: string(arg(&mut row, "relation")),
+    }
+}
+
+/// The control record of one statement (the `opts` argument — the TS `ExecOptions`). The default — what a
+/// NULL `opts` reads as — is a plain statement on the default connection.
+// @implements GEN-6
+#[derive(Default, Clone)]
+pub(crate) struct ExecOptions {
+    /// The NAMED connection (database) the statement runs on — `None` ⇒ the DEFAULT connection. It reaches
+    /// the router as [`StatementIntent::db`].
+    pub(crate) db: Option<String>,
+    /// The parts of the statement that may be left out, in text order (the TS `StatementPart`).
+    pub(crate) parts: Option<Vec<WireRow>>,
+    pub(crate) guard: Option<CapGuard>,
+    /// The columns to read as their declared type.
+    pub(crate) cast: Option<CastColumns>,
+    /// The declared columns of the rows, where the generated code reads them ([`ReadSpec::numbers`]).
+    pub(crate) fields: &'static [crate::query::Field],
+}
+
+// @implements GEN-15, GEN-13
+fn exec_options(mut row: WireRow) -> ExecOptions {
+    ExecOptions {
+        db: opt_string(arg(&mut row, "db")),
+        parts: match arg(&mut row, "parts") {
+            WireValue::Null => None,
+            v => Some(list(v).into_iter().filter_map(opt_row).collect()),
+        },
+        guard: opt_row(arg(&mut row, "guard")).map(cap_guard),
+        cast: opt_row(arg(&mut row, "cast")).map(|mut c| CastColumns {
+            bools: c.take("bool").map(opt_strings).unwrap_or_default(),
+            texts: c.take("text").map(opt_strings).unwrap_or_default(),
+            passthroughs: c.take("passthrough").map(opt_strings).unwrap_or_default(),
+        }),
+        fields: &[],
+    }
+}
+
+// ── the statement: `sql` + its parts, assembled by the transport at execution time (leaves.ts) ────────
+
+/// The statement a leaf runs (leaves.ts `statementOf`): `sql`, then for each part its `lead` and the `sql` of
+/// its items that are not skipped, joined with its `join` (nothing when none is left), then its `tail`. The
+/// params follow the text: `params`, then for each part the `params` of its remaining items and its
+/// `tailParams`. `None` when a `needed` part has no item left — the statement is not run.
+///
+/// Nothing is LOCATED here: the emitter hands over every boundary it put in the statement, so the transport
+/// concatenates and never scans. Which items remain is per-CALL, so the final statement is only known here —
+/// which is also why `?`→`$N` is rendered after this, never at emit time (CLAUDE.md §2).
+// @implements GEN-15
+pub(crate) fn statement<'s>(
+    sql: &'s str,
+    params: Vec<WireValue>,
+    parts: Option<Vec<WireRow>>,
+) -> Option<(Cow<'s, str>, Vec<WireValue>)> {
+    let Some(parts) = parts else {
+        return Some((Cow::Borrowed(sql), params));
     };
-    Ok(ExecOptions {
-        db: port_named_db(&mut row)?,
-        write: port_write_mode(&mut row)?,
-        where_plan: port_dynamic_where(&mut row)?,
-        guard: port_relation_guard(&mut row)?,
+    let (mut out, mut bound) = (sql.to_string(), params);
+    for mut part in parts {
+        let kept: Vec<WireRow> = list(arg(&mut part, "items"))
+            .into_iter()
+            .filter_map(|v| {
+                let mut item = opt_row(v)?;
+                (!boolean(arg(&mut item, "skipped"))).then_some(item)
+            })
+            .collect();
+        if kept.is_empty() && boolean(arg(&mut part, "needed")) {
+            return None;
+        }
+        if !kept.is_empty() {
+            out.push_str(&text(arg(&mut part, "lead")));
+            let join = string(arg(&mut part, "join"));
+            for (i, mut item) in kept.into_iter().enumerate() {
+                if i > 0 {
+                    out.push_str(&join);
+                }
+                out.push_str(&text(arg(&mut item, "sql")));
+                bound.extend(list(arg(&mut item, "params")));
+            }
+        }
+        out.push_str(&text(arg(&mut part, "tail")));
+        bound.extend(list(arg(&mut part, "tailParams")));
+    }
+    Some((Cow::Owned(out), bound))
+}
+
+/// The statement rendered for the database it runs on (the database it names, or for an unnamed statement inside a
+/// transaction, the one the transaction is on), and its params as the driver binds them: PostgreSQL binds a list
+/// natively (`= ANY($1)`) and the MySQL / SQLite binders JSON-encode it, MySQL's numbers as
+/// [`mysql_value`](crate::value_codec::mysql_value) gives them.
+// @implements GEN-15, SQL-1, SQL-2
+pub(crate) fn prepared<'s>(
+    ctx: &ExecutionContext<'_, '_>,
+    sql: &'s str,
+    params: Vec<WireValue>,
+    intent: &StatementIntent,
+) -> Result<(FinalSql<'s>, Vec<Value>), SqlFailure> {
+    let mut values: Vec<Value> = params.into_iter().map(Value::from).collect();
+    let dialect = ctx.dialect(intent);
+    let rendered = final_sql(sql, dialect, &mut values);
+    if dialect == "mysql" {
+        for v in &mut values {
+            if let Value::Arr(items) = v {
+                (items.iter_mut()).for_each(|e| crate::value_codec::mysql_value(e, 1));
+            }
+        }
+    }
+    Ok((rendered, values))
+}
+
+/// The seam INTENT: a write goes to the writer / the tx connection, a read may go to a reader; `db` names the
+/// connection (`None` ⇒ the default).
+// @implements RW-1, GEN-6, CRUD-4
+pub(crate) fn statement_intent(write: bool, db: Option<String>) -> StatementIntent {
+    StatementIntent {
+        write,
+        db,
+        read: None,
+    }
+}
+
+/// Does the `keys` record read before the write ([`WrittenKeys::before`])?
+// @implements CRUD-4-1
+fn reads_before(keys: &WireRow) -> bool {
+    keys.entries
+        .iter()
+        .any(|(name, v)| name == "before" && *v != WireValue::Null)
+}
+
+/// The `keys` record of a write on MySQL as the connection runs it (leaves.ts `keysOf`): each read built and bound
+/// as the write is. The read before the write has the write's WHERE, its last part (`last`).
+// @implements CRUD-4-1, CRUD-3
+fn written_keys(
+    ctx: &ExecutionContext<'_, '_>,
+    mut keys: WireRow,
+    last: Option<WireRow>,
+    intent: &StatementIntent,
+) -> Result<WrittenKeys, SqlFailure> {
+    let read = |v: WireValue, last: Option<WireRow>| -> Result<Option<KeyRead>, SqlFailure> {
+        let Some(mut r) = opt_row(v) else {
+            return Ok(None);
+        };
+        let (sql, tail) = (text(arg(&mut r, "sql")), text(arg(&mut r, "tail")));
+        let (sql, params) = statement(&sql, list(arg(&mut r, "params")), last.map(|p| vec![p]))
+            .expect("the write ran with this part");
+        let mut full = sql.into_owned();
+        full.push_str(&tail);
+        let (rendered, params) = prepared(ctx, &full, params, intent)?;
+        let changed = matches!(rendered, FinalSql::Rendered(_)).then(|| rendered.to_string());
+        drop(rendered);
+        Ok(Some(KeyRead {
+            sql: changed.unwrap_or(full),
+            params,
+        }))
+    };
+    Ok(WrittenKeys {
+        id_column: string(arg(&mut keys, "idColumn")),
+        before: read(arg(&mut keys, "before"), last)?,
+        after: read(arg(&mut keys, "after"), None)?,
+        anchor_sql: string(arg(&mut keys, "anchorSql")),
+        counted: boolean(arg(&mut keys, "counted")),
+        skips_duplicate: boolean(arg(&mut keys, "skipsDuplicate")),
+        duplicates: read(arg(&mut keys, "duplicates"), None)?,
     })
 }
 
-/// Read the `db` field of the control record — the NAMED connection the statement runs on. A wire NULL
-/// ⇒ `None` ⇒ the DEFAULT connection; an ABSENT KEY is LOUD, exactly like every other field of a struct
-/// the generator wrote, because a name read as "no name" runs the statement against a DIFFERENT database
-/// than its model declares (#217). It is the only control field that is a bare nullable STRING rather
-/// than a struct, so it does not go through [`take_opt_row`].
-fn port_named_db(opts: &mut WireRow) -> Result<Option<String>, BehaviorError> {
-    match take_port(opts, "db")? {
-        WireValue::Null => Ok(None),
-        WireValue::Str(s) => Ok(Some(s.into_owned())),
-        other => Err(port_mismatch("db", "string", &other)),
+/// Fails when a statement read more rows than its cap (`None`: it has none). The cap surfaces
+/// as a `BehaviorError` because that is the leaf transport's ONE error channel, under its own stable code.
+pub(crate) fn check_cap(count: usize, guard: Option<&CapGuard>) -> Result<(), BehaviorError> {
+    let Some(g) = guard else { return Ok(()) };
+    let count = count as i64;
+    if count <= g.limit {
+        return Ok(());
     }
+    let relation = (!g.relation.is_empty()).then(|| g.relation.clone());
+    let exceeded = LimitExceededError::new(g.limit, count, g.model.clone(), relation);
+    let mut error = BehaviorError::new("LIMIT_EXCEEDED", exceeded.message.clone());
+    error.cause = Some(std::sync::Arc::new(exceeded));
+    Err(error)
 }
 
-/// A `{arr:'string'}` port — the ordered key-column TUPLE (`col` / `pk` / `fk`). Every element must be
-/// a wire string (a key column NAME); anything else is an ABI break, not a data case.
-fn port_strings(payload: &mut WireRow, name: &str) -> Result<Vec<String>, BehaviorError> {
-    port_list(payload, name)?
-        .into_iter()
-        .map(|c| match c {
-            WireValue::Str(s) => Ok(s.into_owned()),
-            other => Err(port_mismatch(name, "string element", &other)),
+/// The rows of a statement, checked against its cap and read as their declared column types.
+// @implements GEN-10, COL-8
+fn shaped(
+    mut rows: Vec<WireValue>,
+    guard: Option<CapGuard>,
+    cast: Option<&CastColumns>,
+) -> Result<Vec<WireValue>, BehaviorError> {
+    check_cap(rows.len(), guard.as_ref())?;
+    if let Some(cast) = cast {
+        cast_columns(&mut rows, cast);
+    }
+    Ok(rows)
+}
+
+/// The rows leaves' shared body: build the statement, render it, and read its rows through the central
+/// [`seam::execute`] seam on the AMBIENT context. `keys` is the `keys` record of a write on MySQL
+/// ([`WrittenKeys`]).
+// @implements GEN-15, RW-1
+pub(crate) fn read_rows(
+    sql: &str,
+    params: Vec<WireValue>,
+    opts: ExecOptions,
+    write: bool,
+    keys: Option<WireRow>,
+    site: MethodSite,
+) -> Result<Vec<WireValue>, BehaviorError> {
+    let db = opts.db.clone();
+    with_context_of(db.as_deref(), |ctx| {
+        if write {
+            check_write_allowed("WRITE", None, ctx.writes_in_transaction(), ctx.read_only())
+                .map_err(sql_failure_to_behavior_error)?;
+        }
+        if method_hooks_registered() {
+            return method_rows(ctx, sql, params, opts, write, keys, site);
+        }
+        rows_of(ctx, sql, params, opts, write, keys, |s, p, i| {
+            seam::execute(ctx, s, p, i)
         })
-        .collect()
+    })
 }
 
-// ── the DYNAMIC (SKIP) WHERE: assembled by the transport, at execution time (leaves.ts) ─────────────
-
-/// Assemble the effective (sql, params) from the dynamic-WHERE plan (leaves.ts
-/// `assembleDynamicWhere`): DROP the skipped fragments, join the survivors with ` AND `, and CONCATENATE
-/// the three pieces already in hand — the statement's HEAD (which ends at its WHERE region), the
-/// assembled clause, and the plan's tail. The params follow the same order: the head's, the survivors',
-/// the tail's.
-///
-/// Nothing is LOCATED here. The emitter's SELECT builder is what puts the WHERE in the statement, so it
-/// hands the boundary over on the plan (`lead` says whether the head already ends in a WHERE, `tail` /
-/// `tail_params` are what follows it) instead of leaving five transports to rediscover it by scanning: a
-/// scan took a NESTED statement's tail keyword for the outer statement's (#198), counted a QUOTED `?` the
-/// placeholder render skips (#202), and produced a byte offset that is not the same number in five
-/// languages. A plan whose fragments are all skipped leaves the emitted statement exactly as it was
-/// compiled (head + tail, no clause).
-fn assemble_dynamic_where(
-    head: &str,
-    head_params: Vec<WireValue>,
-    plan: DynamicWherePlan,
-) -> (String, Vec<WireValue>) {
-    let mut clause = String::new();
-    let mut params = head_params;
-    for f in plan.frags {
-        if f.skipped {
-            continue;
-        }
-        if clause.is_empty() {
-            clause.push(' ');
-            clause.push_str(&plan.lead);
-            clause.push(' ');
-        } else {
-            clause.push_str(" AND ");
-        }
-        clause.push_str(&f.sql);
-        params.extend(f.params);
-    }
-    params.extend(plan.tail_params);
-    (format!("{head}{clause}{}", plan.tail), params)
-}
-
-// ── execute_sql — the SOLE op-independent SQL transport ────────────────────────────────────────────
-
-/// The seam INTENT a statement's RUN MODE reduces to: a write mode PRESENT ⇒ a WRITE (the writer / tx
-/// connection), absent ⇒ a READ. It is the input
-/// [`connection_for`](crate::exec_context::ExecutionContext) routes on
-/// ([`crate::connection_routing::resolve_pool`]), and it is NOT the seam selector: the seam is chosen by
-/// `returning` (a RETURNING write runs on [`exec_context::execute`]), the CONNECTION by the statement's
-/// own mode. Conflating the two sent `INSERT … RETURNING` to the READ REPLICA (#207). Same rule in all
-/// five languages (TS `prepareSql`, go `ExecuteSQL`).
-///
-/// The NAMED database rides on the SAME intent, because `resolve_pool` resolves both together: it picks
-/// the named connection's reader/writer PAIR first, then the write/sticky split within it. `None` ⇒ the
-/// default connection, i.e. the intent every single-DB statement has always carried.
-fn statement_intent(write: Option<&WriteMode>, db: Option<&str>) -> StatementIntent {
-    StatementIntent {
-        write: write.is_some(),
-        db: db.map(str::to_string),
-    }
-}
-
-/// The SOLE SQL transport leaf (leaves.ts `executeSQL`). Binds `params` and runs `sql` through the
-/// central seam ([`exec_context::execute`] / [`exec_context::run`]) on the AMBIENT context — the ONLY
-/// connection contact. `opts.write` selects `run` (INSERT/UPDATE/DELETE) vs `execute` (SELECT / RETURNING)
-/// and, through [`statement_intent`], the READ/WRITE intent the connection is resolved from;
-/// a non-returning write returns a one-row `[{changes,lastInsertRowid}]` summary so the leaf output
-/// shape is uniform (a `List` of `Row`). `?`→`$N` is rendered here (the transport's placeholder SSoT,
-/// matching the TS `prepareSql`); an array param (a relation key set) rides as [`Value::Arr`], which
-/// the driver encodes per dialect (json_each / native array). The DYNAMIC (SKIP) WHERE
-/// ([`assemble_dynamic_where`]) is assembled FIRST — the final statement shape is only known here, so
-/// the `?`→`$N` render must follow it (CLAUDE.md §2). `opts.guard` is the RELATION runaway cap of a
-/// guarded relation child fetch (absent ⇒ uncapped): the raw rows are asserted against it here
-/// ([`crate::errors::LimitExceededError::check`]) because past [`group_children`] the graph is already
-/// nested. The whole control surface is ONE optional record, so ports ride in the payload as
-/// `{opts?, params, sql}` — a bounded read carries `sql` and `params` alone.
-pub fn execute_sql(mut payload: WireRow) -> Result<WireValue, BehaviorError> {
-    let params_port = port_list(&mut payload, "params")?;
-    let sql_port = port_string(&mut payload, "sql")?;
-    let opts = port_exec_options(&mut payload)?;
-    // Assemble the DYNAMIC (SKIP) WHERE FIRST when a plan is present: drop the skipped fragments and
-    // concatenate the statement's HEAD (which the `sql` port carries when there IS a plan), the surviving
-    // clause and the plan's tail — the effective statement the `?`→`$N` render (`finalize_sql`, below)
-    // then operates on. An ABSENT plan means `sql`/`params` are the WHOLE statement (pass-through).
-    let (sql, params) = match opts.where_plan {
-        None => (sql_port, params_port),
-        Some(plan) => assemble_dynamic_where(&sql_port, params_port, plan),
+/// The rows of a statement: build it, render it, and run it with `run` (the read seam, or the method hooks
+/// around it), then check them against the cap and read them as their declared column types.
+// @implements GEN-13
+pub(crate) fn rows_of(
+    ctx: &ExecutionContext<'_, '_>,
+    sql: &str,
+    params: Vec<WireValue>,
+    opts: ExecOptions,
+    write: bool,
+    keys: Option<WireRow>,
+    run: impl FnOnce(&str, &[Value], &StatementIntent) -> Result<Vec<WireValue>, SqlFailure>,
+) -> Result<Vec<WireValue>, BehaviorError> {
+    let last = match (&keys, &opts.parts) {
+        (Some(k), Some(parts)) if reads_before(k) => parts.last().cloned(),
+        _ => None,
     };
-    let ctx = current_context()?;
-    // A composite relation key set (a list whose elements are key TUPLES) binds as ONE JSON
-    // array-of-tuples string on EVERY dialect (#159) — PostgreSQL expands it server-side with
-    // `json_array_elements`, and its native array binder would otherwise hand the server an
-    // `int[][]` no cast can turn into json. Every other array is a list of SCALAR cells: PostgreSQL
-    // binds it natively (`= ANY($1)`) and the MySQL / SQLite binders already JSON-encode it. Same
-    // rule as TS `leaves.encodeParams`.
-    let mysql = ctx.driver().dialect() == "mysql";
-    let value_params: Vec<Value> = params
-        .iter()
-        .map(|p| {
-            let v = wire_to_value(p);
-            match &v {
-                Value::Arr(items) if matches!(items.first(), Some(Value::Arr(_))) => {
-                    Value::Str(crate::value_codec::array_param_json(items, mysql))
-                }
-                _ => v,
+    let Some((sql, params)) = statement(sql, params, opts.parts) else {
+        return Ok(Vec::new());
+    };
+    let mut intent = statement_intent(write, opts.db);
+    // The spec of the read: the plan of the keys of a MySQL write's rows, and the passthrough columns, whose bytes the
+    // driver reads as their base64 text. A statement with neither has none.
+    let returning = keys
+        .map(|k| written_keys(ctx, k, last, &intent))
+        .transpose()
+        .map_err(sql_failure_to_behavior_error)?;
+    let binary = opts
+        .cast
+        .as_ref()
+        .map_or_else(Vec::new, |c| c.passthroughs.clone());
+    let read = returning.is_some() || !binary.is_empty() || !opts.fields.is_empty();
+    intent.read = read.then_some(ReadSpec {
+        returning,
+        binary,
+        each: None,
+        numbers: opts.fields,
+    });
+    let (rendered, value_params) =
+        prepared(ctx, &sql, params, &intent).map_err(sql_failure_to_behavior_error)?;
+    let rows = run(&rendered, &value_params, &intent).map_err(sql_failure_to_behavior_error)?;
+    shaped(rows, opts.guard, opts.cast.as_ref())
+}
+
+/// [`read_rows`] with a method hook registered: the statement runs inside the hooks of its operation
+/// ([`in_method`]).
+// @implements GEN-13
+pub(crate) fn method_rows(
+    ctx: &ExecutionContext<'_, '_>,
+    sql: &str,
+    params: Vec<WireValue>,
+    mut opts: ExecOptions,
+    write: bool,
+    keys: Option<WireRow>,
+    site: MethodSite,
+) -> Result<Vec<WireValue>, BehaviorError> {
+    let (model, kind, ..) = split_call(site.call);
+    let kind = MethodKind::of(kind);
+    let count = kind == Some(MethodKind::Count);
+    let none = || {
+        if count {
+            vec![WireValue::Row(WireRow {
+                entries: vec![("count".into(), WireValue::Int(0))],
+            })]
+        } else {
+            Vec::new()
+        }
+    };
+    // The next of a count hook returns the count, as the TypeScript count does.
+    let rows = |r: &Vec<WireValue>| match r.first() {
+        Some(WireValue::Row(row)) if count => row
+            .entries
+            .iter()
+            .find_map(|(k, v)| match v {
+                WireValue::Int(n) if k == "count" => Some(*n as usize),
+                _ => None,
+            })
+            .unwrap_or(0),
+        _ => r.len(),
+    };
+    // A read of find, findOne or a relation runs inside the `query` hooks (result type `Vec<Row>`, as
+    // [`crate::middleware::raw_query`]'s), with the statement as built; what they return is its rows. findById and
+    // count run as an execute: no query hook runs around them.
+    let executes = count || kind == Some(MethodKind::FindById);
+    let run = |s: &str, p: &[Value], i: &StatementIntent| {
+        if write || executes {
+            return seam::execute(ctx, s, p, i);
+        }
+        let args = [Dyn::new(s.to_string()), Dyn::new(p.to_vec())];
+        run_method::<Vec<Row>>(
+            MethodKind::Query,
+            Dyn::new(model.to_string()),
+            |a| {
+                let (sql, params) = query_args(a)?;
+                seam::execute(ctx, sql, params, i).map(Row::from_wire)
+            },
+            &args,
+        )
+        .map(Row::into_wire)
+    };
+    let statement = (params, opts.parts.take());
+    in_method(
+        site,
+        statement,
+        none,
+        rows,
+        Some(|r| r),
+        |call, params, parts| {
+            let (mut opts, mut keys) = (opts.clone(), keys.clone());
+            opts.parts = parts;
+            if let (Some(call), Some(keys)) = (call, keys.as_mut()) {
+                call.statement().borrow().set_keys(keys);
             }
-        })
-        .collect();
-    // The placeholder style is a CONNECTION property, read off the ctx's driver (the spelling
-    // [`Driver::dialect`] documents for this seam).
-    let rendered = finalize_sql(&sql, &value_params, ctx.driver().dialect());
-    let intent = statement_intent(opts.write.as_ref(), opts.db.as_deref());
-    if opts.write.as_ref().is_some_and(|w| !w.returning) {
-        let info = exec_context::run(ctx, &rendered, &value_params, &intent)
+            let (sql, params) =
+                conditioned(call, site, sql, params, &mut opts.parts, keys.as_mut())?;
+            rows_of(ctx, &sql, params, opts, write, keys, run)
+        },
+    )
+}
+
+/// The `executeSQL` leaf, a READ (leaves.ts `executeSQL`): build the statement from `sql` and `opts.parts`,
+/// bind `params`, run it through the central seam on the AMBIENT context and return its rows. An array param (a
+/// relation key set) rides as [`Value::Arr`], which the driver encodes per dialect. `call` / `lead` / `at` /
+/// `params_at` are the per-kind middleware's constants ([`MethodSite`]).
+// @implements GEN-15, GEN-13
+pub fn execute_sql(
+    sql: &str,
+    params: Vec<WireValue>,
+    call: &str,
+    lead: &str,
+    at: i64,
+    params_at: i64,
+    opts: Option<WireRow>,
+) -> Result<Vec<WireValue>, BehaviorError> {
+    read_rows(
+        sql,
+        params,
+        opts.map(exec_options).unwrap_or_default(),
+        false,
+        None,
+        MethodSite {
+            call,
+            lead,
+            at,
+            params_at,
+        },
+    )
+}
+
+/// The `writeSQL` leaf: run the write through the central [`seam::run`] seam and return the number of
+/// rows it wrote.
+// @implements GEN-15, TX-9
+pub(crate) fn write_rows(
+    sql: &str,
+    params: Vec<WireValue>,
+    mut opts: ExecOptions,
+    site: MethodSite,
+) -> Result<i64, BehaviorError> {
+    let db = opts.db.clone();
+    with_context_of(db.as_deref(), |ctx| {
+        check_write_allowed("WRITE", None, ctx.writes_in_transaction(), ctx.read_only())
             .map_err(sql_failure_to_behavior_error)?;
-        // The affected-write summary row (uniform `items` output shape — TS `writeSummary`).
-        Ok(WireValue::List(WireList {
-            items: vec![WireValue::Row(WireRow {
+        if method_hooks_registered() {
+            let statement = (params, opts.parts.take());
+            return in_method(
+                site,
+                statement,
+                || 0,
+                |n| *n as usize,
+                None,
+                |call, params, parts| {
+                    let mut opts = opts.clone();
+                    opts.parts = parts;
+                    let (sql, params) =
+                        conditioned(call, site, sql, params, &mut opts.parts, None)?;
+                    changes_of(ctx, &sql, params, opts)
+                },
+            );
+        }
+        changes_of(ctx, sql, params, opts)
+    })
+}
+
+/// [`write_rows`] with its options as a record.
+pub fn write_sql(
+    sql: &str,
+    params: Vec<WireValue>,
+    call: &str,
+    lead: &str,
+    at: i64,
+    params_at: i64,
+    opts: Option<WireRow>,
+) -> Result<i64, BehaviorError> {
+    let site = MethodSite {
+        call,
+        lead,
+        at,
+        params_at,
+    };
+    write_rows(
+        sql,
+        params,
+        opts.map(exec_options).unwrap_or_default(),
+        site,
+    )
+}
+
+/// The number of rows a write wrote: build it, render it, and run it through the central run seam.
+// @implements GEN-13
+fn changes_of(
+    ctx: &ExecutionContext<'_, '_>,
+    sql: &str,
+    params: Vec<WireValue>,
+    opts: ExecOptions,
+) -> Result<i64, BehaviorError> {
+    let Some((sql, params)) = statement(sql, params, opts.parts) else {
+        return Ok(0);
+    };
+    let intent = statement_intent(true, opts.db);
+    let (rendered, value_params) =
+        prepared(ctx, &sql, params, &intent).map_err(sql_failure_to_behavior_error)?;
+    let info =
+        seam::run(ctx, &rendered, &value_params, &intent).map_err(sql_failure_to_behavior_error)?;
+    Ok(info.changes)
+}
+
+/// The `writeReturningSQL` leaf: run the write through the row seam and return the rows it wrote — those of its
+/// RETURNING (`keys` is `None`), or what `keys` says on MySQL, which has no RETURNING ([`WrittenKeys`]).
+// @implements CRUD-4-1
+#[allow(clippy::too_many_arguments)]
+pub fn write_returning_sql(
+    sql: &str,
+    params: Vec<WireValue>,
+    keys: Option<WireRow>,
+    call: &str,
+    lead: &str,
+    at: i64,
+    params_at: i64,
+    opts: Option<WireRow>,
+) -> Result<Vec<WireValue>, BehaviorError> {
+    read_rows(
+        sql,
+        params,
+        opts.map(exec_options).unwrap_or_default(),
+        true,
+        keys,
+        MethodSite {
+            call,
+            lead,
+            at,
+            params_at,
+        },
+    )
+}
+
+// ── The method hooks: a statement of the generated code inside the hooks of its operation ───────────
+
+/// The operation a statement of the generated code belongs to (`"User.find"`; `""` for a relation read) and where
+/// a condition a method hook adds goes: after the word `lead`, at byte `at` of the statement, after its first
+/// `params_at` params. A statement with parts takes it in its last part, the WHERE.
+// @implements GEN-13
+#[derive(Clone, Copy)]
+pub(crate) struct MethodSite<'s> {
+    pub(crate) call: &'s str,
+    pub(crate) lead: &'s str,
+    pub(crate) at: i64,
+    pub(crate) params_at: i64,
+}
+
+/// Run `statement` inside the hooks of the operation of `site` ([`run_method`] with result type `usize`): the
+/// hooks get the model's name and one argument, the [`MethodCall`], and `statement` gets that call (`None` for a relation read,
+/// which belongs to no operation) and the params and the parts with the values they set. `own` is the rows of a `T` that has
+/// them, which a hook reads and replaces. `rows` counts what it
+/// yields, and `none` is what the leaf returns when a hook does not call next.
+// @implements GEN-13
+fn in_method<T>(
+    site: MethodSite,
+    (params, parts): (Vec<WireValue>, Option<Vec<WireRow>>),
+    none: impl Fn() -> T,
+    rows: impl Fn(&T) -> usize,
+    own: Option<fn(&mut T) -> &mut Vec<WireValue>>,
+    statement: impl Fn(
+        Option<&MethodCall>,
+        Vec<WireValue>,
+        Option<Vec<WireRow>>,
+    ) -> Result<T, BehaviorError>,
+) -> Result<T, BehaviorError> {
+    let Some(call) = MethodCall::of_call(site.call) else {
+        return statement(None, params, parts);
+    };
+    let (kind, model) = (call.kind(), Dyn::new(call.model().to_string()));
+    call.statement()
+        .borrow_mut()
+        .begin(params, parts, own.is_none());
+    let args = [Dyn::new(call)];
+    let call: &MethodCall = args[0].downcast_ref().expect("made above");
+    let out = RefCell::new(None);
+    let hooked = run_method::<usize>(
+        kind,
+        model,
+        |_| {
+            if let Some(why) = call.statement().borrow().failed() {
+                return Err(middleware_failure(why));
+            }
+            let (params, parts) = call.statement().borrow().statement();
+            let mut r = statement(Some(call), params, parts);
+            let n = r.as_ref().map_or(0, &rows);
+            if let (Ok(r), Some(own)) = (&mut r, own) {
+                let rows = std::mem::take(own(r));
+                call.statement().borrow_mut().gave(rows);
+            }
+            let failed = r
+                .as_ref()
+                .err()
+                .map(|e| middleware_failure(e.message.clone()));
+            *out.borrow_mut() = Some(r);
+            failed.map_or(Ok(n), Err)
+        },
+        &args,
+    );
+    let (mut found, ran) = match (hooked, out.into_inner()) {
+        (Err(_), Some(Err(e))) => return Err(e),
+        (Err(e), _) => return Err(sql_failure_to_behavior_error(e)),
+        (Ok(_), Some(Ok(v))) => (v, true),
+        (Ok(_), _) => (none(), false),
+    };
+    let mut set = call.statement().borrow_mut();
+    if let Some(why) = set.failed() {
+        return Err(sql_failure_to_behavior_error(middleware_failure(why)));
+    }
+    if let (Some(own), Some(rows)) = (own, set.take_rows(ran)) {
+        *own(&mut found) = rows;
+    }
+    Ok(found)
+}
+
+// @implements GEN-13
+fn middleware_failure(message: String) -> SqlFailure {
+    SqlFailure {
+        wrapped: None,
+        kind: "middleware_error".into(),
+        policy: "fail".into(),
+        sqlite_code: None,
+        message,
+    }
+}
+
+/// The statement with the conditions of `call` at its WHERE, joined with AND: one item more in its last part
+/// when it has parts, else at `site`. Their params bind where their text goes. On MySQL, the read of the keys
+/// before the write (`keys`) ends where the write's WHERE does, so it takes them at its end; with parts, it
+/// reads the write's last part, the one they are in.
+// @implements GEN-13
+fn conditioned(
+    call: Option<&MethodCall>,
+    site: MethodSite,
+    sql: &str,
+    mut params: Vec<WireValue>,
+    parts: &mut Option<Vec<WireRow>>,
+    keys: Option<&mut WireRow>,
+) -> Result<(String, Vec<WireValue>), BehaviorError> {
+    let Some((call, (cond, cond_params))) = call.and_then(|c| Some((c, c.conditions()?))) else {
+        return Ok((sql.to_string(), params));
+    };
+    let no_where = || {
+        sql_failure_to_behavior_error(middleware_failure(format!(
+            "litedbmodel middleware: {} has no WHERE to add a condition to",
+            site.call
+        )))
+    };
+    if matches!(call.kind(), MethodKind::Create | MethodKind::CreateMany) {
+        return Err(no_where());
+    }
+    let cond_params: Vec<WireValue> = cond_params.into_iter().map(WireValue::from).collect();
+    match parts.as_mut().and_then(|p| p.last_mut()) {
+        Some(last) => {
+            let where_part = last.entries.iter().any(|(k, v)| {
+                k == "lead" && matches!(v, WireValue::Str(l) if l == " WHERE " || l == " AND ")
+            });
+            if !where_part {
+                return Err(no_where());
+            }
+            let item = WireValue::Row(WireRow {
                 entries: vec![
-                    ("changes".into(), WireValue::int(info.changes)),
+                    ("skipped".into(), WireValue::Bool(false)),
+                    ("sql".into(), WireValue::Str(cond.into())),
                     (
-                        "lastInsertRowid".into(),
-                        WireValue::int(info.last_insert_rowid),
+                        "params".into(),
+                        WireValue::List(WireList { items: cond_params }),
                     ),
                 ],
-            })],
-        }))
-    } else {
-        // The driver materialized the rows DIRECTLY as `WireValue` (one pass) — return them verbatim
-        // as the leaf's `List` output. NO second per-cell pass (the retired `value_to_wire` map): the
-        // read path never boxes into bc's `Value`.
-        let rows = exec_context::execute(ctx, &rendered, &value_params, &intent)
-            .map_err(sql_failure_to_behavior_error)?;
-        // The RELATION runaway guard, on the RAW child rows — the only point they are visible (past
-        // `group_children` the graph is already nested) and the reason the cap rides on this transport.
-        // The comparison + the byte-identical message come from the shared
-        // [`crate::errors::LimitExceededError::check`] SSoT, so this path cannot drift from the TS
-        // reference. It surfaces as a `BehaviorError` because that is the leaf transport's ONE error
-        // channel (the same way a `SqlFailure` does), under its own stable code.
-        if let Some(g) = opts.guard {
-            crate::errors::LimitExceededError::check(
-                g.limit,
-                rows.len() as i64,
-                crate::errors::LIMIT_CONTEXT_RELATION,
-                g.model,
-                Some(g.relation),
-            )
-            .map_err(|e| BehaviorError::new("LIMIT_EXCEEDED", e.message))?;
+            });
+            match last.entries.iter_mut().find(|(k, _)| k == "items") {
+                Some((_, WireValue::List(items))) => items.items.push(item),
+                _ => unreachable!("declared a list"),
+            }
+            Ok((sql.to_string(), params))
         }
-        Ok(WireValue::List(WireList { items: rows }))
+        None if site.lead.is_empty() => Err(no_where()),
+        None => {
+            let place = |sql: &str, params: &mut Vec<WireValue>, at: usize, n: usize| {
+                params.splice(n..n, cond_params.iter().cloned());
+                format!("{}{}{cond}{}", &sql[..at], site.lead, &sql[at..])
+            };
+            let before = keys
+                .and_then(|k| field_mut(k, "before"))
+                .and_then(|v| match v {
+                    WireValue::Row(r) => Some(r),
+                    _ => None,
+                });
+            if let Some(before) = before {
+                let (WireValue::Str(text), WireValue::List(read)) =
+                    (arg(before, "sql"), arg(before, "params"))
+                else {
+                    unreachable!("declared a string and a list")
+                };
+                let mut read = read.items;
+                let (at, n) = (text.len(), read.len());
+                let text = place(&text, &mut read, at, n);
+                before
+                    .entries
+                    .push(("sql".into(), WireValue::Str(text.into())));
+                before
+                    .entries
+                    .push(("params".into(), WireValue::List(WireList { items: read })));
+            }
+            let (at, n) = (site.at as usize, site.params_at as usize);
+            let sql = place(sql, &mut params, at, n);
+            Ok((sql, params))
+        }
     }
 }
 
-// ── pluck_keys — rows + column → the deduped key array (the `= ANY($1)` batch key set) ──────────────
-
-/// Extract the deduped, non-null key array from `rows[col]` — the batch key set a relation child
-/// fetch binds to `WHERE fk = ANY($1)` / `json_each(?)`. Insertion order preserved; a null/absent key
-/// is dropped (no partial keys). Dedupe is the shared grouping core ([`crate::grouping::dedupe_key_tuples`])
-/// — the SAME SSoT the runtime relation path uses (no duplicated grouping). `col` is the ordered
-/// parent-key column TUPLE (single-key → 1 column; composite → the tuple): single-key emits a flat
-/// scalar key array (`json_each` scalar `value`), composite emits an array-of-tuples (`json_each`
-/// per-ordinal `$[i]`) — the SAME shape `relation.ts bindKeys` produces for the MySQL/SQLite JSON
-/// param. Ports ride in the payload as `{col, rows}`.
-pub fn pluck_keys(mut payload: WireRow) -> Result<WireValue, BehaviorError> {
-    let col_port = port_strings(&mut payload, "col")?;
-    let rows_port = port_list(&mut payload, "rows")?;
-    let (col, rows): (&[String], &[WireValue]) = (&col_port, &rows_port);
-    // The grouping core keys DIRECTLY on `WireValue` — no `WireValue`→`Value` conversion (the read path
-    // never boxes into bc's `Value`). `col` is the ordered key-column tuple (an owned `Vec<String>`).
-    let tuples = crate::grouping::dedupe_key_tuples(rows, col);
-    let keys: Vec<WireValue> = if col.len() == 1 {
-        tuples.into_iter().map(|mut t| t.remove(0)).collect()
-    } else {
-        tuples
-            .into_iter()
-            .map(|t| WireValue::List(WireList { items: t }))
-            .collect()
-    };
-    Ok(WireValue::List(WireList { items: keys }))
+/// The field `name` of a record, to change in place.
+// @implements GEN-12-3, GEN-12-4
+pub(crate) fn field_mut<'r>(row: &'r mut WireRow, name: &str) -> Option<&'r mut WireValue> {
+    row.entries
+        .iter_mut()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v)
 }
 
-// ── group_children — parents + flat children → each parent with its children nested ────────────────
+// ── run_in_transaction / run_with_writer — the leaves that take the body as a function ─────────────
+//
+// Each yields `Ok(the body's last result)` — the body's failure unchanged inside it — and `Err` only for
+// a failure of the transaction itself (BEGIN, COMMIT, the connection).
 
-/// Distribute a flat `children` list onto `parents` by matching `child[fk]` to `parent[pk]`, nesting
-/// the result under `into`. `single == true` (belongsTo/hasOne) nests the one matching child (or
-/// null); otherwise (hasMany) nests the child list (`[]` when none). Grouping is the shared core
-/// ([`crate::grouping::group_by_key`] / [`crate::grouping::attach_to_parent`]) — the SAME SSoT the
-/// runtime relation path uses (no duplicated grouping). `pk`/`fk` are the ordered parent/child key-
-/// column TUPLES (single-key → 1 column; composite → the tuple) — the core keys on the WHOLE tuple
-/// identity, so a composite relation nests by the full key (no scalar-collapse cartesian). Each parent
-/// is MOVED through: the transport owns its payload, so the nesting key is written onto the parent row
-/// itself and that row IS the output element — no row, and no cell, is copied at any level. Ports ride
-/// in the payload as `{children, fk, into, parents, pk, single}`.
-pub fn group_children(mut payload: WireRow) -> Result<WireValue, BehaviorError> {
-    let children_port = port_list(&mut payload, "children")?;
-    let fk_port = port_strings(&mut payload, "fk")?;
-    let into_port = port_string(&mut payload, "into")?;
-    let parents_port = port_list(&mut payload, "parents")?;
-    let pk_port = port_strings(&mut payload, "pk")?;
-    let single = port_bool(&mut payload, "single")?;
-    let (fk, into, pk): (&[String], &str, &[String]) = (&fk_port, &into_port, &pk_port);
-    // The grouping core keys DIRECTLY on `WireValue` (no `WireValue`↔`Value` conversion) and OWNS the
-    // children: each is moved into its bucket, and the bucket is moved into the parent it belongs to. No
-    // row is copied.
-    let mut by_key = crate::grouping::group_by_key(children_port, fk);
-    // Resolve the parent `pk` indices + the `into` insert position ONCE (all parents share column
-    // order) — the per-parent path then carries NO index scan, even when `parents` is a large nested
-    // relation level (a 3-level chain groups the middle level as parents too).
-    let pk_idx = crate::grouping::resolve_key_indices(&parents_port, pk);
-    // How many parents claim each key: the last claimant MOVES its bucket, an earlier one clones (so
-    // parents sharing a key all still get the children).
-    let mut remaining = crate::grouping::count_parent_keys(&parents_port, pk, &pk_idx);
-    let into_pos = parents_port.iter().find_map(|p| match p {
-        WireValue::Row(r) => r.entries.iter().position(|(k, _)| k == into),
-        _ => None,
-    });
-    // The nesting key is the SAME for every parent, so it is interned ONCE per call and every parent
-    // takes a `Cow::Borrowed` copy of it. Spelling it `into.to_string()` per parent allocated a String
-    // per parent PER LEVEL — the last per-parent allocation left once the row itself stopped being
-    // copied. Interning is also why this is hoisted: the interner takes a lock, so calling it per
-    // parent would cost more than the String it saves.
-    let into_key: std::borrow::Cow<'static, str> =
-        std::borrow::Cow::Borrowed(crate::driver::intern_wire_key(into));
-    let out: Vec<WireValue> = parents_port
-        .into_iter()
-        .map(|p| {
-            let nested = crate::grouping::attach_to_parent(
-                &p,
-                pk,
-                &pk_idx,
-                &mut by_key,
-                &mut remaining,
-                single,
-            );
-            match p {
-                // {...p, [into]: nested}: the parent is MOVED — set an existing `into` in place (keeps
-                // its position) or append a new one, then hand the SAME row back out.
-                //
-                // Copying it is what the other four languages never did: go's `withOwnKeyWire` copies a
-                // field slice whose cells are references, TS/python spread object references, and php
-                // `clone` is shallow — only rust's `Vec<(Cow, WireValue)>::clone()` is RECURSIVE, so
-                // "the TS spread" deep-copied every cell (a heap copy per string) of every parent, at
-                // every relation level. It is not needed to keep the input unmutated either: `port_list`
-                // MOVED the parents out of a payload this transport owns by value, so no caller can
-                // observe them again.
-                WireValue::Row(mut r) => {
-                    match into_pos {
-                        Some(i) if r.entries.get(i).is_some_and(|(k, _)| k == into) => {
-                            r.entries[i].1 = nested
-                        }
-                        _ => r.entries.push((into_key.clone(), nested)),
-                    }
-                    WireValue::Row(r)
-                }
-                // Records are rows by contract (SQL rows); a non-row passes through untouched.
-                other => other,
+/// The `withWriter` leaf: [`crate::DBModel::with_writer`] for the database named `db` (`None` ⇒ the default).
+// @implements GEN-3, RW-3
+pub fn run_with_writer<T>(
+    body: impl Fn() -> Result<T, BehaviorError>,
+    db: Option<&str>,
+) -> Result<Result<T, BehaviorError>, BehaviorError> {
+    crate::db_model::with_writer_on(db, body)
+}
+
+// ── the value leaves ──────────────────────────────────────────────────────────────────────────────
+
+/// The `now` leaf: the current time in UTC, as ISO 8601 text with milliseconds and `Z`.
+// @implements GEN-4-1
+pub fn now() -> Result<String, BehaviorError> {
+    Ok(chrono::Utc::now()
+        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string())
+}
+
+/// The `dateText` leaf: `time` (ISO 8601 text) as `localDate` / `utcDate` (`YYYY-MM-DD`) or `localTime`
+/// (`YYYY-MM-DD HH:MM:SS.mmm`). A time without an offset is local.
+// @implements GEN-4-1, SEC-4
+pub fn date_text(time: &str, form: &str) -> Result<String, BehaviorError> {
+    use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Utc};
+    let bad = |what: &str| BehaviorError::new("BAD_TIME", format!("litedbmodel dateText: {what}"));
+    let at: DateTime<Utc> = match DateTime::parse_from_rfc3339(time) {
+        Ok(t) => t.with_timezone(&Utc),
+        Err(_) => {
+            let naive = NaiveDateTime::parse_from_str(time, "%Y-%m-%dT%H:%M:%S%.f")
+                .map_err(|_| bad("expected ISO 8601 text, got a string of another form"))?;
+            Local
+                .from_local_datetime(&naive)
+                .earliest()
+                .ok_or_else(|| bad("not a local time"))?
+                .with_timezone(&Utc)
+        }
+    };
+    match form {
+        "utcDate" => Ok(at.format("%Y-%m-%d").to_string()),
+        "localDate" => Ok(at.with_timezone(&Local).format("%Y-%m-%d").to_string()),
+        "localTime" => Ok(at
+            .with_timezone(&Local)
+            .format("%Y-%m-%d %H:%M:%S%.3f")
+            .to_string()),
+        _ => Err(bad(&format!("unknown form {form:?}"))),
+    }
+}
+
+/// The `pageCount` leaf: `count`, the value of a `LIMIT` or an `OFFSET` (`clause`). A negative one fails, before its
+/// statement is sent.
+// @implements COND-3
+pub fn page_count(clause: &str, count: i64) -> Result<i64, BehaviorError> {
+    if count < 0 {
+        return Err(BehaviorError::new(
+            "BAD_PAGE",
+            format!("{clause} must be a non-negative integer (got number)"),
+        ));
+    }
+    Ok(count)
+}
+
+/// The `numberText` leaf: a number as JavaScript writes it.
+// @implements COND-12, GEN-4
+pub fn number_text(value: f64) -> Result<String, BehaviorError> {
+    let size = value.abs();
+    Ok(if value == 0.0 {
+        "0".to_string()
+    } else if !value.is_finite() {
+        value.to_string().replace("inf", "Infinity")
+    } else {
+        // Of two texts of the fewest digits that are as near to it, JavaScript has the one that ends in an even digit, and
+        // `{:e}` the greater one. With the number of digits given, Rust has the even one too.
+        let mut text = format!("{value:e}");
+        let digits = text.split('e').next().map_or(0, str::len) - usize::from(value < 0.0);
+        let even = format!("{value:.*e}", digits.saturating_sub(2));
+        if even.parse() == Ok(value) {
+            text = even;
+        }
+        if !(1e-6..1e21).contains(&size) {
+            text.replace('e', if size < 1.0 { "e" } else { "e+" })
+        } else {
+            plain(&text)
+        }
+    })
+}
+
+/// `text`, as `{:e}` writes it, without the exponent.
+// @implements COND-12, GEN-4
+fn plain(text: &str) -> String {
+    let (mantissa, exponent) = text.split_once('e').unwrap_or((text, "0"));
+    let exponent: i32 = exponent.parse().unwrap_or(0);
+    let (sign, digits) = match mantissa.strip_prefix('-') {
+        Some(rest) => ("-", rest.replace('.', "")),
+        None => ("", mantissa.replace('.', "")),
+    };
+    let point = exponent + 1; // where the decimal point goes in `digits`
+    if point <= 0 {
+        let zeros = "0".repeat(point.unsigned_abs() as usize);
+        return format!("{sign}0.{zeros}{digits}");
+    }
+    let point = point as usize;
+    if digits.len() <= point {
+        format!("{sign}{digits:0<point$}")
+    } else {
+        format!("{sign}{}.{}", &digits[..point], &digits[point..])
+    }
+}
+
+/// The `fractionKey` leaf: the text of a DECIMAL or a time in a key, as the database compares it: without the zeros its
+/// column writes at the end of the fraction.
+// @implements REL-1
+pub fn fraction_key(text: &str) -> Result<String, BehaviorError> {
+    Ok(fraction_key_of(text))
+}
+
+/// [`fraction_key`] of a column of a row.
+// @implements REL-1
+pub fn fraction_key_of(text: &str) -> String {
+    let Some(point) = text.rfind('.') else {
+        return text.to_string();
+    };
+    let digits = text[point + 1..]
+        .bytes()
+        .take_while(u8::is_ascii_digit)
+        .count();
+    let (fraction, rest) = text[point + 1..].split_at(digits);
+    let kept = fraction.trim_end_matches('0');
+    let point = if kept.is_empty() { "" } else { "." };
+    [
+        &text[..text.len() - digits - rest.len() - 1],
+        point,
+        kept,
+        rest,
+    ]
+    .concat()
+}
+
+/// The `hexText` leaf: the bytes of a base64 text, in hex.
+// @implements GEN-12-5
+pub fn hex_text(base64: &str) -> Result<String, BehaviorError> {
+    use std::fmt::Write as _;
+    let bytes = crate::cast::bytes_of_base64(base64).ok_or_else(|| {
+        BehaviorError::new(
+            "BAD_BYTES",
+            "litedbmodel hexText: expected base64 text, got a string of another form",
+        )
+    })?;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    Ok(out)
+}
+
+/// The `likeText` leaf: `\` before each `%`, `_` and `\`, then `%` before it when `front` and after it when `back`.
+// @implements COND-4
+pub fn like_text(text: &str, front: bool, back: bool) -> Result<String, BehaviorError> {
+    let mut out = String::with_capacity(text.len() + 2);
+    if front {
+        out.push('%');
+    }
+    for c in text.chars() {
+        if matches!(c, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    if back {
+        out.push('%');
+    }
+    Ok(out)
+}
+
+// @implements GEN-12-3, GEN-12-4
+pub(crate) fn omit_null(value: &mut WireValue, path: &str) {
+    match value {
+        WireValue::List(list) => list.items.iter_mut().for_each(|item| omit_null(item, path)),
+        WireValue::Row(row) => {
+            let (name, rest) = path
+                .split_once('.')
+                .map_or((path, None), |(name, rest)| (name, Some(rest)));
+            let Some(at) = row.entries.iter().position(|(key, _)| key == name) else {
+                return;
+            };
+            match rest {
+                Some(rest) => omit_null(&mut row.entries[at].1, rest),
+                None if row.entries[at].1 == WireValue::Null => drop(row.entries.remove(at)),
+                None => {}
             }
-        })
-        .collect();
-    Ok(WireValue::List(WireList { items: out }))
+        }
+        _ => {}
+    }
 }
 
 #[cfg(test)]
@@ -755,8 +1159,33 @@ mod tests {
     // The tests drive concrete drivers (`SqliteDriver`) directly, so they need the trait in scope;
     // the transport itself only ever holds a `dyn Driver` behind the ctx (#215 removed its last
     // `impl Driver`).
+    use crate::cell::WireList;
     use crate::driver::Driver;
 
+    // The tests write a leaf call's arguments as named fields (`payload`); these call the leaves with
+    // them in declaration order and hand the result back as one wire list, the shape the tests compare.
+    fn exec_payload(mut p: WireRow) -> Result<WireValue, BehaviorError> {
+        let sql = text(arg(&mut p, "sql"));
+        let params = list(arg(&mut p, "params"));
+        let Some(mut record) = p.take("opts").and_then(opt_row) else {
+            return execute_sql(&sql, params, "", "", 0, 0, None).map(wlist);
+        };
+        // `leaf` is which statement leaf the test calls, not a field of the record: `Null` ⇒ the read,
+        // `{returning}` ⇒ a write (one with `returning` yields its rows). The number of rows a write wrote is
+        // handed back as one `{changes}` row, the shape the tests compare.
+        let returning = record
+            .take("leaf")
+            .and_then(opt_row)
+            .map(|mut w| boolean(arg(&mut w, "returning")));
+        match returning {
+            None => execute_sql(&sql, params, "", "", 0, 0, Some(record)).map(wlist),
+            Some(true) => {
+                write_returning_sql(&sql, params, None, "", "", 0, 0, Some(record)).map(wlist)
+            }
+            Some(false) => write_sql(&sql, params, "", "", 0, 0, Some(record))
+                .map(|n| wlist(vec![wrow(&[("changes", WireValue::int(n))])])),
+        }
+    }
     // The ports of ONE leaf call, named — the shape every payload in these tests is assembled as.
     type Ports<'a> = Vec<(&'a str, WireValue)>;
 
@@ -786,13 +1215,13 @@ mod tests {
     fn wlist(items: Vec<WireValue>) -> WireValue {
         WireValue::List(WireList { items })
     }
-    // The `opts` control record port — the `ExecOptions` record the covered runner assembles: how to run
-    // the statement plus its two optional control structs (`WireValue::Null` ⇒ the record's null field,
-    // which is how ABSENCE is spelled now that nothing is positional). A plain READ omits the port.
+    // The `opts` control record port — the `ExecOptions` record the covered runner assembles — and `leaf`, which
+    // statement leaf the test calls ([`exec_payload`]). `WireValue::Null` ⇒ the record's null field. A plain
+    // READ omits the port.
     fn opts(
         db: WireValue,
-        write: WireValue,
-        where_dynamic: WireValue,
+        leaf: WireValue,
+        parts: WireValue,
         guard: WireValue,
     ) -> (&'static str, WireValue) {
         (
@@ -800,26 +1229,18 @@ mod tests {
             wrow(&[
                 ("db", db),
                 ("guard", guard),
-                ("whereDynamic", where_dynamic),
-                ("write", write),
+                ("parts", parts),
+                ("cast", WireValue::Null),
+                ("leaf", leaf),
             ]),
         )
     }
-    // The `write` field's WriteMode row — a write, and whether it yields rows. A READ passes
-    // `WireValue::Null` instead, so a read cannot carry a `returning` of its own (#206).
+    // A write leaf, and whether it yields rows. A READ passes `WireValue::Null` instead.
     fn write_mode(returning: bool) -> WireValue {
         wrow(&[("returning", WireValue::Bool(returning))])
     }
-    // A key-column tuple port (`col`/`pk`/`fk`) — the ordered column names as wire strings.
-    fn cols(c: &[&str]) -> WireValue {
-        wlist(
-            c.iter()
-                .map(|s| WireValue::Str((*s).to_string().into()))
-                .collect(),
-        )
-    }
-    // ── with_ambient_transaction atomicity (#142): Ok → COMMIT (all rows persist), Err → ROLLBACK
     //    (NO rows persist). Proves the tx boundary the covered runner relies on is genuinely atomic. ──
+    // @verifies TX-10
     #[test]
     fn tx_commits_on_ok_and_rolls_back_on_err() {
         use crate::driver::SqliteDriver;
@@ -828,7 +1249,7 @@ mod tests {
         ])
         .unwrap();
         let ins = |id: i64, v: &str| -> Result<(), BehaviorError> {
-            execute_sql(payload(vec![
+            exec_payload(payload(vec![
                 opts(
                     WireValue::Null,
                     write_mode(false),
@@ -864,7 +1285,7 @@ mod tests {
         };
 
         // Ok body: two inserts on the tx connection → COMMIT → both rows persist.
-        with_ambient_transaction(&exec_context::for_driver(&d), || {
+        with_ambient_transaction(&seam::for_driver(&d), || {
             ins(1, "a")?;
             ins(2, "b")?;
             Ok(())
@@ -878,7 +1299,7 @@ mod tests {
 
         // Err body: insert row 3 then fail mid-tx → ROLLBACK → row 3 must NOT persist (still 2 rows).
         let outcome: Result<(), BehaviorError> =
-            with_ambient_transaction(&exec_context::for_driver(&d), || {
+            with_ambient_transaction(&seam::for_driver(&d), || {
                 ins(3, "c")?; // this write is issued inside the tx…
                 Err(BehaviorError::new("BOOM", "mid-tx failure")) // …then the body errors → rollback
             });
@@ -890,154 +1311,15 @@ mod tests {
         );
     }
 
-    // Single-key pluck emits a FLAT scalar key array (json_each scalar `value`).
-    #[test]
-    fn pluck_single_key_is_flat_scalars() {
-        let rows = vec![
-            wrow(&[("id", WireValue::int(2))]),
-            wrow(&[("id", WireValue::int(1))]),
-            wrow(&[("id", WireValue::int(2))]),
-        ];
-        let out = pluck_keys(payload(vec![("col", cols(&["id"])), ("rows", wlist(rows))])).unwrap();
-        let ks = items(&out);
-        assert_eq!(ks.len(), 2); // deduped, order preserved
-        assert!(matches!(&ks[0], WireValue::Int(2)));
-        assert!(!matches!(&ks[0], WireValue::List(_))); // scalar, NOT a 1-tuple
-    }
-
-    // Composite pluck emits an array-of-TUPLES (json_each per-ordinal `$[i]`).
-    #[test]
-    fn pluck_composite_key_is_tuples() {
-        let rows = vec![
-            wrow(&[
-                ("tenant_id", WireValue::int(1)),
-                ("user_id", WireValue::int(9)),
-            ]),
-            wrow(&[
-                ("tenant_id", WireValue::int(1)),
-                ("user_id", WireValue::int(9)),
-            ]), // dup tuple
-            wrow(&[
-                ("tenant_id", WireValue::int(1)),
-                ("user_id", WireValue::int(8)),
-            ]),
-        ];
-        let out = pluck_keys(payload(vec![
-            ("col", cols(&["tenant_id", "user_id"])),
-            ("rows", wlist(rows)),
-        ]))
-        .unwrap();
-        let ks = items(&out);
-        assert_eq!(ks.len(), 2); // deduped on the whole tuple
-        assert_eq!(items(&ks[0]).len(), 2); // each key is a 2-element tuple
-    }
-
-    #[test]
-    fn grouping_the_same_parents_twice_under_one_key_yields_two_graphs() {
-        let id = |n| ("id", WireValue::Int(n));
-        let post = |author, t: &str| {
-            wrow(&[
-                ("author_id", WireValue::Int(author)),
-                ("t", WireValue::Str(t.to_string().into())),
-            ])
-        };
-        let parents = wlist(vec![wrow(&[id(1)]), wrow(&[id(2)])]);
-        let posts = |children: Vec<WireValue>| {
-            group_children(payload(vec![
-                ("children", wlist(children)),
-                ("fk", wlist(vec![WireValue::Str("author_id".into())])),
-                ("into", WireValue::Str("posts".into())),
-                ("parents", parents.clone()),
-                ("pk", wlist(vec![WireValue::Str("id".into())])),
-                ("single", WireValue::Bool(false)),
-            ]))
-            .expect("group_children")
-        };
-        let user = |n, posts: Vec<WireValue>| wrow(&[id(n), ("posts", wlist(posts))]);
-        let first = posts(vec![post(1, "a")]);
-        let second = posts(vec![post(1, "b"), post(2, "c")]);
-        let shown = |w: &WireValue| crate::value_codec::compact_value(&wire_to_value(w));
-        assert_eq!(
-            shown(&first),
-            shown(&wlist(vec![user(1, vec![post(1, "a")]), user(2, vec![])]))
-        );
-        assert_eq!(
-            shown(&second),
-            shown(&wlist(vec![
-                user(1, vec![post(1, "b")]),
-                user(2, vec![post(2, "c")])
-            ]))
-        );
-        assert_eq!(
-            shown(&parents),
-            shown(&wlist(vec![wrow(&[id(1)]), wrow(&[id(2)])]))
-        );
-    }
-
-    // group_children keyed on a COMPOSITE tuple nests by the FULL key — NOT a cartesian cross. A parent
-    // (t=1,u=9) must receive only its (t=1,u=9) child, never the (t=1,u=8) one (which a `''`-collapse or
-    // first-column-only key would wrongly attach).
-    #[test]
-    fn group_composite_is_not_cartesian() {
-        let parents = vec![
-            wrow(&[
-                ("tenant_id", WireValue::int(1)),
-                ("user_id", WireValue::int(9)),
-            ]),
-            wrow(&[
-                ("tenant_id", WireValue::int(1)),
-                ("user_id", WireValue::int(8)),
-            ]),
-        ];
-        let children = vec![
-            wrow(&[
-                ("tenant_id", WireValue::int(1)),
-                ("user_id", WireValue::int(9)),
-                ("title", WireValue::Str("p9".into())),
-            ]),
-            wrow(&[
-                ("tenant_id", WireValue::int(1)),
-                ("user_id", WireValue::int(8)),
-                ("title", WireValue::Str("p8".into())),
-            ]),
-        ];
-        let out = group_children(payload(vec![
-            ("children", wlist(children)),
-            ("fk", cols(&["tenant_id", "user_id"])),
-            ("into", WireValue::Str("posts".into())),
-            ("parents", wlist(parents)),
-            ("pk", cols(&["tenant_id", "user_id"])),
-            ("single", WireValue::Bool(false)),
-        ]))
-        .unwrap();
-        let ps = items(&out);
-        for p in &ps {
-            let posts = match p {
-                WireValue::Row(r) => r
-                    .entries
-                    .iter()
-                    .find(|(k, _)| k == "posts")
-                    .map(|(_, v)| v.clone())
-                    .unwrap(),
-                _ => panic!(),
-            };
-            // each parent nests EXACTLY its own one matching post (cartesian would nest both).
-            assert_eq!(
-                items(&posts).len(),
-                1,
-                "composite grouping must not be cartesian"
-            );
-        }
-    }
-
     // The RELATION runaway guard (#160), on the RAW child rows of a guarded relation child fetch: over
     // the cap ⇒ a LOUD failure carrying the byte-identical `LimitExceededError` message and the EXACT
     // batch count; within the cap ⇒ the rows, unchanged; NO guard port ⇒ never checked (the
     // byte-unchanged uncapped path). The rust leg of "the same behaviour in all five languages" — the
     // twin of the go `TestExecuteSQL_RelationGuardOnRawChildRows` and the TS conformance guard vectors,
     // proven against a real in-memory sqlite rather than by inspection.
+    // @verifies LIMIT-1, GEN-10, LIMIT-1-01, GEN-10-01, FR-031-01
     #[test]
-    fn relation_guard_trips_on_the_raw_child_rows() {
+    fn relation_guard_trips_on_the_raw_child_rows_sqlite() {
         use crate::driver::SqliteDriver;
         let d = SqliteDriver::in_memory(&[
             "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)".to_string(),
@@ -1057,8 +1339,8 @@ mod tests {
             if let Some(g) = guard {
                 ports.push(opts(WireValue::Null, WireValue::Null, WireValue::Null, g));
             }
-            with_ambient_context(&exec_context::for_driver(&d), || {
-                execute_sql(payload(ports.clone()))
+            with_ambient_context(&seam::for_driver(&d), || {
+                exec_payload(payload(ports.clone()))
             })
         };
         let cap = |limit: i64| {
@@ -1096,11 +1378,12 @@ mod tests {
         assert!(read(None).is_ok(), "an uncapped read must not be guarded");
     }
 
-    // The DYNAMIC (SKIP) WHERE assembled by execute_sql (leaves.ts assembleDynamicWhere), proven
+    // The parts of a statement, assembled by execute_sql (leaves.ts statementOf), proven
     // end-to-end against a real in-memory sqlite: a surviving fragment joins the HEAD with the plan's
     // `lead` (` WHERE …` here) and the plan's ` ORDER BY` tail is appended after it, its params bind
     // BEFORE the tail params, and a `skipped` fragment is DROPPED (its param never binds). The rust leg
     // of the five-language SKIP-WHERE parity.
+    // @verifies GEN-15
     #[test]
     fn dynamic_where_assembles_and_drops_skipped() {
         use crate::driver::SqliteDriver;
@@ -1122,19 +1405,26 @@ mod tests {
         // tail — it never scans for the boundary.
         let plan = wrow(&[
             (
-                "frags",
+                "items",
                 wlist(vec![
                     frag(false, "id > ?", WireValue::int(1)),
                     frag(true, "v = ?", WireValue::Str("zzz".into())),
                 ]),
             ),
-            ("lead", WireValue::Str("WHERE".into())),
+            ("lead", WireValue::Str(" WHERE ".into())),
+            ("join", WireValue::Str(" AND ".into())),
+            ("needed", WireValue::Bool(false)),
             ("tail", WireValue::Str(" ORDER BY id".into())),
             ("tailParams", wlist(vec![])),
         ]);
-        let out = with_ambient_context(&exec_context::for_driver(&d), || {
-            execute_sql(payload(vec![
-                opts(WireValue::Null, WireValue::Null, plan, WireValue::Null),
+        let out = with_ambient_context(&seam::for_driver(&d), || {
+            exec_payload(payload(vec![
+                opts(
+                    WireValue::Null,
+                    WireValue::Null,
+                    wlist(vec![plan]),
+                    WireValue::Null,
+                ),
                 ("params", wlist(vec![])),
                 ("sql", WireValue::Str("SELECT id FROM t".into())),
             ]))
@@ -1145,578 +1435,12 @@ mod tests {
         assert_eq!(items(&out).len(), 2);
     }
 
-    // #205 — a field ABSENT from a PRESENT struct, or present as the WRONG VARIANT, is an ABI BREAK,
-    // never an absent VALUE. bc types a port by the literal wired into it and REJECTS a partial struct,
-    // so a generated module always spells every field of every struct it wires, with the type the port
-    // declares (`null` is how absence is spelled). Neither shape came from one, and reading it anyway
-    // would silently drop a relation cap, erase a SKIP predicate, or run a write as a read. The five
-    // languages must agree; this is the rust leg.
-    #[test]
-    fn a_missing_or_mistyped_field_of_a_present_struct_is_loud() {
-        use crate::driver::SqliteDriver;
-        let d = SqliteDriver::in_memory(&[
-            "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)".to_string(),
-            "INSERT INTO t (id, v) VALUES (1,'a'), (2,'b'), (3,'c')".to_string(),
-        ])
-        .unwrap();
-        let base = || {
-            vec![
-                ("params", wlist(vec![])),
-                (
-                    "sql",
-                    WireValue::Str("SELECT id, v FROM t ORDER BY id".into()),
-                ),
-            ]
-        };
-        let run = |ports: Ports<'_>| -> Result<WireValue, BehaviorError> {
-            with_ambient_context(&exec_context::for_driver(&d), || {
-                execute_sql(payload(ports.clone()))
-            })
-        };
-        // An `opts` record whose `whereDynamic` carries ONE fragment (the #209 cases).
-        let plan_of = |frag: WireValue| -> Ports<'static> {
-            let mut p = base();
-            p.push(opts(
-                WireValue::Null,
-                WireValue::Null,
-                wrow(&[("frags", wlist(vec![frag]))]),
-                WireValue::Null,
-            ));
-            p
-        };
-        let cap = wrow(&[
-            ("limit", WireValue::int(2)),
-            ("model", WireValue::Str("t".into())),
-            ("relation", WireValue::Str("things".into())),
-        ]);
-
-        // Each case breaks exactly ONE declared field of a struct that is present — by DROPPING it
-        // first…
-        let cases: Vec<(&str, Ports, &str)> = vec![
-            (
-                "payload without sql",
-                vec![("params", wlist(vec![]))],
-                "`sql` is absent",
-            ),
-            (
-                "payload without params",
-                vec![(
-                    "sql",
-                    WireValue::Str("SELECT id, v FROM t ORDER BY id".into()),
-                )],
-                "`params` is absent",
-            ),
-            (
-                "record without db",
-                vec![
-                    ("params", wlist(vec![])),
-                    (
-                        "sql",
-                        WireValue::Str("SELECT id, v FROM t ORDER BY id".into()),
-                    ),
-                    (
-                        "opts",
-                        wrow(&[
-                            ("guard", WireValue::Null),
-                            ("whereDynamic", WireValue::Null),
-                            ("write", WireValue::Null),
-                        ]),
-                    ),
-                ],
-                "`db` is absent",
-            ),
-            (
-                "record without write",
-                vec![
-                    ("params", wlist(vec![])),
-                    (
-                        "sql",
-                        WireValue::Str("SELECT id, v FROM t ORDER BY id".into()),
-                    ),
-                    (
-                        "opts",
-                        wrow(&[
-                            ("db", WireValue::Null),
-                            ("guard", WireValue::Null),
-                            ("whereDynamic", WireValue::Null),
-                        ]),
-                    ),
-                ],
-                "`write` is absent",
-            ),
-            (
-                "record without whereDynamic",
-                vec![
-                    ("params", wlist(vec![])),
-                    (
-                        "sql",
-                        WireValue::Str("SELECT id, v FROM t ORDER BY id".into()),
-                    ),
-                    (
-                        "opts",
-                        wrow(&[
-                            ("db", WireValue::Null),
-                            ("guard", WireValue::Null),
-                            ("write", WireValue::Null),
-                        ]),
-                    ),
-                ],
-                "`whereDynamic` is absent",
-            ),
-            (
-                "record without guard",
-                vec![
-                    ("params", wlist(vec![])),
-                    (
-                        "sql",
-                        WireValue::Str("SELECT id, v FROM t ORDER BY id".into()),
-                    ),
-                    (
-                        "opts",
-                        wrow(&[
-                            ("db", WireValue::Null),
-                            ("whereDynamic", WireValue::Null),
-                            ("write", WireValue::Null),
-                        ]),
-                    ),
-                ],
-                "`guard` is absent",
-            ),
-            (
-                "write mode without returning",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        wrow(&[]),
-                        WireValue::Null,
-                        WireValue::Null,
-                    ));
-                    p
-                },
-                "`returning` is absent",
-            ),
-            (
-                "guard without model",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        WireValue::Null,
-                        wrow(&[
-                            ("limit", WireValue::int(2)),
-                            ("relation", WireValue::Str("things".into())),
-                        ]),
-                    ));
-                    p
-                },
-                "`guard.model` is absent",
-            ),
-            // An absent `guard.limit` / `guard.relation` reports ABSENT, not "expected an int, got NULL":
-            // #205/#210's whole point is that a wire null and a missing key are different failures, and
-            // a reader that names the wrong one sends the next reader looking for a null that was never
-            // there.
-            (
-                "guard without limit",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        WireValue::Null,
-                        wrow(&[
-                            ("model", WireValue::Str("t".into())),
-                            ("relation", WireValue::Str("things".into())),
-                        ]),
-                    ));
-                    p
-                },
-                "`guard.limit` is absent",
-            ),
-            (
-                "guard without relation",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        WireValue::Null,
-                        wrow(&[
-                            ("limit", WireValue::int(2)),
-                            ("model", WireValue::Str("t".into())),
-                        ]),
-                    ));
-                    p
-                },
-                "`guard.relation` is absent",
-            ),
-            // …and the PLAN and its FRAGMENTS, one level further down (#209).
-            (
-                "plan without frags",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        wrow(&[]),
-                        WireValue::Null,
-                    ));
-                    p
-                },
-                "`whereDynamic.frags` is absent",
-            ),
-            // The plan's OWN three fields (#198/#202): without `lead` the clause cannot know whether it
-            // OPENS a WHERE or CONTINUES one, and without `tail`/`tailParams` the statement loses its
-            // ORDER BY and page — a different, unbounded row set that still looks like a successful read.
-            (
-                "plan without lead",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        wrow(&[
-                            ("frags", wlist(vec![])),
-                            ("tail", WireValue::Str("".into())),
-                            ("tailParams", wlist(vec![])),
-                        ]),
-                        WireValue::Null,
-                    ));
-                    p
-                },
-                "`whereDynamic.lead` is absent",
-            ),
-            (
-                "plan without tail",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        wrow(&[
-                            ("frags", wlist(vec![])),
-                            ("lead", WireValue::Str("WHERE".into())),
-                            ("tailParams", wlist(vec![])),
-                        ]),
-                        WireValue::Null,
-                    ));
-                    p
-                },
-                "`whereDynamic.tail` is absent",
-            ),
-            (
-                "plan without tailParams",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        wrow(&[
-                            ("frags", wlist(vec![])),
-                            ("lead", WireValue::Str("WHERE".into())),
-                            ("tail", WireValue::Str("".into())),
-                        ]),
-                        WireValue::Null,
-                    ));
-                    p
-                },
-                "`whereDynamic.tailParams` is absent",
-            ),
-            (
-                "plan lead not a string",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        wrow(&[
-                            ("frags", wlist(vec![])),
-                            ("lead", WireValue::int(42)),
-                            ("tail", WireValue::Str("".into())),
-                            ("tailParams", wlist(vec![])),
-                        ]),
-                        WireValue::Null,
-                    ));
-                    p
-                },
-                "`whereDynamic.lead` expected a wire string",
-            ),
-            (
-                "plan tailParams not a list",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        wrow(&[
-                            ("frags", wlist(vec![])),
-                            ("lead", WireValue::Str("WHERE".into())),
-                            ("tail", WireValue::Str("".into())),
-                            ("tailParams", WireValue::Str("z".into())),
-                        ]),
-                        WireValue::Null,
-                    ));
-                    p
-                },
-                "`whereDynamic.tailParams` expected a wire list",
-            ),
-            (
-                "fragment without skipped",
-                plan_of(wrow(&[
-                    ("params", wlist(vec![WireValue::Str("zzz".into())])),
-                    ("sql", WireValue::Str("v = ?".into())),
-                ])),
-                "must be {skipped: bool, sql: string, params: list}",
-            ),
-            (
-                "fragment without sql",
-                plan_of(wrow(&[
-                    ("params", wlist(vec![WireValue::Str("zzz".into())])),
-                    ("skipped", WireValue::Bool(false)),
-                ])),
-                "must be {skipped: bool, sql: string, params: list}",
-            ),
-            (
-                "fragment without params",
-                plan_of(wrow(&[
-                    ("skipped", WireValue::Bool(false)),
-                    ("sql", WireValue::Str("v = ?".into())),
-                ])),
-                "must be {skipped: bool, sql: string, params: list}",
-            ),
-            // A SKIPPED fragment is unboxed too — it is spelled in full like any other.
-            (
-                "skipped fragment without sql",
-                plan_of(wrow(&[
-                    ("params", wlist(vec![])),
-                    ("skipped", WireValue::Bool(true)),
-                ])),
-                "must be {skipped: bool, sql: string, params: list}",
-            ),
-            // …and then by giving it the WRONG VARIANT, which is the same ABI break in every one of
-            // those positions: bc emits the literal the port's type says, so nothing else can arrive
-            // from a generated module, and reading it anyway is how a `returning` that is not a bool
-            // would run an INSERT on the READ seam and a `skipped` that is not a bool would apply a
-            // predicate the call SKIPPED — the #209 failure modes, reached by another route.
-            (
-                "payload sql not a string",
-                vec![("params", wlist(vec![])), ("sql", WireValue::int(42))],
-                "`sql` expected a wire string",
-            ),
-            (
-                "payload params not a list",
-                vec![
-                    ("params", WireValue::Str("x".into())),
-                    (
-                        "sql",
-                        WireValue::Str("SELECT id, v FROM t ORDER BY id".into()),
-                    ),
-                ],
-                "`params` expected a wire list",
-            ),
-            (
-                "opts not a row",
-                {
-                    let mut p = base();
-                    p.push(("opts", WireValue::Str("nope".into())));
-                    p
-                },
-                "`opts` expected a wire row",
-            ),
-            (
-                "write not a row",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Str("nope".into()),
-                        WireValue::Null,
-                        WireValue::Null,
-                    ));
-                    p
-                },
-                "`write` expected a wire row",
-            ),
-            (
-                "returning not a bool",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        wrow(&[("returning", WireValue::Str("nope".into()))]),
-                        WireValue::Null,
-                        WireValue::Null,
-                    ));
-                    p
-                },
-                "`returning` expected a wire bool",
-            ),
-            (
-                "whereDynamic not a row",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        WireValue::Str("nope".into()),
-                        WireValue::Null,
-                    ));
-                    p
-                },
-                "`whereDynamic` expected a wire row",
-            ),
-            (
-                "frags not a list",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        wrow(&[("frags", WireValue::Str("nope".into()))]),
-                        WireValue::Null,
-                    ));
-                    p
-                },
-                "`whereDynamic.frags` expected a wire list",
-            ),
-            (
-                "fragment not a row",
-                plan_of(WireValue::Str("nope".into())),
-                "`whereDynamic.frags element` expected a wire row",
-            ),
-            (
-                "fragment skipped not a bool",
-                plan_of(wrow(&[
-                    ("params", wlist(vec![])),
-                    ("skipped", WireValue::Str("no".into())),
-                    ("sql", WireValue::Str("v = ?".into())),
-                ])),
-                "must be {skipped: bool, sql: string, params: list}",
-            ),
-            (
-                "fragment sql not a string",
-                plan_of(wrow(&[
-                    ("params", wlist(vec![])),
-                    ("skipped", WireValue::Bool(false)),
-                    ("sql", WireValue::int(42)),
-                ])),
-                "must be {skipped: bool, sql: string, params: list}",
-            ),
-            (
-                "fragment params not a list",
-                plan_of(wrow(&[
-                    ("params", WireValue::Str("z".into())),
-                    ("skipped", WireValue::Bool(false)),
-                    ("sql", WireValue::Str("v = ?".into())),
-                ])),
-                "must be {skipped: bool, sql: string, params: list}",
-            ),
-            (
-                "guard not a row",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        WireValue::Null,
-                        WireValue::Str("nope".into()),
-                    ));
-                    p
-                },
-                "`guard` expected a wire row",
-            ),
-            (
-                "guard limit not an int",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        WireValue::Null,
-                        wrow(&[
-                            ("limit", WireValue::Str("nope".into())),
-                            ("model", WireValue::Str("t".into())),
-                            ("relation", WireValue::Str("things".into())),
-                        ]),
-                    ));
-                    p
-                },
-                "`guard.limit` expected a wire int",
-            ),
-            (
-                "guard model not a string",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        WireValue::Null,
-                        wrow(&[
-                            ("limit", WireValue::int(2)),
-                            ("model", WireValue::int(42)),
-                            ("relation", WireValue::Str("things".into())),
-                        ]),
-                    ));
-                    p
-                },
-                "`guard.model` expected a wire string",
-            ),
-            (
-                "guard relation not a string",
-                {
-                    let mut p = base();
-                    p.push(opts(
-                        WireValue::Null,
-                        WireValue::Null,
-                        WireValue::Null,
-                        wrow(&[
-                            ("limit", WireValue::int(2)),
-                            ("model", WireValue::Str("t".into())),
-                            ("relation", WireValue::int(42)),
-                        ]),
-                    ));
-                    p
-                },
-                "`guard.relation` expected a wire string",
-            ),
-        ];
-        for (name, ports, want) in cases {
-            match run(ports) {
-                Ok(_) => panic!("{name}: must be loud, got Ok"),
-                Err(e) => assert!(
-                    e.message.contains(want),
-                    "{name}: message {:?} does not name the broken field ({want})",
-                    e.message
-                ),
-            }
-        }
-
-        // The LEGAL absences stay silent: an omitted record is a plain read, and a null FIELD is how an
-        // absent write mode / plan / cap is spelled.
-        assert_eq!(items(&run(base()).unwrap()).len(), 3);
-        let mut all_null = base();
-        all_null.push(opts(
-            WireValue::Null,
-            WireValue::Null,
-            WireValue::Null,
-            WireValue::Null,
-        ));
-        assert_eq!(items(&run(all_null).unwrap()).len(), 3);
-        // …and a cap that IS spelled still trips (the fail-closed reads did not disarm it).
-        let mut capped = base();
-        capped.push(opts(WireValue::Null, WireValue::Null, WireValue::Null, cap));
-        match run(capped) {
-            Err(e) => assert_eq!(e.code, "LIMIT_EXCEEDED"),
-            Ok(_) => panic!("a relation batch over its cap must still raise"),
-        }
-    }
-
     // #192 — a MIXED read as the emitter now lowers it (CLAUDE.md §2): the BOUNDED predicate is the
     // statement's own static WHERE and the page count binds after it, so the surviving fragment has to
     // CONTINUE that WHERE with ` AND ` (a second ` WHERE ` is a syntax error) and its param has to bind
     // BETWEEN the bounded value and the count (any other order binds `id > 'c'` / `v = 1` and returns
     // nothing). Proven end-to-end against a real sqlite: only the correct assembly yields row 3.
+    // @verifies GEN-15
     #[test]
     fn dynamic_where_continues_a_bounded_where() {
         use crate::driver::SqliteDriver;
@@ -1730,20 +1454,27 @@ mod tests {
         // ` ORDER BY id LIMIT ?` tail and the tail's own bound count.
         let plan = wrow(&[
             (
-                "frags",
+                "items",
                 wlist(vec![wrow(&[
                     ("skipped", WireValue::Bool(false)),
                     ("sql", WireValue::Str("v = ?".into())),
                     ("params", wlist(vec![WireValue::Str("c".into())])),
                 ])]),
             ),
-            ("lead", WireValue::Str("AND".into())),
+            ("lead", WireValue::Str(" AND ".into())),
+            ("join", WireValue::Str(" AND ".into())),
+            ("needed", WireValue::Bool(false)),
             ("tail", WireValue::Str(" ORDER BY id LIMIT ?".into())),
             ("tailParams", wlist(vec![WireValue::int(2)])),
         ]);
-        let out = with_ambient_context(&exec_context::for_driver(&d), || {
-            execute_sql(payload(vec![
-                opts(WireValue::Null, WireValue::Null, plan, WireValue::Null),
+        let out = with_ambient_context(&seam::for_driver(&d), || {
+            exec_payload(payload(vec![
+                opts(
+                    WireValue::Null,
+                    WireValue::Null,
+                    wlist(vec![plan]),
+                    WireValue::Null,
+                ),
                 ("params", wlist(vec![WireValue::int(1)])),
                 (
                     "sql",
@@ -1763,128 +1494,6 @@ mod tests {
         }
     }
 
-    // Port unbox is FAIL-CLOSED: an ABSENT port and a WRONG-VARIANT port both surface a loud
-    // `LEAF_PORT` failure (never a silent default) — a port that is missing or mistyped is an ABI
-    // break, and a default would corrupt the result rather than stop it.
-    #[test]
-    fn port_unbox_is_fail_closed() {
-        // WireValue derives no Debug — take the failure structurally rather than via unwrap_err.
-        fn failure(r: Result<WireValue, BehaviorError>) -> BehaviorError {
-            match r {
-                Err(e) => e,
-                Ok(_) => panic!("a bad port must FAIL, not produce a result"),
-            }
-        }
-
-        // absent `rows`
-        let e = failure(pluck_keys(payload(vec![("col", cols(&["id"]))])));
-        assert_eq!(e.code, "LEAF_PORT");
-        assert!(
-            e.message.contains("`rows`") && e.message.contains("absent"),
-            "{}",
-            e.message
-        );
-
-        // `rows` present but a NUMBER, not a list — the failure names the actual wire tag.
-        let e = failure(pluck_keys(payload(vec![
-            ("col", cols(&["id"])),
-            ("rows", WireValue::int(7)),
-        ])));
-        assert_eq!(e.code, "LEAF_PORT");
-        assert!(
-            e.message.contains("`rows`") && e.message.contains("got N"),
-            "{}",
-            e.message
-        );
-
-        // a key-column tuple whose element is not a column NAME.
-        let e = failure(pluck_keys(payload(vec![
-            ("col", wlist(vec![WireValue::int(1)])),
-            ("rows", wlist(vec![])),
-        ])));
-        assert_eq!(e.code, "LEAF_PORT");
-        assert!(
-            e.message.contains("`col`") && e.message.contains("string element"),
-            "{}",
-            e.message
-        );
-
-        // The SAME two failures on the OTHER pluck port, so both are pinned on both — the TS / python /
-        // php legs pin all four, and a parity that holds on 6 of 8 is a parity nobody is watching.
-        let e = failure(pluck_keys(payload(vec![("rows", wlist(vec![]))])));
-        assert_eq!(e.code, "LEAF_PORT");
-        assert!(
-            e.message.contains("`col`") && e.message.contains("absent"),
-            "{}",
-            e.message
-        );
-
-        // `col` present but ONE bare column name, not the ordered TUPLE the port declares.
-        let e = failure(pluck_keys(payload(vec![
-            ("col", WireValue::Str("id".into())),
-            ("rows", wlist(vec![])),
-        ])));
-        assert_eq!(e.code, "LEAF_PORT");
-        assert!(
-            e.message.contains("`col`") && e.message.contains("list"),
-            "{}",
-            e.message
-        );
-
-        // #213 — the SAME discipline on `group_children`'s six ports. A silent default here does not
-        // corrupt a value, it changes the SHAPE of the graph: `single` read loosely FLIPS the relation's
-        // cardinality (a hasMany nesting ONE child), `into` read loosely nests the children under a
-        // stringified number. rust was already loud on all six; this pins it against the TS / python /
-        // php legs that were not.
-        let group_ports = |skip: &str, over: Option<(&'static str, WireValue)>| {
-            let mut ports: Ports = vec![
-                ("children", wlist(vec![])),
-                ("fk", cols(&["post_id"])),
-                ("into", WireValue::Str("kids".into())),
-                ("parents", wlist(vec![])),
-                ("pk", cols(&["id"])),
-                ("single", WireValue::Bool(false)),
-            ]
-            .into_iter()
-            .filter(|(k, _)| *k != skip)
-            .collect();
-            if let Some(o) = over {
-                ports.push(o);
-            }
-            payload(ports)
-        };
-        for name in ["children", "fk", "into", "parents", "pk", "single"] {
-            let e = failure(group_children(group_ports(name, None)));
-            assert_eq!(e.code, "LEAF_PORT");
-            assert!(
-                e.message.contains(&format!("`{name}`")) && e.message.contains("absent"),
-                "an absent `{name}` port must name itself: {}",
-                e.message
-            );
-        }
-        for (name, val, want) in [
-            ("single", WireValue::Str("yes".into()), "bool"), // the CARDINALITY flip
-            ("into", WireValue::int(42), "string"),           // the nest key
-            ("pk", wlist(vec![WireValue::int(1)]), "string element"), // a key column that is not a NAME
-            ("fk", WireValue::Str("post_id".into()), "list"),         // the tuple, not one column
-            ("parents", WireValue::int(7), "list"),
-            ("children", WireValue::Str("x".into()), "list"),
-        ] {
-            let e = failure(group_children(group_ports(name, Some((name, val)))));
-            assert_eq!(e.code, "LEAF_PORT");
-            assert!(
-                e.message.contains(&format!("`{name}`")) && e.message.contains(want),
-                "a mistyped `{name}` port must name the port and its declared wire kind: {}",
-                e.message
-            );
-        }
-        // The LEGAL shape stays silent.
-        assert!(
-            group_children(group_ports("", None)).is_ok(),
-            "a well-formed group payload must pass"
-        );
-    }
-
     // #217 R1 — INSIDE a transaction, a statement's named database must AGREE with the one the
     // transaction opened on, or be LOUD. The pin is resolved BEFORE routing (per-execution ownership
     // depends on it), so `intent.db` used to be dropped unread: a `db:"B"` statement inside a tx on the
@@ -1893,12 +1502,56 @@ mod tests {
     //
     // The whole matrix is asserted, the NORMAL cases included: an unnamed in-body statement, and one
     // naming the tx's OWN database, must NOT become loud. The rust leg; twins in TS / go / python / php.
+    // A writer scope of one database leaves the reads of another database on that database's reader.
+    // @verifies RW-3, MDB-1
     #[test]
-    fn named_db_inside_a_transaction_must_agree() {
-        use crate::connection_routing::test_support::{failing_stub, recording_stub, SeamLog};
-        use crate::connection_routing::{
-            ConnectionRegistry, ReaderWriterPools, RoutingConfig, StickyOptions, WriterStickyClock,
+    fn with_writer_of_one_database_leaves_the_reads_of_another_on_its_reader() {
+        use crate::connection_routing::test_support::{recording_stub, SeamLog};
+        use crate::connection_routing::{ConnectionRegistry, ReaderWriterPools, RoutingConfig};
+        use std::sync::{Arc, Mutex};
+
+        let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
+        let routing = RoutingConfig {
+            registry: ConnectionRegistry::from_default(ReaderWriterPools::split(
+                recording_stub("A-reader", &log),
+                recording_stub("A-writer", &log),
+            ))
+            .add(
+                "B",
+                ReaderWriterPools::split(
+                    recording_stub("B-reader", &log),
+                    recording_stub("B-writer", &log),
+                ),
+            )
+            .build()
+            .unwrap(),
         };
+        let base = seam::for_routing(&routing).unwrap();
+        let reads = |ctx: &ExecutionContext| {
+            log.lock().unwrap().clear();
+            with_ambient_context(ctx, || {
+                seam::execute(ctx, "SELECT 1", &[], &seam::StatementIntent::read()).unwrap();
+                let named = seam::StatementIntent {
+                    db: Some("B".into()),
+                    ..seam::StatementIntent::read()
+                };
+                seam::execute(ctx, "SELECT 1", &[], &named).unwrap();
+            });
+            log.lock().unwrap().clone()
+        };
+        // No db: the default database only.
+        assert_eq!(reads(&base.with_writer()), ["A-writer:all", "B-reader:all"]);
+        assert_eq!(
+            reads(&base.with_writer_of(Some("B"))),
+            ["A-reader:all", "B-writer:all"]
+        );
+    }
+
+    // @verifies GEN-6, GEN-6-1
+    #[test]
+    fn inside_a_transaction_a_statement_runs_on_its_own_database() {
+        use crate::connection_routing::test_support::{failing_stub, recording_stub, SeamLog};
+        use crate::connection_routing::{ConnectionRegistry, ReaderWriterPools, RoutingConfig};
         use std::sync::{Arc, Mutex};
 
         // The DEFAULT connection's driver REFUSES this statement (the stand-in for "that table is not
@@ -1912,14 +1565,10 @@ mod tests {
             .add("B", ReaderWriterPools::single(recording_stub("B", &log)))
             .build()
             .unwrap(),
-            sticky: WriterStickyClock::new(StickyOptions {
-                use_writer_after_transaction: false,
-                ..Default::default()
-            }),
         };
-        let base = exec_context::for_routing(&routing).unwrap();
+        let base = seam::for_routing(&routing).unwrap();
         let read = |db: WireValue| {
-            execute_sql(payload(vec![
+            exec_payload(payload(vec![
                 ("params", wlist(vec![])),
                 ("sql", WireValue::Str(SQL.into())),
                 opts(db, WireValue::Null, WireValue::Null, WireValue::Null),
@@ -1934,135 +1583,137 @@ mod tests {
 
         // A transaction on the DEFAULT connection (the ctx names none).
         with_ambient_transaction(&base, || {
-            // A statement naming ANOTHER database is LOUD. Before this it ran on the tx's own (DEFAULT)
-            // connection — which is what `refuses` below would have said instead.
-            let e = err_of(
-                read(WireValue::Str("B".into())),
-                r#"db "B" inside a default tx"#,
-            );
-            assert!(
-                e.contains("transaction opened on 'default'"),
-                "a disagreeing name inside a tx must be loud about the tx: {e}"
-            );
-            // An UNREGISTERED name is loud too (the pin used to swallow it whole).
+            // A statement naming ANOTHER database runs on that one, outside the transaction.
+            read(WireValue::Str("B".into())).map(|_| ())?;
+            // An UNREGISTERED name is refused.
             let g = err_of(
                 read(WireValue::Str("ghost".into())),
                 r#"db "ghost" inside a tx"#,
             );
-            assert!(g.contains("names connection 'ghost'"), "{g}");
+            assert!(g.contains("under name 'ghost'"), "{g}");
             Ok(())
         })
         .unwrap();
 
-        // A transaction on "B": the statement naming "B" AGREES and runs on the pin, and the UNNAMED
-        // in-body statement does too — neither may become loud.
+        // A transaction on "B": the statement naming "B" runs on the pin, and one of the default database, named or not, on
+        // that, whose driver refuses it.
         log.lock().unwrap().clear();
         let on_b = base.with_connection_name(Some("B"));
         with_ambient_transaction(&on_b, || {
             read(WireValue::Str("B".into())).map(|_| ())?;
-            read(WireValue::Null).map(|_| ())?;
-            // …and 'default' now disagrees, in the other direction.
-            let e = err_of(
-                read(WireValue::Str("default".into())),
-                "db default in a B tx",
-            );
-            assert!(e.contains("transaction opened on 'B'"), "{e}");
+            for db in [WireValue::Null, WireValue::Str("default".into())] {
+                err_of(read(db), "a statement of the default database in a B tx");
+            }
             Ok(())
         })
         .unwrap();
-        // The transcript, READ rather than merely wired: ONE checkout, on B, serving both AGREEING
-        // statements; the rejected one never reached a driver at all. (This log used to be threaded into
-        // both stubs and never read — an instrument that looks like a gate and checks nothing.)
-        let seen = log.lock().unwrap().clone();
+        let mut seen = log.lock().unwrap().clone();
+        let of_default = seen.iter().filter(|e| e.starts_with("A:")).count();
+        assert!(of_default >= 2, "{seen:?}");
+        seen.retain(|e| e.starts_with("B:"));
         assert_eq!(
             seen,
             vec![
                 "B:checkout".to_string(), // the tx's ONE connection
                 "B:run".to_string(),      // BEGIN
-                "B:all".to_string(),      // db="B" — agrees, served by the pin
-                "B:all".to_string(),      // unnamed — served by the pin
+                "B:all".to_string(),      // db="B" — served by the pin
                 "B:run".to_string(),      // COMMIT
             ],
-            "the agreeing statements ran on B's ONE checkout; the rejected one reached no driver: {seen:?}"
+            "the statement of B ran on its ONE checkout: {seen:?}"
         );
     }
 
-    // A nested transaction joins the one that is open when it names the same database or none, and is refused when it names
-    // another. The twin of the tests in the other four languages.
+    // A statement's placeholders are the ones of the database it runs on, inside a transaction of it as outside.
+    // @verifies SQL-1, GEN-6
     #[test]
-    fn a_nested_transaction_names_the_database_of_the_outer_one() {
-        use crate::connection_routing::test_support::{recording_stub, SeamLog};
-        use crate::connection_routing::{
-            ConnectionRegistry, ReaderWriterPools, RoutingConfig, StickyOptions, WriterStickyClock,
-        };
-        use crate::exec_context::{execute, transaction_on, StatementIntent};
+    fn a_named_database_is_sent_the_placeholders_of_its_dialect() {
+        use crate::connection_routing::{ConnectionRegistry, ReaderWriterPools, RoutingConfig};
+        use crate::driver::{PreparedStatement, RunInfo};
+        use crate::seam::TxConnection;
         use std::sync::{Arc, Mutex};
 
-        for (outer, inner, refused) in [
-            (None, None, false),
-            (None, Some("default"), false),
-            (None, Some("B"), true),
-            (Some("B"), None, false),
-            (Some("B"), Some("B"), false),
-            (Some("B"), Some("default"), true),
-        ] {
-            for derived in [false, true] {
-                let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
-                let routing = RoutingConfig {
-                    registry: ConnectionRegistry::from_default(ReaderWriterPools::single(
-                        recording_stub("A", &log),
-                    ))
-                    .add("B", ReaderWriterPools::single(recording_stub("B", &log)))
-                    .build()
-                    .unwrap(),
-                    sticky: WriterStickyClock::new(StickyOptions {
-                        use_writer_after_transaction: false,
-                        ..Default::default()
-                    }),
-                };
-                let base = exec_context::for_routing(&routing).unwrap();
-                let (dialect, options) = (crate::tx_options::Dialect::Sqlite, Default::default());
-                let result = transaction_on(&base, outer, dialect, &options, |tx| {
-                    let body = |ctx: &ExecutionContext| {
-                        for db in [None, outer.map(str::to_string)] {
-                            execute(ctx, "SELECT 1", &[], &StatementIntent { write: false, db })?;
-                        }
-                        Ok(())
-                    };
-                    match (derived, inner) {
-                        (true, Some(_)) => {
-                            let named = tx.with_connection_name(inner);
-                            transaction_on(&named, None, dialect, &options, body)
-                        }
-                        _ => transaction_on(tx, inner, dialect, &options, body),
-                    }
-                });
-                let what = format!("{inner:?} in {outer:?}, derived {derived}: {result:?}");
-                assert_eq!(
-                    result.is_err_and(|e| e.message.contains("transaction opened on")),
-                    refused,
-                    "{what}"
-                );
-                let seen = log.lock().unwrap().clone();
-                let of = if outer.is_some() { "B:" } else { "A:" };
-                assert!(seen.iter().all(|e| e.starts_with(of)), "{what} {seen:?}");
-                let reads = seen.iter().filter(|e| e.ends_with(":all")).count();
-                assert_eq!(reads, if refused { 0 } else { 2 }, "{what} {seen:?}");
+        type Sent = Arc<Mutex<Vec<String>>>;
+        struct NoRows;
+        impl PreparedStatement for NoRows {
+            fn all(&mut self, _p: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
+                Ok(Vec::new())
+            }
+            fn run(&mut self, _p: &[Value]) -> Result<RunInfo, SqlFailure> {
+                Ok(RunInfo {
+                    changes: 0,
+                    last_insert_rowid: 0,
+                })
             }
         }
+        /// A driver of one dialect that keeps the text of every statement it is sent.
+        struct Keeps(&'static str, Sent);
+        impl Driver for Keeps {
+            fn prepare(&self, sql: &str) -> Box<dyn PreparedStatement + '_> {
+                self.1.lock().unwrap().push(sql.to_string());
+                Box::new(NoRows)
+            }
+            fn dialect(&self) -> &'static str {
+                self.0
+            }
+            fn begin_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
+                crate::driver::forwarding_tx(self)
+            }
+            fn acquire_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
+                crate::driver::forwarding_tx_no_begin(self)
+            }
+        }
+
+        let sent: Sent = Arc::default();
+        let routing = RoutingConfig {
+            registry: ConnectionRegistry::from_default(ReaderWriterPools::single(Arc::new(Keeps(
+                "mysql",
+                Sent::default(),
+            ))))
+            .add(
+                "B",
+                ReaderWriterPools::single(Arc::new(Keeps("postgres", Arc::clone(&sent)))),
+            )
+            .build()
+            .unwrap(),
+        };
+        let base = seam::for_routing(&routing).unwrap();
+        let read = |db: WireValue| {
+            exec_payload(payload(vec![
+                ("params", wlist(vec![WireValue::int(1)])),
+                (
+                    "sql",
+                    WireValue::Str("SELECT id FROM t WHERE id = ?".into()),
+                ),
+                opts(db, WireValue::Null, WireValue::Null, WireValue::Null),
+            ]))
+            .map(|_| ())
+        };
+
+        with_ambient_context(&base, || read(WireValue::Str("B".into()))).unwrap();
+        assert_eq!(*sent.lock().unwrap(), ["SELECT id FROM t WHERE id = $1"]);
+
+        sent.lock().unwrap().clear();
+        let on_b = base.with_connection_name(Some("B"));
+        with_ambient_transaction(&on_b, || read(WireValue::Str("B".into()))).unwrap();
+        let seen = sent.lock().unwrap().clone();
+        assert!(
+            seen.contains(&"SELECT id FROM t WHERE id = $1".to_string()),
+            "{seen:?}"
+        );
     }
 
     // #217 R2 — a NON-ROUTED ctx rejects a named statement IDENTICALLY inside a transaction and outside
     // it. The guard used to sit BEFORE the pin on the TS/php planes and AFTER it here, so "a named
     // statement in a non-routed tx" threw in two languages and ran silently in three.
+    // @verifies GEN-6, GEN-6-1
     #[test]
     fn named_db_on_a_non_routed_context_is_loud_inside_a_transaction_too() {
         use crate::driver::SqliteDriver;
         let d = SqliteDriver::in_memory(&["CREATE TABLE t (id INTEGER PRIMARY KEY)".to_string()])
             .unwrap();
-        let ctx = exec_context::for_driver(&d);
+        let ctx = seam::for_driver(&d);
         let stmt = |db: WireValue| {
-            execute_sql(payload(vec![
+            exec_payload(payload(vec![
                 ("params", wlist(vec![])),
                 ("sql", WireValue::Str("SELECT id FROM t".into())),
                 opts(db, WireValue::Null, WireValue::Null, WireValue::Null),
@@ -2097,13 +1748,12 @@ mod tests {
     // the pinned connection. php was the language that dropped it; rust carries it in `with_read_only` /
     // `with_writer` — this pins that, because the R1 gates only used the ctx the tx boundary hands the
     // body DIRECTLY. Driven through the central seam, which is where `connection_for` is called.
+    // @verifies GEN-6, RW-3
     #[test]
     fn named_db_agreement_survives_the_read_only_and_writer_derivations() {
         use crate::connection_routing::test_support::{recording_stub, SeamLog};
-        use crate::connection_routing::{
-            ConnectionRegistry, ReaderWriterPools, RoutingConfig, StickyOptions, WriterStickyClock,
-        };
-        use crate::exec_context::{execute, StatementIntent, TxDecision};
+        use crate::connection_routing::{ConnectionRegistry, ReaderWriterPools, RoutingConfig};
+        use crate::seam::{execute, StatementIntent, TxDecision};
         use std::sync::{Arc, Mutex};
 
         let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
@@ -2114,14 +1764,10 @@ mod tests {
             .add("B", ReaderWriterPools::single(recording_stub("B", &log)))
             .build()
             .unwrap(),
-            sticky: WriterStickyClock::new(StickyOptions {
-                use_writer_after_transaction: false,
-                ..Default::default()
-            }),
         };
-        let base = exec_context::for_routing(&routing).unwrap();
+        let base = seam::for_routing(&routing).unwrap();
         let on_b = base.with_connection_name(Some("B"));
-        exec_context::with_transaction_decided(&on_b, |tx_ctx| {
+        seam::with_transaction_decided(&on_b, |tx_ctx| {
             let ro = tx_ctx.with_read_only();
             let wr = tx_ctx.with_writer();
             let both = ro.with_writer();
@@ -2137,6 +1783,7 @@ mod tests {
                     StatementIntent {
                         write: false,
                         db: Some("B".to_string()),
+                        read: None,
                     },
                     StatementIntent::read(),
                 ] {
@@ -2153,6 +1800,7 @@ mod tests {
                     &StatementIntent {
                         write: false,
                         db: Some("default".to_string()),
+                        read: None,
                     },
                 ) {
                     Err(e) => e,
@@ -2200,12 +1848,11 @@ mod tests {
     //
     // The transcript is the proof: the whole BEGIN…COMMIT envelope, the body's statement included, runs
     // on the NAMED connection and the default sees NOTHING.
+    // @verifies GEN-6, GEN-3
     #[test]
     fn a_covered_transaction_opens_on_the_db_the_ctx_names() {
         use crate::connection_routing::test_support::{recording_stub, SeamLog};
-        use crate::connection_routing::{
-            ConnectionRegistry, ReaderWriterPools, RoutingConfig, StickyOptions, WriterStickyClock,
-        };
+        use crate::connection_routing::{ConnectionRegistry, ReaderWriterPools, RoutingConfig};
         use std::sync::{Arc, Mutex};
 
         let transcript = |name: Option<&str>| -> Vec<String> {
@@ -2217,17 +1864,19 @@ mod tests {
                 .add("B", ReaderWriterPools::single(recording_stub("B", &log)))
                 .build()
                 .unwrap(),
-                sticky: WriterStickyClock::new(StickyOptions {
-                    use_writer_after_transaction: false,
-                    ..Default::default()
-                }),
             };
-            let base = exec_context::for_routing(&routing).unwrap();
+            let base = seam::for_routing(&routing).unwrap();
             let ctx = base.with_connection_name(name);
             with_ambient_transaction(&ctx, || {
-                execute_sql(payload(vec![
+                exec_payload(payload(vec![
                     ("params", wlist(vec![])),
                     ("sql", WireValue::Str("SELECT 1".into())),
+                    opts(
+                        name.map_or(WireValue::Null, |n| WireValue::Str(n.to_string().into())),
+                        WireValue::Null,
+                        WireValue::Null,
+                        WireValue::Null,
+                    ),
                 ]))
                 .map(|_| ())
             })
@@ -2275,12 +1924,11 @@ mod tests {
     // The rust leg of "the same behaviour in all five languages": the twin of the TS `leaves.test.ts`
     // #217 tests, the go `TestExecuteSQL_NamedDBRoutesTheStatement`, the python
     // `test_named_db_routes_the_statement` and the php `NamedDbRoutingTest`.
+    // @verifies GEN-6, GEN-6-01, GEN-6-1
     #[test]
     fn named_db_routes_the_statement() {
         use crate::connection_routing::test_support::{failing_stub, recording_stub, SeamLog};
-        use crate::connection_routing::{
-            ConnectionRegistry, ReaderWriterPools, RoutingConfig, StickyOptions, WriterStickyClock,
-        };
+        use crate::connection_routing::{ConnectionRegistry, ReaderWriterPools, RoutingConfig};
         use std::sync::{Arc, Mutex};
 
         const SQL: &str = "SELECT id, name FROM named_users ORDER BY id";
@@ -2292,15 +1940,11 @@ mod tests {
             .add("B", ReaderWriterPools::single(recording_stub("B", &log)))
             .build()
             .unwrap(),
-            sticky: WriterStickyClock::new(StickyOptions {
-                use_writer_after_transaction: false,
-                ..Default::default()
-            }),
         };
-        let ctx = exec_context::for_routing(&routing).unwrap();
+        let ctx = seam::for_routing(&routing).unwrap();
         let read = |db: WireValue| {
             with_ambient_context(&ctx, || {
-                execute_sql(payload(vec![
+                exec_payload(payload(vec![
                     ("params", wlist(vec![])),
                     ("sql", WireValue::Str(SQL.into())),
                     opts(db, WireValue::Null, WireValue::Null, WireValue::Null),
@@ -2350,15 +1994,16 @@ mod tests {
     // A named statement on a NON-ROUTED ctx (the base `for_driver` path) has no registry to resolve the
     // name against, so it must be LOUD. Running it on the single driver anyway is the silent
     // wrong-database execution named-DB lowering exists to prevent.
+    // @verifies GEN-6, GEN-6-1
     #[test]
     fn named_db_on_a_non_routed_context_is_loud() {
         use crate::driver::SqliteDriver;
         let d = SqliteDriver::in_memory(&["CREATE TABLE t (id INTEGER PRIMARY KEY)".to_string()])
             .unwrap();
-        let ctx = exec_context::for_driver(&d);
+        let ctx = seam::for_driver(&d);
         let read = |db: WireValue| {
             with_ambient_context(&ctx, || {
-                execute_sql(payload(vec![
+                exec_payload(payload(vec![
                     ("params", wlist(vec![])),
                     ("sql", WireValue::Str("SELECT id FROM t".into())),
                     opts(db, WireValue::Null, WireValue::Null, WireValue::Null),
@@ -2382,7 +2027,7 @@ mod tests {
     // #207 — the leaf hands the central seam ONE `StatementIntent`, derived from the statement's RUN
     // MODE, and `connection_for` resolves the CONNECTION from it (`resolve_pool`: write ⇒ the writer
     // pool). The branch that selects the SEAM is a DIFFERENT question: a RETURNING write runs on the ROW
-    // seam (`exec_context::execute`) and is still a write. Deriving the intent from the branch — which is
+    // seam (`seam::execute`) and is still a write. Deriving the intent from the branch — which is
     // what this transport did — sent `INSERT … RETURNING` to the READ REPLICA. The conformance/livedb
     // setups run reader === writer, which is why no cross-language leg saw it.
     //
@@ -2392,12 +2037,11 @@ mod tests {
     // them — not where a re-derivation of the rule says it should have. Composing `statement_intent` with
     // `resolve_pool` in the test instead proved only that those two agree with each other: it stayed
     // green with `execute_sql`'s intent handoff reverted to the #207 shape, which is no gate at all.
+    // @verifies RW-1, RW-1-01
     #[test]
     fn the_run_mode_not_the_seam_branch_picks_the_pool() {
         use crate::connection_routing::test_support::{recording_stub, SeamLog};
-        use crate::connection_routing::{
-            ConnectionRegistry, ReaderWriterPools, RoutingConfig, StickyOptions, WriterStickyClock,
-        };
+        use crate::connection_routing::{ConnectionRegistry, ReaderWriterPools, RoutingConfig};
         use std::sync::{Arc, Mutex};
 
         let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
@@ -2408,12 +2052,8 @@ mod tests {
             })
             .build()
             .unwrap(),
-            sticky: WriterStickyClock::new(StickyOptions {
-                use_writer_after_transaction: false,
-                ..Default::default()
-            }),
         };
-        let ctx = exec_context::for_routing(&routing).unwrap();
+        let ctx = seam::for_routing(&routing).unwrap();
         let issue = |write: Option<bool>, sql: &str| {
             // A READ carries NO control record at all (the emitter omits the port); a write carries the
             // run mode, whose `returning` picks the SEAM.
@@ -2429,7 +2069,11 @@ mod tests {
                     WireValue::Null,
                 ));
             }
-            with_ambient_context(&ctx, || execute_sql(payload(ports))).unwrap();
+            with_ambient_context(&ctx, || match write {
+                None => exec_payload(payload(ports)),
+                Some(_) => with_ambient_transaction(&ctx, || exec_payload(payload(ports))),
+            })
+            .unwrap();
         };
         issue(None, "SELECT id FROM users");
         issue(
@@ -2443,11 +2087,21 @@ mod tests {
         // is on the WRITER *and* on the ROW seam (`all`), the plain write on the WRITE seam (`run`).
         assert_eq!(
             log.lock().unwrap().as_slice(),
-            ["reader:all", "writer:all", "writer:run"],
+            [
+                "reader:all", // a transaction each: checkout, BEGIN, the write, COMMIT
+                "writer:checkout",
+                "writer:run",
+                "writer:all",
+                "writer:run",
+                "writer:checkout",
+                "writer:run",
+                "writer:run",
+                "writer:run",
+            ],
         );
 
         // The shape that pairs with those seams, end-to-end on a real sqlite: a RETURNING write returns
-        // its ROWS, a non-returning one the `[{changes,lastInsertRowid}]` summary.
+        // its ROWS, a non-returning one the number of rows it wrote.
         use crate::driver::SqliteDriver;
         let d = SqliteDriver::in_memory(&[
             "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)".to_string(),
@@ -2464,8 +2118,9 @@ mod tests {
                 ("params", wlist(vec![WireValue::Str("A".into())])),
                 ("sql", WireValue::Str(sql.to_string().into())),
             ];
-            with_ambient_context(&exec_context::for_driver(&d), || {
-                execute_sql(payload(ports))
+            let ctx = seam::for_driver(&d);
+            with_ambient_context(&ctx, || {
+                with_ambient_transaction(&ctx, || exec_payload(payload(ports)))
             })
             .unwrap()
         };
@@ -2481,29 +2136,65 @@ mod tests {
         match &items(&summary)[0] {
             WireValue::Row(r) => assert!(
                 r.entries.iter().any(|(k, _)| k == "changes"),
-                "a non-returning write must return the affected-rows summary"
+                "a non-returning write must return the number of rows it wrote"
             ),
             _ => panic!("the write summary element is not a row"),
         }
     }
 
+    // A write runs only inside an open transaction of the context it is bound to: outside one it fails before any SQL
+    // is issued, whatever it returns.
+    // @verifies TX-9, TX-9-01, FR-008-03
+    #[test]
+    fn a_write_requires_a_transaction_of_its_own_context_sqlite() {
+        use crate::driver::SqliteDriver;
+        let open =
+            || SqliteDriver::in_memory(&["CREATE TABLE t (id INTEGER)".to_string()]).unwrap();
+        let (d, other) = (open(), open());
+        let (ctx, other_ctx) = (seam::for_driver(&d), seam::for_driver(&other));
+        let read_only = ctx.with_writer();
+        for (returning, sql) in [
+            (false, "INSERT INTO t (id) VALUES (1)"),
+            (true, "INSERT INTO t (id) VALUES (1) RETURNING id"),
+        ] {
+            let write = || {
+                exec_payload(payload(vec![
+                    opts(
+                        WireValue::Null,
+                        write_mode(returning),
+                        WireValue::Null,
+                        WireValue::Null,
+                    ),
+                    ("params", wlist(vec![])),
+                    ("sql", WireValue::Str(sql.into())),
+                ]))
+            };
+            let kind = |r: Result<WireValue, BehaviorError>| r.unwrap_err().message;
+            let outside = "Write operation \"WRITE\" requires a transaction";
+            assert!(kind(with_ambient_context(&ctx, write)).contains(outside));
+            let elsewhere = || with_ambient_context(&ctx, write);
+            assert!(kind(with_ambient_transaction(&other_ctx, elsewhere)).contains(outside));
+            assert!(kind(with_ambient_context(&read_only, write)).contains("read-only context"));
+        }
+        let rows = d.prepare("SELECT id FROM t").all(&[]).unwrap();
+        assert!(rows.is_empty());
+    }
+
     // #215 — a covered-plane transaction is the runtime's ONE transaction. `with_ambient_transaction`
     // ran its own BEGIN/COMMIT on a driver it fetched itself, which looked equivalent and was not: the
-    // central boundary ALSO seam-issues its tx-control (so a middleware sees it) and marks the
-    // writer-sticky clock on COMMIT (so the reads AFTER a covered write are read-your-writes). Neither
-    // happened, and the single-pool conformance/livedb setups cannot tell — reader IS writer there.
+    // central boundary ALSO seam-issues its tx-control (so a middleware sees it). That did not
+    //
+    // happen, and the single-pool conformance/livedb setups cannot tell — reader IS writer there.
     //
     // The gate runs a covered tx on a routed ctx over a SPLIT pair and reads back three transcripts:
     // WHICH pool each statement went to, WHAT a registered middleware saw, and where the read AFTER the
     // tx landed. All three come from the PRODUCTION functions (`with_ambient_transaction` +
     // `execute_sql` through `with_ambient_context`) — nothing here re-derives a rule.
+    // @verifies GEN-3, RW-1, RW-2
     #[test]
     fn a_covered_transaction_runs_through_the_central_boundary() {
         use crate::connection_routing::test_support::{recording_stub, SeamLog};
-        use crate::connection_routing::{
-            ConnectionRegistry, ManualClock, ReaderWriterPools, RoutingConfig, StickyOptions,
-            WriterStickyClock,
-        };
+        use crate::connection_routing::{ConnectionRegistry, ReaderWriterPools, RoutingConfig};
         use crate::middleware::{
             create_middleware, use_middleware, with_middleware_scope, SqlHookFn, SqlNext,
         };
@@ -2517,26 +2208,18 @@ mod tests {
             })
             .build()
             .unwrap(),
-            // Writer-sticky ENABLED on a manual clock (the instrument the sticky-expiry test already
-            // uses): the read after the commit is inside the 5s window, so "armed" and "not armed" are
-            // distinguishable deterministically.
-            sticky: WriterStickyClock::new(StickyOptions {
-                use_writer_after_transaction: true,
-                clock: Arc::new(ManualClock::new(1_000_000)),
-                ..StickyOptions::default()
-            }),
         };
-        let ctx = exec_context::for_routing(&routing).unwrap();
+        let ctx = seam::for_routing(&routing).unwrap();
         let read = || {
             with_ambient_context(&ctx, || {
-                execute_sql(payload(vec![
+                exec_payload(payload(vec![
                     ("params", wlist(vec![])),
                     ("sql", WireValue::Str("SELECT id FROM users".into())),
                 ]))
             })
         };
 
-        // Before any transaction: a read is a plain read ⇒ the READER (the sticky clock is unarmed).
+        // Before any transaction: a read is a plain read ⇒ the READER.
         read().unwrap();
         assert_eq!(pools.lock().unwrap().as_slice(), ["reader:all"]);
 
@@ -2556,11 +2239,11 @@ mod tests {
             with_ambient_transaction(&ctx, || {
                 // A READ inside the tx: its intent says READER, but the tx PIN wins — this is the
                 // "a read in a transaction sticks to the tx connection" half.
-                execute_sql(payload(vec![
+                exec_payload(payload(vec![
                     ("params", wlist(vec![])),
                     ("sql", WireValue::Str("SELECT id FROM users".into())),
                 ]))?;
-                execute_sql(payload(vec![
+                exec_payload(payload(vec![
                     opts(
                         WireValue::Null,
                         write_mode(false),
@@ -2602,11 +2285,261 @@ mod tests {
             ]
         );
 
-        // (2, continued) the COMMIT armed the writer-sticky clock: the SAME plain read that opened this
-        // test on the reader now routes to the WRITER (read-your-writes).
+        // (4) the read of the next scope (`read` is a scope of its own; the transaction was one by itself)
+        // starts on the reader again.
         pools.lock().unwrap().clear();
         read().unwrap();
-        assert_eq!(pools.lock().unwrap().as_slice(), ["writer:all"]);
+        assert_eq!(pools.lock().unwrap().as_slice(), ["reader:all"]);
+    }
+
+    use crate::driver::PreparedStatement;
+    use crate::errors::SqlFailure;
+    use crate::seam::TxConnection;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    /// A pooled driver's connection, as far as a scope is concerned: statements go to the driver.
+    struct Fwd(Arc<dyn Driver + Send + Sync>);
+    impl TxConnection for Fwd {
+        fn execute(&mut self, sql: &str, params: &[Value]) -> Result<Vec<WireValue>, SqlFailure> {
+            self.0.prepare(sql).all(params)
+        }
+        fn run(
+            &mut self,
+            sql: &str,
+            params: &[Value],
+        ) -> Result<crate::driver::RunInfo, SqlFailure> {
+            self.0.prepare(sql).run(params)
+        }
+        fn release(self: Box<Self>, _poison: bool) -> Result<(), SqlFailure> {
+            Ok(())
+        }
+        fn commit(self: Box<Self>) -> Result<(), SqlFailure> {
+            self.0.prepare("COMMIT").run(&[]).map(|_| ())
+        }
+        fn rollback(self: Box<Self>) -> Result<(), SqlFailure> {
+            self.0.prepare("ROLLBACK").run(&[]).map(|_| ())
+        }
+    }
+
+    /// A driver that keeps a connection for a scope ([`Driver::pinned_connection`]) and counts how many
+    /// it handed out.
+    struct Pinning {
+        inner: Arc<dyn Driver + Send + Sync>,
+        handed_out: Arc<AtomicUsize>,
+    }
+    impl Driver for Pinning {
+        fn prepare(&self, sql: &str) -> Box<dyn PreparedStatement + '_> {
+            self.inner.prepare(sql)
+        }
+        fn pinned_connection(
+            &self,
+        ) -> Result<Option<Box<dyn TxConnection + Send + '_>>, SqlFailure> {
+            self.handed_out.fetch_add(1, Ordering::SeqCst);
+            Ok(Some(Box::new(Fwd(Arc::clone(&self.inner)))))
+        }
+        fn begin_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
+            self.inner.begin_tx()
+        }
+        fn acquire_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
+            crate::driver::forwarding_tx_no_begin(self)
+        }
+    }
+
+    fn read_on(ctx: &ExecutionContext) -> Result<(), crate::errors::SqlFailure> {
+        seam::execute(ctx, "SELECT 1", &[], &seam::StatementIntent::read()).map(|_| ())
+    }
+
+    // SQL runs only inside a scope: outside one it is an error that names the line to add.
+    // @verifies REQ-1, REQ-1-01
+    #[test]
+    fn sql_outside_a_scope_is_an_error() {
+        use crate::connection_routing::test_support::{recording_stub, SeamLog};
+        use std::sync::Mutex;
+
+        let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
+        let d = recording_stub("A", &log);
+        let ctx = seam::for_driver(d.as_ref());
+        let e = read_on(&ctx).unwrap_err();
+        assert_eq!(e.kind, "sql_outside_scope");
+        assert!(e.message.contains("Middleware::run"), "{}", e.message);
+        assert!(log.lock().unwrap().is_empty(), "no SQL reached the driver");
+        // The same statement in a scope runs.
+        with_ambient_context(&ctx, || read_on(&ctx)).unwrap();
+        assert_eq!(log.lock().unwrap().as_slice(), ["A:all"]);
+    }
+
+    // A ctx that holds its driver only by borrow keeps no connection in a scope another ctx decided: its
+    // statements take a connection of their own, and are not an error (they are inside the request).
+    // @verifies REQ-2
+    #[test]
+    fn a_borrowed_driver_ctx_inside_another_ctxs_scope_takes_its_own_connection() {
+        use crate::connection_routing::test_support::{recording_stub, SeamLog};
+        use std::sync::Mutex;
+
+        let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
+        let n_b = Arc::new(AtomicUsize::new(0));
+        let a = recording_stub("A", &log);
+        let b = Pinning {
+            inner: recording_stub("B", &log),
+            handed_out: n_b.clone(),
+        };
+        let (ctx_a, ctx_b) = (seam::for_driver(a.as_ref()), seam::for_driver(&b));
+        with_ambient_context(&ctx_a, || {
+            read_on(&ctx_a).unwrap();
+            read_on(&ctx_b).unwrap();
+            read_on(&ctx_b).unwrap();
+        });
+        assert_eq!(log.lock().unwrap().as_slice(), ["A:all", "B:all", "B:all"]);
+        assert_eq!(
+            n_b.load(Ordering::SeqCst),
+            0,
+            "B's driver is borrowed by ctx_b only"
+        );
+    }
+
+    // A ctx that holds its driver only by borrow (no routing, so no pool `Arc`) keeps a connection only
+    // for the `with_ambient_context` that decided the scope, even inside a longer `with_middleware_scope`.
+    // @verifies REQ-2
+    #[test]
+    fn a_borrowed_driver_ctx_returns_its_connection_when_its_call_ends() {
+        use crate::connection_routing::test_support::{recording_stub, SeamLog};
+        use std::sync::Mutex;
+
+        let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
+        let n = Arc::new(AtomicUsize::new(0));
+        let a = Pinning {
+            inner: recording_stub("A", &log),
+            handed_out: n.clone(),
+        };
+        let ctx = seam::for_driver(&a);
+        crate::middleware::with_middleware_scope(|| {
+            with_ambient_context(&ctx, || {
+                read_on(&ctx).unwrap();
+                read_on(&ctx).unwrap();
+            });
+            assert_eq!(n.load(Ordering::SeqCst), 1, "kept within the call");
+            with_ambient_context(&ctx, || read_on(&ctx)).unwrap();
+        });
+        assert_eq!(n.load(Ordering::SeqCst), 2, "returned when the call ended");
+    }
+
+    // A statement the scope's ctx issues from inside a transaction body (the same thread) runs on the
+    // transaction's connection instead of taking another one.
+    // @verifies REQ-2
+    #[test]
+    fn a_scope_statement_inside_a_transaction_joins_it() {
+        use crate::connection_routing::test_support::{recording_stub, SeamLog};
+        use std::sync::Mutex;
+
+        let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
+        let n = Arc::new(AtomicUsize::new(0));
+        let a = Pinning {
+            inner: recording_stub("A", &log),
+            handed_out: n.clone(),
+        };
+        let ctx = seam::for_driver(&a);
+        with_ambient_context(&ctx, || {
+            seam::with_transaction(&ctx, |_tx| {
+                seam::run(
+                    &ctx,
+                    "INSERT INTO t VALUES (1)",
+                    &[],
+                    &seam::StatementIntent::write(),
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        });
+        assert_eq!(
+            n.load(Ordering::SeqCst),
+            1,
+            "the transaction's one connection"
+        );
+        assert_eq!(log.lock().unwrap().as_slice(), ["A:run", "A:run", "A:run"]);
+    }
+
+    // A transaction is a scope by itself: outside one it runs, on one connection of its own.
+    // @verifies REQ-1
+    #[test]
+    fn a_transaction_outside_a_scope_is_a_scope() {
+        use crate::connection_routing::test_support::{recording_stub, SeamLog};
+        use std::sync::Mutex;
+
+        let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
+        let n = Arc::new(AtomicUsize::new(0));
+        let a = Pinning {
+            inner: recording_stub("A", &log),
+            handed_out: n.clone(),
+        };
+        let ctx = seam::for_driver(&a);
+        seam::with_transaction(&ctx, |tx| {
+            seam::run(
+                tx,
+                "INSERT INTO t VALUES (1)",
+                &[],
+                &seam::StatementIntent::write(),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(n.load(Ordering::SeqCst), 1);
+        assert_eq!(log.lock().unwrap().as_slice(), ["A:run", "A:run", "A:run"]);
+        // Its scope is over: a statement outside it is an error again.
+        assert_eq!(read_on(&ctx).unwrap_err().kind, "sql_outside_scope");
+    }
+
+    // A transaction whose BEGIN fails never opened: the scope's connection is destroyed, and the next
+    // statement takes a new one. A SQL failure inside a transaction that then rolls back cleanly keeps it.
+    // @verifies TX-4, TX-4-01
+    #[test]
+    fn a_failed_begin_destroys_the_scopes_connection_but_a_rolled_back_failure_keeps_it() {
+        use crate::connection_routing::test_support::{failing_stub, recording_stub, SeamLog};
+        use std::sync::Mutex;
+
+        let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
+        let n = Arc::new(AtomicUsize::new(0));
+        let begin_fails = Pinning {
+            inner: failing_stub("A", &log, "BEGIN"),
+            handed_out: n.clone(),
+        };
+        let ctx = seam::for_driver(&begin_fails);
+        with_ambient_context(&ctx, || {
+            read_on(&ctx).unwrap();
+            assert_eq!(n.load(Ordering::SeqCst), 1);
+            assert!(seam::with_transaction(&ctx, |_| Ok(())).is_err());
+            read_on(&ctx).unwrap();
+        });
+        assert_eq!(
+            n.load(Ordering::SeqCst),
+            2,
+            "the connection a failed BEGIN touched is not reused"
+        );
+
+        let n = Arc::new(AtomicUsize::new(0));
+        let sound = Pinning {
+            inner: recording_stub("B", &log),
+            handed_out: n.clone(),
+        };
+        let ctx = seam::for_driver(&sound);
+        with_ambient_context(&ctx, || {
+            let failed: Result<(), _> = seam::with_transaction(&ctx, |_| {
+                Err(crate::errors::SqlFailure {
+                    wrapped: None,
+                    kind: "constraint_violation".into(),
+                    policy: "fail".into(),
+                    sqlite_code: None,
+                    message: "duplicate key".into(),
+                })
+            });
+            assert!(failed.is_err());
+            read_on(&ctx).unwrap();
+        });
+        assert_eq!(
+            n.load(Ordering::SeqCst),
+            1,
+            "a rolled back SQL failure keeps the connection"
+        );
     }
 
     // A body error surfaces UNMASKED even when the seam-issued ROLLBACK ALSO fails. The covered plane
@@ -2616,6 +2549,7 @@ mod tests {
     // connection would rewrite the caller's failure into a driver message. go returns `bodyErr`
     // whatever its ROLLBACK did (`exec_context.go:676-683`) and the TS rethrows the caught error
     // (`exec-context.ts:594-601`) — all three say the same thing here.
+    // @verifies TX-10
     #[test]
     fn a_failing_rollback_does_not_mask_the_body_error() {
         use crate::connection_routing::test_support::{failing_stub, SeamLog};
@@ -2623,7 +2557,7 @@ mod tests {
 
         let log: SeamLog = Arc::new(Mutex::new(Vec::new()));
         let driver = failing_stub("solo", &log, "ROLLBACK");
-        let ctx = exec_context::for_driver(driver.as_ref());
+        let ctx = seam::for_driver(driver.as_ref());
 
         let outcome: Result<(), BehaviorError> =
             with_ambient_transaction(&ctx, || Err(BehaviorError::new("BOOM", "mid-tx failure")));
@@ -2635,5 +2569,273 @@ mod tests {
             log.lock().unwrap().as_slice(),
             ["solo:checkout", "solo:run", "solo:run"]
         );
+    }
+
+    // ── the statement's parts, the find cap, run_sql, and the value leaves ──────────────────────────────
+
+    fn s(v: &str) -> WireValue {
+        WireValue::Str(v.to_string().into())
+    }
+    fn item(skipped: bool, sql: &str, param: WireValue) -> WireValue {
+        wrow(&[
+            ("skipped", WireValue::Bool(skipped)),
+            ("sql", s(sql)),
+            ("params", wlist(vec![param])),
+        ])
+    }
+    fn part(
+        lead: &str,
+        join: &str,
+        items: Vec<WireValue>,
+        tail: &str,
+        tail_params: Vec<WireValue>,
+        needed: bool,
+    ) -> WireValue {
+        wrow(&[
+            ("lead", s(lead)),
+            ("join", s(join)),
+            ("items", wlist(items)),
+            ("tail", s(tail)),
+            ("tailParams", wlist(tail_params)),
+            ("needed", WireValue::Bool(needed)),
+        ])
+    }
+    fn record(parts: WireValue, guard: WireValue) -> Option<WireRow> {
+        opt_row(wrow(&[
+            ("db", WireValue::Null),
+            ("parts", parts),
+            ("guard", guard),
+            ("cast", WireValue::Null),
+        ]))
+    }
+    fn users() -> crate::driver::SqliteDriver {
+        crate::driver::SqliteDriver::in_memory(&[
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER, status TEXT)".to_string(),
+            "INSERT INTO users VALUES (7, 'a', 1, 'live'), (8, 'b', 2, 'live'), (9, 'c', 3, 'gone')".to_string(),
+        ])
+        .unwrap()
+    }
+
+    // @verifies GEN-15
+    #[test]
+    fn parts_join_in_text_order_and_bind_params_in_the_order_of_that_text() {
+        let d = users();
+        let ctx = seam::for_driver(&d);
+        let set = part(
+            " SET ",
+            ", ",
+            vec![
+                item(false, "name = ?", s("n")),
+                item(true, "status = ?", WireValue::Null),
+                item(false, "age = ?", WireValue::int(5)),
+            ],
+            " WHERE id >= ?",
+            vec![WireValue::int(8)],
+            true,
+        );
+        let live = part(
+            " AND ",
+            " AND ",
+            vec![item(false, "status = ?", s("live"))],
+            "",
+            vec![],
+            false,
+        );
+        let written = with_ambient_context(&ctx, || {
+            with_ambient_transaction(&ctx, || {
+                write_sql(
+                    "UPDATE users",
+                    vec![],
+                    "User.update",
+                    " AND ",
+                    12,
+                    0,
+                    record(wlist(vec![set, live]), WireValue::Null),
+                )
+            })
+        })
+        .unwrap();
+        assert_eq!(written, 1);
+        let rows = d
+            .prepare("SELECT id FROM users WHERE name = 'n' AND age = 5")
+            .all(&[])
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+    }
+
+    // @verifies GEN-15
+    #[test]
+    fn a_needed_part_with_no_item_left_runs_nothing() {
+        let d = users();
+        let ctx = seam::for_driver(&d);
+        let none = || {
+            record(
+                wlist(vec![part(
+                    " SET ",
+                    ", ",
+                    vec![item(true, "name = ?", WireValue::Null)],
+                    "",
+                    vec![],
+                    true,
+                )]),
+                WireValue::Null,
+            )
+        };
+        // A read before the write (MySQL) is not run either.
+        let keys = opt_row(wrow(&[
+            ("idColumn", s("")),
+            (
+                "before",
+                wrow(&[
+                    ("sql", s("SELECT id FROM users")),
+                    ("params", wlist(vec![])),
+                    ("tail", s(" ORDER BY id FOR UPDATE")),
+                ]),
+            ),
+            ("after", WireValue::Null),
+            ("anchorSql", s("")),
+            ("counted", WireValue::Bool(false)),
+            ("skipsDuplicate", WireValue::Bool(false)),
+            ("duplicates", WireValue::Null),
+        ]));
+        let got = with_ambient_context(&ctx, || {
+            with_ambient_transaction(&ctx, || {
+                Ok((
+                    write_sql("UPDATE users", vec![], "", "", 0, 0, none())?,
+                    write_returning_sql("UPDATE users", vec![], keys, "", "", 0, 0, none())?,
+                    execute_sql("SELECT id FROM users", vec![], "", "", 0, 0, none())?,
+                ))
+            })
+        })
+        .unwrap();
+        assert_eq!(got, (0, vec![], vec![]));
+    }
+
+    // @verifies LIMIT-1, GEN-10, LIMIT-1-01, GEN-10-01
+    #[test]
+    fn a_find_over_its_cap_fails_with_the_find_error() {
+        let d = users();
+        let ctx = seam::for_driver(&d);
+        let cap = |limit: i64| {
+            record(
+                WireValue::Null,
+                wrow(&[
+                    ("limit", WireValue::int(limit)),
+                    ("model", s("users")),
+                    ("relation", s("")),
+                ]),
+            )
+        };
+        let err = with_ambient_context(&ctx, || {
+            execute_sql(
+                "SELECT id FROM users",
+                vec![],
+                "User.find",
+                " WHERE ",
+                20,
+                0,
+                cap(2),
+            )
+        })
+        .unwrap_err();
+        assert_eq!(err.code, "LIMIT_EXCEEDED");
+        assert!(
+            err.message
+                .contains("find() on users returned more than 2 records"),
+            "{}",
+            err.message
+        );
+        let rows = with_ambient_context(&ctx, || {
+            execute_sql("SELECT id FROM users", vec![], "", "", 0, 0, cap(3))
+        })
+        .unwrap();
+        assert_eq!(rows.len(), 3);
+    }
+
+    // @verifies GEN-4-1, COL-7, COL-7-01, SEC-4
+    #[test]
+    fn a_time_that_is_no_iso_8601_text_fails_without_it() {
+        let failure = date_text("MARK-7391", "utcDate").unwrap_err();
+        assert!(
+            failure
+                .message
+                .contains("expected ISO 8601 text, got a string of another form"),
+            "{failure:?}"
+        );
+        assert!(!format!("{failure} {failure:?}").contains("MARK"));
+    }
+
+    // The local forms are of the time zone the code runs in, which is `TZ`, the process's, read by every thread: this test
+    // runs itself again in a process of its own for each zone, one ahead of UTC and one behind it, each with a time whose
+    // local date is not its UTC date.
+    // @verifies GEN-4-1, COL-7, COL-7-01
+    #[test]
+    fn now_and_the_three_date_text_forms() {
+        const ZONE: &str = "DATE_TEXT_TEST_ZONE";
+        let zones = [
+            (
+                "Asia/Tokyo",
+                "2026-01-02T23:04:05.678Z",
+                ["2026-01-02", "2026-01-03", "2026-01-03 08:04:05.678"],
+            ),
+            (
+                "America/Los_Angeles",
+                "2026-01-02T03:04:05.678Z",
+                ["2026-01-02", "2026-01-01", "2026-01-01 19:04:05.678"],
+            ),
+        ];
+        if let Ok(inner) = std::env::var(ZONE) {
+            let (zone, t, want) = zones.into_iter().find(|(z, ..)| *z == inner).unwrap();
+            let got = ["utcDate", "localDate", "localTime"].map(|f| date_text(t, f).unwrap());
+            assert_eq!(got, want, "{zone}");
+            return;
+        }
+        let n = now().unwrap();
+        assert_eq!(
+            (n.len(), &n[10..11], &n[19..20], &n[23..]),
+            (24, "T", ".", "Z"),
+            "{n}"
+        );
+        assert!(date_text("2026-01-02T23:04:05.678Z", "week").is_err());
+        for (zone, ..) in zones {
+            let run = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "leaves::tests::now_and_the_three_date_text_forms",
+                ])
+                .env("TZ", zone)
+                .env(ZONE, zone)
+                .output()
+                .unwrap();
+            let out = String::from_utf8_lossy(&run.stdout);
+            assert!(
+                run.status.success() && out.contains("test result: ok. 1 passed"),
+                "{zone}: {out}"
+            );
+        }
+    }
+
+    // @verifies COND-3
+    #[test]
+    fn page_count_refuses_a_negative_one() {
+        assert_eq!(page_count("LIMIT", 0).unwrap(), 0);
+        assert_eq!(page_count("OFFSET", 1 << 53).unwrap(), 1 << 53);
+        for clause in ["LIMIT", "OFFSET"] {
+            assert_eq!(
+                page_count(clause, -1).unwrap_err().message,
+                format!("{clause} must be a non-negative integer (got number)")
+            );
+        }
+    }
+
+    // @verifies COND-4
+    #[test]
+    fn like_text_escapes_and_adds_the_wildcards() {
+        assert_eq!(
+            like_text("50%_a\\b", true, false).unwrap(),
+            "%50\\%\\_a\\\\b"
+        );
+        assert_eq!(like_text("x", false, true).unwrap(), "x%");
+        assert_eq!(like_text("x", false, false).unwrap(), "x");
     }
 }

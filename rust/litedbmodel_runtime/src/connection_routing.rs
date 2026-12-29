@@ -1,11 +1,11 @@
 //! litedbmodel v2 SCP — the **connection routing + config contract** (Phase C / #88, rust port).
 //!
 //! The rust mirror of the TS API REFERENCE `src/scp/connection-routing.ts` (#87). It builds ON the
-//! Phase A [`ExecutionContext`](crate::exec_context) seam + the Phase A/B owned-connection tx runtime;
+//! Phase A [`ExecutionContext`](crate::seam) seam + the Phase A/B owned-connection tx runtime;
 //! it does NOT re-implement the seam — it supplies the pieces
-//! [`ExecutionContext::connection_for`](crate::exec_context) uses to complete its resolution
+//! [`ExecutionContext::connection_for`](crate::seam) uses to complete its resolution
 //! (design §3 steps 2-4). Phase A wired only step 1 (the tx pin) + the single-driver case; Phase C
-//! adds the registry / reader-writer split / writer-sticky / named-DB routing / session config.
+//! adds the registry / reader-writer split / writer scope / named-DB routing / session config.
 //!
 //! ## The rust "pool" = a [`Driver`]
 //!
@@ -24,10 +24,10 @@
 //!
 //!   1. **active tx connection** — inside a transaction, the tx-owned connection — a statement naming a
 //!      DIFFERENT database than the tx opened on is REJECTED there rather than routed
-//!      ([`assert_tx_db_agrees`]) (Phase A, resolved in [`ExecutionContext`](crate::exec_context) BEFORE
+//!      ([`assert_tx_db_agrees`]) (Phase A, resolved in [`ExecutionContext`](crate::seam) BEFORE
 //!      this module, since only the ctx holds the tx pin).
-//!   2. **writer scope / writer-sticky** — inside [`with_writer`](crate::exec_context) or within
-//!      `writer_sticky_duration` after a tx the same thread committed, a READ goes to the WRITER pool
+//!   2. **writer scope** — inside a [`with_writer`](crate::seam) of the database, or in a request
+//!      scope that already used the database's writer (to its end), a READ goes to the WRITER pool
 //!      (read-your-writes).
 //!   3. **read = reader / write = writer** — otherwise a read → reader pool, a write → writer pool
 //!      (single-pool config ⇒ reader === writer).
@@ -38,10 +38,10 @@
 //! ## Backward-compat (the hard constraint)
 //!
 //! Single DB, reader === writer (one driver), empty config, unnamed connection ⇒ BYTE-IDENTICAL to
-//! the Phase A/B single-pool behavior. The existing [`for_driver`](crate::exec_context::for_driver)
+//! the Phase A/B single-pool behavior. The existing [`for_driver`](crate::seam::for_driver)
 //! base ctx carries NO routing config and resolves straight to its one driver — nothing here runs on
 //! that path. A [`ConnectionRegistry::single_default`] built from ONE driver routes every intent to
-//! that one driver, and the writer-sticky clock only ever diverts to a pool that is the SAME `Arc` —
+//! that one driver, and the writer scope only ever diverts to a pool that is the SAME `Arc` —
 //! so nothing observable changes.
 
 use std::collections::{BTreeMap, HashMap};
@@ -49,12 +49,13 @@ use std::sync::Arc;
 
 use crate::driver::Driver;
 use crate::errors::SqlFailure;
-use crate::exec_context::StatementIntent;
+use crate::seam::{StatementIntent, TxConnection};
 
 // ── The runtime config (C3) — mirrors the TS ConnectionConfig / v1 DBConfig ────
 
 /// The driver dialect a connection targets (mirrors the TS `ConnectionConfig.driver` union). Kept
 /// distinct from [`crate::tx_options::Dialect`] so it carries the config-file default (`postgres`).
+// @implements CONF-1
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConfigDialect {
     Postgres,
@@ -64,9 +65,10 @@ pub enum ConfigDialect {
 
 /// The default bound on getting a connection ([`ConnectionConfig::connect_timeout_millis`]): the v1
 /// pg/mysql drivers' `config.timeout || 30` seconds.
+// @implements CONF-8
 pub(crate) const DEFAULT_CONNECT_TIMEOUT_MILLIS: u64 = 30_000;
-
 /// The default time an unused pooled connection stays open ([`ConnectionConfig::idle_timeout_millis`]).
+// @implements CONF-11
 pub(crate) const DEFAULT_IDLE_TIMEOUT_MILLIS: u64 = 10_000;
 
 /// Per-connection database config (C3) — the knobs a pool is BUILT with. Mirrors the TS
@@ -75,6 +77,7 @@ pub(crate) const DEFAULT_IDLE_TIMEOUT_MILLIS: u64 = 10_000;
 /// by [`ConnectionConfig::resolve`]); the port MUST expose the SAME field names + defaults. This is a
 /// DATA contract — it describes how to BUILD a pool; the actual pool construction lives in the
 /// [`PoolFactory`] (the driver adapters), which read a [`ResolvedConnectionConfig`].
+// @implements CONF-1, CONF-8
 #[derive(Debug, Clone, Default)]
 pub struct ConnectionConfig {
     /// Driver dialect for this connection. Default `postgres`.
@@ -110,12 +113,107 @@ pub struct ConnectionConfig {
     pub search_path: Option<String>,
     /// MySQL connection charset / PG `client_encoding` set on each pooled connection.
     pub charset: Option<String>,
+    /// TLS and public key settings of a MySQL connection. On another driver it makes
+    /// `build_routing_config` fail.
+    pub mysql: Option<MysqlOptions>,
+    /// TLS settings of a PostgreSQL connection. On another driver, `postgres.ssl` makes `build_routing_config` fail.
+    pub postgres: Option<PostgresOptions>,
 }
 
+/// The PostgreSQL-only connection settings (the TypeScript `DBConfig.postgres`).
+// @implements CONF-5
+#[derive(Debug, Clone, Default)]
+pub struct PostgresOptions {
+    /// Connect over TLS only; a server without TLS fails the connection. `None` ⇒ no TLS.
+    pub ssl: Option<PostgresSsl>,
+}
+
+/// The TLS of a PostgreSQL connection, with the fields of [`MysqlSsl`]. `ca`, `cert` and `key` are PEM.
+// @implements CONF-5
+#[derive(Clone, Default)]
+pub struct PostgresSsl {
+    /// Signs the server's certificate, and nothing else does. `None` ⇒ the system's roots.
+    pub ca: Option<Vec<u8>>,
+    /// The client's certificate.
+    pub cert: Option<Vec<u8>>,
+    /// The private key of `cert`.
+    pub key: Option<Vec<u8>>,
+    /// Checks the server's certificate. `None` ⇒ `true`. `Some(false)` checks nothing.
+    pub reject_unauthorized: Option<bool>,
+    /// Checks that the certificate names the configured host. `None` ⇒ `true`.
+    pub verify_identity: Option<bool>,
+}
+
+/// Leaves the private key out.
+// @implements CONF-5
+impl std::fmt::Debug for PostgresSsl {
+    // @implements CONF-5
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PostgresSsl")
+            .field("ca", &self.ca.is_some())
+            .field("cert", &self.cert.is_some())
+            .field("key", &self.key.is_some())
+            .field("reject_unauthorized", &self.reject_unauthorized)
+            .field("verify_identity", &self.verify_identity)
+            .finish()
+    }
+}
+
+/// The MySQL-only connection security settings (the TypeScript `DBConfig.mysql2`).
+// @implements CONF-2
+#[derive(Debug, Clone, Default)]
+pub struct MysqlOptions {
+    /// Connect over TLS; a server without TLS fails the connection. `None` ⇒ no TLS.
+    pub ssl: Option<MysqlSsl>,
+    /// The server's trusted RSA public key (PEM). The MySQL driver (sqlx) cannot be given one, so setting it
+    /// fails the pool.
+    pub server_public_key: Option<Vec<u8>>,
+    /// Lets the driver ask the server for its public key on a connection without TLS. sqlx does so whenever it
+    /// needs the key and cannot be told not to: `None` and `Some(true)` are that, and `Some(false)` fails the
+    /// pool unless `ssl` keeps it from asking.
+    pub allow_public_key_retrieval: Option<bool>,
+}
+
+/// The TLS of a MySQL connection (the TypeScript `mysql2.ssl`). `ca`, `cert` and `key` are PEM.
+// @implements CONF-2
+#[derive(Clone, Default)]
+pub struct MysqlSsl {
+    /// Signs the server's certificate. `None` ⇒ the system's roots. sqlx trusts the system's roots beside `ca`:
+    /// a certificate one of them signed for the host is accepted too.
+    pub ca: Option<Vec<u8>>,
+    /// The client's certificate.
+    pub cert: Option<Vec<u8>>,
+    /// The private key of `cert`.
+    pub key: Option<Vec<u8>>,
+    /// Checks the server's certificate. `None` ⇒ `true`. `Some(false)` checks nothing.
+    pub reject_unauthorized: Option<bool>,
+    /// Checks that the certificate names the configured host. `None` ⇒ `true`. sqlx cannot hold a certificate
+    /// to `ca` alone, so `Some(false)` with `ca` fails the pool: without the name check, a certificate the
+    /// system's roots signed for any host would be accepted.
+    pub verify_identity: Option<bool>,
+}
+
+/// Leaves the private key out.
+// @implements CONF-2
+impl std::fmt::Debug for MysqlSsl {
+    // @implements CONF-2
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MysqlSsl")
+            .field("ca", &self.ca.is_some())
+            .field("cert", &self.cert.is_some())
+            .field("key", &self.key.is_some())
+            .field("reject_unauthorized", &self.reject_unauthorized)
+            .field("verify_identity", &self.verify_identity)
+            .finish()
+    }
+}
+
+// @implements CONF-8, CONF-11, TX-6
 impl ConnectionConfig {
     /// Apply the C3 defaults (query_timeout=0, keep_alive=false, min_pool=0, max_pool=10,
     /// keep_alive_initial_delay_millis=10000, connect_timeout_millis=30000, idle_timeout_millis=10000).
     /// Mirrors the TS `resolveConnectionConfig`.
+    // @implements CONF-8, CONF-11, TX-6
     pub fn resolve(&self) -> ResolvedConnectionConfig {
         ResolvedConnectionConfig {
             driver: self.driver.unwrap_or(ConfigDialect::Postgres),
@@ -137,12 +235,15 @@ impl ConnectionConfig {
                 .unwrap_or(DEFAULT_IDLE_TIMEOUT_MILLIS),
             search_path: self.search_path.clone(),
             charset: self.charset.clone(),
+            mysql: self.mysql.clone(),
+            postgres: self.postgres.clone(),
         }
     }
 }
 
 /// The resolved (defaults-applied) config the pool builder consumes — no `None` holes on the knobs.
 /// Mirrors the TS [`ResolvedConnectionConfig`].
+// @implements CONF-8, CONF-11
 #[derive(Debug, Clone)]
 pub struct ResolvedConnectionConfig {
     pub driver: ConfigDialect,
@@ -160,93 +261,28 @@ pub struct ResolvedConnectionConfig {
     pub idle_timeout_millis: u64,
     pub search_path: Option<String>,
     pub charset: Option<String>,
-}
-
-/// The SESSION statements a connection must run at checkout to honor a [`ResolvedConnectionConfig`]
-/// (issued once per acquired connection, in order). The per-dialect mapping the port mirrors; pure
-/// (no connection contact) so it is testable in isolation:
-///
-///   - **statement timeout** (`query_timeout > 0`): PG `SET statement_timeout = <ms>`; MySQL
-///     `SET SESSION max_execution_time = <ms>` (both server-side, ms).
-///   - **search_path**: PG `SET search_path TO <path>`; MySQL has no schema search path ⇒ ignored.
-///   - **charset**: MySQL `SET NAMES <charset>`; PG `SET client_encoding TO <charset>`.
-///
-/// A key with no value emits nothing (⇒ empty for an all-default config ⇒ session untouched,
-/// backward-compatible). sqlite has no server session ⇒ empty. Mirrors the TS `sessionStatements`.
-pub fn session_statements(config: &ResolvedConnectionConfig) -> Vec<String> {
-    let mut out = Vec::new();
-    let dialect = config.driver;
-    if dialect == ConfigDialect::Sqlite {
-        return out;
-    }
-    if config.query_timeout > 0 {
-        out.push(if dialect == ConfigDialect::Postgres {
-            format!("SET statement_timeout = {}", config.query_timeout)
-        } else {
-            format!("SET SESSION max_execution_time = {}", config.query_timeout)
-        });
-    }
-    if let Some(path) = &config.search_path {
-        if dialect == ConfigDialect::Postgres {
-            out.push(format!("SET search_path TO {path}"));
-        }
-    }
-    if let Some(cs) = &config.charset {
-        out.push(if dialect == ConfigDialect::Mysql {
-            format!("SET NAMES {cs}")
-        } else {
-            format!("SET client_encoding TO {cs}")
-        });
-    }
-    out
-}
-
-/// The RESET statements that undo [`session_statements`] on release (per dialect), so a session knob
-/// set for THIS configured connection does NOT leak to the next caller that draws the SAME underlying
-/// pooled connection (the pools do NOT auto-reset session state on release). Only the knobs `config`
-/// actually set are reset (an all-default config ⇒ nothing to reset). Mirrors the TS
-/// `sessionResetStatements`.
-pub fn session_reset_statements(config: &ResolvedConnectionConfig) -> Vec<String> {
-    let mut out = Vec::new();
-    let dialect = config.driver;
-    if dialect == ConfigDialect::Sqlite {
-        return out;
-    }
-    if config.query_timeout > 0 {
-        out.push(if dialect == ConfigDialect::Postgres {
-            "RESET statement_timeout".to_string()
-        } else {
-            "SET SESSION max_execution_time = DEFAULT".to_string()
-        });
-    }
-    if config.search_path.is_some() && dialect == ConfigDialect::Postgres {
-        out.push("RESET search_path".to_string());
-    }
-    if config.charset.is_some() {
-        out.push(if dialect == ConfigDialect::Mysql {
-            "SET NAMES DEFAULT".to_string()
-        } else {
-            "RESET client_encoding".to_string()
-        });
-    }
-    out
+    pub mysql: Option<MysqlOptions>,
+    pub postgres: Option<PostgresOptions>,
 }
 
 // ── Reader/writer pool pair (C1) ───────────────────────────────────────────────
 
 /// A reader/writer pool PAIR for ONE named connection (C1). `reader` serves read-intent statements;
-/// `writer` serves write-intent statements, [`with_writer`](crate::exec_context) reads, and
-/// writer-sticky reads. When a connection has no separate replica, `reader` and `writer` are the SAME
+/// `writer` serves write-intent statements, [`with_writer`](crate::seam) reads, and
+/// the reads after the scope used the writer. When a connection has no separate replica, `reader` and `writer` are the SAME
 /// `Arc` — reader/writer routing then always lands on that one driver (the single-pool backward-compat
 /// case). A "pool" is a [`Driver`] (each owns its own internal connection pool). Mirrors the TS
 /// [`ReaderWriterPools`].
+// @implements RW-1
 #[derive(Clone)]
 pub struct ReaderWriterPools {
     pub reader: Arc<dyn Driver + Send + Sync>,
     pub writer: Arc<dyn Driver + Send + Sync>,
 }
 
+// @implements RW-1
 impl std::fmt::Debug for ReaderWriterPools {
+    // @implements RW-1
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // `dyn Driver` is not Debug; report identity (whether reader === writer) for diagnostics.
         f.debug_struct("ReaderWriterPools")
@@ -255,8 +291,10 @@ impl std::fmt::Debug for ReaderWriterPools {
     }
 }
 
+// @implements RW-1
 impl ReaderWriterPools {
     /// A pair where reader === writer (single-pool, backward-compat). Mirrors the TS `singlePoolPair`.
+    // @implements RW-1
     pub fn single(pool: Arc<dyn Driver + Send + Sync>) -> Self {
         ReaderWriterPools {
             reader: pool.clone(),
@@ -265,6 +303,7 @@ impl ReaderWriterPools {
     }
 
     /// A pair from a distinct reader + writer (reader/writer separation). Mirrors `readerWriterPair`.
+    // @implements RW-1
     pub fn split(
         reader: Arc<dyn Driver + Send + Sync>,
         writer: Arc<dyn Driver + Send + Sync>,
@@ -277,9 +316,11 @@ impl ReaderWriterPools {
 
 /// The reserved name of the DEFAULT (unnamed) connection. An `intent.db` of `None` uses this.
 /// Mirrors the TS `DEFAULT_CONNECTION`.
+// @implements GEN-6
 pub const DEFAULT_CONNECTION: &str = "default";
 
 /// A connection name reduced to its effective identity: unnamed ⇒ [`DEFAULT_CONNECTION`].
+// @implements GEN-6
 fn effective_connection(db: Option<&str>) -> &str {
     db.unwrap_or(DEFAULT_CONNECTION)
 }
@@ -294,9 +335,10 @@ fn effective_connection(db: Option<&str>) -> &str {
 /// name never surfaced (#217).
 ///
 /// `tx_db` is the transaction's own connection name
-/// ([`ExecutionContext::with_connection_name`](crate::exec_context::ExecutionContext::with_connection_name)).
+/// ([`ExecutionContext::with_connection_name`](crate::seam::ExecutionContext::with_connection_name)).
 /// An UNNAMED statement agrees with any transaction — the ordinary in-body statement, which every
 /// named-DB tx gate pins — and one naming the SAME database agrees too. Mirrors the TS `assertTxDbAgrees`.
+// @implements GEN-6, GEN-6-1
 pub fn assert_tx_db_agrees(db: Option<&str>, tx_db: Option<&str>) -> Result<(), SqlFailure> {
     if db.is_none() {
         return Ok(());
@@ -306,6 +348,7 @@ pub fn assert_tx_db_agrees(db: Option<&str>, tx_db: Option<&str>) -> Result<(), 
         return Ok(());
     }
     Err(SqlFailure {
+        wrapped: None,
         kind: "driver_error".into(),
         policy: "fail".into(),
         sqlite_code: None,
@@ -319,11 +362,12 @@ pub fn assert_tx_db_agrees(db: Option<&str>, tx_db: Option<&str>) -> Result<(), 
 }
 
 /// Reject a statement that NAMES a database on a context that holds NO connection registry (the base
-/// [`crate::exec_context::for_driver`] path). The companion of [`ConnectionRegistry::pair_for`]'s
+/// [`crate::seam::for_driver`] path). The companion of [`ConnectionRegistry::pair_for`]'s
 /// unknown-name failure, and for the same reason: an unresolvable name must be LOUD, because the
 /// alternative is running the statement against whatever single driver the context happens to hold — a
 /// DIFFERENT database than the statement's model declares (#217). `None` (the default connection) is the
 /// single-driver case itself and passes. Mirrors the TS `assertRoutableNamedDb` / go `namedDBUnroutable`.
+// @implements GEN-6, GEN-6-1
 pub fn assert_routable_named_db(
     db: Option<&str>,
     context_description: &str,
@@ -332,6 +376,7 @@ pub fn assert_routable_named_db(
         None => Ok(()),
         Some(DEFAULT_CONNECTION) => Ok(()),
         Some(name) => Err(SqlFailure {
+            wrapped: None,
             kind: "driver_error".into(),
             policy: "fail".into(),
             sqlite_code: None,
@@ -355,19 +400,23 @@ pub fn assert_routable_named_db(
 /// reader === writer ⇒ every intent routes to that one driver ⇒ byte-identical to Phase A/B.
 ///
 /// The map is a `BTreeMap` so `names()` is deterministic (diagnostics / `close`).
+// @implements GEN-6, RW-1
 #[derive(Clone, Default)]
 pub struct ConnectionRegistry {
     connections: BTreeMap<String, ReaderWriterPools>,
 }
 
+// @implements GEN-6, RW-1
 impl ConnectionRegistry {
     /// Build a registry from an explicit name → pools map. Mirrors the TS `new ConnectionRegistry`.
+    // @implements GEN-6, RW-1
     pub fn new(connections: BTreeMap<String, ReaderWriterPools>) -> Self {
         ConnectionRegistry { connections }
     }
 
     /// Build a registry from ONE driver as the default connection (reader === writer) — the
     /// backward-compat path. Mirrors the TS `ConnectionRegistry.singleDefault`.
+    // @implements GEN-6, RW-1
     pub fn single_default(pool: Arc<dyn Driver + Send + Sync>) -> Self {
         let mut connections = BTreeMap::new();
         connections.insert(
@@ -378,12 +427,14 @@ impl ConnectionRegistry {
     }
 
     /// Start an incremental builder from a default connection's pools. Mirrors `ConnectionRegistry.fromDefault`.
+    // @implements GEN-6, RW-1
     pub fn from_default(pools: ReaderWriterPools) -> ConnectionRegistryBuilder {
         ConnectionRegistryBuilder::new().add(DEFAULT_CONNECTION, pools)
     }
 
     /// The reader/writer pair for `name` (or [`DEFAULT_CONNECTION`] when `None`). Loud on a missing
     /// name (mirrors the TS `pairFor`).
+    // @implements GEN-6, RW-1, GEN-6-1
     pub fn pair_for(&self, name: Option<&str>) -> Result<&ReaderWriterPools, SqlFailure> {
         let key = effective_connection(name);
         self.connections.get(key).ok_or_else(|| {
@@ -399,6 +450,7 @@ impl ConnectionRegistry {
                 known
             };
             SqlFailure {
+                wrapped: None,
                 kind: "driver_error".into(),
                 policy: "fail".into(),
                 sqlite_code: None,
@@ -412,32 +464,39 @@ impl ConnectionRegistry {
     }
 
     /// The registered connection names (deterministic order; diagnostics / close). Mirrors `names`.
+    // @implements GEN-6
     pub fn names(&self) -> Vec<&str> {
         self.connections.keys().map(|k| k.as_str()).collect()
     }
 }
 
 /// Incremental [`ConnectionRegistry`] builder (name → pools). Mirrors the TS `ConnectionRegistryBuilder`.
+// @implements GEN-6, RW-1
 #[derive(Default)]
 pub struct ConnectionRegistryBuilder {
     connections: BTreeMap<String, ReaderWriterPools>,
 }
 
+// @implements GEN-6, RW-1
 impl ConnectionRegistryBuilder {
+    // @implements GEN-6, RW-1
     pub fn new() -> Self {
         ConnectionRegistryBuilder::default()
     }
 
     /// Register `name` → its reader/writer pools (chainable). Re-adding a name overwrites it.
+    // @implements GEN-6, RW-1
     pub fn add(mut self, name: &str, pools: ReaderWriterPools) -> Self {
         self.connections.insert(name.to_string(), pools);
         self
     }
 
     /// Finalize into an immutable [`ConnectionRegistry`]. Loud if empty (must have the default).
+    // @implements GEN-6, RW-1
     pub fn build(self) -> Result<ConnectionRegistry, SqlFailure> {
         if self.connections.is_empty() {
             return Err(SqlFailure {
+                wrapped: None,
                 kind: "driver_error".into(),
                 policy: "fail".into(),
                 sqlite_code: None,
@@ -451,175 +510,482 @@ impl ConnectionRegistryBuilder {
     }
 }
 
-// ── Writer-sticky (C1) — injectable clock ──────────────────────────────────────
+// ── The request scope's connection table ─────────────────────────────────────────
 
-/// A monotonic-ish clock the writer-sticky uses. The default is wall time; tests inject a fixed /
-/// advanceable clock ([`ManualClock`]) so sticky expiry is deterministic (mirror the TS `now` injectable).
-pub trait Clock: Send + Sync {
-    /// The current time in MILLISECONDS (any epoch; only differences matter).
-    fn now_ms(&self) -> u64;
+/// The pool key of a [`Driver`]: its [`Driver::scope_key`], else its data address. One pool ⇒ one key, so a
+/// reader and a writer that are the same pool share one held connection.
+// @implements REQ-2
+pub(crate) fn pool_key(driver: &dyn Driver) -> usize {
+    driver
+        .scope_key(crate::driver::sealed::Seal)
+        .unwrap_or_else(|| (driver as *const dyn Driver).cast::<()>() as usize)
 }
 
-/// The default wall-clock (`Instant`-based, monotonic). Used when no clock is injected.
-#[derive(Default)]
-pub struct SystemClock {
-    start: std::sync::OnceLock<std::time::Instant>,
+/// A connection held by a scope, with the pool that keeps its driver alive.
+///
+/// The driver borrow of the connection is erased to `'static`. `owner` is the pool's `Arc` when the
+/// connection came from a routed pool: the held connection is released first, and only then the `Arc`
+/// is dropped, so the driver lives as long as the connection does. A driver with a [`Driver::scope_key`]
+/// hands out connections that borrow nothing of it, held without an `Arc` until the scope ends. Any other
+/// ctx with a single `&dyn Driver` has no `Arc`; its connections are returned before the
+/// [`with_ambient_context`] that decided the scope's identity ends ([`enter_scope`]), while that ctx's
+/// borrow of the driver is alive.
+///
+/// [`with_ambient_context`]: crate::leaves::with_ambient_context
+// @implements REQ-2
+pub(crate) struct HeldConnection {
+    /// Which connection this is: no two of a process have the same number.
+    pub(crate) number: u64,
+    /// The application has a transaction open on it that it began itself.
+    begun_by_hand: bool,
+    conn: Box<dyn TxConnection + Send + 'static>,
+    owner: Option<Arc<dyn Driver + Send + Sync>>,
 }
 
-impl Clock for SystemClock {
-    fn now_ms(&self) -> u64 {
-        let start = self.start.get_or_init(std::time::Instant::now);
-        start.elapsed().as_millis() as u64
-    }
-}
-
-/// A test clock the caller advances explicitly (`set`/`advance`) — the rust analogue of the TS
-/// `now: () => clock` injectable, letting sticky-expiry be proven deterministically without sleeping.
-#[derive(Default)]
-pub struct ManualClock {
-    ms: std::sync::atomic::AtomicU64,
-}
-
-impl ManualClock {
-    pub fn new(start_ms: u64) -> Self {
-        ManualClock {
-            ms: std::sync::atomic::AtomicU64::new(start_ms),
+// @implements REQ-2
+impl HeldConnection {
+    /// Hold `conn`, acquired from the driver that `owner` keeps alive (or from a ctx's borrowed driver
+    /// when `owner` is `None`).
+    ///
+    /// # Safety
+    /// With `owner` set, the driver outlives the connection (the `Arc` is dropped after the release).
+    /// With `owner` `None`, either the driver has a [`Driver::scope_key`] (its connection borrows nothing of it),
+    /// or the caller holds it only in a scope whose end, or whose deciding
+    /// `with_ambient_context`'s end, returns it while the ctx still borrows the driver: only a ctx whose
+    /// [`crate::seam::ExecutionContext::scope_identity`] equals the innermost scope's identity
+    /// puts connections in the table ([`scope_use`]), and [`enter_scope`] returns the connections of
+    /// a borrowed-driver ctx when the call that decided that identity ends.
+    // @implements REQ-2
+    pub(crate) unsafe fn new<'a>(
+        conn: Box<dyn TxConnection + Send + 'a>,
+        owner: Option<Arc<dyn Driver + Send + Sync>>,
+    ) -> Self {
+        static NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        HeldConnection {
+            number: NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            begun_by_hand: false,
+            conn: std::mem::transmute::<
+                Box<dyn TxConnection + Send + 'a>,
+                Box<dyn TxConnection + Send + 'static>,
+            >(conn),
+            owner,
         }
     }
-    /// Set the clock to an absolute ms value.
-    pub fn set(&self, ms: u64) {
-        self.ms.store(ms, std::sync::atomic::Ordering::SeqCst);
+
+    // @implements REQ-2
+    pub(crate) fn connection(&mut self) -> &mut dyn TxConnection {
+        self.conn.as_mut()
     }
-    /// Advance the clock by `delta` ms.
-    pub fn advance(&self, delta: u64) {
-        self.ms
-            .fetch_add(delta, std::sync::atomic::Ordering::SeqCst);
+
+    /// Return the connection to its pool (destroy it when `poison`), then let go of the driver.
+    // @implements REQ-2
+    pub(crate) fn release(self, poison: bool) {
+        let HeldConnection {
+            mut conn,
+            owner,
+            begun_by_hand,
+            ..
+        } = self;
+        // A transaction the application began on a connection of a pool and left open must not be the next request's. SQLite
+        // fails the ROLLBACK of one that has ended by itself.
+        let left = begun_by_hand && !poison && owner.is_some();
+        let poison = poison
+            || left
+                && conn
+                    .run("ROLLBACK", &[])
+                    .is_err_and(|e| !e.message.contains("no transaction is active"));
+        let _ = conn.release(poison);
+        drop(owner);
     }
 }
 
-impl Clock for ManualClock {
-    fn now_ms(&self) -> u64 {
-        self.ms.load(std::sync::atomic::Ordering::SeqCst)
+/// What a scope keeps: the driver set it belongs to, the connections by pool, and the pools whose
+/// WRITER has been used. A request moves it between the threads that serve it (it is `Send`).
+// @implements REQ-2, REQ-3
+#[derive(Default)]
+pub(crate) struct ScopeTable {
+    /// Which driver set the scope belongs to ([`crate::seam::ExecutionContext::scope_identity`]).
+    /// `None` until the first ctx that can keep connections uses the scope.
+    identity: Option<usize>,
+    conns: HashMap<usize, HeldConnection>,
+    /// Writer pools used in this scope: every later read of that database runs on its writer.
+    writer_used: std::collections::HashSet<usize>,
+}
+
+// @implements REQ-2
+impl ScopeTable {
+    /// Return every held connection to its pool.
+    // @implements REQ-2
+    pub(crate) fn release_all(self) {
+        for (_, conn) in self.conns {
+            conn.release(false);
+        }
     }
 }
 
-/// The source of each [`WriterStickyClock`]'s key in [`LAST_WRITE_AT`]: unique per instance, never
-/// reused, so one clock never reads another clock's stamp.
-static NEXT_STICKY_CLOCK_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// One scope on this thread: its table and how the calls into it nest.
+// @implements REQ-2, REQ-4
+struct ScopeFrame {
+    table: ScopeTable,
+    /// Nesting depth of [`enter_scope`] calls that joined this frame.
+    depth: usize,
+    /// Set when a ctx without pool `Arc`s decided the identity: the depth below which that ctx's
+    /// `with_ambient_context` has ended and its connections are returned.
+    borrowed_until: Option<usize>,
+}
 
+// @implements REQ-1, REQ-2, REQ-4
 thread_local! {
-    /// The CURRENT thread's last commit time, per [`WriterStickyClock`] (keyed by its id). A key is
-    /// absent until that thread's first `mark()` on that clock — absence, NOT a value sentinel:
-    /// `now_ms()` legitimately returns 0 (`SystemClock` does right after process start), so encoding
-    /// "never marked" as the value 0 would mis-classify a `mark()` at clock t=0 as unmarked and leak the
-    /// read-your-writes read to the reader replica.
-    static LAST_WRITE_AT: std::cell::RefCell<HashMap<u64, u64>> = std::cell::RefCell::new(HashMap::new());
+    /// The current thread's scopes, innermost last. A scope's frame lives on the thread that runs
+    /// inside it; a request's table moves to the thread of each call ([`RequestScope::run`]).
+    static SCOPES: std::cell::RefCell<Vec<ScopeFrame>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// A writer-sticky CLOCK (C1, read-your-writes; mirror the TS [`WriterStickyClock`]). After a
-/// transaction COMMITs, the reads of the execution chain that committed route to the WRITER pool for
-/// `sticky_duration_ms`, so the just-committed row is visible despite reader-replica lag. Other chains —
-/// concurrent requests on other threads — keep reading from the reader: they did not write, so they
-/// have no lag to hide.
-///
-/// The chain is the current thread (the [`Driver`] is a sync facade and the ambient ctx is
-/// thread-local, so a transaction and its caller's later reads run on one thread). The clock is per
-/// routing config (per connection setup); the time it holds is per thread, in [`LAST_WRITE_AT`] under
-/// this clock's `id`. The tx runtime `.mark()`s it on a successful commit; [`resolve_pool`] reads
-/// `.is_sticky()`.
-///
-/// `use_writer_after_transaction=false` disables it entirely (`.is_sticky()` always false). A
-/// single-pool deployment (reader === writer) is unaffected by stickiness — the diverted pool is the
-/// SAME `Arc`.
-pub struct WriterStickyClock {
-    /// This clock's key in the per-thread [`LAST_WRITE_AT`] map.
-    id: u64,
-    enabled: bool,
-    sticky_duration_ms: u64,
-    clock: Arc<dyn Clock>,
+/// Guard of a request scope. On drop, the outermost scope returns every held connection to its pool
+/// (also on unwind); the end of the call that decided a borrowed-driver ctx's scope returns that ctx's.
+// @implements REQ-1, REQ-2
+pub(crate) struct ConnectionScope(());
+
+/// Enter a request scope. `borrowed` says the ctx holds its driver only by borrow (no routing, so no pool
+/// `Arc`, and the driver has no [`Driver::scope_key`]): such a ctx keeps connections only in a scope decided
+/// by its own `identity` (its driver), and the call that decided it returns them when it ends, even inside
+/// a longer scope. Any other ctx joins whatever scope is open and its connections are held until the scope
+/// ends. `None` is a scope opened without a ctx ([`crate::middleware::with_middleware_scope`]): it joins
+/// an existing scope, else opens an undecided one. The outermost end returns every held connection.
+// @implements REQ-1, REQ-4
+pub(crate) fn enter_scope(identity: Option<usize>, borrowed: bool) -> ConnectionScope {
+    SCOPES.with(|s| {
+        let mut s = s.borrow_mut();
+        match (s.last_mut(), identity) {
+            (Some(top), None) => top.depth += 1,
+            (Some(top), Some(_)) if !borrowed => top.depth += 1,
+            (Some(top), Some(id))
+                if top.table.identity.is_none() || top.table.identity == Some(id) =>
+            {
+                if top.table.identity.is_none() {
+                    top.table.identity = Some(id);
+                    top.borrowed_until = Some(top.depth + 1);
+                }
+                top.depth += 1;
+            }
+            _ => s.push(ScopeFrame {
+                table: ScopeTable {
+                    identity: if borrowed { identity } else { None },
+                    ..ScopeTable::default()
+                },
+                depth: 1,
+                borrowed_until: None,
+            }),
+        }
+    });
+    ConnectionScope(())
 }
 
-/// Options for [`WriterStickyClock`] (mirror the TS sticky opts). `now` is the injectable clock.
-pub struct StickyOptions {
-    /// Enable writer-sticky (read-your-writes after a committed tx). Default true.
-    pub use_writer_after_transaction: bool,
-    /// The sticky window in ms after a committed write. Default 5000.
-    pub writer_sticky_duration: u64,
-    /// The clock (wall clock by default; a [`ManualClock`] in tests).
-    pub clock: Arc<dyn Clock>,
-}
-
-impl Default for StickyOptions {
-    fn default() -> Self {
-        StickyOptions {
-            use_writer_after_transaction: true,
-            writer_sticky_duration: 5000,
-            clock: Arc::new(SystemClock::default()),
+// @implements REQ-2, REQ-4
+impl Drop for ConnectionScope {
+    // @implements REQ-2, REQ-4
+    fn drop(&mut self) {
+        let returned = SCOPES.with(|s| {
+            let mut s = s.borrow_mut();
+            let top = s.last_mut()?;
+            top.depth -= 1;
+            if top.depth == 0 {
+                return s.pop().map(|f| f.table);
+            }
+            if top.borrowed_until.is_some_and(|until| top.depth < until) {
+                // The ctx that decided this scope ended: its borrowed driver is not kept any further, so
+                // the connections taken from it go back and the scope is undecided again.
+                top.borrowed_until = None;
+                top.table.identity = None;
+                let borrowed: Vec<usize> = top
+                    .table
+                    .conns
+                    .iter()
+                    .filter(|(_, c)| c.owner.is_none())
+                    .map(|(k, _)| *k)
+                    .collect();
+                let mut returned = ScopeTable::default();
+                for k in borrowed {
+                    if let Some(c) = top.table.conns.remove(&k) {
+                        returned.conns.insert(k, c);
+                    }
+                }
+                return Some(returned);
+            }
+            None
+        });
+        if let Some(table) = returned {
+            table.release_all();
         }
     }
 }
 
-impl WriterStickyClock {
-    /// Build from [`StickyOptions`] (mirror the TS `new WriterStickyClock(opts)`).
-    pub fn new(opts: StickyOptions) -> Self {
-        WriterStickyClock {
-            id: NEXT_STICKY_CLOCK_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-            enabled: opts.use_writer_after_transaction,
-            sticky_duration_ms: opts.writer_sticky_duration,
-            clock: opts.clock,
-        }
-    }
+/// Run `f` inside a connection scope that no ctx has decided yet (the connection part of
+/// [`crate::middleware::with_middleware_scope`]).
+#[cfg(test)]
+pub(crate) fn request_scope<R>(f: impl FnOnce() -> R) -> R {
+    let _scope = enter_scope(None, false);
+    f()
+}
 
-    /// A DISABLED sticky clock (`is_sticky()` always false) — the single-pool backward-compat default
-    /// the base ctx synthesizes (so every intent lands on the one pool).
-    pub fn disabled() -> Self {
-        WriterStickyClock::new(StickyOptions {
-            use_writer_after_transaction: false,
-            ..StickyOptions::default()
-        })
-    }
+/// How a statement of a ctx relates to the scopes of this thread.
+// @implements REQ-1
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ScopeUse {
+    /// No scope is open: the statement is an error.
+    Outside,
+    /// The scope keeps this ctx's connections.
+    Held,
+    /// A scope is open but keeps no connection for this ctx (it holds its driver only by borrow and
+    /// no `with_ambient_context` of it decided the scope): the statement
+    /// takes a connection of its own.
+    PerStatement,
+}
 
-    /// Record that the current thread just committed (the tx runtime calls this on success).
-    pub fn mark(&self) {
-        if self.enabled {
-            let now = self.clock.now_ms();
-            LAST_WRITE_AT.with(|m| m.borrow_mut().insert(self.id, now));
+/// Which way a statement of the ctx goes. A ctx with pool `Arc`s (`owned`) always uses the open scope;
+/// one without uses it only when its own `with_ambient_context` decided it (`identity` is its driver).
+// @implements REQ-1
+pub(crate) fn scope_use(identity: usize, owned: bool) -> ScopeUse {
+    SCOPES.with(|s| {
+        let s = s.borrow();
+        let Some(top) = s.last() else {
+            return ScopeUse::Outside;
+        };
+        if owned || top.table.identity == Some(identity) {
+            ScopeUse::Held
+        } else {
+            ScopeUse::PerStatement
         }
-    }
+    })
+}
 
-    /// Is a read on the current thread sticky-to-writer (within `writer_sticky_duration` of that
-    /// thread's last commit)?
-    pub fn is_sticky(&self) -> bool {
-        if !self.enabled {
-            return false;
+/// Is a request scope open on this thread?
+// @implements REQ-1
+pub(crate) fn scope_active() -> bool {
+    SCOPES.with(|s| !s.borrow().is_empty())
+}
+
+/// Take the scope's held connection of pool `key`, if any (it is put back with [`scope_put`]).
+// @implements REQ-2
+pub(crate) fn scope_take(key: usize) -> Option<HeldConnection> {
+    SCOPES.with(|s| s.borrow_mut().last_mut()?.table.conns.remove(&key))
+}
+
+/// Hand a connection back to the scope's table. When the table already holds one for the pool, or no
+/// scope is active, it is returned to its pool instead.
+// @implements REQ-2
+pub(crate) fn scope_put(key: usize, conn: HeldConnection) {
+    let rejected = SCOPES.with(|s| match s.borrow_mut().last_mut() {
+        Some(top) if !top.table.conns.contains_key(&key) => {
+            top.table.conns.insert(key, conn);
+            None
         }
-        let Some(last) = LAST_WRITE_AT.with(|m| m.borrow().get(&self.id).copied()) else {
+        _ => Some(conn),
+    });
+    if let Some(conn) = rejected {
+        conn.release(false);
+    }
+}
+
+/// The number of the scope's held connection of pool `key`.
+// @implements TX-7
+pub(crate) fn scope_held_number(key: usize) -> Option<u64> {
+    SCOPES.with(|s| {
+        s.borrow()
+            .last()?
+            .table
+            .conns
+            .get(&key)
+            .map(|held| held.number)
+    })
+}
+
+/// Has the application a transaction open that it began itself on the scope's held connection of pool `key`? `now`: it has from
+/// here on, or no longer.
+// @implements TX-10-3
+pub(crate) fn scope_begun_by_hand(key: usize, now: Option<bool>) -> bool {
+    SCOPES.with(|s| {
+        let mut scopes = s.borrow_mut();
+        let Some(held) = (scopes.last_mut()).and_then(|scope| scope.table.conns.get_mut(&key))
+        else {
             return false;
         };
-        self.clock.now_ms().saturating_sub(last) < self.sticky_duration_ms
+        held.begun_by_hand = now.unwrap_or(held.begun_by_hand);
+        held.begun_by_hand
+    })
+}
+
+/// Destroy the scope's held connection of pool `key` (it is not usable any more).
+// @implements REQ-2
+pub(crate) fn scope_discard(key: usize) {
+    if let Some(conn) = scope_take(key) {
+        conn.release(true);
+    }
+}
+
+/// Record that the writer pool `key` was used in this scope.
+// @implements REQ-3, RW-2
+pub(crate) fn scope_mark_writer(key: usize) {
+    SCOPES.with(|s| {
+        if let Some(top) = s.borrow_mut().last_mut() {
+            top.table.writer_used.insert(key);
+        }
+    });
+}
+
+// @implements REQ-3, RW-2
+fn scope_writer_used(key: usize) -> bool {
+    SCOPES.with(|s| {
+        s.borrow()
+            .last()
+            .is_some_and(|top| top.table.writer_used.contains(&key))
+    })
+}
+
+// @implements REQ-1, REQ-2
+#[cfg(feature = "web")]
+/// The table of one web request, kept between the calls that serve it. At most one call holds it at a
+/// time ([`RequestScope::run`]); the others wait.
+pub(crate) struct RequestScope {
+    state: std::sync::Mutex<RequestState>,
+    returned: std::sync::Condvar,
+    wait: std::time::Duration,
+}
+
+// @implements REQ-1, REQ-2
+#[cfg(feature = "web")]
+struct RequestState {
+    /// The table, unless a call holds it.
+    table: Option<ScopeTable>,
+    ended: bool,
+    /// The writer pools the request used, kept once it has ended: a call that runs after the end takes
+    /// its connections from the writer of a database the request wrote to.
+    writers_used: std::collections::HashSet<usize>,
+}
+
+// @implements REQ-2
+#[cfg(feature = "web")]
+/// The table did not come back within the wait: another call of the same request holds it.
+#[derive(Debug)]
+pub(crate) struct ScopeBusy;
+
+// @implements REQ-1, REQ-2
+#[cfg(feature = "web")]
+impl RequestScope {
+    /// A request scope whose calls wait up to `wait` for each other (the pool's bound on getting a
+    /// connection).
+    // @implements REQ-1, REQ-2
+    pub(crate) fn new(wait: std::time::Duration) -> Self {
+        RequestScope {
+            state: std::sync::Mutex::new(RequestState {
+                table: Some(ScopeTable::default()),
+                ended: false,
+                writers_used: std::collections::HashSet::new(),
+            }),
+            returned: std::sync::Condvar::new(),
+            wait,
+        }
+    }
+
+    // @implements REQ-2
+    fn lock(&self) -> std::sync::MutexGuard<'_, RequestState> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Run `f` on this thread with the request's table as the innermost scope: a ctx used inside joins
+    /// it, and the table goes back to the request when `f` ends. A call that finds the table in use
+    /// waits for it. After the request has ended a call runs on a table of its own (the writer pools the
+    /// request used stay in use), which is released when the call ends.
+    // @implements REQ-1, REQ-2
+    pub(crate) fn run<R>(&self, f: impl FnOnce() -> R) -> Result<R, ScopeBusy> {
+        let table = {
+            let mut state = self.lock();
+            let deadline = std::time::Instant::now() + self.wait;
+            loop {
+                if let Some(t) = state.table.take() {
+                    break t;
+                }
+                if state.ended {
+                    break ScopeTable {
+                        writer_used: state.writers_used.clone(),
+                        ..ScopeTable::default()
+                    };
+                }
+                let now = std::time::Instant::now();
+                if now >= deadline {
+                    return Err(ScopeBusy);
+                }
+                state = self
+                    .returned
+                    .wait_timeout(state, deadline - now)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
+            }
+        };
+        SCOPES.with(|s| {
+            s.borrow_mut().push(ScopeFrame {
+                table,
+                depth: 1,
+                borrowed_until: None,
+            });
+        });
+        struct Leave<'a>(&'a RequestScope);
+        impl Drop for Leave<'_> {
+            fn drop(&mut self) {
+                let table = SCOPES.with(|s| s.borrow_mut().pop().map(|f| f.table));
+                let Some(table) = table else { return };
+                let mut state = self.0.lock();
+                if state.ended {
+                    state.writers_used.extend(table.writer_used.iter().copied());
+                    drop(state);
+                    table.release_all();
+                } else {
+                    state.table = Some(table);
+                    drop(state);
+                    self.0.returned.notify_one();
+                }
+            }
+        }
+        let _leave = Leave(self);
+        Ok(f())
+    }
+
+    /// The request is over. Returns the table when no call holds it (the caller releases it); a call
+    /// that holds it releases it when it ends.
+    // @implements REQ-2
+    pub(crate) fn end(&self) -> Option<ScopeTable> {
+        let mut state = self.lock();
+        state.ended = true;
+        let table = state.table.take();
+        if let Some(t) = &table {
+            state.writers_used.extend(t.writer_used.iter().copied());
+        }
+        drop(state);
+        self.returned.notify_all();
+        table
     }
 }
 
 // ── The routing config a PooledContext carries (C1+C2+C3) ──────────────────────
 
-/// The routing configuration a routed [`ExecutionContext`](crate::exec_context) carries to complete
-/// its `connection_for(intent)` resolution (steps 2-4): the multi-DB [`ConnectionRegistry`] + the
-/// [`WriterStickyClock`]. Absent (the base [`for_driver`](crate::exec_context::for_driver) ctx) ⇒ the
-/// ctx resolves straight to its single driver — the byte-identical Phase A/B path. Mirrors the TS
-/// [`RoutingConfig`].
+/// The routing configuration a routed [`ExecutionContext`](crate::seam) carries to complete
+/// its `connection_for(intent)` resolution (steps 2-4): the multi-DB [`ConnectionRegistry`]. Absent (the
+/// base [`for_driver`](crate::seam::for_driver) ctx) ⇒ the ctx resolves straight to its single
+/// driver — the byte-identical Phase A/B path. Mirrors the TS [`RoutingConfig`].
+// @implements RW-1, RW-2, GEN-6
 pub struct RoutingConfig {
     pub registry: ConnectionRegistry,
-    pub sticky: WriterStickyClock,
 }
 
+// @implements RW-1
 impl RoutingConfig {
-    /// Build a routing config over a single driver (default-only registry, reader === writer, sticky
-    /// disabled) — the explicit single-pool form (byte-identical routing to the base ctx). Useful for
-    /// a ctx that wants the registry surface without reader/writer separation.
+    /// Build a routing config over a single driver (default-only registry, reader === writer) — the
+    /// explicit single-pool form (byte-identical routing to the base ctx). Useful for a ctx that wants the
+    /// registry surface without reader/writer separation.
+    // @implements RW-1
     pub fn single(pool: Arc<dyn Driver + Send + Sync>) -> Self {
         RoutingConfig {
             registry: ConnectionRegistry::single_default(pool),
-            sticky: WriterStickyClock::disabled(),
         }
     }
 }
@@ -627,33 +993,44 @@ impl RoutingConfig {
 // ── The core resolution (steps 2-4) — the ONE routing function the ports mirror ─
 
 /// Resolve WHICH pool (a [`Driver`]) serves a statement given its [`StatementIntent`] and the routing
-/// config + the `in_writer_scope` flag — the completion of `connection_for`'s steps 2-4 (step 1, the
+/// config + the `in_writer_scope` flag (a writer scope of the statement's database) — the completion of `connection_for`'s steps 2-4 (step 1, the
 /// tx-pin, is handled by the ctx BEFORE calling this). The order (mirror the TS `resolvePool`):
 ///
 ///   1. **named-DB** (`intent.db`) selects the [`ReaderWriterPools`] pair (loud on unknown name).
 ///   2. within that pair: a WRITE ⇒ the writer pool.
-///   3. a READ in a writer scope OR within the current thread's writer-sticky window ⇒ the writer
+///   3. a READ in a writer scope of that database OR in a request scope that used its writer ⇒ the writer
 ///      pool (read-your-writes).
 ///   4. otherwise a READ ⇒ the reader pool.
 ///
 /// Single-pool (reader === writer) ⇒ every branch returns the SAME `Arc` (backward-compat). Returns a
 /// borrowed `&Arc<dyn Driver>` from the registry so the caller (the ctx seam) can build a
-/// [`DriverConnection`](crate::exec_context::DriverConnection) over it without cloning per statement.
+/// [`DriverConnection`](crate::seam::DriverConnection) over it without cloning per statement.
 ///
 /// `in_writer_scope` is threaded EXPLICITLY (the approved rust-idiomatic decision — no task-local; the
 /// TS reads an async-local `inWriterScope()`). The ctx carries it as a field derived by
-/// [`ExecutionContext::with_writer`](crate::exec_context).
+/// [`ExecutionContext::with_writer`](crate::seam).
+// @implements RW-1, RW-2, RW-3, REQ-3, GEN-6
 pub fn resolve_pool<'r>(
     intent: &StatementIntent,
     routing: &'r RoutingConfig,
     in_writer_scope: bool,
 ) -> Result<&'r Arc<dyn Driver + Send + Sync>, SqlFailure> {
     let pair = routing.registry.pair_for(intent.db.as_deref())?;
+    let writer_key = pool_key(pair.writer.as_ref());
+    // A request scope of this routing config remembers the databases whose writer it used: from then on
+    // the scope reads them from the writer, however the destination was decided.
+    let in_scope = scope_active();
+    let to_writer = |pool: &'r Arc<dyn Driver + Send + Sync>| {
+        if in_scope {
+            scope_mark_writer(writer_key);
+        }
+        Ok(pool)
+    };
     if intent.write {
-        return Ok(&pair.writer); // writes always to the writer
+        return to_writer(&pair.writer); // writes always to the writer
     }
-    if in_writer_scope || routing.sticky.is_sticky() {
-        return Ok(&pair.writer); // read-your-writes
+    if in_writer_scope || (in_scope && scope_writer_used(writer_key)) {
+        return to_writer(&pair.writer); // read-your-writes
     }
     Ok(&pair.reader) // plain read → reader
 }
@@ -662,15 +1039,17 @@ pub fn resolve_pool<'r>(
 
 /// A built pool: the [`Driver`] (owning its internal connection pool) as an `Arc` (shared reader ===
 /// writer, or a distinct writer), plus the SIZING config it was built with (so the caller can wrap it
-/// with a [`ConfiguredDriver`](crate::driver::ConfiguredDriver) for the session knobs). Mirrors the TS
+/// for its settings). Mirrors the TS
 /// factory return `{ pool, close }` — in rust the "close" is dropping the `Arc` (a live driver's pool
 /// closes on drop), so a separate closer is not returned; [`RoutingHandle::close`] drops all drivers.
+// @implements CONF-8
 pub struct BuiltPool {
     /// The constructed driver (its pool sized/keepAlive-applied AT CONSTRUCTION — the sole cap source).
     pub pool: Arc<dyn Driver + Send + Sync>,
 }
 
 /// The role a pool is being built for (reader vs writer replica split). Mirrors the TS factory `role`.
+// @implements RW-1
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PoolRole {
     Reader,
@@ -690,6 +1069,7 @@ pub enum PoolRole {
 /// The module stays driver-AGNOSTIC: the factory is supplied by the caller (this module constructs no
 /// live driver — `pg_pool_factory` / `mysql_pool_factory` live behind the `livedb` feature). `Fn` (not
 /// `FnMut`) + `Send + Sync` so a builder can call it once per role.
+// @implements CONF-1, CONF-8
 pub type PoolFactory<'f> =
     dyn Fn(&ResolvedConnectionConfig, PoolRole) -> Result<BuiltPool, SqlFailure> + 'f;
 
@@ -698,6 +1078,7 @@ pub type PoolFactory<'f> =
 /// `build_routing_config` CALLS with the resolved config to construct the pool(s) — so sizing/keepAlive
 /// are applied at construction and the config is the sole cap source — and whether to build a distinct
 /// writer pool (reader/writer replica split).
+// @implements CONF-1, GEN-6, RW-1
 pub struct ConnectionSetup<'f> {
     /// The connection name (default connection when `None`).
     pub name: Option<String>,
@@ -713,57 +1094,93 @@ pub struct ConnectionSetup<'f> {
 /// [`RoutingHandle::close`] that drops every pool (closing each driver's internal connection pool). The
 /// rust analogue of the TS `{ routing, close }`. Because a live driver's pool closes on `Drop`, `close`
 /// simply drops the routing (and thus all `Arc`s). Deref to the [`RoutingConfig`] for building a ctx.
+// @implements CONF-1-1
 pub struct RoutingHandle {
     routing: RoutingConfig,
 }
 
+// @implements CONF-1-1
 impl RoutingHandle {
     /// The [`RoutingConfig`] to build a routed ctx from
-    /// ([`for_routing`](crate::exec_context::for_routing)).
+    /// ([`for_routing`](crate::seam::for_routing)).
+    // @implements CONF-1
     pub fn routing(&self) -> &RoutingConfig {
         &self.routing
+    }
+
+    /// The routing a handle owns, taken out of it (the pools stay alive through its `Arc`s).
+    // @implements CONF-1
+    pub(crate) fn into_routing(self) -> RoutingConfig {
+        self.routing
     }
 
     /// Close every constructed pool (drops all driver `Arc`s ⇒ each internal pool closes). Consumes the
     /// handle. Mirrors the TS `closeAllPools`. After close, a ctx built from this routing must not be
     /// used (its drivers are gone).
+    // @implements CONF-1-1
     pub fn close(self) {
         drop(self.routing);
     }
 }
 
-/// The C3 `setConfig`: build a [`RoutingConfig`] (registry + writer-sticky) from one or more
+/// The C3 `setConfig`: build a [`RoutingConfig`] (the registry) from one or more
 /// [`ConnectionSetup`]s, CONSTRUCTING each pool via its [`PoolFactory`] with the RESOLVED config — so
 /// `min_pool`/`max_pool`/`keep_alive` are applied AT CONSTRUCTION (the config is the SOLE source of the
-/// cap) — then wrapping each pool with a [`ConfiguredDriver`](crate::driver::ConfiguredDriver) so the
-/// SESSION knobs (queryTimeout/searchPath/charset) apply on checkout WITH reset-on-release. Mirrors the
-/// TS `buildRoutingConfig`.
+/// cap): the query timeout, the search path and the charset travel in each connection's own startup.
+/// Mirrors the TS `buildRoutingConfig`.
 ///
 /// The setup named `default` (or the first unnamed) is the default connection. Returns a
 /// [`RoutingHandle`] owning the routing + all pools (`close()` drops them).
-pub fn build_routing_config(
-    setups: Vec<ConnectionSetup<'_>>,
-    sticky: StickyOptions,
-) -> Result<RoutingHandle, SqlFailure> {
+// @implements CONF-1, CONF-1-1, RW-1, GEN-6
+pub fn build_routing_config(setups: Vec<ConnectionSetup<'_>>) -> Result<RoutingHandle, SqlFailure> {
     if setups.is_empty() {
         return Err(SqlFailure {
+            wrapped: None,
             kind: "driver_error".into(),
             policy: "fail".into(),
             sqlite_code: None,
             message: "scp setConfig: at least one connection setup is required".into(),
         });
     }
+    // A TLS setting must not be dropped without notice: every setup is looked at before a pool is built.
+    for s in &setups {
+        let driver = s.config.driver.unwrap_or(ConfigDialect::Postgres);
+        if driver != ConfigDialect::Mysql && s.config.mysql.is_some() {
+            return Err(SqlFailure {
+                wrapped: None,
+                kind: "driver_error".into(),
+                policy: "fail".into(),
+                sqlite_code: None,
+                message: format!(
+                    "litedbmodel: Mysql settings (TLS, public key) apply to MySQL only (driver {})",
+                    format!("{driver:?}").to_lowercase()
+                ),
+            });
+        }
+        if driver != ConfigDialect::Postgres
+            && s.config.postgres.as_ref().is_some_and(|p| p.ssl.is_some())
+        {
+            return Err(SqlFailure {
+                wrapped: None,
+                kind: "driver_error".into(),
+                policy: "fail".into(),
+                sqlite_code: None,
+                message: format!(
+                    "litedbmodel: Postgres settings (TLS) apply to PostgreSQL only (driver {})",
+                    format!("{driver:?}").to_lowercase()
+                ),
+            });
+        }
+    }
     let mut builder = ConnectionRegistryBuilder::new();
     for s in setups {
         let resolved = s.config.resolve();
         // CONSTRUCT the reader pool from the resolved config (sizing/keepAlive land at construction).
         let reader_built = (s.pool_factory)(&resolved, PoolRole::Reader)?;
-        // Wrap with the session config so the SESSION knobs apply on checkout WITH reset-on-release.
-        // All-default config ⇒ empty session ⇒ skip the wrapper for a byte-identical zero-overhead path.
-        let reader = wrap_configured(reader_built.pool, &resolved);
+        let reader = reader_built.pool;
         let pair = if s.separate_writer {
             let writer_built = (s.pool_factory)(&resolved, PoolRole::Writer)?;
-            let writer = wrap_configured(writer_built.pool, &resolved);
+            let writer = writer_built.pool;
             ReaderWriterPools::split(reader, writer)
         } else {
             ReaderWriterPools::single(reader) // reader === writer (one constructed pool)
@@ -772,23 +1189,8 @@ pub fn build_routing_config(
     }
     let routing = RoutingConfig {
         registry: builder.build()?,
-        sticky: WriterStickyClock::new(sticky),
     };
     Ok(RoutingHandle { routing })
-}
-
-/// Wrap a built pool with a [`ConfiguredDriver`](crate::driver::ConfiguredDriver) IF the config sets
-/// any session knobs; otherwise return the pool unwrapped (byte-identical zero-overhead passthrough for
-/// an all-default config — the backward-compat path).
-fn wrap_configured(
-    pool: Arc<dyn Driver + Send + Sync>,
-    config: &ResolvedConnectionConfig,
-) -> Arc<dyn Driver + Send + Sync> {
-    if session_statements(config).is_empty() {
-        pool
-    } else {
-        Arc::new(crate::driver::ConfiguredDriver::new(pool, config))
-    }
 }
 
 /// A [`PoolFactory`] for the live PostgreSQL driver (Phase C / #88): constructs a [`PostgresDriver`]
@@ -796,6 +1198,7 @@ fn wrap_configured(
 /// and keepAlive AT CONSTRUCTION — the config is the sole cap source. `role` is accepted for the
 /// reader/writer replica split (the caller may vary host per role via the config it passes); behind
 /// the `livedb` feature (needs the live driver crates).
+// @implements CONF-1, CONF-8
 #[cfg(feature = "livedb")]
 pub fn pg_pool_factory(
 ) -> impl Fn(&ResolvedConnectionConfig, PoolRole) -> Result<BuiltPool, SqlFailure> {
@@ -810,11 +1213,27 @@ pub fn pg_pool_factory(
 /// A [`PoolFactory`] for the live MySQL driver (Phase C / #88): constructs a [`MysqlDriver`] from a
 /// [`ResolvedConnectionConfig`] via `connect_with_config`, applying the pool SIZING (`max_pool` /
 /// `min_pool`) AT CONSTRUCTION. Behind the `livedb` feature.
+// @implements CONF-1, CONF-8
 #[cfg(feature = "livedb")]
 pub fn mysql_pool_factory(
 ) -> impl Fn(&ResolvedConnectionConfig, PoolRole) -> Result<BuiltPool, SqlFailure> {
     |config: &ResolvedConnectionConfig, _role: PoolRole| {
         let driver = crate::livedb::MysqlDriver::connect_with_config(config)?;
+        Ok(BuiltPool {
+            pool: Arc::new(driver),
+        })
+    }
+}
+
+/// A [`PoolFactory`] for SQLite: a pool of connections to the database file of the config
+/// ([`crate::livedb::SqlitePool`]; an in-memory database is a pool of its one connection). Behind the
+/// `livedb` feature, as the pools of the server databases.
+// @implements TX-12, CONF-8
+#[cfg(feature = "livedb")]
+pub(crate) fn sqlite_pool_factory(
+) -> impl Fn(&ResolvedConnectionConfig, PoolRole) -> Result<BuiltPool, SqlFailure> {
+    |config: &ResolvedConnectionConfig, _role: PoolRole| {
+        let driver = crate::livedb::SqlitePool::connect_with_config(config)?;
         Ok(BuiltPool {
             pool: Arc::new(driver),
         })
@@ -828,10 +1247,10 @@ pub fn mysql_pool_factory(
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;
+    use crate::cell::WireValue;
     use crate::driver::{PreparedStatement, RunInfo};
-    use crate::exec_context::TxConnection;
-    use crate::wire::WireValue;
-    use behavior_contracts::Value;
+    use crate::seam::TxConnection;
+    use crate::value::Value;
     use std::sync::Mutex;
 
     /// The ordered `"<pool>:<seam>"` stream the pools of ONE routing config append to: which pool
@@ -863,6 +1282,7 @@ pub(crate) mod test_support {
             }
             if self.fail_on == Some(self.sql.as_str()) {
                 return Err(SqlFailure {
+                    wrapped: None,
                     kind: "driver_error".into(),
                     policy: "fail".into(),
                     sqlite_code: None,
@@ -966,6 +1386,7 @@ mod tests {
             .unwrap_or("?")
     }
 
+    // @verifies CONF-8, CONF-11
     #[test]
     fn resolve_defaults() {
         let a = ConnectionConfig::default().resolve();
@@ -989,106 +1410,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn session_statements_per_dialect() {
-        let pg_timeout = ConnectionConfig {
-            driver: Some(ConfigDialect::Postgres),
-            query_timeout: Some(250),
-            ..Default::default()
-        }
-        .resolve();
-        assert_eq!(
-            session_statements(&pg_timeout),
-            vec!["SET statement_timeout = 250".to_string()]
-        );
-        let pg_search = ConnectionConfig {
-            driver: Some(ConfigDialect::Postgres),
-            search_path: Some("app,public".into()),
-            ..Default::default()
-        }
-        .resolve();
-        assert_eq!(
-            session_statements(&pg_search),
-            vec!["SET search_path TO app,public".to_string()]
-        );
-        let pg_charset = ConnectionConfig {
-            driver: Some(ConfigDialect::Postgres),
-            charset: Some("UTF8".into()),
-            ..Default::default()
-        }
-        .resolve();
-        assert_eq!(
-            session_statements(&pg_charset),
-            vec!["SET client_encoding TO UTF8".to_string()]
-        );
-        let my_timeout = ConnectionConfig {
-            driver: Some(ConfigDialect::Mysql),
-            query_timeout: Some(250),
-            ..Default::default()
-        }
-        .resolve();
-        assert_eq!(
-            session_statements(&my_timeout),
-            vec!["SET SESSION max_execution_time = 250".to_string()]
-        );
-        let my_charset = ConnectionConfig {
-            driver: Some(ConfigDialect::Mysql),
-            charset: Some("utf8mb4".into()),
-            ..Default::default()
-        }
-        .resolve();
-        assert_eq!(
-            session_statements(&my_charset),
-            vec!["SET NAMES utf8mb4".to_string()]
-        );
-        // MySQL has no search path → ignored.
-        let my_search = ConnectionConfig {
-            driver: Some(ConfigDialect::Mysql),
-            search_path: Some("x".into()),
-            ..Default::default()
-        }
-        .resolve();
-        assert!(session_statements(&my_search).is_empty());
-        // All-default → EMPTY (backward-compat: session untouched).
-        assert!(session_statements(&ConnectionConfig::default().resolve()).is_empty());
-    }
-
-    #[test]
-    fn session_reset_mirrors_the_set() {
-        let cfg = ConnectionConfig {
-            driver: Some(ConfigDialect::Postgres),
-            query_timeout: Some(250),
-            search_path: Some("app".into()),
-            charset: Some("UTF8".into()),
-            ..Default::default()
-        }
-        .resolve();
-        assert_eq!(
-            session_reset_statements(&cfg),
-            vec![
-                "RESET statement_timeout".to_string(),
-                "RESET search_path".to_string(),
-                "RESET client_encoding".to_string(),
-            ]
-        );
-        let my = ConnectionConfig {
-            driver: Some(ConfigDialect::Mysql),
-            query_timeout: Some(250),
-            charset: Some("utf8mb4".into()),
-            ..Default::default()
-        }
-        .resolve();
-        assert_eq!(
-            session_reset_statements(&my),
-            vec![
-                "SET SESSION max_execution_time = DEFAULT".to_string(),
-                "SET NAMES DEFAULT".to_string(),
-            ]
-        );
-        // All-default ⇒ nothing to reset.
-        assert!(session_reset_statements(&ConnectionConfig::default().resolve()).is_empty());
-    }
-
+    // @verifies GEN-6
     #[test]
     fn unknown_name_is_loud() {
         let reg = ConnectionRegistry::single_default(stub("a"));
@@ -1100,11 +1422,13 @@ mod tests {
         assert!(reg.pair_for(None).is_ok());
     }
 
+    // @verifies GEN-6
     #[test]
     fn empty_registry_build_is_loud() {
         assert!(ConnectionRegistryBuilder::new().build().is_err());
     }
 
+    // @verifies RW-1, RW-1-01
     #[test]
     fn resolve_pool_reader_writer_split() {
         let reader = stub("reader");
@@ -1115,10 +1439,7 @@ mod tests {
         ))
         .build()
         .unwrap();
-        let routing = RoutingConfig {
-            registry: reg,
-            sticky: WriterStickyClock::disabled(),
-        };
+        let routing = RoutingConfig { registry: reg };
         let cands = [("reader", &reader), ("writer", &writer)];
         // A read → reader; a write → writer.
         let r = resolve_pool(&StatementIntent::read(), &routing, false).unwrap();
@@ -1130,6 +1451,7 @@ mod tests {
         assert_eq!(label_of(rw, &cands), "writer");
     }
 
+    // @verifies RW-1
     #[test]
     fn resolve_pool_single_is_same_arc() {
         let pool = stub("solo");
@@ -1141,150 +1463,7 @@ mod tests {
         assert!(Arc::ptr_eq(w, &pool));
     }
 
-    #[test]
-    fn writer_sticky_expiry_with_manual_clock() {
-        let clock = Arc::new(ManualClock::new(1_000_000));
-        let sticky = WriterStickyClock::new(StickyOptions {
-            use_writer_after_transaction: true,
-            writer_sticky_duration: 5000,
-            clock: clock.clone(),
-        });
-        // Not armed → not sticky.
-        assert!(!sticky.is_sticky());
-        // A committed write arms it.
-        sticky.mark();
-        clock.advance(100);
-        assert!(sticky.is_sticky(), "within the 5s window → sticky");
-        clock.advance(6000);
-        assert!(!sticky.is_sticky(), "past the window → not sticky");
-    }
-
-    #[test]
-    fn writer_sticky_disabled_never_sticks() {
-        let sticky = WriterStickyClock::disabled();
-        sticky.mark();
-        assert!(!sticky.is_sticky());
-    }
-
-    #[test]
-    fn writer_sticky_armed_at_clock_zero_routes_read_to_writer() {
-        // t=0 REGRESSION (#218): a `mark()` when the clock reads 0 MUST arm stickiness, so the read
-        // right after the commit routes to the WRITER (read-your-writes). `SystemClock`
-        // (`Instant::elapsed`) returns 0 right after process start, so this is a real production case.
-        // The old code stored 0 as "never marked" (a value sentinel) → the commit failed to stick and
-        // the read leaked to the reader replica. Revert `last_write_at` to `AtomicU64` + `last == 0`
-        // ⇒ both asserts below go RED. Every OTHER sticky test marks at a non-zero clock, so this t=0
-        // case was previously unproven.
-        let clock = Arc::new(ManualClock::new(0));
-        let reader = stub("reader");
-        let writer = stub("writer");
-        let reg = ConnectionRegistry::from_default(ReaderWriterPools::split(
-            reader.clone(),
-            writer.clone(),
-        ))
-        .build()
-        .unwrap();
-        let routing = RoutingConfig {
-            registry: reg,
-            sticky: WriterStickyClock::new(StickyOptions {
-                use_writer_after_transaction: true,
-                writer_sticky_duration: 5000,
-                clock: clock.clone(),
-            }),
-        };
-        let cands = [("reader", &reader), ("writer", &writer)];
-        // Before any mark → reader (absence, not sticky), even at t=0.
-        let pre = resolve_pool(&StatementIntent::read(), &routing, false).unwrap();
-        assert_eq!(label_of(pre, &cands), "reader");
-        // A commit at clock t=0 arms the sticky clock.
-        routing.sticky.mark();
-        let post = resolve_pool(&StatementIntent::read(), &routing, false).unwrap();
-        assert_eq!(
-            label_of(post, &cands),
-            "writer",
-            "a read right after a t=0 commit must route to the writer (read-your-writes)"
-        );
-    }
-
-    #[test]
-    fn writer_sticky_is_per_thread() {
-        // Two threads alive at the same time on ONE routing config: A commits (marks), B does not. A's
-        // reads go to the writer; B's reads — before AND after A's mark, while A is still in its window —
-        // stay on the reader. A second clock on another routing config is not armed by A's mark.
-        use std::sync::Barrier;
-        let clock = Arc::new(ManualClock::new(1_000_000));
-        let reader = stub("reader");
-        let writer = stub("writer");
-        let routing = RoutingConfig {
-            registry: ConnectionRegistry::from_default(ReaderWriterPools::split(
-                reader.clone(),
-                writer.clone(),
-            ))
-            .build()
-            .unwrap(),
-            sticky: WriterStickyClock::new(StickyOptions {
-                use_writer_after_transaction: true,
-                writer_sticky_duration: 5000,
-                clock: clock.clone(),
-            }),
-        };
-        let other = WriterStickyClock::new(StickyOptions {
-            use_writer_after_transaction: true,
-            writer_sticky_duration: 5000,
-            clock: clock.clone(),
-        });
-        let cands = [("reader", &reader), ("writer", &writer)];
-        let read = || {
-            label_of(
-                resolve_pool(&StatementIntent::read(), &routing, false).unwrap(),
-                &cands,
-            )
-        };
-        let b_first = Barrier::new(2);
-        let a_marked = Barrier::new(2);
-        let b_checked = Barrier::new(2);
-
-        let (a, b) = std::thread::scope(|s| {
-            let a = s.spawn(|| {
-                b_first.wait(); // B has read once, before this mark
-                routing.sticky.mark();
-                let after_mark = read();
-                let other_armed = other.is_sticky();
-                a_marked.wait();
-                b_checked.wait();
-                (after_mark, other_armed, read())
-            });
-            let b = s.spawn(|| {
-                let before = read();
-                b_first.wait();
-                a_marked.wait();
-                let after = read();
-                b_checked.wait();
-                (before, after)
-            });
-            (a.join().unwrap(), b.join().unwrap())
-        });
-
-        assert_eq!(
-            a.0, "writer",
-            "the committing thread reads its own write from the writer"
-        );
-        assert!(!a.1, "a mark on one clock does not arm another clock");
-        assert_eq!(
-            a.2, "writer",
-            "still within the window on the committing thread"
-        );
-        assert_eq!(
-            b,
-            ("reader", "reader"),
-            "a concurrent thread that did not commit stays on the reader"
-        );
-        assert!(
-            !routing.sticky.is_sticky(),
-            "the test thread never committed"
-        );
-    }
-
+    // @verifies RW-2
     #[test]
     fn named_routing_selects_the_pair() {
         let a = stub("a");
@@ -1293,10 +1472,7 @@ mod tests {
             .add("B", ReaderWriterPools::single(b.clone()))
             .build()
             .unwrap();
-        let routing = RoutingConfig {
-            registry: reg,
-            sticky: WriterStickyClock::disabled(),
-        };
+        let routing = RoutingConfig { registry: reg };
         // Untagged → default (a); tagged "B" → b.
         let untagged = resolve_pool(&StatementIntent::read(), &routing, false).unwrap();
         assert!(Arc::ptr_eq(untagged, &a));
@@ -1304,6 +1480,7 @@ mod tests {
             &StatementIntent {
                 write: false,
                 db: Some("B".into()),
+                read: None,
             },
             &routing,
             false,
@@ -1315,6 +1492,7 @@ mod tests {
             &StatementIntent {
                 write: false,
                 db: Some("ghost".into()),
+                read: None,
             },
             &routing,
             false,

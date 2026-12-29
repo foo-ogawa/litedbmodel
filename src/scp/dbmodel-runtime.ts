@@ -2,19 +2,13 @@
  * litedbmodel v2 SCP — the DBModel ActiveRecord ↔ SCP RUNTIME bridge (Phase F-2, epic #74, issue #105).
  *
  * The runtime glue that puts `DBModel`'s pooled execution on the Phase A-E substrate
- * (`exec-context.ts` / `connection-routing.ts` / `middleware.ts` / `tx-options.ts`). It owns two
- * concerns:
- *
- *  1. **Connection wiring** ({@link buildContextFromConfig}) — a v1 `DBConfig` (+ `writerConfig` /
- *     writer-sticky options) → a {@link PooledAsyncContext} over REAL pg / mysql2 pools (via
- *     `pgPoolFactory` / `mysqlPoolFactory` + `buildRoutingConfig`) and a `close()`. This is the C3
- *     `setConfig → ConnectionRegistry → pool` path. Every statement DBModel issues — a v1-built SELECT
- *     as much as a compiled write bundle — goes through this ONE ctx, so routing, middleware and an
- *     ambient transaction pin apply uniformly (the pin serves every statement of the tx's own database; a statement
- *     naming a DIFFERENT database is rejected).
- *
- *  2. **Write execution** ({@link executeWriteAsync}) — run a compiled write bundle's transaction plan
- *     on the writer through the SCP tx runtime (write=tx guard).
+ * (`exec-context.ts` / `connection-routing.ts` / `middleware.ts` / `tx-options.ts`): **connection wiring**
+ * ({@link buildContextFromConfig}) — a v1 `DBConfig` (+ `writerConfig` / reader/writer split) → a
+ * {@link PooledAsyncContext} over REAL pg / mysql2 pools (via `pgPoolFactory` / `mysqlPoolFactory` +
+ * `buildRoutingConfig`) and a `close()`. This is the C3 `setConfig → ConnectionRegistry → pool` path.
+ * Every statement DBModel issues goes through this ONE ctx, so routing, middleware and an ambient
+ * transaction pin apply uniformly (the pin serves every statement of the tx's own database; a statement
+ * naming a DIFFERENT database is rejected).
  *
  * There is NO runtime read-compile here. A read whose SHAPE is fixed is declared on the `@behavior` /
  * `@leaf` authoring surface and lowered by `bc generate`; a read whose shape is only known per request
@@ -25,6 +19,7 @@
  * identical; this module is an INTERNAL execution substrate.
  */
 
+// @implements COL-1
 import 'reflect-metadata';
 import {
   buildRoutingConfig,
@@ -32,30 +27,23 @@ import {
   type ConnectionConfig,
   type ResolvedConnectionConfig,
   type PoolFactory,
+  closeEach,
+  writerConfigOf,
 } from './connection-routing';
 import { PooledAsyncContext } from './exec-context';
 import {
   pgPoolFactory,
   mysqlPoolFactory,
+  type PgTypesLike,
 } from './makesql/pool-executor';
-import type { SqlBundle } from './write-bundle';
-import { executeTransactionAsync, type TransactionResult } from './makesql/tx';
-import type { TransactionOptions } from './tx-options';
-import {
-  compileCreateBundle,
-  compileUpdateBundle,
-  compileDeleteBundle,
-  type ModelClassLike,
-  type DeriveColumnsOptions,
-} from './decorator-adapter';
 import { renderPlaceholders } from './makesql/handler';
-import type { Scope } from 'behavior-contracts/runtime';
 import type { DialectName } from './dialect';
-import type { Mysql2ConnectionOptions } from '../types';
+import type { Mysql2ConnectionOptions, PostgresConnectionOptions, Logger } from '../types';
 
-// ── 1. Connection wiring (setConfig → PooledAsyncContext over real pools) ────────────────────────
+// ── Connection wiring (setConfig → PooledAsyncContext over real pools) ──────────────────────────
 
 /** A v1 `DBConfig`-shaped input (host/port/database/user/password + pool sizing + keepAlive). */
+// @implements CONF-1, CONF-8, CONF-11, TX-6
 export interface RuntimeDbConfig {
   readonly host?: string;
   readonly port?: number;
@@ -71,25 +59,32 @@ export interface RuntimeDbConfig {
   readonly keepAlive?: boolean;
   readonly keepAliveInitialDelayMillis?: number;
   readonly mysql2?: Mysql2ConnectionOptions;
+  readonly postgres?: PostgresConnectionOptions;
+  /** Minimum pooled connections kept open (v1 `DBConfig.minPool`). */
+  readonly minPool?: number;
+  /** PG `search_path` (v1 `DBConfig.searchPath`). */
+  readonly searchPath?: string;
+  /** PostgreSQL: whether a repeated statement is prepared (v1 `DBConfig.preparedStatements`). */
+  readonly preparedStatements?: boolean;
   readonly driver?: 'postgres' | 'mysql' | 'sqlite';
 }
 
-/** Options for {@link buildContextFromConfig} — reader/writer split + writer-sticky (C3 / v1 parity). */
+/** Options for {@link buildContextFromConfig} — reader/writer split (C3 / v1 parity). */
+// @implements RW-1, RW-2
 export interface RuntimeContextOptions {
   /** A distinct WRITER connection config (reader/writer replica split). Absent ⇒ reader === writer. */
   readonly writerConfig?: RuntimeDbConfig;
-  /** Keep routing to the writer for `writerStickyDuration` after a committed tx (read-your-writes). */
-  readonly useWriterAfterTransaction?: boolean;
-  /** The writer-sticky window in ms (default 5000). */
-  readonly writerStickyDuration?: number;
+  /** Receives the statements of the pools, their errors and the failures of statements issued after a transaction (default: the `defaultLogger` of the drivers). */
+  readonly logger?: Logger;
 }
 
 /** The assembled runtime context: the routed ctx, the dialect, and a closer. */
+// @implements CONF-1, CONF-4
 export interface RuntimeContext {
   /**
    * The Phase A-E execution context (routing + middleware + tx-pinning) over real pools. This IS the
    * async read/write seam every statement funnels through — a v1-built SELECT via `DBModel.execute`,
-   * a compiled write bundle via {@link executeWriteAsync}, and a generated read module via
+   * a v1-built write, and a generated module via
    * `bindAsync(leafHandlersAsync({ execAsync: ctx, dialect }))`.
    */
   readonly ctx: PooledAsyncContext;
@@ -100,32 +95,42 @@ export interface RuntimeContext {
 }
 
 /** The v1 postgres `queryTimeout` default (30 s), in the scp contract unit (ms). */
+// @implements TX-6
 const PG_DEFAULT_QUERY_TIMEOUT_MS = 30000;
 
 /** Map a {@link RuntimeDbConfig} to the C3 {@link ConnectionConfig} pool-construction knobs. */
-function toConnectionConfig(config: RuntimeDbConfig): ConnectionConfig {
+// @implements CONF-8, CONF-11, TX-6
+export function toConnectionConfig(config: RuntimeDbConfig): ConnectionConfig {
   return {
     ...(config.host !== undefined ? { host: config.host } : {}),
     ...(config.port !== undefined ? { port: config.port } : {}),
     ...(config.database !== undefined ? { database: config.database } : {}),
     ...(config.user !== undefined ? { user: config.user } : {}),
     ...(config.password !== undefined ? { password: config.password } : {}),
+    // A `max` of 0 reaches the pool: `pg` reads it as 10, `mysql2` as no limit.
     ...(config.max !== undefined ? { maxPool: config.max } : {}),
+    // The wait for a connection: absent ⇒ 30 s, 0 ⇒ no limit.
     ...(config.timeout !== undefined ? { connectTimeoutMillis: config.timeout * 1000 } : {}),
     ...(config.queryTimeout ? { queryTimeout: config.queryTimeout * 1000 } : {}),
     ...(config.idleTimeoutMillis !== undefined ? { idleTimeoutMillis: config.idleTimeoutMillis } : {}),
     ...(config.keepAlive !== undefined ? { keepAlive: config.keepAlive } : {}),
     ...(config.keepAliveInitialDelayMillis !== undefined ? { keepAliveInitialDelayMillis: config.keepAliveInitialDelayMillis } : {}),
     ...(config.mysql2 !== undefined ? { mysql2: config.mysql2 } : {}),
+    ...(config.postgres !== undefined ? { postgres: config.postgres } : {}),
+    ...(config.minPool !== undefined ? { minPool: config.minPool } : {}),
+    ...(config.searchPath !== undefined ? { searchPath: config.searchPath } : {}),
+    ...(config.preparedStatements !== undefined ? { preparedStatements: config.preparedStatements } : {}),
   };
 }
 
 /** Lazily `require` the pg module (optional peer dep). */
-function requirePg(): { Pool: new (config: Record<string, unknown>) => { end?: () => Promise<void> }; types: { setTypeParser(oid: number, parser: (value: string) => unknown): void } } {
+// @implements CONF-1
+function requirePg(): { Pool: new (config: Record<string, unknown>) => { end?: () => Promise<void> }; types: PgTypesLike } {
   return require('pg');
 }
 
 /** Lazily `require` the mysql2/promise module (optional peer dep). */
+// @implements CONF-1
 function requireMysql2(): { createPool(config: Record<string, unknown>): { end?: () => Promise<void> } } {
   return require('mysql2/promise');
 }
@@ -136,6 +141,7 @@ function requireMysql2(): { createPool(config: Record<string, unknown>): { end?:
  * distinct hosts. `buildRoutingConfig` calls this with the resolved config so sizing/keepAlive/de-box
  * options land at pool construction; the writer role overlays the `writerConfig` connection params.
  */
+// @implements RW-1
 function splitPoolFactory(baseFactory: PoolFactory, writerConfig: RuntimeDbConfig | undefined): PoolFactory {
   return (resolved: ResolvedConnectionConfig, role: 'reader' | 'writer') => {
     if (role === 'writer' && writerConfig !== undefined) {
@@ -151,10 +157,11 @@ function splitPoolFactory(baseFactory: PoolFactory, writerConfig: RuntimeDbConfi
  * `setConfig → ConnectionRegistry → pool` wiring). Constructs a REAL pg / mysql2 pool via
  * `buildRoutingConfig` + the driver pool factory (sizing/keepAlive applied at pool construction), wires
  * the default connection, and — when `writerConfig` is present — a distinct writer pool (reader/writer
- * replica split). The writer-sticky clock is armed per `useWriterAfterTransaction` / `writerStickyDuration`.
+ * replica split).
  *
  * `sqlite` is NOT routed here (it keeps the v1 in-proc path). Throws for an unsupported driver.
  */
+// @implements CONF-1, RW-1, TX-6
 export function buildContextFromConfig(config: RuntimeDbConfig, options: RuntimeContextOptions = {}): RuntimeContext {
   const driver = config.driver ?? 'postgres';
   if (driver === 'sqlite') {
@@ -162,13 +169,9 @@ export function buildContextFromConfig(config: RuntimeDbConfig, options: Runtime
   }
   const dialect: DialectName = driver === 'mysql' ? 'mysql' : 'postgres';
 
-  const stickyOpts = {
-    ...(options.useWriterAfterTransaction !== undefined ? { useWriterAfterTransaction: options.useWriterAfterTransaction } : {}),
-    ...(options.writerStickyDuration !== undefined ? { writerStickyDuration: options.writerStickyDuration } : {}),
-  };
-
-  const baseFactory: PoolFactory = dialect === 'mysql' ? mysqlPoolFactory(requireMysql2() as never) : pgPoolFactory(requirePg() as never);
-  const hasWriter = options.writerConfig !== undefined;
+  const baseFactory: PoolFactory = dialect === 'mysql' ? mysqlPoolFactory(requireMysql2() as never, options.logger) : pgPoolFactory(requirePg() as never, options.logger);
+  const writerConfig = options.writerConfig === undefined ? undefined : writerConfigOf(config, options.writerConfig);
+  const hasWriter = writerConfig !== undefined;
   const built = buildRoutingConfig(
     [{
       config: {
@@ -178,12 +181,11 @@ export function buildContextFromConfig(config: RuntimeDbConfig, options: Runtime
         // so MySQL keeps the scp default (0 ⇒ none) and only an explicit value is applied.
         ...(driver === 'postgres' && !config.queryTimeout ? { queryTimeout: PG_DEFAULT_QUERY_TIMEOUT_MS } : {}),
       },
-      poolFactory: hasWriter ? splitPoolFactory(baseFactory, options.writerConfig) : baseFactory,
+      poolFactory: hasWriter ? splitPoolFactory(baseFactory, writerConfig) : baseFactory,
       separateWriter: hasWriter,
     }],
-    stickyOpts,
   );
-  const ctx = new PooledAsyncContext(built.routing);
+  const ctx = new PooledAsyncContext(built.routing, undefined, options.logger);
 
   // The `ctx` (PooledAsyncContext) IS the async read/write seam — there is no separate reader executor.
   // The closer is REGISTERED as well as returned: a caller that drops its `RuntimeContext` without
@@ -209,6 +211,7 @@ export function buildContextFromConfig(config: RuntimeDbConfig, options: Runtime
  * routed SCP pools stayed open — `closeAllPools()` resolved in 0ms with three live sockets, and a
  * consumer process could not exit.
  */
+// @implements CONF-4
 const liveClosers = new Set<PoolCloser>();
 
 /**
@@ -218,9 +221,11 @@ const liveClosers = new Set<PoolCloser>();
  * counter is the seam: the closer lives here (this module owns the pools), the cache lives on `DBModel`,
  * and they agree through this monotonically increasing token.
  */
+// @implements CONF-4
 let scpRuntimeGen = 0;
 
 /** The current SCP-runtime generation; a cached runtime built at an older generation is stale (#182). */
+// @implements CONF-4
 export function scpRuntimeGeneration(): number {
   return scpRuntimeGen;
 }
@@ -231,26 +236,12 @@ export function scpRuntimeGeneration(): number {
  * Bumps {@link scpRuntimeGeneration} so `DBModel`'s cached runtimes rebuild instead of reusing a now-closed
  * pool (#182).
  */
+// @implements CONF-4
 export async function closeAllScpRuntimes(): Promise<void> {
   const closers = [...liveClosers];
   liveClosers.clear();
   scpRuntimeGen++;
-  for (const close of closers) await close();
-}
-
-// ── 2. Write execution (bundle → executeTransactionAsync) ───────────────────────────────────────
-
-/** Run a write bundle's transaction plan on the writer through the SCP tx runtime (write=tx guard). */
-export function executeWriteAsync(
-  bundle: SqlBundle,
-  input: Scope,
-  ctx: RuntimeContext,
-  options: TransactionOptions = {},
-): Promise<TransactionResult> {
-  if (bundle.transaction === undefined) {
-    throw new Error(`scp dbmodel-runtime: write bundle '${bundle.name}' carries no transaction plan`);
-  }
-  return executeTransactionAsync(ctx.ctx, bundle.transaction, input, ctx.dialect, options);
+  await closeEach(closers);
 }
 
 /**
@@ -260,10 +251,7 @@ export function executeWriteAsync(
  * conversion on the imperative path — the SCP seam passes SQL verbatim to the driver, so the raw path
  * must renumber here to stay byte-equivalent. Phase F-2 (#105).
  */
+// @implements SQL-1, RAW-2
 export function renderRawSql(sql: string, dialect: DialectName): string {
   return renderPlaceholders(sql, dialect === 'postgres' ? 'postgres' : dialect === 'mysql' ? 'mysql' : 'sqlite');
 }
-
-// Re-export the write-bundle compilers so DBModel imports one module.
-export { compileCreateBundle, compileUpdateBundle, compileDeleteBundle };
-export type { ModelClassLike, DeriveColumnsOptions };

@@ -30,7 +30,7 @@
  * Counting is not enough either, because a suite that SHRANK reports no skips. Measured: excluding
  * one live file with a build tag gave `112 passed, 0 skipped` ✅ exit 0, and an ambient
  * `GOFLAGS=-run=TestTxIsolation` gave `2 passed` ✅ exit 0 — the file dropped was the one holding
- * `TestPhaseCRoutingTxPinPrecedenceLive`, the test that caught #215. So the run is checked against
+ * `TestPhaseCRoutingTxPinPrecedenceLive_mysql`, the test that caught #215. So the run is checked against
  * the source tree: every top-level `func Test*` under `go/` must report a verdict. That is
  * self-maintaining (a new test needs no edit here, it is simply required from the moment it exists)
  * and it catches a build tag, a `-run` filter and a package left out of the build.
@@ -76,7 +76,9 @@ import { fileURLToPath } from 'node:url';
 import { assertGatesOpen, runOwned, mustHaveStarted, exitProblem, report, UNREACHABLE } from './run-gate.mjs';
 import { GATES_ENV, readsAGate } from './livedb-gates.mjs';
 
+// @implements CI-1
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+// @implements CI-1
 const GO_DIR = join(ROOT, 'go');
 
 /**
@@ -85,6 +87,7 @@ const GO_DIR = join(ROOT, 'go');
  * below and the stack up, nothing has a reason to skip. Raising this is a decision about coverage,
  * not a formality: name the tests and why.
  */
+// @implements CI-1
 const SKIP_BUDGET = 0;
 
 /**
@@ -98,46 +101,117 @@ const SKIP_BUDGET = 0;
  *
  * Removing a name is a decision about coverage, not a formality: say which test and why.
  */
+// @implements CI-1
 const LIVE_TESTS = [
+  'TestMysqlDeleteReturningOfManyRowsKeepsTheirTextsLive',
+  'TestPgBytes',
+  'TestAConnectionErrorOnAConnectionGivenIsNotRetried',
+  'TestAConnectionOfAnotherDatabaseIsRefused',
+  'TestAConnectionReleasedWithAFailureInItsTransactionTakesTheTransactionWithIt',
+  'TestAConnectionTheServerEndedIsDiscardedLivePG',
+  'TestALargeNumberOfRowsAndOfValuesLive',
+  'TestATransactionRunsOnAConnectionTheApplicationOpened',
+  'TestATransactionOnAConnectionWithOneTheApplicationBeganIsRefusedAndThatOneStays',
+  'TestATransactionRunsOnTheConnectionAcquired',
+  'TestAnyOfNoDeclaredTypeTakesAnEmptyListAgainstAnIntegerColumn',
+  'TestASettingTheWriterLeavesOutIsThatOfTheMainConfiguration',
+  'TestATimeColumnReadsAsTheDatabasesTextLive',
+  'TestATransactionWhoseStatementAMiddlewareDoesNotSimplyPassOn',
+  'TestByteaOfNoTypeLivePG',
+  'TestCallersPoolStatementsOfARequestRunOnOneConnectionLive',
+  'TestCloseAllPoolsLive_mysql',
+  'TestCloseAllPoolsLive_postgres',
   'TestConcurrentNonTransactionalStatementsStayOffOtherTransactionsLive',
   'TestConcurrentTransactionsAreIsolatedLive',
-  'TestConcurrentWriterStickyIsPerRequestLive',
-  'TestMysqlListKeepsEveryNumberLive',
+  'TestConcurrentWriterOfARequestIsPerRequestLive',
+  'TestDBModelRunsTheStatementsOfEachDatabaseInItsDialectLive_mysql',
+  'TestInsideATransactionTheConnectionIsThatOfTheTransaction',
+  'TestMysqlABatchAndAListKeepEveryDigit',
+  'TestMysqlABatchWithNanOrAnInfinityFails',
+  'TestMysqlBitColumnPastTheIntRangeFails',
+  'TestMysqlBitColumnsAreReadAsTheValuesTheyHold',
+  'TestMysqlBitColumnsAreWrittenAsTheValuesGiven',
+  'TestMysqlConnectionKeepsItsStatementsLive',
+  'TestMysqlCreateReturnsTheInsertIdLive',
+  'TestMysqlDSNCharsetIsKeptLive',
+  'TestMysqlRawDeleteReturningLive',
+  'TestMysqlRawDeleteReturningOutsideATransactionLive',
   'TestMysqlReturningBigintKeyLive',
   'TestMysqlReturningBulkAutoIncLive',
-  'TestMysqlReturningCompositeDecimalAndTextLive',
   'TestMysqlReturningCompositeKeyLive',
-  'TestMysqlReturningDateKeysWrittenAsDigitsLive',
+  'TestReturningCountedOnAPlainConnectionLive_mysql',
   'TestMysqlReturningDeleteLockedLive',
-  'TestMysqlReturningExactKeysLive',
   'TestMysqlReturningInsertIgnoreLive',
-  'TestMysqlReturningIntegerKeyAtTwoToThe53Live',
-  'TestMysqlReturningKeepsReadBytesLive',
+  'TestMysqlReturningKeyOnlyLive',
+  'TestMysqlReturningOnAPlainConnectionLive',
+  'TestMysqlReturningOnAPlainPoolOutsideATransactionLive',
   'TestMysqlReturningUpdateByKeyLive',
-  'TestPhaseCConfigCharsetResetOnReleaseLiveMySQL',
+  'TestMysqlReturningUpdateToTheSameValuesLive',
+  'TestMysqlReturningWithAMethodConditionLive',
+  'TestNoTLSSettingIsIgnored_mysql',
+  'TestMysqlServerPublicKeyLive',
+  'TestMysqlSessionSettingsAreSentOncePerConnectionLive',
+  'TestMysqlTLSChecksTheCertificateLive',
+  'TestMysqlTLSClientCertificateLive',
+  'TestMysqlTimestampIsReadInTheSessionTimeZoneLive',
+  'TestMysqlTransactionConcurrentStatementsLive',
+  'TestPgTransactionConcurrentStatementsLive',
+  'TestMysqlUpdateCountsMatchedRowsLive',
+  'TestMysqlUpdateReportsMatchedRowsLive_mysql',
+  'TestMysqlWriterConfigTakesWhatItLeavesOutLive',
+  'TestMysqlWriteReturningSQLOnRoutedPoolLive',
+  'TestMysqlWriteReturningSQLReadsBackByItsKeyLive',
+  'TestPassthroughColumnsLiveMySQL',
+  'TestPassthroughColumnsLivePG',
+  'TestPassthroughInTheRowsAWriteReturnsLiveMySQL',
+  'TestPgRealRange',
   'TestPhaseCConfigConnectTimeoutBoundsWaitLive',
   'TestPhaseCConfigIdleTimeoutClosesIdleLive',
   'TestPhaseCConfigMaxPoolSoleCapLivePG',
-  'TestPhaseCConfigQueryTimeoutLiveMySQL',
-  'TestPhaseCConfigQueryTimeoutLivePG',
-  'TestPhaseCConfigSearchPathResetOnReleaseLivePG',
+  'TestPhaseCConfigQueryTimeoutLive_mysql',
+  'TestPhaseCConfigQueryTimeoutLive_postgres',
+  'TestPhaseCRoutingAScopeThatUsedTheWriterReadsFromItToItsEndLive_postgres',
   'TestPhaseCRoutingMultiDBLive',
-  'TestPhaseCRoutingReaderWriterSplitLive',
-  'TestPhaseCRoutingTxPinPrecedenceLive',
-  'TestPhaseCRoutingWithWriterLive',
-  'TestPhaseCRoutingWriterStickyLive',
+  'TestPhaseCRoutingReaderWriterSplitLive_postgres',
+  'TestPhaseCRoutingTxPinPrecedenceLive_mysql',
+  'TestPhaseCRoutingWithWriterLive_postgres',
+  'TestPhaseDLiveMethodConditionPG',
   'TestPhaseDLiveTxControlVisiblePG',
   'TestPhaseDLiveTxControlVisibleRollbackPG',
+  'TestPostgresQueryTimeoutIsSentAtStartupNotPerRequestLive',
+  'TestPostgresTLSFollowsPGSSLMODELive',
+  'TestSetConfigPassesSearchPathToPostgresLive',
+  'TestStatementsOfANamedDatabaseUseItsDialectLive_sqlite',
+  'TestGoPostgresSSLConnectsOverTLSOnlyLive_postgres',
+  'TestGoPostgresSSLChecksTheCertificateAndTheNameLive_postgres',
+  'TestGoPostgresSSLOnlyFalseTurnsACheckOffLive_postgres',
+  'TestGoPostgresSSLComesBeforePGSSLMODELive_postgres',
+  'TestGoPostgresSSLWriterConfigTakesItLive_postgres',
+  'TestPostgresBitColumnsAreReadAsTheValuesTheyHold',
+  'TestStatementsOutsideTheTransactionWaitLive',
+  'TestTextColumnsAreKeysAndValues',
+  'TestTheCorpusLive',
+  'TestTheFunctionsOfTheJsonbOperatorsWithAQuestionMarkRunOnPg',
+  'TestTheLoggerGetsEachStatementTheEndOfEachTransactionAndEachFailure',
+  'TestThePoolOfADatabase',
   'TestTimeCellTextRoundTripsLivePg',
-  'TestTxBoundaryMysql',
-  'TestTxBoundaryPostgres',
-  'TestTxRetryAfterAdminShutdownLivePG',
-  'TestTxRetryAfterKilledPoolLiveMySQL',
-  'TestTxRetryAfterKilledPoolLivePG',
+  'TestTransactionLeafKeepsTheBodyFailureLivePG',
+  'TestTransactionLeafRetriesDeadlockLive_mysql',
+  'TestTransactionLeafRetriesDeadlockLive_postgres',
+  'TestTransactionRolledBackLiveMysqlDeadlock',
+  'TestTransactionRolledBackLivePG',
+  'TestTxBoundary_mysql',
+  'TestTxBoundary_postgres',
+  'TestTxRetryAfterAdminShutdownLive_postgres',
+  'TestTxRetryAfterKilledPoolLive_mysql',
+  'TestTxRetryAfterKilledPoolLive_postgres',
+  'TestTypedCellsLivePg',
+  'TestWriterConfigSearchPathAppliesToTheWriterLive',
 ];
 
 /** Every `*_test.go` under `go/`. Build constraints are deliberately NOT honoured: a test the build
  *  excludes is a test that did not run, which is the thing being detected. */
+// @implements CI-1
 function goTestFiles(dir) {
   const out = [];
   for (const e of readdirSync(dir)) {
@@ -149,11 +223,15 @@ function goTestFiles(dir) {
   return out;
 }
 
+// @implements CI-1
 const MODULE = /^module\s+(\S+)/m.exec(readFileSync(join(GO_DIR, 'go.mod'), 'utf8'))[1];
 /** `<import path> <TestName>` — the same label `go test -json` events carry → the declaring file. */
+// @implements CI-1
 const declared = new Map();
 /** Live legs as the TREE has them now, for the bidirectional check against `LIVE_TESTS`. */
+// @implements CI-1
 const liveInTree = new Set();
+// @implements CI-1
 for (const file of goTestFiles(GO_DIR)) {
   const src = readFileSync(file, 'utf8');
   const rel = relative(GO_DIR, file);
@@ -188,9 +266,11 @@ for (const file of goTestFiles(GO_DIR)) {
  * an emptied body passes too. That is what PHASE 2 at the bottom of this file is for: the same legs are
  * re-run against a database that is not there, and a leg that PASSES anyway never touched one.
  */
+// @implements CI-1
 const gateDeclarations = assertGatesOpen('go');
 
 /** Verdict actions. `start`/`run` carry none; everything else on an event is output. */
+// @implements CI-1
 const VERDICT = new Set(['pass', 'fail', 'skip', 'build-fail']);
 
 /**
@@ -201,6 +281,7 @@ const VERDICT = new Set(['pass', 'fail', 'skip', 'build-fail']);
  * The ONE place this script starts `go test`. Both phases below go through it, so the stream is parsed
  * and the exit code read the same way for each.
  */
+// @implements CI-1
 async function goTest(extraArgs, extraEnv) {
   const run = mustHaveStarted(
     await runOwned('go', ['test', './...', '-json', '-count=1', ...extraArgs], { cwd: GO_DIR, env: extraEnv }),
@@ -242,31 +323,46 @@ async function goTest(extraArgs, extraEnv) {
   return { seen, foreign, run };
 }
 
+// @implements CI-1
 const phase1 = await goTest([], {});
+// @implements CI-1
 const { seen, foreign } = phase1;
 
+// @implements CI-1
 const of = (kind, action) => [...seen.values()].filter((s) => s.kind === kind && s.action === action);
+// @implements CI-1
 const [passed, failed, skipped] = [of('test', 'pass'), of('test', 'fail'), of('test', 'skip')];
+// @implements CI-1
 const [unbuilt, failedPkgs] = [of('build', 'build-fail'), of('package', 'fail')];
+// @implements CI-1
 const named = (rows) => rows.map((r) => `      ${r.label}`).join('\n');
+// @implements CI-1
 const list = (names) => names.map((n) => `      ${n}`).join('\n');
 
 // What the run covered, against what the tree declares. Verdicts are taken at top level only —
 // subtests are reported as `Parent/Sub` and the tree declares no `func` for them.
+// @implements CI-1
 const reported = new Set(
   [...seen.values()].filter((s) => s.kind === 'test' && s.action && !s.test.includes('/')).map((s) => s.label),
 );
+// @implements CI-1
 const neverRan = [...declared.keys()].filter((l) => !reported.has(l)).sort();
+// @implements CI-1
 const unscanned = [...reported].filter((l) => !declared.has(l)).sort();
+// @implements CI-1
 const liveGone = LIVE_TESTS.filter((n) => !liveInTree.has(n));
+// @implements CI-1
 const liveUnlisted = [...liveInTree].filter((n) => !LIVE_TESTS.includes(n)).sort();
 
 // Replayed in the order `go test` prints them: build errors, then the failing tests, then the
 // per-package FAIL summaries.
+// @implements CI-1
 for (const r of [...unbuilt, ...failed, ...failedPkgs]) process.stdout.write(r.output.join(''));
 console.log(`go test: ${passed.length} passed, ${failed.length} failed, ${skipped.length} skipped`);
 
+// @implements CI-1
 const problems = [];
+// @implements CI-1
 if (unbuilt.length > 0) {
   problems.push(
     `${unbuilt.length} go package(s) FAILED TO BUILD — a package that does not compile runs NO tests, so the counts above are only of the packages that did:\n` +
@@ -348,6 +444,7 @@ exitProblem(phase1.run, 'go test', problems);
 // What it does NOT prove: that a leg asserted anything USEFUL about what it read. A body reduced to a
 // single connect-and-close dials, so it passes this and would pass with an empty assertion set. That is
 // the residual, and it is much narrower than "the body may be empty".
+// @implements CI-1
 if (problems.length === 0) {
   const runFilter = `^(${LIVE_TESTS.join('|')})$`;
   const phase2 = await goTest([`-run=${runFilter}`], UNREACHABLE);
@@ -374,6 +471,7 @@ if (problems.length === 0) {
   }
 }
 
+// @implements CI-1
 report(
   problems,
   `✅ the ${gateDeclarations.size} live-DB gates ${GATES_ENV} declares were OPEN in this process before the suite started; ` +

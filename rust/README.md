@@ -1,73 +1,145 @@
 # litedbmodel_runtime (Rust)
 
-The Rust leg of the litedbmodel v2 SCP multi-language runtime. Interprets the language-neutral §8
-published bundle (`SqlBundle`) and executes it against a SQL driver, semantics-identical to the TS
-reference (`src/scp`) and the Python/PHP sibling ports.
+<!--@embedoc:explanation id="DOC-72"-->
+The Rust runtime of litedbmodel: the crate that the code `generateBehaviors` makes from your models calls.
 
-**Status: WS7e — implemented (#34).** The runtime consumes the published §8 bundle + the
-`behavior-contracts` common core and executes it against an in-process SQLite driver, passing the
-frozen 49-vector conformance corpus byte-for-byte across all three dialects and agreeing with the
-TS/Python/PHP runtimes.
-
-## behavior-contracts dependency
-
-The runtime delegates the CLOSED Expression-IR evaluation and the plan/map/wire/output
-orchestration to the shared common core
-[`behavior-contracts`](https://crates.io/crates/behavior-contracts) crate (`run_behavior` /
-`evaluate_expression`), **consumed from crates.io** (`behavior-contracts = "0.2.0"`), mirroring the
-TS reference's npm dependency. No local `path = "../.."` escaping the repo — the
-`check-no-local-deps` gate forbids it (the `vectors_runner → litedbmodel_runtime` path is an in-repo
-workspace member, which is allowed). The runtime re-implements **no** generic evaluator and **no**
-SQL generation: the SQL text comes wholly from the published bundle.
-
-## Layout
-
-```
-rust/
-  Cargo.toml                          # workspace (crates.io behavior-contracts + rusqlite bundled)
-  litedbmodel_runtime/
-    Cargo.toml                        # published crate (litedbmodel_runtime), version-synced
-    src/lib.rs                        # public surface + module map
-    src/dialect.rs                    # ?→$N finalize + orderByNulls (spec §4/§8/§10)
-    src/render.rs                     # NORMATIVE fragment-tree render + param assembly
-    src/driver.rs                     # SQL-driver seam (in-proc rusqlite; PG/MySQL plug in later)
-    src/errors.rs                     # SQLite error → structured SqlFailure (kind + bc Policy)
-    src/value.rs                      # JSON ⇄ bc Value + the $bigint conformance codec
-    src/runtime.rs                    # render → execute → assembly; gate-first write transaction
-    tests/conformance.rs              # crate-local cargo-test gate (render/exec/tx)
-  vectors_runner/
-    Cargo.toml
-    src/main.rs                       # runs the frozen vector corpus, emits the lang="rust" summary
+```bash
+cargo add litedbmodel_runtime --features livedb
 ```
 
-## Conformance
+The `livedb` feature has the PostgreSQL and MySQL drivers. API reference: [docs/api/rust](../docs/api/rust/README.md).
+<!--@embedoc:end-->
 
+## Usage
+
+<!--@embedoc:explanation id="DOC-73"-->
+Generate the module from your repository class with [`generateBehaviors`](https://github.com/foo-ogawa/litedbmodel/blob/main/docs/api/functions/generateBehaviors.md) (`lang: 'rust'`).
+The examples below call the module generated from the benchmark model (a `benchmark_users` table), here named
+`repo`.
+For the class in [Generate code from your models](https://github.com/foo-ogawa/litedbmodel/blob/main/README.md#generate-code-from-your-models), the function is `user_repo::withPosts(id)`.
+<!--@embedoc:end-->
+
+<!--@embedoc:code_snippet file="rust/litedbmodel_runtime/tests/examples.rs" region="readme-imports" lang="rust"-->
+```rust
+use litedbmodel_runtime::middleware::Middleware;
+use litedbmodel_runtime::{DBConfig, DBConfigOptions, DBModel, TransactionOptions};
 ```
-cargo run --quiet --bin vectors_runner   # 49/49 across render/exec/tx/dialect (real in-proc sqlite)
-cargo test                                # crate-local integration tests
-cargo clippy --all-targets -- -D warnings
-cargo fmt --check
+<!--@embedoc:end-->
+
+<!--@embedoc:explanation id="DOC-74"-->
+Configure the database once, at start-up ([`DBModel::set_config`](../docs/api/rust/classes/DBModel.md)). `set_config` needs the `livedb`
+feature, also for SQLite:
+<!--@embedoc:end-->
+
+<!--@embedoc:code_snippet file="rust/litedbmodel_runtime/tests/examples.rs" region="readme-config" lang="rust"-->
+```rust
+// once, at start-up (PostgreSQL unless `driver` says `Mysql`)
+DBModel::set_config(
+    DBConfig {
+        host: Some(host),
+        port: Some(port),
+        database,
+        user: Some(user),
+        password: Some(password),
+        max: Some(10),
+        ..DBConfig::default()
+    },
+    DBConfigOptions::default(),
+)
+.expect("database configuration");
 ```
+<!--@embedoc:end-->
 
-The cross-language gate is `npm run conformance:livedb`, which replays the live-DB corpus through
-each language's runner against real PostgreSQL and MySQL. The Rust leg is not wired to it yet
-(#163); the run reports Rust as `NOT RUN` rather than omitting it.
+<!--@embedoc:explanation id="DOC-75"-->
+MySQL's TLS and public key settings are `DBConfig::mysql` (a `MysqlOptions`: `ssl`, `server_public_key`,
+`allow_public_key_retrieval`; see "TLS" in the [usage guide](../docs/usage.md#connecting)). PostgreSQL's TLS is
+`DBConfig::postgres` (a `PostgresOptions`). Without `ssl` a connection is not encrypted.
 
-## SQL-handler seam (PG/MySQL)
+To run generated calls on a connection you opened yourself, implement `UserConnection` for it (how your client runs a
+statement and reads its rows) and call them in `with_connection(&connection, || ...)`. It is not closed and its settings
+are not changed. In a transaction you began on it (`UserConnection::in_transaction`), a call is part of that
+transaction, and `DBModel::transaction` fails.
 
-The conformance bar executes against an **in-process `rusqlite`** connection — the sanctioned
-in-proc substitute for a docker integration DB (#34 AC). Live PostgreSQL/MySQL execution is
-**deferred to the coordinated cross-language docker pass**; a `tokio-postgres` / `mysql_async`
-driver plugs into the same `Driver` trait (over the `$N` / `?` paramstyle the bundle's dialect
-already emits) with no runtime change. PG/MySQL **SQL-text** conformance is already proven on the
-render axis (all three dialects reproduced byte-for-byte).
+SQL runs inside a request scope: one connection per pool for a unit of work. Outside one, a call fails. A batch
+job or a queue worker opens the scope with `middleware::Middleware::run` (not the `Middleware` trait at the crate root).
+A write runs inside a transaction:
+<!--@embedoc:end-->
 
-## Migration note: `foo-ogawa/litedbmodel.rs` → archive (WS8)
+<!--@embedoc:code_snippet file="rust/litedbmodel_runtime/tests/examples.rs" region="readme-run" lang="rust"-->
+```rust
+// a batch job or a queue worker: one connection scope for the whole unit of work
+let user = Middleware::run(|| {
+    // a write runs inside a transaction: COMMIT on `Ok`, ROLLBACK on `Err`
+    DBModel::transaction(
+        || repo::create("ann@example.com".into(), "Ann".into()),
+        TransactionOptions::default(),
+    )?;
+    repo::findUnique("ann@example.com".into())
+});
+```
+<!--@embedoc:end-->
 
-This crate is the monorepo consolidation of the previously standalone `foo-ogawa/litedbmodel.rs`
-repository (v0.4.5). That repo carried its **own** SQL generation; here it is fully **retired** —
-the SQL comes wholly from the published §8 bundle rendered by `render.rs`, and Expression-IR
-evaluation is delegated to `behavior-contracts`. The old `foo-ogawa/litedbmodel.rs` repository is
-to be **archived (read-only) at the WS8 release**, once this consolidated crate is published to
-crates.io. It is intentionally **not** archived now — the archive is a WS8 release-time step so the
-old repo stays available as a reference until the v2 Rust crate ships.
+<!--@embedoc:explanation id="DOC-76"-->
+`DBModel::transaction` commits on `Ok` and rolls back on `Err`. When a statement in it fails and the database rolls
+the transaction back, the call fails even if the closure goes on (a failure of kind `transaction_rolled_back`):
+<!--@embedoc:end-->
+
+<!--@embedoc:code_snippet file="rust/litedbmodel_runtime/tests/examples.rs" region="readme-transaction" lang="rust"-->
+```rust
+// a transaction is a connection scope of its own
+let renamed = DBModel::transaction(
+    || {
+        let user = repo::findUnique("ann@example.com".into())?.expect("the user");
+        repo::update(user.id, "Anne".into())
+    },
+    TransactionOptions::default(),
+);
+```
+<!--@embedoc:end-->
+
+<!--@embedoc:explanation id="DOC-77"-->
+Each web request is wrapped in one scope of its own, in one of two ways: wrap the whole request once, not in parts. SQL
+outside a scope fails. Both ways use `litedbmodel_runtime::web::blocking`, so enable the `web` feature.
+
+1. An axum (tower) server adds `.layer(LiteDBModelLayer::new())` when it builds the router: the
+   layer opens a scope for each request it is given and closes it at its end, and the handler calls the generated functions
+   inside `litedbmodel_runtime::web::blocking` ([`LiteDBModelLayer`](../docs/api/rust/classes/LiteDBModelLayer.md)).
+2. Without the layer, in another framework or where the application decides what the scope holds, the handler wraps the work
+   of the request itself: `blocking(move || Middleware::run(|| …))`.
+
+The first way in axum:
+<!--@embedoc:end-->
+
+<!--@embedoc:code_snippet file="rust/litedbmodel_runtime/tests/doc_examples.rs" block_start="fn app" block_end="^    }" lang="rust"-->
+```rust
+fn app() -> Router {
+    Router::new()
+        .route("/users/{id}", get(show))
+        .layer(LiteDBModelLayer::new()) // a scope for each request
+}
+```
+<!--@embedoc:end-->
+
+<!--@embedoc:code_snippet file="rust/litedbmodel_runtime/tests/doc_examples.rs" block_start="async fn show" block_end="^    }" lang="rust"-->
+```rust
+async fn show(Path(id): Path<i64>) -> String {
+    blocking(move || find_user(id)).await.unwrap()
+}
+```
+<!--@embedoc:end-->
+
+<!--@embedoc:explanation id="DOC-78"-->
+A [`Row`](../docs/api/rust/classes/Row.md), the value of one result row, reads its columns by type:
+<!--@embedoc:end-->
+
+<!--@embedoc:code_snippet file="rust/litedbmodel_runtime/tests/doc_examples.rs" block_start="fn a_row_reads_its_columns_by_type" block_end="^}" lang="rust"-->
+```rust
+fn a_row_reads_its_columns_by_type() -> Result<(), SqlFailure> {
+    let row = Row::new([("id", Value::Int(1)), ("name", Value::Null)]);
+    let id: i64 = row.get("id")?;
+    let name: Option<String> = row.get("name")?;
+    assert_eq!((id, name), (1, None));
+    Ok(())
+}
+```
+<!--@embedoc:end-->

@@ -9,20 +9,8 @@
 
 import 'reflect-metadata';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, aroundEach } from 'vitest';
-import {
-  createRelationContext,
-  preloadRelations,
-  DBModel,
-  model,
-  column,
-  hasMany,
-  belongsTo,
-  hasOne,
-  ColumnsOf,
-  closeAllPools,
-  Middleware,
-  LimitExceededError,
-} from '../../src';
+import { DBModel, model, column, hasMany, belongsTo, hasOne, ColumnsOf, closeAllPools, Middleware, LimitExceededError } from '../../src';
+import { createRelationContext, preloadRelations } from '../helpers/relations';
 
 // Each test is one request: middleware instances live in the Middleware.run scope around it.
 aroundEach(async (runTest) => {
@@ -113,7 +101,7 @@ let TestUserProfile: typeof TestUserProfileModel & ColumnsOf<TestUserProfileMode
 
 @model('test_users')
 class TestUserModel extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.text() name?: string;
   @column.text() email?: string;
   @column.datetime() created_at?: string;
@@ -139,8 +127,8 @@ type TestUser = TestUserModel;
 
 @model('test_posts')
 class TestPostModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() user_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() user_id?: bigint;
   @column.text() title?: string;
   @column.text() content?: string;
   @column.boolean() published?: boolean;
@@ -173,9 +161,9 @@ type TestPost = TestPostModel;
 
 @model('test_post_comments')
 class TestPostCommentModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() post_id?: number;
-  @column.number() user_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() post_id?: bigint;
+  @column.bigint() user_id?: bigint;
   @column.text() content?: string;
   @column.boolean() published?: boolean;
   @column.datetime() created_at?: string;
@@ -192,8 +180,8 @@ type TestPostComment = TestPostCommentModel;
 
 @model('test_user_profiles')
 class TestUserProfileModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() user_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() user_id?: bigint;
   @column.text() bio?: string;
   @column.text() website?: string;
   @column.datetime() created_at?: string;
@@ -216,8 +204,8 @@ let TenantPost: typeof TenantPostModel & ColumnsOf<TenantPostModel>;
 
 @model('test_tenant_users')
 class TenantUserModel extends DBModel {
-  @column.number() tenant_id?: number;
-  @column.number() id?: number;
+  @column.bigint() tenant_id?: bigint;
+  @column.bigint() id?: bigint;
   @column.text() name?: string;
   @column.datetime() created_at?: string;
 
@@ -240,9 +228,9 @@ type TenantUser = TenantUserModel;
 
 @model('test_tenant_posts')
 class TenantPostModel extends DBModel {
-  @column.number() tenant_id?: number;
-  @column.number() id?: number;
-  @column.number() user_id?: number;
+  @column.bigint() tenant_id?: bigint;
+  @column.bigint() id?: bigint;
+  @column.bigint() user_id?: bigint;
   @column.text() title?: string;
   @column.text() content?: string;
   @column.datetime() created_at?: string;
@@ -266,7 +254,8 @@ type TenantPost = TenantPostModel;
 // Test Setup
 // ============================================
 
-describe.skipIf(skipIntegrationTests)('LazyRelation', () => {
+// @verifies REL-2-01, REL-3-01, REL-1-01, REL-6, LIMIT-1, REL-7, FR-001-01, FR-004-01, FR-043-04, FR-030-07, FR-030-10
+describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
   beforeAll(async () => {
     // Set DB config for DBModel (via DBModel.setConfig)
     DBModel.setConfig(testConfig);
@@ -375,7 +364,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation', () => {
     });
   }
 
-  async function createTestPost(userId: number, title: string, content: string): Promise<TestPost> {
+  async function createTestPost(userId: bigint, title: string, content: string): Promise<TestPost> {
     return await DBModel.transaction(async () => {
       const result = await TestPost.create([
         [TestPost.user_id, userId],
@@ -388,8 +377,8 @@ describe.skipIf(skipIntegrationTests)('LazyRelation', () => {
   }
 
   async function createTestComment(
-    postId: number,
-    userId: number,
+    postId: bigint,
+    userId: bigint,
     content: string,
     published = true
   ): Promise<TestPostComment> {
@@ -406,7 +395,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation', () => {
   }
 
   async function createTestProfile(
-    userId: number,
+    userId: bigint,
     bio: string,
     website: string
   ): Promise<TestUserProfile> {
@@ -791,8 +780,8 @@ describe.skipIf(skipIntegrationTests)('LazyRelation', () => {
       const author = await post.author;
 
       expect(author).not.toBeNull();
-      expect(author?.tenant_id).toBe(1);
-      expect(author?.id).toBe(100);
+      expect(author?.tenant_id).toBe(1n);
+      expect(author?.id).toBe(100n);
       expect(author?.name).toBe('Tenant1 User');
     });
 
@@ -829,11 +818,11 @@ describe.skipIf(skipIntegrationTests)('LazyRelation', () => {
 
       expect(tenant1Posts.length).toBe(1);
       expect(tenant1Posts[0].title).toBe('Tenant1 Post');
-      expect(tenant1Posts[0].tenant_id).toBe(1);
+      expect(tenant1Posts[0].tenant_id).toBe(1n);
 
       expect(tenant2Posts.length).toBe(1);
       expect(tenant2Posts[0].title).toBe('Tenant2 Post');
-      expect(tenant2Posts[0].tenant_id).toBe(2);
+      expect(tenant2Posts[0].tenant_id).toBe(2n);
     });
 
     it('should batch load composite key relations efficiently', async () => {
@@ -964,9 +953,9 @@ describe.skipIf(skipIntegrationTests)('LazyRelation', () => {
       const selectQueries = logger.getSelectQueries();
       expect(selectQueries.length).toBe(2);
 
-      // Second query should use = ANY(?::int[]) format (? is converted to $1 by driver)
+      // Second query should use = ANY(?::bigint[]) format (? is converted to $1 by driver)
       const postsQuery = selectQueries[1].sql;
-      expect(postsQuery).toMatch(/test_posts\.user_id\s*=\s*ANY\s*\(\s*\?::int\[\]\s*\)/i);
+      expect(postsQuery).toMatch(/test_posts\.user_id\s*=\s*ANY\s*\(\s*\?::bigint\[\]\s*\)/i);
       
       // Should NOT use IN (...) format
       expect(postsQuery).not.toMatch(/user_id\s+IN\s*\(/i);
@@ -1030,8 +1019,8 @@ describe.skipIf(skipIntegrationTests)('LazyRelation', () => {
       // Should have column aliases with _unnest_ prefix to avoid conflicts
       expect(postsQuery).toMatch(/_unnest_test_tenant_posts/i);
       
-      // Should use typed arrays (?::int[]) - ? is converted to $1, $2 by driver
-      expect(postsQuery).toMatch(/\?::int\[\]/i);
+      // Should use typed arrays (?::bigint[]) - ? is converted to $1, $2 by driver
+      expect(postsQuery).toMatch(/\?::bigint\[\]/i);
       
       // Should NOT use (col1, col2) IN (...) format
       expect(postsQuery).not.toMatch(/\(tenant_id,\s*user_id\)\s*IN\s*\(/i);
@@ -1121,13 +1110,13 @@ describe.skipIf(skipIntegrationTests)('LazyRelation', () => {
       
       // First param: tenant_ids array
       expect(Array.isArray(postsQuery.params![0])).toBe(true);
-      expect(postsQuery.params![0]).toContain(10);
-      expect(postsQuery.params![0]).toContain(20);
+      expect(postsQuery.params![0]).toContain(10n);
+      expect(postsQuery.params![0]).toContain(20n);
       
       // Second param: user_ids array
       expect(Array.isArray(postsQuery.params![1])).toBe(true);
-      expect(postsQuery.params![1]).toContain(200);
-      expect(postsQuery.params![1]).toContain(201);
+      expect(postsQuery.params![1]).toContain(200n);
+      expect(postsQuery.params![1]).toContain(201n);
     });
 
     // ============================================
@@ -1449,7 +1438,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation', () => {
 
     @model('test_users')
     class LimitedUserModel extends DBModel {
-      @column.number() id?: number;
+      @column.bigint() id?: bigint;
       @column.text() name?: string;
       @column.text() email?: string;
 
@@ -1564,8 +1553,8 @@ describe.skipIf(skipIntegrationTests)('LazyRelation', () => {
       // Define model with composite key limit
       @model('test_tenant_users')
       class LimitedTenantUserModel extends DBModel {
-        @column.number() tenant_id?: number;
-        @column.number() id?: number;
+        @column.bigint() tenant_id?: bigint;
+        @column.bigint() id?: bigint;
         @column.text() name?: string;
 
         // Composite key: [sourceKey, targetKey] pairs
@@ -1613,7 +1602,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation', () => {
 
     @model('test_users')
     class HardLimitUserModel extends DBModel {
-      @column.number() id?: number;
+      @column.bigint() id?: bigint;
       @column.text() name?: string;
       @column.text() email?: string;
 

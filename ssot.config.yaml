@@ -1,0 +1,19 @@
+# ssot-contracts: the requirements and the design of litedbmodel, checked by speckeeper.
+contracts:
+  - node_modules/speckeeper/ssot/standard
+  - ssot/contracts
+instances:
+  - files: [ssot/requirements/functional-requirement.yaml]
+    contract: speckeeper.functional-requirement@1.0.0
+  - files: [ssot/requirements/nonfunctional-requirement.yaml]
+    contract: speckeeper.nonfunctional-requirement@1.0.0
+  - files: [ssot/requirements/constraint.yaml]
+    contract: speckeeper.constraint@1.0.0
+  - files: [ssot/design/design-item.yaml]
+    contract: speckeeper.design-item@1.0.0
+  - files: [ssot/design/decision.yaml]
+    contract: speckeeper.decision@1.0.0
+  - files: [ssot/design/explanation.yaml]
+    contract: speckeeper.explanation@1.0.0
+  - files: [ssot/instances/value-type.yaml]
+    contract: litedbmodel.value-type@1.0.0

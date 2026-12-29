@@ -17,12 +17,8 @@ litedbmodel has clear boundaries between safe (parameterized) and unsafe (raw) S
 
 ### Safe by default: `sql` tagged template
 
-Values interpolated into the `sql` tagged template are automatically parameterized. User input passed through this path is safe from SQL injection.
+Values interpolated into the `sql` tagged template, and the values of `[Column, value]` tuples, are passed as parameters. User input passed through these paths is safe from SQL injection (examples: [Conditions with `sql`](./docs/usage.md#conditions-with-sql)).
 
-```typescript
-// SAFE: parameterized — userId becomes a bind parameter ($1 / ?)
-const users = await User.find([sql`${User.id} = ${userId}`]);
-```
 
 ### Unsafe escape hatches
 
@@ -46,28 +42,6 @@ The following are considered trusted and are not parameterized by design:
 - **Relation definitions** (`@hasMany`, `@belongsTo`) — column pair references
 
 These are part of application source code and are not influenced by runtime input.
-
-## Unsafe vs Safe Patterns
-
-```typescript
-// ✅ SAFE: sql tagged template parameterizes values
-await User.find([sql`${User.name} LIKE ${`%${searchTerm}%`}`]);
-
-// ✅ SAFE: tuple conditions parameterize the value
-await User.find([[User.email, userEmail]]);
-
-// ✅ SAFE: sql.raw with hardcoded trusted value
-const direction = sql.raw(sortOrder === 'asc' ? 'ASC' : 'DESC');
-
-// ❌ UNSAFE: sql.raw with user input
-const direction = sql.raw(req.query.sort); // SQL INJECTION
-
-// ❌ UNSAFE: string concatenation in execute
-await DBModel.execute(`SELECT * FROM users WHERE name = '${userName}'`); // SQL INJECTION
-
-// ✅ SAFE: use sql tag with execute
-await DBModel.execute(sql`SELECT * FROM users WHERE name = ${userName}`);
-```
 
 ## Recommendations
 

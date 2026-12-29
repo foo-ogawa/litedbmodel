@@ -7,200 +7,107 @@
  * is its OWN GENERATED MODULE, lowered from the SAME declaration the TS leg runs:
  *
  * ```
- * conformance/harness.ts fixtures  →  emitSpecFor(dialect)      the ONE declaration (no SQL)
- *   → emitBehaviorModule                                        the library's lowering
+ * conformance/declarations.ts       →  lowerSpecFor(dialect)     the ONE declaration
+ *   → lowerBehaviors                                            the library's lowering
  *   → tsc --strict                                              bc's authoring requirement
  *   → bc generate --lang python-native | php-native | go-typed-native | rust-typed-native   the real CLI, per live dialect
- *   → <lang> runtime binds the leaf transport to a LIVE pg / mysql connection
+ *   → <lang> runtime binds the leaf transport to a LIVE pg / mysql connection, or a SQLite database file
  * ```
  *
  * So this module owns exactly two things, and NEITHER of them re-declares a fixture or re-executes
  * a query:
  *
- *  1. {@link generateLanguageModules} — lower the harness declaration for `postgres` + `mysql` and
- *     run `bc generate` (or, in `check` mode, `bc check`) for every non-TS language leg. The authored
- *     SCP TS is an intermediate: it is regenerated from the emitter on both paths, so `check` is a
- *     true drift gate over the COMMITTED language modules.
+ *  1. {@link generateLanguageModules} — generate the declaration for `sqlite` + `postgres` + `mysql` in every language
+ *     but TS, or compare the committed modules with it.
  *  2. {@link buildLivedbCorpus} — PROJECT the frozen `conformance/vectors/exec.json` onto the live
  *     dialects. The expected statements / results / DB state are the ones `harness.ts` already
- *     captured by executing the generated TS module against live PostgreSQL + MySQL; this file
+ *     captured by executing the generated TS module against SQLite, live PostgreSQL and live MySQL; this file
  *     re-captures nothing, so a language leg is byte-compared against the SAME reference the TS leg
  *     is, by construction rather than by a cross-check.
  *
  * A vector carrying a `config` (a per-vector `findHardLimit`) is EXCLUDED: the cap is baked into the
  * emitted SQL, so such a vector belongs to a DIFFERENT generated module than the one the language
- * legs hold. The TS leg (`test/scp/conformance-vectors.test.ts`) re-emits per config and covers them.
+ * legs hold. The TS leg (`test/scp/conformance-vectors.test.ts`) generates per config and covers them.
  *
  * Run (via vitest's ESM resolver, like gen-vectors):
  *   npm run conformance:gen:livedb                          # regenerate the modules + the corpus
  *   LIVEDB_GEN_MODE=check npm run conformance:gen:livedb    # drift-gate them instead
  */
 
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { emitBehaviorModule, type DialectName } from '../src/scp/index';
-import { CORPUS_VERSION, SCHEMA, emitSpecFor, type EncodedStatement, type EncodedValue, type Suite } from './harness';
+import { bc, bcOptions, generateModule } from '../src/scp/emit/generate';
+import { type DialectName } from '../src/scp/dialect';
+import { CORPUS_VERSION, OWN_SCHEMA, SCHEMA, lowerSpecFor, type EncodedStatement, type EncodedValue, type ExpectErrorVector, type Suite } from './harness';
 
+// @implements GEN-2
 const HERE = dirname(fileURLToPath(import.meta.url));
+// @implements GEN-2
 const ROOT = join(HERE, '..');
 
+// @implements GEN-2, GEN-15
 export const LIVEDB_DIR = join(HERE, 'vectors-livedb');
+// @implements GEN-2, GEN-15
 export const LIVEDB_CORPUS = join(LIVEDB_DIR, 'livedb.json');
+// @implements GEN-2, GEN-15
 const EXEC_SUITE = join(HERE, 'vectors', 'exec.json');
+// @implements GEN-2, GEN-15
+const GUARD_SUITE = join(HERE, 'vectors', 'guard.json');
 
-/** Where the emitted SCP TS lands before `bc generate` reads it (regenerated; gitignored). */
-const AUTHORED_DIR = join(HERE, '.generated-livedb');
+/** The dialects a language leg runs against a REAL database: a SQLite file, a PostgreSQL and a MySQL server. */
+// @implements GEN-1, CONF-1
+const LIVE_DIALECTS: readonly DialectName[] = ['sqlite', 'postgres', 'mysql'] as const;
 
-/** The dialects a language leg runs against a REAL server. */
-const LIVE_DIALECTS: readonly DialectName[] = ['postgres', 'mysql'] as const;
+/** The module of the hand-written `SELECT *` reads (`select-star.ts`), which each language's test runs on SQLite. */
+// @implements GEN-1
+const SELECT_STAR = 'select_star';
 
-/**
- * The dialect whose GO module is generated for the in-process (no server) write tests — the go runtime
- * runs it against a real SQLite file. No other language leg generates it.
- */
-const GO_ONLY_DIALECTS: readonly DialectName[] = ['sqlite'] as const;
-
-/** The emitted `@behavior` class name — the `bc generate --behavior` argument (harness SSoT). */
-const BEHAVIOR = 'Conformance';
+/** The module of the keys and batches of `text()` columns (`text-keys.ts`), which each language's test runs on PostgreSQL. */
+// @implements GEN-1
+const TEXT_KEYS = 'text_keys';
+// @implements GEN-1
+type Extra = typeof SELECT_STAR | typeof TEXT_KEYS;
 
 // ══════════════════════════════════════════════════════════════════════════════
 // 1. The language modules — `bc generate` over the harness declaration.
 // ══════════════════════════════════════════════════════════════════════════════
 
+/** Where a generated module goes, by its language: for one dialect, or for a module of its own. */
+// @implements GEN-1
+const OUT: Readonly<Record<'python' | 'php' | 'go' | 'rust', (module: DialectName | Extra) => string>> = {
+  python: (d) => join(ROOT, 'python', 'conformance', `behaviors_${d}.py`),
+  php: (d) => join(ROOT, 'php', 'conformance', `behaviors_${d}.php`),
+  // bc names the package after the class, so each dialect has a directory of its own.
+  go: (d) => join(ROOT, 'go', 'conformance', 'gen', d, 'behaviors.go'),
+  rust: (d) =>
+    d === SELECT_STAR || d === TEXT_KEYS
+      ? join(ROOT, 'rust', 'litedbmodel_runtime', 'tests', 'gen', `${d}.rs`)
+      : join(ROOT, 'rust', 'livedb_runner', 'src', 'gen', `${d}.rs`),
+};
 /**
- * FOUR language legs — python, php, go, rust, all native. The native emitters cover the SKIP
- * endpoint's `whereDynamic` port now (the dynamic-WHERE fragment list the leaf assembles at execution
- * time, CLAUDE.md §2): the emitter lowers the optional predicates to a `{frags}` plan the leaf
- * transport assembles, so all four modules generate from the SAME declaration. The go / rust flag
- * sets mirror `benchmark/crosslang/gen-native.sh` (the same bc CLI, the same leaf-transport symbol
- * map). No `--shared-types-out`: the BC-owned wire types are ALREADY committed in the runtimes
- * (`go/litedbmodel_runtime/wire`, the rust `litedbmodel_runtime` crate root), so both generated
- * modules IMPORT them via `--shared-types-import` rather than re-emitting a second copy.
- *
- * The go modules land one PER DIALECT in their own package directory (bc names every package after
- * the `Conformance` class, so the two would collide in one dir); the rust modules are the
- * `livedb_runner` crate's `gen/<dialect>.rs`. Both are drift-gated by `conformance:check:livedb`.
+ * PHP runs the modules of the three databases in one process: the rows of each are in a namespace of their own. The
+ * package of the Python modules has no `__init__.py`.
  */
+// @implements GEN-1, REL-8
+const typesOf = (lang: string, module: DialectName | Extra): { typesIn?: string } => (lang === 'php' ? { typesIn: `Conformance\\${module}` } : lang === 'python' ? { typesIn: 'conformance' } : {});
 
-/**
- * One non-TS language leg: where its generated module lands and the emitter flags it takes. The flag
- * sets mirror `benchmark/crosslang/gen-native.sh` (the same bc CLI, the same leaf-transport symbol
- * map) because there is ONE leaf catalog and ONE set of transport symbols per language.
- */
-interface LangTarget {
-  readonly lang: string;
-  /** The generated module path for one dialect. */
-  out(dialect: DialectName): string;
-  /** Emitter-specific flags (runtime / shared-types / leaf-transport symbol map). */
-  readonly flags: readonly string[];
-}
+// @implements GEN-1
+const LANGS = ['python', 'php', 'go', 'rust'] as const;
 
 /**
- * The go runtime module path (the `--runtime-import` / `--leaf-transport-import` base), read from
- * `go/go.mod` rather than spelled again here.
- *
- * It has to agree in three places — the manifest that defines it and the two generators that bake it
- * into their output — and it used to be written out in all three. Go requires a `/vN` suffix from major
- * 2 on, this repository shipped v2 without one, and `go get` could not resolve a single v2 tag from
- * 2.0.0 to 2.2.4 (#265). Deriving it means the next major bump edits one line.
+ * Generate every module of every language, or with `check` compare the committed ones with what is generated now. The wire
+ * types are in the runtimes already: the modules import them.
  */
-const GO_MODULE = (() => {
-  const modPath = join(ROOT, 'go', 'go.mod');
-  const m = /^module\s+(\S+)/m.exec(readFileSync(modPath, 'utf8'));
-  if (!m) throw new Error(`gen-livedb: no module path in ${modPath}`);
-  return m[1];
-})();
-const GO_RT = `${GO_MODULE}/litedbmodel_runtime`;
-
-const LANG_TARGETS: readonly LangTarget[] = [
-  {
-    // python-native — the transports are the module functions of the python runtime's leaf transport.
-    lang: 'python-native',
-    out: (d) => join(ROOT, 'python', 'conformance', `behaviors_${d}.py`),
-    flags: [
-      '--leaf-transport', 'executeSQL=execute_sql', 'pluck=pluck_keys', 'group=group_children',
-      '--leaf-transport-import', 'litedbmodel_runtime.leaves',
-    ],
-  },
-  {
-    // php-native — the transports are the static methods of the php runtime's Leaves class.
-    lang: 'php-native',
-    out: (d) => join(ROOT, 'php', 'conformance', `behaviors_${d}.php`),
-    flags: [
-      '--leaf-transport', 'executeSQL=executeSQL', 'pluck=pluckKeys', 'group=groupChildren',
-      '--leaf-transport-import', 'LiteDbModel\\Runtime\\Leaves',
-    ],
-  },
-  {
-    // go-typed-native — one covered module per dialect, each its OWN package directory (bc names the
-    // package after the `Conformance` class, so two dialects cannot share one dir). The runner imports
-    // both and dispatches on the vector's dialect. Flags mirror gen-native.sh's go leg.
-    lang: 'go-typed-native',
-    out: (d) => join(ROOT, 'go', 'conformance', 'gen', d, 'behaviors.go'),
-    flags: [
-      '--runtime-import', GO_RT,
-      '--shared-types-import', `${GO_RT}/wire`,
-      '--leaf-transport', 'executeSQL=ExecuteSQL', 'pluck=PluckKeys', 'group=GroupChildren',
-      '--leaf-transport-import', GO_RT,
-    ],
-  },
-  {
-    // rust-typed-native — one covered module per dialect under the `livedb_runner` crate's `gen/`. The
-    // leaf transports resolve in-scope from `use litedbmodel_runtime::*` (the runtime import), so no
-    // `--leaf-transport-import` (matching gen-native.sh's rust leg). Wire types import from the crate.
-    lang: 'rust-typed-native',
-    out: (d) => join(ROOT, 'rust', 'livedb_runner', 'src', 'gen', `${d}.rs`),
-    flags: [
-      '--runtime-import', 'litedbmodel_runtime',
-      '--shared-types-import', 'litedbmodel_runtime',
-      '--leaf-transport', 'executeSQL=execute_sql', 'pluck=pluck_keys', 'group=group_children',
-    ],
-  },
-];
-
-/** Lower the harness declaration for one dialect and write the authored SCP TS bc will read. */
-function authoredSource(dialect: DialectName): string {
-  mkdirSync(AUTHORED_DIR, { recursive: true });
-  const file = join(AUTHORED_DIR, `${dialect}.authored.ts`);
-  writeFileSync(file, emitBehaviorModule(emitSpecFor(dialect)).source, 'utf8');
-  // The emitted source must be ORDINARY strict TypeScript — bc's authoring requirement, and the
-  // reason bc's type extraction sees the declared row types at all.
-  execFileSync(
-    join(ROOT, 'node_modules/.bin/tsc'),
-    ['--noEmit', '--strict', '--target', 'es2022', '--module', 'esnext', '--moduleResolution', 'bundler',
-     '--experimentalDecorators', file],
-    { cwd: ROOT, stdio: 'pipe' },
-  );
-  return file;
-}
-
-/**
- * `bc generate` (or `bc check`) every language leg × live dialect over the emitted source. Returns
- * the module paths. `check` re-generates in memory and byte-diffs the committed module — the drift
- * gate that makes the committed artifacts trustworthy.
- */
-export function generateLanguageModules(mode: 'generate' | 'check' = 'generate'): string[] {
-  const written: string[] = [];
-  const legs: readonly (readonly [DialectName, readonly LangTarget[]])[] = [
-    ...LIVE_DIALECTS.map((d) => [d, LANG_TARGETS] as const),
-    ...GO_ONLY_DIALECTS.map((d) => [d, LANG_TARGETS.filter((t) => t.lang === 'go-typed-native')] as const),
-  ];
-  for (const [dialect, targets] of legs) {
-    const from = authoredSource(dialect);
-    for (const target of targets) {
-      const out = target.out(dialect);
-      mkdirSync(dirname(out), { recursive: true });
-      execFileSync(
-        join(ROOT, 'node_modules/.bin/bc'),
-        [mode, '--lang', target.lang, '--from', from, '--behavior', BEHAVIOR, '--out', out, ...target.flags],
-        { cwd: ROOT, stdio: 'pipe' },
-      );
-      written.push(out);
-    }
+// @implements GEN-1
+export async function generateLanguageModules(mode: 'generate' | 'check' = 'generate'): Promise<void> {
+  for (const dialect of LIVE_DIALECTS) {
+    for (const lang of LANGS) await generateModule({ ...lowerSpecFor(dialect), lang, ...typesOf(lang, dialect) }, OUT[lang](dialect), { check: mode === 'check' });
   }
-  return written;
+  const textKeys = { source: join(HERE, 'text-keys.ts'), behavior: 'TextKeys', dialect: 'postgres' as const, leafImport: join(HERE, '../src/scp/leaf-transport.js') };
+  for (const lang of LANGS) await generateModule({ ...textKeys, lang, ...typesOf(lang, TEXT_KEYS) }, OUT[lang](TEXT_KEYS), { check: mode === 'check' });
+  const source = join(HERE, 'select-star.ts');
+  for (const lang of LANGS) await bc(source, [mode, '--from', source, '--behavior', 'SelectStar', '--out', OUT[lang](SELECT_STAR), ...bcOptions(lang)]);
 }
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -208,59 +115,86 @@ export function generateLanguageModules(mode: 'generate' | 'check' = 'generate')
 // ══════════════════════════════════════════════════════════════════════════════
 
 /**
- * One live-DB vector: an endpoint of the GENERATED module, its input, and everything the TS leg
- * observed when it ran that endpoint against the real server for this dialect. A language leg calls
- * the SAME endpoint on its own generated module and must reproduce all three.
+ * One live-DB vector: a method of the GENERATED module, its input, and everything the TS leg
+ * observed when it ran that method against the real server for this dialect. A language leg calls
+ * the SAME method on its own generated module and must reproduce all three.
  */
+// @implements GEN-2, GEN-15
 export interface LivedbVector {
   readonly name: string;
   readonly dialect: DialectName;
   /** The generated module's method name. */
   readonly entry: string;
   readonly input: EncodedValue;
-  /** Every statement the leaf transport handed the driver, in order, in the driver-bound form. */
-  readonly expectedStatements: readonly EncodedStatement[];
+  /**
+   * Every statement the leaf transport handed the driver, in order, in the driver-bound form. None where the relations of the given
+   * rows are read on MySQL: the reference reads those by `DBModel`, which writes a statement there by its values.
+   */
+  readonly expectedStatements?: readonly EncodedStatement[];
   /** The FULL materialized result — nested relation children and their field VALUES included. */
   readonly expectedResult: EncodedValue;
   /** DB state after a write, queried through the same connection. */
   readonly expectedDbState?: readonly { readonly query: string; readonly rows: EncodedValue }[];
+  /** The fields of the `LimitExceededError` the call fails with, of a read over a row cap. */
+  readonly expectedError?: ExpectErrorVector['expectedError'];
+  /** The conditions of the requirements that this vector shows. */
+  readonly verifies?: readonly string[];
 }
 
+// @implements GEN-2, GEN-15
 export interface LivedbSuite {
   readonly suite: 'livedb';
   readonly corpusVersion: number;
   readonly note: string;
   /** The DDL + seed each language leg applies in its OWN namespace before every vector. */
   readonly schema: readonly string[];
+  /** What it applies after them, on each database. */
+  readonly ownSchema: Readonly<Record<string, readonly string[]>>;
   readonly vectors: readonly LivedbVector[];
 }
 
-/** The frozen exec suite (the harness's live capture) — read, never re-derived. */
-function frozenExecSuite(): Suite {
-  if (!existsSync(EXEC_SUITE)) {
-    throw new Error(`livedb: ${EXEC_SUITE} is missing — run \`npm run conformance:gen\` first`);
+/** The result of a call that fails, with the error of its own language. */
+// @implements GEN-2, GEN-15
+const FAILS: EncodedValue = { $fails: true };
+
+/** A frozen suite (the harness's live capture) — read, never re-derived. */
+// @implements GEN-2, GEN-15
+function frozenSuite(path: string): Suite {
+  if (!existsSync(path)) {
+    throw new Error(`livedb: ${path} is missing — run \`npm run conformance:gen\` first`);
   }
-  const suite = JSON.parse(readFileSync(EXEC_SUITE, 'utf8')) as Suite;
+  const suite = JSON.parse(readFileSync(path, 'utf8')) as Suite;
   if (suite.corpusVersion !== CORPUS_VERSION) {
-    throw new Error(`livedb: exec.json corpusVersion ${suite.corpusVersion} != ${CORPUS_VERSION}`);
+    throw new Error(`livedb: ${path} corpusVersion ${suite.corpusVersion} != ${CORPUS_VERSION}`);
   }
   return suite;
 }
 
 /** Project the frozen exec suite onto the live dialects (the language legs' corpus). */
+// @implements GEN-2, GEN-15
 export function buildLivedbCorpus(): LivedbSuite {
   const vectors: LivedbVector[] = [];
-  for (const v of frozenExecSuite().vectors) {
+  for (const v of frozenSuite(EXEC_SUITE).vectors) {
     // `config` bakes a different cap into the SQL ⇒ a different module than the language legs hold.
-    if (v.kind !== 'exec' || v.dialect === 'sqlite' || v.config !== undefined) continue;
+    if (v.kind !== 'exec' || v.config !== undefined) continue;
     vectors.push({
       name: v.name,
       dialect: v.dialect,
       entry: v.entry,
       input: v.input,
-      expectedStatements: v.expectedStatements,
+      ...(v.dialect === 'mysql' && v.uses !== undefined ? {} : { expectedStatements: v.expectedStatements }),
       expectedResult: v.expectedResult,
       ...(v.expectedDbState !== undefined ? { expectedDbState: v.expectedDbState } : {}),
+      ...(v.verifies !== undefined ? { verifies: v.verifies } : {}),
+    });
+  }
+  // Of the failures, those under no `config` (which would bake another cap into the SQL): the caps are the declaration's own.
+  for (const v of frozenSuite(GUARD_SUITE).vectors) {
+    if (v.kind !== 'expect-error' || Object.keys(v.config).length > 0) continue;
+    vectors.push({
+      name: v.name, dialect: v.dialect, entry: v.entry, input: v.input, expectedStatements: v.expectedStatements, expectedResult: FAILS,
+      ...(v.expectedError !== undefined ? { expectedError: v.expectedError } : {}), ...(v.expectedDbState !== undefined ? { expectedDbState: v.expectedDbState } : {}),
+      ...(v.verifies !== undefined ? { verifies: v.verifies } : {}),
     });
   }
   if (vectors.length === 0) throw new Error('livedb: the exec suite yielded no live-dialect vectors');
@@ -268,17 +202,19 @@ export function buildLivedbCorpus(): LivedbSuite {
     suite: 'livedb',
     corpusVersion: CORPUS_VERSION,
     note:
-      "The declared endpoints of conformance/harness.ts, executed by each language runtime's OWN " +
-      'bc-generated module against live PostgreSQL + MySQL. Every expected field is the one the TS ' +
-      'leg captured from the same declaration on the same server (conformance/vectors/exec.json) — ' +
+      "The methods of conformance/declarations.ts, executed by each language runtime's OWN " +
+      'bc-generated module against a SQLite file and live PostgreSQL + MySQL. Every expected field is the one the TS ' +
+      'leg captured from the same declaration on the same database (conformance/vectors/exec.json) — ' +
       'a language leg is byte-compared against the TS reference, statements and full nested result ' +
       'alike.',
     schema: SCHEMA,
+    ownSchema: OWN_SCHEMA,
     vectors,
   };
 }
 
 /** Stable, pretty JSON so the corpus diffs cleanly and freezes deterministically. */
+// @implements GEN-2, GEN-15
 function serialize(suite: LivedbSuite): string {
   return JSON.stringify(suite, null, 2) + '\n';
 }
@@ -287,8 +223,9 @@ function serialize(suite: LivedbSuite): string {
  * (Re)generate the language modules AND write the live-DB corpus. Returns the corpus path.
  * `mode: 'check'` drift-gates the modules and the corpus instead of writing them.
  */
-export function writeLivedbCorpus(mode: 'generate' | 'check' = 'generate'): string {
-  generateLanguageModules(mode);
+// @implements GEN-2, GEN-15
+export async function writeLivedbCorpus(mode: 'generate' | 'check' = 'generate'): Promise<string> {
+  await generateLanguageModules(mode);
   const serialized = serialize(buildLivedbCorpus());
   if (mode === 'check') {
     if (!existsSync(LIVEDB_CORPUS)) throw new Error(`livedb: ${LIVEDB_CORPUS} is missing`);

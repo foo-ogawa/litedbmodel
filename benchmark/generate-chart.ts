@@ -14,9 +14,12 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { ORM_SERIES, BASELINE_SERIES, type OrmSeries } from './orm-series.js';
 
+// @implements BENCH-3
 const __filename = fileURLToPath(import.meta.url);
+// @implements BENCH-3
 const __dirname = path.dirname(__filename);
 
+// @implements BENCH-3
 export interface BenchmarkRow {
   operation: string;
   orm: string;
@@ -32,6 +35,7 @@ export interface BenchmarkRow {
 // the baseline) come from the ORM_SERIES SSoT, so this map is exhaustive by type: adding a series there
 // without a colour here is a compile error, enforced by `npm run types:check` (a colourless series
 // otherwise renders `fill="undefined"` bars, which nothing else in the repo would catch).
+// @implements BENCH-3
 const ORM_COLORS: Record<OrmSeries, string> = {
   'litedbmodel (runtime)': '#3b82f6',  // Blue
   'litedbmodel (codegen)': '#0ea5e9',  // Sky
@@ -42,8 +46,10 @@ const ORM_COLORS: Record<OrmSeries, string> = {
 };
 
 // Maximum relative value to show (bars exceeding this are truncated)
+// @implements BENCH-3
 const MAX_DISPLAY_RATIO = 5.0;
 
+// @implements BENCH-3
 export async function parseCSV(csvPath: string): Promise<BenchmarkRow[]> {
   const content = await fs.readFile(csvPath, 'utf-8');
   const lines = content.trim().split('\n');
@@ -72,6 +78,7 @@ export async function parseCSV(csvPath: string): Promise<BenchmarkRow[]> {
 }
 
 // Escape XML special characters
+// @implements BENCH-3
 function escapeXml(str: string): string {
   return str
     .replace(/&/g, '&amp;')
@@ -81,6 +88,7 @@ function escapeXml(str: string): string {
     .replace(/'/g, '&apos;');
 }
 
+// @implements BENCH-3
 export function generateSVG(rows: BenchmarkRow[]): string {
   // One group per operation, carrying the median every bar in that group is divided by. The baseline is
   // resolved ONCE here and a missing row is fatal: without it the bars would silently become raw
@@ -224,6 +232,7 @@ export function generateSVG(rows: BenchmarkRow[]): string {
 }
 
 
+// @implements BENCH-3
 async function main() {
   const csvPath = path.join(__dirname, 'results', 'benchmark-results.csv');
   const svgPath = path.join(__dirname, '..', 'docs', 'benchmark-chart.svg');
@@ -251,6 +260,7 @@ async function main() {
 // Rendering runs only when this file IS the process entry point: importing it (the chart unit test does)
 // must not rewrite docs/benchmark-chart.svg. A render failure exits non-zero — the drift gate reads this
 // process's status, so a swallowed error would leave the committed chart stale and the gate green.
+// @implements BENCH-3
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(__filename)) {
   main().catch((error) => {
     console.error(error);

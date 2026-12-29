@@ -22,7 +22,7 @@ function defineModels() {
 
   @model('dtz_event')
   class EventModel extends Base {
-    @column.number({ primaryKey: true }) id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
     @column.datetime() plain?: string;
     @column.datetime() zoned?: string;
   }
@@ -30,7 +30,7 @@ function defineModels() {
 
   @model('dtz_slot')
   class SlotModel extends Base {
-    @column.number({ primaryKey: true }) room?: number;
+    @column.bigint({ primaryKey: true }) room?: bigint;
     @column.datetime({ primaryKey: true }) at?: string;
     @column.text() label?: string;
     @hasMany(() => [[Slot.room, Note.room], [Slot.at, Note.at]], { order: () => Note.id.asc() })
@@ -46,8 +46,8 @@ function defineModels() {
 
   @model('dtz_note')
   class NoteModel extends Base {
-    @column.number({ primaryKey: true }) id?: number;
-    @column.number() room?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
+    @column.bigint() room?: bigint;
     @column.datetime() at?: string;
     @belongsTo(() => [[Note.room, Slot.room], [Note.at, Slot.at]])
     declare slot: Promise<SlotModel | null>;
@@ -58,8 +58,8 @@ function defineModels() {
   @model('dtz_note')
   class SameNameModel extends Base {
     static QUERY = sql`SELECT id, room, at, at AS half FROM dtz_note WHERE id > ${0}`;
-    @column.number({ primaryKey: true }) id?: number;
-    @column.number() room?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
+    @column.bigint() room?: bigint;
     @column.datetime() at?: string;
     @column.datetime() half?: string;
   }
@@ -67,14 +67,14 @@ function defineModels() {
   @model('dtz_view')
   class ViewModel extends Base {
     static QUERY = 'SELECT room, at AS half, max(id) AS id FROM dtz_note GROUP BY room, at';
-    @column.number({ primaryKey: true }) id?: number;
-    @column.number() room?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
+    @column.bigint() room?: bigint;
     @column.datetime() half?: string;
   }
   const View = ViewModel as typeof ViewModel & ColumnsOf<ViewModel>;
   @model('dtz_slot')
   class QuerySlotModel extends Base {
-    @column.number({ primaryKey: true }) room?: number;
+    @column.bigint({ primaryKey: true }) room?: bigint;
     @column.datetime({ primaryKey: true }) at?: string;
     @column.text() label?: string;
     @hasMany(() => [[QuerySlot.room, SameName.room], [QuerySlot.at, SameName.half]])
@@ -94,7 +94,7 @@ function defineModels() {
 
   @model('dtz_days')
   class DaysModel extends Base {
-    @column.number({ primaryKey: true }) id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
     @column.datetimeArray() plain?: (string | null)[];
     @column.datetimeArray() zoned?: (string | null)[];
     @column.datetimeArray() mixedCase?: (string | null)[];
@@ -105,18 +105,18 @@ function defineModels() {
   // Tables whose unquoted names PostgreSQL reads as built-in types or as SQL syntax
   @model('point')
   class PointModel extends Base {
-    @column.number({ primaryKey: true }) id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
     @column.datetime() at?: string;
   }
   const Point = PointModel as typeof PointModel & ColumnsOf<PointModel>;
   @model('dtz_s.date')
   class DateModel extends Base {
-    @column.number({ primaryKey: true }) id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
     @column.datetime() at?: string;
   }
   @model('position')
   class PositionModel extends Base {
-    @column.number({ primaryKey: true }) id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
     @column.datetime() at?: string;
   }
   const Position = PositionModel as typeof PositionModel & ColumnsOf<PositionModel>;
@@ -158,6 +158,7 @@ afterAll(async () => {
   else process.env.PGOPTIONS = savedOptions;
 });
 
+// @verifies COL-6, COND-12, SQL-2
 describe.each(['UTC', 'Asia/Tokyo', 'America/New_York'])('session time zone %s', (timezone) => {
   let m: ReturnType<typeof defineModels>;
   beforeAll(() => {
@@ -188,21 +189,21 @@ describe.each(['UTC', 'Asia/Tokyo', 'America/New_York'])('session time zone %s',
       await Event.create([[Event.id, 3]] as never);
     });
     const idsOf = async (conds: unknown[]) => (await Event.find(conds as never, { order: 'id' })).map((r) => r.id);
-    expect(await idsOf([[col, new Date(ISO)]])).toEqual([1]);
-    expect(await idsOf([[col, ISO]])).toEqual([1]);
-    expect(await idsOf([[col, [new Date(ISO), new Date(LATER)]]])).toEqual([1, 2]);
-    expect(await idsOf([[sql`${col} >= ?`, LATER]])).toEqual([2]);
-    expect(await idsOf([[col, null]])).toEqual([3]);
+    expect(await idsOf([[col, new Date(ISO)]])).toEqual([1n]);
+    expect(await idsOf([[col, ISO]])).toEqual([1n]);
+    expect(await idsOf([[col, [new Date(ISO), new Date(LATER)]]])).toEqual([1n, 2n]);
+    expect(await idsOf([[sql`${col} >= ?`, LATER]])).toEqual([2n]);
+    expect(await idsOf([[col, null]])).toEqual([3n]);
     expect(await idsOf([[col, undefined]])).toEqual([]);
     // What was read finds its own row again
     const [read] = await Event.find([[Event.id, 1]] as never);
-    expect(await idsOf([[col, read[name]]])).toEqual([1]);
+    expect(await idsOf([[col, read[name]]])).toEqual([1n]);
     // As the key of an updateMany
     await Base.transaction(() => Event.updateMany(
       [[[col, new Date(LATER)], [Event.id, 20]]] as never,
       { keyColumns: col } as never,
     ));
-    expect(await idsOf([[col, new Date(LATER)]])).toEqual([20]);
+    expect(await idsOf([[col, new Date(LATER)]])).toEqual([20n]);
   });
 
   it('a composite key with a datetime finds its row', async () => {
@@ -223,12 +224,13 @@ describe.each(['UTC', 'Asia/Tokyo', 'America/New_York'])('session time zone %s',
         await M.createMany([1, 2].map((id) => [[M.id, id], [M.at, new Date(ISO)]]) as never);
         await M.updateMany([[[M.id, 2], [M.at, new Date(LATER)]]] as never, { keyColumns: M.id } as never);
       });
-      expect((await M.find([[M.at, new Date(ISO)]] as never)).map((r) => r.id)).toEqual([1]);
-      expect((await M.find([[M.at, new Date(LATER)]] as never)).map((r) => r.id)).toEqual([2]);
+      expect((await M.find([[M.at, new Date(ISO)]] as never)).map((r) => r.id)).toEqual([1n]);
+      expect((await M.find([[M.at, new Date(LATER)]] as never)).map((r) => r.id)).toEqual([2n]);
     }
   });
 });
 
+// @verifies COL-6, COL-8
 it.each(['UTC', 'Asia/Tokyo', 'America/New_York'])('datetime arrays hold the same instants written one row or many at a time (%s)', async (timezone) => {
   useSession(timezone);
   const { Base, Days } = defineModels();
@@ -250,8 +252,19 @@ it.each(['UTC', 'Asia/Tokyo', 'America/New_York'])('datetime arrays hold the sam
   expect(rows[2]).toMatchObject({ plain: null, zoned: null });
   expect(rows[4]).toMatchObject({ plain: one.plain, zoned: one.zoned });
   expect(rows[5]).toMatchObject({ plain: '{}', zoned: '{}' });
+  // A `datetime[]` is read as its texts, as a `datetime()` column is: never a shifted `Date`.
+  const [read] = await Days.find([[Days.id, 1]] as never);
+  expect(read.plain).toEqual(['2024-06-01 03:00:00', null, '2024-06-01 04:30:00', '2026-11-01 06:30:00.25', '9999-12-31 23:59:59.999']);
+  const instant = (x: string | null) => (x === null ? null : new Date(x.replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')).toISOString());
+  // The last is past the year 9999 in a session east of UTC, which a `Date` text cannot hold.
+  expect(read.zoned!.slice(0, 4).map(instant)).toEqual(['2024-06-01T03:00:00.000Z', null, '2024-06-01T04:30:00.000Z', '2026-11-01T06:30:00.250Z']);
+  expect(read.zoned![4]).toMatch(/^(9999-12-31 |10000-01-01 )/);
+  // A `timestamptz` element is the text a column of one is, with the offset of the session.
+  const { rows: text } = await Base.execute('SELECT zoned[1]::text AS z FROM dtz_days WHERE id = 1');
+  expect(read.zoned![0]).toBe(text[0].z);
 });
 
+// @verifies REL-1-1, COND-12
 describe('relations keyed by a datetime', () => {
   it('tell apart the two readings of a repeated local hour', async () => {
     useSession('America/New_York');
@@ -260,9 +273,9 @@ describe('relations keyed by a datetime', () => {
     const both = ['2026-11-01T05:30:00Z', '2026-11-01T06:30:00Z'];
     await admin.Base.execute("INSERT INTO dtz_slot VALUES (1, ?, 'first'), (1, ?, 'second')", both);
     await admin.Base.execute('INSERT INTO dtz_note VALUES (1, 1, ?), (2, 1, ?)', both);
-    for (const [label, id] of [['first', 1], ['second', 2]] as const) {
+    for (const [label, id] of [['first', 1n], ['second', 2n]] as const) {
       const [slot] = await Slot.find([[Slot.label, label]] as never);
-      const ids = async (notes: Promise<{ id?: number }[]>) => (await notes).map((n) => n.id);
+      const ids = async (notes: Promise<{ id?: bigint }[]>) => (await notes).map((n) => n.id);
       expect(await ids(slot.notes)).toEqual([id]);
       expect(await ids(slot.fewNotes)).toEqual([id]);
       expect(await ids(slot.sameTime)).toEqual([id]);
@@ -272,11 +285,12 @@ describe('relations keyed by a datetime', () => {
     }
     const slots = await QuerySlot.find([], { order: 'at' });
     for (const name of ['same', 'fewSame', 'fewSameByTime', 'view', 'fewView', 'fewViewByTime'] as const) {
-      expect(await Promise.all(slots.map(async (s) => (await s[name] as { id?: number }[]).map((r) => r.id)))).toEqual([[1], [2]]);
+      expect(await Promise.all(slots.map(async (s) => (await s[name] as { id?: bigint }[]).map((r) => r.id)))).toEqual([[1n], [2n]]);
     }
   });
 });
 
+// @verifies SQL-2
 describe('a role that may only INSERT', () => {
   const role = 'dtz_insert_only';
   it('can createMany, also under a generic plan', async () => {
@@ -288,7 +302,7 @@ describe('a role that may only INSERT', () => {
       const Base = DBModel.createDBBase({ ...pgConfig, driver: 'postgres', user: role, password: 'pw' });
       @model('dtz_event')
       class EventModel extends Base {
-        @column.number({ primaryKey: true }) id?: number;
+        @column.bigint({ primaryKey: true }) id?: bigint;
         @column.datetime() zoned?: string;
       }
       const Event = EventModel as typeof EventModel & ColumnsOf<EventModel>;

@@ -12,13 +12,14 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { lookup } from 'node:dns/promises';
 import { DBModel, dbIn, dbNull, model, column, ColumnsOf } from '../../src';
 import { User, PostTag, testConfig, cleanup } from '../helpers/setup';
+import { request } from '../helpers/requests';
 
 // Define a model for all types testing (outside describe block for decorator support)
 @model('all_types_test')
 class AllTypesModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() int_val?: number | null;
-  @column.number() float_val?: number | null;
+  @column.bigint() id?: bigint;
+  @column.bigint() int_val?: bigint | null;
+  @column.float() float_val?: number | null;
   @column.boolean() bool_val?: boolean | null;
   @column.text() text_val?: string | null;
   @column.text() varchar_val?: string | null;
@@ -35,7 +36,7 @@ const AllTypes = AllTypesModel as typeof AllTypesModel & ColumnsOf<AllTypesModel
 // Model for testing the @column.datetime() read contract
 @model('auto_date_test')
 class AutoDateModel extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.datetime() created_at?: string | null;  // Use explicit decorator for test compatibility
 }
 const AutoDate = AutoDateModel as typeof AutoDateModel & ColumnsOf<AutoDateModel>;
@@ -43,7 +44,7 @@ const AutoDate = AutoDateModel as typeof AutoDateModel & ColumnsOf<AutoDateModel
 // A NUMERIC column, declared the way litedbmodel-gen declares it
 @model('numeric_bulk_test')
 class NumericBulkModel extends DBModel {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.decimal() amount?: string | null;
 }
 const NumericBulk = NumericBulkModel as typeof NumericBulkModel & ColumnsOf<NumericBulkModel>;
@@ -51,7 +52,8 @@ const NumericBulk = NumericBulkModel as typeof NumericBulkModel & ColumnsOf<Nume
 // Skip integration tests if SKIP_INTEGRATION_TESTS=1 is set
 const skipIntegrationTests = process.env.SKIP_INTEGRATION_TESTS === '1';
 
-describe.skipIf(skipIntegrationTests)('DBModel', () => {
+// @verifies CRUD-1-01, COND-3-01, FR-007-01
+describe.skipIf(skipIntegrationTests)('DBModel on postgres', () => {
   beforeAll(() => {
     // Initialize DBModel with test config
     DBModel.setConfig(testConfig);
@@ -118,6 +120,7 @@ describe.skipIf(skipIntegrationTests)('DBModel', () => {
   });
 
   describe('findOne', () => {
+    // @verifies FR-010-01
     it('should select single record', async () => {
       const user = await User.findOne([[User.role, 'admin']]);
 
@@ -177,6 +180,18 @@ describe.skipIf(skipIntegrationTests)('DBModel', () => {
 
       // Cleanup
       await DBModel.execute(`DELETE FROM users WHERE id = $1`, [res.rows[0].id]);
+    });
+
+    it('a create that breaks a unique key fails with the error of the driver (code 23505)', async () => {
+      const email = 'create-duplicate@example.com';
+      try {
+        await DBModel.transaction(() => User.create([[User.name, 'First'], [User.email, email]]));
+        const failure = await DBModel.transaction(() => User.create([[User.name, 'Second'], [User.email, email]])).catch((e: unknown) => e);
+        expect(failure).toMatchObject({ code: '23505' });
+        expect((failure as Error).message).toMatch(/^duplicate key value violates unique constraint/);
+      } finally {
+        await DBModel.execute(`DELETE FROM users WHERE email = $1`, [email]);
+      }
     });
   });
 
@@ -271,6 +286,7 @@ describe.skipIf(skipIntegrationTests)('DBModel', () => {
   });
 });
 
+// @verifies MODEL-4
 describe.skipIf(skipIntegrationTests)('DBModel utilities', () => {
   beforeAll(() => {
     DBModel.setConfig(testConfig);
@@ -301,7 +317,8 @@ describe.skipIf(skipIntegrationTests)('DBModel utilities', () => {
   });
 });
 
-describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
+// @verifies TX-7, CRUD-5-01, COL-2-01, COND-12, COND-1-01, CRUD-10, FR-024-01, FR-033-01, FR-043-03
+describe.skipIf(skipIntegrationTests)('DBModel advanced operations on postgres', () => {
   beforeAll(() => {
     DBModel.setConfig(testConfig);
   });
@@ -417,6 +434,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
   });
 
   describe('acquireConnection and TransactionOptions.connection (#329)', () => {
+    // @verifies FR-033-01
     it('runs the transaction on the acquired connection and does not release it at COMMIT or ROLLBACK', async () => {
       const conn = await DBModel.acquireConnection();
       try {
@@ -478,7 +496,8 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
         }
       };
 
-      await Promise.all([x(), y(), x(), y()]);
+      // each is a request of its own (a request runs its transactions one after the other)
+      await Promise.all([x, y, x, y].map((run) => request(run)));
       expect(order).toHaveLength(4);
     });
   });
@@ -718,13 +737,13 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
       });
       
       expect(result).not.toBeNull();
-      const createdId = result!.values[0][0] as number;
+      const createdId = result!.values[0][0] as bigint;
 
       // Find and verify values are preserved
       const found = await AllTypes.findOne([[AllTypes.id, createdId]]);
       expect(found).not.toBeNull();
       expect(found!.id).toBeDefined();
-      expect(found!.int_val).toBe(42); // @column.number() declares the column → JS number (driver plane still BigInt)
+      expect(found!.int_val).toBe(42n);
       expect(found!.float_val).toBeCloseTo(3.14159, 4);
       expect(found!.bool_val).toBe(true);
       expect(found!.text_val).toBe('long text content');
@@ -745,7 +764,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
         ], { returning: true });
       });
       
-      const createdId = result!.values[0][0] as number;
+      const createdId = result!.values[0][0] as bigint;
 
       // Find and verify
       const found = await AllTypes.findOne([[AllTypes.id, createdId]]);
@@ -767,7 +786,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
         ], { returning: true });
       });
       
-      const createdId = result!.values[0][0] as number;
+      const createdId = result!.values[0][0] as bigint;
 
       // Find and verify
       const found = await AllTypes.findOne([[AllTypes.id, createdId]]);
@@ -784,7 +803,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
         const result = await DBModel.transaction(async () => {
           return await AllTypes.create([[AllTypes.json_val, value]], { returning: true });
         });
-        const found = await AllTypes.findOne([[AllTypes.id, result!.values[0][0] as number]]);
+        const found = await AllTypes.findOne([[AllTypes.id, result!.values[0][0] as bigint]]);
         expect(found!.json_val).toStrictEqual(value);
       }
     });
@@ -802,7 +821,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
         ], { returning: true });
       });
       
-      const createdId = result!.values[0][0] as number;
+      const createdId = result!.values[0][0] as bigint;
 
       // Find and verify
       const found = await AllTypes.findOne([[AllTypes.id, createdId]]);
@@ -833,7 +852,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
           [AllTypes.json_val, { key: 'initial' }],
         ], { returning: true });
       });
-      const createdId = result!.values[0][0] as number;
+      const createdId = result!.values[0][0] as bigint;
 
       // Update all values via high-level API (using plain arrays)
       await DBModel.transaction(async () => {
@@ -856,7 +875,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
       // Find and verify updated values
       const found = await AllTypes.findOne([[AllTypes.id, createdId]]);
       expect(found).not.toBeNull();
-      expect(found!.int_val).toBe(99); // @column.number() declares the column → JS number (driver plane still BigInt)
+      expect(found!.int_val).toBe(99n);
       expect(found!.float_val).toBeCloseTo(9.99, 2);
       expect(found!.bool_val).toBe(true);
       expect(found!.text_val).toBe('updated text');
@@ -883,12 +902,12 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
           [AllTypes.json_val, {}],
         ], { returning: true });
       });
-      const createdId = result!.values[0][0] as number;
+      const createdId = result!.values[0][0] as bigint;
 
       // Find and verify
       const found = await AllTypes.findOne([[AllTypes.id, createdId]]);
       expect(found).not.toBeNull();
-      expect(found!.int_val).toBe(0); // @column.number() declares the column → JS number (driver plane still BigInt)
+      expect(found!.int_val).toBe(0n);
       expect(found!.float_val).toBe(0);
       expect(found!.bool_val).toBe(false);
       expect(found!.text_val).toBe('');
@@ -903,7 +922,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
       const trueResult = await DBModel.transaction(async () => {
         return await AllTypes.create([[AllTypes.bool_val, true]], { returning: true });
       });
-      const trueId = trueResult!.values[0][0] as number;
+      const trueId = trueResult!.values[0][0] as bigint;
       const foundTrue = await AllTypes.findOne([[AllTypes.id, trueId]]);
       expect(foundTrue!.bool_val).toBe(true);
 
@@ -911,7 +930,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
       const falseResult = await DBModel.transaction(async () => {
         return await AllTypes.create([[AllTypes.bool_val, false]], { returning: true });
       });
-      const falseId = falseResult!.values[0][0] as number;
+      const falseId = falseResult!.values[0][0] as bigint;
       const foundFalse = await AllTypes.findOne([[AllTypes.id, falseId]]);
       expect(foundFalse!.bool_val).toBe(false);
 
@@ -919,7 +938,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
       const nullResult = await DBModel.transaction(async () => {
         return await AllTypes.create([[AllTypes.bool_val, null]], { returning: true });
       });
-      const nullId = nullResult!.values[0][0] as number;
+      const nullId = nullResult!.values[0][0] as bigint;
       const foundNull = await AllTypes.findOne([[AllTypes.id, nullId]]);
       expect(foundNull!.bool_val).toBeNull();
     });
@@ -930,7 +949,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
       const result1 = await DBModel.transaction(async () => {
         return await AllTypes.create([[AllTypes.timestamp_val, specificDate]], { returning: true });
       });
-      const id1 = result1!.values[0][0] as number;
+      const id1 = result1!.values[0][0] as bigint;
       const found1 = await AllTypes.findOne([[AllTypes.id, id1]]);
       // v2 read contract (issue #9): timestamptz → TZ-attached string; parse back to compare instant.
       expect(typeof found1!.timestamp_val).toBe('string');
@@ -940,7 +959,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
       const result2 = await DBModel.transaction(async () => {
         return await AllTypes.create([[AllTypes.timestamp_val, null]], { returning: true });
       });
-      const id2 = result2!.values[0][0] as number;
+      const id2 = result2!.values[0][0] as bigint;
       const found2 = await AllTypes.findOne([[AllTypes.id, id2]]);
       expect(found2!.timestamp_val).toBeNull();
 
@@ -949,7 +968,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
       const result3 = await DBModel.transaction(async () => {
         return await AllTypes.create([[AllTypes.timestamp_val, minDate]], { returning: true });
       });
-      const id3 = result3!.values[0][0] as number;
+      const id3 = result3!.values[0][0] as bigint;
       const found3 = await AllTypes.findOne([[AllTypes.id, id3]]);
       // v2 read contract (issue #9): timestamptz → TZ-attached string; parse back to compare instant.
       expect(typeof found3!.timestamp_val).toBe('string');
@@ -966,7 +985,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
           [AllTypes.date_val, null],
         ], { returning: true });
       });
-      const id = result!.values[0][0] as number;
+      const id = result!.values[0][0] as bigint;
       const found = await AllTypes.findOne([[AllTypes.id, id]]);
       expect(found!.timestamp_val).toBeNull();
       expect(found!.date_val).toBeNull();
@@ -1009,7 +1028,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
         ], { returning: true });
       });
 
-      const ids = result!.values.map(v => v[0] as number);
+      const ids = result!.values.map(v => v[0] as bigint);
       const records = await AllTypes.find([[AllTypes.id, ids]]);
       
       // Verify row 1 (all nulls)
@@ -1024,7 +1043,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
 
       // Verify row 2 (mix)
       const row2 = records.find(r => r.id === ids[1])!;
-      expect(row2.int_val).toBe(42); // @column.number() declares the column → JS number (driver plane still BigInt)
+      expect(row2.int_val).toBe(42n);
       expect(row2.float_val).toBeNull();
       expect(row2.bool_val).toBe(true);
       expect(row2.text_val).toBeNull();
@@ -1034,7 +1053,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
 
       // Verify row 3 (date/datetime nulls)
       const row3 = records.find(r => r.id === ids[2])!;
-      expect(row3.int_val).toBe(100); // @column.number() declares the column → JS number (driver plane still BigInt)
+      expect(row3.int_val).toBe(100n);
       expect(row3.timestamp_val).toBeNull();
       expect(row3.date_val).toBeNull();
     });
@@ -1053,11 +1072,11 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
           [AllTypes.json_val, { key: 'initial' }],
         ], { returning: true });
       });
-      const id = result!.values[0][0] as number;
+      const id = result!.values[0][0] as bigint;
 
       // Verify initial values
       const initial = await AllTypes.findOne([[AllTypes.id, id]]);
-      expect(initial!.int_val).toBe(10); // @column.number() declares the column → JS number (driver plane still BigInt)
+      expect(initial!.int_val).toBe(10n);
       expect(typeof initial!.timestamp_val).toBe('string'); // v2 read contract (issue #9): date → string
       expect(typeof initial!.date_val).toBe('string');
 
@@ -1093,7 +1112,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
       const result = await DBModel.transaction(async () => {
         return await AllTypes.create([[AllTypes.timestamp_val, d]], { returning: true });
       });
-      const id = result!.values[0][0] as number;
+      const id = result!.values[0][0] as bigint;
       const savedTz = process.env.TZ;
       process.env.TZ = 'Asia/Tokyo';
       try {
@@ -1114,7 +1133,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
           [[NumericBulk.amount, '20.00']],
         ], { returning: true });
       });
-      const ids = result!.values.map(v => v[0] as number);
+      const ids = result!.values.map(v => v[0] as bigint);
       await DBModel.transaction(async () => {
         await NumericBulk.updateMany([
           [[NumericBulk.id, ids[0]], [NumericBulk.amount, '3.25']],
@@ -1151,7 +1170,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
           ],
         ], { returning: true });
       });
-      const ids = result!.values.map(v => v[0] as number);
+      const ids = result!.values.map(v => v[0] as bigint);
 
       // Verify initial values
       const initialRecords = await AllTypes.find([[AllTypes.id, ids]]);
@@ -1215,7 +1234,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
           ],
         ], { returning: true });
       });
-      const ids = result!.values.map(v => v[0] as number);
+      const ids = result!.values.map(v => v[0] as bigint);
 
       // updateMany: ALL rows set timestamp and date to null
       // This is the exact scenario that was reported as a bug
@@ -1269,7 +1288,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
       });
 
       expect(result).not.toBeNull();
-      const createdId = result!.values[0][0] as number;
+      const createdId = result!.values[0][0] as bigint;
 
       // Find and verify timezone is preserved
       const found = await AutoDate.findOne([[AutoDate.id, createdId]]);
@@ -1288,7 +1307,7 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
       });
 
       expect(result).not.toBeNull();
-      const createdId = result!.values[0][0] as number;
+      const createdId = result!.values[0][0] as bigint;
 
       // Find and verify null is preserved
       const found = await AutoDate.findOne([[AutoDate.id, createdId]]);
@@ -1300,13 +1319,13 @@ describe.skipIf(skipIntegrationTests)('DBModel advanced operations', () => {
       const testDate = new Date('2024-06-15T10:30:00.000Z');
 
       // Create two records with dates
-      const ids: number[] = [];
+      const ids: bigint[] = [];
       await DBModel.transaction(async () => {
         for (let i = 0; i < 2; i++) {
           const result = await AutoDate.create([
             [AutoDate.created_at, testDate],
           ], { returning: true });
-          ids.push(result!.values[0][0] as number);
+          ids.push(result!.values[0][0] as bigint);
         }
       });
 

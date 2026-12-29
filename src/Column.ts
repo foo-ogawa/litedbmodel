@@ -1,28 +1,18 @@
 /**
  * litedbmodel - Column Type Definition
  *
- * Provides type-safe column references as callable functions with condition builder methods.
+ * Provides type-safe column references as callable functions.
  * Column instances are callable - calling them returns the column name as a string,
  * which can be used as computed property keys in object literals.
- *
- * @example
- * ```typescript
- * // Call to get column name for computed property key
- * await User.findAll({ [User.id()]: 1 });
- *
- * // Use condition builder methods (spread syntax)
- * await User.findAll({ ...User.id.eq(1) });
- *
- * // Template literal also works
- * await User.findAll({ [`${User.id} > ?`]: 10 });
- * ```
  */
 
-import { DBNoValue, DBArrayValue, DBNotNullValue, dbTupleIn, DBCast, DBCastArray, DBToken, DBTupleIn, asNoValue, isPlainObject, listAsValue, replacePlaceholders } from './DBValues';
-import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment, assertNoFragment, columnNamed, columnsOf } from './SqlFragment';
+import { DBNoValue, DBArrayValue, DBListOfTable, DBTupleIn, DBCast, DBCastArray, DBToken, nestedLists, comparedWith, conditionNames, ownColumn, type DBDynamicValue, type DBImmediateValue, type OtherTable } from './DBValues';
+import { assertOneValue, assertValue, isListOrObject } from './one-value';
+import { type SqlFragment, type SqlTypedFragment, type SqlCondition, isSqlTypedFragment, isAnySqlFragment, columnNamed, columnsOf, typedFragment } from './SqlFragment';
 import type { DriverTypeCast } from './drivers/types';
 import { castsConditionValue } from './drivers/pg-array-param';
-import { comparedWith, countPlaceholders, putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
+import { putCondition, type ConditionObject, type ConditionValue } from './DBConditions';
+import { dialectFor, type DialectName } from './scp/dialect';
 
 // ============================================
 // OrderColumn Class (Type-safe ORDER BY)
@@ -32,12 +22,14 @@ import { comparedWith, countPlaceholders, putCondition, type ConditionObject, ty
  * Sort direction for ORDER BY 
  * @internal
  */
+// @implements COND-3
 export type SortDirection = 'ASC' | 'DESC';
 
 /** 
  * NULLS position for ORDER BY
  * @internal
  */
+// @implements COND-11
 export type NullsPosition = 'FIRST' | 'LAST' | null;
 
 /**
@@ -46,24 +38,14 @@ export type NullsPosition = 'FIRST' | 'LAST' | null;
  *
  * @typeParam ModelType - The model class this column belongs to
  *
- * @example
- * ```typescript
- * // Single column
- * User.created_at.desc()
- *
- * // Multiple columns
- * [User.name.asc(), User.created_at.desc()]
- *
- * // With NULLS position
- * User.updated_at.descNullsLast()
- * ```
- * 
  * @internal
  */
+// @implements COND-3, MODEL-2, REL-3
 export class OrderColumn<ModelType = unknown> {
   /** Brand for type discrimination */
   readonly _brand = 'OrderColumn' as const;
 
+  // @implements COND-3
   constructor(
     /** The database column name */
     public readonly columnName: string,
@@ -78,6 +60,7 @@ export class OrderColumn<ModelType = unknown> {
   /**
    * Convert to SQL ORDER BY string
    */
+  // @implements COND-3
   toString(): string {
     let result = `${this.columnName} ${this.direction}`;
     if (this.nulls) {
@@ -91,43 +74,22 @@ export class OrderColumn<ModelType = unknown> {
 }
 
 /**
- * Type guard to check if a value is an OrderColumn instance.
- * @internal
- */
-export function isOrderColumn(value: unknown): value is OrderColumn {
-  return value instanceof OrderColumn || (
-    typeof value === 'object' &&
-    value !== null &&
-    '_brand' in value &&
-    (value as { _brand: string })._brand === 'OrderColumn'
-  );
-}
-
-/**
- * OrderColumn type for a specific model.
- * Used for type-safe ORDER BY constraints.
- * @internal
- */
-export type OrderColumnOf<Model> = OrderColumn<Model>;
-
-/**
  * Type-safe ORDER BY specification (no raw strings allowed).
  * Use for DEFAULT_ORDER and relation order parameters.
- * @internal
  */
+// @implements COND-3, MODEL-2, REL-3
 export type OrderSpec = OrderColumn | OrderColumn[];
 
 /**
  * Convert OrderColumn or OrderColumn array to SQL string.
  * @internal
  */
-export function orderToString(order: OrderSpec | string | null | undefined): string | undefined {
-  if (!order) return undefined;
-  if (typeof order === 'string') return order;
-  if (Array.isArray(order)) {
-    return order.map(o => o.toString()).join(', ');
-  }
-  return order.toString();
+// @implements COND-3, COND-11
+export function orderToString(order: OrderSpec | string | null | undefined, dialect: () => DialectName): string | undefined {
+  if (!order || typeof order === 'string') return order || undefined;
+  return (Array.isArray(order) ? order : [order])
+    .map((o) => (o.nulls ? dialectFor(dialect()).orderByNulls(o.columnName, o.direction, o.nulls) : o.toString()))
+    .join(', ');
 }
 
 // ============================================
@@ -141,9 +103,10 @@ export function orderToString(order: OrderSpec | string | null | undefined): str
  * @typeParam ModelType - The model class this column belongs to (for relation type safety)
  *
  * - Call `User.id()` to get the column name as a string (for computed property keys)
- * - Use methods like `User.id.eq(1)` for condition builders
+ * - Use `asc()` / `desc()` (and the NULLS FIRST / LAST variants) to order by the column
  * - Use in template literals: `${User.id}` (calls toString())
  */
+// @implements MODEL-1
 export interface Column<ValueType = unknown, ModelType = unknown> {
   /** Call to get column name as string (for computed property keys) */
   (): string;
@@ -166,18 +129,16 @@ export interface Column<ValueType = unknown, ModelType = unknown> {
    * @internal
    */
   readonly modelClass?: object;
+  /** The declared type says that a value is no list and no object. @internal */
+  readonly oneValue?: boolean;
+  /** The declared type says that the column holds a text: a UUID is one. @internal */
+  readonly text?: boolean;
 
   /** Brand for type discrimination - enables static analysis to distinguish from regular variables */
   readonly _brand: 'Column';
 
   /** SQL type for automatic casting in conditions (e.g., 'uuid') */
   readonly sqlCast?: string;
-
-  /** The declared type says that a value of the column is no list. @internal */
-  readonly oneValue?: boolean;
-
-  /** Whether the declared type says that the column holds a text (a UUID is one) @internal */
-  readonly text?: boolean;
 
   /** The column family's serializer: a condition value binds exactly as a written value does */
   readonly serialize?: (value: unknown, typeCast?: DriverTypeCast) => unknown;
@@ -191,88 +152,74 @@ export interface Column<ValueType = unknown, ModelType = unknown> {
 
   /**
    * Equal condition (column = value)
-   * @example User.id.eq(1) → { id: 1 }
    */
   eq(value: ValueType): Record<string, ValueType | DBCast>;
 
   /**
    * Not equal condition (column != value)
-   * @example User.status.ne('deleted') → { 'status != ?': 'deleted' }
    */
   ne(value: ValueType): Record<string, ValueType | DBCast>;
 
   /**
    * Greater than condition (column > value)
-   * @example User.age.gt(18) → { 'age > ?': 18 }
    */
   gt(value: ValueType): Record<string, ValueType | DBCast>;
 
   /**
    * Greater than or equal condition (column >= value)
-   * @example User.age.gte(18) → { 'age >= ?': 18 }
    */
   gte(value: ValueType): Record<string, ValueType | DBCast>;
 
   /**
    * Less than condition (column < value)
-   * @example User.age.lt(65) → { 'age < ?': 65 }
    */
   lt(value: ValueType): Record<string, ValueType | DBCast>;
 
   /**
    * Less than or equal condition (column <= value)
-   * @example User.age.lte(65) → { 'age <= ?': 65 }
    */
   lte(value: ValueType): Record<string, ValueType | DBCast>;
 
   /**
    * LIKE condition (column LIKE pattern)
-   * @example User.name.like('%test%') → { 'name LIKE ?': '%test%' }
    */
   like(pattern: string): Record<string, string>;
 
   /**
    * NOT LIKE condition (column NOT LIKE pattern)
-   * @example User.name.notLike('%test%') → { 'name NOT LIKE ?': '%test%' }
    */
   notLike(pattern: string): Record<string, string>;
 
   /**
    * ILIKE condition (case-insensitive LIKE, PostgreSQL specific)
-   * @example User.name.ilike('%TEST%') → { 'name ILIKE ?': '%TEST%' }
    */
   ilike(pattern: string): Record<string, string>;
 
   /**
    * BETWEEN condition (column BETWEEN from AND to)
-   * @example User.age.between(18, 65) → { 'age BETWEEN ? AND ?': [18, 65] }
    */
   between(from: ValueType, to: ValueType): Record<string, [ValueType, ValueType]>;
 
   /**
    * IN condition (column IN (values))
    * Note: Arrays are automatically converted to IN clause by litedbmodel
-   * @example User.status.in(['active', 'pending']) → { status: ['active', 'pending'] }
    */
-  in(values: ValueType[]): Record<string, ValueType[] | DBCastArray>;
+  in(values: ValueType[]): Record<string, DBArrayValue | DBCastArray>;
 
   /**
    * NOT IN condition (column NOT IN (values))
-   * @example User.status.notIn(['deleted', 'banned'])
    */
   notIn(values: ValueType[]): Record<string, ValueType[] | DBCastArray>;
 
   /**
    * IS NULL condition
-   * @example User.deleted_at.isNull() → { deleted_at: null }
    */
-  isNull(): Record<string, null>;
+  isNull(): Record<string, true>;
 
   /**
    * IS NOT NULL condition
-   * @example User.email.isNotNull() → { email: DBNotNullValue }
    */
-  isNotNull(): Record<string, DBNotNullValue>;
+  isNotNull(): Record<string, true>;
 
   // ============================================
   // Order By Helpers (return OrderColumn for type safety)
@@ -280,37 +227,31 @@ export interface Column<ValueType = unknown, ModelType = unknown> {
 
   /**
    * Ascending order
-   * @example User.created_at.asc() → OrderColumn('created_at', 'ASC')
    */
   asc(): OrderColumn<ModelType>;
 
   /**
    * Descending order
-   * @example User.created_at.desc() → OrderColumn('created_at', 'DESC')
    */
   desc(): OrderColumn<ModelType>;
 
   /**
    * Ascending order with NULLS FIRST
-   * @example User.updated_at.ascNullsFirst() → OrderColumn with NULLS FIRST
    */
   ascNullsFirst(): OrderColumn<ModelType>;
 
   /**
    * Ascending order with NULLS LAST
-   * @example User.updated_at.ascNullsLast() → OrderColumn with NULLS LAST
    */
   ascNullsLast(): OrderColumn<ModelType>;
 
   /**
    * Descending order with NULLS FIRST
-   * @example User.updated_at.descNullsFirst() → OrderColumn with NULLS FIRST
    */
   descNullsFirst(): OrderColumn<ModelType>;
 
   /**
    * Descending order with NULLS LAST
-   * @example User.updated_at.descNullsLast() → OrderColumn with NULLS LAST
    */
   descNullsLast(): OrderColumn<ModelType>;
 
@@ -320,7 +261,6 @@ export interface Column<ValueType = unknown, ModelType = unknown> {
 
   /**
    * Returns column name (for template literals)
-   * @example `${User.id}` → 'id'
    */
   toString(): string;
 }
@@ -340,32 +280,18 @@ export interface Column<ValueType = unknown, ModelType = unknown> {
  * @param propertyName - The property name on the model (defaults to columnName)
  * @param sqlCast - SQL type for automatic casting in conditions (e.g., 'uuid')
  * @param serialize - The column family's serializer, applied to a condition value before it binds
- * @param oneValue - Whether the declared type says that a value of the column is no list
- * @param text - Whether the declared type says that the column holds a text
- * @returns A callable Column function with condition builder methods
+ * @returns A callable Column
  *
- * @example
- * ```typescript
- * const id = createColumn<number, User>('id', 'users', 'User');
- *
- * // As computed property key
- * const conditions = { [id()]: 1 };
- *
- * // With condition builder
- * const conditions = { ...id.eq(1) };
- * ```
- * 
  * @internal
  */
+// @implements MODEL-1, COND-2, COND-3
 export function createColumn<ValueType, ModelType = unknown>(
   columnName: string,
   tableName: string,
   modelName: string,
   propertyName?: string,
   sqlCast?: string,
-  serialize?: (value: unknown, typeCast?: DriverTypeCast) => unknown,
-  oneValue?: boolean,
-  text?: boolean
+  serialize?: (value: unknown, typeCast?: DriverTypeCast) => unknown
 ): Column<ValueType, ModelType> {
   // The callable function itself - returns column name as string
   const fn = function (): string {
@@ -406,8 +332,6 @@ export function createColumn<ValueType, ModelType = unknown>(
     writable: false,
     enumerable: true,
   });
-  Object.defineProperty(fn, 'oneValue', { value: oneValue });
-  Object.defineProperty(fn, 'text', { value: text });
   Object.defineProperty(fn, 'serialize', {
     value: serialize,
     writable: false,
@@ -415,40 +339,37 @@ export function createColumn<ValueType, ModelType = unknown>(
   });
   // __model is a phantom type - not set at runtime, only used for TypeScript type checking
 
-  // Condition builder methods - wrap with DBCast if the family casts its values
+  // Condition builder methods - wrap with DBCast if the family casts its values. Each kind has a key of its own, so that
+  // two kinds of one column are both kept in one object of conditions.
   if (castsConditionValue(sqlCast)) {
     // With type casting (e.g., UUID columns)
-    fn.eq = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '=') });
-    fn.ne = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '!=') });
-    fn.gt = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '>') });
-    fn.gte = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '>=') });
-    fn.lt = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '<') });
-    fn.lte = (value: ValueType) => ({ [columnName]: new DBCast(value, sqlCast, '<=') });
-    fn.in = (values: ValueType[]) => ({ [columnName]: new DBCastArray(values, sqlCast) });
-    fn.notIn = (values: ValueType[]) => ({ [`${columnName} NOT`]: new DBCastArray(values, sqlCast) });
+    fn.eq = (value: ValueType) => conditionOn(fn, columnName, new DBCast(value, sqlCast, '='));
+    fn.ne = (value: ValueType) => conditionOn(fn, `${columnName} != ?`, new DBCast(value, sqlCast, '!='));
+    fn.gt = (value: ValueType) => conditionOn(fn, `${columnName} > ?`, new DBCast(value, sqlCast, '>'));
+    fn.gte = (value: ValueType) => conditionOn(fn, `${columnName} >= ?`, new DBCast(value, sqlCast, '>='));
+    fn.lt = (value: ValueType) => conditionOn(fn, `${columnName} < ?`, new DBCast(value, sqlCast, '<'));
+    fn.lte = (value: ValueType) => conditionOn(fn, `${columnName} <= ?`, new DBCast(value, sqlCast, '<='));
+    fn.in = (values: ValueType[]) => conditionOn(fn, `${columnName} IN (?)`, new DBCastArray(values, sqlCast));
+    fn.notIn = (values: ValueType[]) => conditionOn(fn, `${columnName} NOT IN (?)`, new DBCastArray(values, sqlCast));
   } else {
     // Without type casting (default behavior)
-    fn.eq = (value: ValueType) => ({ [columnName]: value });
-    fn.ne = (value: ValueType) => ({ [`${columnName} != ?`]: value });
-    fn.gt = (value: ValueType) => ({ [`${columnName} > ?`]: value });
-    fn.gte = (value: ValueType) => ({ [`${columnName} >= ?`]: value });
-    fn.lt = (value: ValueType) => ({ [`${columnName} < ?`]: value });
-    fn.lte = (value: ValueType) => ({ [`${columnName} <= ?`]: value });
-    fn.in = (values: ValueType[]) => ({ [columnName]: values });
-    fn.notIn = (values: ValueType[]) => ({ [`${columnName} NOT IN (?)`]: values });
+    fn.eq = (value: ValueType) => conditionOn(fn, columnName, value);
+    fn.ne = (value: ValueType) => conditionOn(fn, `${columnName} != ?`, value);
+    fn.gt = (value: ValueType) => conditionOn(fn, `${columnName} > ?`, value);
+    fn.gte = (value: ValueType) => conditionOn(fn, `${columnName} >= ?`, value);
+    fn.lt = (value: ValueType) => conditionOn(fn, `${columnName} < ?`, value);
+    fn.lte = (value: ValueType) => conditionOn(fn, `${columnName} <= ?`, value);
+    fn.in = (values: ValueType[]) => conditionOn(fn, `${columnName} IN (?)`, new DBArrayValue(values));
+    fn.notIn = (values: ValueType[]) => conditionOn(fn, `${columnName} NOT IN (?)`, values);
   }
   
   // String operations - no sqlCast needed (always string comparison)
-  fn.like = (pattern: string) => ({ [`${columnName} LIKE ?`]: pattern });
-  fn.notLike = (pattern: string) => ({
-    [`${columnName} NOT LIKE ?`]: pattern,
-  });
-  fn.ilike = (pattern: string) => ({ [`${columnName} ILIKE ?`]: pattern });
-  fn.between = (from: ValueType, to: ValueType) => ({
-    [`${columnName} BETWEEN ? AND ?`]: [from, to] as [ValueType, ValueType],
-  });
-  fn.isNull = () => ({ [columnName]: null });
-  fn.isNotNull = () => ({ [columnName]: new DBNotNullValue() });
+  fn.like = (pattern: string) => conditionOn(fn, `${columnName} LIKE ?`, pattern);
+  fn.notLike = (pattern: string) => conditionOn(fn, `${columnName} NOT LIKE ?`, pattern);
+  fn.ilike = (pattern: string) => conditionOn(fn, `${columnName} ILIKE ?`, pattern);
+  fn.between = (from: ValueType, to: ValueType) => conditionOn(fn, `${columnName} BETWEEN ? AND ?`, [from, to] as [ValueType, ValueType]);
+  fn.isNull = () => conditionOn(fn, `${columnName} IS NULL`, true);
+  fn.isNotNull = () => conditionOn(fn, `${columnName} IS NOT NULL`, true);
 
   // Order by helpers - return OrderColumn for type safety
   fn.asc = () => new OrderColumn<ModelType>(columnName, modelName, 'ASC');
@@ -464,22 +385,33 @@ export function createColumn<ValueType, ModelType = unknown>(
   return fn;
 }
 
+/** The column whose method gave the value of a condition (`User.at.gt(date)`): a list, a Date, or what the library writes one as. */
+// @implements SQL-2
+const methodColumns = new WeakMap<object, Column<any, any>>();
+
+/** The condition `text` on `col`, as a method of the column gives it. A list and a Date are copies: the ones given may be compared with other columns too. @internal */
+// @implements COND-10, SQL-2
+export function conditionOn<V>(col: Column<any, any>, text: string, value: V): Record<string, V> {
+  const own = (Array.isArray(value) ? [...(value as unknown[])] : value instanceof Date ? new Date(value) : value) as V;
+  if (typeof own === 'object' && own !== null) methodColumns.set(own, col);
+  return { [text]: own };
+}
+
+/** The conditions of an object: one that a method of a column of another table than that of `model` gave is on that column. @internal */
+// @implements COND-10, SQL-2
+export function conditionsIn(conditions: CondObject, model: ColumnsHolder | undefined): [string | Column<any, any> | SqlTypedFragment, unknown][] {
+  return Object.entries(conditions).map(([text, value]) => {
+    const col = typeof value === 'object' && value !== null ? methodColumns.get(value) : undefined;
+    return [col === undefined || otherTable(col, model) === undefined ? text : text === col.columnName ? col : typedFragment(text, col), value];
+  });
+}
+
 // ============================================
 // Type Guard
 // ============================================
 
-/**
- * Type guard to check if a value is a Column instance.
- *
- * @example
- * ```typescript
- * if (isColumn(value)) {
- *   console.log(value.columnName);
- * }
- * ```
- * 
- * @internal
- */
+/** Is `value` a column of a model, such as `User.name`? */
+// @implements COND-2
 export function isColumn(value: unknown): value is Column {
   return (
     typeof value === 'function' &&
@@ -494,71 +426,29 @@ export function isColumn(value: unknown): value is Column {
 
 /**
  * Auto-generate Column types from model instance properties.
- * Excludes functions and private properties (starting with _).
+ * Excludes functions and what every model has.
  * 
  * **Note:** Use `Model.asModel()` instead of manually using this type.
  * 
  * @typeParam T - The model instance type
  *
- * @example
- * ```typescript
- * @model('users')
- * class User extends DBModel {
- *   @column.number() id?: number;
- *   @column.text() name?: string;
- *   @column.boolean() is_active?: boolean;
- * }
- *
- * // Use asModel() to get type-safe Column references
- * const UserModel = User.asModel();
- *
- * // Now UserModel.id, UserModel.name work as Column references
- * await UserModel.find([[UserModel.name, 'John']]);
- * await UserModel.find([[UserModel.id, 1]]);
- * ```
- * 
  * @internal
  */
+// @implements MODEL-1
 export type ColumnsOf<T> = {
   -readonly [K in keyof T as T[K] extends Function
     ? never
-    : K extends `_${string}`
+    : K extends '_deferredContext'
       ? never
       : K]-?: Column<NonNullable<T[K]>, T>;
 };
-
-/**
- * Extract the model type from a Column.
- * Useful for relation type constraints.
- *
- * @example
- * ```typescript
- * type UserModel = ModelOfColumn<typeof User.id>; // UserModel
- * ```
- * 
- * @internal
- */
-export type ModelOfColumn<C> = C extends Column<unknown, infer M> ? M : never;
-
-/**
- * Column type for a specific model.
- * Used in relation method signatures for type safety.
- *
- * @example
- * ```typescript
- * // Only accepts columns from User model
- * function process(col: ColumnOf<User>) { ... }
- * ```
- * 
- * @internal
- */
-export type ColumnOf<Model> = Column<unknown, Model>;
 
 /**
  * Helper to convert Column array to column names string array.
  * Useful for getPkeyColumns and similar methods.
  * @internal
  */
+// @implements CRUD-2, MODEL-2
 export function columnsToNames(columns: Column[]): string[] {
   return columns.map(c => c.columnName);
 }
@@ -571,36 +461,16 @@ export function columnsToNames(columns: Column[]): string[] {
  * Type-safe builder for update/create value pairs.
  * Use array literals for static values, builder for dynamic construction.
  *
- * @example
- * ```typescript
- * // Static values - use array literal directly (type-checked)
- * await User.create([
- *   [User.name, 'John'],
- *   [User.email, 'john@example.com'],
- * ]);
- *
- * // Dynamic construction - use Values builder
- * const updates = new Values<User>();
- * if (body.name) updates.add(User.name, body.name);
- * if (body.email) updates.add(User.email, body.email);
- * await User.update([[User.id, id]], updates.build());
- *
- * // Mixed: initial values + dynamic additions
- * const values = new Values<User>([
- *   [User.created_at, new Date()],
- * ]);
- * if (body.name) values.add(User.name, body.name);
- * await User.create(values.build());
- * ```
- * 
  * @category Column
  */
+// @implements COND-9
 export class Values<Model> {
   private pairs: [Column<any, any>, unknown][] = [];
 
   /**
    * Create a Values builder, optionally with initial pairs.
    */
+  // @implements COND-9
   constructor(initial?: readonly (readonly [Column<any, Model>, unknown])[]) {
     if (initial) {
       this.pairs = initial.map(([col, val]) => [col, val]);
@@ -610,7 +480,11 @@ export class Values<Model> {
   /**
    * Add a type-safe column-value pair.
    */
-  add<V>(column: Column<V, Model>, value: V | null | undefined): this {
+  // @implements COND-9
+  add<V>(column: Column<V, Model>, value: WriteValue<TypeOfColumn<V>> | null | undefined | SkipType): this;
+  add<V, X extends string | number | object | null | undefined | SkipType>(column: Column<V, Model>, value: X & (Widened<TypeOfColumn<V>, X> | null | undefined | SkipType)): this;
+  add<X>(column: Column<any, Model>, value: Unchecked<X>): this;
+  add(column: Column<any, Model>, value: unknown): this {
     this.pairs.push([column, value]);
     return this;
   }
@@ -618,6 +492,7 @@ export class Values<Model> {
   /**
    * Build the final array for use with update/create.
    */
+  // @implements COND-9
   build(): readonly (readonly [Column<any, any>, unknown])[] {
     return this.pairs;
   }
@@ -625,6 +500,7 @@ export class Values<Model> {
   /**
    * Get the number of pairs.
    */
+  // @implements COND-9
   get length(): number {
     return this.pairs.length;
   }
@@ -634,35 +510,16 @@ export class Values<Model> {
  * Type-safe builder for query conditions.
  * Use array literals for static conditions, builder for dynamic construction.
  *
- * @example
- * ```typescript
- * // Static conditions - use array literal directly
- * const users = await User.find([
- *   [User.deleted, false],
- *   [User.is_active, true],
- * ]);
- *
- * // Dynamic construction - use Conditions builder
- * const where = new Conditions<User>();
- * where.add(User.deleted, false);
- * if (query.name) where.addRaw(`${User.name} LIKE ?`, `%${query.name}%`);
- * const users = await User.find(where.build());
- *
- * // Mixed: initial conditions + dynamic additions
- * const where = new Conditions<User>([
- *   [User.deleted, false],
- * ]);
- * if (query.active) where.add(User.is_active, true);
- * ```
- * 
  * @category Column
  */
+// @implements COND-9
 export class Conditions<Model> {
   private conds: CondElement[] = [];
 
   /**
    * Create a Conditions builder, optionally with initial conditions.
    */
+  // @implements COND-9
   constructor(initial?: Conds) {
     if (initial) {
       this.conds = [...initial];
@@ -670,9 +527,13 @@ export class Conditions<Model> {
   }
 
   /**
-   * Add a type-safe column equality condition.
+   * Add a type-safe column equality condition. A list is an IN condition.
    */
-  add<V>(column: Column<V, Model>, value: V | null | undefined): this {
+  // @implements COND-9
+  add<V>(column: Column<V, Model>, value: ComparedValue<TypeOfColumn<V>>): this;
+  add<V, X extends string | number | object | null | undefined | SkipType>(column: Column<V, Model>, value: X & (Widened<TypeOfColumn<V>, X> | null | undefined | SkipType)): this;
+  add<X>(column: Column<any, Model>, value: Unchecked<X>): this;
+  add(column: Column<any, Model>, value: unknown): this {
     this.conds.push([column, value] as Cond);
     return this;
   }
@@ -680,6 +541,7 @@ export class Conditions<Model> {
   /**
    * Add a raw condition with template literal (e.g., `${User.age} > ?`).
    */
+  // @implements COND-9
   addRaw(condition: string, value?: unknown): this {
     if (value !== undefined) {
       this.conds.push([condition, value] as Cond);
@@ -691,17 +553,13 @@ export class Conditions<Model> {
 
   /**
    * Add a type-safe sql-tagged condition.
-   *
-   * @example
-   * ```typescript
-   * const where = new Conditions<User>();
-   * where.addSql(sql`${User.age} > ?`, 18);
-   * where.addSql(sql`${User.deleted_at} IS NULL`);
-   * ```
    */
-  addSql<V>(fragment: SqlTypedFragment<V, Model>, value: V): this;
+  // @implements COND-9, COND-2
+  addSql<V>(fragment: SqlTypedFragment<V, Model>, value: Exclude<ComparedValue<TypeOfColumn<V>>, undefined>): this;
+  addSql<V, X extends string | number | object | null | SkipType>(fragment: SqlTypedFragment<V, Model>, value: X & (Widened<TypeOfColumn<V>, X> | null | SkipType)): this;
+  addSql<X>(fragment: SqlTypedFragment<any, Model>, value: Unchecked<X>): this;
   addSql(fragment: SqlTypedFragment<any, Model>): this;
-  addSql<V>(fragment: SqlTypedFragment<V, Model>, value?: V): this {
+  addSql(fragment: SqlTypedFragment<any, Model>, value?: unknown): this {
     if (value !== undefined) {
       this.conds.push([fragment, value] as unknown as Cond);
     } else {
@@ -714,7 +572,8 @@ export class Conditions<Model> {
   /**
    * Add an OR condition group.
    */
-  or(...condGroups: readonly Conds[]): this {
+  // @implements COND-9, COND-3
+  or(...condGroups: readonly (Conds | CondObject)[]): this {
     this.conds.push({ _type: 'or', conditions: condGroups });
     return this;
   }
@@ -722,6 +581,7 @@ export class Conditions<Model> {
   /**
    * Build the final array for use with find/count/delete.
    */
+  // @implements COND-9
   build(): Conds {
     return this.conds;
   }
@@ -729,100 +589,98 @@ export class Conditions<Model> {
   /**
    * Get the number of conditions.
    */
+  // @implements COND-9
   get length(): number {
     return this.conds.length;
   }
 }
-
-// ============================================
-// Type-Safe Tuple API
-// ============================================
-
-/**
- * Type-safe column-value pair tuple.
- * The value type V is inferred from the Column's value type.
- *
- * @example
- * ```typescript
- * // Type-safe: only accepts string for User.name
- * [User.name, 'John']      // ✅ OK
- * [User.name, 123]         // ❌ Type error
- * [User.is_active, true]   // ✅ OK
- * [User.is_active, 'yes']  // ❌ Type error
- * ```
- */
-/**
- * A single Column-Value tuple with type checking.
- * The value must match the Column's generic type V.
- * @internal
- */
-export type CV<C extends Column<any, any>> =
-  C extends Column<infer V, any> ? readonly [C, V | null | undefined | SkipType] : never;
 
 /**
  * Validate an array of column-value pairs at compile time.
  * Each element must have a value type matching its Column's value type.
  * Allows null/undefined for nullable fields, and SKIP for conditional fields.
  *
- * @example
- * ```typescript
- * // All pairs are type-checked:
- * await User.create([
- *   [User.name, 'John'],           // ✅ OK: string
- *   [User.age, 25],                // ✅ OK: number
- *   [User.bio, null],              // ✅ OK: null for nullable fields
- *   [User.email, body.email ?? SKIP], // ✅ OK: SKIP if undefined
- *   // [User.name, 123],           // ❌ Compile error (type mismatch)
- * ]);
- * ```
- * 
  * @internal
  */
-export type CVs<T extends readonly (readonly [Column<any, any>, any])[]> = {
-  [K in keyof T]: T[K] extends readonly [infer C, any]
-    ? C extends Column<infer V, any>
-      ? readonly [C, WriteValue<V> | null | undefined | SkipType]
-      : never
-    : never;
+// @implements MODEL-1, COND-6, COL-4
+export type CVs<T extends readonly unknown[]> = {
+  [K in keyof T]: CheckedPair<T[K]>;
 };
+
+// The types below are not exported: a user's declarations print them expanded, with exported names only.
+
+/** A value itself, or what a list of them holds. */
+// @implements COL-4, COND-13
+type Leaf<X> = X extends readonly (infer Y)[] ? Y : X;
+
+/**
+ * One `[column, value]` of a write, its value checked against its column; a union of pairs is checked member by member.
+ * `symbol` is what `SKIP` is read as in a row an array method builds; no column value is a symbol.
+ * A value whose type is not known (`PkeyResult.values`, a row of `execute()`) is taken as it is.
+ */
+// @implements COL-4, COND-13
+type CheckedPair<P> = P extends readonly [infer C, infer X]
+  ? unknown extends Leaf<X>
+    ? P
+    : C extends Column<infer V, any>
+      ? readonly [C, WriteValue<V> | null | undefined | symbol]
+      : never
+  : never;
+
+/** What `Conditions` compares a column of value type `V` with: what a write takes, or a list of those. */
+// @implements COL-4, COND-13
+type ComparedValue<V> = WriteValue<V> | null | undefined | SkipType | readonly (WriteValue<V> | null | undefined)[];
+
+/**
+ * What a value of type `X`, wider than the column's `V`, is taken as: `string` for a column of string literals, `number`
+ * for one of number literals, and the same in the elements of a list and the fields of an object. So a value kept in a
+ * variable, and a literal widened in the callback of `map`, are taken. A builder keeps the type of a literal given
+ * itself, and refuses one outside the union; a condition and a row of a list widen it first, and take it.
+ *
+ * @internal
+ */
+// @implements COL-4, COND-13
+export type Widened<V, X> = string extends X ? ([V] extends [string | null | undefined] ? string : never)
+  : number extends X ? ([V] extends [number | null | undefined] ? number : never)
+  : X extends readonly (infer Y)[] ? (V extends readonly (infer E)[] ? readonly (E | Widened<E, Y>)[] : never)
+  : X extends object ? (V extends object ? { readonly [K in keyof V]: V[K] | Widened<V[K], K extends keyof X ? X[K] : never> } : never)
+  : never;
+
+/** A value of type `X` whose type is not known (`PkeyResult.values`, a row of `execute()`), and no other. */
+// @implements COL-4, COND-13
+type Unchecked<X> = X & (unknown extends Leaf<X> ? unknown : never);
+
+/** `V` as the column gives it: a parameter of this type does not take part in inferring `V`. */
+// @implements COL-4, COND-13
+type TypeOfColumn<V> = [V][V extends unknown ? 0 : never];
 
 /**
  * What a column ACCEPTS on write, given the type it READS BACK.
  *
- * A `@column.datetime()` / `.date()` / `.bigint()` column reads a string — the column's own textual
- * form, or a BIGINT's exact decimal — but the write path still takes the JS value that string stands
- * for: a `Date` goes through the driver's dialect-specific datetime serializer (MySQL wants a local
- * `YYYY-MM-DD HH:mm:ss`, PostgreSQL an ISO instant, and getting that right is the library's job, not
- * the caller's), and a `bigint` is written as its exact digits. TypeScript cannot tell those columns
- * from a plain text one — all of them read `string` — so the widening applies to every string column.
+ * A `@column.datetime()` / `.date()` / `.decimal()` column reads a string, the column's own textual form, but the write
+ * path still takes the JS value that string stands for: a `Date` goes through the driver's dialect-specific datetime
+ * serializer (MySQL wants a local `YYYY-MM-DD HH:mm:ss`, PostgreSQL an ISO instant, and getting that right is the
+ * library's job, not the caller's), and a `bigint` is written as its exact digits. TypeScript cannot tell those columns
+ * from a plain text one, so the widening applies to every string column.
+ * An integer column reads a `bigint`, and takes a `number` too. Every column takes `dbNow()`, `dbRaw()` and `dbDynamic()`.
  *
  * @category Column
  */
-export type WriteValue<V> = V | (V extends string ? Date | bigint : never);
+// @implements COND-13, COL-3, COL-4
+export type WriteValue<V> = V | DBImmediateValue | DBDynamicValue | (V extends string ? Date | bigint : V extends bigint ? number : never);
 
 // ============================================
 // SKIP Sentinel Value
 // ============================================
 
 /**
- * Sentinel value to skip a field in create/update operations. An `undefined` value skips it too.
+ * Leaves a value out: a write leaves the column as it is (an insert takes the database default), and a
+ * condition is dropped. An `undefined` value is skipped in a write too; in a condition it matches no row.
  * Use with conditional expressions to keep code as expressions instead of statements.
- *
- * @example
- * ```typescript
- * // Instead of:
- * const updates = new Values<User>();
- * if (body.name !== undefined) updates.add(User.name, body.name);
- * if (body.email !== undefined) updates.add(User.email, body.email);
- *
- * // You can write:
- * await User.update(conds, [
- *   [User.name, body.name ?? SKIP],
- *   [User.email, body.email ?? SKIP],
- * ]);
- * ```
  */
+// @implements COND-6
 export const SKIP = Symbol.for('litedbmodel.SKIP');
+// @implements COND-6
 export type SkipType = typeof SKIP;
 
 /**
@@ -830,11 +688,13 @@ export type SkipType = typeof SKIP;
  * and must not reach the database.
  * @internal
  */
+// @implements COND-6
 export function holdsSkip(value: unknown): boolean {
   return value === SKIP || (Array.isArray(value) && value.includes(SKIP));
 }
 
 /** @internal */
+// @implements COND-6
 export function skipAsValue(place: string): Error {
   return new Error(
     `litedbmodel: SKIP is not a value (${place}): SKIP leaves out a whole condition, so build the list or params without it, or write the condition only when there is a value`
@@ -847,6 +707,7 @@ export function skipAsValue(place: string): Error {
  * Used internally by create/update methods.
  * @internal
  */
+// @implements COND-6
 export function pairsToRecord(
   pairs: readonly (readonly [Column<any, any>, unknown])[]
 ): Record<string, unknown> {
@@ -854,7 +715,7 @@ export function pairsToRecord(
   for (const [col, value] of pairs) {
     if (value !== SKIP && value !== undefined) {
       if (holdsSkip(value)) throw skipAsValue(`column ${col.tableName}.${col.columnName}`);
-      assertNoFragment(value, () => col.columnName);
+      assertValue(value, col.columnName);
       result[col.columnName] = value;
     }
   }
@@ -870,9 +731,10 @@ export function pairsToRecord(
  * @deprecated Use CondOf<M> for type-safe conditions
  * @internal
  */
+// @implements COND-1, COND-2
 export type Cond = 
   | readonly [Column<any, any>, unknown]
-  | readonly [Column<any, any>[], unknown[][]]  // Composite key IN: [[Col1, Col2], [[v1, v2], [v3, v4]]]
+  | readonly [Column<any, any>[], (readonly unknown[])[] | symbol]  // Composite key IN (`symbol`: SKIP): [[Col1, Col2], [[v1, v2], [v3, v4]]]
   | readonly [SqlTypedFragment<any, any>, unknown]  // sql tag tuple: [sql`${Col} > ?`, value]
   | readonly [string, unknown]
   | readonly [string];
@@ -882,6 +744,7 @@ export type Cond =
  * If M is already an instance type, returns M unchanged.
  * @internal
  */
+// @implements COND-1
 type ModelInstance<M> = M extends new (...args: any[]) => infer I ? I : M;
 
 /**
@@ -892,19 +755,15 @@ type ModelInstance<M> = M extends new (...args: any[]) => infer I ? I : M;
  *
  * @typeParam M - The model class type (typeof Model) or instance type (Model)
  *
- * @example
- * ```typescript
- * [User.id, 1]                      // id = 1
- * [`${User.name} LIKE ?`, '%test%'] // name LIKE '%test%'
- * [`${User.age} > ?`, 18]           // age > 18
- * [`${User.deleted_at} IS NULL`]    // deleted_at IS NULL (no value)
- * ```
- * 
  * @internal
  */
-export type CondOf<M> = 
+// @implements COND-1, COND-2
+type CondOf<M> = 
   | readonly [Column<any, ModelInstance<M>>, unknown]
-  | readonly [Column<any, ModelInstance<M>>[], unknown[][]]  // Composite key IN
+  | readonly [Column<any, ModelInstance<M>>[], (readonly unknown[])[] | symbol]  // Composite key IN (`symbol`: SKIP)
+  // The same, written in place: the columns keep their order, so each value of a key is checked against its column, and
+  // a row is read as a tuple (`[]`), so its length is checked
+  | readonly [[Column<any, ModelInstance<M>>, ...Column<any, ModelInstance<M>>[]], (readonly unknown[] | [])[]]
   | readonly [SqlTypedFragment<any, ModelInstance<M>>, unknown]  // Pattern A: sql tag tuple
   | readonly [string, unknown]
   | readonly [string];
@@ -914,46 +773,54 @@ export type CondOf<M> =
  * @deprecated Use OrCondOf<M> for type-safe OR conditions
  * @internal
  */
+// @implements COND-3
 export interface OrCond {
   readonly _type: 'or';
-  readonly conditions: readonly Conds[];
+  readonly conditions: readonly (Conds | CondObject)[];
 }
+
+/** What an OR condition of a model holds. Not exported: a user's declarations print it expanded. */
+// @implements COL-4, COND-13
+type OrElement<M> = { readonly _type: 'or'; readonly conditions: readonly (CondsOf<M> | CondObject)[] };
 
 /**
  * Type-safe OR condition marker for a specific model.
  * @typeParam M - The model class type
  * @internal
  */
-export interface OrCondOf<M> {
-  readonly _type: 'or';
-  readonly conditions: readonly CondsOf<M>[];
-}
+// @implements COND-3
+export type OrCondOf<M> = OrElement<M>;
 
 /**
  * Condition element (single condition, OR group, or SKIP) - legacy
  * @deprecated Use CondElementOf<M> for type-safe conditions
  * @internal
  */
-export type CondElement = Cond | OrCond | SkipType | SqlCondition | SqlTypedFragment | SqlFragment;
+// @implements COND-1, COND-2, COND-3, COND-6
+export type CondElement = Cond | OrCond | SkipType | SqlCondition<any> | SqlTypedFragment<any, any> | SqlFragment;
 
-/**
- * Type-safe condition element for a specific model.
- * @typeParam M - The model class type
- * @internal
- */
+/** One condition of the model `M`: what an element of {@link CondsOf} is. */
+// @implements COND-1, COND-2, COND-3, COND-6
 export type CondElementOf<M> =
   | CondOf<M>
-  | OrCondOf<M>
+  | OrElement<M>
   | SkipType
   | SqlCondition<ModelInstance<M>>    // Pattern B / value-free condition
   | SqlTypedFragment<any, ModelInstance<M>>  // Value-free condition (IS NULL)
   | SqlFragment;                      // General sql fragment as condition
 
 /**
+ * Conditions as an object, which the columns make and `...` puts together:
+ * `{ ...User.age.gt(18), ...User.is_active.eq(true) }`. All of them hold.
+ */
+// @implements COND-10
+export type CondObject = Readonly<Record<string, unknown>>;
+
+/**
  * Array of condition elements (legacy).
  * @deprecated Use CondsOf<M> for type-safe conditions
- * @internal
  */
+// @implements COND-1
 export type Conds = readonly CondElement[];
 
 /**
@@ -961,18 +828,8 @@ export type Conds = readonly CondElement[];
  * Use SKIP to conditionally exclude conditions.
  *
  * @typeParam M - The model class type
- *
- * @example
- * ```typescript
- * await User.find([
- *   [User.deleted, false],
- *   [`${User.name} LIKE ?`, query.name ? `%${query.name}%` : SKIP],
- *   query.role ? User.or([[User.role, 'admin']], [[User.role, 'mod']]) : SKIP,
- * ]);
- * ```
- * 
- * @internal
  */
+// @implements COND-1, COND-10
 export type CondsOf<M> = readonly CondElementOf<M>[];
 
 /**
@@ -980,7 +837,8 @@ export type CondsOf<M> = readonly CondElementOf<M>[];
  * Use `Model.or()` instead of calling this directly.
  * @internal
  */
-export function createOrCond<M>(condGroups: readonly CondsOf<M>[]): OrCondOf<M> {
+// @implements COND-3
+export function createOrCond<M>(condGroups: readonly (CondsOf<M> | CondObject)[]): OrCondOf<M> {
   return { _type: 'or', conditions: condGroups };
 }
 
@@ -988,6 +846,7 @@ export function createOrCond<M>(condGroups: readonly CondsOf<M>[]): OrCondOf<M> 
  * Check if a condition element is an OR condition
  * @internal
  */
+// @implements COND-3
 export function isOrCond(cond: CondElement | CondElementOf<any>): cond is OrCond | OrCondOf<any> {
   return typeof cond === 'object' && cond !== null && '_type' in cond && cond._type === 'or';
 }
@@ -999,132 +858,217 @@ export function isOrCond(cond: CondElement | CondElementOf<any>): cond is OrCond
  * NULL, and a condition would then name every row whose column is null.
  * @internal
  */
+// @implements COND-12
 export function serializeCondValue(col: Column<any, any>, value: unknown, typeCast?: DriverTypeCast): unknown {
   // A text, a number and the like is no list, no object, no SQL and no SKIP: it is only written as the column stores it
   if (value === null || value === undefined || (typeof value !== 'object' && typeof value !== 'function' && typeof value !== 'symbol')) {
     return value === undefined ? value : asText(col, col.serialize === undefined ? value : col.serialize(value, typeCast), typeCast);
   }
+  // An element of a list is checked where it is converted here, or else where it is written (`refuseList`).
+  if (!Array.isArray(value)) assertValue(value, col.columnName);
   if (holdsSkip(value)) throw skipAsValue(`column ${col.tableName}.${col.columnName}`);
-  assertNoFragment(value, () => col.columnName);
   const serialize = col.serialize;
-  // An SQL value is no value of the column's type: it stays as it is
+  if (serialize === undefined) return asText(col, value, typeCast);
+  // SQL (`dbRaw`, `dbNow`) is no value of the column: it is written into the statement.
   const one = (v: unknown): unknown => {
-    if (typeof v === 'function') throw asNoValue(v, col.columnName);
-    return serialize === undefined || v instanceof DBToken ? v : serialize(v, typeCast);
+    if (v instanceof DBToken) return v;
+    assertValue(v, col.columnName);
+    return serialize(v, typeCast);
   };
-  const bound = Array.isArray(value) ? value.map(one) : one(value);
-  return asText(col, assertOneEach(bound, col.columnName, typeCast, () => col.oneValue === true), typeCast);
+  return asText(col, Array.isArray(value) ? value.map(one) : one(value), typeCast);
 }
 
 /**
  * `value` of a condition on `col`. MySQL compares a text with a number as numbers, where `'abc'` is 0: a number or a boolean
- * for a column of texts is sent as the text it is stored as there, so that it is compared as one.
- * @internal
+ * for a column of texts is sent as the text it is stored as there, so that it is compared as one. PostgreSQL compares no text
+ * with a number: pg and PDO send every value as a text, and an argument of the generated code is made one for the others.
  */
-export function asText(col: Column<any, any>, value: unknown, typeCast: DriverTypeCast | undefined): unknown {
-  return col.text === true && typeCast?.driverName === 'mysql' ? textOf(value) : value;
+// @implements COND-12
+function asText(col: Column<any, any>, value: unknown, typeCast: DriverTypeCast | undefined): unknown {
+  const written = col.text === true ? WRITTEN[typeCast?.driverName as string] : undefined;
+  return written === undefined ? value : textOf(value, written);
 }
 
+/** A type of texts of a cast: MySQL is sent the value of a cast without the cast. */
+// @implements COND-12
 const TEXT_TYPE = /^(?:text|uuid|(?:var)?char)/i;
 
-function textOf(value: unknown): unknown {
-  // A fraction stays a number: createMany() writes 1.5 as '1.500000…', and only the number is equal to that
-  if (typeof value === 'bigint' || Number.isInteger(value)) return String(value).replace('+', '');
-  if (typeof value === 'boolean') return value ? '1' : '0';
+/** `value` of a condition as a text: a number or a boolean by `written`, and an argument of the generated code by itself. */
+// @implements COND-12, GEN-4
+function textOf(value: unknown, written: Written): unknown {
+  if (typeof value === 'number' || typeof value === 'bigint' || typeof value === 'boolean') return written(value);
   if (Array.isArray(value)) {
     // Most lists are of texts already, and may be long
-    for (const v of value) if (typeof v !== 'string') return value.map(textOf);
+    for (const v of value) if (typeof v !== 'string') return value.map((v) => textOf(v, written));
     return value;
   }
-  if (value instanceof DBArrayValue) return new DBArrayValue((value.value as unknown[]).map(textOf));
-  if (value instanceof DBToken && value.constructor === DBToken) return new DBToken(textOf(value.value), value.operator);
-  // MySQL is sent the value of a cast without the cast
-  if (value instanceof DBCast && TEXT_TYPE.test(value.sqlType)) return new DBCast(textOf(value.value), value.sqlType, value.operator);
-  if (value instanceof DBCastArray && TEXT_TYPE.test(value.sqlType)) return new DBCastArray(textOf(value.value) as unknown[], value.sqlType);
+  if (value instanceof DBToken && value.asText !== undefined) return value.asText();
+  if (value instanceof DBArrayValue) return new DBArrayValue(textOf(value.value, written) as unknown[]);
+  if (value instanceof DBCast && TEXT_TYPE.test(value.sqlType)) return new DBCast(textOf(value.value, written), value.sqlType, value.operator);
+  if (value instanceof DBCastArray && TEXT_TYPE.test(value.sqlType)) return new DBCastArray(textOf(value.value, written) as unknown[], value.sqlType);
   return value;
 }
 
-const isNumberOrBoolean = (value: unknown): boolean => {
-  const v = value instanceof DBCast ? value.value : valueOf(value);
-  return typeof v === 'number' || typeof v === 'bigint' || typeof v === 'boolean' || (v instanceof DBArrayValue || v instanceof DBCastArray ? (v.value as unknown[]).some(isNumberOrBoolean) : false);
-};
+/** `value` as MySQL writes it in a column of texts: an exponent has no `+`, and one of -15 or more is written out. @internal */
+// @implements COND-12, CRUD-5-1
+export function storedText(value: number | bigint | boolean): string {
+  if (typeof value === 'boolean') return value ? '1' : '0';
+  const text = String(value);
+  const [, sign, digits, fraction = '', plus, exponent] = /^(-?)(\d)(?:\.(\d+))?e([+-])(\d+)$/.exec(text) ?? [];
+  if (plus === undefined) return text;
+  if (plus === '+') return text.replace('+', '');
+  return Number(exponent) > 15 ? text : `${sign}0.${'0'.repeat(Number(exponent) - 1)}${digits}${fraction}`;
+}
+
+// @implements COND-12
+type Written = (value: number | bigint | boolean) => unknown;
+
+/** By database, what a number or a boolean compared with a text is sent as: PostgreSQL's driver sends any value as a text. */
+// @implements COND-12, GEN-4
+const WRITTEN: Readonly<Record<string, Written>> = { mysql: storedText, postgres: (value) => value };
+
+/** Is `value` an argument of the generated code or one with one in it? `own`: or a number or a boolean itself. */
+// @implements COND-12, GEN-4
+function holdsNumber(value: unknown, own: boolean): boolean {
+  if (typeof value === 'number' || typeof value === 'bigint' || typeof value === 'boolean') return own;
+  if (value instanceof DBToken && value.asText !== undefined) return true;
+  if (value instanceof DBCast) return holdsNumber(value.value, own);
+  return (value instanceof DBArrayValue || value instanceof DBCastArray) && (value.value as unknown[]).some((v) => holdsNumber(v, own));
+}
+
+/** The columns of a model that hold a text, by name. */
+// @implements COND-12
+const TEXT_COLUMNS = new WeakMap<object, ReadonlySet<string>>();
 
 /** {@link asText} of the values of the condition `text`: each `?` takes the one of the column it is compared with. `built` is what `sql` made of it. */
-function asTexts(value: unknown, text: string, typeCast: DriverTypeCast | undefined, isOneValue: ((column: string, text?: boolean) => boolean) | undefined, built: unknown): unknown {
-  if (typeCast?.driverName !== 'mysql' || !(Array.isArray(value) ? value.some(isNumberOrBoolean) : isNumberOrBoolean(value))) return value;
+// @implements COND-2, COND-12
+function asTexts(value: unknown, text: string, typeCast: DriverTypeCast | undefined, model: ColumnsHolder | undefined, built?: unknown): unknown {
+  const written = WRITTEN[typeCast?.driverName as string];
+  if (written === undefined) return value;
+  const isNumber = (v: unknown): boolean => holdsNumber(v, written === storedText);
+  if (!(Array.isArray(value) ? value.some(isNumber) : isNumber(value))) return value;
   // A key without a `?` is the column itself
   const { count, runs } = text.includes('?') ? comparedWith(text) : { count: 1, runs: [{ name: text.slice(text.lastIndexOf('.') + 1), end: 1 }] };
-  const isText = (name: string | undefined): boolean => name !== undefined && (columnNamed(built, name)?.text ?? isOneValue?.(name, true)) === true;
-  if (!Array.isArray(value) || count === 1) return isText(runs[0]?.name) ? textOf(value) : value;
+  let own = model === undefined ? undefined : TEXT_COLUMNS.get(model);
+  if (model !== undefined && own === undefined) {
+    const columns = [...(model._columnMeta?.keys() ?? [])].map((property) => (model as unknown as Record<string, Column<any, any>>)[property]);
+    TEXT_COLUMNS.set(model, (own = new Set(columns.filter((col) => col.text === true).map((col) => col.columnName))));
+  }
+  const isText = (name: string | undefined): boolean => name !== undefined && (columnNamed(built, name)?.text ?? own?.has(name)) === true;
+  if (!Array.isArray(value) || count === 1) return isText(runs[0]?.name) ? textOf(value, written) : value;
   let sent = value;
   let start = 0;
   for (const { name, end } of runs) {
-    for (let i = start; i < end; i++) if (isNumberOrBoolean(value[i])) {
+    for (let i = start; i < end; i++) if (isNumber(value[i])) {
       if (!isText(name)) break;
       if (sent === value) sent = [...value];
-      sent[i] = textOf(value[i]);
+      sent[i] = textOf(value[i], written);
     }
     start = end;
   }
   return sent;
 }
 
-/** The value a bare token holds: one value, whatever its operator. Any other value is itself. */
-const valueOf = (v: unknown): unknown => (v instanceof DBToken && v.constructor === DBToken ? v.value : v);
+// @implements COND-10
+function isList(conditions: Conds | CondObject): conditions is Conds {
+  return Array.isArray(conditions);
+}
+
+/** The class of a model, as far as its columns are read here. @internal */
+// @implements COND-14
+export type ColumnsHolder = object & { readonly _columnMeta?: ReadonlyMap<string, { readonly columnName: string }> };
+
+/** The column of `model` the text of a condition names, when it names one. @internal */
+// @implements COND-14
+export function columnIn(model: ColumnsHolder | undefined, text: string): Column<any, any> | undefined {
+  const names = text.replace(/'(?:[^']|'')*'|["`]/g, '').match(/\w+(?:\.\w+)*/g) ?? [];
+  const columns = [...(model?._columnMeta?.keys() ?? [])].map((property) => (model as unknown as Record<string, Column<any, any>>)[property]);
+  const named = columns.filter((c) => names.some((name) => ownColumn(name, c.tableName) === c.columnName));
+  return named.length === 1 ? named[0] : undefined;
+}
+
+/** The other table `col` is of, where a statement of `model` compares it with a list. */
+// @implements SQL-2
+function otherTable(col: Column<any, any> | undefined, model: ColumnsHolder | undefined): OtherTable | undefined {
+  // By its name: a model of `withQuery()` has the columns of the model it is made of.
+  if (model === undefined || col?.modelClass === undefined || col.modelClass === model || col.tableName === (model as { getTableName?(): string }).getTableName?.()) return undefined;
+  const { _columnTypes: types } = col.modelClass as { _columnTypes?(): Readonly<Record<string, string>> | undefined };
+  return { table: col.tableName, columnTypes: types?.call(col.modelClass) ?? {} };
+}
+
+/** `value` for the condition `text` on `col`: a list for a column of another table than that of `model` has the types of its own. The values of two `?` or more are no list. */
+// @implements SQL-2, COND-10-1
+function listOfColumn(text: string, col: Column<any, any> | undefined, value: unknown, model: ColumnsHolder | undefined): unknown {
+  const list = Array.isArray(value) ? !nestedLists.has(value) && (!text.includes('?') || comparedWith(text).count === 1) : value instanceof DBArrayValue || value instanceof DBCastArray;
+  const of = list ? otherTable(col, model) : undefined;
+  return of === undefined ? value : new DBListOfTable(value as unknown[] | DBToken, of);
+}
 
 /**
- * `value` of the condition `place`, whose list has one value for each `?`. mysql2 writes a list among them as its elements,
- * which would be more values of the condition; SQLite and PostgreSQL compare a column with the text of the list, which is
- * right for a column of an array or JSON type only (`oneValue` says that it is of another one). An object is compared as its
- * text likewise, and a function is a value of no column.
- * @internal
+ * A `Date` compared with `col`, as the column stores it, also one that `dbIn()` or a method of the column (`User.at.eq()`)
+ * holds; with no one column, the instant. Every other value is bound as it is, and so is one of a cast to another type.
  */
-export function assertOneEach(value: unknown, place: string, typeCast?: DriverTypeCast, oneValue?: () => boolean): unknown {
-  if (value instanceof DBTupleIn) value.tuples.forEach((tuple) => assertOneEach(tuple, place, typeCast, oneValue));
-  const list = value instanceof DBToken ? value.value : value;
-  // A text, a number and the like is one value, and most values are
-  if (list === null || (typeof list !== 'object' && typeof list !== 'function')) return value;
-  assertNoFragment(list, () => place);
-  // The value of a bare token is one value; the list of `dbIn()`, and one written as it is, is a value each
-  const each = Array.isArray(list) && valueOf(value) === value ? list : [list];
-  for (const given of each) {
-    if (given === null || (typeof given !== 'object' && typeof given !== 'function')) continue;
-    const v = valueOf(given);
-    const isList = Array.isArray(v);
-    if (typeof v === 'function' || (isList && typeCast?.driverName === 'mysql') || ((isList || isPlainObject(v)) && oneValue?.() === true)) throw asNoValue(v, place);
+// @implements COND-14, COND-12
+export function comparedTime(col: Column<any, any> | undefined, value: unknown, typeCast?: DriverTypeCast): unknown {
+  if (Array.isArray(value)) {
+    const compared = value.map((v) => comparedTime(col, v, typeCast));
+    if (nestedLists.has(value)) nestedLists.add(compared);
+    return compared;
   }
-  return value;
+  if (value instanceof DBArrayValue || ((value instanceof DBCast || value instanceof DBCastArray) && value.sqlType === col?.sqlCast)) {
+    const held = value.value;
+    if (!(held instanceof Date || (Array.isArray(held) && held.some((v) => v instanceof Date)))) return value;
+    return Object.assign(Object.create(Object.getPrototypeOf(value) as object) as DBToken, value, { value: comparedTime(col, held, typeCast) });
+  }
+  if (!(value instanceof Date)) return value;
+  return col === undefined ? (typeCast?.serializeDatetime(value) ?? value) : serializeCondValue(col, value, typeCast);
 }
 
-/** `values` of the several `?` of the condition `text`, none a list where its columns have none: only mysql2 writes one, for `IN (?)`. */
-function assertOneInEach(values: unknown, text: string, typeCast: DriverTypeCast | undefined, oneValue: () => boolean): unknown {
-  assertNoFragment(values, () => text);
-  if (!Array.isArray(values)) return values;
-  const given = values.map(valueOf);
-  const wrong = given.find((v) => typeof v === 'function' || (isPlainObject(v) && oneValue()));
-  if (wrong !== undefined) throw asNoValue(wrong, text);
-  if (!given.some(Array.isArray) || !oneValue()) return values;
-  const before = replacePlaceholders(text, () => '\0').split('\0');
-  given.forEach((value, i) => {
-    const inList = typeCast?.driverName === 'mysql' && /\bIN\s*\([^()]*$/i.test(before.slice(0, i + 1).join('?'));
-    if (Array.isArray(value) && !inList) throw listAsValue(text);
+/** {@link comparedTime} of the values of the condition `text`: of several, one compared with a column declared one of days is its day, and with one that is not declared one of times it is bound as it is, for the driver to write. */
+// @implements COND-14
+function comparedTimes(text: string, value: unknown, typeCast: DriverTypeCast | undefined, model: ColumnsHolder | undefined): unknown {
+  const only = columnIn(model, text);
+  if (only !== undefined || !Array.isArray(value) || !value.some((v) => v instanceof Date)) return comparedTime(only, value, typeCast);
+  const { count, runs } = comparedWith(text);
+  if (count !== value.length) return comparedTime(undefined, value, typeCast);
+  return value.map((v, i) => {
+    const col = v instanceof Date ? columnIn(model, runs.find(({ end }) => i < end)?.name ?? '') : undefined;
+    if (col?.sqlCast === 'date') return comparedTime(col, v, typeCast);
+    return col !== undefined && !/^(?:timestamp|date)/.test(col.sqlCast ?? '') ? v : comparedTime(undefined, v, typeCast);
   });
-  return values;
 }
 
 /**
- * Whether every column that the condition `text` names has values that are no lists. Any other word leaves it open. A column
- * that `sql` was given (`columns`) is that one, also of another model; any other name is one of the model of the statement.
+ * Fails a list or an object among the values of the condition `text` on `columns`, one of which is of another model than
+ * `model`, the one of the statement: the statement checks its values by the types of its own columns only. Any name in the
+ * text that is no such column leaves it open.
  */
-function namesOneValues(text: string, isOneValue: ((column: string, text?: boolean) => boolean) | undefined, columns: readonly Column<any, any>[]): boolean {
-  const names = (text.match(/'[^']*'|[\p{L}_][\p{L}\p{N}_$]*/gu) ?? []).filter((word) => !/^(?:AND|OR|NOT|IN|BETWEEN|LIKE|ILIKE|IS|NULL)$/i.test(word));
-  return names.length > 0 && names.every((name) => {
-    const given = columns.filter((col) => col.columnName === name);
-    return given.length > 0 ? given.every((col) => col.oneValue === true) : isOneValue?.(name) === true || columns.some((col) => col.tableName.split('.').includes(name));
-  });
+// @implements SEC-1, SQL-2
+function refuseJoined(value: unknown, text: string, columnsOfText: () => readonly Column<any, any>[], model: ColumnsHolder | undefined, typeCast?: DriverTypeCast): void {
+  if (!(Array.isArray(value) ? value : [value]).some((v) => typeof v === 'object' && v !== null)) return;
+  const mysql = typeCast?.driverName === 'mysql';
+  // On MySQL a list is refused, or written as the values of its `IN (?)`, where the statement is written
+  const isWrong = (v: unknown): boolean => {
+    if (typeof v !== 'object' || v === null) return false;
+    return isListOrObject(v) ? !(mysql && Array.isArray(v)) : v !== value && (v as { isList?: boolean }).isList === true && (v as { inForm?: boolean }).inForm !== true;
+  };
+  // The values of a list, also of one that `dbIn()` made
+  const inList = (v: unknown): unknown => (v instanceof DBToken && !(v instanceof DBCast) && Array.isArray(v.value) ? v.value.find(isWrong) : isWrong(v) ? v : undefined);
+  let wrong: unknown;
+  if (!Array.isArray(value)) wrong = inList(value);
+  else for (const v of value) if (typeof v === 'object' && (wrong = inList(v)) !== undefined) break;
+  if (wrong === undefined || /\b(?:ANY|ALL)\s*\(/i.test(text)) return;
+  assertValue(wrong, text);
+  const columns = columnsOfText();
+  if (columns.every((col) => col.modelClass === model)) return;
+  const own = [...(model?._columnMeta?.keys() ?? [])].map((property) => (model as unknown as Record<string, Column<any, any>>)[property]);
+  const named = (name: string) => [columns, own].map((some) => some.filter((col) => col.columnName === name)).find((some) => some.length > 0);
+  const names = conditionNames(text);
+  if (names.length > 0 && names.every((name) => named(name)?.every((col) => col.oneValue === true))) assertOneValue(isListOrObject(wrong) ? wrong : [], text);
 }
 
 /** The member of a condition that has no value: `true`, or where a `?` in the text would take it, no value at all. */
+// @implements COND-2
 function withoutValue(text: string): [string, unknown] {
   return [text, text.includes('?') ? new DBNoValue() : true];
 }
@@ -1133,7 +1077,8 @@ function withoutValue(text: string): [string, unknown] {
  * Convert a single condition to key-value pair.
  * Returns null if the condition should be skipped.
  */
-function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: string, isOneValue?: (column: string, text?: boolean) => boolean): [string, unknown] | null {
+// @implements COND-1, COND-6
+function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: string, model?: ColumnsHolder): [string, unknown] | null {
   // A column key names the column through `qualifier` when the statement aliases its table.
   const nameOf = (c: Column<any, any>): string => (qualifier === undefined ? c.columnName : `${qualifier}.${c.columnName}`);
   if (cond.length === 1) {
@@ -1150,43 +1095,42 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
   if (Array.isArray(keyOrCol)) {
     const columns = keyOrCol as Column<any, any>[];
     if (holdsSkip(value)) throw skipAsValue(`the list of keys (${columns.map(nameOf).join(', ')})`);
-    const tuples = (value as unknown[][]).map(t => t.map((v, i) => {
-      const bound = serializeCondValue(columns[i], v, typeCast);
-      if (typeof bound === 'object' && bound !== null) assertOneEach([bound], columns[i].columnName, typeCast, () => columns[i].oneValue === true);
-      return bound;
-    }));
+    const tuples = (value as unknown[][]).map(t => t.map((v, i) => serializeCondValue(columns[i], v, typeCast)));
     const columnNames = columns.map(nameOf);
-    return ['__tuple__', dbTupleIn(columnNames, tuples)];
+    columns.forEach((col, i) => col.modelClass !== model && refuseJoined(tuples.map((t) => t[i]), col.columnName, () => [col], model, typeCast));
+    return ['__tuple__', new DBTupleIn(columnNames, tuples, columns.map((col) => otherTable(col, model)))];
   }
 
   // Handle SqlTypedFragment tuple: [sql`${Col} > ?`, value]
-  const text = isSqlTypedFragment(keyOrCol) ? keyOrCol.sql : keyOrCol;
-  if (typeof text === 'string') {
-    // Of several `?`, each takes the value in its place, which is a list where the text has one
-    const oneValue = () => namesOneValues(text, isOneValue, columnsOf(keyOrCol));
-    const checked = countPlaceholders(text) > 1 ? assertOneInEach(value, text, typeCast, oneValue) : assertOneEach(value, text, typeCast, oneValue);
-    return [text, asTexts(checked, text, typeCast, isOneValue, keyOrCol)];
+  if (isSqlTypedFragment(keyOrCol)) {
+    refuseJoined(value, keyOrCol.sql, () => columnsOf(keyOrCol), model, typeCast);
+    return [keyOrCol.sql, listOfColumn(keyOrCol.sql, keyOrCol.column, asTexts(comparedTime(keyOrCol.column, value, typeCast), keyOrCol.sql, typeCast, model, keyOrCol), model)];
+  }
+  
+  if (typeof keyOrCol === 'string') {
+    return [keyOrCol, asTexts(comparedTimes(keyOrCol, value, typeCast, model), keyOrCol, typeCast, model)];
   }
   
   // Column object - check if it has sqlCast
   const col = keyOrCol as Column<any, any>;
   const sqlCast = col.sqlCast;
+  if (col.modelClass !== model) refuseJoined(value, col.columnName, () => [col], model, typeCast);
   
   // Don't wrap if value is already a DBToken (e.g., dbIn, dbNull, DBCast, etc.)
   if (value instanceof DBToken) {
-    return [nameOf(col), asText(col, assertOneEach(value, col.columnName, typeCast, () => col.oneValue === true), typeCast)];
+    return [nameOf(col), listOfColumn(nameOf(col), col, asText(col, comparedTime(col, value, typeCast), typeCast), model)];
   }
   const bound = serializeCondValue(col, value, typeCast);
   
   if (castsConditionValue(sqlCast) && bound !== null) {
     // Wrap value with DBCast/DBCastArray for type casting
     if (Array.isArray(bound)) {
-      return [nameOf(col), new DBCastArray(bound, sqlCast)];
+      return [nameOf(col), listOfColumn(nameOf(col), col, new DBCastArray(bound, sqlCast), model)];
     }
     return [nameOf(col), new DBCast(bound, sqlCast, '=')];
   }
   
-  return [nameOf(col), bound];
+  return [nameOf(col), listOfColumn(nameOf(col), col, bound, model)];
 }
 
 /**
@@ -1198,51 +1142,56 @@ function condToKeyValue(cond: Cond, typeCast?: DriverTypeCast, qualifier?: strin
  * Convert a SqlCondition/SqlFragment/SqlTypedFragment to key-value pair(s).
  * @internal
  */
+// @implements COND-2
 function sqlFragmentToKeyValue(
   frag: SqlCondition | SqlFragment | SqlTypedFragment,
   typeCast?: DriverTypeCast,
-  isOneValue?: (column: string, text?: boolean) => boolean
+  model?: ColumnsHolder
 ): [string, unknown] | null {
+  if ('list' in frag && frag.list !== undefined) {
+    refuseJoined(frag.list.values, frag.sql, () => columnsOf(frag), model, typeCast);
+    return [frag.list.sql, listOfColumn(frag.list.sql, frag.column, asTexts(comparedTime(frag.column, [...frag.list.values], typeCast), frag.list.sql, typeCast, model, frag), model)];
+  }
   if (frag.params.length === 0) {
     // Value-free condition (e.g., IS NULL)
     return withoutValue(frag.sql);
   }
-  // The lists of the template have one `?` for each value by now: a list that is left is one value, and stays one
-  const [first] = frag.params;
-  // An SQL value stays in the list: it goes where its `?` is
-  const alone = frag.params.length === 1 && !Array.isArray(first) && !(first instanceof DBToken && !Array.isArray(first.value));
-  const value = alone ? first : [...frag.params];
-  const checked = assertOneEach(value, frag.sql, typeCast, () => namesOneValues(frag.sql, isOneValue, columnsOf(frag)));
-  return [frag.sql, asTexts(checked, frag.sql, typeCast, isOneValue, frag)];
+  const params = comparedTime('column' in frag ? frag.column : undefined, [...frag.params], typeCast) as unknown[];
+  // Several values (BETWEEN ? AND ?) are the list of them, and so is one that is a list itself: it is one value
+  const value = params.length === 1 && !Array.isArray(params[0]) ? params[0] : params;
+  refuseJoined(value, frag.sql, () => columnsOf(frag), model, typeCast);
+  return [frag.sql, asTexts(value, frag.sql, typeCast, model, frag)];
 }
 
+// @implements COND-1, COND-3, COND-6, COND-7
 export function condsToRecord(
-  conditions: Conds,
+  conditions: Conds | CondObject,
   typeCast?: DriverTypeCast,
   qualifier?: string,
-  isOneValue?: (column: string, text?: boolean) => boolean
+  model?: ColumnsHolder
 ): Record<string, unknown> {
   // Every element is one more AND member: `putCondition` keeps a repeated key (a second `or()`, the same
   // column twice, two `exists()`) instead of letting it replace the first.
   const result: ConditionObject = {};
 
-  for (const cond of conditions) {
+  for (const cond of isList(conditions) ? conditions : (conditionsIn(conditions, model) as Conds)) {
     // Skip SKIP elements
     if (cond === SKIP) {
       continue;
     }
     if (isOrCond(cond)) {
-      const orGroups = cond.conditions.map(group => condsToRecord(group as Conds, typeCast, qualifier, isOneValue));
-      putCondition(result, '__or__', orGroups as ConditionValue);
+      const orGroups = cond.conditions.map(group => condsToRecord(group, typeCast, qualifier, model));
+      // One whose conditions are all left out is no condition.
+      if (orGroups.some((group) => Object.keys(group).length > 0)) putCondition(result, '__or__', orGroups as ConditionValue);
     } else if (isAnySqlFragment(cond)) {
       // Direct SqlCondition / SqlFragment / SqlTypedFragment as condition element
-      const kv = sqlFragmentToKeyValue(cond, typeCast, isOneValue);
+      const kv = sqlFragmentToKeyValue(cond, typeCast, model);
       if (kv !== null) {
         const [key, value] = kv;
         putCondition(result, key, value as ConditionValue);
       }
     } else {
-      const kv = condToKeyValue(cond as Cond, typeCast, qualifier, isOneValue);
+      const kv = condToKeyValue(cond as Cond, typeCast, qualifier, model);
       if (kv === null) continue;
       const [key, value] = kv;
       putCondition(result, key, value as ConditionValue);

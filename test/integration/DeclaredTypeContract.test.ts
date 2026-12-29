@@ -92,6 +92,7 @@ const DIALECTS = [
   },
 ] as const;
 
+// @verifies COL-1, COL-2-01, COL-3-01, COL-8-01, GEN-12, GEN-12-01, FR-027-01
 describe.skipIf(skipIntegrationTests)('declared type === value type (#286)', () => {
   afterAll(async () => { await closeAllPools(); });
 
@@ -143,7 +144,7 @@ describe.skipIf(skipIntegrationTests)('declared type === value type (#286)', () 
 
       it('a text column REFUSES a value it cannot serialize (no silent {} in the row)', async () => {
         // `WriteValue` widens every string-reading column to accept the Date/bigint a datetime or
-        // bigint column serializes, because `Column<V>` carries only the READ type. The FAMILY knows
+        // decimal column takes, because `Column<V>` carries only the READ type. The FAMILY knows
         // better: a Date handed to a text column reached the driver unserialized and PostgreSQL
         // stored `{}`. It is refused instead, naming the family that would have taken it.
         await expect(

@@ -2,13 +2,16 @@
  * litedbmodel - Condition Builder
  */
 
-import { DBToken, DBSubquery, DBExists, asOperand, castOfList, comparedItems, oneTupleIsExact, replacePlaceholders, splitAtPlaceholders, type SqlCastFormatter } from './DBValues';
+import { append } from './append';
+import { DBToken, DBSubquery, DBExists, asOperand, comparedWith, memberOf, nestedLists, refuseList, replacePlaceholders, splitAtPlaceholders, valueSql, type SqlCastFormatter } from './DBValues';
+import { Unsupported } from './scp/unsupported';
 
 // ============================================
 // Types
 // ============================================
 
 /** @internal */
+// @implements COND-1
 export type ConditionValue =
   | string
   | number
@@ -19,66 +22,19 @@ export type ConditionValue =
   | DBToken
   | DBConditions;
 
-/** @internal */
+/** Conditions by their keys, a column or the text of a condition, with their values. */
+// @implements COND-1
 export type ConditionObject = Record<string, ConditionValue>;
 
-export function countPlaceholders(text: string): number {
+/** Whether `key` names a member the library builds ({@link putCondition}), and not a column. @internal */
+// @implements COND-7
+export function isOwnKey(key: string): boolean {
+  return /^__(or|exists|subquery|tuple|raw|filter|and_\d+)__$/.test(key);
+}
+
+// @implements COND-2
+function countPlaceholders(text: string): number {
   return text.includes('?') ? comparedWith(text).count : 0;
-}
-
-/** What stands between the column of a condition and its `?`, at the end of the text before it, and at the start of the one after it. */
-const COLUMN_BEFORE = /([\p{L}_][\p{L}\p{N}_$]*)[`"]?\s*(?:<=>|<>|!=|<=|>=|=|<|>|(?:NOT\s+)?(?:LIKE|(BETWEEN)|IN\s*\())\s*$/iu;
-const COLUMN_AFTER = /^\s*(?:<=>|<>|!=|<=|>=|=|<|>)\s*(?:[`"]?[\p{L}_][\p{L}\p{N}_$]*[`"]?\.)*[`"]?([\p{L}_][\p{L}\p{N}_$]*)/u;
-
-/** A `?` compared with a list of columns, and that list after it. */
-const REVERSED_LIST = /\?\s*(?:NOT\s+)?IN\s*\(\s*[`A-Za-z_]/i;
-const COLUMNS_AFTER = /^\s*(?:NOT\s+)?IN\s*\(\s*((?:`?\w+`?\.)?`?\w+`?(?:\s*,\s*(?:`?\w+`?\.)?`?\w+`?)*)\s*\)/i;
-
-/** The column, as written, whose list a `?` at the end of this text opens. */
-const LIST_BEFORE = /((?:`?\w+`?\.)?`?\w+`?)\s+(?:NOT\s+)?IN\s*\(\s*$/i;
-
-/** The `?`s of a condition: how many there are, and what is compared with those up to `end`, where the text says it. */
-export interface Compared {
-  readonly count: number;
-  readonly runs: readonly { readonly name: string | undefined; readonly end: number }[];
-}
-
-/** What was read of the short texts. An application has few of these; the oldest go first. */
-const COMPARED = new Map<string, Compared>();
-
-/** The column each `?` of the condition `text` is compared with. @internal */
-export function comparedWith(text: string): Compared {
-  const known = COMPARED.get(text);
-  if (known !== undefined) return known;
-  // A `?` in a string, a name or a comment is no placeholder
-  const mark = /['"`$]|--|\/\*/.test(text) ? '\0' : '?';
-  const read = mark === '?' ? text : replacePlaceholders(text, () => mark);
-  const runs: { name: string | undefined; end: number }[] = [];
-  let count = 0;
-  let between = false;
-  for (let start = 0, at = read.indexOf(mark); at >= 0; start = at + 1, at = read.indexOf(mark, start)) {
-    const last = runs[runs.length - 1];
-    count++;
-    // The next one of a list is of the column of the one before it: `, ` is how sql() writes one
-    if (last !== undefined && at - start === 2 && read.startsWith(', ', start)) {
-      last.end = count;
-      continue;
-    }
-    const before = read.slice(Math.max(start, at - 200), at);
-    if (last !== undefined && (between ? /^\s*AND\s*$/i : /^\s*,\s*$/).test(before)) {
-      last.end = count;
-      between = false;
-      continue;
-    }
-    const found = COLUMN_BEFORE.exec(before);
-    between = found?.[2] !== undefined;
-    runs.push({ name: found?.[1] ?? COLUMN_AFTER.exec(read.slice(at + 1, at + 200))?.[1], end: count });
-  }
-  const compared = { count, runs };
-  if (text.length > 300) return compared;
-  if (COMPARED.size >= 1000) COMPARED.delete(COMPARED.keys().next().value!);
-  COMPARED.set(text, compared);
-  return compared;
 }
 
 // ============================================
@@ -86,11 +42,13 @@ export function comparedWith(text: string): Compared {
 // ============================================
 
 /** @internal */
+// @implements COND-1, COND-3, COND-7
 export class DBConditions {
   protected conditions: ConditionObject;
   protected operator: 'AND' | 'OR';
   protected nested: Array<{ conditions: DBConditions; operator: 'AND' | 'OR' }>;
 
+  // @implements COND-1, COND-7
   constructor(conditions: ConditionObject = {}, operator: 'AND' | 'OR' = 'AND') {
     this.conditions = conditions;
     this.operator = operator;
@@ -100,6 +58,7 @@ export class DBConditions {
   /**
    * Add conditions with specified operator
    */
+  // @implements COND-1, COND-3, COND-7
   add(
     conditions: DBConditions | ConditionObject,
     operator: 'AND' | 'OR' = 'AND'
@@ -119,6 +78,7 @@ export class DBConditions {
    * @param formatter - Optional SQL cast formatter (for driver-specific casting)
    * @returns SQL WHERE clause (without 'WHERE' keyword)
    */
+  // @implements COND-1, COND-3, COND-7
   compile(params: unknown[], formatter?: SqlCastFormatter): string {
     const parts: string[] = [];
 
@@ -150,6 +110,7 @@ export class DBConditions {
   /**
    * Compile a single condition
    */
+  // @implements COND-1, COND-3, COND-5, COND-8, CRUD-7, REL-1
   protected compileCondition(
     key: string,
     value: ConditionValue,
@@ -191,8 +152,8 @@ export class DBConditions {
         // Check if it's [sql, params] format (first element is string, second is array)
         if (value.length === 2 && typeof value[0] === 'string' && Array.isArray(value[1])) {
           const [sql, rawParams] = value as [string, unknown[]];
-          params.push(...rawParams);
-          return oneTupleIsExact(sql, rawParams, formatter);
+          append(params, rawParams);
+          return sql;
         }
         // Multiple raw conditions - join with AND
         const rawParts = value.filter(v => typeof v === 'string') as string[];
@@ -203,23 +164,17 @@ export class DBConditions {
       return '';
     }
 
-    // Handle DBToken instances (must be before __ key skip to handle __tuple__)
+    // Handle DBToken instances
     if (value instanceof DBToken) {
       return value.compile(params, key, formatter);
-    }
-
-    // Skip other nested conditions (keys starting with __)
-    if (key.startsWith('__')) {
-      if (value instanceof DBConditions) {
-        return `(${value.compile(params, formatter)})`;
-      }
-      return '';
     }
 
     // Handle nested DBConditions
     if (value instanceof DBConditions) {
       return `(${value.compile(params, formatter)})`;
     }
+
+    if (isOwnKey(key)) return '';
 
     // A key carrying its own `?` placeholders (e.g. "column > ?", sql`${Col} BETWEEN ? AND ?`): the value
     // fills them — whatever its type, `null` and booleans included — so it is bound, never rendered.
@@ -243,15 +198,11 @@ export class DBConditions {
 
     // Handle array (IN clause)
     if (Array.isArray(value)) {
-      if (value.length === 0) {
-        return '1 = 0'; // Always false
-      }
-
-      const placeholders = comparedItems(value, params, formatter?.columnCast?.(key), formatter);
-      return `${key} IN (${placeholders.join(', ')})`;
+      return memberOf(key, value, params, formatter);
     }
 
     // Default: equality
+    refuseList(value, key, formatter);
     params.push(value);
     return `${key} = ?`;
   }
@@ -263,6 +214,7 @@ export class DBConditions {
    * The params are bound by POSITION, so the values must fill exactly the key's placeholders: one more or
    * one fewer shifts every later condition's value onto the wrong `?`. A count that does not match throws.
    */
+  // @implements COND-2, CRUD-7
   protected compileCustomOperator(
     key: string,
     value: ConditionValue,
@@ -273,122 +225,53 @@ export class DBConditions {
     const valueCount = Array.isArray(value) ? value.length : 1;
     // A single `?` receiving an array is the `IN (?)` list idiom (any length); otherwise one value per `?`.
     if (!(Array.isArray(value) && placeholderCount === 1) && valueCount !== placeholderCount) {
-      throw new Error(
+      throw new Unsupported(
         `condition '${key}' has ${placeholderCount} placeholder(s) but ${valueCount} value(s)`
       );
     }
-    key = oneTupleIsExact(key, Array.isArray(value) ? value : [value], formatter);
-    // A list written with other items beside a `?` is compared as a list, whatever the number of values.
-    const listed = !/\(\s*\?\s*\)\s*\)?\s*$/.test(key);
-    const cast = formatter?.listPlaceholder === undefined ? undefined : formatter.columnCast?.(key);
-    // Only one value per `?`: an array for a lone `?` is the list idiom below, an empty one included.
-    if (formatter?.listPlaceholder !== undefined && REVERSED_LIST.test(key) && (Array.isArray(value) ? value.length : 1) === placeholderCount) {
-      // `? IN (a, b)` compares the value with each column: it has the columns' type where all of them are written so.
-      const pieces = splitAtPlaceholders(key);
-      return (Array.isArray(value) ? value : [value]).reduce<string>((text, item, i) => {
-        const casts = COLUMNS_AFTER.exec(pieces[i + 1])?.[1].split(',').map((column) => formatter.columnCast?.(column.trim()));
-        const exact = casts !== undefined && casts.every((one) => formatter.listPlaceholder!('0.5', one) !== '?');
-        const [placeholder] = comparedItems([item], params, exact ? casts[0] : undefined, formatter, '?', true);
-        return `${text}${placeholder}${pieces[i + 1]}`;
-      }, pieces[0]);
+    // A single `?` receiving an array is the `IN (?)` list idiom (sql`${Col} IN (?)`, `col.notIn([...])`).
+    if (Array.isArray(value) && placeholderCount === 1) return memberOf(key, value, params, formatter);
+    // One value per `?` (`col BETWEEN ? AND ?`), in order; SQL (`dbRaw`, `dbNow`) is written where it stands.
+    const given = Array.isArray(value) ? value : [value];
+    const { text: exact, values } = formatter?.exactly?.(key, given) ?? { text: key, values: given };
+    key = exact;
+    const pieces = splitAtPlaceholders(key);
+    values.forEach((v, i) => {
+      // A list that generation wrote in its IN form is no value of the statement.
+      if ((v as { inForm?: boolean } | null)?.inForm === true) return;
+      // The list of an `IN (?)` is its values, which mysql2 writes (one that `sql` got inside a list is no such list).
+      const listed = formatter?.spreadsIn === true && Array.isArray(v) && !nestedLists.has(v) && !v.some((x) => x instanceof DBToken) && /\bIN\s*\(\s*$/i.test(pieces[i] ?? '');
+      for (const one of listed ? v : [v]) refuseList(one, key, formatter);
+    });
+    if (!values.some((v) => v instanceof DBToken)) {
+      append(params, values);
+      return key;
     }
-    if (Array.isArray(value)) {
-      // A single `?` receiving an array is the `IN (?)` list idiom
-      // (e.g. sql`${Col} IN (?)` or `col.notIn([...])`): expand the lone
-      // placeholder to match the array arity, so the one `?` becomes
-      // `?, ?, …`. When the key already has as many `?` as values (e.g.
-      // `col BETWEEN ? AND ?`), it is a positional match — leave it as-is.
-      if (placeholderCount === 1 && value.length === 0) {
-        // Empty `IN (?)` list — expand to `IN (NULL)` (a valid, matches-nothing membership test)
-        // rather than the invalid `IN ()` or a `?` with no bound param. No params pushed.
-        return replacePlaceholders(key, () => 'NULL');
-      }
-      // In a condition of several `?`, mysql2 would spread a list as quoted texts: one that must be written as
-      // numbers is spread here, compared with the column written before it.
-      const typed = formatter?.listPlaceholder;
-      if (placeholderCount > 1 && typed !== undefined && value.some(Array.isArray)) {
-        const pieces = splitAtPlaceholders(key);
-        return value.reduce<string>((text, item, i) => {
-          const column = Array.isArray(item) && item.length > 1 ? LIST_BEFORE.exec(pieces[i])?.[1] : undefined;
-          const cast = column === undefined ? undefined : castOfList(item as unknown[], formatter?.columnCast?.(column), formatter);
-          const spread = cast !== undefined && (item as unknown[]).some((one) => typed(one, cast) !== '?');
-          const items = comparedItems(spread ? (item as unknown[]) : [item], params, cast, formatter);
-          return `${text}${items.join(', ')}${pieces[i + 1]}`;
-        }, pieces[0]);
-      }
-      // Every value in its place, in the order they are bound; an SQL value is its text there.
-      const items = comparedItems(value, params, cast, formatter, '?', listed || value.length > 1);
-      if (placeholderCount === 1 && value.length !== 1) {
-        const expanded = items.join(', ');
-        return replacePlaceholders(key, () => expanded);
-      }
-      if (items.some((item) => item !== '?')) {
-        let next = 0;
-        return replacePlaceholders(key, () => items[next++]);
-      }
-    } else if (cast !== undefined && listed) {
-      const [placeholder] = comparedItems([value], params, cast, formatter, '?', true);
-      return replacePlaceholders(key, () => placeholder);
-    } else {
-      // Single placeholder
-      params.push(value);
-    }
-    // Return key as-is (already contains ? placeholders)
-    return key;
+    let at = 0;
+    return replacePlaceholders(key, () => {
+      const v = values[at++];
+      if (v instanceof DBToken) return valueSql(v, params, formatter);
+      params.push(v);
+      return '?';
+    });
   }
 
   /**
    * Check if conditions are empty
    */
+  // @implements COND-1, COND-3, COND-7
   isEmpty(): boolean {
     return (
       Object.keys(this.conditions).length === 0 && this.nested.length === 0
     );
   }
-
-  /**
-   * Get the raw conditions object
-   */
-  getConditions(): ConditionObject {
-    return this.conditions;
-  }
-}
-
-// ============================================
-// DBOrConditions - OR condition builder
-// ============================================
-
-/** @internal */
-export class DBOrConditions extends DBConditions {
-  constructor(conditions: ConditionObject = {}) {
-    super(conditions, 'OR');
-  }
-}
-
-// ============================================
-// Helper Functions
-// ============================================
-
-/**
- * Create AND conditions
- * @internal
- */
-export function and(conditions: ConditionObject): DBConditions {
-  return new DBConditions(conditions, 'AND');
-}
-
-/**
- * Create OR conditions
- * @internal
- */
-export function or(conditions: ConditionObject): DBOrConditions {
-  return new DBOrConditions(conditions);
 }
 
 /**
  * Normalize conditions - convert plain object to DBConditions if needed
  * @internal
  */
+// @implements COND-1
 export function normalizeConditions(
   conditions: DBConditions | ConditionObject
 ): DBConditions {
@@ -409,6 +292,7 @@ export function normalizeConditions(
  * The one rule every builder of a condition object adds a member by.
  * @internal
  */
+// @implements COND-7
 export function putCondition(target: ConditionObject, key: string, value: ConditionValue): void {
   if (!Object.prototype.hasOwnProperty.call(target, key)) {
     target[key] = value;
@@ -427,6 +311,7 @@ export function putCondition(target: ConditionObject, key: string, value: Condit
  * the bound values keep their positions). `undefined` parts are skipped.
  * @internal
  */
+// @implements COND-7
 export function mergeConditions(...parts: ReadonlyArray<ConditionObject | undefined>): ConditionObject {
   const out: ConditionObject = {};
   for (const part of parts) {
@@ -436,6 +321,10 @@ export function mergeConditions(...parts: ReadonlyArray<ConditionObject | undefi
   return out;
 }
 
+/** The key of the default filter among the conditions, of which it is the last. @internal */
+// @implements MODEL-3
+export const FILTER = '__filter__';
+
 /**
  * AND a model's default filter (`@model({ filter })` → FIND_FILTER) onto `conditions` as ONE
  * parenthesized group — the `… AND (<filter>)` the select builder renders it as. `undefined` / empty ⇒
@@ -443,10 +332,11 @@ export function mergeConditions(...parts: ReadonlyArray<ConditionObject | undefi
  * a relation batch (v1 window and SCP) and a declared read endpoint.
  * @internal
  */
+// @implements MODEL-3
 export function withDefaultFilter(conditions: ConditionObject | undefined, filter: ConditionObject | undefined): ConditionObject {
   const out = mergeConditions(conditions);
   if (filter !== undefined && Object.keys(filter).length > 0) {
-    putCondition(out, '__filter__', new DBConditions(filter));
+    putCondition(out, FILTER, new DBConditions(filter));
   }
   return out;
 }
@@ -458,6 +348,7 @@ export function withDefaultFilter(conditions: ConditionObject | undefined, filte
  * its own predicate. `undefined` when the model declares no filter.
  * @internal
  */
+// @implements MODEL-3
 export function defaultFilterFragment(
   filter: ConditionObject | undefined,
   formatter?: SqlCastFormatter

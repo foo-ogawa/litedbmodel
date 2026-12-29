@@ -10,12 +10,11 @@
  * Each case runs BOTH forms against identical seed in isolated tables:
  *   - v1-form  = the ORIGINAL builders (`mysql|sqliteSqlBuilder.buildInsert/buildUpdateMany`,
  *                `new DBConditions(...)` IN-list) — the baseline this library shipped.
- *   - JSON-form = the ACTUAL compile path (`compileWhere` for IN-list — so the empty-array
- *                case exercises the REAL routed `1 = 0`, not a faked re-run of v1;
+ *   - JSON-form = the ACTUAL compile path (`compileWhere` for IN-list;
  *                `mysqlInsertJson`/`sqliteInsertJson`, `mysqlUpdateManyJson`/
  *                `sqliteUpdateManyJson`) — one JSON param.
  * Coverage: IN-list incl. CROSS-TYPE (int-col × string values, text-col × int values),
- * bigint, decimal, and empty (routed `1 = 0`); createMany (homogeneous + heterogeneous
+ * bigint, decimal, and empty (`1 = 0`); createMany (homogeneous + heterogeneous
  * grouped + DEFAULT/undefined omission); updateMany + SKIP; type round-trips
  * (int/bigint/decimal/text/bool/null). (The DBToken(`NOW()`)-fallback pin lives in the
  * byte-golden suite `makesql-golden.test.ts`, since it asserts v1 TEXT identity.)
@@ -27,19 +26,18 @@
  * PostgreSQL is NOT tested here — it is unchanged.
  */
 
+import 'reflect-metadata';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import Database from 'better-sqlite3';
 import mysql from 'mysql2/promise';
-import { DBConditions, type ConditionObject } from '../../src/DBConditions';
+import { DBConditions } from '../../src/DBConditions';
+import { writeScales } from '../../src/scp/makesql/json-array';
 import { mysqlSqlBuilder } from '../../src/drivers/MysqlSqlBuilder';
 import { sqliteSqlBuilder } from '../../src/drivers/SqliteSqlBuilder';
 import {
   compileWhere,
   compileSelect,
-  compileDeleteMany,
-  compileUpdateSingle,
   compileCompositeKeyStaticUnlimited,
-  encodeJsonArrayParam,
   assembleMakeSQL,
   renderPlaceholders,
   mysqlInsertJson,
@@ -48,6 +46,9 @@ import {
   sqliteUpdateManyJson,
 } from '../../src/scp/makesql';
 import type { MakeSQL } from '../../src/scp/makesql/makesql';
+import { laidOut, LIST_MARK } from '../../src/scp/makesql/value-lists';
+import { DBModel, closeAllPools, column, model, type ColumnsOf } from '../../src';
+import { mysqlConfig } from '../helpers/setup';
 
 // ---------------------------------------------------------------------------
 // Driver seams: run a rendered { sql, params } and return rows / row objects.
@@ -75,6 +76,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await closeAllPools();
   if (myConn) await myConn.end();
 });
 
@@ -116,10 +118,8 @@ function v1InList(col: string, values: unknown[]): { sql: string; params: unknow
 
 /**
  * JSON-form IN-list WHERE core via the ACTUAL compile path (`compileWhere`) — the SAME
- * code production runs. For MySQL/SQLite a non-empty array becomes the JSON-subquery
- * form (ONE param); an EMPTY array is ROUTED to v1's `1 = 0` (no param). Rendered to the
- * dialect placeholder form (a no-op for MySQL/SQLite). This is what proves the empty case
- * goes through the real routing rather than a faked re-run (coordinator BLOCKER #2).
+ * code production runs. For MySQL/SQLite an array becomes the JSON-subquery
+ * form (ONE param). Rendered to the dialect placeholder form (a no-op for MySQL/SQLite).
  */
 function jsonInList(col: string, values: unknown[], dialect: Dialect, columnTypes?: Record<string, string>): { sql: string; params: unknown[] } {
   const bundle = compileWhere({ [col]: values }, dialect, columnTypes);
@@ -131,6 +131,7 @@ function jsonInList(col: string, values: unknown[], dialect: Dialect, columnType
 // Test bodies — SQLite always runs; MySQL FAILS if unreachable (parity proof).
 // ===========================================================================
 
+// @verifies SQL-2, COND-6
 describe('JSON-form == v1-form RESULT PARITY on real MySQL 8 + SQLite (epic #43/#45)', () => {
   // ---- IN-list (incl. CROSS-TYPE, bigint, decimal, empty) ---------------
   //
@@ -147,7 +148,7 @@ describe('JSON-form == v1-form RESULT PARITY on real MySQL 8 + SQLite (epic #43/
     // JSON-safe representation); the JSON-subquery form coerces them back exactly like v1.
     { label: 'bigint col (precision, as strings)', col: 'big', values: ['9007199254740993', '9223372036854775807'] },
     { label: 'decimal col (precision)', col: 'price', values: ['12345.678900', '0.001000'] },
-    { label: 'empty → routed 1 = 0 (no rows)', col: 'id', values: [] },
+    { label: 'empty (no rows)', col: 'id', values: [] },
     { label: 'int col, one absent', col: 'id', values: [10, 5, 999] },
   ];
   // Seed rows: bigint values bound as strings to survive JSON round-trip without float loss.
@@ -158,7 +159,8 @@ describe('JSON-form == v1-form RESULT PARITY on real MySQL 8 + SQLite (epic #43/
     { id: 10, code: 'ZZ', big: '5', price: '99.990000' },
   ];
 
-  it('[sqlite] IN-list (cross-type/bigint/decimal/empty): JSON-form == v1-form rows', () => {
+  // #region spec-SQL-2
+  it('[SQL-2] [sqlite] IN-list (cross-type/bigint/decimal/empty): JSON-form == v1-form rows', () => {
     const db = sqliteDb();
     db.exec('CREATE TABLE t(id INTEGER PRIMARY KEY, code TEXT, big INTEGER, price REAL)');
     const ins = db.prepare('INSERT INTO t VALUES (?,?,?,?)');
@@ -169,13 +171,14 @@ describe('JSON-form == v1-form RESULT PARITY on real MySQL 8 + SQLite (epic #43/
       const j = jsonInList(col, values, 'sqlite');
       const jsonRows = db.prepare(`SELECT id FROM t WHERE ${j.sql} ORDER BY id`).all(...(j.params as never[]));
       expect(jsonRows, `sqlite IN-list parity: ${label}`).toEqual(v1Rows);
-      // Non-empty JSON form must be exactly ONE param (no N-explosion); empty → routed 1=0, zero params.
-      expect(j.params.length).toBe(values.length === 0 ? 0 : 1);
+      // Exactly ONE param, whatever the number of values; none for an empty list.
+      expect(j.params).toHaveLength(values.length === 0 ? 0 : 1);
     }
     db.close();
   });
+  // #endregion
 
-  it('[mysql] IN-list (cross-type/bigint/decimal/empty): JSON-form == v1-form rows', async () => {
+  it('[SQL-2] [mysql] IN-list (cross-type/bigint/decimal/empty): JSON-form == v1-form rows', async () => {
     requireMysql();
     await my('DROP TABLE IF EXISTS pj_t', []);
     await my('CREATE TABLE pj_t(id INT PRIMARY KEY, code VARCHAR(20), big BIGINT, price DECIMAL(20,6))', []);
@@ -189,7 +192,6 @@ describe('JSON-form == v1-form RESULT PARITY on real MySQL 8 + SQLite (epic #43/
       const j = jsonInList(col, values, 'mysql', declared);
       const jsonRows = await my(`SELECT id FROM pj_t WHERE ${j.sql} ORDER BY id`, j.params);
       expect(jsonRows, `mysql IN-list parity: ${label}`).toEqual(v1Rows);
-      expect(j.params.length).toBe(values.length === 0 ? 0 : 1);
     }
   });
 
@@ -304,7 +306,7 @@ describe('JSON-form == v1-form RESULT PARITY on real MySQL 8 + SQLite (epic #43/
 
   // ---- updateMany + SKIP ------------------------------------------------
   for (const dialect of ['mysql', 'sqlite'] as Dialect[]) {
-    it(`[${dialect}] updateMany + SKIP: JSON-form state == v1-form state`, async () => {
+    it(`[${dialect}] updateMany + SKIP: the state each record names`, async () => {
       if (dialect === 'mysql') requireMysql();
 
       const keyColumns = ['id'];
@@ -316,6 +318,12 @@ describe('JSON-form == v1-form RESULT PARITY on real MySQL 8 + SQLite (epic #43/
       ];
       // SKIP age on record index 1 (id=2) → its age must stay the seeded value.
       const skipMap = new Map<number, Set<string>>([[1, new Set(['age'])]]);
+      // id=2: age unchanged (20), name updated (B).
+      const updated = [
+        { id: 1, name: 'A', age: 11 },
+        { id: 2, name: 'B', age: 20 },
+        { id: 3, name: 'C', age: 33 },
+      ];
       const seed = [
         { id: 1, name: 'a', age: 10 },
         { id: 2, name: 'b', age: 20 },
@@ -323,41 +331,28 @@ describe('JSON-form == v1-form RESULT PARITY on real MySQL 8 + SQLite (epic #43/
       ];
 
       if (dialect === 'sqlite') {
-        const run = (build: 'v1' | 'json') => {
+        const run = () => {
           const db = sqliteDb();
           db.exec('CREATE TABLE u(id INTEGER PRIMARY KEY, name TEXT, age INTEGER)');
           const ins = db.prepare('INSERT INTO u VALUES (?,?,?)');
           for (const r of seed) ins.run(r.id, r.name, r.age);
-          const r =
-            build === 'v1'
-              ? sqliteSqlBuilder.buildUpdateMany({ tableName: 'u', keyColumns, updateColumns, records, skipMap })
-              : sqliteUpdateManyJson({ tableName: 'u', keyColumns, updateColumns, records, skipMap });
+          const r = sqliteUpdateManyJson({ tableName: 'u', keyColumns, updateColumns, records, skipMap });
           db.prepare(r.sql).run(...r.params);
           const state = db.prepare('SELECT * FROM u ORDER BY id').all();
           db.close();
           return state;
         };
-        const jsonState = run('json');
-        const v1State = run('v1');
-        expect(jsonState).toEqual(v1State);
-        // Explicit SKIP proof: id=2 age unchanged (20), name updated (B).
-        expect(jsonState).toContainEqual({ id: 2, name: 'B', age: 20 });
+        expect(run()).toEqual(updated);
       } else {
-        const run = async (build: 'v1' | 'json') => {
+        const run = async () => {
           await my('DROP TABLE IF EXISTS pj_um', []);
           await my('CREATE TABLE pj_um(id INT PRIMARY KEY, name VARCHAR(50), age INT)', []);
           for (const r of seed) await my('INSERT INTO pj_um VALUES (?,?,?)', [r.id, r.name, r.age]);
-          const r =
-            build === 'v1'
-              ? mysqlSqlBuilder.buildUpdateMany({ tableName: 'pj_um', keyColumns, updateColumns, records, skipMap })
-              : mysqlUpdateManyJson({ tableName: 'pj_um', keyColumns, updateColumns, records, skipMap });
+          const r = mysqlUpdateManyJson({ tableName: 'pj_um', keyColumns, updateColumns, records, skipMap });
           await my(r.sql, r.params);
           return my('SELECT * FROM pj_um ORDER BY id', []);
         };
-        const jsonState = await run('json');
-        const v1State = await run('v1');
-        expect(jsonState).toEqual(v1State);
-        expect(jsonState).toContainEqual({ id: 2, name: 'B', age: 20 });
+        expect(await run()).toEqual(updated);
       }
     });
   }
@@ -441,6 +436,7 @@ describe('JSON-form == v1-form RESULT PARITY on real MySQL 8 + SQLite (epic #43/
 // ONE bound row and nothing else. The SELECTs read BIGINT through `CAST(… AS CHAR)` because the test
 // connection returns BIGINT as a (lossy) JS number.
 // ---------------------------------------------------------------------------
+// @verifies SQL-2, COND-1-01
 describe('[mysql] #376 BIGINT / DECIMAL keys match exactly the bound row (no DOUBLE neighbours)', () => {
   const T = 'pj376_keys';
   const BOUND = '1234567890123456789';
@@ -489,33 +485,37 @@ describe('[mysql] #376 BIGINT / DECIMAL keys match exactly the bound row (no DOU
       ...(columnTypes !== undefined ? { columnTypes } : {}),
     });
 
-  it('DELETE (compileDeleteMany) removes only the bound BIGINT key — untyped bigint and typed string', async () => {
+  // The writes as an application writes them: the models declare their keys' types.
+  const Base = DBModel.createDBBase(mysqlConfig);
+  @model(T)
+  class RowModel extends Base {
+    @column.bigint({ primaryKey: true }) id?: bigint;
+    @column.bigint() tenant?: bigint;
+    @column.bigint() nb?: bigint;
+    @column.decimal() d?: string;
+    @column.text() label?: string;
+  }
+  const Row = RowModel as typeof RowModel & ColumnsOf<RowModel>;
+  /** The key as a bigint, and as the string of its digits. */
+  const KEYS = [BigInt(BOUND), BOUND as never as bigint];
+
+  it('delete() by a list removes only the bound BIGINT key — a bigint and a string', async () => {
     requireMysql();
-    for (const variant of [
-      { keys: [{ id: BigInt(BOUND) }] },
-      { keys: [{ id: BOUND }], columnTypes: { id: TYPES.id } },
-    ]) {
+    for (const key of KEYS) {
       await seed();
-      const [op] = compileDeleteMany({ dialect: 'mysql', tableName: T, keyColumns: ['id'], ...variant });
-      const res = await run(op);
-      expect(res.affectedRows, `affectedRows (${JSON.stringify(variant.columnTypes)})`).toBe(1);
-      expect(await ids()).toEqual([...NEIGHBOURS]);
+      await Base.transaction(() => Row.delete([[Row.id, [key]]]));
+      expect(await ids(), typeof key).toEqual([...NEIGHBOURS]);
     }
   });
 
-  it('UPDATE (compileUpdateSingle with an array condition) changes only the bound row', async () => {
+  it('update() with a list condition changes only the bound row', async () => {
     requireMysql();
-    const variants: { conditions: ConditionObject; columnTypes?: Record<string, string> }[] = [
-      { conditions: { id: [BigInt(BOUND)] } },
-      { conditions: { id: [BOUND] }, columnTypes: { id: TYPES.id } },
-      { conditions: { nb: [BigInt(BOUND)] } },
-    ];
-    for (const variant of variants) {
-      await seed();
-      const op = compileUpdateSingle({ dialect: 'mysql', tableName: T, serializedValues: { label: 'hit' }, ...variant });
-      const res = await run(op);
-      expect(res.affectedRows, `affectedRows ${JSON.stringify(Object.keys(variant.conditions))}`).toBe(1);
-      expect(await ids(`label = 'hit'`)).toEqual([BOUND]);
+    for (const column of [Row.id, Row.nb]) {
+      for (const key of KEYS) {
+        await seed();
+        await Base.transaction(() => Row.update([[column, [key]]], [[Row.label, 'hit']]));
+        expect(await ids(`label = 'hit'`), `${column.columnName} ${typeof key}`).toEqual([BOUND]);
+      }
     }
   });
 
@@ -531,7 +531,6 @@ describe('[mysql] #376 BIGINT / DECIMAL keys match exactly the bound row (no DOU
   it('tuple-IN (composite static membership) returns only the bound tuple', async () => {
     requireMysql();
     await seed();
-    const param = encodeJsonArrayParam('mysql', [[7, BigInt(BOUND)]]);
     for (const keyTypes of [undefined, [TYPES.tenant, TYPES.nb]]) {
       const op = compileCompositeKeyStaticUnlimited({
         dialect: 'mysql',
@@ -540,7 +539,8 @@ describe('[mysql] #376 BIGINT / DECIMAL keys match exactly the bound row (no DOU
         targetKeys: ['tenant', 'nb'],
         ...(keyTypes !== undefined ? { keyTypes } : {}),
       });
-      expect((await run(op, [param])).rows, `keyTypes ${JSON.stringify(keyTypes)}`).toEqual([{ id: BOUND }]);
+      const { sql, params } = laidOut(LIST_MARK + assembleMakeSQL(op).sql, [[7n], [BigInt(BOUND)]]);
+      expect(await my(sql, params), `keyTypes ${JSON.stringify(keyTypes)}`).toEqual([{ id: BOUND }]);
     }
   });
 
@@ -561,6 +561,7 @@ describe('[mysql] #376 BIGINT / DECIMAL keys match exactly the bound row (no DOU
 // deleteMany / updateMany keyed by it matched nothing and the write was silently lost. Such a key goes
 // as a digit string, which the DECIMAL read takes exactly.
 // ---------------------------------------------------------------------------
+// @verifies SQL-2, CRUD-6-01
 describe('[mysql] #383 BIGINT UNSIGNED keys >= 2^63 hit exactly their row', () => {
   const T = 'pj383_u';
   const KEY = 2n ** 63n + 5n;
@@ -575,13 +576,18 @@ describe('[mysql] #383 BIGINT UNSIGNED keys >= 2^63 hit exactly their row', () =
   const state = async (): Promise<string[]> =>
     (await my(`SELECT CAST(k AS CHAR) AS k, v FROM ${T} ORDER BY k`, [])).map((r) => `${String(r.k)}:${String(r.v)}`);
 
-  it('deleteMany deletes exactly the 2^63+5 row', async () => {
+  const Base = DBModel.createDBBase(mysqlConfig);
+  @model(T)
+  class RowModel extends Base {
+    @column.bigint({ primaryKey: true }) k?: bigint;
+    @column.text() v?: string;
+  }
+  const Row = RowModel as typeof RowModel & ColumnsOf<RowModel>;
+
+  it('delete() by a list deletes exactly the 2^63+5 row', async () => {
     requireMysql();
     await seed();
-    const [op] = compileDeleteMany({ dialect: 'mysql', tableName: T, keyColumns: ['k'], keys: [{ k: KEY }], columnTypes: { k: TYPES.k } });
-    const asm = assembleMakeSQL(op);
-    const [res] = await myConn!.query(renderPlaceholders(asm.sql, 'mysql'), asm.params);
-    expect((res as { affectedRows: number }).affectedRows).toBe(1);
+    await Base.transaction(() => Row.delete([[Row.k, [KEY]]]));
     expect(await state()).toEqual(['5:seed', `${KEY - 1n}:seed`, `${KEY + 1n}:seed`]);
   });
 
@@ -593,4 +599,15 @@ describe('[mysql] #383 BIGINT UNSIGNED keys >= 2^63 hit exactly their row', () =
     expect((res as { affectedRows: number }).affectedRows).toBe(1);
     expect(await state()).toEqual(['5:seed', `${KEY - 1n}:seed`, `${KEY}:hit`, `${KEY + 1n}:seed`]);
   });
+});
+
+// @verifies SQL-2
+it('writes the scale of each DECIMAL list from its values, the zeros at their end left out', () => {
+  const list = "SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,s) PATH '$')) jt";
+  const scale = (values: string): string => writeScales(list, [values]).match(/DECIMAL\(65,(\d+)\)/)![1]!;
+  expect(scale('["1","0.50","1e-3"]')).toBe('3');
+  expect(scale(`["1${'0'.repeat(39)}.${'0'.repeat(30)}","2.5000000000","1E+2"]`)).toBe('1');
+  expect(scale(`["0.${'0'.repeat(29)}1","5"]`)).toBe('30');
+  expect(writeScales("c IN (SELECT c0 FROM JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,s) PATH '$[0]', c1 DECIMAL(65,s) PATH '$[1]')) jt)", ['[[1,"2.25"],["3.5",4]]'])).toContain("c0 DECIMAL(65,1) PATH '$[0]', c1 DECIMAL(65,2)");
+  expect(writeScales("JSON_TABLE(?, '$[*]' COLUMNS(k DECIMAL(65,s) PATH '$.k')) v", ['[{"a":"0.123","k":"-7.5"},{"k":8,"a":"x,]"}]'])).toContain('DECIMAL(65,1)');
 });

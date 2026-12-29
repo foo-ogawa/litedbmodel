@@ -8,7 +8,6 @@ use LiteDbModel\Runtime\Context;
 use LiteDbModel\Runtime\ExecutionContext;
 use LiteDbModel\Runtime\IsolationLevel;
 use LiteDbModel\Runtime\LiveDb;
-use LiteDbModel\Runtime\RetryClassifierFlags;
 use LiteDbModel\Runtime\RunInfo;
 use LiteDbModel\Runtime\SqlFailure;
 use LiteDbModel\Runtime\TransactionOptions;
@@ -19,10 +18,11 @@ use PHPUnit\Framework\TestCase;
 use function LiteDbModel\Runtime\currentContext;
 use function LiteDbModel\Runtime\execute;
 use function LiteDbModel\Runtime\run as seamRun;
-use function LiteDbModel\Runtime\runGuarded;
 use function LiteDbModel\Runtime\runWithPinnedContext;
 use function LiteDbModel\Runtime\transaction;
 use function LiteDbModel\Runtime\withTransaction;
+
+require_once __DIR__ . '/GuardedWrite.php';
 
 /**
  * Phase B (#85, PHP) — LIVE-DB integration for the public {@see transaction()} boundary + the
@@ -33,7 +33,7 @@ use function LiteDbModel\Runtime\withTransaction;
  *
  *   (1) MULTI-OP ATOMICITY — transaction(fn: [opA_insert; opB_insert]) → both commit (ONE BEGIN + ONE
  *       COMMIT, captured live). opB PK-collides → opA's row ALSO rolls back — both ops JOIN the ONE
- *       ambient tx through the guarded write seam on the pinned ctx.
+ *       ambient tx on the pinned ctx (each write: the write check `checkWrite`, then the write seam).
  *   (2) GUARD (live) — write OUTSIDE transaction() → WriteOutsideTransactionError; read-only inside →
  *       WriteInReadOnlyContextError; inside → ok.
  *   (3) ISOLATION SQL EMISSION (live) — the ACTUAL per-dialect isolation statements are captured off the
@@ -42,11 +42,8 @@ use function LiteDbModel\Runtime\withTransaction;
  *       READ COMMITTED sees a concurrent commit (behavioral).
  *   (4) RETRY under REAL contention — two OS processes (pcntl_fork; PHP has no threads) race a PG
  *       SERIALIZABLE write-skew → REAL 40001, and a MySQL opposite-order deadlock → REAL 1213; the loser
- *       (wrapped in transaction() with retry) retries on a FRESH connection and commits. Proven with the
- *       string fallback DISABLED so the TYPED-code path (errorInfo SQLSTATE/errno, reached through the
- *       mapped SqlFailure's wrapped chain) is shown genuinely load-bearing; and a RED proof (neuter the
- *       wrapped-chain traversal + string fallback → the loser can no longer classify the real 40001/1213
- *       → it gives up) confirms the typed path is not dead code (the go #83 audit lesson).
+ *       (wrapped in transaction() with retry) retries on a FRESH connection and commits. The real
+ *       40001/1213 reaches the classifier through the mapped SqlFailure's wrapped chain, and its number decides.
  *   (5) NESTED (live) — one BEGIN/COMMIT; an inner error rolls back the whole tx; a nested
  *       withTransaction() joins too, so a failed outer keeps none of its rows (#352).
  *
@@ -135,9 +132,9 @@ final class TxBoundaryLiveTest extends TestCase
     }
 
     /**
-     * The op the boundary body issues — a PUBLIC guarded write through the production guarded write
-     * seam ({@see runGuarded()}) on the tx ctx pinned for `$ctx`, JOINing the ambient tx (the same seam a
-     * user-facing write inside transaction() rides). Called only INSIDE a boundary, where
+     * The op the boundary body issues — a write through the test helper {@see runGuarded()} (the write check
+     * `checkWrite`, then the write seam, as a write leaf does) on the tx ctx pinned for `$ctx`, JOINing the
+     * ambient tx. Called only INSIDE a boundary, where
      * currentContext($ctx) is the pinned tx ctx.
      */
     private static function op(ExecutionContext $ctx, string $dialect, int $id, int $worker, int $seq): RunInfo
@@ -157,6 +154,7 @@ final class TxBoundaryLiveTest extends TestCase
     // ── (1) MULTI-OP ATOMICITY ──────────────────────────────────────────────────
 
     /** @dataProvider dialects */
+    // @verifies FR-007-01
     public function testMultiOpAtomicityCommitsTogether(string $dialect, string $intType, callable $connect): void
     {
         $db = $this->connectOrFail($connect, $dialect);
@@ -170,12 +168,13 @@ final class TxBoundaryLiveTest extends TestCase
     }
 
     /** @dataProvider dialects */
+    // @verifies FR-007-01
     public function testMultiOpAtomicityRollsBackTogether(string $dialect, string $intType, callable $connect): void
     {
         $db = $this->connectOrFail($connect, $dialect);
 
         // opB PK-collides → opA ALSO rolls back (real cross-op atomicity). Both ops JOIN the ONE ambient
-        // tx through the guarded write seam on the pinned ctx, so opB's collision rolls the whole
+        // tx on the pinned ctx (write check, then write seam), so opB's collision rolls the whole
         // boundary back.
         self::reset($db, $intType);
         $db->exec('INSERT INTO ' . self::TBL . ' (id, worker, seq) VALUES (201, 999, 9)'); // pre-seed collision
@@ -193,6 +192,7 @@ final class TxBoundaryLiveTest extends TestCase
     // ── (2) write=tx GUARD on the live path ─────────────────────────────────────
 
     /** @dataProvider dialects */
+    // @verifies TX-9-01, RW-3
     public function testGuardLive(string $dialect, string $intType, callable $connect): void
     {
         $db = $this->connectOrFail($connect, $dialect);
@@ -230,6 +230,7 @@ final class TxBoundaryLiveTest extends TestCase
     // ── (3) ISOLATION — capture the ACTUAL emitted SET SQL + behavioral snapshot ─
 
     /** @dataProvider dialects */
+    // @verifies TX-10-1
     public function testIsolationSqlEmittedLive(string $dialect, string $intType, callable $connect): void
     {
         $realDb = $this->connectOrFail($connect, $dialect);
@@ -264,6 +265,7 @@ final class TxBoundaryLiveTest extends TestCase
     }
 
     /** @dataProvider dialects */
+    // @verifies TX-10-1
     public function testIsolationBehaviorLive(string $dialect, string $intType, callable $connect): void
     {
         $db = $this->connectOrFail($connect, $dialect);
@@ -300,38 +302,32 @@ final class TxBoundaryLiveTest extends TestCase
 
     // ── (4) RETRY under REAL cross-PROCESS contention ───────────────────────────
 
+    // @verifies TX-1, TX-10-01
     public function testPgRetryOnRealSerializationFailure(): void
     {
         $db = $this->connectOrFail([self::class, 'pg'], 'postgres');
-        // GREEN: typed path (string fallback OFF) absorbs a REAL 40001 → both workers commit + a retry fired.
-        $out = $this->runForkedWriteSkew('postgres', typedOnly: true, neuter: false);
+        // The loser's real 40001 is decided by its number → both workers commit + a retry fired.
+        $out = $this->runForkedWriteSkew('postgres');
         $this->assertSame(['COMMITTED', 'COMMITTED'], [$out[0]['status'], $out[1]['status']], 'PG: both workers must commit (retry absorbs the real 40001)');
         $this->assertGreaterThan(1, max($out[0]['attempts'], $out[1]['attempts']), 'PG: the loser must have RETRIED (>1 attempt) on the real 40001');
         $this->assertContains('40001', [$out[0]['code'], $out[1]['code']], 'PG: a real 40001 SQLSTATE must have surfaced');
-
-        // RED (teeth): neuter the wrapped-chain traversal + string fallback → the mapped 40001 can no
-        // longer be classified → the loser gives up (FAILED). Proves the typed/wrapped path is load-bearing.
-        $red = $this->runForkedWriteSkew('postgres', typedOnly: true, neuter: true);
-        $this->assertContains('FAILED', [$red[0]['status'], $red[1]['status']], 'PG RED PROOF: neutering the typed wrapped-chain (string fallback off) must make the loser give up on a real 40001');
     }
 
+    // @verifies TX-1, TX-10-01
     public function testMysqlRetryOnRealDeadlock(): void
     {
         $db = $this->connectOrFail([self::class, 'mysql'], 'mysql');
-        // GREEN: typed path (string fallback OFF) absorbs a REAL 1213 → the loser retries + commits.
-        $out = $this->runForkedDeadlock(typedOnly: true, neuter: false);
+        // The loser's real 1213 is decided by its number → the loser retries + commits.
+        $out = $this->runForkedDeadlock();
         $this->assertSame(['COMMITTED', 'COMMITTED'], [$out[0]['status'], $out[1]['status']], 'MySQL: both workers must commit (retry absorbs the real 1213)');
         $this->assertGreaterThan(1, max($out[0]['attempts'], $out[1]['attempts']), 'MySQL: the loser must have RETRIED (>1 attempt) on the real 1213');
         $this->assertContains(1213, [$out[0]['errno'], $out[1]['errno']], 'MySQL: a real 1213 errno must have surfaced');
-
-        // RED (teeth): neuter the wrapped chain + string fallback → the mapped 1213 can't classify → give up.
-        $red = $this->runForkedDeadlock(typedOnly: true, neuter: true);
-        $this->assertContains('FAILED', [$red[0]['status'], $red[1]['status']], 'MySQL RED PROOF: neutering the typed wrapped-chain (string fallback off) must make the loser give up on a real 1213');
     }
 
     // ── (5) NESTED transaction (live) ───────────────────────────────────────────
 
     /** @dataProvider dialects */
+    // @verifies TX-10-2, FR-007-04
     public function testNestedLive(string $dialect, string $intType, callable $connect): void
     {
         $db = $this->connectOrFail($connect, $dialect);
@@ -381,6 +377,46 @@ final class TxBoundaryLiveTest extends TestCase
         $this->assertSame([], self::readRows($db), "[$dialect] a nested withTransaction() joins: the failed outer keeps none of its rows");
     }
 
+    /**
+     * A nested transaction() joins the outer one and makes no savepoint: a failure of the inner body that the outer body
+     * catches leaves the inner body's rows in the outer transaction, which commits them.
+     *
+     * @dataProvider dialects
+     */
+    // @verifies TX-10-2
+    public function testANestedFailureTheOuterCatchesKeepsTheInnerRows(string $dialect, string $intType, callable $connect): void
+    {
+        $this->nestedFailureKeepsTheInnerRows($this->connectOrFail($connect, $dialect), $dialect, $intType);
+    }
+
+    // @verifies TX-10-2
+    public function testSqliteANestedFailureTheOuterCatchesKeepsTheInnerRows(): void
+    {
+        $this->nestedFailureKeepsTheInnerRows(new \PDO('sqlite::memory:', null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]), 'sqlite', 'INTEGER');
+    }
+
+    private function nestedFailureKeepsTheInnerRows(\PDO $db, string $dialect, string $intType): void
+    {
+        self::reset($db, $intType);
+        $ctx = Context::forPdo($db);
+
+        $caught = transaction($ctx, function () use ($ctx, $dialect): string {
+            self::op($ctx, $dialect, 1, 1, 0);
+            try {
+                transaction($ctx, function () use ($ctx, $dialect): void {
+                    self::op($ctx, $dialect, 2, 1, 1);
+                    throw new \RuntimeException('inner body fails');
+                }, new TransactionOptions(), $dialect);
+            } catch (\RuntimeException $e) {
+                self::op($ctx, $dialect, 3, 1, 2);
+                return $e->getMessage();
+            }
+            return 'not thrown';
+        }, new TransactionOptions(retryOnError: false), $dialect);
+        $this->assertSame('inner body fails', $caught, "[$dialect] the inner failure reaches the outer body");
+        $this->assertSame([[1, 1], [2, 1], [3, 1]], self::readRows($db), "[$dialect] the outer transaction commits the inner body's row");
+    }
+
     // ── forked-contention harness ────────────────────────────────────────────────
 
     /**
@@ -390,7 +426,7 @@ final class TxBoundaryLiveTest extends TestCase
      *
      * @return array<int,array{status:string,attempts:int,code:string}>
      */
-    private function runForkedWriteSkew(string $dialect, bool $typedOnly, bool $neuter): array
+    private function runForkedWriteSkew(string $dialect): array
     {
         $boot = self::pg();
         self::reset($boot, 'INTEGER');
@@ -405,7 +441,7 @@ final class TxBoundaryLiveTest extends TestCase
         for ($i = 0; $i < 2; $i++) {
             $pid = pcntl_fork();
             if ($pid === 0) {
-                $this->writeSkewChild($i, $files[$i], $typedOnly, $neuter);
+                $this->writeSkewChild($i, $files[$i]);
                 exit(0);
             }
             $pids[] = $pid;
@@ -416,10 +452,8 @@ final class TxBoundaryLiveTest extends TestCase
         return [self::readChild($files[0]), self::readChild($files[1])];
     }
 
-    private function writeSkewChild(int $i, string $file, bool $typedOnly, bool $neuter): void
+    private function writeSkewChild(int $i, string $file): void
     {
-        RetryClassifierFlags::$disableStringFallback = $typedOnly;
-        RetryClassifierFlags::$neuterWrappedChain = $neuter;
         $conn = self::pg();
         $barrier = self::pg();
         $ctx = Context::forPdo($conn);
@@ -460,7 +494,7 @@ final class TxBoundaryLiveTest extends TestCase
      *
      * @return array<int,array{status:string,attempts:int,errno:int}>
      */
-    private function runForkedDeadlock(bool $typedOnly, bool $neuter): array
+    private function runForkedDeadlock(): array
     {
         $boot = self::mysql();
         self::reset($boot, 'INT');
@@ -475,7 +509,7 @@ final class TxBoundaryLiveTest extends TestCase
         for ($i = 0; $i < 2; $i++) {
             $pid = pcntl_fork();
             if ($pid === 0) {
-                $this->deadlockChild($i, $files[$i], $typedOnly, $neuter);
+                $this->deadlockChild($i, $files[$i]);
                 exit(0);
             }
             $pids[] = $pid;
@@ -486,10 +520,8 @@ final class TxBoundaryLiveTest extends TestCase
         return [self::readChild($files[0]), self::readChild($files[1])];
     }
 
-    private function deadlockChild(int $i, string $file, bool $typedOnly, bool $neuter): void
+    private function deadlockChild(int $i, string $file): void
     {
-        RetryClassifierFlags::$disableStringFallback = $typedOnly;
-        RetryClassifierFlags::$neuterWrappedChain = $neuter;
         $conn = self::mysql();
         $conn->exec('SET innodb_lock_wait_timeout=3');
         $barrier = self::mysql();
@@ -583,5 +615,15 @@ final class CapturingPdoProxy extends \PDO
     public function lastInsertId(?string $name = null): string|false
     {
         return $this->inner->lastInsertId($name);
+    }
+
+    public function getAttribute(int $attribute): mixed
+    {
+        return $this->inner->getAttribute($attribute);
+    }
+
+    public function inTransaction(): bool
+    {
+        return $this->inner->inTransaction();
     }
 }

@@ -6,15 +6,25 @@
 // direct function values: the call in `op()` resolves statically, with no lookup at run time.
 package main
 
-import g "github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/lm_orm_native/gen/benchmysql"
-
-const benchDialect = "mysql"
-
-type (
-	NewUser   = g.NewUser
-	UserPatch = g.UserPatch
+import (
+	g "github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/lm_orm_native/gen/benchmysql"
+	"github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/lm_orm_native/gen/benchmysql/models"
 )
 
+// @implements BENCH-1
+const benchDialect = "mysql"
+
+// @implements BENCH-1
+type (
+	NewUser    = g.NewUser
+	UserName   = g.UserName
+	User       = models.User
+	Post       = models.Post
+	TenantUser = models.TenantUser
+	TenantPost = models.TenantPost
+)
+
+// @implements BENCH-1
 var (
 	findAll            = g.FindAll
 	filterPaginateSort = g.FilterPaginateSort

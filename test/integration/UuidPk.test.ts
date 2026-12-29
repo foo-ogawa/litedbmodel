@@ -10,19 +10,8 @@
 
 import 'reflect-metadata';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, aroundEach } from 'vitest';
-import {
-  createRelationContext,
-  preloadRelations,
-  DBModel,
-  model,
-  column,
-  hasMany,
-  belongsTo,
-  hasOne,
-  ColumnsOf,
-  closeAllPools,
-  Middleware,
-} from '../../src';
+import { DBModel, model, column, hasMany, belongsTo, hasOne, ColumnsOf, closeAllPools, Middleware } from '../../src';
+import { createRelationContext, preloadRelations } from '../helpers/relations';
 
 // Each test is one request: middleware instances live in the Middleware.run scope around it.
 aroundEach(async (runTest) => {
@@ -214,7 +203,7 @@ type OrgUser = OrgUserModel;
 @model('test_org_posts')
 class OrgPostModel extends DBModel {
   @column.uuid({ primaryKey: true }) org_id?: string;
-  @column.number({ primaryKey: true }) post_id?: number;
+  @column.bigint({ primaryKey: true }) post_id?: bigint;
   @column.uuid() author_id?: string;
   @column.text() title?: string;
   @column.text() content?: string;
@@ -234,6 +223,7 @@ type OrgPost = OrgPostModel;
 // Test Setup
 // ============================================
 
+// @verifies COND-8-01, COND-1-01, REL-2-01
 describe.skipIf(skipIntegrationTests)('UUID Primary Key Integration', () => {
   beforeAll(async () => {
     DBModel.setConfig(testConfig);
@@ -344,11 +334,10 @@ describe.skipIf(skipIntegrationTests)('UUID Primary Key Integration', () => {
     });
 
     it('should generate DBCastArray when using in() on UUID column', () => {
-      const condition = UuidUser.id.in([UUID1, UUID2]);
+      const [condition] = Object.values(UuidUser.id.in([UUID1, UUID2]));
       expect(condition).toBeDefined();
-      expect(condition.id).toBeDefined();
       // Should be a DBCastArray instance
-      expect(condition.id.constructor.name).toBe('DBCastArray');
+      expect(condition!.constructor.name).toBe('DBCastArray');
     });
   });
 

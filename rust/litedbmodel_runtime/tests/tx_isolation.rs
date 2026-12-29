@@ -65,23 +65,29 @@ use std::cell::Cell;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use litedbmodel_runtime::internal::ExecDdl;
+use litedbmodel_runtime::internal::{seam_execute, seam_run, StatementIntent};
+use litedbmodel_runtime::internal::{transaction, TxDialect};
 use litedbmodel_runtime::{
-    create_middleware, for_driver, run_guarded, seam_execute, seam_run, transaction,
-    use_middleware, with_middleware_scope, Driver, ExecutionContext, IsolationLevel, MysqlDriver,
-    PostgresDriver, StatementIntent, TransactionOptions, TxDialect,
+    create_middleware, for_driver, use_middleware, with_middleware_scope, Driver, ExecutionContext,
+    IsolationLevel, MysqlDriver, PostgresDriver, TransactionOptions,
 };
 
 mod common;
 
-use common::{first_i64, mysql_url, observer, pg_conn_string};
+use common::{first_i64, mysql_url, observer, pg_conn_string, run_guarded};
 
 /// The gate this suite runs behind (declared in `livedb-gates.env`).
+// @implements TX-10-1, TX-10, TX-9
 const GATE: &str = "LITEDBMODEL_TX_ISOLATION";
 
 // rust-namespaced so the other ports sharing docker PG:5433 / MySQL:3307 never collide with it.
+// @implements TX-10-1, TX-10, TX-9
 const PG_SCHEMA: &str = "tx_isolation_rust";
+// @implements TX-10-1, TX-10, TX-9
 const TBL: &str = "tx_isolation_rust";
 
+// @implements TX-10-1, TX-10, TX-9
 fn pg_tbl() -> String {
     format!("{PG_SCHEMA}.{TBL}")
 }
@@ -90,12 +96,15 @@ fn pg_tbl() -> String {
 /// each gets a driver of its own so what they contend over is the SERVER's row locks and nothing
 /// else — a shared driver would put its pool (and, for PG, its current-thread tokio runtime) between
 /// the two and make the cycle an artefact of this test's plumbing.
+// @implements TX-10-1, TX-10
 type Connect = fn() -> Box<dyn Driver>;
 
+// @implements TX-10-1, TX-10
 fn pg_driver() -> Box<dyn Driver> {
     Box::new(PostgresDriver::connect(&pg_conn_string()).expect("pg connect"))
 }
 
+// @implements TX-10-1, TX-10
 fn mysql_driver() -> Box<dyn Driver> {
     Box::new(MysqlDriver::connect(&mysql_url()).expect("mysql connect"))
 }
@@ -105,6 +114,7 @@ fn mysql_driver() -> Box<dyn Driver> {
 /// One scalar, asked OUTSIDE any transaction: `Driver::prepare` bypasses the seam, so this takes a
 /// connection of its own and is invisible to the observer — which is what makes it usable both as
 /// the concurrent COMMIT the isolation claim needs and as the verdict on what the table holds.
+// @implements TX-10-1
 fn scalar_outside(driver: &dyn Driver, sql: &str) -> i64 {
     first_i64(
         &driver
@@ -115,6 +125,7 @@ fn scalar_outside(driver: &dyn Driver, sql: &str) -> i64 {
 }
 
 /// A statement issued outside any transaction (setup, and the concurrent committed change).
+// @implements TX-10-1
 fn run_outside(driver: &dyn Driver, sql: &str) {
     driver
         .prepare(sql)
@@ -124,6 +135,7 @@ fn run_outside(driver: &dyn Driver, sql: &str) {
 
 /// One scalar read THROUGH the seam — on the boundary's own pinned connection when `ctx` is a
 /// tx-scoped one.
+// @implements TX-10-1
 fn scalar_in(ctx: &ExecutionContext, sql: &str) -> i64 {
     first_i64(
         &seam_execute(ctx, sql, &[], &StatementIntent::read()).expect("read through the seam"),
@@ -133,6 +145,7 @@ fn scalar_in(ctx: &ExecutionContext, sql: &str) -> i64 {
 /// BEGIN / COMMIT / ROLLBACK counts in a recorded seam log. The tx runtime issues its tx-control
 /// statements through the seam (`tests/livedb_middleware.rs` is the claim that it does), so this is
 /// the runtime's own observation point rather than a Driver decorator laid over a pooled driver.
+// @implements TX-10
 fn tx_control(log: &[String]) -> (usize, usize, usize) {
     let n = |head: &str| log.iter().filter(|s| s.trim() == head).count();
     (n("BEGIN"), n("COMMIT"), n("ROLLBACK"))
@@ -140,6 +153,7 @@ fn tx_control(log: &[String]) -> (usize, usize, usize) {
 
 /// Run `body` with a recording middleware installed, and return what the seam saw. The registry is
 /// thread-local, so each contending worker below installs its own.
+// @implements TX-10
 fn recording<R>(body: impl FnOnce(&dyn Fn() -> Vec<String>) -> R) -> (R, Vec<String>) {
     let log = Arc::new(Mutex::new(Vec::<String>::new()));
     let recorded = log.clone();
@@ -154,6 +168,7 @@ fn recording<R>(body: impl FnOnce(&dyn Fn() -> Vec<String>) -> R) -> (R, Vec<Str
 }
 
 /// Empty the table (every section starts from a table it seeded itself).
+// @implements TX-10-1, TX-10, TX-9
 fn clear(driver: &dyn Driver, tbl: &str) {
     run_outside(driver, &format!("DELETE FROM {tbl}"));
 }
@@ -163,6 +178,7 @@ fn clear(driver: &dyn Driver, tbl: &str) {
 /// The SAME two reads, around the SAME concurrent COMMIT, at two levels: REPEATABLE READ must hold
 /// the snapshot it opened with, READ COMMITTED must not. A level that never reached the server
 /// cannot answer differently at the two, whatever `begin_statements` renders.
+// @implements TX-10-1
 fn the_level_reaches_the_server(driver: &dyn Driver, dialect: TxDialect, tbl: &str) {
     let read = format!("SELECT val FROM {tbl} WHERE id = 1");
 
@@ -220,12 +236,15 @@ fn the_level_reaches_the_server(driver: &dyn Driver, dialect: TxDialect, tbl: &s
 /// the lock cycle certain instead of raced: neither worker asks for its second row until both hold
 /// their first. A RETRIED attempt walks straight through — the party it would wait for has already
 /// left, and waiting again would hang the suite.
+// @implements TX-10, TX-14
 struct Rendezvous {
     arrived: Mutex<usize>,
     cv: Condvar,
 }
 
+// @implements TX-10, TX-14
 impl Rendezvous {
+    // @implements TX-10, TX-14
     fn new() -> Self {
         Rendezvous {
             arrived: Mutex::new(0),
@@ -235,6 +254,7 @@ impl Rendezvous {
 
     /// Block until both parties have arrived — bounded, so a worker that failed before arriving
     /// leaves the other with a failed assertion rather than a hung test.
+    // @implements TX-10, TX-14
     fn arrive(&self) {
         let mut n = self.arrived.lock().unwrap();
         *n += 1;
@@ -258,6 +278,7 @@ impl Rendezvous {
 /// ER_LOCK_DEADLOCK`). The loser's failure must be CLASSIFIED retryable and the WHOLE boundary
 /// re-run, so both workers end up committing — and the retry is read off the seam, where a re-run
 /// shows as another BEGIN.
+// @implements TX-10, TX-14
 fn a_real_lock_cycle_is_retried(
     connect: Connect,
     driver: &dyn Driver,
@@ -364,6 +385,7 @@ fn a_real_lock_cycle_is_retried(
 /// The write=tx guard on the live seam: refused outside a boundary, refused first in a read-only
 /// scope inside one, allowed inside. The refusals are checked at the TABLE too — a guard that
 /// reported the error after the statement reached the server would still leak the row.
+// @implements TX-9, RW-3
 fn a_write_needs_the_boundary(driver: &dyn Driver, dialect: TxDialect, tbl: &str) {
     clear(driver, tbl);
     let ctx = for_driver(driver);
@@ -414,6 +436,7 @@ fn a_write_needs_the_boundary(driver: &dyn Driver, dialect: TxDialect, tbl: &str
 
 /// A `transaction()` opened INSIDE one joins it: the pair is ONE physical transaction, and an inner
 /// failure is the whole transaction's failure — the OUTER's already-executed write goes back too.
+// @implements TX-10-2
 fn a_nested_boundary_joins_the_outer(driver: &dyn Driver, dialect: TxDialect, tbl: &str) {
     clear(driver, tbl);
     let ctx = for_driver(driver);
@@ -477,6 +500,7 @@ fn a_nested_boundary_joins_the_outer(driver: &dyn Driver, dialect: TxDialect, tb
 
 // ── entry points ───────────────────────────────────────────────────────────────
 
+// @verifies TX-10-1, TX-10, TX-9, TX-10-2, RW-3
 #[test]
 fn isolation_retry_guard_and_nesting_pg() {
     common::require_live_db(GATE);
@@ -501,6 +525,7 @@ fn isolation_retry_guard_and_nesting_pg() {
     a_nested_boundary_joins_the_outer(&driver, TxDialect::Postgres, &tbl);
 }
 
+// @verifies TX-10-1, TX-10, TX-9, TX-10-2, RW-3
 #[test]
 fn isolation_retry_guard_and_nesting_mysql() {
     common::require_live_db(GATE);

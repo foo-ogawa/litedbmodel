@@ -4,7 +4,6 @@
 
 import { describe, it, expect, beforeEach, afterEach, aroundEach } from 'vitest';
 import { Middleware, createMiddleware } from '../../src/Middleware';
-import { StatisticsMiddleware } from '../../src/middlewares/statistics';
 
 // Each test is one request: middleware instances live in the Middleware.run scope around it.
 aroundEach(async (runTest) => {
@@ -31,6 +30,7 @@ class TestMiddleware extends Middleware {
   }
 }
 
+// @verifies MW-2-01, MW-2
 describe('Middleware', () => {
   beforeEach(() => {
     TestMiddleware.clearContext();
@@ -155,212 +155,7 @@ describe('Middleware', () => {
   });
 });
 
-describe('StatisticsMiddleware', () => {
-  beforeEach(() => {
-    StatisticsMiddleware.clearContext();
-  });
-
-  afterEach(() => {
-    StatisticsMiddleware.clearContext();
-  });
-
-  describe('counters', () => {
-    it('should initialize with zero counters', () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      expect(ctx.find_all_counter).toBe(0);
-      expect(ctx.find_one_counter).toBe(0);
-      expect(ctx.insert_counter).toBe(0);
-      expect(ctx.update_counter).toBe(0);
-      expect(ctx.delete_counter).toBe(0);
-      expect(ctx.execute_counter).toBe(0);
-      expect(ctx.query_counter).toBe(0);
-    });
-
-    it('should initialize with zero durations', () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      expect(ctx.find_all_msec).toBe(0);
-      expect(ctx.find_one_msec).toBe(0);
-      expect(ctx.insert_msec).toBe(0);
-      expect(ctx.update_msec).toBe(0);
-      expect(ctx.delete_msec).toBe(0);
-      expect(ctx.execute_msec).toBe(0);
-      expect(ctx.query_msec).toBe(0);
-    });
-  });
-
-  describe('reset', () => {
-    it('should reset all counters and durations', () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      ctx.find_all_counter = 10;
-      ctx.find_one_counter = 5;
-      ctx.insert_counter = 3;
-      ctx.find_all_msec = 100;
-
-      ctx.reset();
-
-      expect(ctx.find_all_counter).toBe(0);
-      expect(ctx.find_one_counter).toBe(0);
-      expect(ctx.insert_counter).toBe(0);
-      expect(ctx.find_all_msec).toBe(0);
-    });
-  });
-
-  describe('totalCount', () => {
-    it('should sum all counters', () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      ctx.find_all_counter = 1;
-      ctx.find_one_counter = 2;
-      ctx.insert_counter = 3;
-      ctx.update_counter = 4;
-      ctx.delete_counter = 5;
-      ctx.execute_counter = 6;
-      ctx.query_counter = 7;
-
-      expect(ctx.totalCount).toBe(28);
-    });
-  });
-
-  describe('totalMsec', () => {
-    it('should sum all durations', () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      ctx.find_all_msec = 10;
-      ctx.find_one_msec = 20;
-      ctx.insert_msec = 30;
-      ctx.update_msec = 40;
-      ctx.delete_msec = 50;
-      ctx.execute_msec = 60;
-      ctx.query_msec = 70;
-
-      expect(ctx.totalMsec).toBe(280);
-    });
-  });
-
-  describe('getLog', () => {
-    it('should return formatted log string', () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      ctx.find_all_counter = 1;
-      ctx.find_all_msec = 10;
-      ctx.find_one_counter = 2;
-      ctx.find_one_msec = 20;
-
-      const log = ctx.getLog();
-
-      expect(log).toContain('Total:3(30ms)');
-      expect(log).toContain('FindOne:2(20ms)');
-      expect(log).toContain('FindAll:1(10ms)');
-      expect(log).toContain('Insert:0(0ms)');
-    });
-  });
-
-  describe('hooks', () => {
-    it('find should increment find_all_counter', async () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      const mockNext = async () => [];
-
-      await ctx.find({} as any, mockNext, []);
-
-      expect(ctx.find_all_counter).toBe(1);
-      expect(ctx.find_all_msec).toBeGreaterThanOrEqual(0);
-    });
-
-    it('findOne should increment find_one_counter', async () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      const mockNext = async () => null;
-
-      await ctx.findOne({} as any, mockNext, []);
-
-      expect(ctx.find_one_counter).toBe(1);
-    });
-
-    it('findById should increment find_one_counter', async () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      const mockNext = async () => [];
-
-      await ctx.findById({} as any, mockNext, 1);
-
-      expect(ctx.find_one_counter).toBe(1);
-    });
-
-    it('count should increment find_all_counter', async () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      const mockNext = async () => 5;
-
-      await ctx.count({} as any, mockNext, []);
-
-      expect(ctx.find_all_counter).toBe(1);
-    });
-
-    it('create should increment insert_counter', async () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      const mockNext = async () => ({ key: [], values: [[1]] }) as any;
-
-      await ctx.create({} as any, mockNext, []);
-
-      expect(ctx.insert_counter).toBe(1);
-    });
-
-    it('createMany should increment insert_counter', async () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      const mockNext = async () => ({ key: [], values: [[1]] }) as any;
-
-      await ctx.createMany({} as any, mockNext, []);
-
-      expect(ctx.insert_counter).toBe(1);
-    });
-
-    it('update should increment update_counter', async () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      const mockNext = async () => ({ key: [], values: [[1]] }) as any;
-
-      await ctx.update({} as any, mockNext, [], []);
-
-      expect(ctx.update_counter).toBe(1);
-    });
-
-    it('delete should increment delete_counter', async () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      const mockNext = async () => ({ key: [], values: [[1]] }) as any;
-
-      await ctx.delete({} as any, mockNext, []);
-
-      expect(ctx.delete_counter).toBe(1);
-    });
-
-    it('execute should increment execute_counter', async () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      const mockNext = async () => ({ rows: [], rowCount: 0 });
-
-      await ctx.execute(mockNext, 'SELECT 1');
-
-      expect(ctx.execute_counter).toBe(1);
-    });
-
-    it('query should increment query_counter', async () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      const mockNext = async () => [];
-
-      await ctx.query({} as any, mockNext, 'SELECT 1');
-
-      expect(ctx.query_counter).toBe(1);
-    });
-  });
-
-  describe('duration tracking', () => {
-    it('should track execution duration', async () => {
-      const ctx = StatisticsMiddleware.getCurrentContext();
-      const mockNext = async () => {
-        await new Promise(r => setTimeout(r, 15));
-        return [];
-      };
-
-      await ctx.find({} as any, mockNext, []);
-
-      // Use lower threshold for CI environment timer precision
-      expect(ctx.find_all_msec).toBeGreaterThanOrEqual(10);
-    });
-  });
-});
-
+// @verifies MW-1, MW-2
 describe('createMiddleware', () => {
   describe('basic functionality', () => {
     it('should create a middleware class', () => {

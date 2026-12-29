@@ -1,15 +1,16 @@
 // litedbmodel v2 SCP — the op-INDEPENDENT NATIVE leaf TRANSPORT (#141), Go.
 //
-// The bc `go-typed-native` covered module (the generated `<Method>()` entry) calls ONE op-agnostic leaf
-// transport DIRECTLY at each covered node: `ExecuteSQL` (a SQL node), `PluckKeys` (relation key
-// extraction), `GroupChildren` (relation parent grouping). Each takes ONE generic `wire.WireRow`
-// payload (the node's ports as named fields) and each node's result rides back as a BC-OWNED
-// `wire.WireValue`, so these three transports are the ONLY boundary between
-// the wire plane and the runtime: they convert `wire.WireValue` ↔ bc `Value`/`*Obj` and delegate the
-// relation shaping to the SHARED grouping CORE (grouping.go `dedupeKeyTuplesG`/`groupByKeyG`/
-// `attachG`). There is NO second grouping implementation here — that core is the single source of
+// The bc `go-typed-native` covered module (the generated `<Method>()` entry) calls the op-agnostic leaves
+// DIRECTLY, with their declared arguments in order: `ExecuteSQL` (a read), `WriteSQL` / `WriteReturningSQL` (a
+// write: the number of rows written / the rows it wrote), `RunSQL` (`DBModel.execute`), `PluckKeys` (relation key
+// extraction), `GroupChildren` (relation parent grouping) and the value leaves (`First`, `One`, `Concat`,
+// `Batches`, `Now`, `DateText`, `LikeText`, `PageCount`). Each result rides back as a BC-OWNED
+// `wire.WireValue`, so these leaves are the ONLY boundary between
+// the wire plane and the runtime: they read their arguments and delegate the
+// relation shaping to the SHARED grouping CORE (grouping.go `dedupeKeys`/`groupByKey`/
+// `attachToParent`). There is NO second grouping implementation here — that core is the single source of
 // truth, and this file is its only consumer; this file only bridges
-// wire ↔ Value at the transport edge and issues SQL through the central [Execute]/[Run] seam. This is
+// wire ↔ Value at the transport edge and issues SQL through the central [seamExecute]/[seamRun] seam. This is
 // the Go twin of the rust `execute_sql`/`pluck_keys`/`group_children` leaf (same op-agnostic wire
 // contract), NOT the py/php native-record method leaf.
 //
@@ -20,469 +21,520 @@
 // tells concurrent requests apart — each request binds its own ExecutionContext, and a transaction
 // ([WithAmbientTransaction]) hands its body a DERIVED context bound to the tx-scoped ExecutionContext,
 // leaving every other request's context untouched. It is the CONTEXT that is bound, not a raw db: the ctx
-// is what carries the connection ROUTING (reader/writer split, named DB, writer-sticky), and this is the
+// is what carries the connection ROUTING (reader/writer split, named DB, writer scope), and this is the
 // only path a bc typed-native module reaches a connection by, so a routed consumer configuration has to
-// arrive HERE. Wrapping the db in [ContextForDB] inside the binder instead — which never sets `routing` —
+// arrive HERE. Wrapping the db in [ContextForDBCtx] inside the binder instead — which never sets `routing` —
 // left every routed setup inert (#214).
 
 package litedbmodel_runtime
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
 	"fmt"
-	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
+	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/internal/wire"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
-
-	bc "github.com/foo-ogawa/behavior-contracts/go"
+	"time"
 )
-
-// wireProbeGot mirrors the BC-OWNED wire package's probe-result Kind for "present and matching" (the
-// wire package keeps its probe-kind consts unexported; 0 = got is the stable public contract the
-// generated de-box also compares against).
-const wireProbeGot uint8 = 0
 
 // leafBinding is what a Go context carries to the leaf transport: the [ExecutionContext] the statements
 // run on and the dialect their placeholders render for.
+// @implements RW-1
 type leafBinding struct {
 	exec    *ExecutionContext
 	dialect string
 }
 
 // leafBindingKey is the private context key the binding rides under.
+// @implements RW-1
 type leafBindingKey struct{}
 
 // BindLeafTransport returns a Go context — derived from the one `exec` rides — that carries `exec` (+ the
 // dialect for placeholder rendering) to the leaf transport: every bc-generated entry called with it, or
 // with any context derived from it, issues its statements on `exec`. Bind once per request, with an
 // ExecutionContext built for that request ([ContextForDBCtx] / [ContextForRoutingCtx] over the request's
-// context): the ExecutionContext is the request scope, so its writer-sticky stamp ([WriterStickyClock])
-// is that request's alone. A single-DB consumer passes a [ContextForDB] ctx; a routed one a
-// [ContextForRouting] ctx, and its reader/writer split, named-DB registry and writer-sticky then resolve
-// per statement inside [ExecutionContext.ConnectionFor] — the leaf issues an INTENT, the ctx picks the
+// context): the ExecutionContext is the request scope, so the writer it used
+// is that request's alone. A single-DB consumer passes a [ContextForDBCtx] ctx; a routed one a
+// [ContextForRoutingCtx] ctx, and its reader/writer split, named-DB registry and writer scope then resolve
+// per statement inside [ExecutionContext.connectionFor] — the leaf issues an INTENT, the ctx picks the
 // connection.
+// @implements RW-1
 func BindLeafTransport(exec *ExecutionContext, dialect string) context.Context {
 	return bindLeaf(exec.Context(), leafBinding{exec: exec, dialect: dialect})
 }
 
+// dialectOf is the dialect of the database a statement runs on: the one it names (db), else, inside a
+// transaction, the one the transaction is on, else the default one. A ctx that carries no dialect of its
+// databases renders for the dialect of the binding.
+// @implements GEN-6, SQL-1
+func (b leafBinding) dialectOf(db string) string {
+	if b.exec.routing == nil {
+		return b.dialect
+	}
+	if db == "" && b.exec.pinned != nil {
+		db = b.exec.connection
+	}
+	if db == "" {
+		db = defaultConnection
+	}
+	if d, ok := b.exec.routing.dialects[db]; ok {
+		return d
+	}
+	return b.dialect
+}
+
+// on is the binding for a statement of a model of the database named db ("" ⇒ the default one): inside the transaction open
+// on that database, outside any when there is none.
+// @implements GEN-6, MDB-1
+func (b leafBinding) on(db string) leafBinding {
+	if b.exec.pinned != nil && b.exec.routing != nil {
+		b.exec = b.exec.WithConnectionName(db)
+	}
+	return b
+}
+
+// @implements RW-1
 func bindLeaf(goCtx context.Context, b leafBinding) context.Context {
 	return context.WithValue(goCtx, leafBindingKey{}, b)
 }
 
-// leafBindingOf reads the binding a generated entry's context carries. Absent is LOUD: a statement with
-// no ExecutionContext has no connection to run on, and there is nothing else to fall back to.
+// leafBindingOf reads the binding a generated entry's context carries; with none, the ExecutionContext comes
+// from the [DBModel.SetConfig] configuration over this context. Neither is LOUD: a statement with no
+// ExecutionContext has no connection to run on.
+// @implements CONF-1, REQ-1
 func leafBindingOf(goCtx context.Context) (leafBinding, error) {
 	if b, ok := goCtx.Value(leafBindingKey{}).(leafBinding); ok {
 		return b, nil
 	}
-	return leafBinding{}, fmt.Errorf("leaf transport: the context carries no execution context (call the generated entry with a context returned by BindLeafTransport, or derived from one)")
+	if b, ok := dbModelExec(goCtx); ok {
+		return b, nil
+	}
+	return leafBinding{}, fmt.Errorf("litedbmodel: no database configured — call litedbmodel_runtime.DBModel.SetConfig(config, options) at startup")
 }
 
-// ── Port unbox — the generic-wire payload → the leaf's declared ports ───────────────────────────────
+// ── The arguments: the leaf's declared arguments, in declaration order ─────────────────────────────
 //
-// A leaf transport takes ONE generic wire.WireRow payload whose fields ARE the node's ports (the
-// covered runner assembles it by name), so divergent port SETS across leaves are just different field
-// lists behind ONE signature <Leaf>(payload wire.WireRow) (wire.WireValue, error). Unbox is
-// FAIL-CLOSED: an absent or wrong-variant port is a loud error, never a silent default — a port that
-// is not there is an ABI break, not a data case.
-//
-// A list port is BORROWED: the leaf bodies read the payload's own cells and write to none of them, so no
-// cell is converted or copied on its way through a leaf.
+// The generated module calls each leaf with its declared arguments, in order. The `opts` record is a
+// *wire.WireRow built from the declaration, so every field is there and has its declared type; nil is the
+// plain read that omits it, and a wire NULL is how a nullable field spells its absence. A list is
+// BORROWED: the leaf bodies read the caller's own cells and write to none of them.
 
-// wireProbeAbsent mirrors the BC-OWNED wire package's probe Kind for "no attribute for this field"
-// (the wire package keeps its probe-kind consts unexported; 2 = absent is the stable contract).
-const wireProbeAbsent uint8 = 2
-
-// portErr is the fail-closed port failure: an ABSENT port names the port, a present-but-wrong one also
-// names the DECLARED wire kind and the producer's actual tag.
-func portErr(name, expected string, kind uint8, actual string) error {
-	if kind == wireProbeAbsent {
-		return fmt.Errorf("leaf transport: port %q is absent from the payload", name)
-	}
-	return fmt.Errorf("leaf transport: port %q expected a wire %s, got %s", name, expected, actual)
-}
-
-// portBool reads a bool port (the control record's write / returning, or group's single).
-func portBool(payload wire.WireRow, name string) (bool, error) {
-	p := payload.ProbeBool(name)
-	if p.Kind != wireProbeGot {
-		return false, portErr(name, "bool", p.Kind, p.ActualWireType)
-	}
-	return p.Got, nil
-}
-
-// portString reads a string port (sql / into).
-func portString(payload wire.WireRow, name string) (string, error) {
-	p := payload.ProbeString(name)
-	if p.Kind != wireProbeGot {
-		return "", portErr(name, "string", p.Kind, p.ActualWireType)
-	}
-	return p.Got, nil
-}
-
-// portList reads a list port (params / rows / parents / children) — the payload's own cells, read-only.
-func portList(payload wire.WireRow, name string) ([]wire.WireValue, error) {
-	p := payload.ProbeList(name)
-	if p.Kind != wireProbeGot {
-		return nil, portErr(name, "list", p.Kind, p.ActualWireType)
-	}
-	return p.Got.Items(), nil
-}
-
-// portStrings reads an {arr:'string'} port — the ordered key-column TUPLE (col / pk / fk). Every
-// element must be a wire string (a column NAME), so it reads straight off the string probe: no cell
-// materialization is involved.
-func portStrings(payload wire.WireRow, name string) ([]string, error) {
-	p := payload.ProbeList(name)
-	if p.Kind != wireProbeGot {
-		return nil, portErr(name, "list", p.Kind, p.ActualWireType)
-	}
-	out := make([]string, p.Got.Len())
-	for i := range out {
-		e := p.Got.ElemString(i)
-		if e.Kind != wireProbeGot {
-			return nil, portErr(name, "string element", e.Kind, e.ActualWireType)
-		}
-		out[i] = e.Got
-	}
-	return out, nil
-}
-
-// optRowField reads a NULLABLE STRUCT field of a struct that IS present. A wire NULL is the declared
-// ABSENCE (no cap / no plan / a read); an ABSENT KEY is an ABI BREAK, and the two must not collapse:
-// bc types a port by the literal wired into it and REJECTS a partial struct, so a generated module
-// ALWAYS spells every field (`null` is how absence is spelled). A key that is not there did not come
-// from one, and reading it as null would silently drop a relation cap, erase a SKIP predicate, or run a
-// write as a read (#205).
-func optRowField(row wire.WireRow, name string) (wire.WireRow, bool, error) {
-	p := row.ProbeRow(name)
-	switch p.Kind {
-	case wireProbeGot:
-		return p.Got, true, nil
-	case wireProbeNull:
-		return wire.WireRow{}, false, nil
-	default:
-		return wire.WireRow{}, false, portErr(name, "row", p.Kind, p.ActualWireType)
-	}
-}
-
-// relationGuard is the unboxed `guard` port: the relation runaway cap the emitter baked onto a guarded
-// relation child fetch, together with the identity the raised error reports (Go twin of the litedbmodel
-// `RelationGuard` record). On the WIRE `model`'s key is always spelled — bc types a port by the literal
-// wired into it and rejects a partial struct — so "no model" rides as a wire null ("" ⇒ "unknown" in the
-// error), and the key itself is read fail-closed rather than defaulted when absent.
-type relationGuard struct {
+// capGuard is the row cap a statement carries, together with the identity the raised error reports
+// ("" ⇒ "unknown"). `relation` "" is the cap of a `find` (`findHardLimit`). Go twin of the TS `_CapGuard`.
+// @implements GEN-10, LIMIT-1
+type capGuard struct {
 	limit    int
 	model    string
 	relation string
 }
 
-// portRelationGuard reads the `guard` field of the control record. A wire NULL ⇒ nil ⇒ the statement is
-// uncapped and NO check runs; an ABSENT KEY is LOUD ([optRowField]), because a guard read as "no cap" is
-// the runaway the cap exists to stop. PRESENT but malformed is equally loud, never a silently dropped
-// guard — a guard that fails to unbox is a runaway that would otherwise sail through.
-func portRelationGuard(opts wire.WireRow) (*relationGuard, error) {
-	row, present, err := optRowField(opts, "guard")
-	if err != nil {
-		return nil, err
-	}
-	if !present {
-		return nil, nil
-	}
-	n := row.ProbeInt("limit")
-	if n.Kind != wireProbeGot {
-		return nil, portErr("guard.limit", "int", n.Kind, n.ActualWireType)
-	}
-	limit := int(n.Got)
-	rel := row.ProbeString("relation")
-	if rel.Kind != wireProbeGot {
-		return nil, portErr("guard.relation", "string", rel.Kind, rel.ActualWireType)
-	}
-	g := &relationGuard{limit: limit, relation: rel.Got}
-	// `model` is a NULLABLE field, so a wire null is its declared absence ("" ⇒ "unknown" in the error)
-	// — but the KEY must be there, exactly like every other field of a struct the generator wrote.
-	switch model := row.ProbeString("model"); model.Kind {
-	case wireProbeGot:
-		g.model = model.Got
-	case wireProbeNull:
-	default:
-		return nil, portErr("guard.model", "string", model.Kind, model.ActualWireType)
-	}
-	return g, nil
-}
-
-// dynamicWhereFrag is one unboxed dynamic-WHERE fragment: its SQL text, its bound params (wire), and the
-// per-call SKIP flag. The homogeneous fragment vocabulary the leaf assembles at run (CLAUDE.md §2: SQL
-// text + params + a SKIP flag) — a skipped fragment is PRESENT with `skipped` true, never a null
-// element. Go twin of the TS `DynamicWhereFrag`.
-type dynamicWhereFrag struct {
-	skipped bool
-	sql     string
-	params  []wire.WireValue
-}
-
-// dynamicWherePlan is the unboxed `whereDynamic` plan: the fragments plus the three facts that FINISH
-// the statement. `lead` is the connector the first surviving fragment joins the head with ("AND" when
-// the head already ends in a static WHERE, "WHERE" when it does not); `tail` is the text that follows
-// the WHERE region (` ORDER BY …` / the page / the row lock, "" when the statement ends there) and
-// `tailParams` its own bound values. They come from the emitter's SELECT builder, which is what put the
-// WHERE in the statement — so assembly is a CONCATENATION and no scan of the base SQL is involved. Go
-// twin of the TS `DynamicWherePlan`.
-type dynamicWherePlan struct {
-	frags      []dynamicWhereFrag
-	lead       string
-	tail       string
-	tailParams []wire.WireValue
-}
-
-// portDynamicWhere reads the `whereDynamic` field of the control record — a wire row
-// `{frags, lead, tail, tailParams}`. A wire NULL ⇒ nil ⇒ no dynamic WHERE (the statement passes through
-// unchanged): only a read that declares an OPTIONAL predicate carries a plan (CLAUDE.md §2). An ABSENT
-// KEY is LOUD ([optRowField]), because a plan read as "no plan" erases the call's SKIP predicates.
-// PRESENT but wrong-variant, or a malformed fragment, is equally loud — and so is a missing `lead` /
-// `tail` / `tailParams`: defaulting `lead` opens a second WHERE (or continues an absent one), and
-// defaulting the tail DROPS the statement's ORDER BY and page while still returning rows.
-func portDynamicWhere(opts wire.WireRow) (*dynamicWherePlan, error) {
-	row, present, err := optRowField(opts, "whereDynamic")
-	if err != nil {
-		return nil, err
-	}
-	if !present {
-		return nil, nil
-	}
-	fl := row.ProbeList("frags")
-	if fl.Kind != wireProbeGot {
-		return nil, portErr("whereDynamic.frags", "list", fl.Kind, fl.ActualWireType)
-	}
-	frags := make([]dynamicWhereFrag, fl.Got.Len())
-	for i := range frags {
-		row := fl.Got.ElemRow(i)
-		if row.Kind != wireProbeGot {
-			return nil, portErr("whereDynamic.frags element", "row", row.Kind, row.ActualWireType)
-		}
-		skipped := row.Got.ProbeBool("skipped")
-		if skipped.Kind != wireProbeGot {
-			return nil, portErr("whereDynamic.frags.skipped", "bool", skipped.Kind, skipped.ActualWireType)
-		}
-		sql := row.Got.ProbeString("sql")
-		if sql.Kind != wireProbeGot {
-			return nil, portErr("whereDynamic.frags.sql", "string", sql.Kind, sql.ActualWireType)
-		}
-		fp := row.Got.ProbeList("params")
-		if fp.Kind != wireProbeGot {
-			return nil, portErr("whereDynamic.frags.params", "list", fp.Kind, fp.ActualWireType)
-		}
-		frags[i] = dynamicWhereFrag{skipped: skipped.Got, sql: sql.Got, params: fp.Got.Items()}
-	}
-	lead := row.ProbeString("lead")
-	if lead.Kind != wireProbeGot {
-		return nil, portErr("whereDynamic.lead", "string", lead.Kind, lead.ActualWireType)
-	}
-	tail := row.ProbeString("tail")
-	if tail.Kind != wireProbeGot {
-		return nil, portErr("whereDynamic.tail", "string", tail.Kind, tail.ActualWireType)
-	}
-	tp := row.ProbeList("tailParams")
-	if tp.Kind != wireProbeGot {
-		return nil, portErr("whereDynamic.tailParams", "list", tp.Kind, tp.ActualWireType)
-	}
-	return &dynamicWherePlan{frags: frags, lead: lead.Got, tail: tail.Got, tailParams: tp.Got.Items()}, nil
-}
-
-// execOptions is the UNBOXED control record of one statement (the `opts` port — the TS `ExecOptions`):
-// how to run it plus the two optional control structs. Everything the transport branches on besides the
-// statement itself lives here, so a new fact is a new FIELD and no call site's arguments shift (#193).
+// execOptions is the control record of one statement (the `opts` argument — the TS `_ExecOptions`). The zero
+// value — what a nil `opts` reads as — is a plain statement on the default connection.
+// @implements GEN-15
 type execOptions struct {
-	// db is the NAMED connection (database) the statement runs on — "" ⇒ the DEFAULT connection. Baked
-	// at emit from the statement's model (the litedbmodel `connectionOf`), or, for a relation child
-	// fetch, from the compiled op's TARGET model. It reaches the router as [StatementIntent.DB].
-	db        string
-	write     *writeMode
-	wherePlan *dynamicWherePlan
-	guard     *relationGuard
+	db    string
+	parts []wire.WireValue
+	guard *capGuard
+	cast  wire.WireValue
+	// read is how the connection reads the rows besides the statement: the passthrough columns of cast ([readSpec]).
+	read *readSpec
 }
 
-// writeMode is the unboxed `write` field: nil ⇒ the statement is a READ, non-nil ⇒ a write carrying its
-// OWN `returning`. ONE field with three values, so "returns rows but is not a write" is not a state
-// this transport can be handed (#206) — there is nothing to reject at run time because it cannot exist.
-type writeMode struct {
-	returning bool
+// ── The statement: `sql` + its parts, assembled by the transport at execution time (leaves.ts) ───────
+
+// statementOf is the statement a leaf runs (leaves.ts `statementOf`): `sql`, then for each part its `lead` and the
+// `sql` of its items that are not skipped, joined with its `join` (nothing when none is left), then its `tail`.
+// The params follow the text: `params`, then for each part the `params` of its remaining items and its
+// `tailParams`. ok is false when a `needed` part has no item left — the statement is not run.
+//
+// Nothing is LOCATED here: the emitter hands over every boundary it put in the statement, so the transport
+// concatenates and never scans. Which items remain is per-CALL, so the final statement is only known here —
+// which is also why `?`→`$N` is rendered after this, never at emit time (CLAUDE.md §2).
+// @implements GEN-15
+func statementOf(sql string, params []wire.WireValue, parts []wire.WireValue) (string, []wire.WireValue, bool) {
+	if len(parts) == 0 {
+		return sql, params, true
+	}
+	var text strings.Builder
+	text.WriteString(sql)
+	bound := append([]wire.WireValue(nil), params...)
+	for _, part := range parts {
+		kept := 0
+		for _, item := range part.Get("items").Items {
+			if item.Get("skipped").AsBool() {
+				continue
+			}
+			if kept == 0 {
+				text.WriteString(part.Get("lead").AsString())
+			} else {
+				text.WriteString(part.Get("join").AsString())
+			}
+			text.WriteString(item.Get("sql").AsString())
+			bound = append(bound, item.Get("params").Items...)
+			kept++
+		}
+		if kept == 0 && part.Get("needed").AsBool() {
+			return "", nil, false
+		}
+		text.WriteString(part.Get("tail").AsString())
+		bound = append(bound, part.Get("tailParams").Items...)
+	}
+	return text.String(), bound, true
 }
 
-// portWriteMode reads the `write` field of the control record. A wire NULL ⇒ nil ⇒ a READ; an ABSENT KEY
-// is LOUD ([optRowField]), and PRESENT but malformed is equally loud — a write read as a read runs an
-// INSERT on the read seam.
-func portWriteMode(opts wire.WireRow) (*writeMode, error) {
-	row, present, err := optRowField(opts, "write")
+// prepared is the statement as the driver takes it: the params bound per dialect ([leafParam]) and the text
+// rendered after the statement is final ([renderPlaceholders]).
+// @implements GEN-15, SQL-1, SQL-2
+func prepared(sql string, params []wire.WireValue, dialect string) (string, []any) {
+	return finalOf(sql, len(params), dialect, func(i int) any { return leafParam(params[i], dialect) }, func(i int) []any { return listArgs(params[i]) })
+}
+
+// finalOf is a statement with n params as the driver takes it: its lists laid out ([laidOut]), the scales of a batch written
+// ([scaled]), and the text rendered. one is the arg of a param, and list are those of a list a part takes.
+// @implements GEN-15, SQL-1, SQL-2
+func finalOf(sql string, n int, dialect string, one func(int) any, list func(int) []any) (string, []any) {
+	if text, marked := strings.CutPrefix(sql, listMark); marked {
+		text, args := laidOut(text, one, list)
+		return scaled(text, args), args // of MySQL, which takes a ? as it is
+	}
+	args := make([]any, n)
+	for i := range args {
+		args[i] = one(i)
+	}
+	return renderPlaceholders(scaled(sql, args), dialect), args
+}
+
+// listArgs are the values of a list as the driver takes each; none of one that was left out.
+// @implements SQL-2
+func listArgs(p wire.WireValue) []any {
+	args := make([]any, len(p.Items))
+	for i, e := range p.Items {
+		args[i] = driverValue(e)
+	}
+	return args
+}
+
+// ── The method hooks: a statement of the generated code inside the hooks of its operation ────────
+
+// methodSite is the operation a statement of the generated code belongs to ("User.find"; "" for a
+// relation read) and where a condition a method hook adds goes: after the word lead, at byte at of the
+// statement, after its first paramsAt params. A statement with parts takes it in its last part, the
+// WHERE.
+// @implements GEN-13
+type methodSite struct {
+	call     string
+	lead     string
+	at       int64
+	paramsAt int64
+}
+
+// methodStatement runs one statement inside the hooks of its operation: run gets the call (nil for a
+// relation read, which belongs to no operation) and the statement with the conditions its hooks added,
+// and yields what the leaf returns and its number of rows. none is what the leaf returns when a hook
+// does not call next.
+// @implements GEN-13
+func methodStatement[T any](ctx context.Context, site methodSite, sql string, params, parts []wire.WireValue, dialect string, none T, run func(call *MethodCall, text string, args []any) (T, int, error)) (T, error) {
+	if site.call == "" {
+		text, args := prepared(sql, params, dialect)
+		out, _, err := run(nil, text, args)
+		return out, err
+	}
+	call := methodCallOf(ctx, site.call)
+	call.params, call.parts = params, parts
+	out := none
+	// The rows of the statement are those the leaf returns; a count of written rows has none.
+	rows, _ := any(&out).(*[]wire.WireValue)
+	call.rowless = rows == nil
+	_, err := RunMethod(ctx, call.kind, call.model, func(...any) (any, error) {
+		if call.err != nil {
+			return 0, call.err
+		}
+		text, args, err := conditioned(call, site, sql, call.params, parts, dialect)
+		if err != nil {
+			return 0, err
+		}
+		r, n, err := run(call, text, args)
+		out = r
+		if rows != nil {
+			call.rows, call.given = *rows, false
+		}
+		return n, err
+	}, call)
+	if err == nil {
+		err = call.err
+	}
+	if err == nil && call.given {
+		*rows = call.rows
+	}
+	return out, err
+}
+
+// conditioned is the statement as the driver takes it, with the conditions of call at its WHERE,
+// joined with AND: in the last part when it has parts, else at site. The params of the conditions bind
+// where their text goes, and the text is rendered after that ([renderPlaceholders]).
+// @implements GEN-13
+func conditioned(call *MethodCall, site methodSite, sql string, params, parts []wire.WireValue, dialect string) (string, []any, error) {
+	if len(call.conds) == 0 {
+		text, args := prepared(sql, params, dialect)
+		return text, args, nil
+	}
+	at, n, word := int(site.at), int(site.paramsAt), site.lead
+	if len(parts) > 0 {
+		last := parts[len(parts)-1]
+		at = len(sql) - len(last.Get("tail").AsString())
+		n = len(params) - len(last.Get("tailParams").Items)
+		switch word = last.Get("lead").AsString(); {
+		case word != " WHERE " && word != " AND ":
+			word = ""
+		case slices.ContainsFunc(last.Get("items").Items, func(i wire.WireValue) bool { return !i.Get("skipped").AsBool() }):
+			word = last.Get("join").AsString()
+		}
+	}
+	if word == "" || call.kind == MethodCreate || call.kind == MethodCreateMany {
+		return "", nil, fmt.Errorf("litedbmodel middleware: %s has no WHERE to add a condition to", site.call)
+	}
+	added := len(call.args)
+	param := func(i int) wire.WireValue {
+		if i >= n {
+			i -= added
+		}
+		return params[i]
+	}
+	one := func(i int) any {
+		if i >= n && i < n+added {
+			return call.args[i-n]
+		}
+		return leafParam(param(i), dialect)
+	}
+	text, args := finalOf(sql[:at]+word+strings.Join(call.conds, " AND ")+sql[at:], len(params)+added, dialect, one, func(i int) []any { return listArgs(param(i)) })
+	return text, args, nil
+}
+
+// countNone is what a count returns when a hook does not call next: 0.
+// @implements GEN-13
+func countNone() []wire.WireValue {
+	return []wire.WireValue{wire.WireRowOf([]wire.WireField{{Key: "count", Val: wire.WireInt(0)}})}
+}
+
+// check fails when a statement read more rows than its cap (nil: it has none).
+func (g *capGuard) check(count int) error {
+	if g == nil {
+		return nil
+	}
+	context := LimitContextRelation
+	if g.relation == "" {
+		context = LimitContextFind
+	}
+	return checkHardLimit(g.limit, count, context, g.model, g.relation)
+}
+
+// shaped checks the rows of a statement against its cap and reads them as their declared column types.
+// @implements GEN-10, GEN-12
+func shaped(rows []wire.WireValue, opts execOptions) ([]wire.WireValue, error) {
+	if err := opts.guard.check(len(rows)); err != nil {
+		return nil, err
+	}
+	if !opts.cast.IsNull() {
+		castColumns(rows, opts.cast)
+	}
+	return rows, nil
+}
+
+// readRows is the row leaves' shared body: build the statement, render it, and read its rows through the central
+// seam on the bound context. keys is what a write on MySQL yields the primary keys of its rows by (nil ⇒ the rows
+// of the statement itself).
+// @implements GEN-15, TX-9
+func readRows(ctx context.Context, bound leafBinding, sql string, params []wire.WireValue, opts execOptions, write bool, keys *wire.WireRow, site methodSite) ([]wire.WireValue, error) {
+	bound = bound.on(opts.db)
+	if write {
+		if err := checkWrite(bound.exec, "WRITE", ""); err != nil {
+			return nil, err
+		}
+	}
+	sql, params, ok := statementOf(sql, params, opts.parts)
+	if !ok {
+		return []wire.WireValue{}, nil
+	}
+	dialect := bound.dialectOf(opts.db)
+	intent := statementIntent{Write: write, DB: opts.db, Read: opts.read, Postgres: bound.dialectOf(opts.db) == "postgres"}
+	if keys != nil {
+		intent.Read = returningSpec(writtenKeysOf(*keys, opts.parts, dialect), opts.read)
+	}
+	return boundRows(ctx, bound, sql, params, opts, intent, keys, site)
+}
+
+// boundRows is [readRows] of a statement whose parts are in it.
+func boundRows(ctx context.Context, bound leafBinding, sql string, params []wire.WireValue, opts execOptions, intent statementIntent, keys *wire.WireRow, site methodSite) ([]wire.WireValue, error) {
+	dialect := bound.dialectOf(opts.db)
+	if methodHooksRegistered() {
+		return methodRows(ctx, bound.exec, site, sql, params, opts, dialect, intent, keys)
+	}
+	text, args := prepared(sql, params, dialect)
+	rows, err := seamExecute(bound.exec, text, args, intent)
 	if err != nil {
 		return nil, err
 	}
-	if !present {
+	return shaped(rows, opts)
+}
+
+// methodRows is [readRows] with a method hook registered: the statement runs inside the hooks of its
+// operation ([methodStatement]) and, a read of find, findOne or a relation, inside the [MethodQuery] hooks. On MySQL,
+// the read of the keys before the write ends where the write's WHERE does, so the conditions go at its end too
+// ([conditioned]).
+// @implements GEN-13
+func methodRows(ctx context.Context, exec *ExecutionContext, site methodSite, sql string, params []wire.WireValue, opts execOptions, dialect string, intent statementIntent, keys *wire.WireRow) ([]wire.WireValue, error) {
+	model, kind, _, _ := splitCall(site.call)
+	count := kind == MethodCount
+	none := []wire.WireValue{}
+	if count {
+		none = countNone()
+	}
+	return methodStatement(ctx, site, sql, params, opts.parts, dialect, none, func(call *MethodCall, text string, args []any) ([]wire.WireValue, int, error) {
+		if intent.Write {
+			in, keys := intent, keys
+			if keys != nil && call != nil && call.records != nil {
+				own := keysWithRecords(*keys, *call.records)
+				keys = &own
+				in.Read = returningSpec(writtenKeysOf(own, opts.parts, dialect), opts.read)
+			}
+			if spec := in.Read; spec != nil && spec.returning != nil && call != nil && len(call.conds) > 0 && spec.returning.before != nil {
+				before, err := keyReadWith(keys.Get("before"), lastPart(opts.parts), func(sql string, params, parts []wire.WireValue) (string, []any, error) {
+					return conditioned(call, methodSite{call: site.call, lead: site.lead, at: int64(len(sql)), paramsAt: int64(len(params))}, sql, params, parts, dialect)
+				})
+				if err != nil {
+					return nil, 0, err
+				}
+				plan := *spec.returning
+				plan.before = before
+				in.Read = returningSpec(plan, spec)
+			}
+			r, err := seamExecute(exec, text, args, in)
+			if err == nil {
+				r, err = shaped(r, opts)
+			}
+			return r, len(r), err
+		}
+		query := RunMethod
+		if count || kind == MethodFindByID {
+			// findById and count run as an execute: no query hook runs around them.
+			query = runCore
+		}
+		out, err := query(ctx, MethodQuery, model, func(a ...any) (any, error) {
+			sql, args, err := queryArgs(a)
+			if err != nil {
+				return nil, err
+			}
+			r, err := seamExecute(exec, sql, args, intent)
+			if err == nil {
+				r, err = shaped(r, opts)
+			}
+			return Rows{r}, err
+		}, text, args)
+		if err != nil {
+			return nil, 0, err
+		}
+		found, err := coerceRows(out)
+		n := len(found.rows)
+		if count && n > 0 {
+			// The next of a count hook returns the count, as the TypeScript count does.
+			n = int(found.rows[0].Get("count").AsInt())
+		}
+		return found.rows, n, err
+	})
+}
+
+// writtenKeysOf reads the `keys` record of the `writeReturningSQL` leaf (the TS `_WrittenKeys`; leaves.ts `keysOf`):
+// each read is its `sql`, then — for the read before the write — the last part of the write (its WHERE), then its
+// `tail`, with its params bound as the write's are ([prepared]).
+// @implements CRUD-4-1
+func writtenKeysOf(keys wire.WireRow, parts []wire.WireValue, dialect string) mysqlKeys {
+	return mysqlKeys{
+		idColumn:       keys.Get("idColumn").AsString(),
+		before:         keyReadOf(keys.Get("before"), lastPart(parts), dialect),
+		after:          keyReadOf(keys.Get("after"), nil, dialect),
+		anchorSQL:      keys.Get("anchorSql").AsString(),
+		counted:        keys.Get("counted").AsBool(),
+		skipsDuplicate: keys.Get("skipsDuplicate").AsBool(),
+		duplicates:     keyReadOf(keys.Get("duplicates"), nil, dialect),
+	}
+}
+
+// lastPart is the last part of a write, its WHERE (nil when it has none).
+// @implements GEN-13
+func lastPart(parts []wire.WireValue) []wire.WireValue {
+	if len(parts) == 0 {
+		return nil
+	}
+	return parts[len(parts)-1:]
+}
+
+// keyReadOf reads one `_KeyRead` record (nil for a NULL one). A part left out of the write is left out of the read
+// too, so a `needed` part that leaves the write unrun never reaches here.
+// @implements CRUD-4-1
+func keyReadOf(r wire.WireValue, parts []wire.WireValue, dialect string) *keyRead {
+	read, _ := keyReadWith(r, parts, func(sql string, params, _ []wire.WireValue) (string, []any, error) {
+		text, args := prepared(sql, params, dialect)
+		return text, args, nil
+	})
+	return read
+}
+
+// keyReadWith is [keyReadOf] with the statement made by prepare: its `sql` with the parts, and their params.
+// @implements GEN-13
+func keyReadWith(r wire.WireValue, parts []wire.WireValue, prepare func(sql string, params, parts []wire.WireValue) (string, []any, error)) (*keyRead, error) {
+	if r.IsNull() {
 		return nil, nil
 	}
-	returning, err := portBool(row, "returning")
+	sql, params, _ := statementOf(r.Get("sql").AsString(), r.Get("params").Items, parts)
+	text, args, err := prepare(sql, params, parts)
 	if err != nil {
 		return nil, err
 	}
-	return &writeMode{returning: returning}, nil
+	return &keyRead{sql: text + r.Get("tail").AsString(), args: args}, nil
 }
 
-// portExecOptions reads the OPTIONAL `opts` control record. ABSENT (or null) ⇒ the ZERO record — a plain
-// READ with no dynamic WHERE and no cap, which is the ONE statement shape that omits the port (its
-// payload is `sql` + `params` and nothing else). PRESENT ⇒ every field is read FAIL-CLOSED: the record
-// is what says whether the statement writes, so a missing field is an ABI break, never a default.
-func portExecOptions(payload wire.WireRow) (execOptions, error) {
-	p := payload.ProbeRow("opts")
-	if p.Kind == wireProbeAbsent || p.Kind == wireProbeNull {
-		return execOptions{}, nil
+// writeRows is the body of [WriteSQL]: it runs the write through the central run seam and returns the number of rows
+// it wrote.
+// @implements GEN-15, TX-9
+func writeRows(ctx context.Context, bound leafBinding, sql string, params []wire.WireValue, opts execOptions, site methodSite) (int64, error) {
+	bound = bound.on(opts.db)
+	if err := checkWrite(bound.exec, "WRITE", ""); err != nil {
+		return 0, err
 	}
-	if p.Kind != wireProbeGot {
-		return execOptions{}, portErr("opts", "row", p.Kind, p.ActualWireType)
+	sql, params, ok := statementOf(sql, params, opts.parts)
+	if !ok {
+		return 0, nil
 	}
-	db, err := portNamedDB(p.Got)
-	if err != nil {
-		return execOptions{}, err
-	}
-	write, err := portWriteMode(p.Got)
-	if err != nil {
-		return execOptions{}, err
-	}
-	plan, err := portDynamicWhere(p.Got)
-	if err != nil {
-		return execOptions{}, err
-	}
-	guard, err := portRelationGuard(p.Got)
-	if err != nil {
-		return execOptions{}, err
-	}
-	return execOptions{db: db, write: write, wherePlan: plan, guard: guard}, nil
-}
-
-// portNamedDB reads the `db` field of the control record — the NAMED connection the statement runs on.
-// A wire NULL ⇒ "" ⇒ the DEFAULT connection; an ABSENT KEY is LOUD, exactly like every other field of a
-// struct the generator wrote, because a name read as "no name" runs the statement against a DIFFERENT
-// database than its model declares (#217). It is the only control field that is a bare nullable STRING
-// rather than a struct, so it reads off the string probe instead of [optRowField].
-func portNamedDB(opts wire.WireRow) (string, error) {
-	switch db := opts.ProbeString("db"); db.Kind {
-	case wireProbeGot:
-		return db.Got, nil
-	case wireProbeNull:
-		return "", nil
-	default:
-		return "", portErr("db", "string", db.Kind, db.ActualWireType)
-	}
-}
-
-// ── the DYNAMIC (SKIP) WHERE: assembled by the transport, at execution time (leaves.ts) ─────────────
-
-// assembleDynamicWhere assembles the effective (sql, params) from the dynamic-WHERE plan: DROP the
-// skipped fragments, join the survivors with " AND ", and CONCATENATE the three pieces already in hand —
-// the statement's HEAD (which ends at its WHERE region), the assembled clause, and the plan's tail. The
-// params follow the same order: the head's, the survivors', the tail's.
-//
-// Nothing is LOCATED here. The emitter's SELECT builder is what puts the WHERE in the statement, so it
-// hands the boundary over on the plan (`lead` says whether the head already ends in a WHERE, `tail` /
-// `tailParams` are what follows it) instead of leaving five transports to rediscover it by scanning: a
-// scan took a NESTED statement's tail keyword for the outer statement's (#198), counted a QUOTED `?` the
-// placeholder render skips (#202), and produced a byte offset that is not the same number in five
-// languages. Port of leaves.ts `assembleDynamicWhere`; a plan whose fragments are all skipped leaves the
-// emitted statement exactly as it was compiled (head + tail, no clause).
-func assembleDynamicWhere(head string, headParams []wire.WireValue, plan *dynamicWherePlan) (string, []wire.WireValue) {
-	clause := ""
-	params := make([]wire.WireValue, 0, len(headParams)+len(plan.tailParams))
-	params = append(params, headParams...)
-	for _, f := range plan.frags {
-		if f.skipped {
-			continue
-		}
-		if clause == "" {
-			clause = " " + plan.lead + " "
-		} else {
-			clause += " AND "
-		}
-		clause += f.sql
-		params = append(params, f.params...)
-	}
-	return head + clause + plan.tail, append(params, plan.tailParams...)
-}
-
-// ExecuteSQL runs ONE SQL node and returns its rows as a wire list of wire rows (empty list for a
-// non-RETURNING write). The DYNAMIC (SKIP) WHERE is assembled FIRST when a plan is present
-// (assembleDynamicWhere): the final statement shape is only known here, so the placeholder render
-// (finalizeSQL) must follow it (CLAUDE.md §2). Params ride as wire values: a scalar binds directly
-// ([driverValue]); a wire LIST param binds as ONE JSON array string (the `json_each(?)` batch-key
-// contract — SAME rendering as the runtime relation bindKeys). `opts.guard` is the RELATION runaway cap
-// of a guarded relation child fetch (absent ⇒ uncapped): the raw rows are asserted against it HERE (the
-// shared checkHardLimit SSoT) because past [GroupChildren] the graph is already nested. The whole
-// control surface is ONE optional record, so ports ride in the payload as {opts?, params, sql} — a
-// bounded read carries `sql` and `params` alone.
-func ExecuteSQL(ctx context.Context, payload wire.WireRow) (wire.WireValue, error) {
-	params, err := portList(payload, "params")
-	if err != nil {
-		return wire.WireNull(), err
-	}
-	sql, err := portString(payload, "sql")
-	if err != nil {
-		return wire.WireNull(), err
-	}
-	opts, err := portExecOptions(payload)
-	if err != nil {
-		return wire.WireNull(), err
-	}
-	bound, err := leafBindingOf(ctx)
-	if err != nil {
-		return wire.WireNull(), err
-	}
-	// Assemble the DYNAMIC (SKIP) WHERE FIRST when a plan is present: the final statement shape is only
-	// known here, so the placeholder render (finalizeSQL, below) must follow it (CLAUDE.md §2). With a
-	// plan the `sql` port is the statement's HEAD and the plan carries what finishes it; an ABSENT plan
-	// (wherePlan nil) means `sql`/`params` are the WHOLE statement and pass through untouched.
-	if opts.wherePlan != nil {
-		sql, params = assembleDynamicWhere(sql, params, opts.wherePlan)
-	}
-	args := make([]any, len(params))
-	for i, p := range params {
-		args[i] = leafParam(p, bound.dialect)
-	}
-	text := finalizeSQL(sql, params, bound.dialect)
-	// The seam INTENT the statement's RUN MODE reduces to: a write mode PRESENT ⇒ a WRITE (the writer /
-	// tx connection), absent ⇒ a READ. Derived ONCE, BEFORE the branch, because the branch selects the
-	// SEAM (`returning` ⇒ the row seam) while the intent selects the CONNECTION: a RETURNING write runs
-	// on [Execute] and still belongs on the WRITER. Reading `returning` as the intent sent
-	// `INSERT … RETURNING` to the READ REPLICA (#207). Same rule in all five languages (TS `prepareSql`).
-	// The NAMED database rides on the SAME intent, because [resolvePool] resolves both together: it picks
-	// the named connection's reader/writer PAIR first, then the write/sticky split within it. "" ⇒ the
-	// default connection, i.e. the intent every single-DB statement has always carried.
-	intent := StatementIntent{Write: opts.write != nil, DB: opts.db}
-	if opts.write != nil && !opts.write.returning {
-		info, err := Run(bound.exec, text, args, intent)
-		if err != nil {
-			return wire.WireNull(), err
-		}
-		// The affected-write summary row — a uniform one-row `[{changes,lastInsertRowid}]` list (the
-		// TS `writeSummary` / rust `execute_sql` shape), so every leaf output is a List of Rows.
-		summary := wire.WireRowOf([]wire.WireField{
-			{Key: "changes", Val: wire.WireInt(info.Changes)},
-			{Key: "lastInsertRowid", Val: wire.WireInt(info.LastInsertRowid)},
+	dialect := bound.dialectOf(opts.db)
+	intent := statementIntent{Write: true, DB: opts.db, Postgres: dialect == "postgres"}
+	if methodHooksRegistered() {
+		return methodStatement(ctx, site, sql, params, opts.parts, dialect, int64(0), func(_ *MethodCall, text string, args []any) (int64, int, error) {
+			info, err := seamRun(bound.exec, text, args, intent)
+			return info.Changes, int(info.Changes), err
 		})
-		return wire.WireListOf([]wire.WireValue{summary}), nil
 	}
-	rows, err := Execute(bound.exec, text, args, intent)
+	text, args := prepared(sql, params, dialect)
+	info, err := seamRun(bound.exec, text, args, intent)
 	if err != nil {
-		return wire.WireNull(), err
+		return 0, err
 	}
-	// The RELATION runaway guard, on the RAW child rows — the only point they are visible (past
-	// GroupChildren the graph is already nested) and the reason the cap rides on this transport at all.
-	// The comparison + error assembly are the shared [checkHardLimit] SSoT, so this path cannot drift
-	// from the TS reference.
-	if opts.guard != nil {
-		if err := checkHardLimit(opts.guard.limit, len(rows), LimitContextRelation, opts.guard.model, opts.guard.relation); err != nil {
-			return wire.WireNull(), err
-		}
+	return info.Changes, nil
+}
+
+// RunWithWriter is the `withWriter` leaf: [DBModel.WithWriter] of the connection named db (nil ⇒ the default),
+// yielding body's value.
+// @implements GEN-3, RW-3
+func RunWithWriter[T any](ctx context.Context, body func(context.Context) (T, error), db *string) (T, error) {
+	name := ""
+	if db != nil {
+		name = *db
 	}
-	return wire.WireListOf(rows), nil
+	return withWriter(ctx, name, body)
 }
 
 // WithAmbientTransaction runs `body` inside ONE transaction on the ExecutionContext `ctx` is bound to
@@ -493,296 +545,290 @@ func ExecuteSQL(ctx context.Context, payload wire.WireRow) (wire.WireValue, erro
 // (atomicity). `ctx` itself is not changed: a statement issued with it — or with any other request's
 // context — still runs off the transaction, which is what keeps concurrent goroutines apart. This is the
 // CONSUMER's tx-boundary responsibility (NOT a bc feature, NOT emitted into the generated runner); it adds
-// NO tx engine — it reuses the existing tx combinator ([WithTransaction], which owns BEGIN/COMMIT/ROLLBACK
-// through the central seam, acquires the tx's owned connection from the ctx's WRITER pool and arms
-// writer-sticky on COMMIT). WHICH connection the transaction opens on is therefore the same question the
+// NO tx engine — it reuses the existing tx combinator ([withTransaction], which owns BEGIN/COMMIT/ROLLBACK
+// through the central seam, acquires the tx's owned connection from the ctx's WRITER pool and
+// leaves the scope on that writer). WHICH connection the transaction opens on is therefore the same question the
 // bound ctx already answers for every statement — taking a `db` here instead let a routed covered plane
 // BEGIN outside its own routing (#215). Go twin of the rust `with_ambient_transaction` leaf.
+// @implements GEN-3
 func WithAmbientTransaction(ctx context.Context, body func(txCtx context.Context) error) error {
 	bound, err := leafBindingOf(ctx)
 	if err != nil {
 		return err
 	}
-	_, err = WithTransaction(bound.exec, func(txExec *ExecutionContext) (struct{}, error) {
+	_, err = withTransaction(bound.exec, func(txExec *ExecutionContext) (struct{}, error) {
 		return struct{}{}, body(bindLeaf(ctx, leafBinding{exec: txExec, dialect: bound.dialect}))
 	})
 	return err
 }
 
-// PluckKeys extracts the deduped, non-null key array from `rows` over the ordered key-column TUPLE
-// `col` — the batch key set the relation child fetch binds (`WHERE fk IN (SELECT value FROM
-// json_each(?))` single-key, or the `$[i]` per-ordinal EXISTS form for a composite tuple). Dedupe runs
-// on the WIRE rows DIRECTLY via the shared grouping CORE ([dedupeKeyTuplesG] over [wireOps]) — the SAME
-// algorithm, run directly on wire rows ([wireOps]); there is NO wire↔Value round-trip on the hot
-// read path. A single-key `col` emits a FLAT scalar key array (the deduped cell itself); a composite
-// `col` emits an array-of-tuples (each a wire list) — the SAME shape the child SQL's json_each param
-// expects. Go twin of the rust `pluck_keys` leaf. Ports ride in the payload as {col, rows}.
-func PluckKeys(_ context.Context, payload wire.WireRow) (wire.WireValue, error) {
-	col, err := portStrings(payload, "col")
+// ── The value leaves ────────────────────────────────────────────────────────────────────────────────
+
+// Now is the `now` leaf: the current time in UTC, as ISO 8601 text with milliseconds and `Z`.
+// @implements GEN-4-1
+func Now(_ context.Context) (string, error) {
+	return time.Now().UTC().Format("2006-01-02T15:04:05.000Z"), nil
+}
+
+// DateText is the `dateText` leaf: time (ISO 8601 text) as `localDate` / `utcDate` (`YYYY-MM-DD`) or `localTime`
+// (`YYYY-MM-DD HH:MM:SS.mmm`). A time without an offset is local.
+// @implements GEN-4-1, COL-7, SEC-4
+func DateText(_ context.Context, text string, form string) (string, error) {
+	at, err := time.Parse(time.RFC3339Nano, text)
 	if err != nil {
-		return wire.WireNull(), err
+		if at, err = time.ParseInLocation("2006-01-02T15:04:05.999999999", text, time.Local); err != nil {
+			return "", errors.New("litedbmodel dateText: expected ISO 8601 text, got a string of another form")
+		}
 	}
-	rows, err := portList(payload, "rows")
+	switch form {
+	case "utcDate":
+		return at.UTC().Format("2006-01-02"), nil
+	case "localDate":
+		return at.Local().Format("2006-01-02"), nil
+	case "localTime":
+		return at.Local().Format("2006-01-02 15:04:05.000"), nil
+	}
+	return "", fmt.Errorf("litedbmodel dateText: unknown form %q", form)
+}
+
+// PageCount is the `pageCount` leaf: count, the value of a LIMIT or an OFFSET (clause). A negative one fails, before its
+// statement is sent.
+// @implements COND-3
+func PageCount(_ context.Context, clause string, count int64) (int64, error) {
+	if count < 0 {
+		return 0, errors.New(clause + " must be a non-negative integer (got number)")
+	}
+	return count, nil
+}
+
+// NumberText is the `numberText` leaf: a number as JavaScript writes it.
+// @implements COND-12, GEN-4
+func NumberText(_ context.Context, value float64) (string, error) {
+	switch {
+	case value == 0:
+		return "0", nil
+	case math.IsNaN(value):
+		return "NaN", nil
+	case math.IsInf(value, 1):
+		return "Infinity", nil
+	case math.IsInf(value, -1):
+		return "-Infinity", nil
+	}
+	if size := math.Abs(value); size >= 1e-6 && size < 1e21 {
+		return strconv.FormatFloat(value, 'f', -1, 64), nil
+	}
+	// Go writes an exponent with two digits at least
+	return strings.Replace(strconv.FormatFloat(value, 'e', -1, 64), "e-0", "e-", 1), nil
+}
+
+// FractionKey is the `fractionKey` leaf: the text of a DECIMAL or a time in a key, as the database compares it: without the
+// zeros its column writes at the end of the fraction.
+// @implements REL-1
+func FractionKey(_ context.Context, text string) (string, error) {
+	return withoutZeros(text), nil
+}
+
+// FractionKeyOf is [FractionKey] of a column of a row, nil when that is.
+// @implements REL-1
+func FractionKeyOf(text *string) *string {
+	if text == nil {
+		return nil
+	}
+	formed := withoutZeros(*text)
+	return &formed
+}
+
+func withoutZeros(text string) string {
+	point := strings.LastIndexByte(text, '.')
+	if point < 0 {
+		return text
+	}
+	end := point + 1
+	for end < len(text) && '0' <= text[end] && text[end] <= '9' {
+		end++
+	}
+	kept := end
+	for text[kept-1] == '0' {
+		kept--
+	}
+	if kept == point+1 {
+		kept = point
+	}
+	return text[:kept] + text[end:]
+}
+
+// HexText is the `hexText` leaf: the bytes of a base64 text, in hex.
+// @implements GEN-12-5
+func HexText(_ context.Context, text string) (string, error) {
+	bytes, err := base64.StdEncoding.Strict().DecodeString(text)
 	if err != nil {
-		return wire.WireNull(), err
+		return "", errors.New("litedbmodel hexText: expected base64 text, got a string of another form")
 	}
-	tuples := dedupeKeyTuplesG(wireOps, rows, col) // dedupe DIRECTLY on wire rows — no wire↔Value round-trip
-	keys := make([]wire.WireValue, len(tuples))
-	for i, t := range tuples {
-		if len(col) == 1 {
-			keys[i] = t[0] // single key → the flat scalar wire cell itself (json_each scalar `value`)
+	return hex.EncodeToString(bytes), nil
+}
+
+// LikeText is the `likeText` leaf: `\` before each `%`, `_` and `\`, then `%` before it when front and after it
+// when back.
+// @implements COND-4
+func LikeText(_ context.Context, text string, front bool, back bool) (string, error) {
+	var out strings.Builder
+	if front {
+		out.WriteByte('%')
+	}
+	for _, c := range text {
+		if c == '%' || c == '_' || c == '\\' {
+			out.WriteByte('\\')
+		}
+		out.WriteRune(c)
+	}
+	if back {
+		out.WriteByte('%')
+	}
+	return out.String(), nil
+}
+
+// @implements GEN-12-3, GEN-12-4
+func omitNull(value *wire.WireValue, path string) {
+	for i := range value.Items {
+		omitNull(&value.Items[i], path)
+	}
+	name, rest, deeper := strings.Cut(path, ".")
+	for i := range value.Entries {
+		field := &value.Entries[i]
+		if field.Key != name {
 			continue
 		}
-		keys[i] = wire.WireListOf(t) // composite → the tuple's wire cells as an array-of-tuples element
-	}
-	return wire.WireListOf(keys), nil
-}
-
-// GroupChildren distributes the flat `children` onto `parents` by matching the child `fk` tuple to the
-// parent `pk` tuple, nesting the result under `into`: single==true (belongsTo/hasOne) nests the one
-// matching child (or nil); otherwise (hasMany) nests the child list ([] when none). Grouping runs on
-// the WIRE rows DIRECTLY via the shared grouping CORE ([groupByKeyG]/[attachG] over [wireOps]) — the
-// SAME algorithm, run directly on wire rows ([wireOps]); NO wire↔Value round-trip. `pk`/`fk` are the
-// ordered key-column TUPLES, so a composite relation nests by the WHOLE tuple identity (no
-// scalar-collapse cartesian). The parent-key columns are resolved ONCE (all parents share column
-// order). Each parent is shallow-copied before the own-key set (matching the TS `{...par, [into]: …}`
-// spread — the input is not mutated; nested children are referenced, not deep-cloned). Go twin of the
-// rust `group_children` leaf. Ports ride in the payload as {children, fk, into, parents, pk, single}.
-func GroupChildren(_ context.Context, payload wire.WireRow) (wire.WireValue, error) {
-	children, err := portList(payload, "children")
-	if err != nil {
-		return wire.WireNull(), err
-	}
-	fk, err := portStrings(payload, "fk")
-	if err != nil {
-		return wire.WireNull(), err
-	}
-	into, err := portString(payload, "into")
-	if err != nil {
-		return wire.WireNull(), err
-	}
-	parents, err := portList(payload, "parents")
-	if err != nil {
-		return wire.WireNull(), err
-	}
-	pk, err := portStrings(payload, "pk")
-	if err != nil {
-		return wire.WireNull(), err
-	}
-	single, err := portBool(payload, "single")
-	if err != nil {
-		return wire.WireNull(), err
-	}
-	byKey := groupByKeyG(wireOps, children, fk)       // group DIRECTLY on wire children — no wire↔Value round-trip
-	pkIdx := resolveKeyIndicesG(wireOps, parents, pk) // parent key columns resolved ONCE (all parents share order)
-	out := make([]wire.WireValue, len(parents))
-	// Every output row is its parent's fields plus the nesting key, cut from ONE allocation. The capacity of a
-	// row ends at the row, so growing one cannot reach the next.
-	n := 0
-	for _, p := range parents {
-		n += len(p.AsRow().Got.Entries()) + 1
-	}
-	fields := make([]wire.WireField, 0, n)
-	for i, p := range parents {
-		if !wireIsRecord(p) {
-			// Records are objects by contract (SQL rows); a non-object passes through untouched.
-			out[i] = p
-			continue
+		if deeper {
+			omitNull(&field.Val, rest)
+		} else if field.Val.IsNull() {
+			value.Entries = append(value.Entries[:i], value.Entries[i+1:]...)
 		}
-		nested := attachG(wireOps, p, pk, pkIdx, byKey, single)
-		start := len(fields)
-		fields = setField(append(fields, p.AsRow().Got.Entries()...), start, into, nested)
-		out[i] = wire.WireRowOf(fields[start:len(fields):len(fields)])
+		return
 	}
-	return wire.WireListOf(out), nil
 }
 
-// setField sets key on the row that starts at fields[start:]: an existing key keeps its position, a new one
-// is appended.
-func setField(fields []wire.WireField, start int, key string, v wire.WireValue) []wire.WireField {
-	for i := start; i < len(fields); i++ {
-		if fields[i].Key == key {
-			fields[i].Val = v
-			return fields
-		}
-	}
-	return append(fields, wire.WireField{Key: key, Val: v})
-}
-
-// ── The wire.WireValue instantiation of the shared grouping CORE (grouping.go) ──────────────────────
-//
-// The native leaf path groups over `wire.WireValue` rows DIRECTLY (the type the generated module
-// speaks) — the ONE instantiation of [recordOps]. The SAME generic algorithm runs; only
-// the row/cell accessors differ, so there is ONE dedupe/group/attach implementation (SSoT).
-
-// wireProbeNull mirrors the BC-OWNED wire package's probe Kind for "present as the producer's null
-// variant" (the wire package keeps its probe-kind consts unexported; 3 = null is the stable contract).
-const wireProbeNull uint8 = 3
-
-// wireOps is the [recordOps] over wire rows: a record is a `wire.WireValue` of kind Row (its ordered
-// (key,value) entries exported as `.Entries`), a cell is a `wire.WireValue`.
-var wireOps = recordOps[wire.WireValue]{
-	isRecord:  wireIsRecord,
-	numCols:   func(v wire.WireValue) int { return len(v.Entries) },
-	colNameAt: func(v wire.WireValue, i int) string { return v.Entries[i].Key },
-	cellAt:    func(v wire.WireValue, i int) wire.WireValue { return v.Entries[i].Val },
-	field:     wireField,
-	isNull:    func(cell wire.WireValue) bool { return cell.AsInt().Kind == wireProbeNull },
-	keyCellOf: wireKeyCell,
-	makeList:  func(children []wire.WireValue) wire.WireValue { return wire.WireListOf(children) },
-	nul:       wire.WireNull(),
-}
-
-// wireIsRecord reports whether w is a wire Row (the only classifier that returns "got" for a row).
-func wireIsRecord(w wire.WireValue) bool { return w.AsRow().Kind == wireProbeGot }
-
-// wireField is the linear by-name cell lookup (the row-shape-differs fallback): ok=false if the column
-// is ABSENT (a PRESENT null cell is returned and dropped later by isNull).
-func wireField(w wire.WireValue, name string) (wire.WireValue, bool) {
-	for i := range w.Entries {
-		if w.Entries[i].Key == name {
-			return w.Entries[i].Val, true
-		}
-	}
-	return wire.WireValue{}, false
-}
-
-// wireKeyCell projects a scalar wire cell to its comparable key value — no allocation, the shape a
-// raw-driver consumer groups on. An integer and the same whole float are ONE key.
-func wireKeyCell(cell wire.WireValue) keyCell {
-	if p := cell.AsInt(); p.Kind == wireProbeGot {
-		return keyCell{kind: 1, num: p.Got}
-	}
-	if p := cell.AsFloat(); p.Kind == wireProbeGot {
-		// A whole float inside int64's range folds onto the integer key; any other (±Inf and NaN too) keys
-		// by its bits.
-		if n, ok := wholeInt64(p.Got); ok {
-			return keyCell{kind: 1, num: n}
-		}
-		return keyCell{kind: 2, num: int64(math.Float64bits(p.Got))}
-	}
-	if p := cell.AsString(); p.Kind == wireProbeGot {
-		return stringKeyCell(p.Got)
-	}
-	if p := cell.AsBool(); p.Kind == wireProbeGot {
-		if p.Got {
-			return keyCell{kind: 4, num: 1}
-		}
-		return keyCell{kind: 4}
-	}
-	return keyCell{}
-}
-
-// leafParam converts ONE wire param to a driver-bindable arg, by the SAME rule as TS
-// `leaves.encodeParams`: a scalar binds via [driverValue]; a TUPLE SET (a composite relation key set —
-// a list whose elements are themselves lists) binds as ONE JSON array-of-tuples string on EVERY
-// dialect, because PostgreSQL expands it server-side with json_array_elements (#159); any other list
-// is a list of scalar cells, which PostgreSQL binds as a NATIVE array (`= ANY($1)`) and MySQL/SQLite
-// as ONE JSON array string (the `json_each(?)` / `JSON_TABLE(?)` contract).
+// leafParam converts ONE wire param to a driver-bindable arg: a scalar binds via [driverValue]; a list binds on
+// PostgreSQL as a NATIVE array (`= ANY($1)`), and on MySQL/SQLite as ONE JSON array string (the `json_each(?)` /
+// `JSON_TABLE(?)` contract), MySQL's numbers as [mysqlValue] gives them.
+// @implements SQL-2
 func leafParam(p wire.WireValue, dialect string) any {
-	if dialect == "mysql" && p.WireType() == "array" {
-		return string(appendJSON(nil, p, true))
+	if dialect == "mysql" && p.IsList() {
+		p, _ = mysqlValue(p, 2)
 	}
-	if dialect != "postgres" || p.WireType() != "array" {
+	if dialect == "sqlite" && p.IsList() {
+		return string(appendSQLiteList(nil, p, 2))
+	}
+	if dialect != "postgres" || !p.IsList() {
 		return driverValue(p)
 	}
-	items := p.AsList().Got.Items()
-	if isTupleSet(items) {
-		return driverValue(p)
-	}
-	out := make([]any, len(items))
-	for i, e := range items {
-		out[i] = driverValue(e)
-	}
-	return out
+	return listArgs(p)
 }
 
-// isTupleSet reports whether a bound array is a composite key set (its elements are key TUPLES). Every
-// other array param is a list of SCALAR cells, because no column class de-boxes to a nested list.
-func isTupleSet(items []wire.WireValue) bool {
-	return len(items) > 0 && items[0].WireType() == "array"
+// appendSQLiteList is the JSON of a list param of SQLite, written as [appendJSON] writes it, but for a NaN or an infinity
+// of an element, or of a field or cell of one, which [appendJSON] writes as no JSON: an infinity is a number past every
+// double, which SQLite reads as one, and NaN is null, as TypeScript writes them. depth is as in [mysqlValue].
+// @implements SQL-2, COL-3
+func appendSQLiteList(b []byte, w wire.WireValue, depth int) []byte {
+	if f, ok := w.ReadFloat(); ok {
+		switch {
+		case math.IsInf(f, 1):
+			return append(b, "9e999"...)
+		case math.IsInf(f, -1):
+			return append(b, "-9e999"...)
+		case math.IsNaN(f):
+			return append(b, "null"...)
+		}
+	}
+	if depth == 0 {
+		return appendJSON(b, w)
+	}
+	switch {
+	case w.IsList():
+		b = append(b, '[')
+		for i, e := range w.Items {
+			if i > 0 {
+				b = append(b, ',')
+			}
+			b = appendSQLiteList(b, e, depth-1)
+		}
+		return append(b, ']')
+	case w.IsRow():
+		b = append(b, '{')
+		for i, f := range w.Entries {
+			if i > 0 {
+				b = append(b, ',')
+			}
+			b = appendSQLiteList(append(appendJSONString(b, f.Key), ':'), f.Val, depth-1)
+		}
+		return append(b, '}')
+	}
+	return appendJSON(b, w)
 }
 
-// wireToValue lifts ONE wire value to the bc Value the raw API ([RawExecute]) hands its caller. Of two
-// columns with one name the first is the row's value, as a lookup by name reads it.
-func wireToValue(w wire.WireValue) bc.Value {
-	switch w.WireType() {
-	case "object":
-		o := bc.NewObj()
-		for _, e := range w.AsRow().Got.Entries() {
-			if _, present := o.Vals[e.Key]; !present {
-				o.Set(e.Key, wireToValue(e.Val))
+// mysqlValue is a value of a list param as MySQL takes it out of JSON, and whether that is another value: MySQL rounds
+// a fraction it reads as a number, so a float goes as its text. depth is how many lists and rows are still looked into —
+// the list, and the fields or cells of its elements: one deeper is part of a document. NaN and the infinities, which
+// MySQL cannot store, stay numbers, which no JSON text holds, and the statement fails.
+// @implements SQL-2, COL-3
+func mysqlValue(v wire.WireValue, depth int) (wire.WireValue, bool) {
+	// An integer, or a whole float that is written as one ([driverValue]), is read as it is.
+	if _, ok := v.ReadInt(); ok {
+		return v, false
+	}
+	if f, ok := v.ReadFloat(); ok {
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return v, false
+		}
+		return wire.WireStr(strconv.FormatFloat(f, 'g', -1, 64)), true
+	}
+	if depth == 0 {
+		return v, false
+	}
+	switch {
+	case v.IsList():
+		var items []wire.WireValue
+		for i, e := range v.Items {
+			if other, ok := mysqlValue(e, depth-1); ok {
+				if items == nil {
+					items = slices.Clone(v.Items)
+				}
+				items[i] = other
 			}
 		}
-		return o
-	case "array":
-		items := w.AsList().Got.Items()
-		out := make([]bc.Value, len(items))
-		for i, e := range items {
-			out[i] = wireToValue(e)
+		if items != nil {
+			return wire.WireListOf(items), true
 		}
-		return out
+	case v.IsRow():
+		var entries []wire.WireField
+		for i, f := range v.Entries {
+			if other, ok := mysqlValue(f.Val, depth-1); ok {
+				if entries == nil {
+					entries = slices.Clone(v.Entries)
+				}
+				entries[i].Val = other
+			}
+		}
+		if entries != nil {
+			return wire.WireRowOf(entries), true
+		}
 	}
-	return driverValue(w)
+	return v, false
 }
 
-// ── Render-layer placeholder resolution (spec §8) ──────────────────────────────
+// ── Render-layer placeholder resolution ──────────────────────────────
 //
-// The final render-layer steps that can only run once a statement's SQL text AND its bound params
-// are final: resolve each deferred PG array-cast token from the array param that fills it, then
-// rewrite `?` → the dialect placeholder form. The leaf transport ([ExecuteSQL]) is the SOLE caller —
-// the DYNAMIC (SKIP) WHERE is assembled FIRST (assembleDynamicWhere), so this placeholder render must
-// follow it (CLAUDE.md §2: `?`→`$N` after the final SQL is known).
-
-// pgArrayCastToken is the DEFERRED PG array-cast placeholder: emitted in the STATIC SQL where the
-// `= ANY(?::<T>[])` element type is unknown at symbolic compile (a schema-less `whereIn`). Resolved
-// at render from the BOUND array via inferPgArrayType — the same render-layer step as `?`→`$N`.
-const pgArrayCastToken = "@@PG_ARRAY_CAST@@"
-
-// inferPgArrayType is the PG array type of a list bind, inferred from its cells: the statement declares no
-// type for this list. An integer is 64-bit on this plane, so whole numbers are `bigint[]`, which PG compares
-// with and assigns to a narrower integer column. One fraction makes the list `numeric[]`: as an integer
-// element it would bind as another number.
-func inferPgArrayType(items []wire.WireValue) string {
-	if len(items) == 0 {
-		return "text[]"
-	}
-	switch items[0].WireType() {
-	case "boolean":
-		return "boolean[]"
-	case "number":
-		for _, e := range items {
-			if e.WireType() == "number" && e.AsInt().Kind != wireProbeGot {
-				return "numeric[]"
-			}
-		}
-		return "bigint[]"
-	}
-	return "text[]"
-}
-
-// resolvePgArrayCasts resolves the deferred cast tokens left to right, each from the array param that
-// fills it: the list binds and the tokens are in the same order. SQL with no token is unchanged.
-func resolvePgArrayCasts(sql string, params []wire.WireValue) string {
-	for _, p := range params {
-		at := strings.Index(sql, pgArrayCastToken)
-		if at < 0 {
-			break
-		}
-		if p.WireType() == "array" {
-			sql = sql[:at] + inferPgArrayType(p.AsList().Got.Items()) + sql[at+len(pgArrayCastToken):]
-		}
-	}
-	return sql
-}
+// `?` is rewritten to the dialect's placeholder form once the statement is final: its parts are assembled first
+// ([statementOf], CLAUDE.md §2).
 
 // isWordByte reports a character that continues an SQL identifier (`\w` or `$`): an `E` or a `$` right
 // after one belongs to the identifier and opens nothing.
+// @implements SQL-1
 func isWordByte(c byte) bool {
 	return c == '_' || c == '$' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 // endAfter is the index just past the first `closer` in sql at or after `from`, or -1.
+// @implements SQL-1
 func endAfter(sql string, from int, closer string) int {
 	if at := strings.Index(sql[from:], closer); at >= 0 {
 		return from + at + len(closer)
@@ -793,6 +839,7 @@ func endAfter(sql string, from int, closer string) int {
 // escapeStringEnd is the index just past the `'` that closes the escape string (`E'…'`) whose content
 // starts at i, or -1: `\` escapes the next character and a doubled quote continues the string (unless nothing
 // closes it later, in which case the last doubled quote holds the closing one).
+// @implements SQL-1
 func escapeStringEnd(sql string, i int) int {
 	end := -1
 	for i < len(sql) {
@@ -814,6 +861,7 @@ func escapeStringEnd(sql string, i int) int {
 // textEnd is the index just past the text the character at i opens: a string, an escape string (`E'…'`), a
 // quoted name (in double quotes or backticks), a line or block comment or a dollar-quoted string
 // (`$tag$ … $tag$`). An opener that is never closed is an ordinary character: the scan resumes after it.
+// @implements SQL-1
 func textEnd(sql string, i int) int {
 	end := -1
 	switch c := sql[i]; c {
@@ -856,6 +904,7 @@ func textEnd(sql string, i int) int {
 // nextPlaceholder is the index of the first placeholder `?` of sql at or after `from` (0, or just past the
 // previous placeholder), or -1 — the ONE reading of which `?` is a placeholder and which is text ([textEnd]).
 // Port of the TS replacePlaceholders; conformance/vectors/placeholders.tsv holds what the runtimes agree on.
+// @implements SQL-1
 func nextPlaceholder(sql string, from int) int {
 	for i := from; ; {
 		at := strings.IndexAny(sql[i:], "?'\"`-/$")
@@ -872,10 +921,19 @@ func nextPlaceholder(sql string, from int) int {
 
 // renderPlaceholders rewrites each placeholder ([nextPlaceholder]) → the dialect placeholder form: PG
 // `$N`, MySQL/SQLite keep `?`.
+// @implements SQL-1, SQL-1-1
 func renderPlaceholders(sql, dialectName string) string {
 	if dialectName != "postgres" {
 		return sql
 	}
+	return dollarTexts.of(sql, toDollarPlaceholders)
+}
+
+// @implements SQL-1
+var dollarTexts textMemo[string]
+
+// @implements SQL-1, SQL-1-2
+func toDollarPlaceholders(sql string) string {
 	var out strings.Builder
 	start := 0
 	for n, at := 1, nextPlaceholder(sql, 0); at >= 0; n, at = n+1, nextPlaceholder(sql, start) {
@@ -886,14 +944,4 @@ func renderPlaceholders(sql, dialectName string) string {
 	}
 	out.WriteString(sql[start:])
 	return out.String()
-}
-
-// finalizeSQL runs the render-layer steps that can only happen once a statement's SQL text AND its
-// bound params are final (spec §8): resolve each deferred PG array-cast token from the array param
-// that fills it, then rewrite `?` → `$N`.
-func finalizeSQL(sql string, params []wire.WireValue, dialectName string) string {
-	if dialectName == "postgres" {
-		sql = resolvePgArrayCasts(sql, params)
-	}
-	return renderPlaceholders(sql, dialectName)
 }

@@ -1,14 +1,13 @@
 /**
- * litedbmodel v2 SCP — SELECT compile → `makeSQL`, reproducing the ORIGINAL
- * `DBModel._buildSelectSQL` text byte-for-byte (the internal builder `find()` uses):
+ * litedbmodel v2 SCP — SELECT compile → `makeSQL`, reproducing the text of
+ * `DBModel._buildSelectSQL` byte-for-byte (the internal builder `find()` uses):
  *
  *   [WITH <cte> AS (…) ]SELECT <cols> FROM <t>[ <join>][ WHERE <cond>]
  *     [ GROUP BY <group>][ ORDER BY <order>][ LIMIT <n>][ OFFSET <n>][ <row lock>][ <append>]
  *
- * A STATIC LIMIT/OFFSET is an INLINE literal (`LIMIT 10`), NOT a parameter — the original
- * inlines it (`sql += \` LIMIT ${options.limit}\``); reproduced here byte-for-byte. A page
- * whose POSITION is a runtime value binds instead ({@link BoundCount} → `LIMIT ?`), which is
- * the same `{sql, params}` bundle with one more `?`. The row-lock tail ({@link lockTail} —
+ * A LIMIT/OFFSET a declaration gives, and the LIMIT of `find()`, is an INLINE literal (`LIMIT 10`). Another runtime
+ * value, as the OFFSET of `find()`, is bound ({@link BoundCount} → `OFFSET ?`): the same
+ * `{sql, params}` bundle with one more `?`. The row-lock tail ({@link lockTail} —
  * ` FOR UPDATE` / ` FOR SHARE`), GROUP BY and the raw `append` tail are the original's exact
  * text. HAVING is carried through `append` (v1 core has no dedicated HAVING; the .rs-only
  * HAVING is not the PG anchor).
@@ -17,13 +16,16 @@
  * the tail's own bound counts (LIMIT then OFFSET) — the order their `?`s occupy in the text.
  */
 
-import type { ConditionObject } from '../../DBConditions';
+import { append } from '../../append';
+import { DBConditions, type ConditionObject } from '../../DBConditions';
 import { orderToString } from '../../Column';
 import type { OrderSpec } from '../../Column';
 import type { MakeSQL } from './makesql';
 import { formatterFor } from './compile';
-import { conditionsFor, type ColumnTypes } from './json-array';
+import type { ColumnTypes } from './json-array';
 import type { Dialect } from './handler';
+import type { SqlCastFormatter } from '../../DBValues';
+import { Unsupported } from '../unsupported';
 
 /**
  * A LIMIT / OFFSET count BOUND as a parameter (` LIMIT ?`) instead of inlined (` LIMIT 10`).
@@ -33,16 +35,26 @@ import type { Dialect } from './handler';
  * A caller that has no VALUE yet (the emitter, which binds a method PARAMETER) passes its parameter
  * sentinel here and reads it back out of `params`.
  */
+// @implements COND-3
 export interface BoundCount {
   bind: unknown;
 }
 
+/** A page count as a parameter: only one {@link pageCountText} takes. */
+// @implements COND-3
+export function boundCount(clause: 'LIMIT' | 'OFFSET', value: number): BoundCount {
+  pageCountText(clause, value);
+  return { bind: value };
+}
+
 /** Structural guard: a bound count is the `{bind}` wrapper; a static one is a plain number. */
+// @implements COND-3
 function isBoundCount(c: number | BoundCount): c is BoundCount {
   return typeof c === 'object' && c !== null && 'bind' in c;
 }
 
 /** The row-lock request a SELECT carries: an EXCLUSIVE (`FOR UPDATE`) or a SHARED (`FOR SHARE`) lock. */
+// @implements CRUD-9
 export interface RowLockOptions {
   /** Lock the selected rows EXCLUSIVELY — no other tx may read-for-update or write them. */
   forUpdate?: boolean;
@@ -54,8 +66,9 @@ export interface RowLockOptions {
  * A page count rendered INLINE as `LIMIT` / `OFFSET` text. The text becomes part of the statement, so
  * only a non-negative safe integer may reach it: a request value is a string at run time whatever the
  * `number` type says, and `limit: "1; DELETE …"` was spliced into the SQL and ran (#356). The ONE rule
- * for every inline page count — the SCP page tail here and v1 `DBModel` select builders.
+ * for every page count: one written in the text, and one that is a parameter ({@link boundCount}).
  */
+// @implements COND-3, SEC-1
 export function pageCountText(clause: 'LIMIT' | 'OFFSET', value: unknown): string {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
     throw new TypeError(`${clause} must be a non-negative integer (got ${typeof value})`);
@@ -72,26 +85,57 @@ export function pageCountText(clause: 'LIMIT' | 'OFFSET', value: unknown): strin
  * form, so requesting both is a hard error rather than a silent precedence (fail-closed — a caller
  * that asked for a share lock must never silently get an exclusive one, or vice versa).
  *
- * SQLite parses NEITHER clause (they are the PG / MySQL locking clauses; SQLite serializes writers
- * at the connection level instead), so a locking read is a PG / MySQL feature — the same split the
- * ` FOR UPDATE` tail has always had, and the reason the SQLite conformance twin omits it.
+ * SQLite parses NEITHER clause: there the lock is a statement of its own, {@link lockStatement}.
  */
-export function lockTail(opts: RowLockOptions): string {
+// @implements CRUD-9
+export function lockTail(opts: RowLockOptions, dialect: () => Dialect): string {
   if (opts.forUpdate && opts.forShare) {
-    throw new Error(
+    throw new Unsupported(
       `scp select: 'forUpdate' and 'forShare' are mutually exclusive row locks — a SELECT locks its ` +
         `rows either EXCLUSIVELY (FOR UPDATE) or SHARED (FOR SHARE), never both. Pick one.`,
     );
   }
-  if (opts.forUpdate) return ' FOR UPDATE';
-  if (opts.forShare) return ' FOR SHARE';
-  return '';
+  if ((!opts.forUpdate && !opts.forShare) || dialect() === 'sqlite') return '';
+  return opts.forUpdate ? ' FOR UPDATE' : ' FOR SHARE';
+}
+
+/**
+ * What a read that asks for a lock runs before it on SQLite, in a transaction: the table the model writes to loses no row, and
+ * the transaction has the one lock for the writes to the database until it ends. `undefined`: nothing runs.
+ *
+ * A read `from` a query (the QUERY of a model, a `cte`, a subquery) fails: a database takes the lock clause of a statement for
+ * the tables the statement itself reads, so that the rows of the query would be left unlocked, without an error. It is told by
+ * the first word of `from`.
+ */
+// @implements CRUD-9
+export function lockStatement(opts: RowLockOptions, dialect: () => Dialect, model: LockedModel, from: string, cte?: string): string | undefined {
+  if (!opts.forUpdate && !opts.forShare) return undefined;
+  const [table] = from.trim().split(/\s/, 1);
+  const query = model._resolveQuery() !== null;
+  if (table.startsWith('(') || table === cte || (query && table === model.getCTEAlias())) {
+    throw new Unsupported(
+      `${model.name}: forUpdate and forShare lock the rows of a table, and this read is of a query (a QUERY, a cte or a subquery), whose rows they would leave unlocked. ` +
+        'Lock the rows first by a model of the table itself, or write FOR UPDATE in the SQL of the query',
+    );
+  }
+  return dialect() === 'sqlite' ? `DELETE FROM ${query ? table : model.getUpdateTableName()} WHERE 0` : undefined;
+}
+
+// @implements CRUD-9
+export interface LockedModel {
+  readonly name: string;
+  _resolveQuery(): unknown;
+  getCTEAlias(): string;
+  getUpdateTableName(): string;
 }
 
 /** SELECT descriptor — mirrors the fields `_buildSelectSQL` reads from `SelectOptions`. */
+// @implements MODEL-2, COND-3, QM-1
 export interface SelectDesc extends RowLockOptions {
   dialect: Dialect;
   tableName: string;
+  /** What is read, when it is more than the table: the table, and what it is joined with. Its params are `joinParams`. */
+  from?: string;
   /** SELECT column list (an explicit `options.select`). Empty/absent → falls back to {@link selectColumn}. */
   select?: string;
   /**
@@ -102,8 +146,12 @@ export interface SelectDesc extends RowLockOptions {
    */
   selectColumn?: string;
   conditions?: ConditionObject;
+  /** The table of the model is joined with others: the columns of a key are written with it. */
+  readonly joined?: boolean;
   /** The DECLARED types of the columns `conditions` names — types a MySQL IN-list element (#376). */
   columnTypes?: ColumnTypes;
+  /** How the values of `conditions` are written. Default: of `columnTypes`. */
+  formatter?: SqlCastFormatter;
   join?: string;
   joinParams?: unknown[];
   cte?: { name: string; sql: string; params: unknown[] };
@@ -125,6 +173,7 @@ export interface SelectDesc extends RowLockOptions {
  * by scanning the finished statement — a scan that cannot tell a nested statement's tail keyword from the
  * outer one's (#198) and cannot count a quoted `?` the way the placeholder render does (#202).
  */
+// @implements GEN-15, COND-6
 export interface SelectBundle extends MakeSQL {
   /** The statement UP TO the end of its WHERE region — where a dynamic clause joins. */
   readonly head: string;
@@ -143,24 +192,24 @@ export interface SelectBundle extends MakeSQL {
 }
 
 /**
- * Compile a SELECT to a `makeSQL` bundle, byte-identical to `_buildSelectSQL`.
+ * Compile a SELECT to a `makeSQL` bundle, byte-identical to `_buildSelectSQL` where its counts are bound.
  * Empty WHERE ⇒ no ` WHERE` (matches the original's `if (whereClause)` guard).
  */
+// @implements MODEL-2, COND-3, QM-1, GEN-15
 export function compileSelect(desc: SelectDesc): SelectBundle {
   const headParams: unknown[] = [];
   const selectCols = desc.select || (desc.selectColumn ?? '*');
-  const formatter = formatterFor(desc.dialect);
 
   // Param order (matches SQL order): CTE params → JOIN params → WHERE params.
-  if (desc.cte?.params && desc.cte.params.length > 0) headParams.push(...desc.cte.params);
-  if (desc.joinParams && desc.joinParams.length > 0) headParams.push(...desc.joinParams);
+  if (desc.cte?.params && desc.cte.params.length > 0) append(headParams, desc.cte.params);
+  if (desc.joinParams && desc.joinParams.length > 0) append(headParams, desc.joinParams);
 
-  const whereClause = conditionsFor(desc.conditions ?? {}, desc.dialect, desc.columnTypes).compile(headParams, formatter);
+  const whereClause = new DBConditions(desc.conditions ?? {}).compile(headParams, desc.formatter ?? formatterFor(desc.dialect, desc.tableName, desc.columnTypes, desc.cte?.name === desc.tableName, desc.joined));
 
   let head = '';
   if (desc.cte) head = `WITH ${desc.cte.name} AS (${desc.cte.sql}) `;
 
-  head += `SELECT ${selectCols} FROM ${desc.tableName}`;
+  head += `SELECT ${selectCols} FROM ${desc.from ?? desc.tableName}`;
   if (desc.join) head += ` ${desc.join}`;
   if (whereClause) head += ` WHERE ${whereClause}`;
 
@@ -168,7 +217,7 @@ export function compileSelect(desc: SelectDesc): SelectBundle {
   if (desc.group) tail += ` GROUP BY ${desc.group}`;
 
   const orderClause =
-    typeof desc.order === 'string' ? desc.order : orderToString(desc.order);
+    orderToString(desc.order, () => desc.dialect);
   if (orderClause) tail += ` ORDER BY ${orderClause}`;
 
   // The page tail: a static count is the original's inline literal; a bound one emits `?` and joins
@@ -181,7 +230,7 @@ export function compileSelect(desc: SelectDesc): SelectBundle {
   };
   if (desc.limit !== undefined) tail += ` LIMIT ${count('LIMIT', desc.limit)}`;
   if (desc.offset !== undefined) tail += ` OFFSET ${count('OFFSET', desc.offset)}`;
-  tail += lockTail(desc);
+  tail += lockTail(desc, () => desc.dialect);
   if (desc.append) tail += ` ${desc.append}`;
 
   return { sql: head + tail, params: [...headParams, ...tailParams], head, headParams, tail, tailParams, lead: whereClause ? 'AND' : 'WHERE' };

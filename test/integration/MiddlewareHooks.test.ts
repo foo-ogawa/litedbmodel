@@ -21,19 +21,9 @@
  */
 
 import 'reflect-metadata';
-import { describe, it, expect, beforeAll, afterAll, beforeEach, aroundEach } from 'vitest';
-import {
-  DBModel,
-  model,
-  column,
-  hasMany,
-  belongsTo,
-  hasOne,
-  createRelationContext,
-  closeAllPools,
-  type ColumnsOf,
-  type DBConfig,
-} from '../../src';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, aroundEach } from 'vitest';
+import { DBModel, model, column, hasMany, belongsTo, hasOne, closeAllPools, type ColumnsOf, type DBConfig } from '../../src';
+import { createRelationContext } from '../helpers/relations';
 import { Middleware } from '../../src';
 
 // Each test is one request: middleware instances live in the Middleware.run scope around it.
@@ -124,14 +114,10 @@ const testConfig: DBConfig = {
 // Test Models
 // ============================================
 
-// Forward declarations for circular references
-let User: typeof UserModel & ColumnsOf<UserModel>;
-let Post: typeof PostModel & ColumnsOf<PostModel>;
-let Profile: typeof ProfileModel & ColumnsOf<ProfileModel>;
-
+// The models refer to each other in relation thunks, which run only after all of them are declared.
 @model('mw_users')
 class UserModel extends DBModel {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.text() name?: string;
 
   @hasMany(() => [User.id, Post.user_id])
@@ -140,34 +126,35 @@ class UserModel extends DBModel {
   @hasOne(() => [User.id, Profile.user_id])
   declare profile: Promise<typeof ProfileModel | null>;
 }
-User = UserModel as typeof UserModel & ColumnsOf<UserModel>;
+const User = UserModel as typeof UserModel & ColumnsOf<UserModel>;
 
 @model('mw_posts')
 class PostModel extends DBModel {
-  @column.number({ primaryKey: true }) id?: number;
-  @column.number() user_id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
+  @column.bigint() user_id?: bigint;
   @column.text() title?: string;
 
   @belongsTo(() => [Post.user_id, User.id])
   declare author: Promise<typeof UserModel | null>;
 }
-Post = PostModel as typeof PostModel & ColumnsOf<PostModel>;
+const Post = PostModel as typeof PostModel & ColumnsOf<PostModel>;
 
 @model('mw_profiles')
 class ProfileModel extends DBModel {
-  @column.number({ primaryKey: true }) id?: number;
-  @column.number() user_id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
+  @column.bigint() user_id?: bigint;
   @column.text() bio?: string;
 
   @belongsTo(() => [Profile.user_id, User.id])
   declare user: Promise<typeof UserModel | null>;
 }
-Profile = ProfileModel as typeof ProfileModel & ColumnsOf<ProfileModel>;
+const Profile = ProfileModel as typeof ProfileModel & ColumnsOf<ProfileModel>;
 
 // ============================================
 // Tests
 // ============================================
 
+// @verifies MW-1-01, MW-3-01
 describe('Middleware Hook Verification', () => {
   let unregister: () => void;
 
@@ -262,7 +249,8 @@ describe('Middleware Hook Verification', () => {
       await DBModel.transaction(async () => {
         await User.create([[User.name, 'Test User']]);
       });
-      expect(getCalls()).toEqual(['create', 'execute']);
+      // The BEGIN and the COMMIT of the transaction pass execute too
+      expect(getCalls()).toEqual(['execute', 'create', 'execute', 'execute']);
     });
 
     it('createMany: should call createMany → execute', async () => {
@@ -272,14 +260,16 @@ describe('Middleware Hook Verification', () => {
           [[User.name, 'User 2']],
         ]);
       });
-      expect(getCalls()).toEqual(['createMany', 'execute']);
+      // The BEGIN and the COMMIT of the transaction pass execute too
+      expect(getCalls()).toEqual(['execute', 'createMany', 'execute', 'execute']);
     });
 
     it('update: should call update → execute', async () => {
       await DBModel.transaction(async () => {
         await User.update([[User.id, 1]], [[User.name, 'Updated']]);
       });
-      expect(getCalls()).toEqual(['update', 'execute']);
+      // The BEGIN and the COMMIT of the transaction pass execute too
+      expect(getCalls()).toEqual(['execute', 'update', 'execute', 'execute']);
     });
 
     it('updateMany: should call updateMany → execute', async () => {
@@ -291,14 +281,16 @@ describe('Middleware Hook Verification', () => {
         ], { keyColumns: User.id });
       });
       // updateMany hook is called once, then a single execute (batch update)
-      expect(getCalls()).toEqual(['updateMany', 'execute']);
+      // The BEGIN and the COMMIT of the transaction pass execute too
+      expect(getCalls()).toEqual(['execute', 'updateMany', 'execute', 'execute']);
     });
 
     it('delete: should call delete → execute', async () => {
       await DBModel.transaction(async () => {
         await User.delete([[User.id, 999]]);
       });
-      expect(getCalls()).toEqual(['delete', 'execute']);
+      // The BEGIN and the COMMIT of the transaction pass execute too
+      expect(getCalls()).toEqual(['execute', 'delete', 'execute', 'execute']);
     });
   });
 
@@ -315,8 +307,8 @@ describe('Middleware Hook Verification', () => {
   });
 
   describe('Relation loading (bypasses method-level, uses query)', () => {
-    let userId: number;
-    let postId: number;
+    let userId: bigint;
+    let postId: bigint;
 
     beforeAll(async () => {
       // Clear and create test data in a transaction
@@ -329,13 +321,13 @@ describe('Middleware Hook Verification', () => {
         
         // Use returning: true to get the inserted ID
         const userResult = await User.create([[User.name, 'Relation Test User']], { returning: true });
-        userId = (userResult!.values as unknown[][])[0][0] as number;
+        userId = (userResult!.values as unknown[][])[0][0] as bigint;
         
         const postResult = await Post.create([
           [Post.user_id, userId],
           [Post.title, 'Test Post'],
         ], { returning: true });
-        postId = (postResult!.values as unknown[][])[0][0] as number;
+        postId = (postResult!.values as unknown[][])[0][0] as bigint;
         
         await Profile.create([
           [Profile.user_id, userId],
@@ -421,6 +413,54 @@ describe('Middleware Hook Verification', () => {
         unregister1();
         unregister2();
       }
+    });
+  });
+
+  describe('The statements of DBModel.transaction', () => {
+    let refused = '';
+    const seen: string[] = [];
+    const Seen = DBModel.createMiddleware({
+      execute: async function(next, sql, params) {
+        seen.push(sql);
+        if (sql === refused) throw new Error(`refused ${sql}`);
+        return next(sql, params);
+      },
+    });
+    let off: () => void = () => undefined;
+    beforeEach(() => {
+      refused = '';
+      seen.length = 0;
+      off = DBModel.use(Seen);
+    });
+    afterEach(() => off());
+
+    // @verifies CRUD-4-1
+    it('execute is given BEGIN, the statements of the transaction and COMMIT', async () => {
+      await DBModel.transaction(() => User.create([[User.name, 'In a transaction']]));
+      expect(seen).toHaveLength(3);
+      expect([seen[0], seen[2]]).toEqual(['BEGIN', 'COMMIT']);
+      expect(seen[1]).toMatch(/^INSERT INTO mw_users /);
+    });
+
+    // @verifies CRUD-4-1
+    it('execute is given the ROLLBACK, and what it throws at BEGIN or COMMIT fails the transaction', async () => {
+      const name = 'Refused';
+      const insert = () => User.create([[User.name, name]]);
+      await expect(DBModel.transaction(async () => { await insert(); throw new Error('body'); })).rejects.toThrow('body');
+      expect(seen.map((s) => s.split(' ')[0])).toEqual(['BEGIN', 'INSERT', 'ROLLBACK']);
+      seen.length = 0;
+      await DBModel.transaction(insert, { rollbackOnly: true });
+      expect(seen.map((s) => s.split(' ')[0])).toEqual(['BEGIN', 'INSERT', 'ROLLBACK']);
+      seen.length = 0;
+      refused = 'BEGIN';
+      await expect(DBModel.transaction(insert, { retryOnError: false })).rejects.toThrow('refused BEGIN');
+      expect(seen).toEqual(['BEGIN']);
+      seen.length = 0;
+      refused = 'COMMIT';
+      await expect(DBModel.transaction(insert, { retryOnError: false })).rejects.toThrow('refused COMMIT');
+      expect(seen.map((s) => s.split(' ')[0])).toEqual(['BEGIN', 'INSERT', 'COMMIT', 'ROLLBACK']);
+      off();
+      expect(await User.count([[User.name, name]])).toBe(0);
     });
   });
 });

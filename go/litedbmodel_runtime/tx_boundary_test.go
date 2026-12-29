@@ -240,6 +240,7 @@ func openRec(t *testing.T, dsn string) (*sql.DB, *recSink) {
 
 // ── tx_options.go contract-shape unit tests (mirror tx_options.rs tests) ───────
 
+// @verifies TX-10
 func TestDefaultsMatchThePhaseBContract(t *testing.T) {
 	o := DefaultTransactionOptions()
 	if !o.RetryOnError || o.RetryLimit != 3 || o.RetryDurationMs != 200 || o.RollbackOnly || o.Isolation != IsolationNone {
@@ -247,6 +248,7 @@ func TestDefaultsMatchThePhaseBContract(t *testing.T) {
 	}
 }
 
+// @verifies TX-10-1
 func TestBeginStatementsPerDialect(t *testing.T) {
 	cases := []struct {
 		dialect string
@@ -259,7 +261,7 @@ func TestBeginStatementsPerDialect(t *testing.T) {
 		{"mysql", IsolationNone, []string{"BEGIN"}},
 	}
 	for _, c := range cases {
-		got, err := BeginStatements(c.dialect, c.iso)
+		got, err := beginStatements(c.dialect, c.iso)
 		if err != nil {
 			t.Fatalf("%s/%d: %v", c.dialect, c.iso, err)
 		}
@@ -269,64 +271,46 @@ func TestBeginStatementsPerDialect(t *testing.T) {
 	}
 }
 
+// @verifies TX-10-1
 func TestSqliteIsolationIsAHardError(t *testing.T) {
-	if _, err := BeginStatements("sqlite", IsolationSerializable); err == nil {
+	if _, err := beginStatements("sqlite", IsolationSerializable); err == nil {
 		t.Errorf("sqlite + isolation must be a hard error")
 	}
-	got, err := BeginStatements("sqlite", IsolationNone)
+	got, err := beginStatements("sqlite", IsolationNone)
 	if err != nil || fmt.Sprint(got) != fmt.Sprint([]string{"BEGIN"}) {
 		t.Errorf("sqlite bare BEGIN: got %v err %v", got, err)
 	}
-	// The prelude form too.
-	if _, _, err := isolationPrelude("sqlite", IsolationRepeatableRead); err == nil {
-		t.Errorf("isolationPrelude sqlite + isolation must be a hard error")
-	}
 }
 
-func TestIsolationPreludeSplit(t *testing.T) {
-	// PG SET runs post-BEGIN; MySQL SET runs pre-BEGIN.
-	b, a, _ := isolationPrelude("postgres", IsolationSerializable)
-	if len(b) != 0 || fmt.Sprint(a) != fmt.Sprint([]string{"SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"}) {
-		t.Errorf("pg prelude: before=%v after=%v", b, a)
-	}
-	b, a, _ = isolationPrelude("mysql", IsolationReadCommitted)
-	if fmt.Sprint(b) != fmt.Sprint([]string{"SET TRANSACTION ISOLATION LEVEL READ COMMITTED"}) || len(a) != 0 {
-		t.Errorf("mysql prelude: before=%v after=%v", b, a)
-	}
-	b, a, _ = isolationPrelude("postgres", IsolationNone)
-	if len(b) != 0 || len(a) != 0 {
-		t.Errorf("none prelude must be empty: before=%v after=%v", b, a)
-	}
-}
-
+// @verifies TX-14
 func TestRetryableClassification(t *testing.T) {
 	// Typed PG serialization / deadlock codes (via errors.As on *pgconn.PgError).
-	if !IsRetryableTxError(&pgconn.PgError{Code: "40001", Message: "serialize"}) {
+	if !isRetryableTxError(&pgconn.PgError{Code: "40001", Message: "serialize"}) {
 		t.Errorf("PG 40001 must be retryable")
 	}
-	if !IsRetryableTxError(&pgconn.PgError{Code: "40P01", Message: "deadlock"}) {
+	if !isRetryableTxError(&pgconn.PgError{Code: "40P01", Message: "deadlock"}) {
 		t.Errorf("PG 40P01 must be retryable")
 	}
 	// Typed MySQL deadlock / lock-wait errno (via *mysql.MySQLError).
-	if !IsRetryableTxError(&gomysql.MySQLError{Number: 1213, Message: "Deadlock found"}) {
+	if !isRetryableTxError(&gomysql.MySQLError{Number: 1213, Message: "Deadlock found"}) {
 		t.Errorf("MySQL 1213 must be retryable")
 	}
-	if !IsRetryableTxError(&gomysql.MySQLError{Number: 1205, Message: "Lock wait timeout"}) {
+	if !isRetryableTxError(&gomysql.MySQLError{Number: 1205, Message: "Lock wait timeout"}) {
 		t.Errorf("MySQL 1205 must be retryable")
 	}
-	// String fallback (a re-surfaced SqlFailure whose Msg embeds the code text).
-	if !IsRetryableTxError(&SqlFailure{Kind: KindDriverError, Policy: "fail", Msg: "could not serialize access due to concurrent update (SQLSTATE 40001)"}) {
+	// String fallback (a re-surfaced SqlFailure without a number, read by its phrasing).
+	if !isRetryableTxError(&SqlFailure{Kind: KindDriverError, Policy: "fail", Msg: "could not serialize access due to concurrent update (SQLSTATE 40001)"}) {
 		t.Errorf("SQLSTATE-40001 message must be retryable")
 	}
 	// Connection error → retryable.
-	if !IsRetryableTxError(errors.New("Connection terminated unexpectedly")) {
+	if !isRetryableTxError(errors.New("Connection terminated unexpectedly")) {
 		t.Errorf("connection error must be retryable")
 	}
 	// A data conflict is NOT retryable.
-	if IsRetryableTxError(&pgconn.PgError{Code: "23505", Message: "duplicate key"}) {
+	if isRetryableTxError(&pgconn.PgError{Code: "23505", Message: "duplicate key"}) {
 		t.Errorf("PG 23505 (unique) must NOT be retryable")
 	}
-	if IsRetryableTxError(errors.New("some unrelated driver error")) {
+	if isRetryableTxError(errors.New("some unrelated driver error")) {
 		t.Errorf("unrelated error must NOT be retryable")
 	}
 }
@@ -335,6 +319,7 @@ func TestRetryableClassification(t *testing.T) {
 // driver error; SqlFailure.Unwrap() re-exposes it) — the regression guard against the errors.As block
 // silently rotting into dead code. With the string fallback DISABLED, a mapped *pgconn.PgError /
 // *mysql.MySQLError must STILL classify as retryable purely via errors.As on the wrapped error.
+// @verifies TX-14
 func TestTypedRetryablePathReachableThroughMappedFailure(t *testing.T) {
 	// mapSqliteError treats a non-SQLite error as a live-DB error and wraps it (wrapped: err).
 	pgMapped := mapSqliteError(&pgconn.PgError{Code: "40001", Message: "could not serialize"})
@@ -350,35 +335,84 @@ func TestTypedRetryablePathReachableThroughMappedFailure(t *testing.T) {
 		t.Fatalf("mapped MySQL failure must expose the concrete *mysql.MySQLError via Unwrap(): got %v", my)
 	}
 
-	// With the STRING fallback disabled, the TYPED path alone must classify the MAPPED failures as
-	// retryable — proving the typed extraction is load-bearing, not dead code behind string matching.
-	disableRetryStringFallback = true
-	defer func() { disableRetryStringFallback = false }()
-	if !IsRetryableTxError(error(pgMapped)) {
-		t.Errorf("mapped PG 40001 must be retryable via the TYPED path alone (string fallback disabled)")
+	// A mapped failure is decided by its number: 40001 / 1213 are retryable, and a 1062 / 23505 is
+	// NOT, even when its text reads like a deadlock (the text is not read for a numbered failure).
+	if !isRetryableTxError(error(pgMapped)) {
+		t.Errorf("mapped PG 40001 must be retryable by its number")
 	}
-	if !IsRetryableTxError(error(myMapped)) {
-		t.Errorf("mapped MySQL 1213 must be retryable via the TYPED path alone (string fallback disabled)")
+	if !isRetryableTxError(error(myMapped)) {
+		t.Errorf("mapped MySQL 1213 must be retryable by its number")
 	}
-	// A mapped non-retryable code must NOT be retryable even via the typed path.
-	if IsRetryableTxError(error(mapSqliteError(&pgconn.PgError{Code: "23505", Message: "unique"}))) {
+	if isRetryableTxError(error(mapSqliteError(&pgconn.PgError{Code: "23505", Message: "unique (deadlock detected)"}))) {
 		t.Errorf("mapped PG 23505 (unique) must NOT be retryable")
+	}
+	dup := mapSqliteError(&gomysql.MySQLError{Number: 1062, Message: "Duplicate entry 'Deadlock found 1213' for key 'users.email'"})
+	if isRetryableTxError(error(dup)) {
+		t.Errorf("mapped MySQL 1062 must NOT be retryable, whatever its text")
+	}
+	if !IsConnectionError(mapSqliteError(&gomysql.MySQLError{Number: 4031, Message: "The client was disconnected by the server because of inactivity."})) {
+		t.Errorf("MySQL 4031 must be a connection error")
+	}
+	if IsConnectionError(error(mapSqliteError(&gomysql.MySQLError{Number: 1062, Message: "Duplicate entry 'connection closed'"}))) {
+		t.Errorf("mapped MySQL 1062 must NOT be a connection error, whatever its text")
 	}
 }
 
+// The kind of a PostgreSQL / MySQL failure comes from its number, and its message is the driver's.
+// @verifies TX-14
+func TestMapSqliteErrorKindsLiveDbFailuresByNumber(t *testing.T) {
+	cases := []struct {
+		err  error
+		kind SqlFailureKind
+	}{
+		{&pgconn.PgError{Code: "23505", Message: "duplicate key value violates unique constraint \"u\""}, KindConstraintViolation},
+		{&pgconn.PgError{Code: "23503", Message: "insert or update violates foreign key constraint"}, KindForeignKeyViolation},
+		{&pgconn.PgError{Code: "40001", Message: "could not serialize access"}, KindRetryable},
+		{&pgconn.PgError{Code: "42P01", Message: "relation does not exist"}, KindDriverError},
+		{&gomysql.MySQLError{Number: 1062, Message: "Duplicate entry '1' for key 'PRIMARY'"}, KindConstraintViolation},
+		{&gomysql.MySQLError{Number: 1452, Message: "Cannot add or update a child row"}, KindForeignKeyViolation},
+		{&gomysql.MySQLError{Number: 1213, Message: "Deadlock found"}, KindRetryable},
+	}
+	for _, c := range cases {
+		f := mapSqliteError(c.err)
+		if f.Kind != c.kind {
+			t.Errorf("%v: kind = %q, want %q", c.err, f.Kind, c.kind)
+		}
+		if want := c.err.Error(); f.Msg != want {
+			t.Errorf("message = %q, want %q", f.Msg, want)
+		}
+	}
+}
+
+// A failure without a number is decided by the phrasing of its text, never by the digits in it.
+// @verifies TX-14
+func TestFailureWithoutANumberIsNotRetriedForTheDigitsInItsText(t *testing.T) {
+	for _, m := range []string{
+		"Duplicate entry '1213' for key 'users.code'",
+		"Duplicate entry '1205' for key 'users.code'",
+		"value 40001 is out of range",
+		"no row with code 40P01",
+	} {
+		if isRetryableTxError(errors.New(m)) {
+			t.Errorf("%q must NOT be retryable", m)
+		}
+	}
+}
+
+// @verifies TX-9-01, RW-3
 func TestGuardOrderReadOnlyFirst(t *testing.T) {
 	// Read-only is rejected FIRST (more specific), even with no active tx.
-	e := CheckWriteAllowed("INSERT", "users", false, true)
+	e := checkWriteAllowed("INSERT", "users", false, true)
 	if f, ok := e.(*SqlFailure); !ok || f.Kind != "write_in_read_only_context" {
 		t.Errorf("read-only must be rejected first: %v", e)
 	}
 	// No active tx (not read-only) → outside-transaction.
-	e = CheckWriteAllowed("INSERT", "users", false, false)
+	e = checkWriteAllowed("INSERT", "users", false, false)
 	if f, ok := e.(*SqlFailure); !ok || f.Kind != "write_outside_transaction" {
 		t.Errorf("no tx must be outside-transaction: %v", e)
 	}
 	// Inside a tx (not read-only) → allowed.
-	if e := CheckWriteAllowed("INSERT", "users", true, false); e != nil {
+	if e := checkWriteAllowed("INSERT", "users", true, false); e != nil {
 		t.Errorf("inside a tx must be allowed: %v", e)
 	}
 }
@@ -387,17 +421,19 @@ func TestGuardOrderReadOnlyFirst(t *testing.T) {
 
 // N ops inside ONE Transaction() boundary ⇒ exactly ONE BeginTx + ONE Commit on ONE *sql.Tx (the
 // ambient JOIN — the second op does NOT open its own BEGIN/COMMIT).
-func TestTransactionBoundaryOneBeginOneCommitForNOps(t *testing.T) {
+// @verifies GEN-3-01, TX-10-2, FR-007-01
+func TestTransactionBoundaryOneBeginOneCommitForNOps_sqlite(t *testing.T) {
 	db, sink := openRec(t, "file:txb1?mode=memory&cache=shared")
 	defer db.Close()
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	_, err := Transaction(ctx, "sqlite", DefaultTransactionOptions(), func(txCtx *ExecutionContext) (int, error) {
-		if _, err := RunGuarded(txCtx, "INSERT INTO t (id, v) VALUES (?, ?)", []any{int64(2), "b"}, "INSERT", "t"); err != nil {
+		if _, err := seamRunGuarded(txCtx, "INSERT INTO t (id, v) VALUES (?, ?)", []any{int64(2), "b"}, "INSERT", "t"); err != nil {
 			return 0, err
 		}
 		// A "nested" Transaction (as a joined write would do) must NOT open a new BeginTx.
 		return Transaction(txCtx, "sqlite", DefaultTransactionOptions(), func(inner *ExecutionContext) (int, error) {
-			if _, err := RunGuarded(inner, "INSERT INTO t (id, v) VALUES (?, ?)", []any{int64(3), "c"}, "INSERT", "t"); err != nil {
+			if _, err := seamRunGuarded(inner, "INSERT INTO t (id, v) VALUES (?, ?)", []any{int64(3), "c"}, "INSERT", "t"); err != nil {
 				return 0, err
 			}
 			return 9, nil
@@ -413,7 +449,7 @@ func TestTransactionBoundaryOneBeginOneCommitForNOps(t *testing.T) {
 		t.Errorf("N ops in one boundary must be ONE BEGIN + ONE COMMIT on ONE owned conn: begins=%d commits=%d rolls=%d", begins, commits, rolls)
 	}
 	// Both rows committed together.
-	rows, _ := Execute(ctx, "SELECT id FROM t WHERE id IN (2,3)", nil, ReadIntent())
+	rows, _ := seamExecute(ctx, "SELECT id FROM t WHERE id IN (2,3)", nil, readIntent())
 	if len(rows) != 2 {
 		t.Errorf("both ops committed together, want 2 rows got %d", len(rows))
 	}
@@ -421,16 +457,18 @@ func TestTransactionBoundaryOneBeginOneCommitForNOps(t *testing.T) {
 
 // A failing op inside the boundary ⇒ ONE BeginTx + ONE Rollback, zero Commit; the earlier op's row is
 // part of the SAME physical tx (rolled back with it) — opA rolls back when opB fails.
-func TestTransactionBodyErrorRollsBackTheWholeTx(t *testing.T) {
+// @verifies GEN-3-01, FR-007-01
+func TestTransactionBodyErrorRollsBackTheWholeTx_sqlite(t *testing.T) {
 	db, sink := openRec(t, "file:txb2?mode=memory&cache=shared")
 	defer db.Close()
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	_, err := Transaction(ctx, "sqlite", DefaultTransactionOptions(), func(txCtx *ExecutionContext) (int, error) {
-		if _, err := RunGuarded(txCtx, "INSERT INTO t (id, v) VALUES (?, ?)", []any{int64(2), "b"}, "INSERT", "t"); err != nil {
+		if _, err := seamRunGuarded(txCtx, "INSERT INTO t (id, v) VALUES (?, ?)", []any{int64(2), "b"}, "INSERT", "t"); err != nil {
 			return 0, err
 		}
 		// opB collides on the PK (id=1 pre-seeded) → whole-tx error.
-		if _, err := RunGuarded(txCtx, "INSERT INTO t (id, v) VALUES (?, ?)", []any{int64(1), "dup"}, "INSERT", "t"); err != nil {
+		if _, err := seamRunGuarded(txCtx, "INSERT INTO t (id, v) VALUES (?, ?)", []any{int64(1), "dup"}, "INSERT", "t"); err != nil {
 			return 0, err
 		}
 		return 0, nil
@@ -444,7 +482,7 @@ func TestTransactionBodyErrorRollsBackTheWholeTx(t *testing.T) {
 		t.Errorf("body error ⇒ ONE BEGIN + ONE ROLLBACK + zero COMMIT: begins=%d commits=%d rolls=%d", begins, commits, rolls)
 	}
 	// opA (id=2) must be rolled back with the whole tx.
-	rows, _ := Execute(ctx, "SELECT id FROM t WHERE id = ?", []any{int64(2)}, ReadIntent())
+	rows, _ := seamExecute(ctx, "SELECT id FROM t WHERE id = ?", []any{int64(2)}, readIntent())
 	if len(rows) != 0 {
 		t.Errorf("opA (id=2) must be rolled back when opB fails, got %d rows", len(rows))
 	}
@@ -455,14 +493,15 @@ func TestTransactionBodyErrorRollsBackTheWholeTx(t *testing.T) {
 // open, so the next request on that pooled connection read the panicked request's uncommitted write
 // (and on MySQL its own BEGIN then committed it). Both acquisition paths are covered: the primary db's
 // *sql.Conn and a routed [SQLDBPool]. One pooled connection, so "the next request" is that connection.
+// @verifies TX-4, TX-15
 func TestTransactionPanickingBodyRollsBackBeforeTheConnectionIsReused(t *testing.T) {
 	for _, leg := range []struct {
 		name string
 		ctx  func(db *sql.DB) *ExecutionContext
 	}{
-		{"primary-db", func(db *sql.DB) *ExecutionContext { return ContextForDB(db) }},
+		{"primary-db", func(db *sql.DB) *ExecutionContext { return testCtxDB(db) }},
 		{"routed", func(db *sql.DB) *ExecutionContext {
-			return ContextForRouting(RoutingConfig{Registry: SingleDefaultRegistry(NewSQLDBPool(db, defaultConnectTimeoutMillis)), Sticky: NewWriterStickyClock(StickyOptions{UseWriterAfterTransaction: boolPtr(false)})}, nil)
+			return testCtxRouting(RoutingConfig{registry: singleDefaultRegistry(NewSQLDBPool(db, defaultConnectTimeoutMillis))}, nil)
 		}},
 	} {
 		t.Run(leg.name, func(t *testing.T) {
@@ -476,7 +515,7 @@ func TestTransactionPanickingBodyRollsBackBeforeTheConnectionIsReused(t *testing
 					}
 				}()
 				_, _ = Transaction(ctx, "sqlite", DefaultTransactionOptions(), func(txCtx *ExecutionContext) (int, error) {
-					if _, err := RunGuarded(txCtx, "INSERT INTO t (id, v) VALUES (?, ?)", []any{int64(2), "b"}, "INSERT", "t"); err != nil {
+					if _, err := seamRunGuarded(txCtx, "INSERT INTO t (id, v) VALUES (?, ?)", []any{int64(2), "b"}, "INSERT", "t"); err != nil {
 						return 0, err
 					}
 					panic("body panicked")
@@ -486,7 +525,7 @@ func TestTransactionPanickingBodyRollsBackBeforeTheConnectionIsReused(t *testing
 				t.Errorf("panicking body ⇒ ONE BEGIN + ONE ROLLBACK + zero COMMIT: begins=%d commits=%d rolls=%d", begins, commits, rolls)
 			}
 			// The next request on the (only) pooled connection must not see the aborted write …
-			rows, err := Execute(ctx, "SELECT id FROM t WHERE id = ?", []any{int64(2)}, ReadIntent())
+			rows, err := seamExecute(ctx, "SELECT id FROM t WHERE id = ?", []any{int64(2)}, readIntent())
 			if err != nil || len(rows) != 0 {
 				t.Fatalf("after a panicking body the next read saw rows=%d err=%v, want 0 rows (the write rolled back)", len(rows), err)
 			}
@@ -499,14 +538,16 @@ func TestTransactionPanickingBodyRollsBackBeforeTheConnectionIsReused(t *testing
 }
 
 // rollbackOnly: a successful body ROLLBACKs (dry-run) but still returns its value; no Commit.
-func TestTransactionRollbackOnlyReturnsValueButDoesNotCommit(t *testing.T) {
+// @verifies TX-10-01, FR-007-03
+func TestTransactionRollbackOnlyReturnsValueButDoesNotCommit_sqlite(t *testing.T) {
 	db, sink := openRec(t, "file:txb3?mode=memory&cache=shared")
 	defer db.Close()
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	o := DefaultTransactionOptions()
 	o.RollbackOnly = true
 	out, err := Transaction(ctx, "sqlite", o, func(txCtx *ExecutionContext) (int, error) {
-		if _, err := RunGuarded(txCtx, "INSERT INTO t (id, v) VALUES (?, ?)", []any{int64(2), "b"}, "INSERT", "t"); err != nil {
+		if _, err := seamRunGuarded(txCtx, "INSERT INTO t (id, v) VALUES (?, ?)", []any{int64(2), "b"}, "INSERT", "t"); err != nil {
 			return 0, err
 		}
 		return 42, nil
@@ -520,7 +561,7 @@ func TestTransactionRollbackOnlyReturnsValueButDoesNotCommit(t *testing.T) {
 	if begins != 1 || commits != 0 || rolls != 1 {
 		t.Errorf("rollbackOnly ⇒ BEGIN + ROLLBACK, never COMMIT: begins=%d commits=%d rolls=%d", begins, commits, rolls)
 	}
-	rows, _ := Execute(ctx, "SELECT id FROM t WHERE id = ?", []any{int64(2)}, ReadIntent())
+	rows, _ := seamExecute(ctx, "SELECT id FROM t WHERE id = ?", []any{int64(2)}, readIntent())
 	if len(rows) != 0 {
 		t.Errorf("rollbackOnly: no change committed, got %d rows", len(rows))
 	}
@@ -528,23 +569,25 @@ func TestTransactionRollbackOnlyReturnsValueButDoesNotCommit(t *testing.T) {
 
 // The write=tx guard through the seam: a bare guarded write outside a Transaction() is rejected; a
 // read-only-scoped write is rejected read-only-first; inside a Transaction() it succeeds.
+// @verifies TX-9-01, RW-3
 func TestGuardWriteOutsideVsReadOnlyVsInside(t *testing.T) {
 	db, _ := openRec(t, "file:txb4?mode=memory&cache=shared")
 	defer db.Close()
-	ctx := ContextForDB(db)
-	// Outside any boundary → WriteOutsideTransaction, no SQL issued.
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
+	// Outside any boundary → writeOutsideTransaction, no SQL issued.
 	e := func() error {
-		_, err := RunGuarded(ctx, "INSERT INTO t (id,v) VALUES (5,'x')", nil, "INSERT", "t")
+		_, err := seamRunGuarded(ctx, "INSERT INTO t (id,v) VALUES (5,'x')", nil, "INSERT", "t")
 		return err
 	}()
 	if f, ok := e.(*SqlFailure); !ok || f.Kind != "write_outside_transaction" {
 		t.Errorf("bare write must be WriteOutsideTransaction: %v", e)
 	}
-	// Read-only-scoped write inside a tx → WriteInReadOnly (read-only checked first).
-	_, _ = WithTransaction(ctx, func(txCtx *ExecutionContext) (int, error) {
+	// Read-only-scoped write inside a tx → writeInReadOnly (read-only checked first).
+	_, _ = withTransaction(ctx, func(txCtx *ExecutionContext) (int, error) {
 		ro := txCtx.WithReadOnly()
 		e := func() error {
-			_, err := RunGuarded(ro, "UPDATE t SET v='y' WHERE id=1", nil, "UPDATE", "t")
+			_, err := seamRunGuarded(ro, "UPDATE t SET v='y' WHERE id=1", nil, "UPDATE", "t")
 			return err
 		}()
 		if f, ok := e.(*SqlFailure); !ok || f.Kind != "write_in_read_only_context" {
@@ -554,7 +597,7 @@ func TestGuardWriteOutsideVsReadOnlyVsInside(t *testing.T) {
 	})
 	// Inside a Transaction() boundary → succeeds.
 	_, err := Transaction(ctx, "sqlite", DefaultTransactionOptions(), func(txCtx *ExecutionContext) (int, error) {
-		_, err := RunGuarded(txCtx, "INSERT INTO t (id,v) VALUES (6,'z')", nil, "INSERT", "t")
+		_, err := seamRunGuarded(txCtx, "INSERT INTO t (id,v) VALUES (6,'z')", nil, "INSERT", "t")
 		return 0, err
 	})
 	if err != nil {
@@ -564,15 +607,17 @@ func TestGuardWriteOutsideVsReadOnlyVsInside(t *testing.T) {
 
 // The retry loop re-runs the WHOLE tx on a retryable error (fresh *sql.Tx per attempt); a
 // non-retryable error does NOT retry. Driven by a body that fails N times with a retryable error.
+// @verifies TX-10-01
 func TestRetryRerunsWholeTxOnRetryableError(t *testing.T) {
 	db, sink := openRec(t, "file:txb5?mode=memory&cache=shared")
 	defer db.Close()
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	o := DefaultTransactionOptions()
 	o.RetryDurationMs = 0 // no sleep in the test
 	fails := 1            // fail once, succeed on attempt 2
 	out, err := Transaction(ctx, "sqlite", o, func(txCtx *ExecutionContext) (int, error) {
-		if _, err := RunGuarded(txCtx, "INSERT INTO t (id,v) VALUES (7,'w')", nil, "INSERT", "t"); err != nil {
+		if _, err := seamRunGuarded(txCtx, "INSERT INTO t (id,v) VALUES (7,'w')", nil, "INSERT", "t"); err != nil {
 			return 0, err
 		}
 		if fails > 0 {
@@ -593,10 +638,12 @@ func TestRetryRerunsWholeTxOnRetryableError(t *testing.T) {
 	}
 }
 
+// @verifies TX-10-01, TX-14
 func TestNonRetryableErrorDoesNotRetry(t *testing.T) {
 	db, sink := openRec(t, "file:txb6?mode=memory&cache=shared")
 	defer db.Close()
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	o := DefaultTransactionOptions()
 	o.RetryDurationMs = 0
 	calls := 0
@@ -622,7 +669,8 @@ func TestNonRetryableErrorDoesNotRetry(t *testing.T) {
 // A connection error raised BY the COMMIT statement leaves the outcome unknown (the server may have
 // committed before the response was lost), so re-running the body could write twice: the error is
 // surfaced as-is and the body runs exactly once.
-func TestCommitStageConnectionErrorDoesNotRerunBody(t *testing.T) {
+// @verifies TX-1, TX-8, FR-032-01, FR-032-03
+func TestCommitStageConnectionErrorDoesNotRerunBody_sqlite(t *testing.T) {
 	db, sink := openRec(t, "file:txb7?mode=memory&cache=shared")
 	defer db.Close()
 	sink.mu.Lock()
@@ -633,13 +681,14 @@ func TestCommitStageConnectionErrorDoesNotRerunBody(t *testing.T) {
 		return nil
 	}
 	sink.mu.Unlock()
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	o := DefaultTransactionOptions()
 	o.RetryDurationMs = 0
 	calls := 0
 	_, err := Transaction(ctx, "sqlite", o, func(txCtx *ExecutionContext) (int, error) {
 		calls++
-		_, e := RunGuarded(txCtx, "INSERT INTO t (id,v) VALUES (20,'x')", nil, "INSERT", "t")
+		_, e := seamRunGuarded(txCtx, "INSERT INTO t (id,v) VALUES (20,'x')", nil, "INSERT", "t")
 		return 0, e
 	})
 	if err == nil || !strings.Contains(err.Error(), "connection reset by peer") {
@@ -652,6 +701,7 @@ func TestCommitStageConnectionErrorDoesNotRerunBody(t *testing.T) {
 
 // A serialization failure / deadlock raised at COMMIT is still retried (the commit definitely did
 // not happen), unlike a connection error.
+// @verifies TX-1
 func TestCommitStageSerializationFailureStillRetries(t *testing.T) {
 	db, sink := openRec(t, "file:txb8?mode=memory&cache=shared")
 	defer db.Close()
@@ -665,13 +715,14 @@ func TestCommitStageSerializationFailureStillRetries(t *testing.T) {
 		return nil
 	}
 	sink.mu.Unlock()
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	o := DefaultTransactionOptions()
 	o.RetryDurationMs = 0
 	calls := 0
 	_, err := Transaction(ctx, "sqlite", o, func(txCtx *ExecutionContext) (int, error) {
 		calls++
-		_, e := RunGuarded(txCtx, "INSERT INTO t (id,v) VALUES (21,'x')", nil, "INSERT", "t")
+		_, e := seamRunGuarded(txCtx, "INSERT INTO t (id,v) VALUES (21,'x')", nil, "INSERT", "t")
 		return 0, e
 	})
 	if err != nil || calls != 2 {
@@ -684,11 +735,13 @@ func TestCommitStageSerializationFailureStillRetries(t *testing.T) {
 // A goroutine the body leaves running (or a ctx it stashes) must not reach the connection once the
 // body has returned — neither in the ROLLBACK window (between the body returning and the connection
 // being released: it would run as an autocommit outside the rolled-back transaction) nor after the
-// release (the connection may already serve another request). Both get [TransactionClosed].
+// release (the connection may already serve another request). Both get [transactionClosed].
+// @verifies TX-3, TX-3-1
 func TestQueryAfterBodySettledIsRejected(t *testing.T) {
 	db, sink := openRec(t, "file:txb9?mode=memory&cache=shared")
 	defer db.Close()
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	o := DefaultTransactionOptions()
 	o.RetryDurationMs = 0
 	var leaked *ExecutionContext
@@ -700,7 +753,7 @@ func TestQueryAfterBodySettledIsRejected(t *testing.T) {
 		}
 		// Fired while the runtime ROLLBACKs: a leaked ctx queries NOW (the window).
 		go func() {
-			_, e := Run(leaked, "INSERT INTO t (id,v) VALUES (30,'leak')", nil, WriteIntent())
+			_, e := seamRun(leaked, "INSERT INTO t (id,v) VALUES (30,'leak')", nil, writeIntent())
 			windowResult <- e
 		}()
 		select {
@@ -729,7 +782,7 @@ func TestQueryAfterBodySettledIsRejected(t *testing.T) {
 		t.Errorf("a query in the ROLLBACK window must be rejected with transaction_closed: %v", werr)
 	}
 	// After the connection was released: also rejected, and nothing leaked into the table.
-	_, aerr := Run(leaked, "INSERT INTO t (id,v) VALUES (31,'late')", nil, WriteIntent())
+	_, aerr := seamRun(leaked, "INSERT INTO t (id,v) VALUES (31,'late')", nil, writeIntent())
 	if !errors.As(aerr, &sf) || sf.Kind != "transaction_closed" {
 		t.Errorf("a query after release must be rejected with transaction_closed: %v", aerr)
 	}
@@ -737,6 +790,7 @@ func TestQueryAfterBodySettledIsRejected(t *testing.T) {
 		t.Errorf("unexpected message: %v", aerr)
 	}
 	var n int
+	_ = ctx.closeScope()
 	if e := db.QueryRow("SELECT COUNT(*) FROM t WHERE id >= 30").Scan(&n); e != nil || n != 0 {
 		t.Errorf("no leaked write may reach the table: n=%d err=%v", n, e)
 	}
@@ -746,12 +800,14 @@ func TestQueryAfterBodySettledIsRejected(t *testing.T) {
 
 // A statement the body sent from a goroutine and did not wait for is still in flight when the body
 // returns successfully: the transaction waits for it, ROLLBACKs (no COMMIT), and fails with
-// [TransactionClosed] — not retried, and neither that statement's write nor the awaited one persists.
-func TestPendingQueryAtSettleFailsAndRollsBack(t *testing.T) {
+// [transactionClosed] — not retried, and neither that statement's write nor the awaited one persists.
+// @verifies TX-2-01, TX-2-1, FR-039-01
+func TestPendingQueryAtSettleFailsAndRollsBack_sqlite(t *testing.T) {
 	db, sink := openRec(t, "file:txb10?mode=memory&cache=shared")
 	defer db.Close()
 	sink.reset()
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	o := DefaultTransactionOptions()
 	o.RetryDurationMs = 0
 	started := make(chan struct{})
@@ -768,11 +824,11 @@ func TestPendingQueryAtSettleFailsAndRollsBack(t *testing.T) {
 	calls := 0
 	_, err := Transaction(ctx, "sqlite", o, func(txCtx *ExecutionContext) (int, error) {
 		calls++
-		if _, e := RunGuarded(txCtx, "INSERT INTO t (id,v) VALUES (40,'awaited')", nil, "INSERT", "t"); e != nil {
+		if _, e := seamRunGuarded(txCtx, "INSERT INTO t (id,v) VALUES (40,'awaited')", nil, "INSERT", "t"); e != nil {
 			return 0, e
 		}
 		go func() {
-			_, _ = Run(txCtx, "INSERT INTO t (id,v) VALUES (41,'pending')", nil, WriteIntent())
+			_, _ = seamRun(txCtx, "INSERT INTO t (id,v) VALUES (41,'pending')", nil, writeIntent())
 		}()
 		<-started
 		time.AfterFunc(100*time.Millisecond, func() { close(release) })
@@ -785,27 +841,30 @@ func TestPendingQueryAtSettleFailsAndRollsBack(t *testing.T) {
 	if !strings.Contains(err.Error(), "had not finished when the transaction function settled") {
 		t.Errorf("unexpected message: %v", err)
 	}
-	if IsRetryableTxError(err) || calls != 1 {
-		t.Errorf("transaction_closed must not be retried: retryable=%v body calls=%d", IsRetryableTxError(err), calls)
+	if isRetryableTxError(err) || calls != 1 {
+		t.Errorf("transaction_closed must not be retried: retryable=%v body calls=%d", isRetryableTxError(err), calls)
 	}
 	_, commits, rolls := sink.txControlCounts()
 	if commits != 0 || rolls != 1 {
 		t.Errorf("must ROLLBACK and never COMMIT: commits=%d rolls=%d", commits, rolls)
 	}
 	var n int
+	_ = ctx.closeScope()
 	if e := db.QueryRow("SELECT COUNT(*) FROM t WHERE id >= 40").Scan(&n); e != nil || n != 0 {
 		t.Errorf("no write of the transaction may persist: n=%d err=%v", n, e)
 	}
 }
 
 // A body that FAILS (here with a retryable serialization failure) while a goroutine's query is still in
-// flight fails the transaction with [TransactionClosed], not the body's error: the body error stays
+// flight fails the transaction with [transactionClosed], not the body's error: the body error stays
 // reachable as the cause (errors.Is / errors.As), the failure is not retried, and nothing is COMMITted.
+// @verifies TX-2-01, TX-2-1
 func TestPendingQueryAtSettleWithBodyErrorIsTransactionClosed(t *testing.T) {
 	db, sink := openRec(t, "file:txb12?mode=memory&cache=shared")
 	defer db.Close()
 	sink.reset()
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	o := DefaultTransactionOptions()
 	o.RetryDurationMs = 0
 	started := make(chan struct{})
@@ -825,7 +884,7 @@ func TestPendingQueryAtSettleWithBodyErrorIsTransactionClosed(t *testing.T) {
 	_, err := Transaction(ctx, "sqlite", o, func(txCtx *ExecutionContext) (int, error) {
 		calls++
 		go func() {
-			_, _ = Run(txCtx, "INSERT INTO t (id,v) VALUES (61,'pending')", nil, WriteIntent())
+			_, _ = seamRun(txCtx, "INSERT INTO t (id,v) VALUES (61,'pending')", nil, writeIntent())
 		}()
 		<-started
 		time.AfterFunc(100*time.Millisecond, func() { close(release) })
@@ -845,14 +904,15 @@ func TestPendingQueryAtSettleWithBodyErrorIsTransactionClosed(t *testing.T) {
 	if !errors.As(err, &pg) || pg != pgErr {
 		t.Errorf("the body error must be reachable with errors.As: %v", err)
 	}
-	if IsRetryableTxError(err) || calls != 1 {
-		t.Errorf("transaction_closed must not be retried: retryable=%v body calls=%d", IsRetryableTxError(err), calls)
+	if isRetryableTxError(err) || calls != 1 {
+		t.Errorf("transaction_closed must not be retried: retryable=%v body calls=%d", isRetryableTxError(err), calls)
 	}
 	_, commits, rolls := sink.txControlCounts()
 	if commits != 0 || rolls != 1 {
 		t.Errorf("must ROLLBACK and never COMMIT: commits=%d rolls=%d", commits, rolls)
 	}
 	var n int
+	_ = ctx.closeScope()
 	if e := db.QueryRow("SELECT COUNT(*) FROM t WHERE id >= 60").Scan(&n); e != nil || n != 0 {
 		t.Errorf("no write may persist: n=%d err=%v", n, e)
 	}
@@ -860,23 +920,25 @@ func TestPendingQueryAtSettleWithBodyErrorIsTransactionClosed(t *testing.T) {
 
 // A body that waits for every query it started (here: a goroutine joined before returning) commits as
 // before.
+// @verifies TX-2
 func TestAwaitedQueriesAtSettleStillCommit(t *testing.T) {
 	db, sink := openRec(t, "file:txb11?mode=memory&cache=shared")
 	defer db.Close()
 	sink.reset()
-	ctx := ContextForDB(db)
+	ctx := testCtxDB(db)
+	defer ctx.closeScope()
 	o := DefaultTransactionOptions()
 	o.RetryDurationMs = 0
 	_, err := Transaction(ctx, "sqlite", o, func(txCtx *ExecutionContext) (int, error) {
 		done := make(chan error, 1)
 		go func() {
-			_, e := Run(txCtx, "INSERT INTO t (id,v) VALUES (50,'g')", nil, WriteIntent())
+			_, e := seamRun(txCtx, "INSERT INTO t (id,v) VALUES (50,'g')", nil, writeIntent())
 			done <- e
 		}()
 		if e := <-done; e != nil {
 			return 0, e
 		}
-		_, e := RunGuarded(txCtx, "INSERT INTO t (id,v) VALUES (51,'b')", nil, "INSERT", "t")
+		_, e := seamRunGuarded(txCtx, "INSERT INTO t (id,v) VALUES (51,'b')", nil, "INSERT", "t")
 		return 0, e
 	})
 	if err != nil {
@@ -884,6 +946,7 @@ func TestAwaitedQueriesAtSettleStillCommit(t *testing.T) {
 	}
 	_, commits, _ := sink.txControlCounts()
 	var n int
+	_ = ctx.closeScope()
 	if e := db.QueryRow("SELECT COUNT(*) FROM t WHERE id >= 50").Scan(&n); e != nil || n != 2 || commits != 1 {
 		t.Errorf("both writes must be committed: n=%d commits=%d err=%v", n, commits, e)
 	}
@@ -895,11 +958,12 @@ func TestAwaitedQueriesAtSettleStillCommit(t *testing.T) {
 // txCtx aborted the whole process with `fatal error: concurrent map read and map write` (-race reports
 // the same race on every run). Each goroutine runs its OWN statement twice — the first sighting writes
 // the seen-set, the repeat prepares and writes the stmt map — while the others do the same.
+// @verifies PERF-1
 func TestConcurrentStatementsOnOneTxCtxShareTheStmtCacheSafely(t *testing.T) {
 	db, _ := openRec(t, "file:txb12?mode=memory&cache=shared")
 	defer db.Close()
 	const workers, rounds = 16, 50
-	_, err := Transaction(ContextForDB(db), "sqlite", DefaultTransactionOptions(), func(txCtx *ExecutionContext) (int, error) {
+	_, err := Transaction(testCtxDB(db), "sqlite", DefaultTransactionOptions(), func(txCtx *ExecutionContext) (int, error) {
 		var wg sync.WaitGroup
 		errs := make(chan error, workers)
 		for w := 0; w < workers; w++ {
@@ -909,7 +973,7 @@ func TestConcurrentStatementsOnOneTxCtxShareTheStmtCacheSafely(t *testing.T) {
 				for r := 0; r < rounds; r++ {
 					q := fmt.Sprintf("SELECT id FROM t WHERE id = ? AND %d = %d", w*rounds+r, w*rounds+r)
 					for i := 0; i < 2; i++ {
-						if _, e := Execute(txCtx, q, []any{int64(1)}, ReadIntent()); e != nil {
+						if _, e := seamExecute(txCtx, q, []any{int64(1)}, readIntent()); e != nil {
 							errs <- e
 							return
 						}
@@ -923,5 +987,101 @@ func TestConcurrentStatementsOnOneTxCtxShareTheStmtCacheSafely(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("concurrent statements on one txCtx: %v", err)
+	}
+}
+
+// Wherever the application or its middleware panics, the scope and the transaction end: the panic goes on to the caller, the
+// next statement gets the connection, and nothing the transaction wrote is there.
+// @verifies REQ-2, TX-15
+func TestAPanicEndsTheScopeAndTheTransaction(t *testing.T) {
+	db, err := OpenSqlite(t.TempDir()+"/panic.db", SqliteOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec("CREATE TABLE t (n INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	type work = func(ctx context.Context) error
+	bind := func(ctx context.Context) context.Context {
+		return BindLeafTransport(ContextForDBCtx(ctx, db), "sqlite")
+	}
+	exec := func(ctx context.Context) *ExecutionContext {
+		bound, err := leafBindingOf(ctx)
+		if err != nil {
+			panic(err)
+		}
+		return bound.exec
+	}
+	read := func(ctx context.Context) error {
+		_, err := seamExecute(exec(ctx), "SELECT COUNT(*) AS n FROM t", nil, readIntent())
+		return err
+	}
+	write := func(ctx context.Context) error {
+		_, err := seamRun(exec(ctx), "INSERT INTO t VALUES (1)", nil, writeIntent())
+		return err
+	}
+	hook := func(before bool) *MiddlewareDescriptor {
+		return NewMiddleware(MiddlewareConfig{Execute: func(_ any, next ExecNext, sql string, args []any) (any, error) {
+			if !before {
+				_, _ = next(sql, args)
+			}
+			panic("here")
+		}}).Descriptor()
+	}
+	panics := map[string]work{
+		"in the body": func(context.Context) error { panic("here") },
+		"in a middleware, before the statement": func(ctx context.Context) error {
+			RegisterMiddleware(ctx, hook(true))
+			return read(ctx)
+		},
+		"in a middleware, after the statement": func(ctx context.Context) error {
+			RegisterMiddleware(ctx, hook(false))
+			return read(ctx)
+		},
+	}
+	for where, panicking := range panics {
+		for _, inTx := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, transaction %v", where, inTx), func(t *testing.T) {
+				first := read
+				if inTx {
+					first = write
+				}
+				body := func(ctx context.Context) error {
+					if err := first(ctx); err != nil {
+						return err
+					}
+					return panicking(ctx)
+				}
+				ended := make(chan any, 1)
+				go func() {
+					defer func() { ended <- recover() }()
+					_, err := WithMiddlewareScope(context.Background(), func(ctx context.Context) (struct{}, error) {
+						return struct{}{}, Middleware.Run(ctx, func(ctx context.Context) error {
+							if inTx {
+								return WithAmbientTransaction(bind(ctx), body)
+							}
+							return body(bind(ctx))
+						})
+					})
+					t.Errorf("the call returned %v", err)
+				}()
+				select {
+				case got := <-ended:
+					if got != "here" {
+						t.Fatalf("the panic reads %v", got)
+					}
+				case <-time.After(10 * time.Second):
+					t.Fatal("the scope does not end")
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				var n int
+				if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM t").Scan(&n); err != nil || n != 0 {
+					t.Fatalf("the next statement reads %d rows (%v)", n, err)
+				}
+			})
+		}
 	}
 }

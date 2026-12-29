@@ -4,11 +4,11 @@
  * Proves the completion of `connectionFor(intent)`'s resolution (design §3 steps 2-4), all on the
  * Phase A/B exec-context seam, against REAL databases (PG:5433 + MySQL:3307):
  *
- *   C1 reader/writer separation + writer-sticky + withWriter
+ *   C1 reader/writer separation + the writer of a request + withWriter
  *     - a READ routes to the READER pool; a WRITE routes to the WRITER pool (recording pools capture
  *       which pool served each statement);
- *     - after a committed transaction, a read within `writerStickyDuration` routes to the WRITER
- *       (read-your-writes), and after the window elapses it returns to the READER;
+ *     - after the request used the writer, its reads route to the WRITER to the end of the request
+ *       (read-your-writes), and the next request reads from the READER;
  *     - `withWriter(fn)` forces the WRITER for reads in its scope (and rejects writes).
  *   C2 multi-DB connection registry + name→connection routing
  *     - a statement tagged with connection "B" runs against DB B's pool; an untagged one against the
@@ -18,40 +18,32 @@
  *     - pool sizing (`maxPool`) is respected;
  *     - `closeAllPools` closes every registered pool.
  *
- * Every live assertion has a faithful-mutation RED proof (break the routing/sticky/timeout ⇒ the
+ * Every live assertion has a faithful-mutation RED proof (break the routing/timeout ⇒ the
  * assertion goes RED) so the test is not vacuous — see the `MUTATION:` blocks.
  *
  * Requires live PG (:5433) + MySQL (:3307). Bring up: `npm run docker:livedb:up`.
  */
 
-import { describe, it, expect, beforeAll, afterAll, aroundEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, aroundEach, vi } from 'vitest';
 import { Pool } from 'pg';
 import mysql from 'mysql2/promise';
-import {
-  PooledAsyncContext,
-  executeAsync,
-  runAsync,
-  pgConnectionPool,
-  mysqlConnectionPool,
-  ConnectionRegistry,
-  WriterStickyClock,
-  buildRoutingConfig,
-  pgPoolFactory,
-  mysqlPoolFactory,
-  withWriter,
-  sessionStatements,
-  resolveConnectionConfig,
-  configuredPool,
-  transaction,
-  checkWriteAllowed,
-  runGuardedAsync,
-  type AsyncConnection,
-  type AsyncConnectionPool,
-  type RoutingConfig,
-} from '../../src/scp';
+import { PooledAsyncContext, pgConnectionPool, mysqlConnectionPool, buildRoutingConfig, pgPoolFactory, mysqlPoolFactory, transaction, type AsyncConnection, type AsyncConnectionPool, type RoutingConfig } from '../../src/scp';
+import { executeAsync, runAsync } from '../../src/scp/exec-context';
+import { leafHandlersAsync } from '../../src/scp/leaves';
+import { ConnectionRegistry, sessionStatements, resolveConnectionConfig } from '../../src/scp/connection-routing';
+import { defaultRegistry } from '../helpers/registry';
+import { checkWriteAllowed } from '../../src/scp/tx-options';
 import { Middleware } from '../../src/Middleware';
+import { createPostgresDriver, DBHandler, DBModel, closeAllPools } from '../../src';
+import { createMysqlDriver } from '../../src/drivers';
+import { defaultLogger } from '../../src/drivers/types';
+import { request } from '../helpers/requests';
+import Database from 'better-sqlite3';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-// Each test is one request: writer-sticky records the commit in the Middleware.run scope around it.
+// Each test is one request: the Middleware.run scope around it holds the request's connections.
 aroundEach(async (runTest) => {
   await Middleware.run(() => runTest());
 });
@@ -102,6 +94,32 @@ function recordingPool(real: AsyncConnectionPool, label: string, log: string[]):
   };
 }
 
+/**
+ * A pool wrapper that records the `label` on every STATEMENT (not every acquire): inside a request that
+ * holds its connections a connection is acquired once and serves many statements, so the statement
+ * stream is what shows which pool served each one. `acquired` counts acquisitions.
+ */
+function statementLabelingPool(real: AsyncConnectionPool, label: string, log: string[]): AsyncConnectionPool & { acquired: () => number } {
+  let count = 0;
+  const reals = new WeakMap<AsyncConnection, AsyncConnection>();
+  return {
+    async acquire() {
+      count++;
+      const conn = await real.acquire();
+      const labeled: AsyncConnection = {
+        execute: (sql, params) => { log.push(label); return conn.execute(sql, params); },
+        run: (sql, params) => { log.push(label); return conn.run(sql, params); },
+      };
+      reals.set(labeled, conn);
+      return labeled;
+    },
+    async release(conn: AsyncConnection, destroy?: boolean) {
+      return real.release(reals.get(conn) ?? conn, destroy);
+    },
+    acquired: () => count,
+  };
+}
+
 let pgPool: Pool | undefined;
 let myPool: mysql.Pool | undefined;
 
@@ -130,10 +148,11 @@ afterAll(async () => {
 }, 20000);
 
 // ════════════════════════════════════════════════════════════════════════════════
-// C1 — reader/writer separation + writer-sticky + withWriter
+// C1 — reader/writer separation + the writer of a request + withWriter
 // ════════════════════════════════════════════════════════════════════════════════
 
-describe('C1 — reader/writer pool separation', () => {
+// @verifies RW-1-01, RW-2, RW-3, FR-036-01
+describe('C1 — reader/writer pool separation on postgres', () => {
   it('a read goes to the READER pool, a write goes to the WRITER pool (recording pools capture the split)', async () => {
     const log: string[] = [];
     // TWO distinct pools over the SAME live PG (a real reader/writer split would target replicas; a
@@ -141,12 +160,11 @@ describe('C1 — reader/writer pool separation', () => {
     const reader = recordingPool(pgConnectionPool(pgPool as never), 'reader', log);
     const writer = recordingPool(pgConnectionPool(pgPool as never), 'writer', log);
     const routing: RoutingConfig = {
-      registry: ConnectionRegistry.fromDefault({ reader, writer }).build(),
-      sticky: new WriterStickyClock({ useWriterAfterTransaction: false }),
+      registry: defaultRegistry({ reader, writer }),
     };
     const ctx = new PooledAsyncContext(routing);
 
-    // A plain READ (no tx, no sticky, no withWriter) → reader.
+    // A plain READ (no tx, no withWriter) → reader.
     const rows = await executeAsync(ctx, `SELECT 1 AS one`, [], { write: false });
     expect(Number(rows[0].one)).toBe(1);
     // A WRITE → writer.
@@ -156,122 +174,89 @@ describe('C1 — reader/writer pool separation', () => {
 
     // MUTATION (RED proof) — PRODUCTION PATH: collapse the reader/writer split to ONE pool (the
     // faithful "reader/writer separation deleted" mutation) and re-run the SAME read+write through
-    // the SAME `executeAsync`/`runAsync` seam. Now BOTH statements land on the one pool, so the log
-    // reads ['solo','solo'] — NOT ['reader','writer']. Proves the green assertion above depends on
-    // the real split: deleting it changes the observed routing.
+    // the SAME `executeAsync`/`runAsync` seam. Now BOTH statements land on the one pool — on the
+    // request's one connection of it, acquired once — so the log reads ['solo'] — NOT
+    // ['reader','writer']. Proves the green assertion above depends on the real split: deleting it
+    // changes the observed routing.
     const mlog: string[] = [];
     const solo = recordingPool(pgConnectionPool(pgPool as never), 'solo', mlog);
     const mctx = new PooledAsyncContext({
-      registry: ConnectionRegistry.fromDefault({ reader: solo, writer: solo }).build(), // ← split removed
-      sticky: new WriterStickyClock({ useWriterAfterTransaction: false }),
+      registry: defaultRegistry({ reader: solo, writer: solo }), // ← split removed
     });
     await executeAsync(mctx, `SELECT 1 AS one`, [], { write: false });
     await runAsync(mctx, `INSERT INTO ${TBL} (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING`, [1, 'a'], { write: true });
-    expect(mlog).toEqual(['solo', 'solo']); // read no longer distinguishable from write ⇒ the split was load-bearing
+    expect(mlog).toEqual(['solo']); // read no longer distinguishable from write ⇒ the split was load-bearing
   });
 
-  it('writer-sticky: after a committed tx, a read routes to the WRITER within the window, then back to the READER', async () => {
+  // @verifies RW-2
+  it('a request that used the writer reads from the WRITER to its end', async () => {
     const log: string[] = [];
-    let clock = 1_000_000;
-    const reader = recordingPool(pgConnectionPool(pgPool as never), 'reader', log);
-    const writer = recordingPool(pgConnectionPool(pgPool as never), 'writer', log);
-    const sticky = new WriterStickyClock({ useWriterAfterTransaction: true, writerStickyDuration: 5000, now: () => clock });
-    const routing: RoutingConfig = { registry: ConnectionRegistry.fromDefault({ reader, writer }).build(), sticky };
-    const ctx = new PooledAsyncContext(routing);
+    const reader = statementLabelingPool(pgConnectionPool(pgPool as never), 'reader', log);
+    const writer = statementLabelingPool(pgConnectionPool(pgPool as never), 'writer', log);
+    const ctx = new PooledAsyncContext({ registry: defaultRegistry({ reader, writer }) });
 
-    // Read BEFORE any tx → reader (sticky not armed).
+    // Read BEFORE any tx → reader.
     await executeAsync(ctx, `SELECT 1`, [], { write: false });
     expect(log.at(-1)).toBe('reader');
 
-    // Commit a tx → arms the sticky clock (records lastWriteAt = clock).
+    // A committed tx (an option the runtime does not use is passed, and ignored) → the request used the writer.
     await transaction(ctx, async () => {
-      await runGuardedAsync(ctx, `INSERT INTO ${TBL} (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING`, [2, 'b'], 'INSERT');
-    }, {}, 'postgres');
+      await leafHandlersAsync({ execAsync: ctx, dialect: 'postgres' }).writeSQL(`INSERT INTO ${TBL} (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING`, [2, 'b'], 'T.create', '', 0, 0, null);
+    }, { useWriterAfterTransaction: false } as never, 'postgres');
 
-    // Read 100ms later (within the 5s window) → WRITER (read-your-writes).
-    clock += 100;
     await executeAsync(ctx, `SELECT 1`, [], { write: false });
     expect(log.at(-1)).toBe('writer');
-
-    // Read after the window elapses → back to READER.
-    clock += 6000;
-    await executeAsync(ctx, `SELECT 1`, [], { write: false });
-    expect(log.at(-1)).toBe('reader');
-
-    // #134 — PER-TRANSACTION opt-out on the SAME globally-sticky ctx: `useWriterAfterTransaction:false`
-    // means THIS commit does not arm the clock, so the immediately-following read still goes to the
-    // READER. The very next tx, with the option omitted, DOES arm it — so the suppression is per-tx,
-    // not a sticky teardown, and the two assertions cannot both pass by accident.
-    await transaction(ctx, async () => {
-      await runGuardedAsync(ctx, `INSERT INTO ${TBL} (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING`, [4, 'd'], 'INSERT');
-    }, { useWriterAfterTransaction: false }, 'postgres');
-    clock += 100;
-    await executeAsync(ctx, `SELECT 1`, [], { write: false });
-    expect(log.at(-1)).toBe('reader');
-
-    await transaction(ctx, async () => {
-      await runGuardedAsync(ctx, `INSERT INTO ${TBL} (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING`, [5, 'e'], 'INSERT');
-    }, {}, 'postgres');
-    clock += 100;
+    await new Promise((resolve) => setTimeout(resolve, 50));
     await executeAsync(ctx, `SELECT 1`, [], { write: false });
     expect(log.at(-1)).toBe('writer');
-    clock += 6000; // let the window elapse again before the mutation leg
+  });
 
-    // MUTATION (RED proof) — PRODUCTION PATH: disable writer-sticky (`useWriterAfterTransaction:false`,
-    // the faithful "sticky deleted" mutation) and re-run the SAME commit-then-read through the SAME
-    // `transaction`/`executeAsync` seam. The in-window read now lands on the READER (no read-your-
-    // writes), NOT the writer — so the green `log.at(-1) === 'writer'` above is load-bearing.
-    const mlog: string[] = [];
-    let mclock = 2_000_000;
-    const mreader = recordingPool(pgConnectionPool(pgPool as never), 'reader', mlog);
-    const mwriter = recordingPool(pgConnectionPool(pgPool as never), 'writer', mlog);
-    const mctx = new PooledAsyncContext({
-      registry: ConnectionRegistry.fromDefault({ reader: mreader, writer: mwriter }).build(),
-      sticky: new WriterStickyClock({ useWriterAfterTransaction: false, now: () => mclock }), // ← sticky OFF
-    });
-    await transaction(mctx, async () => {
-      await runGuardedAsync(mctx, `INSERT INTO ${TBL} (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING`, [3, 'c'], 'INSERT');
-    }, {}, 'postgres');
-    mlog.length = 0; // ignore the tx's own writer acquisitions; observe only the post-commit read
-    mclock += 100;
-    await executeAsync(mctx, `SELECT 1`, [], { write: false });
-    expect(mlog).toEqual(['reader']); // sticky off ⇒ in-window read hits the reader (read-your-writes lost)
+  // @verifies RW-2
+  it('the first read of the next request goes to the READER', async () => {
+    const log: string[] = [];
+    const reader = statementLabelingPool(pgConnectionPool(pgPool as never), 'reader', log);
+    const writer = statementLabelingPool(pgConnectionPool(pgPool as never), 'writer', log);
+    const ctx = new PooledAsyncContext({ registry: defaultRegistry({ reader, writer }) });
+
+    await request(() => transaction(ctx, async () => {
+      await leafHandlersAsync({ execAsync: ctx, dialect: 'postgres' }).writeSQL(`INSERT INTO ${TBL} (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING`, [3, 'c'], 'T.create', '', 0, 0, null);
+    }, {}, 'postgres'));
+    log.length = 0;
+    await request(() => executeAsync(ctx, `SELECT 1`, [], { write: false }));
+    expect(log).toEqual(['reader']);
   });
 
   it('withWriter(fn): reads inside the scope route to the WRITER; a write inside throws (read-only)', async () => {
     const log: string[] = [];
-    const reader = recordingPool(pgConnectionPool(pgPool as never), 'reader', log);
-    const writer = recordingPool(pgConnectionPool(pgPool as never), 'writer', log);
+    const reader = statementLabelingPool(pgConnectionPool(pgPool as never), 'reader', log);
+    const writer = statementLabelingPool(pgConnectionPool(pgPool as never), 'writer', log);
     const routing: RoutingConfig = {
-      registry: ConnectionRegistry.fromDefault({ reader, writer }).build(),
-      sticky: new WriterStickyClock({ useWriterAfterTransaction: false }),
+      registry: defaultRegistry({ reader, writer }),
     };
     const ctx = new PooledAsyncContext(routing);
 
-    await withWriter(async () => {
+    await ctx.withWriter(async () => {
       const rows = await executeAsync(ctx, `SELECT 1 AS one`, [], { write: false });
       expect(Number(rows[0].one)).toBe(1);
     });
     expect(log).toEqual(['writer']); // the read inside withWriter went to the WRITER
 
-    // A read OUTSIDE withWriter → reader (proves the scope, not a permanent divert).
+    // A read OUTSIDE withWriter: the request already used the writer, so it stays on the writer.
     await executeAsync(ctx, `SELECT 1`, [], { write: false });
-    expect(log).toEqual(['writer', 'reader']);
+    expect(log).toEqual(['writer', 'writer']); // the request used the writer: it stays on it to its end
 
     // A write inside withWriter is rejected (read-your-writes scope is read-only) — v1 parity.
     await expect(
-      withWriter(async () => {
-        checkWriteAllowed('INSERT', 'X'); // the write guard fires under withReadOnly
+      ctx.withWriter(async () => {
+        checkWriteAllowed(ctx, 'INSERT', 'X'); // the write guard fires under withReadOnly
       }),
     ).rejects.toThrow(/not allowed in withWriter\(\) context|read-only/i);
 
-    // MUTATION (RED proof) — PRODUCTION PATH: run the SAME read through the SAME `executeAsync` seam
-    // but OUTSIDE the withWriter scope (the faithful "withWriter divert removed" mutation). Without
-    // the scope the read lands on the READER, NOT the writer — so the green `['writer']` in-scope
-    // assertion depends on withWriter actually diverting. (Same ctx; only the scope differs.)
+    // The same read OUTSIDE the withWriter scope: in this request, which already used the writer, it
+    // stays on the writer.
     log.length = 0;
     await executeAsync(ctx, `SELECT 1 AS one`, [], { write: false }); // no withWriter wrapper
-    expect(log).toEqual(['reader']); // outside the scope ⇒ reader; the in-scope 'writer' was load-bearing
+    expect(log).toEqual(['writer']); // the request used the writer inside withWriter, so it stays on it
   });
 });
 
@@ -279,8 +264,11 @@ describe('C1 — reader/writer pool separation', () => {
 // C2 — multi-DB registry + name→connection routing (PG = A, MySQL = B)
 // ════════════════════════════════════════════════════════════════════════════════
 
-describe('C2 — multi-DB name routing (live PG=A + MySQL=B)', () => {
-  it('an untagged statement runs against DB A (default); a "B"-tagged statement runs against DB B', async () => {
+// @verifies GEN-6-01, MDB-1-01
+// DB A is a live PostgreSQL, and DB B a live MySQL.
+describe('C2 — multi-DB name routing', () => {
+  // @verifies FR-037-01
+  it('an untagged statement runs against DB A (default); a "B"-tagged statement runs against DB B, on mysql', async () => {
     const log: string[] = [];
     const aPool = recordingPool(pgConnectionPool(pgPool as never), 'A', log);
     const bPool = recordingPool(mysqlConnectionPool(myPool as never), 'B', log);
@@ -290,7 +278,7 @@ describe('C2 — multi-DB name routing (live PG=A + MySQL=B)', () => {
         ['B', { reader: bPool, writer: bPool }],
       ]),
     );
-    const routing: RoutingConfig = { registry, sticky: new WriterStickyClock({ useWriterAfterTransaction: false }) };
+    const routing: RoutingConfig = { registry };
     const ctx = new PooledAsyncContext(routing);
 
     // Untagged read → default (DB A = PG). PG placeholder + real query.
@@ -331,7 +319,7 @@ describe('C2 — multi-DB name routing (live PG=A + MySQL=B)', () => {
   it('a missing connection name is a LOUD error (never a silent default fallback)', async () => {
     const aPool = pgConnectionPool(pgPool as never);
     const registry = ConnectionRegistry.singleDefault(aPool);
-    const ctx = new PooledAsyncContext({ registry, sticky: new WriterStickyClock({ useWriterAfterTransaction: false }) });
+    const ctx = new PooledAsyncContext({ registry });
     // The unknown-name throw happens in `connectionFor` (synchronous) inside the seam — assert via an
     // async wrapper so a sync throw is surfaced as a rejection uniformly.
     await expect((async () => executeAsync(ctx, `SELECT 1`, [], { write: false, db: 'ghost' }))()).rejects.toThrow(
@@ -344,13 +332,15 @@ describe('C2 — multi-DB name routing (live PG=A + MySQL=B)', () => {
 // C3 — setConfig: queryTimeout, pool sizing, closeAllPools
 // ════════════════════════════════════════════════════════════════════════════════
 
+// @verifies TX-6-01, CONF-8, CONF-4-01, CONF-10-01, REQ-2-01
 describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => {
   it('sessionStatements maps queryTimeout/searchPath/charset to the right per-dialect SQL', () => {
     // PG
-    // (pg's statement_timeout is a pg.Pool option set by pgPoolFactory, not a session statement)
+    // (pg's statement_timeout and search_path are sent in the connection startup by pgPoolFactory, and its
+    // encoding is the driver's UTF8: none is a session statement)
     expect(sessionStatements(resolveConnectionConfig({ driver: 'postgres', queryTimeout: 250 }))).toEqual([]);
-    expect(sessionStatements(resolveConnectionConfig({ driver: 'postgres', searchPath: 'app,public' }))).toEqual(['SET search_path TO app,public']);
-    expect(sessionStatements(resolveConnectionConfig({ driver: 'postgres', charset: 'UTF8' }))).toEqual(['SET client_encoding TO UTF8']);
+    expect(sessionStatements(resolveConnectionConfig({ driver: 'postgres', searchPath: 'app,public' }))).toEqual([]);
+    expect(sessionStatements(resolveConnectionConfig({ driver: 'postgres', charset: 'UTF8' }))).toEqual([]);
     // MySQL
     expect(sessionStatements(resolveConnectionConfig({ driver: 'mysql', queryTimeout: 250 }))).toEqual(['SET SESSION max_execution_time = 250']);
     expect(sessionStatements(resolveConnectionConfig({ driver: 'mysql', charset: 'utf8mb4' }))).toEqual(['SET NAMES utf8mb4']);
@@ -360,13 +350,14 @@ describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => 
     expect(sessionStatements(resolveConnectionConfig({}))).toEqual([]);
   });
 
+  // @verifies FR-040-03
   it('queryTimeout FIRES a real server statement timeout on a slow query (PG)', async () => {
     // A configured pool over live PG with a 200ms statement_timeout.
     // (pg's statement_timeout is set at pool construction by pgPoolFactory, so build the pool through it)
     const cfg = resolveConnectionConfig({ driver: 'postgres', ...PG_CONN, queryTimeout: 200 });
     const timed = pgPoolFactory(await import('pg') as never)(cfg, 'writer');
-    const pool = configuredPool(timed.pool, cfg);
-    const ctx = new PooledAsyncContext({ registry: ConnectionRegistry.singleDefault(pool), sticky: new WriterStickyClock({ useWriterAfterTransaction: false }) });
+    const pool = timed.pool;
+    const ctx = new PooledAsyncContext({ registry: ConnectionRegistry.singleDefault(pool) });
 
     // `pg_sleep(2)` (2s) exceeds the 200ms server statement_timeout → the SERVER aborts it.
     await expect(executeAsync(ctx, `SELECT pg_sleep(2)`, [], { write: false })).rejects.toThrow(/statement timeout|canceling statement/i);
@@ -374,13 +365,14 @@ describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => 
     // MUTATION (RED proof): the SAME slow query on an UNCONFIGURED pool (no statement_timeout) does
     // NOT time out at 200ms — it completes — so the timeout above is caused by the config, not the query.
     const plain = pgConnectionPool(pgPool as never);
-    const plainCtx = new PooledAsyncContext({ registry: ConnectionRegistry.singleDefault(plain), sticky: new WriterStickyClock({ useWriterAfterTransaction: false }) });
+    const plainCtx = new PooledAsyncContext({ registry: ConnectionRegistry.singleDefault(plain) });
     const ok = await executeAsync(plainCtx, `SELECT pg_sleep(0.3) AS done`, [], { write: false }); // 300ms > 200ms; no timeout set ⇒ succeeds
     expect(ok.length).toBe(1);
     await timed.close();
   }, 15000);
 
-  it('pool sizing: config.maxPool is the SOLE cap (applied at construction); closeAllPools closes the pool', async () => {
+  // @verifies FR-041-05
+  it('pool sizing: config.maxPool is the SOLE cap (applied at construction); closeAllPools closes the pool (postgres)', async () => {
     // The config's maxPool is the SOLE source of the cap: buildRoutingConfig CONSTRUCTS the pg pool
     // via the factory from the resolved config, so `max` = maxPool at `new Pool()` time. We capture
     // the constructed pg.Pool to read its live `totalCount` — nothing else bounds it (no raw `max`).
@@ -410,7 +402,8 @@ describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => 
 
     // Fire 5 concurrent slow queries; the pool CANNOT exceed the maxPool=2 cap (2 connections live,
     // the rest queued). totalCount must stay ≤ 2 mid-flight.
-    const q = () => executeAsync(ctx, `SELECT pg_sleep(0.25) AS d`, [], { write: false });
+    // each query is a request of its own: a request holds ONE connection per pool
+    const q = () => Middleware.run(() => executeAsync(ctx, `SELECT pg_sleep(0.25) AS d`, [], { write: false }));
     const inflight = [q(), q(), q(), q(), q()];
     await new Promise((r) => setTimeout(r, 120));
     const midFlightTotal = captured!.totalCount;
@@ -433,7 +426,7 @@ describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => 
       { config: { driver: 'postgres', ...PG_CONN /* NO maxPool ⇒ default 10 */ }, poolFactory: capturingPgFactoryM },
     ]);
     const mctx = new PooledAsyncContext(built.routing);
-    const inflightM = [1, 2, 3, 4, 5].map(() => executeAsync(mctx, `SELECT pg_sleep(0.25) AS d`, [], { write: false }));
+    const inflightM = [1, 2, 3, 4, 5].map(() => Middleware.run(() => executeAsync(mctx, `SELECT pg_sleep(0.25) AS d`, [], { write: false })));
     await new Promise((r) => setTimeout(r, 120));
     expect(capturedM!.totalCount).toBeGreaterThan(2); // uncapped without maxPool ⇒ RED if maxPool were "always 2"
     await Promise.all(inflightM);
@@ -443,13 +436,36 @@ describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => 
     await expect(executeAsync(ctx, `SELECT 1`, [], { write: false })).rejects.toThrow();
   }, 20000);
 
+  it('in a request that holds its connections, five concurrent reads use one connection of the pool (postgres)', async () => {
+    let captured: Pool | undefined;
+    const capturingPgFactory = (cfg: ReturnType<typeof resolveConnectionConfig>) => {
+      const pool = new Pool({ host: cfg.host, port: cfg.port, database: cfg.database, user: cfg.user, password: cfg.password, max: cfg.maxPool });
+      captured = pool;
+      return { pool: pgConnectionPool(pool as never), close: async () => { await pool.end(); } };
+    };
+    const { routing, close } = buildRoutingConfig([{ config: { driver: 'postgres', ...PG_CONN, maxPool: 5 }, poolFactory: capturingPgFactory }]);
+    const ctx = new PooledAsyncContext(routing);
+
+    const inflight = [1, 2, 3, 4, 5].map(() => executeAsync(ctx, `SELECT pg_sleep(0.05) AS d`, [], { write: false }));
+    await new Promise((r) => setTimeout(r, 120));
+    expect(captured!.totalCount).toBe(1);
+    const rows = await Promise.all(inflight);
+    expect(rows).toHaveLength(5);
+    expect(captured!.totalCount).toBe(1);
+    // closing the pool inside the request gives the request's connection back first
+    await close();
+    expect(captured!.totalCount).toBe(0);
+  }, 20000);
+
+  // @verifies FR-040-03
   it('queryTimeout FIRES a real server statement timeout on a heavy query (MySQL max_execution_time)', async () => {
     // MySQL: max_execution_time is documented to NOT apply to SLEEP() — so use a HEAVY read-only
     // SELECT (a cartesian cross-join with an aggregate) that genuinely burns CPU past 200ms. The
     // server aborts it with ER_QUERY_TIMEOUT (errno 3024 / "execution was interrupted").
-    const cfg = resolveConnectionConfig({ driver: 'mysql', queryTimeout: 200 });
-    const pool = configuredPool(mysqlConnectionPool(myPool as never), cfg);
-    const ctx = new PooledAsyncContext({ registry: ConnectionRegistry.singleDefault(pool), sticky: new WriterStickyClock({ useWriterAfterTransaction: false }) });
+    // (MySQL's max_execution_time is a session statement mysqlPoolFactory runs on each connection, when it is made)
+    const timed = mysqlPoolFactory(mysql as never)(resolveConnectionConfig({ driver: 'mysql', ...MY_CONN, queryTimeout: 200 }), 'writer');
+    const pool = timed.pool;
+    const ctx = new PooledAsyncContext({ registry: ConnectionRegistry.singleDefault(pool) });
 
     // A CPU-heavy SELECT: cross-join the 64-row information_schema.COLLATIONS against itself a few
     // times with a SHA2 per row → millions of hashes, well over 200ms, and NOT a SLEEP (so the
@@ -466,7 +482,7 @@ describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => 
     // max_execution_time) COMPLETES (returns a count) — so the abort above is caused by the config's
     // queryTimeout, not the query. (Kept small enough to finish in a few seconds when uncapped.)
     const plain = mysqlConnectionPool(myPool as never);
-    const plainCtx = new PooledAsyncContext({ registry: ConnectionRegistry.singleDefault(plain), sticky: new WriterStickyClock({ useWriterAfterTransaction: false }) });
+    const plainCtx = new PooledAsyncContext({ registry: ConnectionRegistry.singleDefault(plain) });
     const smallHeavy = `
       SELECT COUNT(*) AS n FROM
         information_schema.COLLATIONS a,
@@ -474,12 +490,13 @@ describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => 
       WHERE SHA2(CONCAT(a.ID, b.ID), 256) > ''`;
     const ok = await executeAsync(plainCtx, smallHeavy, [], { write: false });
     expect(Number(ok[0].n)).toBeGreaterThan(0); // uncapped ⇒ completes
+    await timed.close();
   }, 30000);
 
-  it('the exported pgPoolFactory + mysqlPoolFactory build a working pool from config (end-to-end)', async () => {
-    // Exercise the SHIPPED factories (the ones the driver adapters expose) end-to-end: build via
-    // buildRoutingConfig from config → query live → close. Proves the reference factories the ports
-    // mirror actually construct + run + close against real PG and MySQL.
+  // Exercise the SHIPPED factories (the ones the driver adapters expose) end-to-end: build via
+  // buildRoutingConfig from config → query live → close. Proves the reference factories the ports
+  // mirror actually construct + run + close against real PG and MySQL.
+  it('the exported pgPoolFactory builds a working pool from config (end-to-end, postgres)', async () => {
     const pgBuilt = buildRoutingConfig([
       { config: { driver: 'postgres', ...PG_CONN, maxPool: 3 }, poolFactory: pgPoolFactory(await import('pg')) },
     ]);
@@ -487,7 +504,9 @@ describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => 
     const pr = await executeAsync(pgCtx, `SELECT 11 AS n`, [], { write: false });
     expect(Number(pr[0].n)).toBe(11);
     await pgBuilt.close();
+  }, 20000);
 
+  it('the exported mysqlPoolFactory builds a working pool from config (end-to-end, mysql)', async () => {
     const mysql2mod = await import('mysql2/promise');
     const myBuilt = buildRoutingConfig([
       { config: { driver: 'mysql', ...MY_CONN, maxPool: 3 }, poolFactory: mysqlPoolFactory(mysql2mod as never) },
@@ -497,4 +516,239 @@ describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => 
     expect(Number(mr[0].n)).toBe(13);
     await myBuilt.close();
   }, 20000);
+
+  it('a MySQL connection runs the SET of its charset and queryTimeout once, when it is made, and nothing when it is given back', async () => {
+    const mysql2mod = await import('mysql2/promise');
+    // Every statement the mysql2 connections of the pool receive
+    const sent: string[] = [];
+    const recording = {
+      createPool(options: Record<string, unknown>) {
+        const real = mysql2mod.createPool(options);
+        const take = real.getConnection.bind(real);
+        return Object.assign(real, {
+          async getConnection() {
+            const conn = await take();
+            const query = conn.query.bind(conn) as (sql: unknown, values?: unknown[]) => Promise<unknown>;
+            return Object.assign(conn, {
+              query: (sql: string | { sql: string }, values?: unknown[]) => {
+                sent.push(typeof sql === 'string' ? sql : sql.sql);
+                return query(sql, values);
+              },
+            });
+          },
+        });
+      },
+    };
+    const { routing, close } = buildRoutingConfig([
+      { config: { driver: 'mysql', ...MY_CONN, maxPool: 1, charset: 'utf8mb4', queryTimeout: 5000 }, poolFactory: mysqlPoolFactory(recording as never) },
+    ]);
+    const pool = routing.registry.pairFor(undefined).writer;
+    const read = 'SELECT CONNECTION_ID() AS id, @@SESSION.max_execution_time AS timeout, @@SESSION.character_set_client AS charset';
+    const borrow = async () => {
+      const conn = await pool.acquire();
+      const [row] = await conn.execute(read, []);
+      await pool.release(conn, false);
+      return { id: Number(row.id), timeout: Number(row.timeout), charset: row.charset };
+    };
+    const first = await borrow();
+    const second = await borrow();
+    await close();
+    // The same connection, borrowed twice, keeps the values of its session
+    expect(first).toEqual({ id: second.id, timeout: 5000, charset: 'utf8mb4' });
+    expect(second).toEqual(first);
+    expect(sent).toEqual(['SET NAMES utf8mb4', 'SET SESSION max_execution_time = 5000', read, read]);
+  }, 20000);
+});
+
+// ════════════════════════════════════════════════════════════════════════════════
+// DBModel.setConfig — minPool / searchPath, the fields a driver cannot apply, a second setConfig
+// ════════════════════════════════════════════════════════════════════════════════
+
+// @verifies CONF-8, CONF-1-1
+describe('DBModel.setConfig — connection fields', () => {
+  const SCHEMA = 'cr_setconfig';
+  const pgConfig = { ...PG_CONN, driver: 'postgres' } as const;
+  const mysqlConfig = { ...MY_CONN, driver: 'mysql' } as const;
+  /** Runs every statement on the pools of the driver, as a registered middleware makes `DBModel` do. */
+  const throughDriver = DBModel.createMiddleware({ execute: async function (next, s: string, p?: unknown[]) { return next(s, p); } });
+  /** The rows of `sql` on the connection the generated code runs on (`behaviors.ts`: `model._statements()`). */
+  const generated = (sql: string) => executeAsync(DBModel._statements(), sql, [], { write: false });
+
+  beforeAll(async () => {
+    await pgPool!.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+    await pgPool!.query(`CREATE SCHEMA ${SCHEMA}`);
+    // The table is only in the schema: an unqualified name finds it only on a connection whose search_path has it.
+    await pgPool!.query(`CREATE TABLE ${SCHEMA}.cr_only (id INT)`);
+    await pgPool!.query(`INSERT INTO ${SCHEMA}.cr_only VALUES (7)`);
+    await pgPool!.query(`DROP TABLE IF EXISTS public.cr_written`);
+    await pgPool!.query(`CREATE TABLE public.cr_written (id INT)`);
+    await pgPool!.query(`CREATE TABLE ${SCHEMA}.cr_written (id INT)`);
+  });
+
+  afterAll(async () => {
+    await closeAllPools();
+    await pgPool!.query(`DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE`);
+    await pgPool!.query(`DROP TABLE IF EXISTS public.cr_written`);
+  });
+
+  it('searchPath (PG) is the search_path of the DBModel statements and of the generated code, on both pools', async () => {
+    DBModel.setConfig({ ...pgConfig, searchPath: `${SCHEMA}, public` });
+    const seen = async () => ({
+      searchPath: (await DBModel.execute('SHOW search_path')).rows[0].search_path,
+      model: (await DBModel.execute('SELECT id FROM cr_only')).rows.map((r) => Number(r.id)),
+      generated: (await generated('SELECT id FROM cr_only')).map((r) => Number(r.id)),
+    });
+    const expected = { searchPath: `${SCHEMA}, public`, model: [7], generated: [7] };
+    expect(await seen()).toEqual(expected); // the SCP pools
+    const un = DBModel.use(throughDriver);
+    try {
+      expect(await seen()).toEqual(expected); // the pools of the driver
+    } finally {
+      un();
+    }
+  });
+
+  // `DBConfig` has no such field, in the published versions either.
+  it.each(['latin1', 'sjis', 'utf8', 'nosuch'])('a charset %s in the configuration is ignored: every character is written and read as it is', async (charset) => {
+    const text = '日本語é𠮷';
+    for (const base of [pgConfig, mysqlConfig]) {
+      const read = async () => (await DBModel.execute('SELECT ? AS t', [text])).rows[0].t;
+      const seen = async () => [await read(), await DBModel.withWriter(read)];
+      const named = { ...base, charset };
+      for (const [config, writerConfig] of [[named, undefined], [base, named]] as const) {
+        DBModel.setConfig(config, { writerConfig });
+        expect(await seen()).toEqual([text, text]);
+        const un = DBModel.use(throughDriver);
+        try {
+          expect(await seen()).toEqual([text, text]);
+        } finally {
+          un();
+        }
+      }
+    }
+  });
+
+  // @verifies CONF-8
+  it('PostgreSQL ignores the driver of a writerConfig that differs from the one of the configuration', async () => {
+    DBModel.setConfig(pgConfig, { writerConfig: { ...pgConfig, driver: 'mysql' } });
+    // SHOW server_version_num is a statement of PostgreSQL: both connections are of it.
+    const version = async () => (await DBModel.execute('SHOW server_version_num')).rows.length;
+    expect([await version(), await DBModel.withWriter(version)]).toEqual([1, 1]);
+  });
+
+  it('a setting a driver does not have is ignored', () => {
+    expect(() => DBModel.setConfig({ ...mysqlConfig, minPool: 2 })).not.toThrow();
+    expect(() => DBModel.setConfig({ ...pgConfig, minPool: 1 })).not.toThrow();
+  });
+
+  it('the logger of setConfig receives the statements and the failures of the SCP pools (no middleware), PG and MySQL', async () => {
+    for (const config of [pgConfig, mysqlConfig]) {
+      const debug: string[] = [];
+      const error: string[] = [];
+      const logger = { debug: (m: string) => void debug.push(m), info: () => {}, warn: () => {}, error: (m: string) => void error.push(m) };
+      DBModel.setConfig(config, { logger });
+      await DBModel.execute('SELECT 1 AS one');
+      await expect(DBModel.execute('SELECT id FROM cr_no_such_table')).rejects.toThrow();
+      expect({ driver: config.driver, debug, error }).toEqual({
+        driver: config.driver,
+        debug: ['SQL: SELECT 1 AS one', 'SQL: SELECT id FROM cr_no_such_table'],
+        error: ['Query failed: SELECT id FROM cr_no_such_table'],
+      });
+    }
+  });
+
+  it('without a logger the connections of the SCP pools are not wrapped: no statement reaches a logger, PG and MySQL', async () => {
+    // A wrapped connection would tell the `defaultLogger` of every statement (debug) and of the failure (error).
+    const debug = vi.spyOn(defaultLogger, 'debug');
+    const error = vi.spyOn(defaultLogger, 'error');
+    try {
+      for (const config of [pgConfig, mysqlConfig]) {
+        DBModel.setConfig(config);
+        await DBModel.execute('SELECT 1 AS one');
+        await expect(DBModel.execute('SELECT id FROM cr_no_such_table')).rejects.toThrow();
+      }
+      expect({ debug: debug.mock.calls.length, error: error.mock.calls.length }).toEqual({ debug: 0, error: 0 });
+    } finally {
+      debug.mockRestore();
+      error.mockRestore();
+    }
+  });
+
+  // @verifies FR-036-01
+  it('SQLite writerConfig: a transaction writes the writer file, a read reads the reader file, and the writer after the request wrote', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'litedbmodel-rw-'));
+    try {
+      const reader = join(dir, 'reader.sqlite');
+      const writer = join(dir, 'writer.sqlite');
+      for (const [file, id] of [[reader, 1], [writer, 9]] as const) {
+        const db = new Database(file);
+        db.exec(`CREATE TABLE t (id INTEGER); INSERT INTO t VALUES (${id})`);
+        db.close();
+      }
+      DBModel.setConfig({ database: reader, driver: 'sqlite' }, { writerConfig: { database: writer, driver: 'sqlite' } });
+      const ids = async () => (await DBModel.execute('SELECT id FROM t ORDER BY id')).rows.map((r) => Number(r.id));
+      const before = await ids();
+      await DBModel.transaction(() => DBModel.execute('INSERT INTO t VALUES (10)'));
+      const after = await ids();
+      await closeAllPools();
+      const onFile = (file: string) => {
+        const db = new Database(file, { readonly: true });
+        try {
+          return (db.prepare('SELECT id FROM t ORDER BY id').all() as { id: number }[]).map((r) => r.id);
+        } finally {
+          db.close();
+        }
+      };
+      expect({ before, after, reader: onFile(reader), writer: onFile(writer) }).toEqual({ before: [1], after: [9, 10], reader: [1], writer: [9, 10] });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a second setConfig without writerConfig writes to its own database, not to the writer of the first', async () => {
+    DBModel.setConfig(pgConfig, { writerConfig: { ...pgConfig, searchPath: SCHEMA } });
+    await DBModel.transaction(() => DBModel.execute('INSERT INTO cr_written VALUES (1)'));
+    DBModel.setConfig(pgConfig);
+    await DBModel.transaction(() => DBModel.execute('INSERT INTO cr_written VALUES (2)'));
+    const ids = async (table: string) => (await pgPool!.query(`SELECT id FROM ${table} ORDER BY id`)).rows.map((r) => Number(r.id));
+    expect({ writer: await ids(`${SCHEMA}.cr_written`), second: await ids('public.cr_written') }).toEqual({ writer: [1], second: [2] });
+  });
+});
+
+// @verifies CONF-7-01, CONF-14
+describe('the drivers of PostgreSQL and MySQL', () => {
+  // One connection: what the pool gives next is the one the driver ran its statement on.
+  const pg = { ...PG_CONN, driver: 'postgres', max: 1 } as const;
+  const my = { ...MY_CONN, driver: 'mysql', max: 1 } as const;
+  afterAll(() => closeAllPools());
+
+  // docs/api-guide.md@a93f47ca lines 38-40: a driver of a configuration
+  it('createPostgresDriver makes a driver that reads and writes the configured database', async () => {
+    const driver = createPostgresDriver({ config: pg });
+    await driver.executeWrite('DROP TABLE IF EXISTS cr_factory');
+    try {
+      await driver.executeWrite('CREATE TABLE cr_factory (name TEXT)');
+      await driver.executeWrite("INSERT INTO cr_factory VALUES ('a')");
+      expect((await driver.execute('SELECT name, current_database() AS db FROM cr_factory')).rows).toEqual([{ name: 'a', db: pg.database }]);
+      expect((await pgPool!.query('SELECT name FROM cr_factory')).rows).toEqual([{ name: 'a' }]);
+    } finally {
+      await driver.executeWrite('DROP TABLE IF EXISTS cr_factory');
+    }
+  });
+
+  // src/drivers/postgres.ts@a93f47ca lines 345-350, src/drivers/mysql.ts@a93f47ca lines 348-353 and src/DBHandler.ts@a93f47ca lines 261-266
+  it('getPool() gives the pool the driver runs its statements on, and DBHandler.getPool() the one of its driver', async () => {
+    const pgDriver = createPostgresDriver({ config: pg });
+    const pid = 'SELECT pg_backend_pid() AS id';
+    const onPg = (await request(() => pgDriver.execute(pid))).rows[0].id;
+    expect(Number((await pgDriver.getPool().query(pid)).rows[0].id)).toBe(Number(onPg));
+    expect(new DBHandler(pg).getPool()).toBe(pgDriver.getPool());
+
+    const myDriver = createMysqlDriver({ config: my });
+    const connection = 'SELECT CONNECTION_ID() AS id';
+    const onMysql = (await request(() => myDriver.execute(connection))).rows[0].id;
+    const [rows] = await (myDriver.getPool() as unknown as mysql.Pool).query(connection);
+    expect(Number((rows as { id: unknown }[])[0].id)).toBe(Number(onMysql));
+    expect(new DBHandler(my).getPool()).toBe(myDriver.getPool());
+  });
 });

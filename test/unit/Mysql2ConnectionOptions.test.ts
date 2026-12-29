@@ -42,6 +42,7 @@ const PATHS = {
   },
 } as const;
 
+// @verifies CONF-2, CONF-2-1
 describe.each(Object.entries(PATHS))('DBConfig.mysql2 → createPool (%s)', (_name, open) => {
   afterEach(async () => {
     await closeAllMysqlPools();
@@ -71,6 +72,7 @@ describe.each(Object.entries(PATHS))('DBConfig.mysql2 → createPool (%s)', (_na
   });
 });
 
+// @verifies CONF-2
 describe('DBConfig.mysql2 and the v1 pool cache', () => {
   afterEach(async () => {
     await closeAllMysqlPools();

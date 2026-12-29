@@ -1,12 +1,9 @@
 /**
- * END-TO-END: a DECORATED MODEL reaches a real database with no hand-written SQL and no hand-written
- * `@behavior` class anywhere in the path.
+ * END-TO-END: the methods an application writes over its models reach a real database as generated code.
  *
- *   decorated models + declared endpoints (`test/scp/emit-models.ts` — zero SQL)
- *     → `emitBehaviorModule`            (the library's lowering)
- *     → `tsc --strict` over the emitted source   (bc's authoring requirement)
- *     → `bc generate --lang typescript-native`   (the real CLI; no litedbmodel code in the path)
- *     → `bindTypedAsync(leafHandlersAsync(ctx))` (the ONLY hand-wiring: the harness calling the method)
+ *   `test/scp/emit-models.ts` (models, and `@behavior` methods over them)
+ *     → `lowerBehaviors` → `bc generate --lang typescript-native`
+ *     → `bindJsonAsync(leafHandlersAsync(ctx))` (the ONLY hand-wiring: the harness calling the method)
  *     → LIVE PostgreSQL
  *
  * The assertions are CONTENT-level, not counts: the #150 defect (a relation returning children with no
@@ -14,15 +11,13 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import { PooledAsyncContext } from '../../src/scp/exec-context';
 import { pgConnectionPool } from '../../src/scp/makesql/pool-executor';
 import { leafHandlersAsync } from '../../src/scp/leaves';
-import { assertFindHardLimit, emitBehaviorModule, LimitExceededError, type EndpointSet } from '../../src/scp';
-import { EMIT_COLUMN_OPTIONS, EMIT_ENDPOINTS, emitModels } from '../scp/emit-models';
+import { transaction, LimitExceededError } from '../../src/scp';
+import { generatedModule } from '../helpers/generated-module';
 
 const PG = {
   host: process.env.TEST_DB_HOST || 'localhost',
@@ -32,86 +27,48 @@ const PG = {
   password: process.env.TEST_DB_PASSWORD || 'testpass',
 };
 
-const ROOT = resolve(__dirname, '../..');
+const BLOG = { source: resolve(__dirname, '../scp/emit-models.ts'), behavior: 'Blog', dialect: 'postgres' } as const;
 
-/** The declared shapes the generated module materializes — the assertion targets. */
-interface CommentRow { id: number | null; post_id: number | null; body: string | null }
-interface PostNode { id: number | null; author_id: number | null; title: string | null; comments: CommentRow[] }
-interface UserGraph { id: number | null; name: string | null; posts: PostNode[] }
-interface UserRow { id: number | null; name: string | null }
-interface PostRow { id: number | null; author_id: number | null; title: string | null }
-interface ViewRow { id: number | null; title: string | null }
-/** The transport's uniform write summary — both fields are bc `int` (BigInt in the TS value model). */
-interface WriteSummary { changes: bigint; lastInsertRowid: bigint }
+/** What the generated methods give. */
+interface CommentRow { id: bigint; post_id: bigint | null; body: string | null }
+interface PostNode { id: bigint; author_id: bigint | null; title: string | null; comments: CommentRow[] }
+interface UserGraph { id: bigint; name: string | null; posts: PostNode[] }
+interface UserRow { id: bigint; name: string | null }
+interface PostRow { id: bigint; author_id: bigint | null; title: string | null }
+interface ViewRow { id: bigint | null; title: string | null }
+interface TenantPostRow { tenant_id: bigint; user_id: bigint; title: string | null }
+interface TenantUserGraph { tenant_id: bigint; user_id: bigint; name: string | null; posts: TenantPostRow[] }
 
-/** The generated module's typed facade (what `bindTypedAsync` returns for these endpoints). */
+/** The generated methods of `Blog`. */
 interface Blog {
   usersWithPosts(): Promise<UserGraph[]>;
   usersByIds(i: { ids: number[] }): Promise<UserRow[]>;
   feed(i: { authorId: number; title?: string | null; minId?: number | null }): Promise<PostRow[]>;
   authorsWithAnyPost(): Promise<UserRow[]>;
   usersWhoWrote(i: { title: string }): Promise<UserRow[]>;
-  postsOfAuthorView(): Promise<ViewRow[]>;
+  postsOfAuthorView(i: { author: number }): Promise<ViewRow[]>;
   pagedPosts(i: { limit: number; offset: number }): Promise<ViewRow[]>;
   lockedPosts(i: { authorId: number }): Promise<ViewRow[]>;
-  createUser(i: { name: string }): Promise<UserRow[]>;
-  renameUser(i: { name: string; id: number }): Promise<WriteSummary[]>;
-  removeUser(i: { id: number }): Promise<WriteSummary[]>;
-  createComments(i: { rows_post_id: number[]; rows_body: string[] }): Promise<WriteSummary[]>;
-  removeComments(i: { ids: number[] }): Promise<WriteSummary[]>;
-  tenantPostsByKeys(i: { keys_tenant_id: number[]; keys_user_id: number[] }): Promise<TenantPostRow[]>;
+  createUser(i: { name: string }): Promise<{ key: string[]; values: bigint[][] }>;
+  renameUser(i: { name: string; id: number }): Promise<null>;
+  removeUser(i: { id: number }): Promise<null>;
+  createComments(i: { rows: { post_id: number; body: string }[] }): Promise<null>;
+  retitlePosts(i: { rows: { id: number; title: string }[] }): Promise<null>;
+  removeComments(i: { ids: number[] }): Promise<null>;
+  tenantPostsByKeys(i: { keys: { tenant_id: number; user_id: number }[] }): Promise<TenantPostRow[]>;
   tenantUsersWithPosts(): Promise<TenantUserGraph[]>;
 }
 
-interface TenantPostRow { tenant_id: number | null; user_id: number | null; title: string | null }
-interface TenantUserGraph { tenant_id: number | null; user_id: number | null; name: string | null; posts: TenantPostRow[] }
-
-/** The PostgreSQL-expressible endpoint set (see the emitter test for the one loud reject). */
-const PG_ENDPOINTS: EndpointSet = Object.fromEntries(
-  Object.entries(EMIT_ENDPOINTS).filter(([k]) => k !== 'retitlePosts'),
-);
-
 let pool: Pool;
-let workDir: string;
 let blog: Blog;
+let inTransaction: <R>(fn: () => Promise<R>) => Promise<R>;
 let emittedSource: string;
 
-describe('#152 end-to-end — decorated model → emitter → bc generate → live PostgreSQL', () => {
+// @verifies REL-1-01, SQL-2, GEN-15, GEN-10-01
+describe('#152 end-to-end — the method → bc generate → live PostgreSQL', () => {
   beforeAll(async () => {
-    // 1. LOWER the decorated models + declared endpoints. No SQL is written by hand anywhere.
-    const emitted = emitBehaviorModule({
-      behavior: 'Blog',
-      dialect: 'postgres',
-      // The emitted module imports the library's ONE leaf catalog; the specifier must resolve from the
-      // emitted file's own location (bc type-checks the source it reads).
-      leafImport: resolve(ROOT, 'src/scp/leaf-transport.js'),
-      endpoints: PG_ENDPOINTS,
-      models: emitModels,
-      columnOptions: EMIT_COLUMN_OPTIONS,
-    });
-    emittedSource = emitted.source;
-
-    // The work dir lives INSIDE the repo so the emitted module resolves `behavior-contracts`.
-    workDir = mkdtempSync(join(ROOT, '.emit-e2e-'));
-    const authored = join(workDir, 'blog-authored.ts');
-    writeFileSync(authored, emitted.source, 'utf8');
-
-    // 2. The emitted source must be ORDINARY strict TypeScript — that is bc's authoring requirement,
-    //    and it is what keeps the de-box annotations honest.
-    execFileSync(
-      join(ROOT, 'node_modules/.bin/tsc'),
-      ['--noEmit', '--strict', '--target', 'es2022', '--module', 'esnext', '--moduleResolution', 'bundler',
-       '--experimentalDecorators', authored],
-      { cwd: ROOT, stdio: 'pipe' },
-    );
-
-    // 3. GENERATE with bc's own CLI — no litedbmodel code in the generation path.
-    const out = join(workDir, 'blog-generated.ts');
-    execFileSync(
-      join(ROOT, 'node_modules/.bin/bc'),
-      ['generate', '--lang', 'typescript-native', '--from', authored, '--behavior', 'Blog', '--out', out],
-      { cwd: ROOT, stdio: 'pipe' },
-    );
+    const generated = await generatedModule<Blog>(BLOG);
+    emittedSource = generated.source;
 
     pool = new Pool(PG);
     await pool.query('DROP TABLE IF EXISTS e2e_comments; DROP TABLE IF EXISTS e2e_posts; DROP TABLE IF EXISTS e2e_users');
@@ -133,10 +90,9 @@ describe('#152 end-to-end — decorated model → emitter → bc generate → li
     await pool.query('CREATE TABLE e2e_tenant_users (tenant_id INT, user_id INT, name TEXT, PRIMARY KEY (tenant_id, user_id))');
     await pool.query("INSERT INTO e2e_tenant_users VALUES (1,100,'Ada'),(1,101,'Alan'),(2,100,'Bob'),(2,102,'Cy')");
 
-    // 4. The ONE piece of hand-wiring: bind the library's leaf transports to the generated module.
-    const generated = (await import(out)) as { bindTypedAsync: (h: ReturnType<typeof leafHandlersAsync>) => Blog };
     const execAsync = new PooledAsyncContext(pgConnectionPool(pool as never));
-    blog = generated.bindTypedAsync(leafHandlersAsync({ execAsync, dialect: 'postgres' }));
+    blog = generated.module.bindJsonAsync(leafHandlersAsync({ execAsync, dialect: 'postgres' }));
+    inTransaction = (fn) => transaction(execAsync, fn, {}, 'postgres');
   }, 120_000);
 
   afterAll(async () => {
@@ -144,14 +100,6 @@ describe('#152 end-to-end — decorated model → emitter → bc generate → li
       await pool.query('DROP TABLE IF EXISTS e2e_tenant_users; DROP TABLE IF EXISTS e2e_tenant_posts; DROP TABLE IF EXISTS e2e_comments; DROP TABLE IF EXISTS e2e_posts; DROP TABLE IF EXISTS e2e_users');
       await pool.end();
     }
-    if (workDir !== undefined) rmSync(workDir, { recursive: true, force: true });
-  });
-
-  it('the emitted source contains no hand-written SQL — every statement came from a makesql builder', () => {
-    // The proof that nothing was hand-authored: the ONLY SQL in the path is inside the emitted module,
-    // and the emitted module is a pure function of the decorated models + declared endpoints.
-    expect(emittedSource).toContain('@behavior static usersWithPosts()');
-    expect(emittedSource).toContain('Db.executeSQL(');
   });
 
   it('a two-level relation graph returns nested children WITH THEIR FIELDS (#150, content-level)', async () => {
@@ -205,7 +153,7 @@ describe('#152 end-to-end — decorated model → emitter → bc generate → li
   });
 
   it('#98 — a QUERY view reads through the derived CTE (its own param bound first)', async () => {
-    expect(await blog.postsOfAuthorView()).toEqual([{ id: 10n, title: 'a1' }, { id: 11n, title: 'a2' }]);
+    expect(await blog.postsOfAuthorView({ author: 1 })).toEqual([{ id: 10n, title: 'a1' }, { id: 11n, title: 'a2' }]);
   });
 
   it('#161 — a PAGED read binds its page position: ONE statement, a different window per call', async () => {
@@ -215,7 +163,7 @@ describe('#152 end-to-end — decorated model → emitter → bc generate → li
     expect(await blog.pagedPosts({ limit: 1, offset: 2 })).toEqual([{ id: 12n, title: 'b1' }]);
     // The emitted text carries `?` (the `?`→`$N` render is the transport's, after final assembly) and
     // NO literal count — PostgreSQL would have rejected an unrendered `?` outright.
-    expect(emittedSource).toContain('SELECT id, title FROM e2e_posts ORDER BY id ASC LIMIT ? OFFSET ?", [limit, offset]');
+    expect(emittedSource).toContain('SELECT id, title FROM e2e_posts ORDER BY id ASC LIMIT ? OFFSET ?", [Db.pageCount("LIMIT", limit), Db.pageCount("OFFSET", offset)]');
   });
 
   it('#132 — a declared SHARE lock: ` FOR SHARE` is baked in and the locking read runs on live PG', async () => {
@@ -226,31 +174,36 @@ describe('#152 end-to-end — decorated model → emitter → bc generate → li
   });
 
   it('writes: INSERT…RETURNING, UPDATE, DELETE and a batch INSERT all execute', async () => {
-    const created = await blog.createUser({ name: 'Dee' });
-    expect(created).toEqual([{ id: expect.any(BigInt), name: 'Dee' }]);
-    expect((await blog.renameUser({ id: 3, name: 'Cyrus' }))[0].changes).toBe(1n);
+    const created = await inTransaction(() => blog.createUser({ name: 'Dee' }));
+    expect(created).toEqual({ key: ['id'], values: [[expect.any(BigInt)]] });
+    await inTransaction(() => blog.renameUser({ id: 3, name: 'Cyrus' }));
     expect((await pool.query('SELECT name FROM e2e_users WHERE id = 3')).rows).toEqual([{ name: 'Cyrus' }]);
 
-    expect((await blog.createComments({ rows_post_id: [11, 11], rows_body: ['c4', 'c5'] }))[0].changes).toBe(2n);
+    await inTransaction(() => blog.createComments({ rows: [{ post_id: 11, body: 'c4' }, { post_id: 11, body: 'c5' }] }));
     const added = (await pool.query('SELECT body FROM e2e_comments WHERE post_id = 11 ORDER BY body')).rows;
     expect(added).toEqual([{ body: 'c4' }, { body: 'c5' }]);
 
     const ids = (await pool.query('SELECT id FROM e2e_comments WHERE post_id = 11')).rows.map((r: { id: number }) => r.id);
-    expect((await blog.removeComments({ ids }))[0].changes).toBe(2n);
+    await inTransaction(() => blog.removeComments({ ids }));
     expect((await pool.query('SELECT count(*)::int AS n FROM e2e_comments WHERE post_id = 11')).rows[0].n).toBe(0);
 
-    expect((await blog.removeUser({ id: created[0].id as number }))[0].changes).toBe(1n);
+    const [[dee]] = created.values;
+    await inTransaction(() => blog.removeUser({ id: Number(dee) }));
+    expect((await pool.query('SELECT count(*)::int AS n FROM e2e_users WHERE id = $1', [dee])).rows[0].n).toBe(0);
+
+    await inTransaction(() => blog.retitlePosts({ rows: [{ id: 10, title: 'A1' }, { id: 12, title: 'B1' }] }));
+    expect((await pool.query('SELECT title FROM e2e_posts ORDER BY id')).rows).toEqual([{ title: 'A1' }, { title: 'a2' }, { title: 'B1' }]);
   });
 
   it('#133 — a composite tuple-IN binds ONE ARRAY PER KEY COLUMN and matches by the WHOLE tuple', async () => {
     // Two tenants share both user ids, so a pair of independent per-column IN-lists would return all
     // four rows. The UNNEST form zips the arrays into TUPLES, so only the two requested pairs match —
     // with a CONSTANT two params, whatever the tuple count (v1 bound 2×N).
-    expect(await blog.tenantPostsByKeys({ keys_tenant_id: [1, 2], keys_user_id: [100, 101] })).toEqual([
+    expect(await blog.tenantPostsByKeys({ keys: [{ tenant_id: 1, user_id: 100 }, { tenant_id: 2, user_id: 101 }] })).toEqual([
       { tenant_id: 1n, user_id: 100n, title: 't1u100' },
       { tenant_id: 2n, user_id: 101n, title: 't2u101' },
     ]);
-    expect(await blog.tenantPostsByKeys({ keys_tenant_id: [], keys_user_id: [] })).toEqual([]);
+    expect(await blog.tenantPostsByKeys({ keys: [] })).toEqual([]);
   });
 
   it('#159 — a COMPOSITE-key relation batch nests the right children WITH THEIR FIELDS on live PG', async () => {
@@ -277,19 +230,23 @@ describe('#152 end-to-end — decorated model → emitter → bc generate → li
   });
 
   it('#159 — the composite relation graph stays N+1-free: ONE parent read + ONE batched child fetch', () => {
-    // The emitted method IS the query plan: two `executeSQL` calls for the whole graph (the parents,
-    // then the ONE batched child fetch keyed by the plucked key tuples), never one fetch per parent.
+    // The emitted method IS the query plan: two `query` calls for the whole graph (the parents,
+    // then the ONE batched child fetch keyed by the distinct key tuples), never one fetch per parent.
     const method = emittedSource.slice(emittedSource.indexOf('@behavior static tenantUsersWithPosts('));
     const body = method.slice(0, method.indexOf('\n  }'));
-    expect(body.match(/Db\.executeSQL\(/g) ?? []).toHaveLength(2);
-    expect(body.match(/Db\.pluck\(/g) ?? []).toHaveLength(1);
-    expect(body.match(/Db\.group\(/g) ?? []).toHaveLength(1);
+    expect(body.match(/Db\.query</g) ?? []).toHaveLength(2);
+    expect(body.match(/Db\.distinct</g) ?? []).toHaveLength(1);
+    expect(body.match(/Db\.attach</g) ?? []).toHaveLength(1);
   });
 
-  it('the find hard-limit guard: `LIMIT cap+1` is baked, the read boundary throws on the overflow', () => {
-    // The generated module returns rows; SCP has no throw, so the cap is enforced where the caller
-    // consumes them — the same split the relation twin uses.
-    expect(() => assertFindHardLimit([{}, {}, {}], 2, 'usersByIds')).toThrow(LimitExceededError);
-    expect(() => assertFindHardLimit([{}, {}], 2, 'usersByIds')).not.toThrow();
-  });
+  it('findHardLimit: a read of more rows fails, one of as many does not', async () => {
+    const capped = (await generatedModule<Blog>({ ...BLOG, findHardLimit: 2 })).module.bindJsonAsync(leafHandlersAsync({ execAsync: new PooledAsyncContext(pgConnectionPool(pool as never)), dialect: 'postgres' }));
+    const e = await capped.usersByIds({ ids: [1, 2, 3] }).then(() => undefined, (x: Error) => x.cause as LimitExceededError);
+    expect(e).toBeInstanceOf(LimitExceededError);
+    expect([e!.limit, e!.count, e!.context, e!.model, e!.relation]).toEqual([2, 3, 'find', e!.modelName, undefined]);
+    expect(e!.actualCount).toBe(3);
+    expect(await capped.usersByIds({ ids: [1, 2] })).toHaveLength(2);
+    // A read with a limit of its own is outside the cap
+    expect(await capped.pagedPosts({ limit: 3, offset: 0 })).toHaveLength(3);
+  }, 60_000);
 });

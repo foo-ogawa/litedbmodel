@@ -1,17 +1,8 @@
-import { describe, it, expect, aroundEach } from 'vitest';
-import {
-  resolvePool,
-  WriterStickyClock,
-  ConnectionRegistry,
-  type AsyncConnectionPool,
-  type RoutingConfig,
-} from '../../src/scp';
-import { Middleware } from '../../src/Middleware';
-
-// Each test is one request: writer-sticky records the commit in the Middleware.run scope around it.
-aroundEach(async (runTest) => {
-  await Middleware.run(() => runTest());
-});
+import { describe, it, expect } from 'vitest';
+import { type AsyncConnectionPool, type RoutingConfig } from '../../src/scp';
+import { resolvePool, withWriter } from '../../src/scp/connection-routing';
+import { defaultRegistry } from '../helpers/registry';
+import { request } from '../helpers/requests';
 
 // A fake pool IDENTITY: `resolvePool` returns the pool by reference and never acquires, so a bare
 // object stands in for a real AsyncConnectionPool — this is a pure routing unit test (no live DB), the
@@ -25,21 +16,34 @@ function fakePool(label: string): AsyncConnectionPool {
   };
 }
 
-describe('WriterStickyClock — t=0 regression (#218)', () => {
-  it('a mark() at clock t=0 arms stickiness → the read routes to the WRITER (read-your-writes)', () => {
-    // The old code stored 0 as "never marked" (a value sentinel), so a commit when `Date.now()` / the
-    // injectable clock returns 0 failed to stick and the read leaked to the reader replica. Revert
-    // `lastWriteAt` to `= 0` + `=== 0` ⇒ both assertions below go RED. Every OTHER sticky test marks at
-    // a non-zero clock (1_000_000), so this t=0 case was previously unproven.
-    const reader = fakePool('reader');
-    const writer = fakePool('writer');
-    const sticky = new WriterStickyClock({ useWriterAfterTransaction: true, writerStickyDuration: 5000, now: () => 0 });
-    const routing: RoutingConfig = { registry: ConnectionRegistry.fromDefault({ reader, writer }).build(), sticky };
+/** A database with a reader and a distinct writer, as a routing config of its own. */
+function database(label: string) {
+  const reader = fakePool(`${label} reader`);
+  const writer = fakePool(`${label} writer`);
+  const routing: RoutingConfig = { registry: defaultRegistry({ reader, writer }) };
+  return { reader, writer, routing, pair: routing.registry.pairFor(undefined) };
+}
 
-    // Before any mark → reader (absence, not sticky), even at t=0.
-    expect(resolvePool({ write: false }, routing)).toBe(reader);
-    // A commit at clock t=0 arms the sticky clock.
-    sticky.mark();
-    expect(resolvePool({ write: false }, routing)).toBe(writer);
+// @verifies RW-3, MDB-1
+describe('withWriter of one database', () => {
+  it('sends the reads of that database to its writer, and the reads of another database to its reader', async () => {
+    const a = database('a');
+    const b = database('b');
+    await request(() =>
+      withWriter(async () => {
+        expect(resolvePool({ write: false }, a.routing)).toBe(a.writer);
+        expect(resolvePool({ write: false }, b.routing)).toBe(b.reader);
+      }, a.pair),
+    );
+  });
+
+  it('a request that used the writer of one database reads another database from its reader', async () => {
+    const a = database('a');
+    const b = database('b');
+    await request(async () => {
+      expect(resolvePool({ write: true }, a.routing)).toBe(a.writer);
+      expect(resolvePool({ write: false }, a.routing)).toBe(a.writer);
+      expect(resolvePool({ write: false }, b.routing)).toBe(b.reader);
+    });
   });
 });

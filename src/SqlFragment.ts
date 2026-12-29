@@ -7,8 +7,10 @@
  * @packageDocumentation
  */
 
+import { append } from './append';
 import { type Column, isColumn, holdsSkip, skipAsValue } from './Column';
-import { DBParentRef } from './DBValues';
+import { DBParentRef, nestedList } from './DBValues';
+import { SQL_PART } from './one-value';
 
 // ============================================
 // Types
@@ -18,6 +20,7 @@ import { DBParentRef } from './DBValues';
  * A general SQL fragment with parameterized values.
  * Used for withQuery, QUERY, and execute.
  */
+// @implements COND-2, QM-1, RAW-2
 export interface SqlFragment {
   readonly _tag: 'SqlFragment';
   readonly sql: string;
@@ -31,11 +34,16 @@ export interface SqlFragment {
  * @typeParam V - The value type of the referenced Column
  * @typeParam M - The model type the Column belongs to
  */
+// @implements COND-2
 export interface SqlTypedFragment<V = unknown, M = unknown> {
   readonly _tag: 'SqlTypedFragment';
   readonly sql: string;
   readonly params: readonly unknown[];
+  /** The column it is of. @internal */
+  readonly column?: Column<any, any>;
+  /** @internal */
   readonly __valueType?: V;
+  /** @internal */
   readonly __modelType?: M;
 }
 
@@ -45,10 +53,16 @@ export interface SqlTypedFragment<V = unknown, M = unknown> {
  *
  * @typeParam M - The model type the Column belongs to
  */
+// @implements COND-2
 export interface SqlCondition<M = unknown> {
   readonly _tag: 'SqlCondition';
   readonly sql: string;
   readonly params: readonly unknown[];
+  /** The column it is of. @internal */
+  readonly column?: Column<any, any>;
+  /** The same with its one list beside the text: `status IN (?)`. @internal */
+  readonly list?: { readonly sql: string; readonly values: readonly unknown[] };
+  /** @internal */
   readonly __modelType?: M;
 }
 
@@ -56,9 +70,13 @@ export interface SqlCondition<M = unknown> {
  * Raw SQL string that bypasses parameterization.
  * Created via `sql.raw()`. Only usable inside `sql` tagged templates.
  */
+// @implements SEC-1
 export class SqlRaw {
   readonly _tag = 'SqlRaw' as const;
+  readonly [SQL_PART] = true;
+  // @implements SEC-1
   constructor(readonly value: string) {}
+  // @implements SEC-1
   toString(): string {
     return this.value;
   }
@@ -71,12 +89,15 @@ const REFERRED: unique symbol = Symbol('litedbmodel.referred');
  * Table-qualified column reference (e.g., `users.id`).
  * Created via `sql.ref()`. Only usable inside `sql` tagged templates.
  */
+// @implements COND-2
 export class SqlRef {
   readonly _tag = 'SqlRef' as const;
+  readonly [SQL_PART] = true;
   readonly tableName: string;
   readonly columnName: string;
   readonly [REFERRED]: unknown;
 
+  // @implements COND-2
   constructor(column: { tableName: string; columnName: string }) {
     this.tableName = column.tableName;
     this.columnName = column.columnName;
@@ -84,10 +105,12 @@ export class SqlRef {
   }
 
   /** The column it was made of, where that is one of a model. @internal */
+  // @implements SEC-1, COND-2
   get columns(): readonly Column<any, any>[] {
     return isColumn(this[REFERRED]) ? [this[REFERRED]] : [];
   }
 
+  // @implements COND-2
   toString(): string {
     return `${this.tableName}.${this.columnName}`;
   }
@@ -100,6 +123,7 @@ export class SqlRef {
 /**
  * Union of all types allowed as interpolated values in `sql` tagged templates.
  */
+// @implements COND-2
 export type SqlInterpolation =
   | Column<any, any>
   | SqlRaw
@@ -117,6 +141,7 @@ export type SqlInterpolation =
   | undefined
   | readonly number[]
   | readonly string[]
+  | readonly bigint[]
   | readonly boolean[]
   | readonly Date[]
   | { TABLE_NAME: string }
@@ -126,55 +151,60 @@ export type SqlInterpolation =
 // Type Guards
 // ============================================
 
-/**
- * The mark every fragment `sql()` creates carries. A fragment's `sql` text is spliced into the
- * statement verbatim, so "is this a fragment?" decides whether a value becomes SQL text or a bound
- * parameter. It must not be answerable by the value's SHAPE: `JSON.parse` produces any shape,
- * including `{ _tag: 'SqlFragment', sql, params }`, and a request value interpolated into `sql`
- * would then run as SQL (#344). A module-private Symbol is the one property no JSON value and no
- * caller outside this module can carry, so only fragments `sql()` built are fragments.
- */
-const SQL_FRAGMENT_MARK: unique symbol = Symbol('litedbmodel.sqlFragment');
-
-/** Mark a fragment `sql()` built with what it was given. Non-enumerable: it does not show in spreads, JSON or equality. */
-function marked<T extends SqlFragment | SqlTypedFragment | SqlCondition>(fragment: T, values: readonly unknown[]): T {
-  Object.defineProperty(fragment, SQL_FRAGMENT_MARK, { value: values });
-  return fragment;
-}
-
 /** The columns that the fragment `value` was built with, those of a fragment in it included; none of any other value. @internal */
+// @implements SEC-1, COND-2
 export function columnsOf(value: unknown): readonly Column<any, any>[] {
-  const given = typeof value === 'object' && value !== null ? (value as { [SQL_FRAGMENT_MARK]?: readonly unknown[] })[SQL_FRAGMENT_MARK] : undefined;
-  return (given ?? []).flatMap((one) => (isColumn(one) ? [one] : one instanceof SqlRef ? one.columns : columnsOf(one)));
+  const given = typeof value === 'object' && value !== null ? (value as { [SQL_PART]?: unknown })[SQL_PART] : undefined;
+  return (Array.isArray(given) ? given : []).flatMap((one) => (isColumn(one) ? [one] : one instanceof SqlRef ? one.columns : columnsOf(one)));
 }
 
 /** The first column of {@link columnsOf} that is called `name`. @internal */
+// @implements COND-2, COND-12
 export function columnNamed(value: unknown, name: string): Column<any, any> | undefined {
-  const given = typeof value === 'object' && value !== null ? (value as { [SQL_FRAGMENT_MARK]?: readonly unknown[] })[SQL_FRAGMENT_MARK] : undefined;
-  if (given !== undefined) for (const one of given) {
+  const given = typeof value === 'object' && value !== null ? (value as { [SQL_PART]?: unknown })[SQL_PART] : undefined;
+  if (Array.isArray(given)) for (const one of given) {
     const col = isColumn(one) ? one : one instanceof SqlRef ? one.columns[0] : columnNamed(one, name);
     if (col?.columnName === name) return col;
   }
   return undefined;
 }
 
+/** Mark a fragment `sql()` built with its `values`, and with the one column it is of, and its list. Non-enumerable: they do not show in spreads, JSON or equality. */
+// @implements SEC-1, COND-14
+function marked<T extends SqlFragment | SqlTypedFragment | SqlCondition>(fragment: T, values: readonly unknown[], column?: Column, list?: SqlCondition['list']): T {
+  Object.defineProperty(fragment, SQL_PART, { value: values });
+  if (column !== undefined) Object.defineProperty(fragment, 'column', { value: column });
+  if (list !== undefined) Object.defineProperty(fragment, 'list', { value: list });
+  return fragment;
+}
+
+/** The condition `text` on `col`, whose values are given beside it. @internal */
+// @implements COND-2, SEC-1
+export function typedFragment(text: string, col: Column<any, any>): SqlTypedFragment {
+  return marked({ _tag: 'SqlTypedFragment', sql: text, params: [] }, [col], col);
+}
+
+// @implements SEC-1
 function isMarkedFragment(value: unknown, tag: string): boolean {
   return (
     typeof value === 'object' &&
     value !== null &&
-    (value as { [SQL_FRAGMENT_MARK]?: unknown })[SQL_FRAGMENT_MARK] !== undefined &&
+    Array.isArray((value as { [SQL_PART]?: unknown })[SQL_PART]) &&
     (value as { _tag?: unknown })._tag === tag
   );
 }
 
+// @implements COND-2, SEC-1
 export function isSqlFragment(value: unknown): value is SqlFragment {
   return isMarkedFragment(value, 'SqlFragment');
 }
 
+// @implements COND-2, SEC-1
 export function isSqlTypedFragment(value: unknown): value is SqlTypedFragment {
   return isMarkedFragment(value, 'SqlTypedFragment');
 }
 
+// @implements COND-2, SEC-1
 export function isSqlCondition(value: unknown): value is SqlCondition {
   return isMarkedFragment(value, 'SqlCondition');
 }
@@ -182,26 +212,19 @@ export function isSqlCondition(value: unknown): value is SqlCondition {
 /**
  * Matches any of SqlFragment, SqlTypedFragment, or SqlCondition.
  */
+// @implements COND-2, SEC-1
 export function isAnySqlFragment(
   value: unknown
 ): value is SqlFragment | SqlTypedFragment | SqlCondition {
   return isSqlFragment(value) || isSqlTypedFragment(value) || isSqlCondition(value);
 }
 
-/** Throws when `value` is, or a list in it holds, what the `sql` tag makes: its text would be bound as the JSON of an object. @internal */
-export function assertNoFragment(value: unknown, place: () => string): void {
-  if (typeof value !== 'object' || value === null) return;
-  if (Array.isArray(value)) {
-    for (const item of value) if (typeof item === 'object') assertNoFragment(item, place);
-  } else if (isAnySqlFragment(value) || isSqlRaw(value) || isSqlRef(value)) {
-    throw new TypeError(`what sql makes is no value: write it in the sql, or use dbRaw() (in '${place()}')`);
-  }
-}
-
+// @implements SEC-1
 export function isSqlRaw(value: unknown): value is SqlRaw {
   return value instanceof SqlRaw;
 }
 
+// @implements COND-2
 export function isSqlRef(value: unknown): value is SqlRef {
   return value instanceof SqlRef;
 }
@@ -215,6 +238,7 @@ export function isSqlRef(value: unknown): value is SqlRef {
  * with a `TABLE_NAME` string is what `JSON.parse` returns for `{"TABLE_NAME": "..."}`, and accepting
  * it would splice a request value into the statement as SQL text (#344).
  */
+// @implements COND-2, SEC-1
 function hasTableName(value: unknown): value is { TABLE_NAME: string } {
   return (
     typeof value === 'function' &&
@@ -224,6 +248,7 @@ function hasTableName(value: unknown): value is { TABLE_NAME: string } {
   );
 }
 
+// @implements COND-2
 function isIdentifierLike(val: unknown): boolean {
   return (
     isColumn(val) ||
@@ -237,6 +262,7 @@ function isIdentifierLike(val: unknown): boolean {
 /**
  * Process a single interpolation value: append SQL part and collect params.
  */
+// @implements COND-2, COND-5, SEC-1
 function processInterpolation(
   val: unknown,
   sqlParts: string[],
@@ -256,7 +282,7 @@ function processInterpolation(
   } else if (isAnySqlFragment(val)) {
     sqlParts.push(val.sql);
     if ('params' in val && Array.isArray(val.params)) {
-      params.push(...val.params);
+      append(params, val.params);
     }
   } else if (Array.isArray(val)) {
     if (val.length === 0) {
@@ -264,7 +290,7 @@ function processInterpolation(
     } else {
       const placeholders = val.map(() => '?');
       for (const v of val) {
-        params.push(v);
+        params.push(Array.isArray(v) ? nestedList(v) : v);
       }
       sqlParts.push(placeholders.join(', '));
     }
@@ -281,8 +307,20 @@ function processInterpolation(
 // ============================================
 
 /**
- * Single Column interpolation → SqlTypedFragment (for Pattern A tuples or IS NULL conditions).
+ * Writes a condition or a SQL fragment whose values are passed as parameters.
+ *
+ * - Values beside the template: `[sql\`${Col} LIKE ?\`, value]`, `[sql\`${Col} BETWEEN ? AND ?\`, [low, high]]`,
+ *   `[sql\`${Col} IN (?)\`, values]`.
+ * - Values written in the template: `sql\`${Col} > ${value}\``. For a list, write the parentheses:
+ *   `sql\`${Col} IN (${values})\``.
+ * - No value: `sql\`${Col} IS NULL\``.
+ * - `?` is always a placeholder, so PostgreSQL's `?`, `?|` and `?&` JSONB operators cannot be written:
+ *   call `jsonb_exists`, `jsonb_exists_any` or `jsonb_exists_all` instead.
+ * - To search for text that may contain `%` or `_`, pass `Model.makeLikeString(text)` to `LIKE`
+ *   with the escape character as a value — `[sql\`${Col} LIKE ? ESCAPE ?\`, [pattern, '\\\\']]` — which works on
+ *   all three databases.
  */
+// @implements COND-2
 export function sql<V, M>(
   strings: TemplateStringsArray,
   col: Column<V, M>
@@ -363,12 +401,7 @@ export function sql(
   // Single Column, no values → SqlTypedFragment (Pattern A / IS NULL)
   if (isConditionPattern && valueCount === 0 && values.length === 1) {
     const col = values[0] as Column;
-    const sqlStr = strings[0] + col.columnName + strings[1];
-    return marked({
-      _tag: 'SqlTypedFragment',
-      sql: sqlStr,
-      params: [],
-    } as SqlTypedFragment, values);
+    return typedFragment(strings[0] + col.columnName + strings[1], col);
   }
 
   // Build SQL and params
@@ -390,7 +423,7 @@ export function sql(
       _tag: 'SqlCondition',
       sql: sqlString,
       params,
-    } as SqlCondition, values);
+    } as SqlCondition, values, values[0] as Column, Array.isArray(values[1]) && valueCount === 1 ? { sql: `${strings[0]}${(values[0] as Column).columnName}${strings[1]}?${strings[2]}`, values: values[1] } : undefined);
   }
 
   // Default: SqlFragment
@@ -412,17 +445,8 @@ export function sql(
  * **SECURITY WARNING: Never pass user input to sql.raw().
  * Values from request parameters, headers, query strings, body fields,
  * or unvalidated LLM output must use parameterized queries instead.**
- *
- * @example
- * ```typescript
- * // ✅ Safe: hardcoded trusted values
- * const direction = sql.raw(isAsc ? 'ASC' : 'DESC');
- * sql`SELECT * FROM users ORDER BY name ${direction}`
- *
- * // ❌ UNSAFE: user input
- * sql.raw(req.query.sort) // SQL INJECTION RISK
- * ```
  */
+// @implements SEC-1
 sql.raw = function (value: string): SqlRaw {
   return new SqlRaw(value);
 };
@@ -430,13 +454,8 @@ sql.raw = function (value: string): SqlRaw {
 /**
  * Create a table-qualified column reference (e.g., `users.id`).
  * Use for JOINs where table disambiguation is needed.
- *
- * @example
- * ```typescript
- * sql`SELECT ${sql.ref(User.id)}, ${sql.ref(Post.title)}
- *     FROM users JOIN posts ON ${sql.ref(User.id)} = ${sql.ref(Post.user_id)}`
- * ```
  */
+// @implements COND-2
 sql.ref = function (column: { tableName: string; columnName: string }): SqlRef {
   return new SqlRef(column);
 };

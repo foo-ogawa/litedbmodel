@@ -20,7 +20,7 @@ use function LiteDbModel\Runtime\withTransaction;
  * relations are N+1-free; batch writes are ONE statement; the RETURNING-chained transactions run through the runtime tx boundary
  * (BEGIN + 2 body + COMMIT = 4 statements) and are ATOMIC (a mid-tx error commits nothing).
  * Schema/seed/harness/safety-counter are the SAME {@see OrmBench} the CSV cell measures (no duplicated
- * setup). Rows are `\stdClass` (php FETCH_OBJ — the record IS the wire).
+ * setup). A row is an instance of the declared class.
  */
 final class OrmBenchNativeTest extends TestCase
 {
@@ -45,33 +45,40 @@ final class OrmBenchNativeTest extends TestCase
 
     private function op(string $op, int $it = 0): mixed
     {
-        return OrmBench::runOp($this->fns, $this->driver, $op, $it);
+        return OrmBench::runOp($this->fns, $this->driver, $op, OrmBench::opInput('sqlite', $op, $it));
     }
 
     // ── every op executes ───────────────────────────────────────────────────────────
 
+    // @verifies FR-014-01
     public function testEveryOpExecutes(): void
     {
         $this->assertCount(19, OrmBench::OPS);
         foreach (OrmBench::OPS as $op) {
             OrmBench::seed($this->driver); // clean fixture per op (writes mutate)
-            $this->assertNotNull($this->op($op), "op {$op} returned null");
+            $result = $this->op($op);
+            if (in_array($op, ['create', 'update', 'createMany', 'upsertMany', 'updateMany', 'nestedUpdate'], true)) {
+                $this->assertNull($result, "{$op} gives nothing");
+            } else {
+                $this->assertNotNull($result, "op {$op} returned null");
+            }
         }
     }
 
     // ── reads + relations ─────────────────────────────────────────────────────────
 
+    // @verifies FR-014-01
     public function testFindOpsReturnExpectedRows(): void
     {
         $this->assertCount(100, $this->op('findAll')); // the op's LIMIT 100 over the seed SSoT
         $unique = $this->op('findUnique');
-        $this->assertCount(1, $unique);
         // The declared input for this op (benchmark/crosslang/contract.ts) — the row the fixture is
         // built to answer and the row the ORM-vs-ORM column reads.
-        $this->assertSame('user500@example.com', $unique[0]->email);
-        $this->assertCount(1, $this->op('findFirst'));
+        $this->assertSame('user500@example.com', $unique->email);
+        $this->assertNotNull($this->op('findFirst'));
     }
 
+    // @verifies REL-1
     public function testNestedRelationsHydrateChildren(): void
     {
         $users = $this->op('nestedFindAll');
@@ -82,7 +89,7 @@ final class OrmBenchNativeTest extends TestCase
         // The children are batch-loaded (N+1-free) and grouped onto the RIGHT parent: user 1 owns the
         // seed's first contiguous run of posts. The fan-out is the fixture's, which the scale knob varies
         // (#170), so the assertion pins the SHAPE — the empty-children bug (#150) still fails it.
-        $posts = $byId[1]->posts;
+        $posts = $byId[1]->posts();
         $this->assertNotEmpty($posts);
         $this->assertSame(
             array_map(static fn (int $i) => "Post {$i}", range(1, count($posts))),
@@ -91,46 +98,46 @@ final class OrmBenchNativeTest extends TestCase
 
         $deep = $this->op('nestedRelations');
         $u1 = $this->firstWhere($deep, static fn ($u) => $u->id === 1);
-        $comments = $u1->posts[0]->comments; // 3-level chain
+        $comments = $u1->posts()[0]->comments(); // 3-level chain
         $this->assertNotEmpty($comments);
         $this->assertSame(range(1, count($comments)), array_map(static fn ($c) => $c->id, $comments));
     }
 
+    // @verifies REL-1
     public function testCompositeRelationsGroupByFullTuple(): void
     {
         $tenants = $this->op('compositeRelations');
         $tu1 = $this->firstWhere($tenants, static fn ($t) => $t->user_id === 1);
         // post_id / comment_id RESTART per tenant, so tenant 1 user 1 owns post_ids 1..n and post 1 owns
         // comment_ids 1..m — grouping on the FULL tuple keeps other tenants' identical ids out.
-        $posts = $tu1->posts;
+        $posts = $tu1->posts();
         $this->assertNotEmpty($posts);
         $this->assertSame(range(1, count($posts)), array_map(static fn ($p) => $p->post_id, $posts));
-        $comments = $posts[0]->comments;
+        $comments = $posts[0]->comments();
         $this->assertNotEmpty($comments);
         $this->assertSame(range(1, count($comments)), array_map(static fn ($c) => $c->comment_id, $comments));
     }
 
-    // ── single writes (executeSQL write path: summary for INSERT, RETURNING rows for upsert) ────────
+    // ── single writes ──────────────────────────────────────────────────────────────
 
+    // @verifies GEN-5, CRUD-5-01
     public function testSingleWritesPersist(): void
     {
-        // create: INSERT (write, no returning) → one-row summary; the row persists.
-        $summary = $this->op('create', 7);
-        $this->assertSame(1, $summary[0]->changes);
+        $this->op('create', 7);
         $this->assertTrue($this->anyEmail('new7@bench.com'));
-        // update: SET name WHERE id=1 → summary; the row is updated.
+        // update: SET name WHERE id=1; the row is updated.
         $this->op('update');
         $this->assertSame('Updated 1', $this->nameOfUser(1));
-        // upsert: INSERT ... ON CONFLICT DO UPDATE RETURNING id (existing email) → the RETURNING row.
+        // upsert: INSERT ... ON CONFLICT DO UPDATE RETURNING id (existing email).
         $returning = $this->op('upsert');
-        // The generated module de-boxes the RETURNING id to its declared `int` (IdRow.id), so it
-        // arrives as int(1). user1 conflict-updated, RETURNING its id.
-        $this->assertSame(1, $returning[0]->id);
+        // user1 conflict-updated: the result is its primary key.
+        $this->assertSame([['id'], [[1]]], [$returning->key, $returning->values]);
         $this->assertSame('Upserted One', $this->nameOfUser(1));
     }
 
     // ── batch writes: ONE json_each statement for N records ─────────────────────────────────────────
 
+    // @verifies CRUD-8, FR-014-01
     public function testBatchWritesApplyAllRows(): void
     {
         $this->op('createMany'); // 10 fresh rows
@@ -144,7 +151,8 @@ final class OrmBenchNativeTest extends TestCase
 
     // ── RETURNING-chained transactions through the runtime tx boundary ──────────────────────────────
 
-    public function testNestedCreateTxPersistsUserAndPost(): void
+    // @verifies GEN-3-01, FR-007-01
+    public function testNestedCreateTxPersistsUserAndPost_sqlite(): void
     {
         $this->op('nestedCreate', 3); // INSERT user RETURNING id → INSERT post(author_id=id)
         $stmt = $this->driver->prepare("SELECT id FROM benchmark_users WHERE email='nc3@bench.com'");
@@ -157,7 +165,8 @@ final class OrmBenchNativeTest extends TestCase
         $this->assertSame(['NC Post'], array_map(static fn ($p) => $p->title, $posts)); // dependent write committed together
     }
 
-    public function testTxAtomicityRollsBackOnError(): void
+    // @verifies FR-007-01
+    public function testTxAtomicityRollsBackOnError_sqlite(): void
     {
         // Mirror rust/python: a mid-tx error commits NOTHING. The write runs through the GENERATED
         // `create` op + the leaf on the tx-pinned connection; the body then throws, so `withTransaction`
@@ -190,9 +199,10 @@ final class OrmBenchNativeTest extends TestCase
 
     // ── safety statement counts (via the runtime middleware seam) ───────────────────────────────────
 
+    // @verifies REL-1-01, CRUD-8-01, CR-006-01
     public function testSafetyStatementCounts(): void
     {
-        $expected = OrmBench::RELATION_QUERY_COUNTS + OrmBench::BATCH_QUERY_COUNTS + OrmBench::TX_STMT_COUNTS;
+        $expected = OrmBench::RELATION_QUERY_COUNTS + OrmBench::WRITE_STMT_COUNTS + OrmBench::TX_STMT_COUNTS;
         $counts = [];
         foreach (array_keys($expected) as $op) {
             $counts[$op] = OrmBench::probe($this->driver, $this->fns, 'sqlite', $op)['stmts'];
@@ -200,6 +210,7 @@ final class OrmBenchNativeTest extends TestCase
         $this->assertSame($expected, $counts); // relations 2/2/2/3/3, batch 1/1/1, tx 4/4/4/4
     }
 
+    // @verifies BENCH-1
     public function testProbeReportsTheRowsARelationOpMoves(): void
     {
         // The per-row denominator the report divides by (#170): a relation op reads a 100-parent window
@@ -211,8 +222,8 @@ final class OrmBenchNativeTest extends TestCase
 
     // ── helpers ─────────────────────────────────────────────────────────────────────
 
-    /** @param list<\stdClass> $rows */
-    private function firstWhere(array $rows, callable $pred): \stdClass
+    /** @param list<object> $rows */
+    private function firstWhere(array $rows, callable $pred): object
     {
         foreach ($rows as $r) {
             if ($pred($r)) {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace LiteDbModel\Runtime\Tests;
 
 use LiteDbModel\Runtime\ExecutionContext;
+use LiteDbModel\Runtime\Grouping;
 use LiteDbModel\Runtime\Leaves;
 
 /**
@@ -21,11 +22,9 @@ use LiteDbModel\Runtime\Leaves;
 trait RelationThroughLeavesTrait
 {
     /**
-     * The three leaf transports as a generated `php-native` module calls them: `executeSQL` inside
-     * {@see Leaves::withTransport()} bound to `$driverOrCtx`, `pluck` / `group` as they are (they read no
-     * binding).
+     * The statement leaves, inside {@see Leaves::withTransport()} bound to `$driverOrCtx`.
      *
-     * @return array{executeSQL: \Closure(array<string,mixed>): list<mixed>, pluck: \Closure(array<string,mixed>): list<mixed>, group: \Closure(array<string,mixed>): list<\stdClass>}
+     * @return array<string, \Closure(array<string,mixed>): mixed>
      */
     private static function boundLeaves(\PDO|ExecutionContext $driverOrCtx, string $dialect): array
     {
@@ -33,10 +32,10 @@ trait RelationThroughLeavesTrait
             'executeSQL' => static fn (array $ports): array => Leaves::withTransport(
                 $driverOrCtx,
                 $dialect,
-                static fn (): array => Leaves::executeSQL($ports),
+                static fn (): array => Leaves::executeSQL(...$ports),
             ),
-            'pluck' => static fn (array $ports): array => Leaves::pluckKeys($ports),
-            'group' => static fn (array $ports): array => Leaves::groupChildren($ports),
+            'writeSQL' => static fn (array $ports): int => Leaves::withTransport($driverOrCtx, $dialect, static fn (): int => Leaves::writeSQL(...$ports)),
+            'writeReturningSQL' => static fn (array $ports): array => Leaves::withTransport($driverOrCtx, $dialect, static fn (): array => Leaves::writeReturningSQL(...$ports)),
         ];
     }
 
@@ -57,22 +56,18 @@ trait RelationThroughLeavesTrait
         ?string $childDb = null,
     ): array {
         $parents = $leaves['executeSQL'](['sql' => $parentSql, 'params' => []]);
-        $keys = $leaves['pluck'](['rows' => $parents, 'col' => [$pk]]);
+        $keys = array_map(static fn (\stdClass $row): mixed => $row->{$pk}, $parents);
         // ONE param: the deduped key set. The leaf owns its dialect encoding (a JSON array on
         // sqlite/MySQL, a native array on PG) — the shaping the batched child SELECT is compiled against.
         $children = $leaves['executeSQL']([
             'sql' => $childSql,
-            'params' => [$keys],
-            'opts' => (object) ['db' => $childDb, 'write' => null, 'whereDynamic' => null, 'guard' => null],
+            'params' => [Leaves::distinct($keys)],
+            'opts' => (object) ['db' => $childDb, 'parts' => null, 'guard' => null, 'cast' => null],
         ]);
-        /** @var list<\stdClass> */
-        return $leaves['group']([
-            'parents' => $parents,
-            'children' => $children,
-            'pk' => [$pk],
-            'fk' => [$fk],
-            'into' => $into,
-            'single' => false,
-        ]);
+        $byKey = Grouping::byKey($children, array_map(static fn (\stdClass $row): mixed => $row->{$fk}, $children));
+        foreach ($parents as $i => $parent) {
+            $parent->{$into} = $byKey[Grouping::identity($keys[$i]) ?? ''] ?? [];
+        }
+        return $parents;
     }
 }

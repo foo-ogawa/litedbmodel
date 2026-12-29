@@ -1,56 +1,30 @@
-"""The FIND-context runaway guard primitive (#74 / #99, python port).
-
-Pins :func:`check_find_hard_limit` and its SSoT core :meth:`LimitExceededError.check` behaviour-identical
-to the rust ``check_find_hard_limit`` / ``LimitExceededError::check`` and the go ``CheckFindHardLimit``:
-the compile injects ``LIMIT hardLimit + 1``, so a post-fetch ``count`` of ``hardLimit + 1`` means the
-TRUE total exceeds the cap and the read fails LOUD (``context='find'``) instead of loading an unbounded
-set. The 19 native ops bake explicit LIMITs, so the guard is not wired into them (same as rust/go) — it
-is the available guard primitive, unit-tested here. The relation-context arm of the SAME core is pinned
-in test_grouping / the relation path; this file pins the find arm + the shared comparison."""
+"""The runaway guard (#74 / #99, python port): a relation batch over its hard limit fails LOUD."""
 
 from __future__ import annotations
 
 import pytest
 
-from litedbmodel_runtime import LimitExceededError, check_find_hard_limit
+from litedbmodel_runtime import LimitExceededError
 
 
-def test_within_cap_is_a_no_op():
-    # count <= limit: the LIMIT cap+1 fetch returned at most `limit` rows ⇒ within cap, no raise.
-    assert check_find_hard_limit(100, 100, "benchmark_users") is None
-    assert check_find_hard_limit(100, 99, "benchmark_users") is None
-    assert LimitExceededError.check(5, 5, "find", "m") is None
-
-
-def test_over_cap_raises_find_context_error():
-    # count == limit+1 (the injected LIMIT hardLimit+1 tripped): the true total exceeds the cap ⇒ LOUD.
-    with pytest.raises(LimitExceededError) as ei:
-        check_find_hard_limit(100, 101, "benchmark_users")
-    e = ei.value
-    assert e.name == "LimitExceededError"
-    assert e.limit == 100 and e.count == 101
-    assert e.context == "find" and e.model == "benchmark_users" and e.relation is None
-    # find context reports "more than <limit>" (the cap+1 fetch only KNOWS the total exceeds the cap).
-    assert "find() on benchmark_users returned more than 100 records" in str(e)
-    assert "but limit is 100" in str(e)
-
-
-def test_shared_check_core_is_context_parametric():
-    # The SAME `count > limit ⇒ raise` core serves the relation context (exact count) too (SSoT).
+# @verifies LIMIT-1
+def test_check_raises_over_the_cap_only():
+    assert LimitExceededError.check(5, 5, "relation", "m", "r") is None
     with pytest.raises(LimitExceededError) as ei:
         LimitExceededError.check(2, 7, "relation", "benchmark_posts", "posts")
     e = ei.value
     assert e.context == "relation" and e.count == 7 and e.relation == "posts"
-    assert "relation 'posts' on benchmark_posts returned 7 records" in str(e)  # relation reports EXACT count
+    assert "relation 'posts' on benchmark_posts returned 7 records" in str(e)  # relation reports the count of the rows read
 
 
+# @verifies LIMIT-1, GEN-10-01
 def test_relation_guard_trips_on_the_raw_child_rows():
     """The RELATION runaway guard (#160) inside the ``executeSQL`` leaf, over a real sqlite.
 
     The python leg of "the same behaviour in all five languages" — the twin of the rust
-    ``relation_guard_trips_on_the_raw_child_rows``, the go ``TestExecuteSQL_RelationGuardOnRawChildRows``
+    ``relation_guard_trips_on_the_raw_child_rows_sqlite``, the go ``TestExecuteSQL_RelationGuardOnRawChildRows``
     and the TS conformance guard vectors. Over the cap ⇒ the transport RAISES with the relation-context
-    fields and the EXACT batch count, before the rows are handed on; within the cap ⇒ the rows come back;
+    fields and the count of the rows read, before the rows are handed on; within the cap ⇒ the rows come back;
     NO ``guard`` port ⇒ never checked (the byte-unchanged uncapped path).
     """
     import sqlite3
@@ -68,8 +42,8 @@ def test_relation_guard_trips_on_the_raw_child_rows():
         # all (the emitter omits the port entirely on a bounded, uncapped statement).
         ports = {"sql": "SELECT id, v FROM t ORDER BY id", "params": []}
         if guard is not None:
-            ports["opts"] = {"db": None, "write": None, "whereDynamic": None, "guard": guard}
-        return with_leaf_transport(driver, "sqlite", lambda: execute_sql(ports))
+            ports["opts"] = {"db": None, "parts": None, "guard": guard, "cast": None}
+        return with_leaf_transport(driver, "sqlite", lambda: execute_sql(**ports))
 
     cap = lambda limit: {"limit": limit, "model": "t", "relation": "things"}  # noqa: E731
 
@@ -85,3 +59,25 @@ def test_relation_guard_trips_on_the_raw_child_rows():
     # 3 rows <= cap 3 ⇒ the rows come back untouched; no guard port at all ⇒ never checked.
     assert len(read(cap(3))) == 3
     assert len(read(None)) == 3
+
+
+# README.md@a93f47ca line 948 (LimitExceededError) and line 978 ("LIMIT N+1"): the relation has a hardLimit of 2, so 3 of the
+# 5 rows are read. ``count`` is the rows read.
+# @verifies LIMIT-1-01, FR-031-01
+def test_a_read_over_its_limit_fails_and_reads_no_more_than_one_row_over_sqlite():
+    from conformance import behaviors_sqlite as behaviors
+    from litedbmodel_runtime import SqliteDriver, with_leaf_transport
+
+    driver = SqliteDriver.in_memory(
+        [
+            "CREATE TABLE conf_users (id INTEGER PRIMARY KEY, name TEXT, post_count INTEGER)",
+            "INSERT INTO conf_users VALUES (7, 'Ann', 5)",
+            "CREATE TABLE conf_posts (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT, status TEXT, created_at TEXT)",
+            "INSERT INTO conf_posts VALUES (1, 7, 'a', NULL, ''), (2, 7, 'b', NULL, ''), (3, 7, 'c', NULL, ''), (4, 7, 'd', NULL, ''), (5, 7, 'e', NULL, '')",
+        ]
+    )
+    with pytest.raises(behaviors.BehaviorError) as raised:
+        with_leaf_transport(driver, "sqlite", behaviors.users_with_capped_posts)
+    over = raised.value.__cause__
+    assert isinstance(over, LimitExceededError)
+    assert (over.limit, over.count) == (2, 3)

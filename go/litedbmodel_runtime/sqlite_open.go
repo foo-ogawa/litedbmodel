@@ -9,18 +9,21 @@
 
 package litedbmodel_runtime
 
+// @implements CONF-10
 import (
 	"database/sql"
 	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite" // PURE-GO sqlite driver (registered as "sqlite")
 )
 
 // SqliteOptions are the per-connection PRAGMAs and the pool ceiling [OpenSqlite] applies. A zero value
 // selects the default of each field.
+// @implements CONF-10
 type SqliteOptions struct {
 	// JournalMode is `PRAGMA journal_mode`: DELETE, TRUNCATE, PERSIST, MEMORY, WAL or OFF
 	// (case-insensitive). "" ⇒ WAL.
@@ -31,17 +34,19 @@ type SqliteOptions struct {
 	BusyTimeoutMillis int
 	// ForeignKeys is `PRAGMA foreign_keys`. nil ⇒ ON.
 	ForeignKeys *bool
-	// MaxOpenConns is the *sql.DB pool ceiling. 0 ⇒ [DefaultPoolSize].
+	// MaxOpenConns is the *sql.DB pool ceiling. 0 ⇒ [defaultPoolSize].
 	MaxOpenConns int
 }
 
 // Defaults of [SqliteOptions].
+// @implements CONF-10, TX-12
 const (
-	DefaultSqliteJournalMode       = "WAL"
-	DefaultSqliteSynchronous       = "FULL"
-	DefaultSqliteBusyTimeoutMillis = 5000
+	defaultSqliteJournalMode       = "WAL"
+	defaultSqliteSynchronous       = "FULL"
+	defaultSqliteBusyTimeoutMillis = 5000
 )
 
+// @implements CONF-10
 var (
 	sqliteJournalModes = map[string]bool{"DELETE": true, "TRUNCATE": true, "PERSIST": true, "MEMORY": true, "WAL": true, "OFF": true}
 	sqliteSynchronous  = map[string]bool{"OFF": true, "NORMAL": true, "FULL": true, "EXTRA": true}
@@ -49,6 +54,7 @@ var (
 
 // sqliteDSN builds the modernc DSN: the file path plus one `_pragma=` per PRAGMA. busy_timeout comes
 // first so the later journal_mode switch already waits on a locked file.
+// @implements CONF-10, TX-12
 func sqliteDSN(path string, o SqliteOptions) (string, error) {
 	if path == "" {
 		return "", fmt.Errorf("OpenSqlite: path is empty")
@@ -58,14 +64,14 @@ func sqliteDSN(path string, o SqliteOptions) (string, error) {
 	}
 	journal := strings.ToUpper(o.JournalMode)
 	if journal == "" {
-		journal = DefaultSqliteJournalMode
+		journal = defaultSqliteJournalMode
 	}
 	if !sqliteJournalModes[journal] {
 		return "", fmt.Errorf("OpenSqlite: unknown journal_mode %q", o.JournalMode)
 	}
 	sync := strings.ToUpper(o.Synchronous)
 	if sync == "" {
-		sync = DefaultSqliteSynchronous
+		sync = defaultSqliteSynchronous
 	}
 	if !sqliteSynchronous[sync] {
 		return "", fmt.Errorf("OpenSqlite: unknown synchronous %q", o.Synchronous)
@@ -75,7 +81,7 @@ func sqliteDSN(path string, o SqliteOptions) (string, error) {
 		return "", fmt.Errorf("OpenSqlite: BusyTimeoutMillis must be >= 0, got %d", busy)
 	}
 	if busy == 0 {
-		busy = DefaultSqliteBusyTimeoutMillis
+		busy = defaultSqliteBusyTimeoutMillis
 	}
 	fk := 1
 	if o.ForeignKeys != nil && !*o.ForeignKeys {
@@ -91,19 +97,33 @@ func sqliteDSN(path string, o SqliteOptions) (string, error) {
 
 // OpenSqlite opens the SQLite database file at path (created if absent) with the PRAGMAs of opts applied
 // to every pooled connection, and verifies it with a Ping. The pool is sized to opts.MaxOpenConns
-// (default [DefaultPoolSize]).
+// (default [defaultPoolSize]).
+// @implements CONF-1, CONF-10
 func OpenSqlite(path string, opts SqliteOptions) (*sql.DB, error) {
+	return openSqlite(path, opts, 0)
+}
+
+// openSqlite is [OpenSqlite] with the queryTimeout of the connections: 0 is none. The wait for a lock is not longer.
+// @implements CONF-1, CONF-10, TX-6-1
+func openSqlite(path string, opts SqliteOptions, limit time.Duration) (*sql.DB, error) {
+	if limit > 0 {
+		busy := opts.BusyTimeoutMillis
+		if busy == 0 {
+			busy = defaultSqliteBusyTimeoutMillis
+		}
+		opts.BusyTimeoutMillis = int(min(int64(busy), limit.Milliseconds()))
+	}
 	dsn, err := sqliteDSN(path, opts)
 	if err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", dsn)
+	db, err := openSqliteDB(dsn, limit)
 	if err != nil {
 		return nil, err
 	}
 	n := opts.MaxOpenConns
 	if n == 0 {
-		n = DefaultPoolSize
+		n = defaultPoolSize
 	}
 	db.SetMaxOpenConns(n)
 	if err := db.Ping(); err != nil {

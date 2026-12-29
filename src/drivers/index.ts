@@ -16,10 +16,6 @@ export type {
   SqlBuilder,
   InsertBuildOptions,
   UpdateManyBuildOptions,
-  SelectPkeysOptions,
-  FindByPkeysOptions,
-  PkeyMatchOptions,
-  PkeyMatch,
   SqlBuildResult,
 } from './types';
 export { defaultLogger } from './types';
@@ -37,6 +33,7 @@ import type { SqlBuilder, DriverTypeCast } from './types';
 /**
  * Get SQL builder for a specific driver type
  */
+// @implements CONF-1
 export function getSqlBuilder(driverType: DriverType): SqlBuilder {
   switch (driverType) {
     case 'postgres':
@@ -53,6 +50,7 @@ export function getSqlBuilder(driverType: DriverType): SqlBuilder {
 /**
  * Get type cast helper for a specific driver type
  */
+// @implements CONF-1, COL-6, COND-12
 export function getTypeCast(driverType: DriverType): DriverTypeCast {
   return getSqlBuilder(driverType).typeCast;
 }
@@ -147,6 +145,7 @@ import type { SqlCastFormatter } from '../DBValues';
 // Driver Type
 // ============================================
 
+// @implements CONF-1
 export type DriverType = 'postgres' | 'sqlite' | 'mysql';
 
 // ============================================
@@ -162,6 +161,7 @@ export type DriverType = 'postgres' | 'sqlite' | 'mysql';
  * @param driverType - The database driver type
  * @returns The formatted placeholder
  */
+// @implements SEC-3
 export function formatSqlCast(
   placeholder: string,
   sqlCast: string,
@@ -186,6 +186,7 @@ export function formatSqlCast(
  * @param driverType - The database driver type
  * @returns true if casting is needed
  */
+// @implements SEC-3
 export function needsSqlCast(sqlCast: string, driverType: DriverType): boolean {
   switch (driverType) {
     case 'postgres':
@@ -205,16 +206,15 @@ export function needsSqlCast(sqlCast: string, driverType: DriverType): boolean {
  * @param driverType - The database driver type
  * @returns A SqlCastFormatter function
  */
+// @implements COND-8
 export function getSqlCastFormatter(driverType: DriverType): SqlCastFormatter {
-  switch (driverType) {
-    case 'postgres':
-      return (placeholder, sqlType) => pgFormatSqlCast(placeholder, sqlType);
-    case 'sqlite':
-      return (placeholder, sqlType) => sqliteFormatSqlCast(placeholder, sqlType);
-    case 'mysql':
-      return mysqlFormatSqlCast;
-    default:
-      return (placeholder) => placeholder;
-  }
+  return SQL_CAST_FORMATTERS[driverType];
 }
+
+// @implements COND-8
+const SQL_CAST_FORMATTERS: Readonly<Record<DriverType, SqlCastFormatter>> = {
+  postgres: pgFormatSqlCast,
+  sqlite: sqliteFormatSqlCast,
+  mysql: mysqlFormatSqlCast,
+};
 

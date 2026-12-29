@@ -1,8 +1,10 @@
 /** A `?` inside quotes is text: it takes no value, and the conditions after it keep theirs. */
 import 'reflect-metadata';
 import { createRequire } from 'node:module';
+import { EventEmitter } from 'node:events';
 import { afterEach, describe, expect, it } from 'vitest';
-import { DBModel, column, condsToRecord, model, sql } from '../../src';
+import { DBModel, column, model, sql } from '../../src';
+import { condsToRecord } from '../../src/Column';
 import type { ColumnsOf } from '../../src';
 import { DBConditions } from '../../src/DBConditions';
 import { PostgresDriver, closeAllPools } from '../../src/drivers';
@@ -11,11 +13,12 @@ import { renderPlaceholders } from '../../src/scp/makesql/handler';
 const Base = DBModel.createDBBase({ database: ':memory:', driver: 'sqlite', max: 1 } as never);
 @model('qp_item')
 class ItemModel extends Base {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.text() name?: string;
 }
 const Item = ItemModel as typeof ItemModel & ColumnsOf<ItemModel>;
 
+// @verifies SQL-1, COND-1-02
 describe('a ? inside quotes', () => {
   it.each<[string, unknown, string, unknown[]]>([
     ['text without a value', [`name LIKE '%?%'`], "name LIKE '%?%'", []],
@@ -27,16 +30,17 @@ describe('a ? inside quotes', () => {
   ])('%s', (_name, cond, text, bound) => {
     const params: unknown[] = [];
     const where = new DBConditions(condsToRecord([cond, [Item.id, 1]] as never) as never).compile(params);
-    expect({ where, params }).toEqual({ where: `${text} AND id = ?`, params: [...bound, 1] });
+    expect({ where, params }).toEqual({ where: `${text} AND id = ?::bigint`, params: [...bound, 1] });
   });
 
   it('leaves the rows of the next condition right', async () => {
     await Base.execute('CREATE TABLE qp_item (id INTEGER PRIMARY KEY, name TEXT)');
     await Base.execute("INSERT INTO qp_item VALUES (1, 'a?'), (2, 'b?')");
-    expect((await Item.find([[`${Item.name} LIKE '%?%'`], [Item.id, 2]] as never)).map((r) => r.id)).toEqual([2]);
+    expect((await Item.find([[`${Item.name} LIKE '%?%'`], [Item.id, 2]] as never)).map((r) => r.id)).toEqual([2n]);
   });
 });
 
+// @verifies SQL-1
 describe('the PostgreSQL placeholders', () => {
   it.each([
     ["a = '?' AND b = ?", "a = '?' AND b = $1"],
@@ -58,20 +62,25 @@ describe('the PostgreSQL placeholders', () => {
   });
 });
 
+// @verifies SQL-1
 describe('the v1 PostgreSQL driver', () => {
-  const { Pool } = createRequire(import.meta.url)('pg') as { Pool: { prototype: { query: unknown } } };
-  const original = Pool.prototype.query;
+  // The driver runs a statement on a pooled client (the request's connection): the fake stands in for that client.
+  const { Pool } = createRequire(import.meta.url)('pg') as { Pool: { prototype: { connect: unknown } } };
+  const original = Pool.prototype.connect;
   afterEach(async () => {
-    Pool.prototype.query = original;
+    Pool.prototype.connect = original;
     await closeAllPools();
   });
 
   it('numbers the placeholders and leaves a quoted ? as written', async () => {
     const sent: unknown[] = [];
-    Pool.prototype.query = async (query: unknown, values?: unknown) => {
-      sent.push(typeof query === 'string' ? { text: query, values } : query);
-      return { rows: [], rowCount: 0 };
-    };
+    Pool.prototype.connect = async () => Object.assign(new EventEmitter(), {
+      query: async (query: unknown, values?: unknown) => {
+        sent.push(typeof query === 'string' ? { text: query, values } : query);
+        return { rows: [], rowCount: 0 };
+      },
+      release: () => undefined,
+    });
     const driver = new PostgresDriver({ config: { host: 'quoted.invalid', port: 1, database: 'd', user: 'u', password: 'p' } });
     await driver.execute("SELECT 1 FROM t WHERE a LIKE '%?%' AND b = ? AND c <> 'it''s ?' AND d = ?", [1, 2]);
     expect(sent).toHaveLength(1);

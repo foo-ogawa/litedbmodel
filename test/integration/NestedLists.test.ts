@@ -6,7 +6,7 @@
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DBModel, DBToken, model, column, sql, dbCast, dbCastIn, dbIn, dbTupleIn, dbUuid, type Conds } from '../../src';
+import { DBModel, model, column, sql, dbCast, dbIn, type Conds } from '../../src';
 import { mysqlConfig, pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
 
 describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as const)('a list among the values of a condition on %s', (kind) => {
@@ -17,7 +17,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
   class WordModel extends Base {
     @column.bigint({ primaryKey: true }) id?: bigint;
     @column.text() name?: string;
-    @column.number() age?: number;
+    @column.float() age?: number;
     @column.datetime() at?: string;
     @column.stringArray() tags?: string[];
     @column.json<number[]>() doc?: number[];
@@ -66,23 +66,8 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
     ['one of two values of the sql', () => [sql`${Word.age} > ${0} AND ${Word.name} <> ${[list('a')]}`]],
     ['or()', () => [Word.or([[Word.age, 99]], [[sql`${Word.age} < ?`, [list(5)]]])]],
     ['exists()', () => [Word.exists([[Word.age, [list(5)]]])]],
-    ['dbIn() in exists()', () => [Word.exists([[Word.age, dbIn([5, list(7)])]])]],
-    ['dbIn() in notExists()', () => [Word.notExists([[Word.age, dbIn([list(5)])]])]],
-    ['dbIn() in inSubquery()', () => [Word.inSubquery([Word.id, Word.id], [[Word.age, dbIn([5, list(7)])]])]],
-    ['dbIn() in notInSubquery()', () => [Word.notInSubquery([Word.id, Word.id], [[Word.name, dbIn(['a', list('b')])]])]],
-    ['dbCastIn() in inSubquery()', () => [Word.inSubquery([Word.id, Word.id], [[Word.name, dbCastIn(['a', list('b')], 'text')]])]],
-    ['dbCast()', () => [[Word.name, dbCast(list('a'), 'text')]]],
-    ['dbCast() of another operator', () => [[Word.name, dbCast(list('a'), 'text', '<>')]]],
-    ['dbCast() for a ?', () => [[sql`${Word.name} <> ?`, dbCast(list('a'), 'text')]]],
-    ['dbCast() in the sql', () => [sql`${Word.name} <> ${dbCast(list('a'), 'text') as never}`]],
-    ['dbCast() in or()', () => [Word.or([[Word.age, 99]], [[Word.name, dbCast(list('a'), 'text', '<>')]])]],
-    ['dbCast() in notInSubquery()', () => [Word.notInSubquery([Word.id, Word.id], [[Word.name, dbCast(list('a'), 'text')]])]],
-    ['dbUuid()', () => [[Word.name, dbUuid(list('a'))]]],
-    ['dbUuid() of another operator', () => [[Word.name, dbUuid(list('a'), '<>')]]],
     ['a composite key', () => [[[Word.id, Word.name], [[1, 'a'], [2, list('b')]]]]],
-    ['dbTupleIn()', () => [[Word.name, dbTupleIn(['id', 'name'], [[1, list('a')]])]]],
-    ['a token of another operator', () => [[Word.name, new DBToken(list('a'), '<>')]]],
-    ...(kind === 'mysql' ? [['dbCast() to an array type', () => [[Word.name, dbCast(list('a'), 'text[]')]]] as [string, () => Conds]] : []),
+    ['a composite key of one row', () => [[[Word.id, Word.name], [[2, list('b')]]]]],
   ])('fails, and deletes no row: %s', async (_what, conditions) => {
     await expect(Base.transaction(async () => Word.delete(conditions() as never))).rejects.toThrow(/^a list is no value of a column \(in '/);
     expect(await ids()).toEqual([1, 2, 3]);
@@ -91,28 +76,26 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
   // An object is what a body of JSON or a query of `name[a]=1` gives in place of a text
   const object = { a: 1 } as never;
   it.each<[string, () => Conds]>([
-    ['an object: one ?', () => [[sql`${Word.name} <> ?`, [object]]]],
-    ['an object: a value of the sql', () => [sql`${Word.name} <> ${object}`]],
-    ['an object: one of two values of the sql', () => [sql`${Word.age} > ${0} AND ${Word.name} <> ${object}`]],
-    ['an object: dbIn()', () => [[Word.name, dbIn(['a', object])]]],
-    ['an object: dbCast()', () => [[Word.name, dbCast(object, 'text', '<>')]]],
-    ['an object: a composite key', () => [[[Word.id, Word.name], [[1, object]]]]],
-    ['a function: a value of the sql', () => [sql`${Word.name} <> ${(() => 'a') as never}`]],
-    ['a function: dbCast()', () => [[Word.name, dbCast(() => 'a', 'text', '<>')]]],
-  ])('fails, and deletes no row, for %s', async (_what, conditions) => {
-    await expect(Base.transaction(async () => Word.delete(conditions() as never))).rejects.toThrow(/ is no value of a column \(in '| received an object/);
+    ['the value of a column', () => [[Word.name, object]]],
+    ['the list of a column', () => [[Word.name, ['a', object]]]],
+    ['one ?', () => [[sql`${Word.name} <> ?`, object]]],
+    ['NOT IN (?)', () => [[sql`${Word.name} NOT IN (?)`, ['a', object]]]],
+    ['a value of the sql', () => [sql`${Word.name} <> ${object}`]],
+    ['one of two values of the sql', () => [sql`${Word.age} > ${0} AND ${Word.name} <> ${object}`]],
+    ['dbIn()', () => [[Word.name, dbIn(['a', object])]]],
+    ['dbCast() of another operator', () => [[Word.name, dbCast(object, 'text', '<>')]]],
+    ['a composite key', () => [[[Word.id, Word.name], [[1, object]]]]],
+    ['notInSubquery()', () => [Word.notInSubquery([Word.id, Word.id], [[Word.name, object]])]],
+    ['dbIn() in notExists()', () => [Word.notExists([[Word.name, dbIn(['x', object])]])]],
+  ])('fails, and deletes no row, for an object: %s', async (_what, conditions) => {
+    await expect(Base.transaction(async () => Word.delete(conditions() as never))).rejects.toThrow(/^an object is no value of a column \(in '| received an object/);
     expect(await ids()).toEqual([1, 2, 3]);
   });
 
-  it('is no value that dbCast() writes', async () => {
-    const cast = () => dbCast(list('x'), 'text');
-    for (const write of [
-      () => Word.create([[Word.id, 4n], [Word.name, cast()]] as never),
-      () => Word.createMany([[[Word.id, 4n], [Word.name, cast()]], [[Word.id, 5n], [Word.name, 'e']]] as never),
-      () => Word.update([[Word.id, 1n]], [[Word.name, cast()]] as never),
-      () => Word.updateMany([[[Word.id, 1n], [Word.name, cast()]]] as never, { keyColumns: [Word.id] }),
-    ]) await expect(Base.transaction(async () => write())).rejects.toThrow(TypeError);
-    expect((await Base.execute(`SELECT name FROM ${WORDS} ORDER BY id`)).rows.map((row) => row.name)).toEqual(['a', 'b', 'c']);
+  it('is what a JSON column is compared with, where the value is an object', async () => {
+    await Base.transaction(() => Word.update([[Word.id, 1]], [[Word.doc, { a: 1 } as never]]));
+    if (kind === 'postgres') expect((await Word.find([[sql`${Word.doc} @> ?`, object]])).map((word) => Number(word.id))).toEqual([1]);
+    expect((await Word.find([[Word.doc, object]])).map((word) => Number(word.id))).toEqual(kind === 'mysql' ? [] : [1]);
   });
 
   // mysql2 writes a list as its elements, so MySQL compares no column with one
@@ -123,7 +106,6 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
     ['an array column with the name of its table', () => [[`${WORDS}.tags = ?`, [list('a', 'b')]]], [1]],
     ['an array column and another one', () => [[`${Word.tags} = ? AND ${Word.age} = ?`, [list('a', 'b'), 5]]], [1]],
     ['the list of a JSON column', () => [[Word.doc, [list(1)]]], [1]],
-    ['dbCast() to an array type', () => [[Word.tags, dbCast(list('a', 'b'), 'text[]')]], [1]],
   ])('is what the column is compared with: %s', async (_what, conditions, named) => {
     await Base.transaction(() => Word.delete(conditions() as never));
     expect(await ids()).toEqual([1, 2, 3].filter((id) => !named.includes(id)));
@@ -141,7 +123,8 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
     ['a value of two', (v) => [sql`${sql.ref(Word.id)} > ${0} AND ${sql.ref(Note.note)} NOT IN (${['x', v]})`]],
     ['a value of or()', (v) => [Word.or([sql`${sql.ref(Note.note)} NOT IN (${['x', v]})`], [sql`${sql.ref(Word.id)} = ${99}`])]],
     ['dbIn()', (v) => [[Note.note, dbIn(['x', v])]]],
-    ['a composite key', (v) => [[[Note.word_id, Note.note], [[1, v]]]]],
+    // PostgreSQL takes no key of a joined table
+    ...(kind === 'postgres' ? [] : [['a composite key', (v: never) => [[[Note.word_id, Note.note], [[1, v]]]]] as [string, (v: never) => Conds]]),
   ])('fails for a column of a joined table: %s', async (_what, conditions) => {
     expect(await found(conditions('p' as never))).toEqual(expect.any(Array));
     for (const value of [list('p'), { a: 1 } as never]) await expect(found(conditions(value))).rejects.toThrow(/ is no value of a column( \(in '|$)| received an object/);

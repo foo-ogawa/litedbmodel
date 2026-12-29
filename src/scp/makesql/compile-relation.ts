@@ -7,9 +7,9 @@
  *     MySQL/SQLite `SELECT … FROM t WHERE t.key IN (?, …)[ AND <filters>][ ORDER BY …]`
  *   single-key, per-parent limit:
  *     PG           `SELECT t.* FROM unnest(?::type[]) AS _keys(key) CROSS JOIN LATERAL
- *                    (SELECT * FROM t WHERE t.key = _keys.key[ AND <filters>] ORDER BY … LIMIT n) t`
- *     MySQL/SQLite `WITH ranked AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY key ORDER BY …) AS _rn
- *                    FROM t WHERE key IN (?, …)[ AND <filters>]) SELECT * FROM ranked WHERE _rn <= n`
+ *                    (SELECT <columns> FROM t WHERE t.key = _keys.key[ AND <filters>] ORDER BY … LIMIT n) t`
+ *     MySQL/SQLite `WITH ranked AS (SELECT <columns>, ROW_NUMBER() OVER (PARTITION BY key ORDER BY …) AS _lm_rn
+ *                    FROM t WHERE key IN (?, …)[ AND <filters>]) SELECT <columns> FROM ranked WHERE _lm_rn <= n`
  *   composite-key, unlimited:
  *     PG           `SELECT … FROM t JOIN unnest(?::t1[], ?::t2[]) AS _u(a1, a2) ON t.k1=_u.a1 AND …`
  *     MySQL/SQLite `SELECT … FROM t WHERE (k1, k2) IN ((?, ?), …)`
@@ -21,8 +21,7 @@
  * rides the same three-leaf transport as everything else. The v1 texts stay proven by the
  * value-expanding builders below.
  *
- * The PG type text (`?::type[]`) comes from the ORIGINAL `inferPgArrayType` (sqlCast
- * wins, else element-type inference). The .rs regressions are NOT reproduced: PG
+ * The PG type text (`?::type[]`) is of the declared column. The .rs regressions are NOT reproduced: PG
  * per-parent-limit is LATERAL (not ROW_NUMBER), and PG types are sqlCast-driven (not
  * text-folded).
  *
@@ -30,59 +29,17 @@
  * so the whole shape is byte-faithful to the original relation builder.
  */
 
-import { DBConditions, mergeConditions, type ConditionObject } from '../../DBConditions';
-import { tupleInPredicate } from './json-array';
-import { pgTypeSpecimen } from './tx';
+import { FILTER, mergeConditions, type ConditionObject } from '../../DBConditions';
+import { pgAnyBytes, pgBytes, tupleInPredicate, PLACEHOLDER_KEYS } from './json-array';
 import type { MakeSQL } from './makesql';
-import { compileSelect, pageCountText } from './compile-select';
+import { BYTES, pgElementType } from '../coltype';
+import { compileSelect, pageCountText, type SelectDesc } from './compile-select';
 import type { Dialect } from './handler';
-import { inferPgType, pgAnyOf, pgUnnestArray } from '../../drivers/pg-array-param';
+import { isTypedByColumn, pgAnyOf, pgArrayOfQuery, pgUnnestArray } from '../../drivers/pg-array-param';
+import { keyNames, selectOf, tableOf } from '../../drivers/types';
+import { Unsupported } from '../unsupported';
 
-/**
- * The PG ELEMENT type of a value set — the ONE type inference every PG cast in this module is built
- * on ({@link inferPgArrayType} appends `[]`; the composite key-row expansion casts each key column
- * with it), shared with the v1 builders ({@link inferPgType}).
- */
-export function inferPgElementType(values: unknown[]): string {
-  return inferPgType(values);
-}
-
-/**
- * Reproduce the ORIGINAL `LazyRelation.inferPgArrayType`: sqlCast wins (`<cast>[]`);
- * otherwise infer the element type from the sample values. Byte-identical to the
- * original (which is the PG anchor — NOT the .rs coarse text-folding).
- */
-export function inferPgArrayType(values: unknown[], sqlCast?: string): string {
-  if (sqlCast) return `${sqlCast}[]`;
-  return `${inferPgElementType(values)}[]`;
-}
-
-/**
- * The DEFERRED PG array-cast token (#46): a placeholder emitted in the STATIC SQL text where
- * the `= ANY(?::<T>[])` / `UNNEST(?::<T>[])` element type `<T>` cannot be known at symbolic
- * compile time (a schema-less `whereIn`, or a relation batch compiled without concrete keys).
- * The render/handler layer resolves it from the BOUND values via {@link inferPgArrayType} — a
- * mechanical dialect-render step, the same category as the `?`→`$N` placeholder render. This
- * reproduces v1's live-PG-correct cast (`::int[]` for int keys, etc.), which v1 got because
- * `inferPgArrayType` saw the real values at runtime.
- *
- * A byte sequence no legitimate SQL identifier/type text contains, so the resolve is a safe
- * literal substring replace (never a regex over user text).
- */
-export const PG_ARRAY_CAST_TOKEN = '@@PG_ARRAY_CAST@@';
-
-/**
- * Resolve the FIRST unresolved {@link PG_ARRAY_CAST_TOKEN} in a PG SQL fragment to the element
- * type inferred from the bound `values` (v1 `inferPgArrayType`). Called at render time, once per
- * array param, left-to-right — so each deferred array cast binds the type of its own value set.
- * SQL with no token is returned unchanged (every non-deferred cast is already concrete).
- */
-export function resolvePgArrayCast(sql: string, values: unknown[]): string {
-  const at = sql.indexOf(PG_ARRAY_CAST_TOKEN);
-  if (at < 0) return sql;
-  return sql.slice(0, at) + inferPgArrayType(values) + sql.slice(at + PG_ARRAY_CAST_TOKEN.length);
-}
-
+// @implements REL-1, REL-3
 export interface RelationCompileBase {
   dialect: Dialect;
   tableName: string;
@@ -90,46 +47,48 @@ export interface RelationCompileBase {
   select?: string;
   /** Optional relation `where`-filter conditions (`config.conditions`), merged in. */
   conditions?: ConditionObject;
+  /** GROUP BY clause (raw text): of a batch without a limit. */
+  group?: string;
   /** ORDER BY clause (raw text), or undefined. */
   order?: string;
   /** Per-column sqlCast map (drives PG `?::type[]`). */
   sqlCastMap?: Map<string, string>;
-  /**
-   * Emit the {@link PG_ARRAY_CAST_TOKEN} for the PG `?::<T>[]` element type instead of inferring
-   * it from `values` NOW (#46). Set when the SQL text is compiled SYMBOLICALLY (placeholder keys),
-   * so the element type is resolved at render from the REAL bound keys — never baked to `text[]`.
-   * A `sqlCast` (concrete column type) still wins over the token.
-   */
-  deferPgArrayCast?: boolean;
+  /** The query of a QUERY model, whose name is `tableName`. */
+  cte?: SelectDesc['cte'];
 }
 
-/**
- * The PG array-cast element type for a batch cast, honoring `sqlCast` (concrete column type) →
- * the deferred {@link PG_ARRAY_CAST_TOKEN} (resolve at render from bound values) → inference from
- * the compile-time sample `values`. Centralizes the #43/#46 precedence for every relation shape.
- */
-function pgArrayCastType(values: unknown[], sqlCast?: string, defer?: boolean): string {
-  if (sqlCast) return `${sqlCast}[]`;
-  if (defer) return PG_ARRAY_CAST_TOKEN;
-  return inferPgArrayType(values);
+/** The PostgreSQL array type of the keys: of the declared column, which their values do not tell in every language alike. */
+// @implements REL-1-1
+function pgKeysType(opts: RelationCompileBase & { targetKey: string }): string {
+  const sqlCast = opts.sqlCastMap?.get(opts.targetKey);
+  if (sqlCast === undefined) throw new Unsupported(`the type of the key '${opts.targetKey}' of '${opts.tableName}' is not declared`);
+  return `${sqlCast}[]`;
 }
 
-/** The alias the PG composite key rows carry (`_keys.key0`, `_keys.key1`, … — one per key column). */
-const PG_KEYS_ALIAS = '_keys';
+export { PLACEHOLDER_KEYS };
 
-/**
- * The compile-time stand-in for the ONE array-of-tuples key param: the STATIC composite text is
- * value-length-independent, so a single one-cell tuple fixes the param ARITY (1) and nothing else.
- * The real deduped key tuples are bound at execute time against the same text.
- */
-const PLACEHOLDER_TUPLES: unknown[][] = [[null]];
+/** The same for the one list of composite keys of MySQL and SQLite. */
+// @implements REL-1-1
+const PLACEHOLDER_TUPLES: unknown[][] = [PLACEHOLDER_KEYS];
+
+/** The place of composite keys: MySQL takes a list for each column, SQLite the one list. */
+// @implements REL-1-1
+const keysOf = (dialect: Dialect, columns: readonly string[]): unknown[] => (dialect === 'mysql' ? columns.map(() => PLACEHOLDER_KEYS) : PLACEHOLDER_TUPLES);
+
+// @implements REL-1-1
+const PLACEHOLDER_JSON = JSON.stringify(PLACEHOLDER_KEYS);
+
+/** Is `param` of a compiled batch the place of the keys? A list of single keys is JSON on MySQL and SQLite. */
+// @implements REL-1-1
+export const isKeySet = (param: unknown): boolean => param === PLACEHOLDER_KEYS || param === PLACEHOLDER_TUPLES || param === PLACEHOLDER_JSON;
 
 /** The STATIC composite-key builders' options: {@link RelationCompileBase} + the key columns' declared types. */
+// @implements REL-1-1
 export interface CompositeStaticBase extends RelationCompileBase {
   /**
    * The DECLARED SQL type of each key column, positional with `targetKeys` — the schema SoT, never the
    * values, which are unknown at compile and empty at call time often enough to matter. Each dialect
-   * derives its own key typing from it: PostgreSQL casts the key rows ({@link pgCompositeKeyRows}, so
+   * derives its own key typing from it: PostgreSQL casts the array of each ({@link pgKeyArray}, so
    * the JOIN compares `bigint = bigint` instead of `… = text`), MySQL reads each key element as the
    * column's type ({@link import('./json-array').tupleInPredicate}, #376). Required on PostgreSQL.
    */
@@ -137,85 +96,92 @@ export interface CompositeStaticBase extends RelationCompileBase {
 }
 
 /**
- * The PG composite key-set DERIVED TABLE: the ONE JSON array-of-tuples param (exactly what the
- * `pluck` leaf yields, and exactly what MySQL/SQLite already bind) expanded SERVER-side into one
- * typed row per key tuple — `key0 … keyN-1`, in `targetKeys` order.
- *
- * ONE `?`, fixed text, no per-column params: that is what lets a COMPOSITE relation ride the same
- * three-leaf transport as every other statement (`pluck` → `executeSQL` → `group`) — the per-column
- * `unnest(?::t1[], ?::t2[])` form needed a key-tuple TRANSPOSE that no composition of the three
- * leaves can express (#159). `->>` yields text and the declared per-column cast normalizes it, so a
- * key bound as a JSON number and one bound as a JSON string (a BIGINT read arrives as a string) both
- * compare equal to the child column.
- *
- * The SINGLE spelling of the expansion — both static composite forms (unlimited JOIN + per-parent
- * LATERAL) consume it, so their key rows cannot drift apart.
+ * PostgreSQL: the values of a key `column` as an array to `UNNEST`, of `type`. A text and a time take the type of the column,
+ * and of a model of a QUERY that of the query: from its text, since a second reference to the CTE would stop PostgreSQL from
+ * inlining it.
  */
-function pgCompositeKeyRows(opts: { tableName: string; targetKeys: readonly string[]; keyTypes?: readonly string[] }): string {
-  const cols = opts.targetKeys.map((key, i) => {
-    const declared = opts.keyTypes?.[i];
-    if (declared === undefined || declared === '') {
-      throw new Error(
-        `relation batch on postgres: the composite key column '${opts.tableName}.${key}' has no declared type — ` +
-          `the key rows must be cast to the child column's type (pass the model's ColumnTypeResolver to compileRelationOp)`,
-      );
-    }
-    return `(_t->>${i})::${inferPgElementType([pgTypeSpecimen(declared)])} AS key${i}`;
+// @implements REL-1-1, QM-1
+export function pgKeyArray(table: string, column: string, type: string, values: unknown, query: { readonly sql: string; readonly params: readonly unknown[] } | null | undefined): { readonly sql: string; readonly params: readonly unknown[]; readonly readsQuery: boolean } {
+  if (type === BYTES) return { sql: pgBytes('hex'), params: [values], readsQuery: false };
+  const arrayType = `${type}[]`;
+  if (query && isTypedByColumn(arrayType)) return { sql: pgArrayOfQuery(arrayType, query.sql, column), params: [values, ...query.params], readsQuery: true };
+  return { sql: pgUnnestArray(arrayType, tableOf(table).table, column), params: [values], readsQuery: false };
+}
+
+/** {@link pgKeyArray} of each composite key, of the declared types. */
+// @implements REL-1-1
+function pgKeyArraysOf({ tableName, keyTypes, cte }: CompositeStaticBase, targetKeys: readonly string[]): ReturnType<typeof pgKeyArray>[] {
+  return targetKeys.map((key, i) => {
+    const declared = keyTypes?.[i];
+    if (declared === undefined || declared === '') throw new Unsupported(`the type of the key '${key}' of '${tableName}' is not declared`);
+    return pgKeyArray(tableName, key, declared === BYTES ? BYTES : pgElementType(declared), PLACEHOLDER_KEYS, cte);
   });
-  return `(SELECT ${cols.join(', ')} FROM json_array_elements(?::json) AS _t) AS ${PG_KEYS_ALIAS}`;
 }
 
 /**
- * The STATIC composite-key batch forms (#47 item 1) — length-INDEPENDENT so the compiled `op.sql`
- * is fixed (ONE JSON array-of-tuples param on EVERY dialect), the SAME static-op property the
- * single-key relation forms have. Every dialect now consumes the SAME single key param the relation
- * key set is produced as (`pluck` — one array of key TUPLES): MySQL/SQLite expand it with
- * `JSON_TABLE`/`json_each`, PostgreSQL with {@link pgCompositeKeyRows} (#159). This is the
- * owner-approved deviation the single-key IN-list and the batch UPDATE composite already use —
- * RESULT parity, NOT byte-identity with v1; the v1 literal `(k1,k2) IN ((?,?),…)` /
- * `unnest(?::t1[], ?::t2[])` byte-forms stay proven by the goldens
- * {@link compileCompositeKeyUnlimited} / {@link compileCompositeKeyLimited}.
- *
- * The JSON tuple param is `[[k1a,k2a],[k1b,k2b],…]` (positional element arrays), read back by
- * ordinal path (`$[0]`, `$[1]`, …) so no per-column JSON key names are needed.
+ * PostgreSQL: the rows of the composite keys, an `unnest` of one array for each column (`arrays`), joined to the table `ref`.
+ * The relations of `DBModel` are read by it too.
  */
+// @implements REL-1-1, REL-2
+export function pgKeysJoin(ref: string, targetKeys: readonly string[], arrays: readonly string[]): { readonly rows: string; readonly names: string; readonly unnest: string; readonly on: string } {
+  const { rows, columns } = keyNames(ref, targetKeys);
+  return { rows, names: columns.join(', '), unnest: `unnest(${arrays.join(', ')})`, on: targetKeys.map((key, i) => `${ref}.${key} = ${rows}.${columns[i]}`).join(' AND ') };
+}
+
+/** PostgreSQL: a read of `limit` rows for each of the composite keys: `inner` reads those of one, whose values are `_keys.key0`, … */
+// @implements REL-1-1, REL-3
+export function pgKeysLateral(ref: string, arrays: readonly string[], inner: string): string {
+  return `SELECT ${ref}.* FROM unnest(${arrays.join(', ')}) AS _keys(${arrays.map((_, i) => `key${i}`).join(', ')}) CROSS JOIN LATERAL (${inner}) ${ref}`;
+}
+
+/** The condition of the `inner` of {@link pgKeysLateral}. */
+// @implements REL-1-1, REL-3
+export const pgKeysOfOne = (ref: string, targetKeys: readonly string[]): string => targetKeys.map((key, i) => `${ref}.${key} = _keys.key${i}`).join(' AND ');
+
+/**
+ * The composite-key batch. The number of the keys is no part of its text: PostgreSQL takes an array for each key column
+ * ({@link pgKeysJoin}), MySQL a list for each, whose values are written at the call, and SQLite one JSON list of tuples,
+ * `[[k1a,k2a],[k1b,k2b],…]`, read by `json_each` by position (`$[0]`, `$[1]`, …).
+ */
+// @implements REL-1, REL-1-1, REL-2
 export function compileCompositeKeyStaticUnlimited(
   opts: CompositeStaticBase & { targetKeys: string[] },
 ): MakeSQL {
   const { tableName, targetKeys } = opts;
   if (opts.dialect === 'postgres') {
-    // PG: JOIN the child table to the typed key rows the ONE JSON tuple param expands to.
-    const joinConditions = targetKeys.map((key, i) => `${tableName}.${key} = ${PG_KEYS_ALIAS}.key${i}`).join(' AND ');
-    const joinClause = `JOIN ${pgCompositeKeyRows(opts)} ON ${joinConditions}`;
-    return compileSelect({
-      dialect: opts.dialect,
-      tableName,
-      select: opts.select,
-      join: joinClause,
-      joinParams: [PLACEHOLDER_TUPLES],
-      conditions: opts.conditions,
-      order: opts.order,
-    });
+    const { ref } = tableOf(tableName);
+    const keys = pgKeyArraysOf(opts, targetKeys);
+    const keyParams = keys.flatMap((key) => key.params);
+    const { rows, names, unnest, on } = pgKeysJoin(ref, targetKeys, keys.map((key) => key.sql));
+    const read = { dialect: opts.dialect, tableName, select: selectOf(ref, opts.select ?? '*'), conditions: opts.conditions, group: opts.group, order: opts.order };
+    if (opts.cte === undefined || !keys.some((key) => key.readsQuery)) return compileSelect({ ...read, cte: opts.cte, join: `JOIN ${unnest} AS ${rows}(${names}) ON ${on}`, joinParams: keyParams });
+    // Keys that hold the QUERY go into a CTE before the model's own: past it, a QUERY named as the table it reads would read itself.
+    const { sql, params } = compileSelect({ ...read, join: `JOIN ${rows} ON ${on}` });
+    return { sql: `WITH ${rows} AS (SELECT * FROM ${unnest} AS _k(${names})), ${opts.cte.name} AS (${opts.cte.sql}) ${sql}`, params: [...keyParams, ...opts.cte.params, ...params] };
   }
-  // MySQL/SQLite: composite membership via ONE JSON array-of-tuples param, read by ORDINAL path.
   const jsonSubquery = compositeJsonMembership(opts.dialect, tableName, targetKeys, opts.keyTypes);
-  const conditions: ConditionObject = mergeConditions({ __raw__: [jsonSubquery, PLACEHOLDER_TUPLES] }, opts.conditions);
+  // Between the relation's own conditions and the default filter of the model, as DBModel writes them.
+  const { [FILTER]: filter, ...where } = opts.conditions ?? {};
+  const conditions: ConditionObject = mergeConditions(where, { __raw__: [jsonSubquery, keysOf(opts.dialect, targetKeys)] }, filter === undefined ? undefined : { [FILTER]: filter });
   return compileSelect({
     dialect: opts.dialect,
     tableName,
     select: opts.select,
     conditions,
+    group: opts.group,
     order: opts.order,
+    cte: opts.cte,
   });
 }
 
 /**
- * The MySQL/SQLite composite-membership predicate over ONE JSON array-of-tuples param — the SAME text
+ * The MySQL/SQLite composite-membership predicate — the SAME text
  * a declared composite `tupleIn` WHERE emits, so it lives with the other static membership predicates
  * ({@link import('./json-array').tupleInPredicate}) and is consumed here, never re-spelled.
  */
+// @implements REL-1-1
 function compositeJsonMembership(dialect: Dialect, tableName: string, targetKeys: string[], keyTypes?: readonly string[]): string {
-  return tupleInPredicate(dialect, tableName, targetKeys, keyTypes);
+  return tupleInPredicate(dialect, tableName, targetKeys, keyTypes, false, false);
 }
 
 // ============================================================================
@@ -223,12 +189,16 @@ function compositeJsonMembership(dialect: Dialect, tableName: string, targetKeys
 // ============================================================================
 
 /** The single-key builders' key-column type: the DECLARED SQL type of `targetKey`, when the schema is known. */
+// @implements REL-1-1
 export interface SingleKeyType {
+  /** `values` stands for one key, not a list: there is one parent. */
+  readonly one?: boolean;
   /** Types the MySQL key element of the IN-list ({@link import('./json-array').inListPredicate}, #376). */
   keyType?: string;
 }
 
 /** The `columnTypes` the single-key IN-list compiles with — the key column's declared type, if known. */
+// @implements REL-1-1
 function keyColumnTypes(opts: SingleKeyType & { targetKey: string }): Record<string, string> | undefined {
   return opts.keyType === undefined ? undefined : { [opts.targetKey]: opts.keyType };
 }
@@ -241,14 +211,26 @@ function keyColumnTypes(opts: SingleKeyType & { targetKey: string }): Record<str
  * MySQL/SQLite the original passes the array to `DBConditions` which expands it to
  * `IN (?, ?, …)` with one param per element — reproduced here verbatim.
  */
+// @implements REL-1, REL-1-1
 export function compileSingleKeyUnlimited(
   opts: RelationCompileBase & SingleKeyType & { targetKey: string; values: unknown[] }
 ): MakeSQL {
+  if (opts.one === true) {
+    const key = opts.dialect === 'postgres' ? `${tableOf(opts.tableName).ref}.${opts.targetKey} = ?::${pgKeysType(opts).slice(0, -2)}` : `${opts.targetKey} = ?`;
+    return compileSelect({
+      dialect: opts.dialect,
+      tableName: opts.tableName,
+      select: opts.select,
+      conditions: mergeConditions({ __raw__: [key, [opts.values]] }, opts.conditions),
+      group: opts.group,
+      order: opts.order,
+      cte: opts.cte,
+    });
+  }
   if (opts.dialect === 'postgres') {
-    const sqlCast = opts.sqlCastMap?.get(opts.targetKey);
-    const pgType = pgArrayCastType(opts.values, sqlCast, opts.deferPgArrayCast);
+    const pgType = pgKeysType(opts);
     const conditions: ConditionObject = mergeConditions(
-      { __raw__: [pgAnyOf(`${opts.tableName}.${opts.targetKey}`, pgType), [opts.values]] },
+      { __raw__: [pgType === `${BYTES}[]` ? pgAnyBytes(`${tableOf(opts.tableName).ref}.${opts.targetKey}`) : pgAnyOf(`${tableOf(opts.tableName).ref}.${opts.targetKey}`, pgType), [opts.values]] },
       opts.conditions,
     );
     return compileSelect({
@@ -256,10 +238,12 @@ export function compileSingleKeyUnlimited(
       tableName: opts.tableName,
       select: opts.select,
       conditions,
+      group: opts.group,
       order: opts.order,
+      cte: opts.cte,
     });
   }
-  // MySQL/SQLite: `[targetKey]: values` → the single-JSON-param IN-list, AND the conditions (the key set binds first).
+  // MySQL/SQLite: `[targetKey]: values` → the IN-list, AND the conditions (the key set binds first).
   const conditions: ConditionObject = mergeConditions({ [opts.targetKey]: opts.values }, opts.conditions);
   return compileSelect({
     dialect: opts.dialect,
@@ -267,7 +251,9 @@ export function compileSingleKeyUnlimited(
     select: opts.select,
     conditions,
     columnTypes: keyColumnTypes(opts),
+    group: opts.group,
     order: opts.order,
+    cte: opts.cte,
   });
 }
 
@@ -278,29 +264,39 @@ export function compileSingleKeyUnlimited(
 /**
  * Per-parent-limit single-key batch load: PG `CROSS JOIN LATERAL` (the v1 anchor —
  * NOT the .rs ROW_NUMBER regression); MySQL/SQLite `ROW_NUMBER() OVER (PARTITION BY …)`.
- * Reproduces `batchLoadWithLateral` / `batchLoadWithRowNumber`.
+ * It reads the columns of `select`, so that neither another column of the table nor `_lm_rn` is a column of a row. The
+ * relations of `DBModel` read by it too: with the QUERY of the model (`cte`), and `keys` of a type the values tell.
  */
+// @implements REL-1, REL-1-1, REL-3
 export function compileSingleKeyLimited(
-  opts: RelationCompileBase & SingleKeyType & { targetKey: string; values: unknown[]; limit: number }
+  opts: RelationCompileBase & SingleKeyType & Pick<SelectDesc, 'formatter'> & {
+    targetKey: string; values: unknown[]; limit: number;
+    /** On PostgreSQL, the array of the keys and what it binds. Default: `values`, of the declared type of the column. */
+    keys?: { readonly sql: string; readonly params: readonly unknown[] };
+    /** On MySQL and SQLite, what is read of the rows that are numbered. Default: `select`. */
+    ranked?: string;
+  }
 ): MakeSQL {
+  const { cte: query, formatter } = opts;
   if (opts.dialect === 'postgres') {
-    const sqlCast = opts.sqlCastMap?.get(opts.targetKey);
-    const pgType = pgArrayCastType(opts.values, sqlCast, opts.deferPgArrayCast);
+    const { ref } = tableOf(opts.tableName);
+    const keys = opts.keys ?? pgKeyArray(opts.tableName, opts.targetKey, pgKeysType(opts).slice(0, -2), opts.values, query);
     const lateralConditions: ConditionObject = mergeConditions(
-      { __raw__: `${opts.tableName}.${opts.targetKey} = _keys.key` },
+      { __raw__: `${ref}.${opts.targetKey} = _keys.key` },
       opts.conditions,
     );
     const inner = compileSelect({
       dialect: opts.dialect,
       tableName: opts.tableName,
+      select: opts.select,
       conditions: lateralConditions,
       order: opts.order,
       limit: opts.limit,
+      cte: query,
+      formatter,
     });
-    const sql =
-      `SELECT ${opts.tableName}.* FROM unnest(${pgUnnestArray(pgType, opts.tableName, opts.targetKey)}) AS _keys(key) ` +
-      `CROSS JOIN LATERAL (${inner.sql}) ${opts.tableName}`;
-    return { sql, params: [opts.values, ...inner.params] };
+    const sql = `SELECT ${ref}.* FROM unnest(${keys.sql}) AS _keys(key) CROSS JOIN LATERAL (${inner.sql}) ${ref}`;
+    return { sql, params: [...keys.params, ...inner.params] };
   }
 
   // MySQL/SQLite: ROW_NUMBER() CTE.
@@ -309,131 +305,17 @@ export function compileSingleKeyLimited(
   const cte = compileSelect({
     dialect: opts.dialect,
     tableName: opts.tableName,
-    select: `*, ROW_NUMBER() OVER (PARTITION BY ${opts.targetKey} ORDER BY ${orderBy}) AS _rn`,
+    select: `${opts.ranked ?? opts.select ?? '*'}, ROW_NUMBER() OVER (PARTITION BY ${opts.targetKey} ORDER BY ${orderBy}) AS _lm_rn`,
     conditions: cteConditions,
     columnTypes: keyColumnTypes(opts),
+    cte: query,
+    formatter,
   });
   return compileSelect({
     dialect: opts.dialect,
     tableName: 'ranked',
-    conditions: { __raw__: `_rn <= ${pageCountText('LIMIT', opts.limit)}` },
-    cte: { name: 'ranked', sql: cte.sql, params: cte.params },
-  });
-}
-
-// ============================================================================
-// Composite-key, unlimited.
-// ============================================================================
-
-/** Transpose tuples to per-column arrays: `[[1,a],[2,b]] → [[1,2],[a,b]]`. */
-function transpose(targetKeys: string[], tuples: unknown[][]): unknown[][] {
-  return targetKeys.map((_, colIndex) => tuples.map((t) => t[colIndex]));
-}
-
-/**
- * Composite-key unlimited batch load: PG `JOIN unnest(?::t1[], ?::t2[]) AS _u(a,b) ON …`
- * (reproduces `batchLoadWithUnnestJoin`); MySQL/SQLite `(k1, k2) IN ((?, ?), …)`
- * (reproduces `batchLoadWithCompositeIn` via `DBTupleIn`).
- */
-export function compileCompositeKeyUnlimited(
-  opts: RelationCompileBase & { targetKeys: string[]; tuples: unknown[][] }
-): MakeSQL {
-  const { tableName, targetKeys, tuples } = opts;
-  if (opts.dialect === 'postgres') {
-    const columnArrays = transpose(targetKeys, tuples);
-    const unnestParams = columnArrays
-      .map((arr, i) => pgUnnestArray(inferPgArrayType(arr, opts.sqlCastMap?.get(targetKeys[i])), tableName, targetKeys[i]))
-      .join(', ');
-    const unnestAlias = `_unnest_${tableName}`;
-    const columnAliases = targetKeys.map((k) => `_unnest_${tableName}_${k}`).join(', ');
-    const joinConditions = targetKeys
-      .map((key) => `${tableName}.${key} = ${unnestAlias}._unnest_${tableName}_${key}`)
-      .join(' AND ');
-    const joinClause = `JOIN unnest(${unnestParams}) AS ${unnestAlias}(${columnAliases}) ON ${joinConditions}`;
-    return compileSelect({
-      dialect: opts.dialect,
-      tableName,
-      select: opts.select,
-      join: joinClause,
-      joinParams: columnArrays,
-      conditions: opts.conditions,
-      order: opts.order,
-    });
-  }
-
-  // MySQL/SQLite: (k1, k2) IN ((?, ?), …) built exactly as `batchLoadWithCompositeIn`.
-  const tuplePlaceholders = tuples
-    .map(() => `(${targetKeys.map(() => '?').join(', ')})`)
-    .join(', ');
-  const inClause = `(${targetKeys.join(', ')}) IN (${tuplePlaceholders})`;
-  // The original builds base conditions FIRST then the composite IN last; DBConditions
-  // preserves object key insertion order, so replicate that order.
-  const conditions: ConditionObject = mergeConditions(opts.conditions, { __raw__: [inClause, tuples.flat()] });
-  return compileSelect({
-    dialect: opts.dialect,
-    tableName,
     select: opts.select,
-    conditions,
-    order: opts.order,
-  });
-}
-
-// ============================================================================
-// Composite-key, per-parent limit.
-// ============================================================================
-
-/**
- * Composite-key per-parent-limit: PG LATERAL composite (reproduces
- * `batchLoadWithLateralComposite`); MySQL/SQLite ROW_NUMBER composite (reproduces
- * `batchLoadWithRowNumberComposite`).
- */
-export function compileCompositeKeyLimited(
-  opts: RelationCompileBase & { targetKeys: string[]; tuples: unknown[][]; limit: number }
-): MakeSQL {
-  const { tableName, targetKeys, tuples, limit } = opts;
-
-  if (opts.dialect === 'postgres') {
-    const columnArrays = transpose(targetKeys, tuples);
-    const unnestParams = columnArrays
-      .map((arr, i) => pgUnnestArray(inferPgArrayType(arr, opts.sqlCastMap?.get(targetKeys[i])), tableName, targetKeys[i]))
-      .join(', ');
-    const keyAliases = targetKeys.map((_, i) => `key${i}`).join(', ');
-    const keyConditions = targetKeys
-      .map((key, i) => `${tableName}.${key} = _keys.key${i}`)
-      .join(' AND ');
-    const lateralConditions: ConditionObject = mergeConditions({ __raw__: keyConditions }, opts.conditions);
-    const inner = compileSelect({
-      dialect: opts.dialect,
-      tableName,
-      conditions: lateralConditions,
-      order: opts.order,
-      limit,
-    });
-    const sql =
-      `SELECT ${tableName}.* FROM unnest(${unnestParams}) AS _keys(${keyAliases}) ` +
-      `CROSS JOIN LATERAL (${inner.sql}) ${tableName}`;
-    return { sql, params: [...columnArrays, ...inner.params] };
-  }
-
-  // MySQL/SQLite ROW_NUMBER composite.
-  const orderBy = opts.order || targetKeys.join(', ');
-  const partitionBy = targetKeys.join(', ');
-  const tuplePlaceholders = tuples
-    .map(() => `(${targetKeys.map(() => '?').join(', ')})`)
-    .join(', ');
-  const inClause = `(${targetKeys.join(', ')}) IN (${tuplePlaceholders})`;
-  const cteParams = tuples.flat();
-  const cteConditions: ConditionObject = mergeConditions({ __raw__: [inClause, cteParams] }, opts.conditions);
-  const cte = compileSelect({
-    dialect: opts.dialect,
-    tableName,
-    select: `*, ROW_NUMBER() OVER (PARTITION BY ${partitionBy} ORDER BY ${orderBy}) AS _rn`,
-    conditions: cteConditions,
-  });
-  return compileSelect({
-    dialect: opts.dialect,
-    tableName: 'ranked',
-    conditions: { __raw__: `_rn <= ${pageCountText('LIMIT', limit)}` },
+    conditions: { __raw__: `_lm_rn <= ${pageCountText('LIMIT', opts.limit)}` },
     cte: { name: 'ranked', sql: cte.sql, params: cte.params },
   });
 }
@@ -443,70 +325,51 @@ export function compileCompositeKeyLimited(
 // ============================================================================
 
 /**
- * The STATIC composite-key per-parent-LIMIT batch form (#47 last completeness gap) — the
- * length-INDEPENDENT sibling of {@link compileCompositeKeyLimited}, so the compiled `op.sql` is
- * FIXED (ONE JSON array-of-tuples param on every dialect) and can be a STATIC bundle op — exactly
- * the property {@link compileSingleKeyLimited} and {@link compileCompositeKeyStaticUnlimited}
- * already have.
- *
- * The per-parent window is IDENTICAL to the single-key-limited path, over the SAME single key param:
- *   - **PG**: `CROSS JOIN LATERAL` over the typed key rows of {@link pgCompositeKeyRows} — v1's
- *     `batchLoadWithLateralComposite` window verbatim, with its per-column `unnest(?::t1[], ?::t2[])`
- *     key source replaced by the single-JSON-tuple expansion (#159), so the key set binds as the ONE
- *     array `pluck` yields.
- *   - **MySQL/SQLite**: the SAME `ROW_NUMBER() OVER (PARTITION BY <keys> ORDER BY <order>)` CTE +
- *     `_rn <= limit` filter v1's `batchLoadWithRowNumberComposite` emits — but the CTE membership
- *     WHERE is the STATIC JSON-tuple predicate ({@link compositeJsonMembership}) instead of v1's
- *     value-dependent `(k1,k2) IN ((?,?),…)`.
- *
- * Both are the owner-sanctioned static deviation the composite UNLIMITED form
- * ({@link compileCompositeKeyStaticUnlimited}) and the single-key IN-list already use: the key rows
- * select the SAME child rows the value-expanded form would and the window partitions/orders
- * identically, so it is RESULT-parity to v1 (proven live). The v1 byte-forms stay proven by the
- * golden {@link compileCompositeKeyLimited}.
+ * The composite-key batch with a per-parent LIMIT, which takes the keys as {@link compileCompositeKeyStaticUnlimited} does:
+ *   - **PG**: `CROSS JOIN LATERAL` over the rows of the keys ({@link pgKeysLateral});
+ *   - **MySQL/SQLite**: `ROW_NUMBER() OVER (PARTITION BY <keys> ORDER BY <order>)` over the rows of
+ *     {@link compositeJsonMembership}, of which `_lm_rn <= limit` are read.
  */
+// @implements REL-1, REL-1-1, REL-2, REL-3
 export function compileCompositeKeyStaticLimited(
-  opts: CompositeStaticBase & { targetKeys: string[]; limit: number },
+  opts: CompositeStaticBase & Pick<Parameters<typeof compileSingleKeyLimited>[0], 'ranked'> & { targetKeys: string[]; limit: number },
 ): MakeSQL {
   const { tableName, targetKeys, limit } = opts;
   if (opts.dialect === 'postgres') {
-    // PG LATERAL composite — the per-parent window over the ONE JSON tuple param's typed key rows.
-    const keyConditions = targetKeys
-      .map((key, i) => `${tableName}.${key} = ${PG_KEYS_ALIAS}.key${i}`)
-      .join(' AND ');
-    const lateralConditions: ConditionObject = mergeConditions({ __raw__: keyConditions }, opts.conditions);
+    const { ref } = tableOf(tableName);
+    const lateralConditions: ConditionObject = mergeConditions({ __raw__: pgKeysOfOne(ref, targetKeys) }, opts.conditions);
     const inner = compileSelect({
       dialect: opts.dialect,
       tableName,
+      select: opts.select,
       conditions: lateralConditions,
       order: opts.order,
       limit,
+      cte: opts.cte,
     });
-    const sql =
-      `SELECT ${tableName}.* FROM ${pgCompositeKeyRows(opts)} ` +
-      `CROSS JOIN LATERAL (${inner.sql}) ${tableName}`;
-    return { sql, params: [PLACEHOLDER_TUPLES, ...inner.params] };
+    const keys = pgKeyArraysOf(opts, targetKeys);
+    return { sql: pgKeysLateral(ref, keys.map((key) => key.sql), inner.sql), params: [...keys.flatMap((key) => key.params), ...inner.params] };
   }
 
-  // MySQL/SQLite: the SAME ROW_NUMBER composite CTE + `_rn <= limit` as v1, but with the STATIC
+  // MySQL/SQLite: the SAME ROW_NUMBER composite CTE + `_lm_rn <= limit` as v1, but with the STATIC
   // JSON-membership WHERE (one JSON array-of-tuples param) in place of v1's `(k1,k2) IN ((?,?),…)`.
   const orderBy = opts.order || targetKeys.join(', ');
   const partitionBy = targetKeys.join(', ');
   const jsonSubquery = compositeJsonMembership(opts.dialect, tableName, targetKeys, opts.keyTypes);
-  const cteConditions: ConditionObject = mergeConditions({ __raw__: [jsonSubquery, PLACEHOLDER_TUPLES] }, opts.conditions);
+  const cteConditions: ConditionObject = mergeConditions({ __raw__: [jsonSubquery, keysOf(opts.dialect, targetKeys)] }, opts.conditions);
   const cte = compileSelect({
     dialect: opts.dialect,
     tableName,
-    select: `*, ROW_NUMBER() OVER (PARTITION BY ${partitionBy} ORDER BY ${orderBy}) AS _rn`,
+    select: `${opts.ranked ?? opts.select ?? '*'}, ROW_NUMBER() OVER (PARTITION BY ${partitionBy} ORDER BY ${orderBy}) AS _lm_rn`,
     conditions: cteConditions,
+    cte: opts.cte,
   });
   return compileSelect({
     dialect: opts.dialect,
     tableName: 'ranked',
-    conditions: { __raw__: `_rn <= ${pageCountText('LIMIT', limit)}` },
+    select: opts.select,
+    conditions: { __raw__: `_lm_rn <= ${pageCountText('LIMIT', limit)}` },
     cte: { name: 'ranked', sql: cte.sql, params: cte.params },
   });
 }
 
-// Silence unused import in builds where DBConditions is only referenced via ConditionObject.
-void DBConditions;

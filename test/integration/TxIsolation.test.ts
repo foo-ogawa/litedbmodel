@@ -6,42 +6,24 @@
  * pooled connection and pinning it in its OWN ALS scope. The assertions:
  *
  *   (1) ISOLATION — each tx's writes land ONLY in that tx; no row from tx A leaks into tx B's
- *       COMMIT and no interleaving corrupts the per-tx row set. Each of N concurrent transactions
- *       inserts a marker, holds mid-transaction (an `await` gap that forces overlap), then inserts a
- *       second row; the final table must contain EXACTLY the 2·N rows, correctly paired per worker.
+ *       COMMIT and no interleaving corrupts the per-tx row set.
  *   (2) ATOMICITY (single-statement) — a tx whose sole INSERT collides on a PK ROLLBACKs; concurrent
  *       committing transactions are unaffected (their rows all present; the aborted worker's absent).
- *   (3) ATOMICITY (MULTI-statement, production-path) — a 2-statement transaction whose 2nd statement
- *       fails: the 1st statement's write MUST be rolled back (real cross-statement atomicity through
- *       `withTransactionAsync`), and a concurrently-committed tx is unaffected. This assertion pins
- *       PRODUCTION `connectionFor` / `withTransactionAsync` ownership DIRECTLY — it swaps NOTHING —
- *       so a native port (#76-79) that breaks per-execution ownership makes this gate RED. PG + MySQL.
- *
- * MUTATION SANITY (MODEL-ONLY, not a production-path proof): a `sharedSlotPool` models the OLD
- * driver-global single-slot writer by SWAPPING the pool the ctx runs on. It does NOT exercise
- * production `connectionFor`/`withTransactionAsync` ownership — it is a self-contained sanity check
- * that a shared-connection pool collides where an owned-connection pool does not. The REAL teeth of
- * this gate are assertions (1)-(3), which run the UNMODIFIED production ownership path; the audit
- * separately confirmed reverting production ownership to a shared connection turns (1)-(3) RED.
+ *   (3) ATOMICITY (MULTI-statement) — a `createMany` that is 2 statements, whose 2nd fails: the 1st
+ *       statement's write MUST be rolled back, and a concurrently-committed tx is unaffected. PG + MySQL.
  *
  * Requires live PG (:5433) + MySQL (:3307). Bring up: `npm run docker:livedb:up`.
  */
 
+import 'reflect-metadata';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Pool } from 'pg';
 import mysql from 'mysql2/promise';
-import {
-  compileWriteNode,
-  compileCreateManyBundle,
-  executeTransactionAsync,
-  PooledAsyncContext,
-  pgConnectionPool,
-  mysqlConnectionPool,
-  type AsyncConnection,
-  type AsyncConnectionPool,
-  type TransactionPlan,
-  type TxOp,
-} from '../../src/scp';
+import { leafHandlersAsync, transaction, PooledAsyncContext, pgConnectionPool, mysqlConnectionPool } from '../../src/scp';
+import { DBModel, closeAllPools, column, model, type ColumnsOf, type DBConfig } from '../../src';
+import { mysqlConfig, pgConfig } from '../helpers/setup';
+import { request } from '../helpers/requests';
+
 
 // ── Connection config (host-published docker ports; matches docker-compose.livedb.yml) ──
 const PG = {
@@ -64,50 +46,10 @@ const MY = {
 
 const ISO_TBL = 'scp_tx_iso';
 
-/**
- * Close a pool without letting teardown hang. The shared-slot mutation intentionally leaves a
- * connection in a poisoned state (a collided/abandoned transaction); a plain `pool.end()` can then
- * block waiting for it. Bounding it keeps the test from hanging — the process exits cleanly either
- * way (the docker DB is torn down by the harness).
- */
-async function endPoolBounded(end: () => Promise<void>): Promise<void> {
-  await Promise.race([end().catch(() => undefined), new Promise((r) => setTimeout(r, 2000))]);
-}
-
-// ── The write behavior under test: a bare INSERT command (id, worker, seq) ──────
-// compileWriteNode is the SSoT write-descriptor→TxOp compiler (src/scp/makesql/tx.ts) — the same
-// one the (now-removed) catalog-call authoring (`L.Insert(...)`) drove internally.
-function insertOp(dialect: 'postgres' | 'mysql'): TxOp {
-  return compileWriteNode(
-    {
-      component: 'Insert',
-      ports: {
-        table: ISO_TBL,
-        'values.id': { ref: ['id'] },
-        'values.worker': { ref: ['worker'] },
-        'values.seq': { ref: ['seq'] },
-        returning: 'id, worker, seq',
-        // The table's PK is a CLIENT-supplied `id` (no AUTO_INCREMENT), so a dialect without native
-        // RETURNING recovers the written row by the id the write itself bound. Declared, not guessed.
-        pk: 'id',
-      },
-    } as never,
-    dialect,
-  );
-}
-/**
- * The single-statement {@link TransactionPlan} the tx runtime consumes for that write. The plan IS the
- * runtime's input — declaring it here is the harness handing `executeTransactionAsync` its argument,
- * not a second compiler: the statement's SQL still comes from the SSoT write compiler
- * (`compileWriteNode`) and every assertion below is about the BOUNDARY (one connection, one
- * BEGIN/COMMIT, the guards), never about how a statement list is derived.
- */
-function insertPlan(dialect: 'postgres' | 'mysql'): TransactionPlan {
-  return {
-    phase: 'create',
-    entityFrom: 'tx_body_0',
-    statements: [{ id: 'tx_body_0', role: 'body', op: insertOp(dialect), label: 'Insert' }],
-  };
+/** `INSERT` one row in a transaction of its own, through the write leaf a generated module binds. */
+function insertInTx(ctx: PooledAsyncContext, dialect: 'postgres' | 'mysql', id: number, worker: number, seq: number): Promise<bigint> {
+  const { writeSQL } = leafHandlersAsync({ execAsync: ctx, dialect });
+  return transaction(ctx, () => writeSQL(`INSERT INTO ${ISO_TBL} (id, worker, seq) VALUES (?, ?, ?)`, [id, worker, seq], 'T.create', '', 0, 0, null), {}, dialect);
 }
 
 let pgPool: Pool | undefined;
@@ -129,6 +71,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await closeAllPools();
   await pgPool?.end().catch(() => undefined);
   await myPool?.end().catch(() => undefined);
 }, 20000);
@@ -153,69 +96,6 @@ async function resetMyDefault(): Promise<void> {
 }
 
 /**
- * A "shared-slot" pool modelling the OLD driver-global single-slot writer: EVERY acquire hands back
- * the SAME underlying connection (never a distinct one), wrapped so that issuing a statement while
- * ANOTHER transaction is mid-flight on the slot throws — exactly the corruption the single global
- * writer causes (two concurrent transactions cannot share one connection). Used ONLY to prove the
- * isolation test has teeth: under it the concurrent transactions collide on the slot and the run
- * FAILS (throws), where the per-execution-ownership pool passes. A real driver-global slot would
- * silently interleave BEGIN/COMMIT and destroy atomicity; this wrapper surfaces that as a hard error
- * so the mutation is deterministic (no reliance on driver-specific deadlock/queue timing).
- */
-function sharedSlotPool(real: AsyncConnectionPool, barrier?: { holdOnInsert: Promise<void> }): AsyncConnectionPool & { dispose(): Promise<void> } {
-  let base: AsyncConnection | null = null; // the ONE underlying connection (the global writer slot)
-  let shared: AsyncConnection | null = null;
-  let busy = false; // the single slot is occupied by an in-flight transaction
-  let insertsHeld = 0;
-
-  // Gate a statement on the single slot: BEGIN takes the slot (or COLLIDES if a concurrent tx holds
-  // it), COMMIT/ROLLBACK frees it. A concurrent tx's statement arriving while the slot is held is
-  // the exact shared-writer corruption — surfaced as a hard throw (deterministic, driver-agnostic).
-  async function gate<T>(sql: string, call: () => Promise<T>): Promise<T> {
-    const isBegin = /^\s*begin\b/i.test(sql);
-    const isEnd = /^\s*(commit|rollback)\b/i.test(sql);
-    const isInsert = /^\s*insert\b/i.test(sql);
-    if (isBegin) {
-      if (busy) throw new Error('shared writer slot busy: a concurrent transaction is already using the single connection');
-      busy = true;
-    }
-    // A barrier holds the FIRST tx open at its INSERT (slot held) until released — GUARANTEEING the
-    // second tx's BEGIN arrives while the slot is busy (deterministic overlap, no timing luck).
-    if (isInsert && barrier !== undefined && insertsHeld === 0) {
-      insertsHeld++;
-      await barrier.holdOnInsert;
-    }
-    try {
-      return await call();
-    } finally {
-      if (isEnd) busy = false;
-    }
-  }
-
-  return {
-    async acquire() {
-      if (shared === null) {
-        base = await real.acquire();
-        shared = {
-          execute: (sql, params) => gate(sql, () => base!.execute(sql, params)),
-          run: (sql, params) => gate(sql, () => base!.run(sql, params)),
-        };
-      }
-      return shared; // the single slot — every "concurrent" tx gets the SAME connection
-    },
-    async release() {
-      /* never release the shared slot mid-run (mirrors the global writer that outlives each tx) */
-    },
-    // Destroy the poisoned BASE connection (an open, abandoned tx) so the pool can close cleanly.
-    async dispose() {
-      if (base !== null) await real.release(base, true);
-      base = null;
-      shared = null;
-    },
-  };
-}
-
-/**
  * Run N transactions CONCURRENTLY, each a 2-INSERT tx with an `await` gap between the inserts to
  * force real overlap. Worker k writes rows (id=2k, worker=k, seq=0) then (id=2k+1, worker=k, seq=1).
  * Returns the full table, sorted by id.
@@ -226,23 +106,15 @@ async function runConcurrentTxs(
   n: number,
   readAll: () => Promise<{ id: number; worker: number; seq: number }[]>,
 ): Promise<{ id: number; worker: number; seq: number }[]> {
-  const plan0 = insertPlan(dialect);
   await Promise.all(
     Array.from({ length: n }, (_, k) =>
-      // Each worker is its OWN logical transaction. Two statements per tx would need a two-statement
-      // plan; here we run TWO single-statement txs per worker back-to-back with a yield between —
-      // that still exercises concurrent overlap of N·2 transactions on the shared runtime/pool, and
-      // the per-tx ownership must keep each BEGIN…COMMIT on its own connection.
-      (async () => {
-        // Phase A ownership plane: drive the plan executor as its OWN auto-tx (no user
-        // `transaction(fn)` boundary) — `guard:false` opts out of the #86 write=tx guard, which is a
-        // policy of the public write entry, not this internal per-execution-ownership proof.
-        const r0 = await executeTransactionAsync(ctx, plan0, { id: 2 * k, worker: k, seq: 0 }, dialect, { guard: false });
-        expect(r0.committed).toBe(true);
+      // Two single-statement txs per worker, one after the other with a yield between: N·2 transactions
+      // overlap on the shared pool, and each BEGIN…COMMIT must stay on its own connection.
+      request(async () => {
+        expect(await insertInTx(ctx, dialect, 2 * k, k, 0)).toBe(1n);
         await new Promise((res) => setTimeout(res, 1)); // force interleave across workers
-        const r1 = await executeTransactionAsync(ctx, plan0, { id: 2 * k + 1, worker: k, seq: 1 }, dialect, { guard: false });
-        expect(r1.committed).toBe(true);
-      })(),
+        expect(await insertInTx(ctx, dialect, 2 * k + 1, k, 1)).toBe(1n);
+      }),
     ),
   );
   return (await readAll()).sort((a, b) => a.id - b.id);
@@ -259,6 +131,7 @@ function expectedRows(n: number): { id: number; worker: number; seq: number }[] 
 
 const N = 8;
 
+// @verifies FR-007-01
 describe('Phase A #75 — concurrent-transaction isolation (per-execution connection ownership)', () => {
   it('PG: N concurrent transactions each land ONLY their own rows (no cross-talk)', async () => {
     await resetPg();
@@ -285,12 +158,11 @@ describe('Phase A #75 — concurrent-transaction isolation (per-execution connec
     // Pre-seed the row that makes ONE worker's UNIQUE INSERT collide → its whole tx must ROLLBACK.
     await pgPool!.query(`INSERT INTO ${ISO_TBL} (id, worker, seq) VALUES (0, 999, 9)`);
     const ctx = new PooledAsyncContext(pgConnectionPool(pgPool as never));
-    const plan = insertPlan('postgres');
 
     const outcomes = await Promise.all(
       Array.from({ length: N }, (_, k) =>
         // worker 0 collides on id=0 (pre-seeded) → PK violation → whole tx ROLLBACK + error.
-        executeTransactionAsync(ctx, plan, { id: k, worker: k, seq: 0 }, 'postgres', { guard: false })
+        request(() => insertInTx(ctx, 'postgres', k, k, 0))
           .then((r) => ({ ok: true as const, r }))
           .catch((e) => ({ ok: false as const, e })),
       ),
@@ -306,19 +178,15 @@ describe('Phase A #75 — concurrent-transaction isolation (per-execution connec
     expect(got).toEqual(Array.from({ length: N - 1 }, (_, i) => ({ id: i + 1, worker: i + 1 })));
   });
 
-  // ── (3) MULTI-STATEMENT atomicity, PRODUCTION-PATH — the direct ownership pin the ports inherit ──
+  // ── (3) MULTI-STATEMENT atomicity ──
   //
-  // A heterogeneous createMany compiles to a TWO-body-statement TransactionPlan (group 1 writes id,
-  // group 2 collides on a pre-seeded PK). Run through the UNMODIFIED production `executeTransactionAsync`
-  // (→ `withTransactionAsync` → per-execution owned connection): the 2nd statement's PK violation MUST
-  // roll back the 1st statement's already-executed INSERT (real cross-statement atomicity), and a
-  // concurrently-committed single-write tx MUST be unaffected. Nothing is swapped — a port that breaks
-  // per-execution ownership (BEGIN/2nd-stmt/ROLLBACK not on one owned connection) makes this go RED.
+  // A createMany whose rows name different columns is TWO INSERT statements (group 1 writes id 10,
+  // group 2 collides on a pre-seeded PK). The 2nd statement's PK violation MUST roll back the 1st
+  // statement's already-executed INSERT, and a concurrently-committed tx MUST be unaffected.
 
   async function multiStatementAtomicity(
     reset: () => Promise<void>,
-    pool: AsyncConnectionPool,
-    dialect: 'postgres' | 'mysql',
+    config: DBConfig,
     seed: (id: number, worker: number) => Promise<void>,
     readAll: () => Promise<{ id: number; worker: number }[]>,
   ): Promise<void> {
@@ -326,31 +194,28 @@ describe('Phase A #75 — concurrent-transaction isolation (per-execution connec
     // Pre-seed id=20 so the FAILING tx's SECOND statement (id=20) collides; its FIRST statement (id=10)
     // must NOT survive the rollback.
     await seed(20, 999);
-    const ctx = new PooledAsyncContext(pool);
-
-    // The failing 2-statement tx: heterogeneous groups → 2 INSERT statements; stmt-1 = id 10 (valid),
-    // stmt-2 = id 20 (PK collision). One logical transaction.
-    const failing = compileCreateManyBundle(
-      'CM_fail',
-      {
-        tableName: ISO_TBL,
-        records: [{ id: 10, worker: 1, seq: 7 }, { id: 20, worker: 1 }],
-        rawRecords: [{ id: 10, worker: 1, seq: 7 }, { id: 20, worker: 1 }],
-      },
-      dialect,
-    );
-    // The concurrent committing tx: a plain single INSERT (id 30) that MUST be unaffected.
-    const okPlan = insertPlan(dialect);
+    const sent: string[] = [];
+    const Base = DBModel.createDBBase(config, { logger: { debug: (message) => sent.push(message), info: () => {}, warn: () => {}, error: () => {} } });
+    @model(ISO_TBL)
+    class RowModel extends Base {
+      @column.bigint({ primaryKey: true }) id?: bigint;
+      @column.bigint() worker?: bigint;
+      @column.bigint() seq?: bigint;
+    }
+    const Row = RowModel as typeof RowModel & ColumnsOf<RowModel>;
+    const inserts = () => sent.filter((s) => /^SQL: INSERT/i.test(s)).length;
 
     const [failOutcome, okOutcome] = await Promise.allSettled([
-      executeTransactionAsync(ctx, failing.transaction!, {}, dialect, { guard: false }),
-      executeTransactionAsync(ctx, okPlan, { id: 30, worker: 2, seq: 0 }, dialect, { guard: false }),
+      request(() => Base.transaction(() => Row.createMany([[[Row.id, 10n], [Row.worker, 1n], [Row.seq, 7n]], [[Row.id, 20n], [Row.worker, 1n]]]))),
+      request(() => Base.transaction(() => Row.create([[Row.id, 30n], [Row.worker, 2n], [Row.seq, 0n]]))),
     ]);
 
     // The failing tx must have thrown (PK collision on its 2nd statement) — NOT a silent partial commit.
     expect(failOutcome.status).toBe('rejected');
     // The concurrent tx committed.
-    expect(okOutcome.status === 'fulfilled' && okOutcome.value.committed).toBe(true);
+    expect(okOutcome.status).toBe('fulfilled');
+    // The createMany was two statements, and the create one: the failing tx did send its first INSERT.
+    expect(inserts()).toBe(3);
 
     const rows = (await readAll()).filter((r) => r.worker !== 999).sort((a, b) => a.id - b.id);
     // id 10 (the failing tx's FIRST statement) is ROLLED BACK — cross-statement atomicity. id 30 (the
@@ -362,8 +227,7 @@ describe('Phase A #75 — concurrent-transaction isolation (per-execution connec
   it('PG: a 2-statement tx whose 2nd statement fails rolls back the 1st (production-path atomicity); concurrent commit unaffected', async () => {
     await multiStatementAtomicity(
       resetPgDefault,
-      pgConnectionPool(pgPool as never),
-      'postgres',
+      pgConfig,
       async (id, worker) => void (await pgPool!.query(`INSERT INTO ${ISO_TBL} (id, worker, seq) VALUES ($1, $2, 0)`, [id, worker])),
       async () => (await pgPool!.query(`SELECT id, worker FROM ${ISO_TBL}`)).rows.map((x) => ({ id: Number(x.id), worker: Number(x.worker) })),
     );
@@ -372,8 +236,7 @@ describe('Phase A #75 — concurrent-transaction isolation (per-execution connec
   it('MySQL: a 2-statement tx whose 2nd statement fails rolls back the 1st (production-path atomicity); concurrent commit unaffected', async () => {
     await multiStatementAtomicity(
       resetMyDefault,
-      mysqlConnectionPool(myPool as never),
-      'mysql',
+      mysqlConfig,
       async (id, worker) => void (await myPool!.query(`INSERT INTO ${ISO_TBL} (id, worker, seq) VALUES (?, ?, 0)`, [id, worker])),
       async () => {
         const [r] = await myPool!.query(`SELECT id, worker FROM ${ISO_TBL}`);
@@ -381,77 +244,4 @@ describe('Phase A #75 — concurrent-transaction isolation (per-execution connec
       },
     );
   });
-
-  it('MODEL-ONLY sanity (not a production-path proof): an owned-connection pool isolates two concurrent txs where a shared-slot pool collides', async () => {
-    // MODEL-ONLY: this SWAPS the pool the ctx runs on (owned vs. a shared-slot model), so it does NOT
-    // exercise production `connectionFor`/`withTransactionAsync` ownership — it only sanity-checks that
-    // an owned-connection pool behaves differently from a shared one. The gate's REAL teeth are the
-    // production-path assertions above (isolation + single-/multi-statement atomicity), which run the
-    // UNMODIFIED ownership path; the audit confirmed those go RED under a faithful ownership mutation.
-    //
-    // The scenario: TWO transactions started concurrently, with tx-A's body held open by a barrier
-    // until tx-B has begun. Under per-execution ownership each owns its own connection, so both
-    // COMMIT and BOTH rows land. Under the OLD shared-slot model they contend for the ONE connection
-    // and the second BEGIN collides (the shared writer cannot serve two live transactions) — proven
-    // by running the IDENTICAL scenario against both pools.
-
-    // A barrier the pool injects: tx-A's INSERT waits on `holdA` (so it holds its tx open) until
-    // tx-B has issued its BEGIN. This GUARANTEES real overlap (no timing luck).
-    async function scenario(
-      pool: AsyncConnectionPool,
-      release?: () => void,
-    ): Promise<{ committedA: boolean; committedB: boolean }> {
-      const ctx = new PooledAsyncContext(pool);
-      const plan = insertPlan('postgres');
-
-      // Launch BOTH transactions concurrently. Under the owned pool each holds its OWN connection ⇒
-      // both COMMIT. Under the shared slot the barrier holds tx-A open at its INSERT while tx-B's
-      // BEGIN arrives ⇒ tx-B collides with the held slot (the shared-writer bug).
-      const txA = executeTransactionAsync(ctx, plan, { id: 100, worker: 1, seq: 0 }, 'postgres', { guard: false });
-      const txB = executeTransactionAsync(ctx, plan, { id: 200, worker: 2, seq: 0 }, 'postgres', { guard: false });
-      // Once both are in flight, release the barrier so tx-A can finish (only matters for the slot).
-      if (release !== undefined) setTimeout(release, 50);
-
-      const [ra, rb] = await Promise.allSettled([txA, txB]);
-      return {
-        committedA: ra.status === 'fulfilled' && ra.value.committed,
-        committedB: rb.status === 'fulfilled' && rb.value.committed,
-      };
-    }
-
-    // ── The owned pool: both transactions are isolated → both COMMIT, both rows land. ──
-    await resetPg();
-    const ownedPool = new Pool({ ...PG, max: 8 });
-    try {
-      const owned = await scenario(pgConnectionPool(ownedPool as never));
-      expect(owned).toEqual({ committedA: true, committedB: true });
-      const ownedRows = (await ownedPool.query(`SELECT id FROM ${ISO_TBL} ORDER BY id`)).rows.map((x) => Number(x.id));
-      expect(ownedRows).toEqual([100, 200]); // BOTH isolated txs landed
-    } finally {
-      await ownedPool.end().catch(() => undefined);
-    }
-
-    // ── The shared-slot mutation: the SAME two txs contend for ONE connection → tx-B collides. ──
-    await resetPg();
-    const mutPool = new Pool({ ...PG, max: 8 });
-    let release!: () => void;
-    const holdOnInsert = new Promise<void>((res) => (release = res));
-    const slot = sharedSlotPool(pgConnectionPool(mutPool as never), { holdOnInsert });
-    let mutationBroke = false;
-    try {
-      const shared = await scenario(slot, release);
-      // Under the shared slot the two transactions CANNOT both commit in isolation (tx-B's BEGIN hit
-      // the busy slot) — so this is NOT the clean both-committed outcome the owned pool produced.
-      if (shared.committedA && shared.committedB) {
-        throw new Error('shared-slot model unexpectedly isolated two concurrent transactions');
-      }
-      mutationBroke = true; // tx-B did NOT commit — the shared-writer collision, the bug this fixes.
-    } catch {
-      mutationBroke = true; // the shared slot threw — the collision the owned model avoids
-    } finally {
-      await slot.dispose().catch(() => undefined);
-      await endPoolBounded(() => mutPool.end());
-    }
-    expect(mutationBroke).toBe(true);
-  }, 20000);
 });

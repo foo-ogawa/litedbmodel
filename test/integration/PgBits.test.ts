@@ -25,7 +25,7 @@ const Bits = BitsModel as typeof BitsModel & ColumnsOf<BitsModel>;
 @model('pg_bits')
 class NumbersModel extends DBModel {
   @column.bigint({ primaryKey: true }) id?: bigint;
-  @column.number() eight?: number | null;
+  @column.bigint() eight?: bigint | null;
   @column.decimal() digits?: string | null;
 }
 const Numbers = NumbersModel as typeof NumbersModel & ColumnsOf<NumbersModel>;
@@ -93,7 +93,7 @@ describe.skipIf(skip)('the bits of PostgreSQL', () => {
     expect(seen(await DBModel.transaction(() => Bits.find([], { order, select })))).toEqual(rows);
     expect(seen((await Bits.findById({ values: [[1n], [2n]] })).sort((a, b) => Number(a.id! - b.id!)))).toEqual(rows.slice(0, 2));
     expect(seen(await (await Bits.find([[Bits.id, 1n]], { select }))[0].same)).toEqual([rows[0]]);
-    expect((await Numbers.find([], { order: Numbers.id.asc(), select: 'id, eight, digits' })).map(({ eight, digits }) => [eight, digits])).toEqual([[5, '00000101'], [0, '00000000'], [null, null]]);
+    expect((await Numbers.find([], { order: Numbers.id.asc(), select: 'id, eight, digits' })).map(({ eight, digits }) => [eight, digits])).toEqual([[5n, '00000101'], [0n, '00000000'], [null, null]]);
   });
 
   it('a text is read as the bits, and so is a column of raw SQL', async () => {
@@ -121,8 +121,8 @@ describe.skipIf(skip)('the bits of PostgreSQL', () => {
   });
 
   it('bits PostgreSQL has no number of are no number', async () => {
-    await expect(Varying.find([[Varying.id, 1n]], { select: 'id, varying' })).rejects.toThrow("the column 'varying' holds a bit string");
-    await expect(List.find([[List.id, 1n]], { select: 'id, list' })).rejects.toThrow("the column 'list' holds a bit string");
+    await expect(Varying.find([[Varying.id, 1n]], { select: 'id, varying' })).rejects.toThrow("the column 'varying' holds bits");
+    await expect(List.find([[List.id, 1n]], { select: 'id, list' })).rejects.toThrow("the column 'list' holds bits");
   });
 
   it('what was read is written back as the same bits, or not at all', async () => {

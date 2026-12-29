@@ -12,6 +12,7 @@ class Row extends DBModel {
 
 const rows = (...titles: string[]) => titles.map((title) => Object.assign(new Row(), { title }));
 
+// @verifies MODEL-4
 describe('value-keyed helpers', () => {
   it('groupByProperty groups rows whose value is a prototype member name', () => {
     const records = rows('constructor', '__proto__', 'x', 'x');

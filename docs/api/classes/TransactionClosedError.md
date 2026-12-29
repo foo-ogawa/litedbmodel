@@ -2,7 +2,7 @@
 
 # Class: TransactionClosedError
 
-Defined in: [types.ts:459](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L459)
+Defined in: [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts)
 
 Error thrown when a query is issued through a transaction after its function has settled, or when the
 function settled while a query started inside it had not finished (the transaction is rolled back).
@@ -19,7 +19,7 @@ function settled while a query started inside it had not finished (the transacti
 new TransactionClosedError(unfinished?: boolean, options?: { cause: unknown }): TransactionClosedError;
 ```
 
-Defined in: [types.ts:465](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts#L465)
+Defined in: [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts)
 
 #### Parameters
 
@@ -28,3 +28,7 @@ Defined in: [types.ts:465](https://github.com/foo-ogawa/litedbmodel/blob/main/sr
 | `unfinished?` | `boolean` | `true` when the transaction function settled while a query started inside it had not finished; `false` (default) for a query issued after the function settled. **Default** `false` |
 | `options?` | `{ cause: unknown }` | `cause`: the error the function failed with, when it failed while a query was unfinished. |
 
+
+<!--@embedoc:api_examples name="TransactionClosedError"-->
+<!-- no example -->
+<!--@embedoc:end-->

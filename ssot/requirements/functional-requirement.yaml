@@ -1,0 +1,783 @@
+id: FR-001
+level: L1
+name: Relations load in batches
+description: >-
+  Relation loading never issues one query per parent row; the library issues SQL that loads each relation for all parents
+  in a batch.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-001-01, description: 'A relation read for many parents sends one query per relation, or two in the case of FR-001-06.', verificationMethod: test}
+- {id: FR-001-02, description: 'The first use of a relation on one row reads it for all the rows read together, by one statement, or two in the case of FR-001-06, in every language on every database.', verificationMethod: test}
+- {id: FR-001-03, description: 'The number of statements for a relation is one, or two in the case of FR-001-06, whether there is one parent or many, for hasMany, belongsTo and hasOne and for a key of one column or of two.', verificationMethod: test}
+- {id: FR-001-04, description: 'No statement is sent for a relation when there is no parent or when the keys of all the parents are null.', verificationMethod: test}
+- {id: FR-001-05, description: 'When several parents have the same key, it is sent once, and each of them gets its rows.', verificationMethod: test}
+- {id: FR-001-06, description: 'Parents and children whose keys are texts that the database holds equal though they are written differently, as with a collation of MySQL that ignores case, are related. One more statement asks the database only when a row it gave has the key of no parent as written, or when a belongsTo key that is not null found no row; a parent without children sends none, nor does a key that is no text.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 12:56', note: 'the four values of batched lazy loading and the seven points to verify, for the four languages that lack it: a correction to what the requirement already says'}
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-25 12:54', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 12:57', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-002
+level: L1
+name: Lists as one parameter on PostgreSQL and SQLite
+description: >-
+  On PostgreSQL and SQLite a list is passed as a single parameter whatever its length, in generated code and in DBModel, so that the
+  statements of one operation are grouped as one in a log. On MySQL each value of a list is passed as a parameter of its own.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-002-01, description: 'On PostgreSQL and SQLite the statement text does not change with the length of the list, but in the cases of FR-002-12 and FR-002-14.',
+  verificationMethod: test}
+- {id: FR-002-02, description: 'On PostgreSQL and SQLite a condition on a list keeps its statement text for one, two and many elements, but in the cases of FR-002-12 and FR-002-14.', verificationMethod: test}
+- {id: FR-002-03, description: 'What a list reads or writes is what its elements read or write one at a time, with nulls, repeated elements, large integers and times.', verificationMethod: test}
+- {id: FR-002-04, description: 'An empty list as a condition gives no row.', verificationMethod: test}
+- {id: FR-002-10, description: 'An empty list to write does nothing.', verificationMethod: test}
+- {id: FR-002-11, description: 'In a condition that names a column of another table as text, a value is compared by its own type, not by that of the column, alone and in a list alike: for a column of days, PostgreSQL takes the day, in UTC, of a `Date`, MySQL compares the day with the time, and SQLite compares their texts. When the column is given as the column of its model, the declared type is used.', verificationMethod: test}
+- {id: FR-002-12, description: 'On SQLite, when a list given to `DBModel` in a condition or in the rows of a `createMany`, an upsert or an `updateMany` holds a number whose absolute value is over 1e115, or is under 1e-80 and not 0, each value of the list is a parameter of its own, and every number is written and compared with all of its digits.', verificationMethod: test}
+- {id: FR-002-13, description: 'On MySQL each value of a list is bound by itself, as a parameter of its own or as more than one, in a condition, in the keys of `findById` and of a relation read, and in the rows of a `createMany`, an upsert and an `updateMany`.', verificationMethod: test}
+- {id: FR-002-14, description: 'On PostgreSQL and SQLite, the values of a list given to `DBModel` in a condition written as text that goes on after its `IN (?)`, or holds it in parentheses, are bound one by one; the rows are those of the same list as one parameter.', verificationMethod: test}
+- {id: FR-002-05, description: 'A list of bytes, and a list that holds SQL and so cannot be one parameter, reads and writes the right rows.', verificationMethod: test}
+- {id: FR-002-06, description: 'On PostgreSQL and SQLite the read of the rows of a list of keys keeps its statement text for one, two and many keys.', verificationMethod: test}
+- {id: FR-002-07, description: 'On PostgreSQL and SQLite the read of a relation keeps its statement text for one, two and many parents.', verificationMethod: test}
+- {id: FR-002-08, description: 'On PostgreSQL and SQLite a create of many rows keeps its statement text for one, two and many rows, but in the case of FR-002-12.', verificationMethod: test}
+- {id: FR-002-09, description: 'On PostgreSQL and SQLite an update of many rows keeps its statement text for one, two and many rows, but in the case of FR-002-12.', verificationMethod: test}
+basis:
+- {kind: decision, ref: '2026-12-29 09:46 JST', note: 'the exception of FR-002-12, the form the published version has; not a decision of the owner, whose confirmation is of the rest of the requirement'}
+- {kind: decision, ref: 'owner, 2026-12-29, before 16:20', note: 'on MySQL the parameters are passed as many as the values, in general, and not one variable in some places only; PostgreSQL and SQLite can be made better that far, MySQL cannot; the gist, in words of ours'}
+- {kind: decision, ref: '2026-12-29 14:47 JST', note: 'a list in the middle of a condition written as text stays bound value by value, as in the published version (FR-002-14)'}
+- {kind: decision, ref: 'owner, 2026-12-26 15:46', note: 'a list stays one parameter, which groups the statements in a log'}
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-26 01:2x', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 20:20', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-26 01:0x', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-003
+level: L1
+name: One query per relation
+description: >-
+  Reads that include relations use separate queries per relation instead of one joined query, so that lazy loading remains
+  supported.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-003-01, description: 'No statement joins the table of the parents with the table of a relation.', verificationMethod: test}
+- {id: FR-003-03, description: 'The statement and the rows of the read of the parents are the same whether or not the model declares relations.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-25 20:52', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-004
+level: L1
+name: No duplicate batch loads
+description: Concurrent accesses to the same relation do not trigger duplicate batch loads.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-004-01, description: 'Several uses of the same relation at the same time send one batch load, and so do uses one after the other where a process runs one at a time.', verificationMethod: test}
+- {id: FR-004-03, description: 'A relation that was read is not read again, by another use on the same row or on another row read with it, also when it had no row, in every language on every database.', verificationMethod: test}
+- {id: FR-004-04, description: 'When the statement of a relation fails, each use that waited for it fails, and the next use reads the relation again.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 12:56', note: 'the four values of batched lazy loading and the seven points to verify, for the four languages that lack it: a correction to what the requirement already says'}
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-10-25 19:06', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-005
+level: L1
+name: One connection per database in a request
+description: During one request, the library uses one pooled connection per database throughout.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-005-01, description: The statements of one request use one connection of each pool., verificationMethod: test}
+- {id: FR-005-02, description: 'All the statements of a request, those of relations, of transactions and of raw SQL included, use the one connection of their database.', verificationMethod: test}
+- {id: FR-005-03, description: 'No connection is taken from a database the request does not use.', verificationMethod: test}
+- {id: FR-005-05, description: 'Each connection taken is given back when the request ends, by success, failure or cancellation.', verificationMethod: test}
+- {id: FR-005-04, description: 'Statements started at the same time in a request run one after the other, and none of them enters a transaction it was not started in.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-25 12:54', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 14:30', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 14:31', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-006
+level: L1
+name: Request scopes in web servers
+description: >-
+  In a web server, the connection scope of each request is set automatically, without the user specifying it.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-006-01, description: 'Each HTTP request of a web server is a request scope of its own. Nothing is written for it on a Node HTTP server, with the context of a `net/http` request in Go, in Starlette, FastAPI, Django and Flask in Python, and in PHP. In Rust each request is wrapped by the layer registered in axum or by `Middleware::run` in the handler. In another web framework the request is wrapped by `Middleware.run`, or in Python by the middleware for ASGI.', verificationMethod: test}
+- {id: FR-006-02, description: 'SQL outside a request scope or a transaction is an error, also in a script, a batch or startup code.', verificationMethod: test}
+- {id: FR-006-03, description: 'Of two requests at the same time, neither sees the uncommitted writes of the other.', verificationMethod: test}
+- {id: FR-006-04, description: 'In PHP a script that runs once for each request, as under FPM or the Apache module, is the scope of the request with nothing written, and one that runs once for a command opens a scope with `Middleware::run`. A script that keeps running and serves one request or job after another is not supported.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-28 11:21', note: 'a PHP script that keeps running and serves one request or job after another is not supported'}
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-28 11:19', note: 'in Rust a request is wrapped in one of two ways: the layer registered in axum, which wraps each request it is given, or Middleware::run in the handler'}
+- {kind: decision, ref: 'owner, 2026-12-25 14:25', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 14:27', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-007
+level: L1
+name: Transactions written by the user
+description: Users pass an async function to the transaction API and write the steps inside it themselves.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-007-01, description: The reads and writes of the function run in one transaction., verificationMethod: test}
+- {id: FR-007-02, description: 'When the function fails, none of its writes is kept, and its own failure is the one the caller gets.', verificationMethod: test}
+- {id: FR-007-03, description: 'With rollbackOnly none of the writes is kept, and the value of the function is returned.', verificationMethod: test}
+- {id: FR-007-04, description: 'A transaction opened inside another one is part of it, so that its writes are gone when the outer one is rolled back.', verificationMethod: test}
+- {id: FR-007-05, description: 'A read of the function sees the rows it wrote.', verificationMethod: test}
+- {id: FR-007-06, description: 'No other connection sees the rows a transaction wrote before its commit.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-30 13:06', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-008
+level: L1
+name: Writes on the writer
+description: Write operations, including re-reading the written rows, run inside a transaction on the writer.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-008-01, description: Writes and the re-reads of written rows reach the writer inside a transaction., verificationMethod: test}
+- {id: FR-008-02, description: 'A create, an update or a delete of one row or of many outside a transaction fails, and no statement is sent.', verificationMethod: test}
+- {id: FR-008-03, description: 'A write in the scope that sends reads to the writer, without a transaction, fails.', verificationMethod: test}
+- {id: FR-008-04, description: 'The failure of a write outside a transaction has a type of its own and says to open a transaction.', verificationMethod: test}
+- {id: FR-008-05, description: 'Raw SQL outside a transaction runs.', verificationMethod: test}
+- {id: FR-008-06, description: 'Raw SQL outside a transaction that may write reaches the writer.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-24 01:18', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-24 01:20', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 20:21', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-009
+level: L1
+name: Returning primary keys
+description: >-
+  Whether a create returns the primary key is an option of the user; columns other than the primary key are not returned.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-009-01, description: A create returns the primary key only when asked and never other columns., verificationMethod: test}
+- {id: FR-009-02, description: 'Without the option no key is returned, and no statement is sent to read it.', verificationMethod: test}
+- {id: FR-009-03, description: 'With the option the keys of a create are those of the rows written, for one row and for many.', verificationMethod: test}
+- {id: FR-009-04, description: 'With the option the keys of a create that meets a duplicate are those of the rows it wrote or updated, and none for a row it ignored.', verificationMethod: test}
+- {id: FR-009-05, description: 'With the option the keys of an update and of a delete are those of the rows changed.', verificationMethod: test}
+- {id: FR-009-06, description: 'A key that cannot be told is a failure, and no key of another row is returned.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-24 01:30', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-010
+level: L1
+name: Results in the declared class
+description: Results are returned as the class the user declared, and the generic value type is not exposed.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-010-01, description: Results are instances of the declared class and the public API names no generic value type.,
+  verificationMethod: test}
+- {id: FR-010-02, description: 'A relation, a key and a computed column have an ordinary type of the language.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-25 15:40', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 15:43', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 16:26', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 16:30', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-011
+level: L1
+name: Driver differences absorbed
+description: >-
+  litedbmodel absorbs the differences in returned values and in synchronous and asynchronous behaviour among its three database
+  drivers.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-011-01, description: The same declaration returns the same values through the three drivers., verificationMethod: test}
+- {id: FR-011-02, description: 'A value of each kind of column, at its limits and null, is read back as it was written, the same on each database and in each language.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 21:17', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-23 21:18', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 16:43', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-012
+level: L1
+name: Dialects resolved in TypeScript
+description: >-
+  Dialect-specific SQL is resolved on the TypeScript side, and the code of each language only calls a generic SQL-execution
+  leaf.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-012-01, description: The generated code of each language holds the SQL of its dialect and calls only the generic
+    leaves., verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-23 10:22', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-25 18:18', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-013
+level: L1
+name: SKIP expanded at run time
+description: Skipped SQL fragments (SKIP) are expanded at run time, and placeholders are converted after that.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-013-01, description: 'A statement with parts left out has the placeholders and the parameters of the parts that remain, and gives the result of the same statement written without them.', verificationMethod: test}
+- {id: FR-013-02, description: 'With every condition left out a read has no WHERE and gives all the rows.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-23 04:19', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-23 10:28', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-014
+level: L1
+name: Runs on generated code
+description: >-
+  litedbmodel has no execution engine of its own, such as SqlBundle and ReadGraph, and the methods generated from a declaration
+  run on the code BC generates in all five languages; functions that call `DBModel` directly in a transaction stay usable in
+  TypeScript.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-014-01, description: 'Each language runs its generated methods through the generated code, and the sources hold no SqlBundle and no ReadGraph.', verificationMethod: test}
+- {id: FR-014-02, description: 'Every functional requirement is met in each of the five languages; an exception names the language and the reason, and is decided by the owner.', verificationMethod: inspection}
+- {id: FR-014-03, description: 'At any call, a generated method reads, updates and deletes the same rows as the method as it is written, also after a value that its body reads from outside has changed; where that cannot be, it is not generated.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-30 12:21', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-30 13:06', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-11-16 20:54', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-015
+level: L1
+name: Documents from the SSOT
+description: >-
+  Documents match the implementation and the design, are generated from the SSOT, and drift is checked mechanically.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-015-01, description: The documents are generated from the SSOT and the check fails on drift., verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-30 13:12', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 22:56', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-016
+level: L1
+name: No custom column family
+description: >-
+  `@column.custom()` is removed from the specification, as it cannot be supported in the four languages other than TypeScript.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-016-01, description: The public API has no custom column family., verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-25 23:00', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-017
+level: L1
+name: Generated code behind the same calls
+description: In TypeScript production, the generated code runs behind the same calls.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-017-01, description: The same calls run the generated code once it is bound., verificationMethod: test}
+- {id: FR-017-02, description: 'Before and after the generated code is bound, a call with arguments of the declared types gives the same values and the same kind of failure, reads and writes the same rows, and sends the same number of statements in the same order, each of the same kind, a read or a write, on the same table; so too when the table and the declaration do not have the same columns.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-25 22:37', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-018
+level: L1
+name: The writer until the request ends
+description: >-
+  A request that has used the writer keeps using it until it ends, and the next request does not inherit it.
+type: functional
+priority: must
+acceptanceCriteria:
+- id: FR-018-01
+  description: >-
+    Reads after a write of a request go to the writer and the first read of the next request to the reader.
+  verificationMethod: test
+- {id: FR-018-02, description: 'The same holds after a transaction, after a read sent to the writer and after raw SQL that may write, also for the read of a relation.', verificationMethod: test}
+- {id: FR-018-03, description: 'A request that uses the writer does not send the reads of another request at the same time to it.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-26 00:3x', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-019
+level: L1
+name: Non-null columns
+description: >-
+  A column declared without `?` has a type that does not hold null, and a NULL read from it fails, in all five languages.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-019-01, description: Such a column is not nullable in each language and a NULL read fails., verificationMethod: test}
+- {id: FR-019-02, description: 'The failure of a NULL read names the column.', verificationMethod: test}
+- {id: FR-019-03, description: 'A column declared with `?` gives the null of the language.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-26 00:49', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-020
+level: L1
+name: MySQL over TLS
+description: The TLS connection to MySQL is available in all five languages.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-020-01, description: Each language connects to a MySQL server that requires TLS., verificationMethod: test}
+- {id: FR-020-02, description: 'A certificate or a host name that is not the expected one fails the connection.', verificationMethod: test}
+- {id: FR-020-03, description: 'No setting of TLS is ignored without a word: one the driver cannot take fails when it is set or when the connection is opened.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-26 00:49', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-021
+level: L1
+name: Several conditions on one column
+description: Conditions given for the same column in one call all apply, however each of them is written.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-021-01, description: 'Two conditions on one column, written as tuples or as conditions of the column, select only the rows that meet both.', verificationMethod: test}
+- {id: FR-021-02, description: 'The same holds for conditions written as SQL of the caller together with the others, in a read, a count, an update and a delete.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-25 23:40', note: statement of the owner}
+confirmation: confirmed
+---
+id: FR-022
+level: L1
+name: "Readable SQL, and SQL of one's own"
+description: >-
+  Generated SQL stays simple and readable, and complex queries can be written as SQL that runs as written.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-022-01, description: 'SQL written by hand runs as it is written, and its rows and its count come back.', verificationMethod: test}
+- {id: FR-022-02, description: 'The generated statement of each kind of operation is the one written down for it, with the names of the declaration and without a nested query that has no part in the result.', verificationMethod: test}
+- {id: FR-022-03, description: 'The SQL and the parameters that a middleware and the logger are given are those the database is sent.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 18, 1182, 1188, 1233'}
+confirmation: confirmed
+---
+id: FR-023
+level: L1
+name: Types checked at compile time
+description: >-
+  The types of conditions and values are checked when TypeScript compiles.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-023-01, description: 'A condition or a value of another type than its column does not compile.', verificationMethod: test}
+- {id: FR-023-02, description: 'A call of a generated method with an argument of another type than declared fails the type check of the language.', verificationMethod: test}
+- {id: FR-023-03, description: 'A column the model does not declare does not compile.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 32, 619'}
+confirmation: confirmed
+---
+id: FR-024
+level: L1
+name: Conditions without column names as text
+description: >-
+  Conditions for equality, comparison, LIKE, ranges, NULL, OR and subqueries, and the order and the page, are written without column names as text.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-024-01, description: 'Each kind of condition, with an order and a page, gives the rows it says.', verificationMethod: test}
+- {id: FR-024-02, description: 'A text that is escaped for LIKE is matched as it is written, its special characters included.', verificationMethod: test}
+- {id: FR-024-03, description: 'An order places the nulls where it says.', verificationMethod: test}
+- {id: FR-024-04, description: 'The pages of an order hold each row once.', verificationMethod: test}
+- {id: FR-024-05, description: 'On MySQL, in a condition on a column of texts or of UUIDs itself, given as the column of its model, a number is compared as its text and a boolean as the text 1 or 0, so that it matches the rows that hold that text and no other.', verificationMethod: test}
+- {id: FR-024-06, description: 'In the generated code on PostgreSQL, in a condition on a column of texts itself, an argument declared an integer, a float or a boolean, or a list of them, is compared as the text `DBModel` sends for the same value, a boolean as true or false, in every language, so that it matches the rows that hold that text and no other.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 31, 617, 629, 668, 687'}
+confirmation: confirmed
+---
+id: FR-025
+level: L1
+name: Conditions and columns left out per call
+description: >-
+  A condition or a column without a value can be left out per call without an if statement.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-025-01, description: 'A condition or a column left out of a call is not in what it reads or writes.', verificationMethod: test}
+- {id: FR-025-02, description: 'A column left out of an update keeps its value.', verificationMethod: test}
+- {id: FR-025-07, description: 'A column left out of a create has the default of the database.', verificationMethod: test}
+- {id: FR-025-03, description: 'When the rows of a batch leave out different columns, each row keeps its own values.', verificationMethod: test}
+- {id: FR-025-04, description: 'An update or a delete whose conditions can all be left out changes no row: it fails when the code is generated or when it runs.', verificationMethod: test}
+- {id: FR-025-05, description: 'A null given for a condition or a column is compared or written as null, and is not left out.', verificationMethod: test}
+- {id: FR-025-06, description: 'A condition is left out in the same way wherever it is written: alone, inside an OR, in a relation, in each kind of subquery, in the conditions of an update and a delete, and in those on a query-based model.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 747, 788'}
+confirmation: confirmed
+---
+id: FR-026
+level: L1
+name: Defaults of a model
+description: >-
+  The default order, columns, write table and filter of a model apply without being written in each call.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-026-01, description: 'The defaults a model declares apply to a call that does not write them.', verificationMethod: test}
+- {id: FR-026-02, description: 'The default filter applies to every read, count, update and delete of the model, of one row or of many, and to the relations that read it.', verificationMethod: test}
+- {id: FR-026-03, description: 'An order written in the call replaces the default order.', verificationMethod: test}
+- {id: FR-026-04, description: 'A value that the default filter, order or grouping of a model reads is the one at the time of the call, not of the generation; where that cannot be, the code is not generated.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 234, 262'}
+confirmation: confirmed
+---
+id: FR-027
+level: L1
+name: Column kinds and exact values
+description: >-
+  The kind of a column is what its declaration says, and integers and times are read and written without rounding or shifting.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-027-01, description: 'An integer beyond the safe range of a JavaScript number and a time come back as they were written.', verificationMethod: test}
+- {id: FR-027-02, description: 'A decimal keeps all its digits.', verificationMethod: test}
+- {id: FR-027-03, description: 'An integer and a time are the same as a key, as a condition and in a batch.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 273, 284, 309, 333, 378'}
+confirmation: confirmed
+---
+id: FR-028
+level: L1
+name: Single and batch writes
+description: >-
+  Rows are created, updated and deleted one by one or in batches, a duplicate can be ignored or updated, and a batch keeps the values of each row apart.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-028-01, description: 'A batch writes to each row its own values.', verificationMethod: test}
+- {id: FR-028-05, description: 'A duplicate is ignored or updated as the call says.', verificationMethod: test}
+- {id: FR-028-02, description: 'A duplicate to ignore leaves the row as it was, and any other failure of the write is still a failure.', verificationMethod: test}
+- {id: FR-028-03, description: 'An update and a delete change the rows of their conditions and no other.', verificationMethod: test}
+- {id: FR-028-04, description: 'An empty batch does nothing.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 422, 449, 485, 525, 554, 571, 588'}
+confirmation: confirmed
+---
+id: FR-029
+level: L1
+name: Reading rows, one row, a count and keys
+description: >-
+  The matching rows, the first of them, their number and the rows of given primary keys can be read.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-029-01, description: 'The matching rows, the first, their number and the rows of keys are those of the table.', verificationMethod: test}
+- {id: FR-029-02, description: 'The rows of keys are found for a key of one column and of several; a key without a row gives none, a key given twice gives its row once, and an empty list gives no row.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 222, 223, 498'}
+confirmation: confirmed
+---
+id: FR-030
+level: L1
+name: Declared relations
+description: >-
+  A declared relation is loaded when it is used, with an order, a condition and a number of rows per parent, so that the relations of
+  a model are declared apart from the pattern of their use, the data of a relation is read at the moment it is needed, the N+1
+  problem is avoided without anything to write for it, and the user does not have to think of how the data is fetched.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-030-01, description: 'A relation read when it is used has the order, the condition and the number of rows it declares.', verificationMethod: test}
+- {id: FR-030-02, description: 'Transparent access: a relation is read from a returned row by the name the model declares, and from the result of one method two callers read different relations, in every language on every database.', verificationMethod: test}
+- {id: FR-030-03, description: 'Lazy: until a relation is used, no statement is sent for it, in every language on every database.', verificationMethod: test}
+- {id: FR-030-04, description: 'Several levels: the relations of the children and of the grandchildren are read in the same way, each level by one statement, or two in the case of FR-001-06, in every language on every database.', verificationMethod: test}
+- {id: FR-030-05, description: 'The same in five languages: for the same model, data and uses, the values and the statements, in number and text, are the same in TypeScript, Go, Python, PHP and Rust.', verificationMethod: test}
+- {id: FR-030-06, description: 'The limit applies to each parent in the SQL, so that no more rows are read than the parents times the limit.', verificationMethod: test}
+- {id: FR-030-07, description: 'A hasMany gives a list, empty when there is no row.', verificationMethod: test}
+- {id: FR-030-10, description: 'A belongsTo and a hasOne give one row or none.', verificationMethod: test}
+- {id: FR-030-08, description: 'A relation to a table of another schema or of another database, or to a model with a default filter, gives the rows it declares.', verificationMethod: test}
+- {id: FR-030-09, description: 'A value that the condition or the order of a relation reads is the one at the time of the call, not of the generation; where that cannot be, the code is not generated.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 12:56', note: 'the four values of batched lazy loading and the seven points to verify, for the four languages that lack it: a correction to what the requirement already says'}
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 820, 874, 918'}
+confirmation: confirmed
+---
+id: FR-031
+level: L1
+name: Limits on a read
+description: >-
+  A limit against reading too many rows can be set, and a read over it fails.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-031-01, description: 'A read over the limit that is set fails.', verificationMethod: test}
+- {id: FR-031-02, description: 'A read of as many rows as the limit succeeds.', verificationMethod: test}
+- {id: FR-031-03, description: 'The limit of a relation counts the rows for all the parents read together.', verificationMethod: test}
+- {id: FR-031-04, description: 'No more rows than the limit plus one are read from the database.', verificationMethod: test}
+- {id: FR-031-05, description: 'The failure has a type of its own that holds the limit, the count, the model and the relation.', verificationMethod: test}
+- {id: FR-031-06, description: 'A read that gives its own limit is not checked.', verificationMethod: test}
+- {id: FR-031-07, description: 'The limit of one relation can be set or removed.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 933, 978'}
+confirmation: confirmed
+---
+id: FR-032
+level: L1
+name: Retries without a second write
+description: >-
+  After a connection failure or a deadlock the work is retried without running a write of unknown outcome twice.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-032-01, description: 'After a connection failure whose outcome is unknown no write is sent again.', verificationMethod: test}
+- {id: FR-032-02, description: 'After a deadlock, and after a connection that broke before the commit was sent, the function runs again and its writes are there once.', verificationMethod: test}
+- {id: FR-032-03, description: 'A connection failure during or after the commit is not retried.', verificationMethod: test}
+- {id: FR-032-05, description: 'A failure that would come again, such as a duplicate key, is not retried.', verificationMethod: test}
+- {id: FR-032-04, description: 'The number of attempts and the wait are those that are set, and after the last attempt the caller gets the failure of the database.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 1009, 1013, 1022'}
+confirmation: confirmed
+---
+id: FR-033
+level: L1
+name: "A transaction on a connection of one's own"
+description: >-
+  A transaction can be opened on a connection the application has acquired.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-033-01, description: 'A transaction given a connection runs all its statements on it.', verificationMethod: test}
+- {id: FR-033-02, description: 'The connection given is neither given back nor closed.', verificationMethod: test}
+- {id: FR-033-03, description: 'No other connection is taken when the connection given breaks.', verificationMethod: test}
+- {id: FR-033-04, description: 'A transaction given a connection of another database fails, and its function is not run.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'line 1037'}
+confirmation: confirmed
+---
+id: FR-034
+level: L1
+name: Processing around the operations
+description: >-
+  Common processing, such as logging, authorization and added conditions, can run around the operations.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-034-01, description: 'A hook runs around the operation, and a condition it adds applies.', verificationMethod: test}
+- {id: FR-034-02, description: 'A hook of the statements sees, with its parameters, the statement of each read, count, write, batch and relation, that of raw SQL and those that control a transaction.', verificationMethod: test}
+- {id: FR-034-03, description: 'A condition a hook of the methods adds applies to every find, count, update and delete of the model; the read of a relation is narrowed by the query hook or by the filter of its model.', verificationMethod: test}
+- {id: FR-034-04, description: 'When a hook fails, or does not go on to the operation, its statement is not sent.', verificationMethod: test}
+- {id: FR-034-05, description: 'The hook registered first is the outermost.', verificationMethod: test}
+- {id: FR-034-08, description: 'A hook registered in a request has no effect on another request.', verificationMethod: test}
+- {id: FR-034-06, description: 'A hook can be taken away, one alone or all of them, and does not run after that.', verificationMethod: test}
+- {id: FR-034-07, description: 'A hook can change a value to be written and the result that is returned.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 1068, 1130'}
+confirmation: confirmed
+---
+id: FR-035
+level: L1
+name: Query results read like a table
+description: >-
+  The result of a SQL query, such as a join or an aggregation, is read with conditions, an order and a page like a table.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-035-01, description: 'The rows of a query are read with conditions, an order and a page.', verificationMethod: test}
+- {id: FR-035-02, description: 'The parameters given to the query in the call and those of the conditions reach their own places.', verificationMethod: test}
+- {id: FR-035-03, description: 'A computed column, such as a count, a sum or a maximum, is read as the type it declares, also with no row and with null.', verificationMethod: test}
+- {id: FR-035-04, description: 'A write to such a model fails.', verificationMethod: test}
+- {id: FR-035-05, description: 'A value that the query of a model reads is the one at the time of the call, not of the generation; where that cannot be, the code is not generated.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 1268, 1310'}
+confirmation: confirmed
+---
+id: FR-036
+level: L1
+name: Reads to the reader and writes to the writer
+description: >-
+  Reads go to the reader and writes to the writer automatically, and a read can be sent to the writer when needed.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-036-01, description: 'A read reaches the reader, and a write the writer.', verificationMethod: test}
+- {id: FR-036-05, description: 'A read the caller sends to the writer reaches the writer.', verificationMethod: test}
+- {id: FR-036-02, description: 'A read in a transaction reaches the writer.', verificationMethod: test}
+- {id: FR-036-03, description: 'Without a writer in the configuration everything reaches the one database.', verificationMethod: test}
+- {id: FR-036-04, description: 'Raw SQL that has the form of a read reaches the reader, a `SELECT` that calls a function included; any other, one with `RETURNING` and a `SELECT` with a row lock or `INTO` included, reaches the writer.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 1424, 1444, 1472'}
+confirmation: confirmed
+---
+id: FR-037
+level: L1
+name: Several databases in one application
+description: >-
+  One application can use several databases, each with its own connections and transactions.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-037-01, description: 'The models of two databases use their own connections and transactions.', verificationMethod: test}
+- {id: FR-037-02, description: 'A relation to a model of another database gives its rows.', verificationMethod: test}
+- {id: FR-037-03, description: 'A rollback in one database leaves the writes of the other.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 1492, 1539, 1560'}
+confirmation: confirmed
+---
+id: FR-038
+level: L1
+name: Values as parameters
+description: >-
+  Values are always passed as parameters, and only the functions named for it write text into the SQL.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-038-01, description: 'A value reaches the database as a parameter, also when it looks like SQL.', verificationMethod: test}
+- {id: FR-038-02, description: 'The same holds in a read, a write, a batch, a relation and the SQL template.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: README.md@a93f47ca, note: 'lines 1601, 1610'}
+confirmation: confirmed
+---
+id: FR-039
+level: L1
+name: No success over an unfinished query
+description: >-
+  A transaction with a query that had not finished, or that comes after its end, is not reported as a success.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-039-01, description: 'A transaction with a query that is not finished, or that comes after its end, fails.', verificationMethod: test}
+- {id: FR-039-02, description: 'A query that comes after the end is not sent to the database.', verificationMethod: test}
+- {id: FR-039-03, description: 'A transaction whose commit a middleware did not pass on is not reported as a success.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: docs/architecture.md@a93f47ca, note: 'lines 291-306'}
+- {kind: record, ref: CHANGELOG.md@a93f47ca, note: 'lines 435-438'}
+confirmation: confirmed
+---
+id: FR-040
+level: L1
+name: Broken connections and long queries
+description: >-
+  A broken connection is discarded, not used again, and a query that takes too long fails after a time that can be set.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-040-01, description: 'A broken connection is not used again.', verificationMethod: test}
+- {id: FR-040-03, description: 'On PostgreSQL and MySQL, a query over the time that is set fails, in every language.', verificationMethod: test}
+- {id: FR-040-02, description: 'On PostgreSQL and MySQL, the connection of a query over its time can be used after it.', verificationMethod: test}
+- {id: FR-040-04, description: 'The next request succeeds after a connection broke while nobody used it, but for one that begins with a statement that is not sent twice, which is a write outside a transaction, or a read that takes a row lock, has a comment or a `;` in it, or calls a function other than COUNT, ROW_NUMBER and those the library reads a list with: in PHP where a script opens one scope after another, and in Rust on MySQL where the connection broke within a second of its last use, it fails, nothing is written, and the request after it succeeds.', verificationMethod: test}
+- {id: FR-040-05, description: 'On SQLite, in Python and Rust, a query over the time that is set fails, and its connection can be used after it.', verificationMethod: test}
+- {id: FR-040-06, description: 'On SQLite, in Go, a query fails that is over the time that is set before it gives its first row or between two rows, and its connection can be used after it; the search for one row after the first is not stopped while it runs.', verificationMethod: test}
+- {id: FR-040-07, description: 'On SQLite, in TypeScript and PHP, a query is not stopped and gives its rows whatever time it takes; a time that is set gives one warning, when it is set.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-28 12:01', note: 'on SQLite the time that is set may work in another way in each language; it is written as a constraint, and made and tested as written'}
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: docs/architecture.md@a93f47ca, note: 'lines 307-316'}
+- {kind: record, ref: CHANGELOG.md@a93f47ca, note: 'lines 440-443'}
+confirmation: confirmed
+---
+id: FR-041
+level: L1
+name: Settings of the connections
+description: >-
+  The number of connections, the time to wait for one, the time until an idle one is closed, encryption and the logger are set in the configuration, and all connections can be closed at once.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-041-01, description: 'After all the connections are closed at once, none is open.', verificationMethod: test}
+- {id: FR-041-03, description: 'A setting of the writer that is not written is that of the main configuration.', verificationMethod: test}
+- {id: FR-041-04, description: 'The logger gets the statement of each operation, with those that end a transaction, and each failure.', verificationMethod: test}
+- {id: FR-041-05, description: 'No more connections are open than the number that is set.', verificationMethod: test}
+- {id: FR-041-06, description: 'A request that waits for a connection longer than the time that is set fails.', verificationMethod: test}
+- {id: FR-041-07, description: 'A connection not used for the time that is set is closed. In PHP it ends with the request, unless `keepAlive` keeps it.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: CHANGELOG.md@a93f47ca, note: 'line 259'}
+- {kind: record, ref: CHANGELOG.md@a93f47ca, note: 'lines 482-484'}
+- {kind: record, ref: CHANGELOG.md@a93f47ca, note: 'line 836'}
+- {kind: record, ref: docs/api/functions/closeAllPools.md@a93f47ca, note: closes the pools of every driver}
+confirmation: confirmed
+---
+id: FR-042
+level: L1
+name: A connection the application opened
+description: >-
+  A connection the application opened itself can be used.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-042-01, description: 'The calls run on a connection the application opened itself.', verificationMethod: test}
+- {id: FR-042-02, description: 'A read, a write and a transaction run on it, and it is neither closed nor changed in its settings.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: python/README.md@a93f47ca, note: 'lines 20-29'}
+- {kind: record, ref: php/README.md@a93f47ca, note: 'lines 23-30'}
+confirmation: confirmed
+---
+id: FR-043
+level: L1
+name: Locks and reading again
+description: >-
+  The rows of a read can be locked, and a row and its relations can be read again from the database.
+type: functional
+priority: must
+acceptanceCriteria:
+- {id: FR-043-01, description: 'The rows of a read that asks for a lock are locked until its transaction ends.', verificationMethod: test}
+- {id: FR-043-03, description: 'A row that was changed by another connection has the new values after it is read again.', verificationMethod: test}
+- {id: FR-043-05, description: 'A row that is gone is reported as gone when it is read again.', verificationMethod: test}
+- {id: FR-043-04, description: 'A relation of a row is read again from the database.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: docs/api/interfaces/SelectOptions.md@a93f47ca, note: 'lines 18-19'}
+- {kind: record, ref: docs/api/classes/DBModel.md@a93f47ca, note: 'lines 878-887'}
+- {kind: record, ref: docs/api/classes/DBModel.md@a93f47ca, note: 'lines 2125-2145'}
+confirmation: confirmed

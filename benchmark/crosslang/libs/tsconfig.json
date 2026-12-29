@@ -1,0 +1,7 @@
+{
+  "// note": "The libraries beside the cell, compiled as it is and into the same directory (ts-cell/tsconfig.json). Its own project, for the cell is built where the other libraries are not installed.",
+  "extends": "../ts-cell/tsconfig.json",
+  "compilerOptions": { "lib": ["ESNext", "DOM"] },
+  "include": ["*.ts", "generated/*/client.ts"],
+  "exclude": ["report.ts"]
+}

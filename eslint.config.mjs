@@ -2,6 +2,7 @@ import eslint from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import globals from 'globals';
 
+// @implements CI-4
 export default tseslint.config(
   { ignores: ['dist/', 'node_modules/', 'coverage/', 'benchmark/'] },
   eslint.configs.recommended,

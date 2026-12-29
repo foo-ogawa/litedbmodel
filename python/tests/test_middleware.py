@@ -10,9 +10,6 @@ Phase A exec-context seam (in-process ``sqlite3`` via :class:`SqliteDriver`):
      ``transaction()``'s RUNTIME BEGIN / COMMIT / ROLLBACK are middleware-visible (issued through the
      seam on the pinned tx connection), EXEMPT from the write=tx guard; RED: bypass the seam-routing ⇒
      the BEGIN/COMMIT observation goes empty.
-  D2 method-level hooks — ``run_method(kind, …)`` fires the matching op-kind hook (find/create/…),
-     before/after observed; applied order = first-registered outermost. RED: wrong kind ⇒ no fire;
-     fold-reversed ⇒ order RED.
   D3 Logger + raw execute/query — Logger records real SQL/params/timing; raw_execute/raw_query go
      THROUGH the seam (a registered SQL middleware sees the raw call). RED: no wiring ⇒ empty.
 
@@ -30,25 +27,29 @@ import pytest
 
 from litedbmodel_runtime import (
     Logger,
-    Registry,
     SqliteDriver,
     WriteOutsideTransactionError,
-    clear_middlewares,
     context_for_driver,
     create_middleware,
-    current_registry,
-    execute as seam_execute,
     raw_execute,
     raw_query,
-    register_middleware,
-    run as seam_run,
-    run_guarded,
-    run_method,
     transaction,
     use,
     with_middleware_scope,
 )
+from litedbmodel_runtime.exec_context import execute as seam_execute, run as seam_run
+from guarded_write import run_guarded
+from litedbmodel_runtime.middleware import (
+    Registry,
+    clear_middlewares,
+    current_registry,
+    register_middleware,
+    run_method,
+)
 from litedbmodel_runtime.exec_context import current_context
+from litedbmodel_runtime import leaves
+
+from leaf_rows import dicts
 
 
 def _fresh_db() -> sqlite3.Connection:
@@ -68,6 +69,7 @@ def _clean():
 # ── D1: SQL-level execute hook ─────────────────────────────────────────────────
 
 
+# @verifies GEN-13
 def test_intercepts_every_sql_through_the_seam_observe():
     conn = _fresh_db()
     ctx = context_for_driver(SqliteDriver(conn))
@@ -85,6 +87,7 @@ def test_intercepts_every_sql_through_the_seam_observe():
     assert seen == ["BEGIN", "INSERT INTO t (name) VALUES (?)", "COMMIT", "SELECT * FROM t"]
 
 
+# @verifies GEN-13
 def test_red_without_wiring_nothing_is_observed():
     conn = _fresh_db()
     ctx = context_for_driver(SqliteDriver(conn))
@@ -95,6 +98,7 @@ def test_red_without_wiring_nothing_is_observed():
     assert seen == []  # would be non-empty iff the hook fired — proves the assertion is real
 
 
+# @verifies GEN-13
 def test_can_rewrite_sql_params_passed_to_next():
     conn = _fresh_db()
     ctx = context_for_driver(SqliteDriver(conn))
@@ -113,6 +117,7 @@ def test_can_rewrite_sql_params_passed_to_next():
     assert row["name"] == "rewritten"
 
 
+# @verifies GEN-13
 def test_can_time_next():
     conn = _fresh_db()
     ctx = context_for_driver(SqliteDriver(conn))
@@ -132,6 +137,7 @@ def test_can_time_next():
     assert timed["v"] >= 0
 
 
+# @verifies GEN-13
 def test_can_short_circuit_skip_next():
     conn = _fresh_db()
     ctx = context_for_driver(SqliteDriver(conn))
@@ -147,7 +153,8 @@ def test_can_short_circuit_skip_next():
     assert conn.execute("SELECT COUNT(*) FROM t").fetchone()[0] == 0
 
 
-def test_per_scope_isolation_two_concurrent_scopes():
+# @verifies MW-2-01, FR-034-08
+def test_per_scope_isolation_two_concurrent_scopes_sqlite():
     """M5 concurrent-isolation: two scopes on distinct THREADS never see each other's middleware OR
     per-middleware state. Each thread has its OWN contextvars copy (a fresh scope with the stack copied
     but the state map EMPTY), so a shared-registry bleed cannot occur. Each thread owns its OWN sqlite
@@ -197,6 +204,7 @@ def test_per_scope_isolation_two_concurrent_scopes():
     assert state_b["n"] == 1
 
 
+# @verifies MW-2
 def test_red_shared_registry_cross_talk():
     """RED proof: WITHOUT per-scope isolation (a SHARED registry), the two scopes cross-talk."""
     conn = _fresh_db()
@@ -211,7 +219,7 @@ def test_red_shared_registry_cross_talk():
     faithful_shared_scope(seen_a, "A")
     faithful_shared_scope(seen_b, "B")
     # Run one statement against the shared stack (both A and B hooks fire) → cross-talk.
-    chain_stack = shared.sql_hooks()
+    chain_stack = shared._sql
     fn = lambda s, p: [{"x": 1}]
     for mw in reversed(chain_stack):
         inner = fn
@@ -222,7 +230,8 @@ def test_red_shared_registry_cross_talk():
     assert seen_b == ["B:SELECT 9"]
 
 
-def test_applied_order_first_registered_outermost():
+# @verifies GEN-13, FR-034-05
+def test_applied_order_first_registered_outermost_sqlite():
     conn = _fresh_db()
     ctx = context_for_driver(SqliteDriver(conn))
     order = []
@@ -245,6 +254,7 @@ def test_applied_order_first_registered_outermost():
     assert order == ["A:before", "B:before", "B:after", "A:after"]
 
 
+# @verifies GEN-13
 def test_red_fold_reversed_order():
     """RED proof: a LAST->FIRST fold makes index 0 OUTERMOST; a FIRST->LAST fold reverses it."""
     hooks = []
@@ -269,6 +279,7 @@ def test_red_fold_reversed_order():
     assert hooks == ["B:before", "A:before", "A:after", "B:after"]
 
 
+# @verifies MW-2-01
 def test_per_scope_state_isolated_and_fresh():
     conn = _fresh_db()
     ctx = context_for_driver(SqliteDriver(conn))
@@ -296,6 +307,7 @@ def test_per_scope_state_isolated_and_fresh():
     with_middleware_scope(scope2)
 
 
+# @verifies GEN-13
 def test_native_register_middleware_appends():
     conn = _fresh_db()
     ctx = context_for_driver(SqliteDriver(conn))
@@ -317,11 +329,12 @@ _INSERT_T = "INSERT INTO t (id, name) VALUES (?, ?)"
 
 
 def _tx_insert(ctx, id_, name):
-    """One guarded INSERT through the PRODUCTION guarded write seam (:func:`run_guarded`) on the ambient
-    pinned tx ctx — the same seam a user-facing write inside ``transaction()`` rides."""
+    """One INSERT through the test helper :func:`run_guarded` (``check_write``, then ``run``, as a write leaf
+    does) on the ambient pinned tx ctx."""
     return run_guarded(current_context(ctx), _INSERT_T, [id_, name], "WRITE", "t")
 
 
+# @verifies MW-1-1
 def test_runtime_begin_commit_are_middleware_visible():
     """POSITIVE (owner decision A): a middleware observes the RUNTIME BEGIN + body INSERT + COMMIT of a
     real ``transaction()`` on the in-proc sqlite seam — all funneled through the ONE seam."""
@@ -343,6 +356,7 @@ def test_runtime_begin_commit_are_middleware_visible():
     assert conn.execute("SELECT name FROM t WHERE id = 1").fetchone()[0] == "a"
 
 
+# @verifies MW-1-1
 def test_runtime_rollback_on_error_is_middleware_visible():
     """POSITIVE: a body error rolls back — the middleware observes runtime BEGIN + ROLLBACK, NO COMMIT,
     and the row is genuinely rolled back."""
@@ -369,6 +383,7 @@ def test_runtime_rollback_on_error_is_middleware_visible():
     assert conn.execute("SELECT COUNT(*) FROM t WHERE id = 5").fetchone()[0] == 0
 
 
+# @verifies MW-1-1
 def test_red_tx_control_direct_on_conn_is_not_observed():
     """RED proof (faithful source mutation): if with_transaction_decided issued tx-control DIRECTLY on
     the owned handle (``tx.run``) instead of through the pinned-ctx seam, the middleware would NOT see
@@ -380,9 +395,9 @@ def test_red_tx_control_direct_on_conn_is_not_observed():
     ctx = context_for_driver(driver)
     seen = []
 
-    def bypass(ctx, body, before=(), after=(), use_writer_after_transaction=True, check_attempts=0):
+    def bypass(ctx, body, before=(), after=(), check_attempts=0, *_signals):
         tx = ctx.begin_tx()
-        tx_ctx = ctx.with_connection(ec._TxConnectionAdapter(tx), True)
+        tx_ctx = ctx.with_connection(ec._SettleGuardConnection(tx), True)
 
         def scoped():
             destroy = True
@@ -403,12 +418,11 @@ def test_red_tx_control_direct_on_conn_is_not_observed():
                     return decision.value
                 tx.run("COMMIT", [])
                 destroy = False
-                ctx.mark_sticky()
                 return decision.value
             finally:
                 tx.release(destroy)
 
-        return ec.run_with_pinned_context(tx_ctx, scoped)
+        return ec.run_with_pinned_contexts([tx_ctx], scoped)
 
     orig = ec.with_transaction_decided
     ec.with_transaction_decided = bypass
@@ -429,6 +443,7 @@ def test_red_tx_control_direct_on_conn_is_not_observed():
     assert conn.execute("SELECT name FROM t WHERE id = 2").fetchone()[0] == "b"
 
 
+# @verifies TX-9-01
 def test_tx_control_is_exempt_from_write_tx_guard():
     """tx-control (BEGIN/COMMIT/ROLLBACK) is issued via the UNGUARDED seam ⇒ exempt from the write=tx
     guard, so a real transaction() opens cleanly. A GUARDED user write OUTSIDE a transaction still fails
@@ -464,6 +479,7 @@ def _rel_db() -> sqlite3.Connection:
     return conn
 
 
+# @verifies GEN-13, REL-1
 def test_middleware_observes_relation_batch_sql_end_to_end(relation_through_leaves):
     """A registered middleware observes BOTH statements of a relation, on the path PRODUCTION takes.
 
@@ -490,6 +506,7 @@ def test_middleware_observes_relation_batch_sql_end_to_end(relation_through_leav
     assert any("from parent" in s.lower() for s in seen), seen
 
 
+# @verifies GEN-13
 def test_red_relation_batch_not_observed_without_registration(relation_through_leaves):
     conn = _rel_db()
     seen = []
@@ -502,92 +519,10 @@ def test_red_relation_batch_not_observed_without_registration(relation_through_l
     assert not any("from child" in s.lower() for s in seen)
 
 
-# ── D2: method-level hooks ─────────────────────────────────────────────────────
-
-
-def test_fires_matching_op_kind_hook_before_after():
-    for kind in ["find", "create", "update", "delete"]:
-        events = []
-
-        def mk(k, evs):
-            def hook(st, model, nxt, *args):
-                evs.append(f"{k}:before")
-                r = nxt(*args)
-                evs.append(f"{k}:after")
-                return r
-
-            return hook
-
-        def scope(k=kind, evs=events):
-            use(create_middleware(**{k: mk(k, evs)}))
-
-            def core(*args):
-                evs.append(f"{k}:core")
-                return "ok"
-
-            result = run_method(k, None, core, [])
-            assert result == "ok"
-
-        with_middleware_scope(scope)
-        assert events == [f"{kind}:before", f"{kind}:core", f"{kind}:after"]
-
-
-def test_red_hook_of_different_kind_does_not_fire():
-    events = []
-
-    def scope():
-        use(create_middleware(create=lambda st, model, nxt, *args: (events.append("create"), nxt(*args))[1]))
-        # Dispatch a `find` — the `create` hook must NOT fire (kind mismatch, TAG-based dispatch).
-        run_method("find", None, lambda: "r", [])
-
-    with_middleware_scope(scope)
-    assert events == []
-
-
-def test_method_hooks_compose_first_registered_outermost_and_rewrite_args():
-    order = []
-    core_arg = {"v": 0}
-
-    def a(st, model, nxt, n):
-        order.append("A")
-        return nxt(n + 1)
-
-    def b(st, model, nxt, n):
-        order.append("B")
-        return nxt(n + 10)
-
-    def scope():
-        use(create_middleware(find=a))
-        use(create_middleware(find=b))
-
-        def core(n):
-            core_arg["v"] = n
-            return None
-
-        run_method("find", None, core, [0])
-
-    with_middleware_scope(scope)
-    assert order == ["A", "B"]  # A outer, B inner
-    assert core_arg["v"] == 11  # 0 +1 (A) +10 (B)
-
-
-def test_op_kind_is_a_tag_never_parsed_from_sql():
-    """D2 contract: the op kind is the TAG passed to run_method, NEVER inferred from SQL text."""
-    events = []
-
-    def scope():
-        use(create_middleware(create=lambda st, model, nxt, *args: (events.append("create-fired"), nxt(*args))[1]))
-        # The 'SQL' clearly reads like a SELECT, but the TAG is 'create' → the create hook fires,
-        # and a find hook (none) would NOT — dispatch is on the TAG, not the text.
-        run_method("create", None, lambda sql: sql, ["SELECT * FROM anything"])
-
-    with_middleware_scope(scope)
-    assert events == ["create-fired"]
-
-
 # ── D3: Logger + raw execute/query ─────────────────────────────────────────────
 
 
+# @verifies MW-5
 def test_logger_records_sql_params_timing():
     conn = _fresh_db()
     ctx = context_for_driver(SqliteDriver(conn))
@@ -607,7 +542,8 @@ def test_logger_records_sql_params_timing():
     with_middleware_scope(scope)
 
 
-def test_raw_execute_goes_through_the_seam():
+# @verifies TX-9-1, GEN-13, FR-008-05, FR-008-06
+def test_raw_execute_goes_through_the_seam_sqlite():
     conn = _fresh_db()
     ctx = context_for_driver(SqliteDriver(conn))
     seen = []
@@ -623,6 +559,7 @@ def test_raw_execute_goes_through_the_seam():
     assert seen == ["INSERT INTO t (name) VALUES (?)", "SELECT name FROM t"]
 
 
+# @verifies TX-9-1, SQL-3, SQL-3-02
 @pytest.mark.parametrize(
     "sql,write",
     [
@@ -650,6 +587,35 @@ def test_raw_execute_takes_the_write_intent_unless_certainly_read_only(monkeypat
     assert intents == [write]
 
 
+# README.md@a93f47ca lines 1015-1017 ("Writes are never re-sent") and docs/architecture.md@87c4c954 lines 322-332, which
+# name no language but TypeScript that sends a read again
+# @verifies SQL-3-01, TX-8
+@pytest.mark.parametrize("sql", ["SELECT name FROM t", "INSERT INTO t (name) VALUES ('a')"])
+def test_raw_execute_sends_a_statement_once_when_the_connection_is_lost(sql):
+    from litedbmodel_runtime.driver import _ConnectionPool, _PooledDriver
+
+    sent = []
+
+    class _LostConnection:
+        """A connection that is lost under every statement sent on it."""
+
+        def cursor(self):
+            return self
+
+        def execute(self, text, params=()):
+            sent.append(text)
+            raise RuntimeError("server closed the connection unexpectedly")
+
+        def close(self):
+            pass
+
+    ctx = context_for_driver(_PooledDriver(_ConnectionPool(_LostConnection, 2), lambda s: s, False))
+    with pytest.raises(RuntimeError, match="server closed the connection unexpectedly"):
+        raw_execute(ctx, sql)
+    assert sent == [sql]
+
+
+# @verifies GEN-13
 def test_raw_query_fires_query_method_hook_and_flows_through_execute_seam():
     conn = _fresh_db()
     ctx = context_for_driver(SqliteDriver(conn))
@@ -675,6 +641,452 @@ def test_raw_query_fires_query_method_hook_and_flows_through_execute_seam():
     assert events == ["query", "execute:SELECT name FROM t"]
 
 
+# @verifies GEN-13
+def test_a_query_hook_may_replace_the_sql_of_raw_query():
+    conn = _fresh_db()
+    ctx = context_for_driver(SqliteDriver(conn))
+    conn.executemany("INSERT INTO t (name) VALUES (?)", [("q",), ("r",)])
+    conn.commit()
+
+    def scope():
+        use(create_middleware(query=lambda st, model, nxt, sql, params: nxt(sql + " WHERE name = ?", ["r"])))
+        return raw_query(ctx, "SELECT name FROM t")
+
+    assert with_middleware_scope(scope) == [{"name": "r"}]
+
+
+# ── D2: method-level hooks ─────────────────────────────────────────────────────
+
+
+# @verifies GEN-13
+def test_fires_matching_op_kind_hook_before_after():
+    for kind in ["find", "create", "update", "delete"]:
+        events = []
+
+        def mk(k, evs):
+            def hook(st, model, nxt, *args):
+                evs.append(f"{k}:before")
+                r = nxt(*args)
+                evs.append(f"{k}:after")
+                return r
+
+            return hook
+
+        def scope(k=kind, evs=events):
+            use(create_middleware(**{k: mk(k, evs)}))
+
+            def core(*args):
+                evs.append(f"{k}:core")
+                return "ok"
+
+            result = run_method(k, None, core, [])
+            assert result == "ok"
+
+        with_middleware_scope(scope)
+        assert events == [f"{kind}:before", f"{kind}:core", f"{kind}:after"]
+
+
+# @verifies GEN-13
+def test_red_hook_of_different_kind_does_not_fire():
+    events = []
+
+    def scope():
+        use(create_middleware(create=lambda st, model, nxt, *args: (events.append("create"), nxt(*args))[1]))
+        # Dispatch a `find` — the `create` hook must NOT fire (kind mismatch, TAG-based dispatch).
+        run_method("find", None, lambda: "r", [])
+
+    with_middleware_scope(scope)
+    assert events == []
+
+
+# @verifies GEN-13
+def test_method_hooks_compose_first_registered_outermost_and_rewrite_args():
+    order = []
+    core_arg = {"v": 0}
+
+    def a(st, model, nxt, n):
+        order.append("A")
+        return nxt(n + 1)
+
+    def b(st, model, nxt, n):
+        order.append("B")
+        return nxt(n + 10)
+
+    def scope():
+        use(create_middleware(find=a))
+        use(create_middleware(find=b))
+
+        def core(n):
+            core_arg["v"] = n
+            return None
+
+        run_method("find", None, core, [0])
+
+    with_middleware_scope(scope)
+    assert order == ["A", "B"]  # A outer, B inner
+    assert core_arg["v"] == 11  # 0 +1 (A) +10 (B)
+
+
+# @verifies GEN-13
+def test_op_kind_is_a_tag_never_parsed_from_sql():
+    """D2 contract: the op kind is the TAG passed to run_method, NEVER inferred from SQL text."""
+    events = []
+
+    def scope():
+        use(create_middleware(create=lambda st, model, nxt, *args: (events.append("create-fired"), nxt(*args))[1]))
+        # The 'SQL' clearly reads like a SELECT, but the TAG is 'create' → the create hook fires,
+        # and a find hook (none) would NOT — dispatch is on the TAG, not the text.
+        run_method("create", None, lambda sql: sql, ["SELECT * FROM anything"])
+
+    with_middleware_scope(scope)
+    assert events == ["create-fired"]
+
+
+# ── method-level hooks on a generated method ──────────────────────────────────
+#
+# A generated method calls its statement leaf with four constants: the operation (``"Post.find"``), the word
+# that joins a condition (`` AND `` / `` WHERE ``), where its WHERE ends, and how many params come before that.
+# Its hooks are called ``(model, next, call)``. These tests call the leaves with those constants, as a
+# generated module does.
+
+_FIND_SQL = "SELECT id, title FROM posts WHERE title LIKE ? ORDER BY id ASC LIMIT ?"
+_FIND_AT = _FIND_SQL.index(" ORDER BY")
+
+
+def _posts_db() -> sqlite3.Connection:
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE posts (id INTEGER PRIMARY KEY, tenant_id INTEGER, title TEXT)")
+    conn.executemany("INSERT INTO posts VALUES (?, ?, ?)", [(1, 7, "a"), (2, 8, "b"), (3, 7, "c")])
+    conn.commit()
+    return conn
+
+
+def _on(conn, fn):
+    """Run ``fn`` in a middleware scope and a transaction with the leaf transport bound to ``conn``, logging every
+    statement between the transaction's BEGIN and COMMIT."""
+    log = []
+    ctx = context_for_driver(SqliteDriver(conn))
+
+    def scope():
+        use(create_middleware(execute=lambda st, nxt, sql, params: (log.append((sql, list(params))), nxt(sql, params))[1]))
+        return leaves.with_leaf_transport(ctx, "sqlite", lambda: transaction(ctx, fn, None, "sqlite"))
+
+    result = with_middleware_scope(scope)
+    return result, log[1:-1]
+
+
+def _find():
+    return leaves.execute_sql(_FIND_SQL, ["%", 10], "Post.find", " AND ", _FIND_AT, 1)
+
+
+def _ids(rows):
+    return [row["id"] for row in dicts(rows)]
+
+
+def _tenant(tenant_id):
+    def hook(st, model, nxt, call):
+        call.where("tenant_id = ?", tenant_id)
+        return nxt(call)
+
+    return hook
+
+
+def _statement_of(kind):
+    """The leaf call a generated method of ``kind`` makes on ``posts``."""
+    if kind == "find":
+        return _find
+    if kind == "create":
+        return lambda: leaves.write_sql("INSERT INTO posts (id, tenant_id, title) VALUES (?, ?, ?)", [4, 7, "d"], "Post.create", "", 0, 0)
+    sql = "UPDATE posts SET title = ? WHERE id = ?" if kind == "update" else "DELETE FROM posts WHERE id = ?"
+    params = ["z", 1] if kind == "update" else [1]
+    return lambda: leaves.write_sql(sql, params, f"Post.{kind}", " AND ", len(sql), len(params))
+
+
+# @verifies GEN-13
+def test_a_hook_written_as_the_published_docs_runs_on_a_generated_method_and_on_run_method():
+    seen = []
+
+    def count_calls(st, model, nxt, *args):
+        seen.append(model)
+        return nxt(*args)
+
+    def run():
+        use(create_middleware(find=count_calls))
+        rows = _find()
+        return rows, run_method("find", "Manual", lambda n: n * 2, [21])
+
+    (rows, manual), _ = _on(_posts_db(), run)
+    assert (_ids(rows), manual, seen) == ([1, 2, 3], 42, ["Post", "Manual"])
+
+
+# @verifies GEN-13, GEN-13-01, FR-034-01
+def test_a_generated_method_fires_the_hook_of_its_kind_around_its_statement_sqlite():
+    for kind in ["find", "create", "update", "delete"]:
+        events = []
+
+        def hook(st, model, nxt, call, k=kind, evs=events):
+            evs.append(f"{model}.{k}:before")
+            r = nxt(call)
+            evs.append(f"{k}:after:{r}")
+            return r
+
+        def run(k=kind, evs=events):
+            core = create_middleware(execute=lambda st, nxt, sql, params: (evs.append(f"{k}:core"), nxt(sql, params))[1])
+            use(create_middleware(**{k: hook}))
+            undo = use(core)
+            try:
+                return _statement_of(k)()
+            finally:
+                undo()  # before the COMMIT
+
+        _on(_posts_db(), run)
+        assert events == [f"Post.{kind}:before", f"{kind}:core", f"{kind}:after:{1 if kind != 'find' else 3}"]
+
+
+# @verifies GEN-13
+def test_a_generated_find_does_not_fire_a_hook_of_another_kind():
+    events = []
+
+    def run():
+        use(create_middleware(create=lambda st, model, nxt, *args: (events.append("create"), nxt(*args))[1]))
+        return _find()
+
+    rows, _ = _on(_posts_db(), run)
+    assert events == []
+    assert _ids(rows) == [1, 2, 3]
+
+
+# @verifies GEN-13, GEN-13-01
+def test_the_hooks_of_a_generated_method_compose_first_registered_outermost_and_add_conditions():
+    order = []
+
+    def a(st, model, nxt, call):
+        order.append("A")
+        call.where("tenant_id = ?", 7)
+        return nxt(call)
+
+    def b(st, model, nxt, call):
+        order.append("B")
+        call.where("id > ?", 1)
+        return nxt(call)
+
+    def run():
+        use(create_middleware(find=a))
+        use(create_middleware(find=b))
+        return _find()
+
+    rows, log = _on(_posts_db(), run)
+    assert order == ["A", "B"]  # A outer, B inner
+    assert log == [
+        ("SELECT id, title FROM posts WHERE title LIKE ? AND (tenant_id = ?) AND (id > ?) ORDER BY id ASC LIMIT ?", ["%", 7, 1, 10])
+    ]
+    assert _ids(rows) == [3]
+
+
+# @verifies GEN-13
+def test_the_kind_of_a_generated_method_is_the_one_it_passes_never_read_from_the_sql():
+    events = []
+
+    def run():
+        use(create_middleware(create=lambda st, model, nxt, call: (events.append(model), nxt(call))[1]))
+        # The SQL reads like a SELECT, but the operation is `create` → the create hook fires.
+        return leaves.execute_sql("SELECT id FROM posts", [], "Post.create", "", 0, 0)
+
+    _on(_posts_db(), run)
+    assert events == ["Post"]
+
+
+# @verifies GEN-13
+def test_next_returns_the_number_of_rows_read_or_written():
+    seen = []
+
+    def hook(st, model, nxt, call):
+        seen.append(nxt(call))
+        return seen[-1]
+
+    def run():
+        use(create_middleware(find=hook, update=hook))
+        _find()
+        return leaves.write_sql("UPDATE posts SET title = ? WHERE tenant_id = ?", ["z", 7], "Post.update", " AND ", 46, 2)
+
+    written, _ = _on(_posts_db(), run)
+    assert seen == [3, 2]
+    assert written == 2
+
+
+# @verifies GEN-13
+def test_next_of_a_count_hook_returns_the_count():
+    sql = "SELECT COUNT(*) as count FROM posts WHERE tenant_id = ?"
+    seen = []
+
+    def hook(st, model, nxt, call):
+        call.where("id > ?", 0)
+        seen.append(nxt(call))
+        return seen[-1]
+
+    def run():
+        use(create_middleware(count=hook))
+        return leaves.execute_sql(sql, [7], "Post.count", " AND ", len(sql), 1)
+
+    rows, log = _on(_posts_db(), run)
+    assert seen == [2]
+    assert dicts(rows) == [{"count": 2}]
+    assert log == [("SELECT COUNT(*) as count FROM posts WHERE tenant_id = ? AND (id > ?)", [7, 0])]
+
+
+# @verifies GEN-13
+def test_what_a_hook_passes_to_next_and_returns_is_not_read():
+    def run():
+        use(create_middleware(find=lambda st, model, nxt, call: (nxt("ignored"), "ignored")[1]))
+        return _find()
+
+    rows, log = _on(_posts_db(), run)
+    assert log == [(_FIND_SQL, ["%", 10])]
+    assert _ids(rows) == [1, 2, 3]
+
+
+# @verifies GEN-13
+def test_has_column_matches_a_whole_name_of_the_columns_the_generated_method_passes():
+    import tracemalloc
+
+    from litedbmodel_runtime.middleware import MethodCall
+
+    call = MethodCall("id,tenant_id,name")
+    names = {"id": True, "tenant_id": True, "name": True, "tenant": False, "_id": False, "ten": False, "": False, "name,": False}
+    assert {n: call.has_column(n) for n in names} == names
+    assert not MethodCall("").has_column("id")
+
+    def peak(fn):
+        """The most memory 100 calls of ``fn`` hold at once, past what they hold before."""
+        tracemalloc.start()
+        try:
+            fn("name")
+            before = tracemalloc.get_traced_memory()[0]
+            tracemalloc.reset_peak()
+            for _ in range(100):
+                fn("name")
+                fn("tenant")
+            return tracemalloc.get_traced_memory()[1] - before
+        finally:
+            tracemalloc.stop()
+
+    # The loop itself holds a little; has_column adds nothing to it.
+    assert peak(call.has_column) == peak(lambda name: False)
+
+    def tenant(st, model, nxt, call):
+        if call.has_column("tenant_id"):
+            call.where("tenant_id = ?", 7)
+        return nxt(call)
+
+    def run():
+        use(create_middleware(find=tenant))
+        with_tenant = leaves.execute_sql(_FIND_SQL, ["%", 10], "Post.find:id,tenant_id,title", " AND ", _FIND_AT, 1)
+        without = leaves.execute_sql(_FIND_SQL, ["%", 10], "Note.find:id,title", " AND ", _FIND_AT, 1)
+        return _ids(with_tenant), _ids(without)
+
+    rows, log = _on(_posts_db(), run)
+    assert rows == ([1, 3], [1, 2, 3])
+    assert [sql for sql, _ in log] == [
+        "SELECT id, title FROM posts WHERE title LIKE ? AND (tenant_id = ?) ORDER BY id ASC LIMIT ?",
+        _FIND_SQL,
+    ]
+
+
+# @verifies GEN-13, GEN-13-1
+def test_a_condition_goes_into_the_last_part_of_a_statement_with_parts():
+    def statement(title):
+        part = {"items": [{"params": [title], "skipped": title is None, "sql": "title = ?"}], "join": " AND ",
+                "lead": " WHERE ", "needed": False, "tail": " ORDER BY id ASC", "tailParams": []}
+        return leaves.execute_sql("SELECT id FROM posts", [], "Post.find", "", 0, 0,
+                                  {"cast": None, "db": None, "guard": None, "parts": [part]})
+
+    def run():
+        use(create_middleware(find=_tenant(7)))
+        return _ids(statement(None)), _ids(statement("c"))
+
+    (none, some), log = _on(_posts_db(), run)
+    assert (none, some) == ([1, 3], [3])
+    assert [sql for sql, _ in log] == [
+        "SELECT id FROM posts WHERE (tenant_id = ?) ORDER BY id ASC",
+        "SELECT id FROM posts WHERE title = ? AND (tenant_id = ?) ORDER BY id ASC",
+    ]
+
+
+# @verifies GEN-13
+def test_a_condition_on_a_statement_without_where_starts_its_where():
+    sql = "SELECT id FROM posts ORDER BY id ASC"
+
+    def run():
+        use(create_middleware(find=_tenant(8)))
+        return leaves.execute_sql(sql, [], "Post.find", " WHERE ", sql.index(" ORDER"), 0)
+
+    rows, log = _on(_posts_db(), run)
+    assert _ids(rows) == [2]
+    assert log == [("SELECT id FROM posts WHERE (tenant_id = ?) ORDER BY id ASC", [8])]
+
+
+# @verifies GEN-13, GEN-13-01
+def test_a_hook_that_does_not_call_next_returns_no_rows():
+    def run():
+        use(create_middleware(find=lambda st, model, nxt, call: 0, delete=lambda st, model, nxt, call: 0))
+        return _find(), leaves.write_sql("DELETE FROM posts", [], "Post.delete", " WHERE ", 17, 0)
+
+    (rows, deleted), log = _on(_posts_db(), run)
+    assert (list(rows), deleted, log) == ([], 0, [])
+
+
+# @verifies GEN-13
+def test_create_has_no_where():
+    def run():
+        use(create_middleware(create=lambda st, model, nxt, call: call.where("tenant_id = ?", 7)))
+        return _statement_of("create")()
+
+    with pytest.raises(AttributeError):
+        _on(_posts_db(), run)
+
+
+# @verifies GEN-13
+def test_a_relation_read_does_not_fire_the_kind_hooks_but_fires_the_query_hook():
+    events = []
+
+    def run():
+        use(create_middleware(
+            find=lambda st, model, nxt, *args: (events.append("find"), nxt(*args))[1],
+            query=lambda st, model, nxt, sql, params: (events.append(f"query:{model}"), nxt(sql, params))[1],
+        ))
+        return leaves.execute_sql("SELECT id FROM posts WHERE tenant_id = ?", [7], "", "", 0, 0)
+
+    rows, _ = _on(_posts_db(), run)
+    assert events == ["query:None"]
+    assert _ids(rows) == [1, 3]
+
+
+# @verifies GEN-13
+def test_the_query_hook_runs_after_find_on_the_sql_with_the_condition_added():
+    seen = []
+
+    def query(st, model, nxt, sql, params):
+        seen.append((model, sql, list(params)))
+        return nxt(sql.replace("LIMIT ?", "LIMIT 1"), params[:-1])
+
+    def run():
+        use(create_middleware(find=_tenant(7), query=query))
+        return _find()
+
+    rows, log = _on(_posts_db(), run)
+    assert seen == [("Post", "SELECT id, title FROM posts WHERE title LIKE ? AND (tenant_id = ?) ORDER BY id ASC LIMIT ?", ["%", 7, 10])]
+    assert log == [("SELECT id, title FROM posts WHERE title LIKE ? AND (tenant_id = ?) ORDER BY id ASC LIMIT 1", ["%", 7])]
+    assert _ids(rows) == [1]
+
+
+# @verifies GEN-13
+def test_without_a_method_hook_the_statement_runs_as_written():
+    rows, log = _on(_posts_db(), _find)
+    assert log == [(_FIND_SQL, ["%", 10])]
+    assert _ids(rows) == [1, 2, 3]
+
+
+# @verifies MW-5
 def test_red_logger_records_nothing_without_wiring():
     conn = _fresh_db()
     ctx = context_for_driver(SqliteDriver(conn))
@@ -684,6 +1096,7 @@ def test_red_logger_records_nothing_without_wiring():
     assert logger.state()["entries"] == []
 
 
+# @verifies MW-2-01
 def test_unscoped_state_is_fresh_per_access_and_never_retained():
     """#364: outside a scope a state is fresh per access and the process-global registry retains none, so
     an unscoped request does not see another's entries; a globally registered Logger still calls its sink.
@@ -700,3 +1113,55 @@ def test_unscoped_state_is_fresh_per_access_and_never_retained():
     # Request B (also unscoped) sees none of A's entries, and the global registry retained none.
     assert logger.state()["entries"] == []
     assert not current_registry()._states
+
+
+# @verifies GEN-13
+def test_the_generated_find_one_find_by_id_and_create_many_run_the_hooks_of_their_kind():
+    from conformance import behaviors_sqlite as behaviors
+
+    driver = SqliteDriver.in_memory(
+        [
+            "CREATE TABLE conf_posts (id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT, status TEXT, created_at TEXT)",
+            "INSERT INTO conf_posts VALUES (3, 7, 'first', NULL, '2026-02-01')",
+            "CREATE TABLE conf_tags (id INTEGER PRIMARY KEY, post_id INTEGER NOT NULL, label TEXT)",
+        ]
+    )
+    ctx = context_for_driver(driver)
+    ran = []
+    adding = []
+
+    def record(kind):
+        def hook(st, model, nxt, call):
+            ran.append(f"{model}.{kind}")
+            if adding:
+                call.where("id = ?", 1)
+            return nxt(call)
+
+        return hook
+
+    def request(fn):
+        return leaves.with_leaf_transport(ctx, "sqlite", fn)
+
+    def create(tag_id):
+        # the transaction commits whatever the createMany wrote, also when it failed
+        def body():
+            try:
+                behaviors.create_tags([behaviors.TagRow(id=tag_id, post_id=3)])
+            except Exception as failure:  # noqa: BLE001 - the generated code wraps what the hook raised
+                return str(failure)
+            return None
+
+        return request(lambda: transaction(ctx, body, None, "sqlite"))
+
+    def scope():
+        use(create_middleware(**{kind: record(kind) for kind in ("find", "findOne", "findById", "create", "createMany")}))
+        assert request(lambda: behaviors.newest_post_of(7)).id == 3
+        assert [p.id for p in request(lambda: behaviors.posts_of_ids([3]))] == [3]
+        assert create(1) is None
+        assert ran == ["ConfPost.findOne", "ConfPost.findById", "ConfTag.createMany"]
+        adding.append(True)
+        # the call of a createMany has no `where` to add the condition with
+        assert "has no attribute 'where'" in create(2)
+
+    with_middleware_scope(scope)
+    assert driver.conn.execute("SELECT id FROM conf_tags").fetchall() == [(1,)]

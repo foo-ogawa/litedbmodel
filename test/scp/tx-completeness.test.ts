@@ -8,28 +8,15 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import {
-  beginStatements,
-  isolationPhrase,
-  resolveTxOptions,
-  isRetryableTxError,
-  checkWriteAllowed,
-  withReadOnly,
-  runInTransactionScope,
-  isInTransaction,
-  WriteOutsideTransactionError,
-  WriteInReadOnlyContextError,
-  withTransactionAsync,
-  runGuardedAsync,
-  runAsync,
-  PooledAsyncContext,
-  type AsyncConnection,
-  type AsyncConnectionPool,
-} from '../../src/scp';
+import { PooledAsyncContext, type AsyncConnection, type AsyncConnectionPool, type AsyncExecutionContext } from '../../src/scp';
+import { beginStatements, isolationPhrase, resolveTxOptions, isRetryableTxError, checkWriteAllowed, withReadOnly, WriteOutsideTransactionError, WriteInReadOnlyContextError } from '../../src/scp/tx-options';
+import { withTransactionAsync, runAsync } from '../../src/scp/exec-context';
+import { leafHandlersAsync } from '../../src/scp/leaves';
 import { isConnectionError } from '../../src/connection-errors';
 
 // ── isolation-level → SQL (per dialect) ───────────────────────────────────────
 
+// @verifies TX-10-1
 describe('#81 isolation level → SQL mapping', () => {
   it('maps the three levels to canonical phrases', () => {
     expect(isolationPhrase('read committed')).toBe('READ COMMITTED');
@@ -56,15 +43,15 @@ describe('#81 isolation level → SQL mapping', () => {
 
 // ── option defaults (v1 parity) ───────────────────────────────────────────────
 
+// @verifies TX-10
 describe('#81 TransactionOptions defaults (v1 parity)', () => {
-  it('applies retryOnError=true, retryLimit=3, retryDuration=200, rollbackOnly=false, useWriterAfterTransaction=true', () => {
+  it('applies retryOnError=true, retryLimit=3, retryDuration=200, rollbackOnly=false', () => {
     expect(resolveTxOptions()).toEqual({
       isolation: undefined,
       retryOnError: true,
       retryLimit: 3,
       retryDuration: 200,
       rollbackOnly: false,
-      useWriterAfterTransaction: true,
     });
   });
   it('honors explicit overrides', () => {
@@ -74,19 +61,13 @@ describe('#81 TransactionOptions defaults (v1 parity)', () => {
       retryLimit: 5,
       retryDuration: 50,
       rollbackOnly: true,
-      useWriterAfterTransaction: true,
     });
-  });
-  // #134 — the per-tx writer-after-tx override. Unset ⇒ true (defer to the GLOBAL sticky clock);
-  // `false` ⇒ this tx's commit does not arm stickiness (v1 `DBModel.transaction` :3103/:3126).
-  it('carries a per-transaction useWriterAfterTransaction override', () => {
-    expect(resolveTxOptions({ useWriterAfterTransaction: false }).useWriterAfterTransaction).toBe(false);
-    expect(resolveTxOptions({ useWriterAfterTransaction: true }).useWriterAfterTransaction).toBe(true);
   });
 });
 
 // ── retryable-error classification (per dialect codes + fallbacks) ─────────────
 
+// @verifies TX-14, TX-1
 describe('#81 isRetryableTxError classification', () => {
   const mkErr = (msg: string, extra: Record<string, unknown> = {}): Error => Object.assign(new Error(msg), extra);
 
@@ -104,6 +85,18 @@ describe('#81 isRetryableTxError classification', () => {
   it('a unique/constraint conflict is NOT retryable', () => {
     expect(isRetryableTxError(mkErr('duplicate key value violates unique constraint', { code: '23505' }), isConnectionError)).toBe(false);
   });
+  it('a failure with a number is decided by the number: a MySQL 1062 whose text reads like a deadlock is NOT retryable', () => {
+    const duplicate = mkErr("Duplicate entry 'Deadlock found 1213' for key 'users.email'", { errno: 1062, code: 'ER_DUP_ENTRY' });
+    expect(isRetryableTxError(duplicate, isConnectionError)).toBe(false);
+    const unique = mkErr('duplicate key value violates unique constraint "u" (deadlock detected)', { code: '23505' });
+    expect(isRetryableTxError(unique, isConnectionError)).toBe(false);
+  });
+  // @verifies TX-8-1
+  it('a failure with a number is not a lost connection however its text reads; one without a number is read by its text', () => {
+    expect(isConnectionError(mkErr("Duplicate entry 'Connection lost' for key 'users.email'", { errno: 1062, code: 'ER_DUP_ENTRY' }))).toBe(false);
+    expect(isConnectionError(mkErr('terminating connection due to administrator command', { code: '57P01' }))).toBe(true);
+    expect(isConnectionError(mkErr("Can't add new command when connection is in closed state"))).toBe(true);
+  });
   it('a non-Error is not retryable', () => {
     expect(isRetryableTxError('nope', isConnectionError)).toBe(false);
   });
@@ -111,33 +104,24 @@ describe('#81 isRetryableTxError classification', () => {
 
 // ── write=tx guard (mirror v1 checkWriteAllowed) ──────────────────────────────
 
+// @verifies TX-9-01, RW-3
 describe('#81 write=tx guard (checkWriteAllowed)', () => {
+  const inside = { inTransaction: () => true };
+  const outside = { inTransaction: () => false };
+
   it('a write OUTSIDE a transaction throws WriteOutsideTransactionError', () => {
-    expect(() => checkWriteAllowed('INSERT', 'User')).toThrow(WriteOutsideTransactionError);
-    try {
-      checkWriteAllowed('INSERT', 'User');
-    } catch (e) {
-      expect((e as WriteOutsideTransactionError).operation).toBe('INSERT');
-      expect((e as WriteOutsideTransactionError).modelName).toBe('User');
-    }
+    expect(() => checkWriteAllowed(outside, 'INSERT', 'User')).toThrow(WriteOutsideTransactionError);
+    expect(() => checkWriteAllowed(outside, 'INSERT', 'User')).toThrow(expect.objectContaining({ operation: 'INSERT', modelName: 'User' }));
   });
 
-  it('a write INSIDE a transaction scope is allowed', () => {
-    runInTransactionScope(() => {
-      expect(isInTransaction()).toBe(true);
-      expect(() => checkWriteAllowed('UPDATE')).not.toThrow();
-    });
+  it('a write INSIDE a transaction is allowed', () => {
+    expect(() => checkWriteAllowed(inside, 'UPDATE')).not.toThrow();
   });
 
   it('a write in a read-only (withReadOnly) scope throws WriteInReadOnlyContextError — even inside a tx', () => {
-    runInTransactionScope(() => {
-      withReadOnly(() => {
-        expect(() => checkWriteAllowed('DELETE', 'Post')).toThrow(WriteInReadOnlyContextError);
-      });
-    });
-    // read-only is checked BEFORE the tx check (the more specific rejection wins)
     withReadOnly(() => {
-      expect(() => checkWriteAllowed('DELETE')).toThrow(WriteInReadOnlyContextError);
+      expect(() => checkWriteAllowed(inside, 'DELETE', 'Post')).toThrow(WriteInReadOnlyContextError);
+      expect(() => checkWriteAllowed(outside, 'DELETE')).toThrow(WriteInReadOnlyContextError);
     });
   });
 });
@@ -179,6 +163,7 @@ function fakePool(opts: { failFirstN?: number; failWith?: () => Error } = {}): {
   return { pool, rec };
 }
 
+// @verifies TX-10-01
 describe('#81 rollbackOnly (dry-run)', () => {
   it('runs the body, returns its result, but ROLLBACKs instead of COMMIT', async () => {
     const { pool, rec } = fakePool();
@@ -197,6 +182,7 @@ describe('#81 rollbackOnly (dry-run)', () => {
   });
 });
 
+// @verifies TX-10-2
 describe('#81 nested transaction (join the outer — no new BEGIN/COMMIT)', () => {
   it('an inner withTransactionAsync joins the outer: ONE BEGIN/COMMIT, ONE connection', async () => {
     const { pool, rec } = fakePool();
@@ -245,8 +231,9 @@ describe('#81 nested transaction (join the outer — no new BEGIN/COMMIT)', () =
   });
 });
 
-describe('#81 tx retry (whole-tx re-run on a retryable error; fresh connection per attempt)', () => {
-  it('retries a deadlock and eventually succeeds, on a NEW connection each attempt', async () => {
+// @verifies TX-10-01
+describe('#81 tx retry (whole-tx re-run on a retryable error; after a clean ROLLBACK the attempt re-runs on the same connection)', () => {
+  it('retries a deadlock and eventually succeeds, re-running the attempt on the same connection', async () => {
     // Body write fails with a deadlock on attempt 1, succeeds on attempt 2.
     const { pool, rec } = fakePool({ failFirstN: 1 });
     const ctx = new PooledAsyncContext(pool);
@@ -260,7 +247,7 @@ describe('#81 tx retry (whole-tx re-run on a retryable error; fresh connection p
       'postgres',
     );
     expect(result).toBe('ok');
-    expect(rec.connections).toBe(2); // attempt 1 (deadlock) + attempt 2 (success) = 2 distinct acquires
+    expect(rec.connections).toBe(1); // attempt 1 (deadlock, clean ROLLBACK) and attempt 2 (success) on the same connection
     // BEGIN, failing INSERT, ROLLBACK (attempt 1); BEGIN, INSERT, COMMIT (attempt 2).
     expect(rec.sql).toEqual(['BEGIN', 'INSERT INTO t VALUES (1)', 'ROLLBACK', 'BEGIN', 'INSERT INTO t VALUES (1)', 'COMMIT']);
   });
@@ -280,10 +267,11 @@ describe('#81 tx retry (whole-tx re-run on a retryable error; fresh connection p
     await expect(
       withTransactionAsync(ctx, async (txCtx) => { await runAsync(txCtx, 'INSERT INTO t VALUES (1)', []); }, { retryLimit: 3, retryDuration: 1 }, 'postgres'),
     ).rejects.toThrow('deadlock');
-    expect(rec.connections).toBe(3); // retryLimit attempts, all failed
+    expect(rec.connections).toBe(1); // retryLimit attempts on the same connection (each ROLLBACK went through), all failed
   });
 });
 
+// @verifies TX-11-01
 describe('tx retry after a connection error takes only a connection that passed a SELECT 1 probe', () => {
   /** Connection 1 loses its connection inside the body; `dead` connections after it fail every statement. */
   function poolAfterFailover(dead: number) {
@@ -351,15 +339,17 @@ describe('tx retry after a connection error takes only a connection that passed 
   });
 });
 
-describe('#81 runGuardedAsync (guarded write seam)', () => {
+// @verifies TX-9
+describe('#81 writeSQL (guarded write leaf)', () => {
   it('rejects a guarded write outside a tx, allows it inside', async () => {
     const { pool } = fakePool();
     const ctx = new PooledAsyncContext(pool);
     // Outside a tx → WriteOutsideTransactionError (before any SQL).
-    await expect(runGuardedAsync(ctx, 'INSERT INTO t VALUES (1)', [], 'INSERT', 'T')).rejects.toThrow(WriteOutsideTransactionError);
+    const insert = (on: PooledAsyncContext | AsyncExecutionContext) => leafHandlersAsync({ execAsync: on, dialect: 'postgres' }).writeSQL('INSERT INTO t VALUES (1)', [], 'T.create', '', 0, 0, null);
+    await expect(insert(ctx)).rejects.toThrow(WriteOutsideTransactionError);
     // Inside a tx → allowed.
     await withTransactionAsync(ctx, async (txCtx) => {
-      await expect(runGuardedAsync(txCtx, 'INSERT INTO t VALUES (1)', [], 'INSERT', 'T')).resolves.toEqual({ changes: 1, lastInsertRowid: 0 });
+      await expect(insert(txCtx)).resolves.toBe(1n);
     }, {}, 'postgres');
   });
 });

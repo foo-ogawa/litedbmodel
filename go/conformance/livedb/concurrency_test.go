@@ -6,7 +6,7 @@
 // (litedbmodel_runtime.BindLeafTransport / WithAmbientTransaction), so what these assert is that
 // concurrent requests never share one: concurrent transactions hold distinct connections and do not
 // see each other's uncommitted rows, a statement outside any transaction never runs on another
-// goroutine's transaction connection, and writer-sticky after a commit routes only the committing
+// goroutine's transaction connection, and the writer a request used after a commit routes only the committing
 // request's reads to the writer.
 //
 // The schema is the live-DB corpus's (the tables the generated SQL targets). Gated behind
@@ -63,7 +63,7 @@ func liveDialects() []liveDialect {
 				return len(rows), err
 			},
 			createPost: func(ctx context.Context, id, authorID int64) error {
-				_, err := pg.CreatePost(ctx, &id, &authorID, ptr("concurrent"), ptr("live"), ptr("2026-10-25"))
+				_, err := pg.CreatePost(ctx, id, authorID, "concurrent", "live", "2026-10-25")
 				return err
 			},
 			openTxs: "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction'",
@@ -83,7 +83,7 @@ func liveDialects() []liveDialect {
 				return len(rows), err
 			},
 			createPost: func(ctx context.Context, id, authorID int64) error {
-				_, err := my.CreatePost(ctx, &id, &authorID, ptr("concurrent"), ptr("live"), ptr("2026-10-25"))
+				_, err := my.CreatePost(ctx, id, authorID, "concurrent", "live", "2026-10-25")
 				return err
 			},
 			openTxs: "",
@@ -91,8 +91,8 @@ func liveDialects() []liveDialect {
 	}
 }
 
-// concurrency is how many requests run at once: enough that a shared connection or a shared sticky
-// stamp is hit by nearly every interleaving, well under both servers' connection limits.
+// concurrency is how many requests run at once: enough that a shared connection or a shared writer
+// record is hit by nearly every interleaving, well under both servers' connection limits.
 const concurrency = 16
 
 func concurrencyGated(t *testing.T) {
@@ -189,14 +189,17 @@ func countOpenTransactions(t *testing.T, db *sql.DB, query string, want int) {
 }
 
 // request is one request's context for the generated entries: its own ExecutionContext over db.
-func request(db *sql.DB, dialect string) context.Context {
-	return rt.BindLeafTransport(rt.ContextForDBCtx(context.Background(), db), dialect)
+func request(db *sql.DB, dialect string) (context.Context, func()) {
+	goCtx, end := scopeOpen()
+	exec := rt.ContextForDBCtx(goCtx, db)
+	return rt.BindLeafTransport(exec, dialect), end
 }
 
 // Every goroutine opens a transaction, writes a row under its own author and reads it back, then all
 // of them wait with the transaction OPEN. At that point the server must report one open transaction
 // per goroutine (distinct connections), and no goroutine may see another's uncommitted row. Half of
 // them then roll back: exactly the committed half's rows remain.
+// @verifies REQ-2-01
 func TestConcurrentTransactionsAreIsolatedLive(t *testing.T) {
 	concurrencyGated(t)
 	for _, d := range liveDialects() {
@@ -214,7 +217,9 @@ func TestConcurrentTransactionsAreIsolatedLive(t *testing.T) {
 				wg.Add(1)
 				go func(i int) {
 					defer wg.Done()
-					err := rt.WithAmbientTransaction(request(db, d.name), func(txCtx context.Context) error {
+					reqCtx, endReq := request(db, d.name)
+					defer endReq()
+					err := rt.WithAmbientTransaction(reqCtx, func(txCtx context.Context) error {
 						if err := d.createPost(txCtx, int64(5000+i), author(i)); err != nil {
 							return err
 						}
@@ -266,7 +271,8 @@ func TestConcurrentTransactionsAreIsolatedLive(t *testing.T) {
 				return
 			}
 
-			after := request(db, d.name)
+			after, endAfter := request(db, d.name)
+			defer endAfter()
 			for i := 0; i < concurrency; i++ {
 				want := 1 - i%2
 				if n, err := d.posts(after, author(i)); err != nil || n != want {
@@ -278,9 +284,10 @@ func TestConcurrentTransactionsAreIsolatedLive(t *testing.T) {
 }
 
 // One goroutine holds a transaction with an uncommitted row and then rolls it back. Meanwhile other
-// goroutines, with no transaction, read that author and write rows of their own. Running on the
+// goroutines read that author outside it and write rows of their own in transactions of their own. Running on the
 // transaction's connection would show them the uncommitted row and take their writes down with the
 // rollback; on their own connections they see nothing and their rows survive.
+// @verifies REQ-2-01
 func TestConcurrentNonTransactionalStatementsStayOffOtherTransactionsLive(t *testing.T) {
 	concurrencyGated(t)
 	for _, d := range liveDialects() {
@@ -296,7 +303,9 @@ func TestConcurrentNonTransactionalStatementsStayOffOtherTransactionsLive(t *tes
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				err := rt.WithAmbientTransaction(request(db, d.name), func(txCtx context.Context) error {
+				reqCtx, endReq := request(db, d.name)
+				defer endReq()
+				err := rt.WithAmbientTransaction(reqCtx, func(txCtx context.Context) error {
 					if err := d.createPost(txCtx, 6000, txAuthor); err != nil {
 						close(inside)
 						return err
@@ -318,7 +327,8 @@ func TestConcurrentNonTransactionalStatementsStayOffOtherTransactionsLive(t *tes
 				go func(k int) {
 					defer wg.Done()
 					<-inside
-					ctx := request(db, d.name)
+					ctx, endReq := request(db, d.name)
+					defer endReq()
 					for round := 0; round < 5; round++ {
 						if n, err := d.posts(ctx, txAuthor); err != nil || n != 0 {
 							done.fail()
@@ -326,7 +336,9 @@ func TestConcurrentNonTransactionalStatementsStayOffOtherTransactionsLive(t *tes
 							return
 						}
 					}
-					if err := d.createPost(ctx, int64(7000+k), int64(txAuthor+k)); err != nil {
+					if err := rt.WithAmbientTransaction(ctx, func(txCtx context.Context) error {
+						return d.createPost(txCtx, int64(7000+k), int64(txAuthor+k))
+					}); err != nil {
 						done.fail()
 						t.Errorf("goroutine %d write: %v", k, err)
 						return
@@ -341,7 +353,8 @@ func TestConcurrentNonTransactionalStatementsStayOffOtherTransactionsLive(t *tes
 				return
 			}
 
-			after := request(db, d.name)
+			after, endAfter := request(db, d.name)
+			defer endAfter()
 			if n, err := d.posts(after, txAuthor); err != nil || n != 0 {
 				t.Errorf("rolled-back row: n=%d err=%v, want 0", n, err)
 			}
@@ -355,10 +368,11 @@ func TestConcurrentNonTransactionalStatementsStayOffOtherTransactionsLive(t *tes
 }
 
 // Reader/writer routing with a reader that never receives the writes, so where a read went shows in
-// what it returns. One request commits a row and keeps reading it: writer-sticky sends those reads to
-// the writer, so the row is there. Concurrent requests read the same author at the same time: they did
+// what it returns. One request commits a row and keeps reading it: the request used the writer, which serves those reads,
+// so the row is there. Concurrent requests read the same author at the same time: they did
 // not write, so they stay on the reader and the row is not there.
-func TestConcurrentWriterStickyIsPerRequestLive(t *testing.T) {
+// @verifies RW-2-01, FR-018-01, REQ-3
+func TestConcurrentWriterOfARequestIsPerRequestLive(t *testing.T) {
 	concurrencyGated(t)
 	for _, d := range liveDialects() {
 		t.Run(d.name, func(t *testing.T) {
@@ -366,15 +380,23 @@ func TestConcurrentWriterStickyIsPerRequestLive(t *testing.T) {
 			seedCorpusSchema(t, writer)
 			replica := d.openRepl(t, writer)
 			seedCorpusSchema(t, replica)
-			connectTimeout := rt.ResolveConnectionConfig(rt.ConnectionConfig{}).ConnectTimeoutMillis
-			routing := rt.RoutingConfig{
-				Registry: rt.NewConnectionRegistry(map[string]rt.ReaderWriterPools{
-					rt.DefaultConnection: rt.ReaderWriterPair(rt.NewSQLDBPool(replica, connectTimeout), rt.NewSQLDBPool(writer, connectTimeout)),
-				}),
-				Sticky: rt.NewWriterStickyClock(rt.StickyOptions{}),
+			routing, err := rt.BuildRoutingConfig([]rt.ConnectionSetup{{
+				PoolFactory: func(config rt.ResolvedConnectionConfig, role string) (rt.BuiltPool, error) {
+					db := replica
+					if role == "writer" {
+						db = writer
+					}
+					return rt.BuiltPool{Pool: rt.NewSQLDBPool(db, config.ConnectTimeoutMillis), Close: func() error { return nil }}, nil
+				},
+				SeparateWriter: true,
+			}})
+			if err != nil {
+				t.Fatal(err)
 			}
-			routedRequest := func() context.Context {
-				return rt.BindLeafTransport(rt.ContextForRoutingCtx(context.Background(), routing), d.name)
+			routedRequest := func() (context.Context, func()) {
+				goCtx, end := scopeOpen()
+				exec := rt.ContextForRoutingCtx(goCtx, routing.Routing)
+				return rt.BindLeafTransport(exec, d.name), end
 			}
 			const author = 3000
 			committed := make(chan struct{})
@@ -390,7 +412,8 @@ func TestConcurrentWriterStickyIsPerRequestLive(t *testing.T) {
 						close(committed)
 					}
 				}()
-				ctx := routedRequest()
+				ctx, endReq := routedRequest()
+				defer endReq()
 				if n, err := d.posts(ctx, author); err != nil || n != 0 {
 					t.Errorf("before the commit: n=%d err=%v, want 0", n, err)
 					return
@@ -414,7 +437,8 @@ func TestConcurrentWriterStickyIsPerRequestLive(t *testing.T) {
 				go func(k int) {
 					defer wg.Done()
 					<-committed
-					ctx := routedRequest()
+					ctx, endReq := routedRequest()
+					defer endReq()
 					for round := 0; round < 20; round++ {
 						if n, err := d.posts(ctx, author); err != nil || n != 0 {
 							t.Errorf("request %d (no commit) read %d: n=%d err=%v, want 0 (the reader)", k, round, n, err)
@@ -430,3 +454,24 @@ func TestConcurrentWriterStickyIsPerRequestLive(t *testing.T) {
 
 // ptr addresses a literal — a written column is `*T` (NULL-able), so a non-null value is passed by address.
 func ptr[T any](v T) *T { return &v }
+
+// scopeOpen opens a Middleware.Run scope that stays open until end is called, and returns its context.
+func scopeOpen() (goCtx context.Context, end func()) {
+	ready, done, fin := make(chan context.Context), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(fin)
+		_ = rt.Middleware.Run(context.Background(), func(c context.Context) error {
+			ready <- c
+			<-done
+			return nil
+		})
+	}()
+	return <-ready, func() {
+		select {
+		case <-done:
+		default:
+			close(done)
+		}
+		<-fin
+	}
+}

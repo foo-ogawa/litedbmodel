@@ -3,7 +3,7 @@
  */
 
 import type { SecureContextOptions } from 'node:tls';
-import type { Column, OrderSpec, Conds } from './Column';
+import type { Column, OrderSpec, CondObject, Conds } from './Column';
 import type { DBConnection } from './drivers/types';
 
 // ============================================
@@ -13,18 +13,12 @@ import type { DBConnection } from './drivers/types';
 /**
  * Result of write operations when returning: true is specified.
  * Contains primary key column(s) and their values for affected rows.
- * 
- * @example
- * ```typescript
- * // Single PK
- * { key: [User.id], values: [[1], [2], [3]] }
- * 
- * // Composite PK
- * { key: [TenantUser.tenant_id, TenantUser.id], values: [[1, 100], [1, 101]] }
- * ```
+ * The order is the database's `RETURNING` order, which is not guaranteed. An update returns the rows its
+ * conditions matched and a delete the rows it removed, each once; `values` is empty when no row matched.
  * 
  * @category Types
  */
+// @implements CRUD-2, CRUD-3
 export interface PkeyResult {
   /** Primary key column(s) */
   key: Column[];
@@ -42,12 +36,18 @@ export interface PkeyResult {
  * 
  * @category Types
  */
+// @implements MODEL-2, MODEL-3, GEN-6
 export interface ModelOptions {
   /** DEFAULT_ORDER: Returns OrderSpec for default ordering */
   order?: () => OrderSpec;
 
-  /** FIND_FILTER: Returns Conds applied to every operation on the model's existing rows (find / findById / count / update / delete / updateMany / relations) */
-  filter?: () => Conds;
+  /**
+   * FIND_FILTER: conditions added to every operation on the model's existing rows (find / findById / count /
+   * update / delete / updateMany / relations), not to create / createMany, raw SQL or exists() / inSubquery()
+   * subqueries. An update or delete still needs conditions of its own. Name columns without the table
+   * (`[Entry.is_deleted, false]`): updateMany aliases the table.
+   */
+  filter?: () => Conds | CondObject;
 
   /** SELECT_COLUMN: Column selection string (default: '*') */
   select?: string;
@@ -59,15 +59,9 @@ export interface ModelOptions {
   group?: () => Column | Column[] | string;
 
   /**
-   * CONNECTION: the NAME of the database this model lives in (multi-DB). Absent ⇒ the default
-   * connection. This is the SAME authority v1 gives the model — a v1 model picks its database by
-   * extending a `DBModel.createDBBase(config)` base class, whose handler owns the connection, and a
-   * relation is batch-loaded on the TARGET model's (`LazyRelation.ts:236`
-   * `TargetClass.getDriverType()`). Naming it makes that authority READABLE at emit time, which is
-   * what the codegen path needs: the emitter bakes the name onto every statement of every endpoint
-   * declared over this model, and onto the child fetch of every relation whose TARGET is this model,
-   * so a per-language runtime routes the statement to the pooled driver registered under it
-   * (`ConnectionRegistry`). Unregistered ⇒ LOUD, never a silent run against the wrong database.
+   * CONNECTION: the name of the database this model lives in, when there is more than one. Absent means the
+   * default connection. Generated code routes every statement of this model to the driver registered under
+   * the name, and refuses a name that is not registered.
    */
   connection?: string;
 }
@@ -77,6 +71,7 @@ export interface ModelOptions {
 // ============================================
 
 /** The `SecureContextOptions` that `mysql2` reads from `ssl`; it ignores the others. */
+// @implements CONF-2
 type Mysql2SecureContextOption =
   | 'pfx' | 'key' | 'passphrase' | 'cert' | 'ca' | 'crl'
   | 'ciphers' | 'ecdhCurve' | 'sigalgs' | 'secureOptions' | 'minVersion' | 'maxVersion';
@@ -87,7 +82,10 @@ type Mysql2SecureContextOption =
  *
  * MySQL 8 authenticates with `caching_sha2_password` by default. Over a connection without TLS, `mysql2`
  * 3.26.0 and later rejects it unless `serverPublicKey` or `allowPublicKeyRetrieval` is set.
+ *
+ * To use `verifyIdentity`, write the host as a name: `mysql2` does not check an IP address against the certificate.
  */
+// @implements CONF-2, CONF-2-1
 export interface Mysql2ConnectionOptions {
   /** TLS options, or the name of a `mysql2` SSL profile. Prefer TLS over the two options below. */
   readonly ssl?: string | (Pick<SecureContextOptions, Mysql2SecureContextOption> & { rejectUnauthorized?: boolean; verifyIdentity?: boolean });
@@ -106,21 +104,37 @@ export interface Mysql2ConnectionOptions {
 }
 
 /**
- * Database connection configuration.
- * Used in `DBConfigOptions.config` and `DBConfigOptions.writerConfig`.
- * 
- * @example
- * ```typescript
- * const config: DBConfig = {
- *   driver: 'postgres',
- *   host: 'localhost',
- *   port: 5432,
- *   database: 'mydb',
- *   user: 'user',
- *   password: 'pass',
- * };
- * ```
+ * The TLS of a PostgreSQL connection: the fields of `mysql2.ssl`. `ca`, `cert` and `key` are PEM.
  */
+// @implements CONF-5
+export interface PostgresSslOptions extends Pick<SecureContextOptions, 'ca' | 'cert' | 'key'> {
+  /**
+   * `false` checks neither the certificate nor the name.
+   * @default true
+   */
+  readonly rejectUnauthorized?: boolean;
+  /**
+   * Whether the certificate has to name the configured host, a name or an IP address.
+   * @default true
+   */
+  readonly verifyIdentity?: boolean;
+}
+
+/** The settings of a PostgreSQL connection that only PostgreSQL has. */
+// @implements CONF-5
+export interface PostgresConnectionOptions {
+  /**
+   * Connect over TLS only, whatever `PGSSLMODE` says; a server without TLS fails the connection. Without it `pg`
+   * reads `PGSSLMODE`. Without `ca` the certificate is checked against the certificate authorities of Node.js.
+   */
+  readonly ssl?: PostgresSslOptions;
+}
+
+/**
+ * Database connection configuration.
+ * Passed to `DBModel.setConfig` / `DBModel.createDBBase`, and used as `DBConfigOptions.writerConfig`.
+ */
+// @implements CONF-1, CONF-8, CONF-11, TX-6, CONF-2
 export interface DBConfig {
   /** Database driver: 'postgres' (default), 'sqlite', or 'mysql' */
   driver?: 'postgres' | 'sqlite' | 'mysql';
@@ -136,27 +150,45 @@ export interface DBConfig {
   password?: string;
   /** Maximum pool size */
   max?: number;
+  /** Minimum pooled connections kept open (PostgreSQL only; default: 0) */
+  minPool?: number;
+  /** PostgreSQL `search_path` of every connection, sent when the connection is made (PostgreSQL only; other drivers ignore it) */
+  searchPath?: string;
   /**
    * Seconds allowed for getting a connection (default: 30). With PostgreSQL this also bounds the wait
    * for a free connection when the pool is at `max`.
    */
   timeout?: number;
-  /** Milliseconds an unused pooled connection stays open before it is closed (default: 10000) */
+  /**
+   * Milliseconds an unused pooled connection stays open before it is closed (default: 10000). On a SQLite file, which has
+   * one connection, only when it is written: unused by a request and a transaction for that long, it is closed, and the
+   * next statement opens it again, without what was attached to it or set on it (`ATTACH`, `PRAGMA`, temporary tables).
+   * 0: it stays open.
+   */
   idleTimeoutMillis?: number;
-  /** Query timeout in seconds */
+  /** Query timeout in seconds. On SQLite it is not applied, and a warning says so: better-sqlite3 cannot stop a statement. */
   queryTimeout?: number;
   /** Enable TCP keepalive on connections (recommended for serverless/Lambda) */
   keepAlive?: boolean;
   /** Delay in milliseconds before first keepalive probe (default: 10000) */
   keepAliveInitialDelayMillis?: number;
-  /** TLS and public key options of the `mysql2` driver (`driver: 'mysql'` only) */
+  /**
+   * PostgreSQL: whether a statement that repeats is a prepared statement of the connection, which the server parses once.
+   * `false` where a pooler gives each transaction another connection.
+   * @default true
+   */
+  preparedStatements?: boolean;
+  /** TLS and public key options of the `mysql2` driver (`driver: 'mysql'`; on another driver the configuration fails) */
   mysql2?: Mysql2ConnectionOptions;
+  /** TLS of a PostgreSQL connection (`driver: 'postgres'`; `postgres.ssl` on another driver fails the configuration) */
+  postgres?: PostgresConnectionOptions;
 }
 
 // ============================================
 // Query Options
 // ============================================
 
+// @implements COND-3, MODEL-2, QM-1
 export interface SelectOptions {
   /** Order by clause. Accepts OrderSpec (Column.asc()/desc()) or raw string. */
   order?: import('./Column').OrderSpec | string;
@@ -171,14 +203,12 @@ export interface SelectOptions {
   /**
    * Lock the selected rows for SHARE (` FOR SHARE`): concurrent readers may take the same shared
    * lock, writers block until this transaction ends. The read-side twin of {@link forUpdate} (and
-   * mutually exclusive with it). PostgreSQL / MySQL only — SQLite parses no locking clause.
+   * mutually exclusive with it). On SQLite both lock the writes to the whole database.
    */
   forShare?: boolean;
   /**
    * JOIN clause to add to the query.
    * Can include parameters using ? placeholders.
-   * @example
-   * join: 'JOIN unnest(?::int[]) AS _keys(id) ON t.id = _keys.id'
    */
   join?: string;
   /**
@@ -189,12 +219,6 @@ export interface SelectOptions {
    * CTE (Common Table Expression) to prepend to the query.
    * Used for window functions like ROW_NUMBER() or complex subqueries.
    * The SQL should use ? placeholders for parameters.
-   * @example
-   * cte: {
-   *   name: 'ranked',
-   *   sql: 'SELECT *, ROW_NUMBER() OVER (PARTITION BY user_id) AS _rn FROM posts WHERE user_id IN (?, ?)',
-   *   params: [1, 2]
-   * }
    */
   cte?: {
     name: string;
@@ -207,6 +231,7 @@ export interface SelectOptions {
  * Insert options with type-safe column references.
  * @typeParam Model - The model class for type-safe column constraints
  */
+// @implements CRUD-2, CRUD-5
 export interface InsertOptions<Model = unknown> {
   tableName?: string;
   /**
@@ -219,11 +244,6 @@ export interface InsertOptions<Model = unknown> {
   /**
    * Columns for ON CONFLICT clause (unique constraint columns).
    * Must be Column symbols from the same model for type safety.
-   * @example
-   * // Single column
-   * onConflict: User.email
-   * // Multiple columns (composite unique constraint)
-   * onConflict: [UserPref.user_id, UserPref.key]
    */
   onConflict?: Column<unknown, Model> | Column<unknown, Model>[];
   /**
@@ -231,11 +251,6 @@ export interface InsertOptions<Model = unknown> {
    * Can be:
    * - 'all': Update all inserted columns
    * - Array of Column symbols from the same model
-   * @example
-   * // Update all columns
-   * onConflictUpdate: 'all'
-   * // Update specific columns
-   * onConflictUpdate: [User.name, User.updated_at]
    */
   onConflictUpdate?: 'all' | Column<unknown, Model>[];
   /**
@@ -245,6 +260,7 @@ export interface InsertOptions<Model = unknown> {
   onConflictIgnore?: boolean;
 }
 
+// @implements CRUD-2
 export interface UpdateOptions {
   tableName?: string;
   /**
@@ -254,6 +270,7 @@ export interface UpdateOptions {
   returning?: boolean;
 }
 
+// @implements CRUD-2
 export interface DeleteOptions {
   tableName?: string;
   /**
@@ -266,6 +283,7 @@ export interface DeleteOptions {
 /**
  * Options for updateMany operation.
  */
+// @implements CRUD-6, CRUD-2
 export interface UpdateManyOptions {
   /**
    * Columns that identify each row (used in WHERE/JOIN clause).
@@ -284,52 +302,40 @@ export interface UpdateManyOptions {
 // ============================================
 
 /** @internal */
+// @implements CRUD-2, CRUD-5
 export interface InternalInsertOptions<Model = unknown> extends Omit<InsertOptions<Model>, 'returning'> {
   returning?: string;
 }
 
-/**
- * The primary key a RETURNING write's rows are keyed by — what a dialect without native RETURNING
- * (MySQL) needs to recover them (`src/scp/makesql/mysql-returning.ts`).
- * @internal
- */
-export interface ReturningKey {
-  columns: readonly string[];
-  autoInc: string | null;
-}
-
 /** @internal */
+// @implements CRUD-2, CRUD-4
 export interface InternalUpdateOptions extends Omit<UpdateOptions, 'returning'> {
-  returning?: string;
-  /** The key {@link returning}'s rows are recovered by on MySQL. */
-  returningKey?: ReturningKey;
+  returning?: readonly string[];
 }
 
 /** @internal */
+// @implements CRUD-2, CRUD-4
 export interface InternalDeleteOptions extends Omit<DeleteOptions, 'returning'> {
-  returning?: string;
-  /** The key {@link returning}'s rows are recovered by on MySQL. */
-  returningKey?: ReturningKey;
+  returning?: readonly string[];
 }
 
+// @implements TX-10, TX-7
 export interface TransactionOptions {
+  /** Run the function again after a deadlock, a serialization failure or a connection error (default: true) */
   retryOnError?: boolean;
+  /** Attempts in total (default: 3) */
   retryLimit?: number;
+  /** Milliseconds before the second attempt; each further one waits twice as long (default: 200) */
   retryDuration?: number;
   /** If true, always rollback instead of commit (useful for preview/dry-run) */
   rollbackOnly?: boolean;
-  /** 
-   * Override global useWriterAfterTransaction for this transaction.
-   * If true, subsequent reads will use writer connection for writerStickyDuration.
-   * @default Uses global setting (true by default)
-   */
-  useWriterAfterTransaction?: boolean;
   /**
    * A connection acquired with `DBModel.acquireConnection()`. The transaction runs on it instead of
    * taking a new one, and it is not released after COMMIT or ROLLBACK (the caller that acquired it
    * releases it). A connection error is not retried (the connection cannot be taken again); a
    * deadlock or serialization failure is retried on the same connection after ROLLBACK. Inside an
    * enclosing transaction it must be the enclosing transaction's own connection (else an error).
+   * One of another database is an error.
    */
   connection?: DBConnection;
 }
@@ -344,6 +350,7 @@ export interface TransactionOptions {
  * 
  * @category Types
  */
+// @implements CONF-1, RW-1, RW-2, CONF-3, LIMIT-1
 export interface DBConfigOptions {
   /** Writer database configuration for reader/writer separation */
   writerConfig?: DBConfig;
@@ -353,35 +360,14 @@ export interface DBConfigOptions {
   findHardLimit?: number | null;
   /** Hard limit for hasMany lazy loading - throws if exceeded */
   hasManyHardLimit?: number | null;
-  /**
-   * Keep using writer connection after transaction completes.
-   * Helps avoid stale reads due to replication lag.
-   * @default true
-   */
-  useWriterAfterTransaction?: boolean;
-  /**
-   * Duration (in milliseconds) to keep using writer after transaction.
-   * Only applies when useWriterAfterTransaction is true.
-   * @default 5000
-   */
-  writerStickyDuration?: number;
-}
-
-// ============================================
-// Query Result Types
-// ============================================
-
-export interface QueryExecuteResult {
-  rows: Record<string, unknown>[];
-  rowCount: number;
-  command: string;
 }
 
 // ============================================
 // Logger Interface
 // ============================================
 
-/** @internal */
+/** Receives the library's log messages; pass one as `DBConfigOptions.logger`. */
+// @implements CONF-3
 export interface Logger {
   debug(message: string, ...args: unknown[]): void;
   info(message: string, ...args: unknown[]): void;
@@ -399,6 +385,7 @@ export interface Logger {
  * 
  * @category Types
  */
+// @implements LIMIT-1
 export interface LimitConfig {
   /**
    * Hard limit for find() queries.
@@ -423,12 +410,14 @@ export interface LimitConfig {
  * 
  * @category Errors
  */
+// @implements LIMIT-1
 export class LimitExceededError extends Error {
+  // @implements LIMIT-1
   constructor(
     public readonly limit: number,
     /** 
-     * Number of records returned. For find() with findHardLimit, this is limit+1 
-     * (actual total may be higher). For relation loading, this is the exact count.
+     * Number of records read: a read over its limit stops at limit + 1, a relation too, so
+     * the actual total may be higher.
      */
     public readonly actualCount: number,
     public readonly context: 'find' | 'relation',
@@ -440,13 +429,30 @@ export class LimitExceededError extends Error {
       : `relation '${relationName}' on ${modelName || 'unknown'}`;
     const countMsg = context === 'find'
       ? `more than ${limit}`  // find() uses LIMIT N+1, so we only know it exceeded
-      : `${actualCount}`;     // relation loading fetches N+1, so we know at least this many
+      : `${actualCount}`;     // a relation is read up to N+1 too: at least this many
     super(
       `Query limit exceeded: ${contextMsg} returned ${countMsg} records, ` +
       `but limit is ${limit}. This usually indicates a missing WHERE clause or ` +
       `an N+1 query pattern. Set a higher limit or use pagination.`
     );
     this.name = 'LimitExceededError';
+  }
+
+  // The names `litedbmodel/scp` has for them.
+  /** {@link actualCount} */
+  // @implements LIMIT-1
+  get count(): number {
+    return this.actualCount;
+  }
+  /** {@link modelName} */
+  // @implements LIMIT-1
+  get model(): string | undefined {
+    return this.modelName;
+  }
+  /** {@link relationName} */
+  // @implements LIMIT-1
+  get relation(): string | undefined {
+    return this.relationName;
   }
 }
 
@@ -456,12 +462,14 @@ export class LimitExceededError extends Error {
  *
  * @category Errors
  */
+// @implements TX-2, TX-3, TX-2-1, TX-3-1
 export class TransactionClosedError extends Error {
   /**
    * @param unfinished `true` when the transaction function settled while a query started inside it had not
    *   finished; `false` (default) for a query issued after the function settled.
    * @param options `cause`: the error the function failed with, when it failed while a query was unfinished.
    */
+  // @implements TX-2, TX-3, TX-2-1, TX-3-1
   constructor(unfinished = false, options?: { cause: unknown }) {
     super(
       (unfinished
@@ -475,20 +483,61 @@ export class TransactionClosedError extends Error {
 }
 
 /**
+ * Error thrown when the database undid a transaction whose function caught the failure of a statement and went on.
+ * Nothing the function wrote was saved. The failure is its `cause`; when that one can be retried, so can the transaction.
+ *
+ * @category Errors
+ */
+// @implements TX-13
+export class TransactionRolledBackError extends Error {
+  /** @param savepoint a savepoint would have kept the transaction (PostgreSQL) */
+  // @implements TX-13
+  constructor(cause: unknown, savepoint = false) {
+    super(
+      'The transaction was rolled back: a statement in it failed, and nothing was saved. Let that error leave the transaction' +
+        (savepoint ? ', or run the statement in a savepoint.' : '.'),
+      { cause },
+    );
+    this.name = 'TransactionRolledBackError';
+  }
+}
+
+/**
  * Error thrown when attempting write operations outside a transaction.
  * 
  * @category Errors
  */
+// @implements TX-9
 export class WriteOutsideTransactionError extends Error {
+  /** @param ended the transaction function ended its transaction with a COMMIT or a ROLLBACK of its own */
+  // @implements TX-9
   constructor(
     public readonly operation: string,
-    public readonly modelName?: string
+    public readonly modelName?: string,
+    ended = false
   ) {
     super(
       `Write operation "${operation}"${modelName ? ` on ${modelName}` : ''} requires a transaction. ` +
+      (ended ? 'The function ended its transaction with a COMMIT or a ROLLBACK of its own: open another one. ' : '') +
       `Use DBModel.transaction() to wrap write operations.`
     );
     this.name = 'WriteOutsideTransactionError';
+  }
+}
+
+/**
+ * Error thrown when SQL runs where no request scope holds its connection: outside any request scope,
+ * or in a `Middleware.run` scope whose end is not known (its function returned no Promise, outside an
+ * HTTP request). The message names the line to add.
+ *
+ * @category Errors
+ */
+// @implements REQ-1
+export class SqlOutsideScopeError extends Error {
+  // @implements REQ-1
+  constructor(message: string) {
+    super(message);
+    this.name = 'SqlOutsideScopeError';
   }
 }
 
@@ -497,7 +546,9 @@ export class WriteOutsideTransactionError extends Error {
  * 
  * @category Errors
  */
+// @implements RW-3
 export class WriteInReadOnlyContextError extends Error {
+  // @implements RW-3
   constructor(
     public readonly operation: string,
     public readonly modelName?: string
@@ -511,39 +562,9 @@ export class WriteInReadOnlyContextError extends Error {
 }
 
 // ============================================
-// Column Definition Types
-// ============================================
-
-/**
- * ColumnDefs type - Maps property names to column name strings
- * Used for type-safe column references
- */
-export type ColumnDefs<T> = {
-  readonly [K in keyof T as T[K] extends Function ? never : K]: K & string;
-};
-
-// ============================================
 // Condition Types (re-exported from DBConditions)
 // ============================================
 
 // Note: ConditionValue and ConditionObject are defined in DBConditions.ts
 // and exported from index.ts
 
-// ============================================
-// Model Class Type
-// ============================================
-
-export interface DBModelStatic<T extends DBModelInstance = DBModelInstance> {
-  new (): T;
-  getTableName(): string;
-  getUpdateTableName(): string;
-  getGroupByClause(): string | null;
-}
-
-export interface DBModelInstance {
-  typeCastFromDB(): void;
-  getPkey(): Record<string, unknown> | null;
-  setPkey(key: unknown): void;
-  getPkeyString(): string;
-  getSingleColId(): unknown;
-}

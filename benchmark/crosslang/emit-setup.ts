@@ -33,9 +33,13 @@ import {
   type OrmDialect, type SeedTable,
 } from './orm-domain';
 import { ORM_OP_INPUT, type OrmOpInput } from './contract';
+import { PARENTS } from './parents';
 
+// @implements BENCH-1
 const HERE = dirname(fileURLToPath(import.meta.url));
+// @implements BENCH-1
 const OUT_DIR = join(HERE, '.setup');
+// @implements BENCH-1
 const DIALECTS: OrmDialect[] = ['sqlite', 'mysql', 'postgres'];
 
 /**
@@ -43,9 +47,11 @@ const DIALECTS: OrmDialect[] = ['sqlite', 'mysql', 'postgres'];
  * `max_allowed_packet` and PostgreSQL's parameter-free literal path while cutting the per-op re-seed
  * from ~72,000 statements to ~150.
  */
+// @implements BENCH-1
 const INSERT_BATCH_ROWS = 500;
 
 /** One seed value as a SQL literal. */
+// @implements BENCH-1
 function literal(v: unknown): string {
   if (typeof v === 'number') return String(v);
   if (v === null || v === undefined) return 'NULL';
@@ -53,6 +59,7 @@ function literal(v: unknown): string {
 }
 
 /** One table's rows as literal multi-row INSERTs, `INSERT_BATCH_ROWS` rows per statement. */
+// @implements BENCH-1
 function insertStatements(t: SeedTable): string[] {
   const head = `INSERT INTO ${t.table} (${t.columns.join(', ')}) VALUES `;
   const out: string[] = [];
@@ -63,6 +70,7 @@ function insertStatements(t: SeedTable): string[] {
   return out;
 }
 
+// @implements BENCH-1
 interface SetupDoc {
   readonly dialect: OrmDialect;
   /** The fan-out multiplier this fixture was emitted at (1 = the ORM-vs-ORM bench's own fixture). */
@@ -78,16 +86,37 @@ interface SetupDoc {
    * `{it}` inside a string is the iteration number, the one substitution a cell makes.
    */
   readonly inputs: Record<string, OrmOpInput>;
+  /** The iterations the cells compare the values of besides iteration 0, by operation: those of the fewest and the most parents. */
+  readonly compared: Record<string, readonly number[]>;
   readonly schema: string[]; // drop + create, applied ONCE at open.
   readonly delete: string[]; // empty every table (child→parent), applied before each re-seed.
   readonly insert: string[]; // the canonical fixture as literal INSERTs (+ pg SERIAL fixups).
+  /**
+   * What a write left: a line for each user and each post, read once after a write, outside the timing. The cells compare
+   * its digest. Without the ids, which the database numbers, and the times.
+   */
+  readonly written: string;
 }
 
+// @implements BENCH-1
+function writtenStatement(dialect: OrmDialect): string {
+  const line = (...cells: string[]): string => (dialect === 'mysql' ? `CONVERT(CONCAT(${cells.join(", '|', ")}) USING utf8mb4) COLLATE utf8mb4_bin` : cells.join(" || '|' || "));
+  const text = (column: string): string => `COALESCE(${column}, '<null>')`;
+  const published = `CAST(p.published AS ${dialect === 'mysql' ? 'CHAR' : 'TEXT'})`;
+  return `SELECT ${line("'user'", 'email', text('name'))} AS line FROM benchmark_users UNION ALL ` +
+    `SELECT ${line("'post'", 'p.title', text('p.content'), text(published), 'u.email')} FROM benchmark_posts p JOIN benchmark_users u ON u.id = p.author_id`;
+}
+
+// @implements BENCH-1
 const scale = Number(process.argv[2] ?? '1');
+// @implements BENCH-1
 if (!(scale > 0)) throw new Error(`scale must be a positive number (got ${process.argv[2]})`);
+// @implements BENCH-1
 const shape = scaleSeed(ORM_SEED, scale);
+// @implements BENCH-1
 const tables = seedTables(shape);
 
+// @implements BENCH-1
 mkdirSync(OUT_DIR, { recursive: true });
 for (const dialect of DIALECTS) {
   const inserts = tables.flatMap(insertStatements);
@@ -103,9 +132,11 @@ for (const dialect of DIALECTS) {
     users: shape.users,
     counts: Object.fromEntries(tables.map((t) => [t.table, t.rows.length])),
     inputs: ORM_OP_INPUT,
+    compared: Object.fromEntries(Object.entries(ORM_OP_INPUT).filter(([, input]) => input.parents === PARENTS).map(([op]) => [op, [Math.min(...PARENTS), Math.max(...PARENTS)].map((n) => PARENTS.indexOf(n) + 1)])),
     schema: [...dropStatements(dialect), ...ddl(dialect)],
     delete: deleteStatements(dialect),
     insert: inserts,
+    written: writtenStatement(dialect),
   };
   const path = join(OUT_DIR, `${dialect}.json`);
   writeFileSync(path, JSON.stringify(doc, null, 2) + '\n');

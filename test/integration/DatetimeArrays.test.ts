@@ -13,12 +13,13 @@ const databases = {
 
 afterAll(() => closeAllPools());
 
+// @verifies COL-2-01, COL-8
 it.each(['sqlite', 'postgres', 'mysql'] as const)('%s', async (db) => {
   const [config, type] = databases[db];
   const Base = DBModel.createDBBase(config);
   @model('dta_row')
   class RowModel extends Base {
-    @column.number({ primaryKey: true }) id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
     @column.datetimeArray() times?: (string | null)[];
   }
   const Row = RowModel as typeof RowModel & ColumnsOf<RowModel>;

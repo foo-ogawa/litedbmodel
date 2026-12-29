@@ -5,8 +5,8 @@
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DBModel, model, column, sql, dbCast, dbDynamic, dbIn, dbTupleIn, dbRaw, parentRef, type Conds } from '../../src';
-import { conditionsFor } from '../../src/scp/makesql';
+import { DBModel, model, column, sql, dbCast, dbDynamic, dbIn, dbRaw, parentRef, type Conds } from '../../src';
+import { dbTupleIn } from '../../src/DBValues';
 import { mysqlConfig, pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
 
 /** A statement is built another way while a middleware is registered. */
@@ -96,13 +96,6 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value in a list on %s, 
       [sql`${Word.name} NOT IN (${['x', same]})`],
       [[sql`${Word.name} NOT IN (?)`, [same]]],
     ] as Conds[]) await expect(Word.find(conditions as never)).rejects.toThrow("an object is no value of a column (in 'name ");
-  });
-
-  it('is SQL in the list that MySQL and SQLite take as one JSON parameter', async () => {
-    const params: unknown[] = [];
-    const where = conditionsFor({ name: list }, kind).compile(params);
-    expect(params).toEqual(['x']);
-    expect(await ids(where.replace('?', "'x'"))).toEqual([1, 2]);
   });
 
   // An empty dbIn() is the condition 1 = 0, which MySQL finds equal to nearly every text: every row would be named.

@@ -11,11 +11,11 @@ from pathlib import Path
 
 import pytest
 
-from litedbmodel_runtime import dialect_for
-from litedbmodel_runtime.driver import _build_mysql_reselect, _dollar_to_pyformat, _qmark_to_pyformat
-from litedbmodel_runtime.leaves import render_placeholders, resolve_pg_array_cast
+from litedbmodel_runtime.driver import _dollar_to_pyformat, _qmark_to_pyformat, write_scales
+from litedbmodel_runtime.leaves import render_placeholders
 
 
+# @verifies SQL-1
 def test_placeholder_rewrite_quote_aware():
     # A `?` inside a string literal is NOT a placeholder (mirrors TS renderPlaceholders).
     assert render_placeholders("SELECT '?' AS q WHERE a = ?", "postgres") == "SELECT '?' AS q WHERE a = $1"
@@ -32,20 +32,18 @@ _VECTORS = [
 ]
 
 
+# @verifies SQL-1, CRUD-4
 @pytest.mark.parametrize("text,rendered", _VECTORS)
 def test_placeholder_vectors(text, rendered):
     assert render_placeholders(text, "postgres") == rendered
-    assert dialect_for("postgres").finalize_placeholders(text) == rendered
     assert render_placeholders(text, "mysql") == text
     count = text.count("?") - rendered.count("?")
     # The DB-API paramstyle binds the same placeholders: `%` formatting fails on any other count.
     params = tuple(f"${i + 1}" for i in range(count))
     assert _qmark_to_pyformat(text) % params == rendered
-    # The MySQL RETURNING recovery binds the same placeholders of the write's WHERE.
-    rs = _build_mysql_reselect(f"UPDATE t SET a = '?', b = ? WHERE {text} RETURNING id /*scp:pk=id;ai=*/")
-    assert rs.lock_binds == [("param", i + 1) for i in range(count)]
 
 
+# @verifies SQL-1, SQL-1-2
 @pytest.mark.parametrize(
     "rendered,params,bound",
     [
@@ -58,15 +56,16 @@ def test_numbered_placeholders_are_told_from_text(rendered, params, bound):
     assert _dollar_to_pyformat(rendered) % params == bound
 
 
-@pytest.mark.parametrize(
-    "values, expected",
-    [
-        ([], "text[]"),
-        ([1, 3000000000], "bigint[]"),
-        ([5.0, 1.5], "numeric[]"),
-        ([True], "boolean[]"),
-        (["a"], "text[]"),
-    ],
-)
-def test_a_deferred_array_cast_holds_every_value(values, expected):
-    assert resolve_pg_array_cast("x = ANY(?::@@PG_ARRAY_CAST@@)", values) == f"x = ANY(?::{expected})"
+# @verifies SQL-2
+def test_decimal_list_scales():
+    listed = "SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DECIMAL(65,s) PATH '$')) jt"
+    for values, scale in (
+        ('["1","0.50","1e-3"]', 3),
+        (f'["1{"0" * 39}.{"0" * 30}","2.5000000000","1E+2"]', 1),
+        (f'["0.{"0" * 29}1","5"]', 30),
+    ):
+        assert write_scales(listed, [values]) == listed.replace("65,s", f"65,{scale}")
+    tuples = "JSON_TABLE(?, '$[*]' COLUMNS(c0 DECIMAL(65,s) PATH '$[0]', c1 DECIMAL(65,s) PATH '$[1]')) jt"
+    assert "65,1) PATH '$[0]', c1 DECIMAL(65,2)" in write_scales(tuples, ['[[1,"2.25"],["3.5",4]]'])
+    named = "JSON_TABLE(?, '$[*]' COLUMNS(k DECIMAL(65,s) PATH '$.k')) v"
+    assert "65,1)" in write_scales(named, ['[{"a":"0.123","k":"-7.5"},{"k":8,"a":"x,]"}]'])

@@ -2,21 +2,9 @@
 
 # Class: DBHandler
 
-Defined in: [DBHandler.ts:148](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L148)
+Defined in: [DBHandler.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts)
 
 Database handler - wraps a driver and provides a unified interface.
-
-## Example
-
-```typescript
-// PostgreSQL
-const handler = new DBHandler({ host: 'localhost', port: 5432, database: 'mydb', ... });
-
-// SQLite
-const handler = new DBHandler({ database: './mydb.sqlite', driver: 'sqlite' });
-
-const result = await handler.execute('SELECT * FROM users WHERE id = $1', [1]);
-```
 
 ## Constructors
 
@@ -26,7 +14,7 @@ const result = await handler.execute('SELECT * FROM users WHERE id = $1', [1]);
 new DBHandler(config: DBConfig, options?: DBHandlerOptions): DBHandler;
 ```
 
-Defined in: [DBHandler.ts:154](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L154)
+Defined in: [DBHandler.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts)
 
 #### Parameters
 
@@ -43,7 +31,7 @@ Defined in: [DBHandler.ts:154](https://github.com/foo-ogawa/litedbmodel/blob/mai
 getDriverType(): 'postgres' | 'sqlite' | 'mysql';
 ```
 
-Defined in: [DBHandler.ts:172](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L172)
+Defined in: [DBHandler.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts)
 
 Get the driver type
 
@@ -59,7 +47,7 @@ Get the driver type
 getDriver(): DBDriver;
 ```
 
-Defined in: [DBHandler.ts:179](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L179)
+Defined in: [DBHandler.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts)
 
 Get the underlying driver
 
@@ -72,10 +60,10 @@ Get the underlying driver
 ### execute()
 
 ```ts
-execute(sql: string, params?: unknown[]): Promise<QueryResult>;
+execute(sql: string, params?: unknown[], exact?: boolean): Promise<QueryResult>;
 ```
 
-Defined in: [DBHandler.ts:186](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L186)
+Defined in: [DBHandler.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts)
 
 Execute a SQL query
 
@@ -85,55 +73,7 @@ Execute a SQL query
 | ------ | ------ | ------ |
 | `sql` | `string` |  |
 | `params?` | `unknown[]` | **Default** `[]` |
-
-#### Returns
-
-`Promise<QueryResult>`
-
-***
-
-### executeWrite()
-
-```ts
-executeWrite(sql: string, params?: unknown[]): Promise<QueryResult>;
-```
-
-Defined in: [DBHandler.ts:196](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L196)
-
-Execute a write query (INSERT/UPDATE/DELETE)
-
-#### Parameters
-
-| Parameter | Type | Description |
-| ------ | ------ | ------ |
-| `sql` | `string` |  |
-| `params?` | `unknown[]` | **Default** `[]` |
-
-#### Returns
-
-`Promise<QueryResult>`
-
-***
-
-### executeOnWriter()
-
-```ts
-executeOnWriter(sql: string, params?: unknown[], read?: boolean): Promise<QueryResult>;
-```
-
-Defined in: [DBHandler.ts:208](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L208)
-
-Execute a query on the writer pool (for withWriter context / writer-sticky / writes).
-`read`: the statement is read-only (it runs through the driver's `execute`, which decides whether it
-may be re-sent after a connection error); otherwise it runs through `executeWrite` (never re-sent).
-
-#### Parameters
-
-| Parameter | Type | Description |
-| ------ | ------ | ------ |
-| `sql` | `string` |  |
-| `params?` | `unknown[]` | **Default** `[]` |
-| `read?` | `boolean` | **Default** `false` |
+| `exact?` | `boolean` | **Default** `false` |
 
 #### Returns
 
@@ -147,7 +87,7 @@ may be re-sent after a connection error); otherwise it runs through `executeWrit
 hasWriterPool(): boolean;
 ```
 
-Defined in: [DBHandler.ts:218](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L218)
+Defined in: [DBHandler.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts)
 
 Check if writer pool is configured
 
@@ -163,9 +103,10 @@ Check if writer pool is configured
 getConnection(checkAttempts?: number): Promise<DBConnection>;
 ```
 
-Defined in: [DBHandler.ts:226](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L226)
+Defined in: [DBHandler.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts)
 
-Get a connection from the pool (for transactions). `checkAttempts`: a retry after a connection error
+Get the connection a transaction runs on: the current request's connection, held until release, on a
+driver that keeps request connections; else one from the driver. `checkAttempts`: a retry after a connection error
 takes only a connection that passed a `SELECT 1` probe, trying at most that many.
 
 #### Parameters
@@ -176,29 +117,7 @@ takes only a connection that passed a `SELECT 1` probe, trying at most that many
 
 #### Returns
 
-`Promise<DBConnection>`
-
-***
-
-### withConnection()
-
-```ts
-withConnection(connection: DBConnection): DBHandler;
-```
-
-Defined in: [DBHandler.ts:233](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L233)
-
-Create handler with specific connection (for transaction)
-
-#### Parameters
-
-| Parameter | Type |
-| ------ | ------ |
-| `connection` | `DBConnection` |
-
-#### Returns
-
-`DBHandler`
+`Promise<`[`DBConnection`](../interfaces/DBConnection.md)`>`
 
 ***
 
@@ -208,7 +127,7 @@ Create handler with specific connection (for transaction)
 close(): Promise<void>;
 ```
 
-Defined in: [DBHandler.ts:245](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L245)
+Defined in: [DBHandler.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts)
 
 Close all connections
 
@@ -224,7 +143,7 @@ Close all connections
 setLogger(logger: Logger): void;
 ```
 
-Defined in: [DBHandler.ts:252](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L252)
+Defined in: [DBHandler.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts)
 
 Set logger
 
@@ -232,27 +151,13 @@ Set logger
 
 | Parameter | Type |
 | ------ | ------ |
-| `logger` | `Logger` |
+| `logger` | [`Logger`](../interfaces/Logger.md) |
 
 #### Returns
 
 `void`
 
-***
 
-### getPool()
-
-```ts
-getPool(): unknown;
-```
-
-Defined in: [DBHandler.ts:261](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts#L261)
-
-> **Deprecated** Use driver-specific methods instead
-
-Get the underlying PostgreSQL pool (for backward compatibility)
-
-#### Returns
-
-`unknown`
-
+<!--@embedoc:api_examples name="DBHandler"-->
+<!-- no example -->
+<!--@embedoc:end-->

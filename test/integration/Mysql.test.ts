@@ -7,7 +7,7 @@
 
 import 'reflect-metadata';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { DBModel, model, column, ColumnsOf, closeAllPools } from '../../src';
+import { DBModel, model, column, ColumnsOf, closeAllPools, Middleware } from '../../src';
 import { MysqlDriver } from '../../src/drivers';
 import { mysqlConfig } from '../helpers/setup';
 import type { DBConfig } from '../../src';
@@ -16,9 +16,9 @@ import type { DBConfig } from '../../src';
 // MySQL doesn't have native arrays
 @model('all_types_test')
 class AllTypesModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() int_val?: number | null;
-  @column.number() float_val?: number | null;
+  @column.bigint() id?: bigint;
+  @column.bigint() int_val?: bigint | null;
+  @column.float() float_val?: number | null;
   @column.boolean() bool_val?: boolean | null;
   @column.text() text_val?: string | null;
   @column.text() varchar_val?: string | null;
@@ -75,7 +75,7 @@ const requireMysql = async (): Promise<void> => {
 
 @model('users')
 class User extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.text() name?: string;
   @column.text() email?: string;
   @column.boolean() is_active?: boolean;
@@ -88,20 +88,29 @@ const UserModel = User as typeof User & ColumnsOf<User>;
 
 @model('posts')
 class Post extends DBModel {
-  @column.number() id?: number;
-  @column.number() user_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() user_id?: bigint;
   @column.text() title?: string;
   @column.text() content?: string;
   @column.boolean() published?: boolean;
-  @column.number() view_count?: number;
+  @column.bigint() view_count?: bigint;
 }
 
 const PostModel = Post as typeof Post & ColumnsOf<Post>;
+
+@model('tz_check')
+class TzCheck extends DBModel {
+  @column.bigint() id?: bigint;
+  @column.datetime() ts?: string | null;
+}
+
+const TzCheckModel = TzCheck as typeof TzCheck & ColumnsOf<TzCheck>;
 
 // ============================================
 // Tests
 // ============================================
 
+// @verifies CRUD-1-01, CRUD-3, CRUD-5-01, COL-2-01, CONF-2-01, FR-007-01, COND-3-01
 describe('MySQL Driver', () => {
   beforeAll(async () => {
     // Throws if MySQL is unreachable, which fails every test in this file. The `mysqlAvailable` flag
@@ -125,6 +134,7 @@ describe('MySQL Driver', () => {
   });
 
   describe('Basic CRUD Operations', () => {
+    // @verifies FR-010-01
     it('should create a record', async () => {
       const result = await DBModel.transaction(async () => {
         return await UserModel.create([
@@ -139,6 +149,14 @@ describe('MySQL Driver', () => {
       expect(user.id).toBeDefined();
       expect(user.name).toBe('Alice');
       expect(user.email).toBe('alice_create@example.com');
+    });
+
+    it('a create that breaks a unique key fails with the error of the driver (code ER_DUP_ENTRY)', async () => {
+      const email = 'create_duplicate@example.com';
+      await DBModel.transaction(() => UserModel.create([[UserModel.name, 'First'], [UserModel.email, email]]));
+      const failure = await DBModel.transaction(() => UserModel.create([[UserModel.name, 'Second'], [UserModel.email, email]])).catch((e: unknown) => e);
+      expect(failure).toMatchObject({ code: 'ER_DUP_ENTRY', errno: 1062 });
+      expect((failure as Error).message).toMatch(/^Duplicate entry/);
     });
 
     it('should find records', async () => {
@@ -251,7 +269,7 @@ describe('MySQL Driver', () => {
         ], { returning: true });
       });
 
-      const userId = createResult!.values[0][0] as number;
+      const userId = createResult!.values[0][0] as bigint;
 
       await DBModel.transaction(async () => {
         await UserModel.update(
@@ -272,7 +290,7 @@ describe('MySQL Driver', () => {
         ], { returning: true });
       });
 
-      const userId = createResult!.values[0][0] as number;
+      const userId = createResult!.values[0][0] as bigint;
 
       await DBModel.transaction(async () => {
         await UserModel.delete([[UserModel.id, userId]]);
@@ -314,14 +332,14 @@ describe('MySQL Driver', () => {
           [UserModel.name, 'Author'],
           [UserModel.email, 'author_fk@example.com'],
         ], { returning: true });
-        const uId = userResult!.values[0][0] as number;
+        const uId = userResult!.values[0][0] as bigint;
 
         const postResult = await PostModel.create([
           [PostModel.user_id, uId],
           [PostModel.title, 'Test Post'],
           [PostModel.content, 'Content'],
         ], { returning: true });
-        const pId = postResult!.values[0][0] as number;
+        const pId = postResult!.values[0][0] as bigint;
         return { userId: uId, postId: pId };
       });
 
@@ -473,7 +491,7 @@ describe('MySQL Driver', () => {
           ],
           { returning: true },
         );
-        const [u1, u2] = u!.values.map((v) => Number(v[0]));
+        const [u1, u2] = u!.values.map((v) => v[0] as bigint);
         const p = await PostModel.createMany(
           [
             [[PostModel.user_id, u1], [PostModel.title, 'a'], [PostModel.content, '-']],
@@ -483,7 +501,7 @@ describe('MySQL Driver', () => {
           ],
           { returning: true },
         );
-        return { u1, u2, posts: p!.values.map((v) => Number(v[0])) };
+        return { u1, u2, posts: p!.values.map((v) => v[0] as bigint) };
       });
 
       const result = await DBModel.transaction(() =>
@@ -498,7 +516,7 @@ describe('MySQL Driver', () => {
 
       const changed = (await PostModel.find([[PostModel.content, ['X', 'Y']]])).map((p) => p.id).sort();
       expect(changed).toEqual([ids.posts[0], ids.posts[3]]);
-      expect(result!.values.map((v) => Number(v[0])).sort()).toEqual(changed);
+      expect(result!.values.map((v) => v[0] as bigint).sort()).toEqual(changed);
     });
   });
 
@@ -616,7 +634,7 @@ describe('MySQL Driver', () => {
       expect(result).not.toBeNull();
       const [created] = await AllTypes.findById(result!);
       expect(created.id).toBeDefined();
-      expect(created.int_val).toBe(42); // @column.number() declares the column → JS number (driver plane still BigInt)
+      expect(created.int_val).toBe(42n);
       expect(created.float_val).toBeCloseTo(3.14159, 4);
       expect(created.bool_val).toBe(true);
       expect(created.text_val).toBe('long text content');
@@ -629,7 +647,7 @@ describe('MySQL Driver', () => {
       // Find and verify values are preserved
       const found = await AllTypes.findOne([[AllTypes.id, created.id]]);
       expect(found).not.toBeNull();
-      expect(found!.int_val).toBe(42); // @column.number() declares the column → JS number (driver plane still BigInt)
+      expect(found!.int_val).toBe(42n);
       expect(found!.float_val).toBeCloseTo(3.14159, 4);
       expect(found!.bool_val).toBe(true);
       expect(found!.text_val).toBe('long text content');
@@ -746,7 +764,7 @@ describe('MySQL Driver', () => {
       // Find and verify updated values
       const found = await AllTypes.findOne([[AllTypes.id, created.id]]);
       expect(found).not.toBeNull();
-      expect(found!.int_val).toBe(99); // @column.number() declares the column → JS number (driver plane still BigInt)
+      expect(found!.int_val).toBe(99n);
       expect(found!.float_val).toBeCloseTo(9.99, 2);
       expect(found!.bool_val).toBe(true);
       expect(found!.text_val).toBe('updated text');
@@ -771,7 +789,7 @@ describe('MySQL Driver', () => {
       });
       
       const [created] = await AllTypes.findById(result!);
-      expect(created.int_val).toBe(0); // @column.number() declares the column → JS number (driver plane still BigInt)
+      expect(created.int_val).toBe(0n);
       expect(created.float_val).toBe(0);
       expect(created.bool_val).toBe(false);
       expect(created.text_val).toBe('');
@@ -781,7 +799,7 @@ describe('MySQL Driver', () => {
       // Find and verify
       const found = await AllTypes.findOne([[AllTypes.id, created.id]]);
       expect(found).not.toBeNull();
-      expect(found!.int_val).toBe(0); // @column.number() declares the column → JS number (driver plane still BigInt)
+      expect(found!.int_val).toBe(0n);
       expect(found!.float_val).toBe(0);
       expect(found!.bool_val).toBe(false);
       expect(found!.text_val).toBe('');
@@ -794,7 +812,7 @@ describe('MySQL Driver', () => {
       const trueResult = await DBModel.transaction(async () => {
         return await AllTypes.create([[AllTypes.bool_val, true]], { returning: true });
       });
-      const trueId = trueResult!.values[0][0] as number;
+      const trueId = trueResult!.values[0][0] as bigint;
       const foundTrue = await AllTypes.findOne([[AllTypes.id, trueId]]);
       expect(foundTrue!.bool_val).toBe(true);
 
@@ -802,7 +820,7 @@ describe('MySQL Driver', () => {
       const falseResult = await DBModel.transaction(async () => {
         return await AllTypes.create([[AllTypes.bool_val, false]], { returning: true });
       });
-      const falseId = falseResult!.values[0][0] as number;
+      const falseId = falseResult!.values[0][0] as bigint;
       const foundFalse = await AllTypes.findOne([[AllTypes.id, falseId]]);
       expect(foundFalse!.bool_val).toBe(false);
 
@@ -810,7 +828,7 @@ describe('MySQL Driver', () => {
       const nullResult = await DBModel.transaction(async () => {
         return await AllTypes.create([[AllTypes.bool_val, null]], { returning: true });
       });
-      const nullId = nullResult!.values[0][0] as number;
+      const nullId = nullResult!.values[0][0] as bigint;
       const foundNull = await AllTypes.findOne([[AllTypes.id, nullId]]);
       expect(foundNull!.bool_val).toBeNull();
     });
@@ -821,7 +839,7 @@ describe('MySQL Driver', () => {
       const result1 = await DBModel.transaction(async () => {
         return await AllTypes.create([[AllTypes.timestamp_val, specificDate]], { returning: true });
       });
-      const id1 = result1!.values[0][0] as number;
+      const id1 = result1!.values[0][0] as bigint;
       const found1 = await AllTypes.findOne([[AllTypes.id, id1]]);
       // v2 read contract (issue #9): datetime → TZ-attached string; parse back and compare without
       // milliseconds for MySQL compatibility.
@@ -832,7 +850,7 @@ describe('MySQL Driver', () => {
       const result2 = await DBModel.transaction(async () => {
         return await AllTypes.create([[AllTypes.timestamp_val, null]], { returning: true });
       });
-      const id2 = result2!.values[0][0] as number;
+      const id2 = result2!.values[0][0] as bigint;
       const found2 = await AllTypes.findOne([[AllTypes.id, id2]]);
       expect(found2!.timestamp_val).toBeNull();
     });
@@ -857,5 +875,58 @@ describe('MySQL Driver', () => {
       const plain = await new MysqlDriver({ config: testConfig }).execute(cipherSql);
       expect(plain.rows[0].Value).toBe('');
     });
+  });
+
+  describe('Session time zone', () => {
+    beforeAll(async () => {
+      await DBModel.execute('DROP TABLE IF EXISTS tz_check');
+      await DBModel.execute('CREATE TABLE tz_check (id BIGINT PRIMARY KEY, ts TIMESTAMP NULL)');
+    });
+
+    afterAll(async () => {
+      await DBModel.execute('DROP TABLE IF EXISTS tz_check');
+    });
+
+    it('reads a TIMESTAMP as the session time zone gives it, and a new connection has the server time zone', async () => {
+      // One request scope: every statement below runs on the request's one connection, whose session this test sets.
+      const read = await Middleware.run(async () => {
+        try {
+          await DBModel.execute("SET time_zone = '+00:00'");
+          await DBModel.transaction(() => DBModel.execute("INSERT INTO tz_check VALUES (1, '2026-01-02 03:04:05')"));
+          await DBModel.execute("SET time_zone = '+09:00'");
+          return (await TzCheckModel.find([[TzCheckModel.id, 1]]))[0].ts;
+        } finally {
+          await DBModel.execute('SET time_zone = DEFAULT'); // the connection goes back to the pool with the server time zone
+        }
+      });
+      expect(read).toBe('2026-01-02 12:04:05');
+
+      // A base of its own has pools of its own: its first statement opens a new connection.
+      const Fresh = DBModel.createDBBase(testConfig);
+      const { rows } = await Fresh.execute('SELECT @@session.time_zone = @@global.time_zone AS same');
+      expect(Number(rows[0].same)).toBe(1);
+    });
+  });
+});
+
+// @verifies RAW-2
+describe('DBModel.execute on MySQL', () => {
+  const TABLE = `raw2_matched_${process.pid}`;
+
+  beforeAll(async () => {
+    await requireMysql();
+    await DBModel.execute(`DROP TABLE IF EXISTS ${TABLE}`);
+    await DBModel.execute(`CREATE TABLE ${TABLE} (id INT PRIMARY KEY, name VARCHAR(16))`);
+    await DBModel.execute(`INSERT INTO ${TABLE} VALUES (1, 'same')`);
+  });
+
+  afterAll(async () => {
+    await DBModel.execute(`DROP TABLE IF EXISTS ${TABLE}`);
+    await closeAllPools();
+  });
+
+  it('gives an UPDATE that writes the value a row already holds the number of rows its WHERE matched', async () => {
+    const result = await DBModel.execute(`UPDATE ${TABLE} SET name = ? WHERE id = ?`, ['same', 1]);
+    expect(result.rowCount).toBe(1);
   });
 });

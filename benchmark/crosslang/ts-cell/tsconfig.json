@@ -12,5 +12,5 @@
     "rootDir": "..",
     "outDir": "../../crosslang-build"
   },
-  "include": ["*.ts", "../contract.ts", "../orm-domain.ts", "../emit-setup.ts"]
+  "include": ["*.ts", "../behaviors.ts", "../call.ts", "../contract.ts", "../orm-domain.ts", "../emit-setup.ts"]
 }

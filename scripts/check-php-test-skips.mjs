@@ -75,8 +75,8 @@
  *   - phpunit exiting non-zero for a reason none of the above explains. Unmodelled ⇒ red.
  *
  * Then PHASE 2, at the bottom of this file: the suite is run AGAIN against a database that is NOT THERE,
- * and a leg that PASSES anyway never dialled one. The tests that need no server are named in
- * OFFLINE_CHECKS: they live in a gated FILE but read only the frozen corpus, or run on SQLite in memory.
+ * and a leg that PASSES anyway never dialled one. The tests of a gated FILE that read no database are named in
+ * OFFLINE_CHECKS.
  *
  * Not proven, and it falls GREEN: that a leg asserted anything USEFUL about what it read. A body
  * reduced to a bare connect dials, so it satisfies both phases.
@@ -88,9 +88,12 @@ import { fileURLToPath } from 'node:url';
 import { assertGatesOpen, runOwned, mustHaveStarted, exitProblem, junitTestcases, report, UNREACHABLE } from './run-gate.mjs';
 import { GATES_ENV, readsAGate } from './livedb-gates.mjs';
 
+// @implements CI-1
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+// @implements CI-1
 const PHP_DIR = join(ROOT, 'php');
 /** `<testsuite><directory>` in php/phpunit.xml — the tree phpunit is told to walk. */
+// @implements CI-1
 const TESTS_DIR = 'tests';
 
 /**
@@ -101,6 +104,7 @@ const TESTS_DIR = 'tests';
  * (`conformance.yml` lists it under setup-php `extensions:`; it is built in on the CLI PHP most
  * platforms ship). Raising this is a decision about coverage, not a formality: name the tests and why.
  */
+// @implements CI-1
 const SKIP_BUDGET = 0;
 
 /**
@@ -111,15 +115,40 @@ const SKIP_BUDGET = 0;
  * collected AS a test is stale and red — otherwise it would go on excusing a method that stopped being
  * a provider.
  */
+// @implements CI-1
 const PROVIDERS = [
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::sessionSettings',
+  'LiteDbModel\\Runtime\\Tests\\ValueListsTest::statements',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::servers',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::scopes',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::servers',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRequirementsLiveTest::servers',
   'LiteDbModel\\Runtime\\Tests\\ConnRetryLiveTest::dialects',
-  'LiteDbModel\\Runtime\\Tests\\DynamicWhereTest::nestedNames',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionSettingsLiveTest::servers',
+  'LiteDbModel\\Runtime\\Tests\\ConversionFailuresTest::conversions',
+  'LiteDbModel\\Runtime\\Tests\\FloatKeysLiveTest::databases',
+  'LiteDbModel\\Runtime\\Tests\\HooksCorpusTest::databases',
+  'LiteDbModel\\Runtime\\Tests\\HooksCorpusTest::scenarios',
+  'LiteDbModel\\Runtime\\Tests\\MethodHooksLiveTest::databases',
+  'LiteDbModel\\Runtime\\Tests\\MethodValuesTest::refused',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::liveDrivers',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareTest::rawExecuteRoutingCases',
-  'LiteDbModel\\Runtime\\Tests\\RenderTest::orderByNullsCases',
+  'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::databases',
+  'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::writes',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::certificates',
+  'LiteDbModel\\Runtime\\Tests\\PassthroughLiveTest::databases',
+  'LiteDbModel\\Runtime\\Tests\\PostgresBitLiveTest::ways',
+  'LiteDbModel\\Runtime\\Tests\\PostgresSslLiveTest::mismatches',
+  'LiteDbModel\\Runtime\\Tests\\PostgresSslLiveTest::rootFiles',
+  'LiteDbModel\\Runtime\\Tests\\PostgresTlsLiveTest::modes',
   'LiteDbModel\\Runtime\\Tests\\RenderTest::placeholderVectors',
-  'LiteDbModel\\Runtime\\Tests\\ScalarParamsLiveTest::dialects',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::databases',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::servers',
+  'LiteDbModel\\Runtime\\Tests\\ResultTypesTest::databases',
+  'LiteDbModel\\Runtime\\Tests\\BrokenConnectionsLiveTest::servers',
+  'LiteDbModel\\Runtime\\Tests\\TransactionEndLiveTest::servers',
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::dialects',
+  'LiteDbModel\\Runtime\\Tests\\GivenConnectionTest::drivers',
 ];
 
 /**
@@ -129,32 +158,103 @@ const PROVIDERS = [
  *
  * Derived, not guessed: exactly the tests declared in a `php/tests/**` file that reads a
  * `LITEDBMODEL_*` gate. They cover the 45 testcases that skipped with `LITEDBMODEL_SKIP_LIVE=1` (the
- * count differs because data providers expand one method into several testcases, and because
- * `ConformanceCorpusTest`'s three offline corpus checks live in a gated FILE — the same file-level
+ * count differs because data providers expand one method into several testcases; a gated FILE also brings in its
+ * tests that read no database — the same file-level
  * derivation go uses).
  *
  * Removing a name is a decision about coverage, not a formality: say which test and why.
  */
+// @implements CI-1
 const LIVE_TESTS = [
-  'LiteDbModel\\Runtime\\Tests\\ConformanceCorpusTest::testCorpusCoversBothLiveDialectsWithTheSameCases',
-  'LiteDbModel\\Runtime\\Tests\\ConformanceCorpusTest::testCorpusIsTheSupportedVersion',
-  'LiteDbModel\\Runtime\\Tests\\ConformanceCorpusTest::testEveryVectorNamesAnEndpointTheGeneratedModuleExposes',
-  'LiteDbModel\\Runtime\\Tests\\ConformanceCorpusTest::testLiveDbConformanceAllVectorsPass',
-  'LiteDbModel\\Runtime\\Tests\\ConnRetryLiveTest::testTransactionRetryAfterAdminShutdownCommitsOnce',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testAPersistentConnectionKeepsTheSettingsOfItsConfiguration',
+  'LiteDbModel\\Runtime\\Tests\\PostgresBitLiveTest::testPostgresBitColumnsAreReadAsTheValuesTheyHold',
+  'LiteDbModel\\Runtime\\Tests\\PostgresBitLiveTest::testPostgresBitsOfRawSqlAreTheirDigits',
+  'LiteDbModel\\Runtime\\Tests\\PostgresBitLiveTest::testPostgresBitsThatAreNoNumberFailWhereOneIsDeclared',
+  'LiteDbModel\\Runtime\\Tests\\PostgresBitLiveTest::testTheTypeOfAnIntegerColumnIsNotAskedFor',
+  'LiteDbModel\\Runtime\\Tests\\TextKeysLiveTest::testANumberComparedWithATextIsSentAsTheTextJavaScriptHasOfIt',
+  'LiteDbModel\\Runtime\\Tests\\BrokenConnectionsLiveTest::testAConnectionKeptForTheNextRequestIsNotUsedWhenItBroke',
+  'LiteDbModel\\Runtime\\Tests\\BrokenConnectionsLiveTest::testAConnectionThatBrokeBetweenTwoScopesOfAScriptIsNotTheOneOfTheNext',
+  'LiteDbModel\\Runtime\\Tests\\BrokenConnectionsLiveTest::testAStatementThatIsNotSentAgainFailsOnceAndWritesNothing',
+  'LiteDbModel\\Runtime\\Tests\\CloseAllPoolsLiveTest::testCloseAllPoolsEndsTheSessions_mysql',
+  'LiteDbModel\\Runtime\\Tests\\CloseAllPoolsLiveTest::testCloseAllPoolsEndsTheSessions_postgres',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testADocumentIsReadAsItWasWrittenAndANullInOneIsNoNullOfTheColumn',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testANullInAColumnThatCanHoldOneIsTheNullOfTheLanguage',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testAColumnTheTableDoesNotHaveIsTheNullOfTheLanguageInARowOfARelation',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testAReadWithEveryConditionLeftOutHasNoWhereAndGivesAllTheRows',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testADocumentIsReadAsItWasWrittenAndANullInOneIsNoNullOfTheColumn_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testANullInAColumnThatCanHoldOneIsTheNullOfTheLanguage_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testAColumnTheTableDoesNotHaveIsTheNullOfTheLanguageInARowOfARelation_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testAReadWithEveryConditionLeftOutHasNoWhereAndGivesAllTheRows_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testTheFailureOfANullInAColumnThatHoldsNoneNamesTheColumn_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testAFiberGoesOnInItsTransaction',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testAFiberGoesOnInItsTransaction_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testAFiberOfARequestRunsItsStatements_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testAFiberThatDoesNotStopIsPartOfTheTransactionItWasStartedIn',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testAFiberThatDoesNotStopIsPartOfTheTransactionItWasStartedIn_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testARequestDoesNotJoinThatOfAStoppedFiber_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testARequestThatEndsAroundAStoppedFiberLeavesNothingBehind_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testATransactionDoesNotEndWhileAFiberIsStoppedInOneInside',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testATransactionDoesNotEndWhileAFiberIsStoppedInOneInside_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testNothingRunsInTheTransactionOfAStoppedFiber',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testNothingRunsInTheTransactionOfAStoppedFiber_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testNothingRunsInTheWithWriterOfAStoppedFiber_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testTheTransactionOfAFiberGivenUpIsUndone',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testTheTransactionOfAFiberGivenUpIsUndone_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testTheFailureOfANullInAColumnThatHoldsNoneNamesTheColumn',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRequirementsLiveTest::testAConnectionOfTheApplicationRunsTheCallsAndIsLeftAsItWas',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRequirementsLiveTest::testAConnectionOfTheApplicationRunsTheCallsAndIsLeftAsItWas_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConnRetryLiveTest::testTransactionRetryAfterAdminShutdownCommitsOnce_postgres',
   'LiteDbModel\\Runtime\\Tests\\ConnRetryLiveTest::testTransactionRetryAfterTheConnectionWasKilledCommitsOnce',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testANamedDatabaseOfAnotherDriverTakesItsOwnDialect_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testAScopeThatUsedTheWriterReadsFromItToItsEndAndTheNextStartsOnTheReader_postgres',
   'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testActiveTxPinTakesPrecedenceOverRouting',
   'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testCharsetAppliedAndResetOnMysql',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testKeepAliveMysqlReadsWritesAndReturns',
   'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testKeepAlivePersistent',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testMaxOneKeepsOneConnectionPerPool_mysql',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testMaxOneKeepsOneConnectionPerPool_postgres',
   'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testMultiDbNameRouting',
-  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testQueryTimeoutFiresOnMysqlHeavyQuery',
-  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testQueryTimeoutFiresOnPg',
-  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testReaderWriterSplit',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testMysqlCharsetOfTheConfigurationWinsOverTheConnectionDefault_mysql',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testMysqlConnectionSetupStatementsRunOncePerConnection',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testMysqlTimestampIsReadAsTheServerReturnsItInAnySessionTimeZone',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testMysqlUpdateCountIsTheNumberOfMatchedRows',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testPgSearchPathWithSpacesAndQuotesReachesTheServerAsGiven',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testQueryTimeoutFiresOnAHeavyQuery_mysql',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testQueryTimeoutFires_postgres',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testReaderWriterSplit_postgres',
   'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testSearchPathAppliedAndResetOnPg',
   'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testSessionConfigAppliedInsideRoutedTransactionOnPg',
   'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testSetConfigBuildsWorkingPoolAndCloseAllPools',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testTheIsolationOfDbModelTransactionReachesTheTransaction',
   'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testUnknownConnectionNameIsLoud',
-  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testWithWriterScope',
-  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testWriterStickyAfterCommit',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRoutingLiveTest::testWithWriterScope_postgres',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionSettingsLiveTest::testASettingTheWriterLeavesOutIsThatOfTheMainConfiguration',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionSettingsLiveTest::testAWriteWaitsForTheLockOfTheWriterAsTheMainConfigurationSays_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionSettingsLiveTest::testRequestsUseNoMoreThanOneConnection_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionSettingsLiveTest::testTheLoggerGetsEachStatementTheEndOfEachTransactionAndEachFailure',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionSettingsLiveTest::testTheLoggerGetsEachStatementTheEndOfEachTransactionAndEachFailure_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\EmptyListLiveTest::testACompositeKeyRelationWithNoKeyIsEmpty',
+  'LiteDbModel\\Runtime\\Tests\\EmptyListLiveTest::testAnArrayIsAListWhereverItsColumnIs',
+  'LiteDbModel\\Runtime\\Tests\\EmptyListLiveTest::testAnyOfNoDeclaredTypeTakesAnEmptyListAgainstAnIntegerColumn',
+  'LiteDbModel\\Runtime\\Tests\\EmptyListLiveTest::testTheFunctionsOfTheJsonbOperatorsWithAQuestionMarkRun',
+  'LiteDbModel\\Runtime\\Tests\\FunctionLeavesTest::testTransactionLeafKeepsTheBodyFailure_postgres',
+  'LiteDbModel\\Runtime\\Tests\\FunctionLeavesTest::testTransactionLeafOptionsKeepTheDefaults',
+  'LiteDbModel\\Runtime\\Tests\\FunctionLeavesTest::testTransactionLeafRetriesADeadlockMysql',
+  'LiteDbModel\\Runtime\\Tests\\FunctionLeavesTest::testTransactionLeafRetriesADeadlock_postgres',
+  'LiteDbModel\\Runtime\\Tests\\FloatKeysLiveTest::testEachParentHasTheChildrenOfItsOwnKey',
+  'LiteDbModel\\Runtime\\Tests\\LargeVolumeLiveTest::testALargeNumberOfRowsAndOfValuesOnMysql',
+  'LiteDbModel\\Runtime\\Tests\\LargeVolumeLiveTest::testALargeNumberOfRowsAndOfValuesOnPg',
+  'LiteDbModel\\Runtime\\Tests\\HooksCorpusTest::testAHook',
+  'LiteDbModel\\Runtime\\Tests\\HooksCorpusTest::testAHookOfTheStatementsSeesEachOneOfATransactionWithItsParameters',
+  'LiteDbModel\\Runtime\\Tests\\MethodHooksLiveTest::testAConditionIsNumberedBetweenTheParamsOfTheWhereAndThoseAfterIt',
+  'LiteDbModel\\Runtime\\Tests\\MethodHooksLiveTest::testACreateHookSeesTheModelAndTheNumberOfRowsWritten',
+  'LiteDbModel\\Runtime\\Tests\\MethodHooksLiveTest::testADeleteHookAddsItsConditionToTheWriteAndToTheKeysItReturns',
+  'LiteDbModel\\Runtime\\Tests\\MethodHooksLiveTest::testAFindHookAddsItsConditionToTheLastPartOfAStatementWithParts',
+  'LiteDbModel\\Runtime\\Tests\\MethodHooksLiveTest::testAFindHookAddsItsConditionWhereTheWhereOfTheStatementEnds',
+  'LiteDbModel\\Runtime\\Tests\\MethodHooksLiveTest::testAnUpdateHookAddsItsCondition',
+  'LiteDbModel\\Runtime\\Tests\\MethodHooksLiveTest::testAnUpdateManyHookAddsItsConditionNextToTheDefaultFilter',
+  'LiteDbModel\\Runtime\\Tests\\MethodHooksLiveTest::testTheExecuteHookDoesNotSeeTheReadOfTheKeysOfAWrite',
+  'LiteDbModel\\Runtime\\Tests\\MethodHooksLiveTest::testTheKindHooksDoNotFireOnARelationRead',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::testLoggerRecordsLiveStatement',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::testMiddlewareObservesRuntimeBeginAndCommitOfRealTransaction',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::testMiddlewareObservesRuntimeBeginAndRollbackOnError',
@@ -162,26 +262,107 @@ const LIVE_TESTS = [
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::testRawExecuteAndRawQueryThroughLiveSeam',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::testRedProofUnregisteredDoesNotObserveTxControl',
   'LiteDbModel\\Runtime\\Tests\\MiddlewareLiveTest::testRedProofUnregisteredIsBytePassthrough',
-  'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testAListKeepsEveryNumber',
+  'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testABatchAndAListKeepEveryDigit',
+  'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testABatchWithNanOrAnInfinityFails',
+  'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testABitColumnHoldsTheIntegerEveryStatementGivesIt_mysql',
+  'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testACallTakesAnInteger_mysql',
+  'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testAnIntegerOfAComparisonIsNotEqualToATextWithoutOne_mysql',
+  'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testAnIntegerATableMadeInTheStatementComparesIsATextThere_mysql',
+  'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testAFractionKeepsEveryDigit',
+  'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testMySqlWritesAFalseThatABitColumnTakes',
+  'LiteDbModel\\Runtime\\Tests\\MysqlNumbersLiveTest::testMySqlWritesAnIntegerThatABitColumnTakes',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testADeleteReturningOfAnotherNumberOfRowsThanReadFails_mysql',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testADeleteReturningOfTheApplicationGivesTheRowsItDeleted',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testAKeyOnlyReturningReadsNothingBack',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testANegativeInsertIdIsTheSavedId',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testAnUpdateOfTheSameValuesReturnsTheRowsItMatched',
   'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testBatchReturningComparesBigintKeysAsTheWriteDid',
-  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testBatchReturningPastThePlaceholderLimit',
   'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testBulkAutoIncReturnsOnlyItsOwnRows',
-  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testCompositeDecimalAndTextKeysNameNoNeighbour',
   'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testCompositeKeyMatchesEveryColumn',
   'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testDeleteReturnsOnlyTheRowsItDeleted',
   'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testInsertIgnoreReturnsOnlyTheInsertedRow',
-  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testMultiRowValuesReturningNamesTheWrittenKeys',
-  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testReselectIsNarrowedByTheKindOfTheKeyValues',
-  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testReturningAnIntegerKeyAtTwoToThe53',
-  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testReturningDateKeysWrittenAsDigits',
-  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testReturningKeepsNumberShapedTextKeys',
-  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testReturningNamesCompositeNumberShapedKeys',
-  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testReturningNamesNeighbouringDecimalKeysExactly',
-  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testReturningNamesNumberShapedLabels',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testTheInsertIdIsTheSavedId',
   'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testUpdateReturnsTheRowsItUpdated',
-  'LiteDbModel\\Runtime\\Tests\\ScalarParamsLiveTest::testAScalarIsStoredAsItIs',
-  'LiteDbModel\\Runtime\\Tests\\ScalarParamsLiveTest::testAScalarIsStoredAsItIsOnSqlite',
-  'LiteDbModel\\Runtime\\Tests\\ScalarParamsLiveTest::testTheTextOfAFloatIsOfNoSetting',
+  'LiteDbModel\\Runtime\\Tests\\MysqlReturningLiveTest::testWriteReturningSqlRunsTheKeysItIsGiven',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::testAClientKeyWithoutItsCertificateIsRefused',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::testAWriterTakesWhatWriterConfigLeavesOut',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::testAnEmptyServerPublicKeyIsRefused',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::testNoTlsSettingIsIgnored_mysql',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::testPublicKeyRetrievalCannotBeRefusedWithoutTlsOrAKey',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::testSetConfigReadsTheMysqlFields',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::testTheConfiguredServerPublicKeyEncryptsThePassword',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::testTheNameCannotBeLeftUncheckedAlone',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::testTlsChecksTheCertificate',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::testTlsClientCertificate',
+  'LiteDbModel\\Runtime\\Tests\\PassthroughLiveTest::testABytesColumnOfNoTypeReadsAsBase64OnPostgres',
+  'LiteDbModel\\Runtime\\Tests\\PassthroughLiveTest::testAPassthroughColumnReadsAsText',
+  'LiteDbModel\\Runtime\\Tests\\PassthroughLiveTest::testATimeColumnReadsAsTheDatabasesText',
+  'LiteDbModel\\Runtime\\Tests\\PassthroughLiveTest::testAWriteThatReturnsItsKeysReadsAPassthroughKeyAsText',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAFailureOnMysqlHoldsNeitherTheStatementNorItsValues',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testARowReadWithForShareIsSharedWithAnotherReadAndAWriteOfItWaits',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testASelectWithIntoReachesTheWriter',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAWriteReturnsNothingUnlessItIsAsked',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testRawSqlReachesTheReaderWhenItHasTheFormOfAReadAndTheWriterWhenItMayWrite',
+  'LiteDbModel\\Runtime\\Tests\\PostgresSslLiveTest::testPhpPostgresSslConnectsOverTlsOnly_postgres',
+  'LiteDbModel\\Runtime\\Tests\\PostgresSslLiveTest::testPhpPostgresSslChecksTheCertificateAndTheName_postgres',
+  'LiteDbModel\\Runtime\\Tests\\PostgresSslLiveTest::testPhpPostgresSslWithoutACaChecksAgainstTheRootsOfTheEnvironment_postgres',
+  'LiteDbModel\\Runtime\\Tests\\PostgresSslLiveTest::testPhpPostgresSslOnlyFalseTurnsACheckOff_postgres',
+  'LiteDbModel\\Runtime\\Tests\\PostgresSslLiveTest::testPhpPostgresSslComesBeforePgsslmode_postgres',
+  'LiteDbModel\\Runtime\\Tests\\PostgresSslLiveTest::testPhpPostgresSslWriterConfigTakesIt_postgres',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testADeadlockIsTriedTheTimesThatAreSetAndItsFailureIsGiven',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testADuplicateKeyIsNotTriedAgain',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAWriteWhoseConnectionIsLostIsNotSentAgain',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAProcedureThatSavedAPartAndFailedIsNotCalledAgain',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testARowReadAgainIsAsItIsNow',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testARelationIsAsItIsNowWhenItIsReadAgain',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testARowReadWithForUpdateIsLockedUntilTheTransactionEnds',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testRawSqlSetsAndReleasesASavepointOnMysql',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAMiddlewareIsGivenTheWriteMysqlIsSentWithoutReturning',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testALockIsRefusedAtOnceInATransactionThatHasRead_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAConnectionThatBrokeBeforeTheBeginIsReplacedAndOneThatBreaksLaterIsNot',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAConnectionThatWasGivenIsNotReplacedWhenItBreaks',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testATransactionWhoseGivenConnectionBreaksFailsAndRunsOnNoOther',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testTextGoesInUtf8WhateverEncodingTheDatabaseGivesItsClients',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAFailureHandledBeforeACommitOfItsOwnIsToldThatNothingWasSaved',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testARollbackToASavepointOfItsOwnLeavesTheTransactionOpen',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAWriteOutsideATransactionFailsAndSendsNothing',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAnotherConnectionSeesTheRowsOfATransactionFromItsCommitOn',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testOnceTheWriterWasUsedTheReadsOfTheRequestGoToIt',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testSqlWrittenByHandRunsAsAPartOfTheTransactionItIsIn',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testTheReadsGoOnWhileColumnsAreAddedAndDropped',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testTheRelationsTheTransactionsAndTheRawSqlOfARequestUseOneConnection',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testTheStatementAHookAndTheLoggerAreGivenIsTheOneTheDatabaseGets',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testTheWritesOfAnInnerTransactionGoWhenTheOuterOneFails',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testTwoRequestsAtTheSameTimeAreApart',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAWriteAmongTheReadsThatGoToTheWriterFailsAndSendsNothing',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAWriteAndTheReadsOfWhatItWroteGoToTheWriterInTheTransaction',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testWithRollbackOnlyTheValueIsGivenAndNoWriteIsKept',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testARequestOfAWebServerIsAScope',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testSqlOutsideARequestIsAnErrorAndATransactionIsARequestOfItsOwn',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testTwoDatabasesHaveConnectionsAndTransactionsOfTheirOwn',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testARelationToAModelOfAnotherDatabaseGivesItsRows',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testARelationToATableOfAnotherSchemaAndToOneOfAnotherDatabaseGivesItsRows',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testARelationThatFailsIsReadAgainByTheNextUse',
+  'LiteDbModel\\Runtime\\Tests\\BrokenConnectionsLiveTest::testAConnectionIsUsedAgainAfterAStatementOverItsTimeFailed',
+  'LiteDbModel\\Runtime\\Tests\\BrokenConnectionsLiveTest::testAConnectionThatBrokeInATransactionTakesTheTransactionWithIt',
+  'LiteDbModel\\Runtime\\Tests\\TransactionEndLiveTest::testACommitThatAMiddlewareDoesNotPassOnIsNoSuccess',
+  'LiteDbModel\\Runtime\\Tests\\TransactionEndLiveTest::testACommitThatAMiddlewareDoesNotPassOnIsNoSuccess_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\TransactionEndLiveTest::testAStatementAfterTheEndOfItsTransactionFailsAndIsNotSent',
+  'LiteDbModel\\Runtime\\Tests\\TransactionEndLiveTest::testAStatementAfterTheEndOfItsTransactionFailsAndIsNotSent_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAFunctionThatSavedAPartAndHandledADeadlockAfterItIsNotRunAgain',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAFunctionThatSavedItsWritesItselfIsNotRunAgain',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAGeneratedReadKeepsEachValueUnderItsNameWhenTheColumnsMove',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAfterAnEndOfItsOwnTheFunctionWritesInNoTransactionButTheNextOne',
+  'LiteDbModel\\Runtime\\Tests\\PostgresTlsLiveTest::testTheConnectionFollowsPgsslmode',
+  'LiteDbModel\\Runtime\\Tests\\TextKeysLiveTest::testAStatementWithNumberedPlaceholdersTakesItsValuesByNumber',
+  'LiteDbModel\\Runtime\\Tests\\TextKeysLiveTest::testTextColumnsAreKeysAndValues',
+  'LiteDbModel\\Runtime\\Tests\\TransactionControlMiddlewareLiveTest::testWhatAMiddlewareDoesWithAStatementOfTheTransactionMysql',
+  'LiteDbModel\\Runtime\\Tests\\TransactionControlMiddlewareLiveTest::testWhatAMiddlewareDoesWithAStatementOfTheTransactionPostgres',
+  'LiteDbModel\\Runtime\\Tests\\TransactionControlMiddlewareLiveTest::testWhatAMiddlewareDoesWithAStatementOfTheTransactionSqlite',
+  'LiteDbModel\\Runtime\\Tests\\TransactionRolledBackLiveTest::testMysqlDeadlockFailsSavesNothingAndTheConnectionGoesOn',
+  'LiteDbModel\\Runtime\\Tests\\TransactionRolledBackLiveTest::testPostgresCommitAnsweredRollbackFailsAndSavesNothing',
+  'LiteDbModel\\Runtime\\Tests\\TransactionRolledBackLiveTest::testSqliteStatementThatEndedTheTransactionFailsAndSavesNothing',
+  'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::testANestedFailureTheOuterCatchesKeepsTheInnerRows',
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::testGuardLive',
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::testIsolationBehaviorLive',
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::testIsolationSqlEmittedLive',
@@ -190,6 +371,32 @@ const LIVE_TESTS = [
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::testMysqlRetryOnRealDeadlock',
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::testNestedLive',
   'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::testPgRetryOnRealSerializationFailure',
+  'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::testSqliteANestedFailureTheOuterCatchesKeepsTheInnerRows',
+  'LiteDbModel\\Runtime\\Tests\\UserConnectionLiveTest::testAStatementThatFailedRunsAgain',
+  'LiteDbModel\\Runtime\\Tests\\UserConnectionLiveTest::testFalseBindsOnPostgres',
+  'LiteDbModel\\Runtime\\Tests\\UserConnectionLiveTest::testPlaceholderNumbersAndTheApplicationsTransaction',
+  'LiteDbModel\\Runtime\\Tests\\UserConnectionLiveTest::testSqliteReadFailingPartWayIsThrown',
+  'LiteDbModel\\Runtime\\Tests\\UserConnectionLiveTest::testTheConnectionOfLiveDbPostgresTakesNumberedPlaceholders',
+  'LiteDbModel\\Runtime\\Tests\\UserConnectionLiveTest::testValuesAreBoundAndFailuresThrown_mysql',
+  'LiteDbModel\\Runtime\\Tests\\UserConnectionLiveTest::testValuesAreBoundAndFailuresThrown_postgres',
+  'LiteDbModel\\Runtime\\Tests\\UserConnectionLiveTest::testValuesAreBoundAndFailuresThrown_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\GivenConnectionTest::testAConnectionErrorOnAConnectionGivenIsNotRetried',
+  'LiteDbModel\\Runtime\\Tests\\GivenConnectionTest::testAConnectionOfAnotherDatabaseIsRefused',
+  'LiteDbModel\\Runtime\\Tests\\GivenConnectionTest::testATransactionRunsOnAConnectionTheApplicationOpened',
+  'LiteDbModel\\Runtime\\Tests\\GivenConnectionTest::testATransactionRunsOnTheConnectionAcquired',
+  'LiteDbModel\\Runtime\\Tests\\GivenConnectionTest::testInsideATransactionTheConnectionIsThatOfTheTransaction',
+  'LiteDbModel\\Runtime\\Tests\\GivenConnectionTest::testThePdoOfADatabase',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testAConnectionLostAtTheCommitIsNotTriedAgain',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testADatabaseARequestDoesNotUseIsNotConnectedTo',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testATransactionAfterABeginOfTheApplicationIsNotBegunAndThatTransactionStays',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testATransactionOfAnotherDatabaseEndsByItself',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testARequestKeepsTheNamesOfItsFirstRead_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testATransactionReadsTheColumnsOfItsTime_postgres',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testATransactionTheApplicationLeftOpenEndsWithItsRequest',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testTheRelationsTheTransactionsAndTheRawSqlUseOneConnection_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testTwoReadsOfARequestHaveTheColumnsOfTheirTime_mysql',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testTheConnectionOfARequestIsFreeAfterItsEnd',
+  'LiteDbModel\\Runtime\\Tests\\PassthroughLiveTest::testTheBytesOfAColumnAreBase64WhereverItComesFromOnMysql',
 ];
 
 /**
@@ -208,6 +415,7 @@ const LIVE_TESTS = [
  * earlier file's iteration, and reflection attributes it to its OWN `getFileName()`, so nothing is
  * lost by not re-declaring it.
  */
+// @implements CI-1
 const REFLECT = `
 require "vendor/autoload.php";
 $out = [];
@@ -239,18 +447,22 @@ foreach ($files as $file) {
 echo json_encode($out);
 `;
 
+// @implements CI-1
 const enumeration = mustHaveStarted(
   await runOwned('php', ['-r', REFLECT, TESTS_DIR], { cwd: PHP_DIR }),
   'php -r <reflection walk>',
 );
+// @implements CI-1
 if (enumeration.exit !== 0) {
   console.error(
     `\n❌ the reflection walk of php/${TESTS_DIR} exited ${enumeration.exit} — nothing below can be checked against a tree it failed to read.`,
   );
   process.exit(1);
 }
+// @implements CI-1
 const reflected = JSON.parse(enumeration.stdout);
 /** `<Class>::<method>` → the file declaring it, for the `test*`-prefixed methods phpunit collects. */
+// @implements CI-1
 const declared = new Map(reflected.filter(([, , , prefixed]) => prefixed).map(([label, file]) => [label, file]));
 /**
  * Every public method a TestCase SUBCLASS declares, prefixed or not — what closes the rename hole.
@@ -262,22 +474,30 @@ const declared = new Map(reflected.filter(([, , , prefixed]) => prefixed).map(([
  * phpunit or is named in {@link PROVIDERS}", and `testRenderAllFragmentsPresent` →
  * `renderAllFragmentsPresent` becomes red instead of silent.
  */
+// @implements CI-1
 const collectible = reflected.filter(([, , isTestCase]) => isTestCase).map(([label]) => label);
 /** Live legs as the TREE has them now, for the bidirectional check against `LIVE_TESTS`. */
+// @implements CI-1
 const liveInTree = new Set(
   [...declared].filter(([, file]) => readsAGate(readFileSync(file, 'utf8'))).map(([label]) => label),
 );
 
+// @implements CI-1
 assertGatesOpen('php');
 
+// @implements CI-1
 const junit = join(mkdtempSync(join(tmpdir(), 'litedbmodel-phpunit-')), 'junit.xml');
+// @implements CI-1
 const label = './vendor/bin/phpunit';
+// @implements CI-1
 const run = mustHaveStarted(
-  await runOwned('./vendor/bin/phpunit', [`--log-junit=${junit}`], { cwd: PHP_DIR, stdout: 'inherit' }),
+  await runOwned('php', ['-d', 'zend.assertions=1', './vendor/bin/phpunit', '--do-not-cache-result', `--log-junit=${junit}`], { cwd: PHP_DIR, stdout: 'inherit' }),
   label,
 );
 
+// @implements CI-1
 const problems = [];
+// @implements CI-1
 if (!existsSync(junit)) {
   problems.push(
     `phpunit wrote no junit report — it never got as far as collecting, so the run reported nothing at all. (exit ${run.exit})`,
@@ -289,27 +509,39 @@ if (!existsSync(junit)) {
 // (`testFoo with data set "postgres"`), which is ONE method reported as several testcases. PHPUnit
 // writes a bare `<skipped/>` with no message, so a skip's REASON is not available here — the tests
 // are NAMED instead.
+// @implements CI-1
 const cases = junitTestcases(readFileSync(junit, 'utf8')).map(({ attributes, outcome }) => ({
   label: `${attributes.class ?? ''}::${(attributes.name ?? '').replace(/ with data set .*$/, '')}`,
   outcome,
 }));
 
+// @implements CI-1
 const verdicts = new Set(cases.map((c) => c.label));
+// @implements CI-1
 const counted = (outcome) => cases.filter((c) => c.outcome === outcome);
+// @implements CI-1
 const [passed, failed, errored, skipped] = [counted('passed'), counted('failed'), counted('error'), counted('skipped')];
+// @implements CI-1
 const named = (rows) => [...new Set(rows.map((c) => `      ${c.label}`))].join('\n');
+// @implements CI-1
 const list = (names) => names.map((n) => `      ${n}`).join('\n');
 
+// @implements CI-1
 const neverRan = [...declared.keys()].filter((l) => !verdicts.has(l)).sort();
+// @implements CI-1
 const unscanned = [...verdicts].filter((l) => !declared.has(l)).sort();
+// @implements CI-1
 const liveGone = LIVE_TESTS.filter((n) => !liveInTree.has(n));
+// @implements CI-1
 const liveUnlisted = [...liveInTree].filter((n) => !LIVE_TESTS.includes(n)).sort();
 
+// @implements CI-1
 console.log(
   `phpunit: ${passed.length} passed, ${failed.length} failed, ${errored.length} errored, ${skipped.length} skipped ` +
     `(${cases.length} testcases from ${declared.size} declared tests)`,
 );
 
+// @implements CI-1
 if (failed.length > 0) problems.push(`${failed.length} php testcase(s) FAILED:\n` + named(failed));
 if (errored.length > 0) {
   problems.push(
@@ -338,7 +570,9 @@ if (neverRan.length > 0) {
       `      like this.`,
   );
 }
+// @implements CI-1
 const uncollected = collectible.filter((l) => !verdicts.has(l) && !PROVIDERS.includes(l));
+// @implements CI-1
 if (uncollected.length > 0) {
   problems.push(
     `${uncollected.length} public method(s) of a TestCase subclass were NOT COLLECTED by phpunit and are not named in PROVIDERS:\n` +
@@ -348,7 +582,9 @@ if (uncollected.length > 0) {
       `      and a prefix-based walk stops seeing it, both at once, so nothing else says a word.`,
   );
 }
+// @implements CI-1
 const staleProviders = PROVIDERS.filter((l) => !collectible.includes(l) || verdicts.has(l));
+// @implements CI-1
 if (staleProviders.length > 0) {
   problems.push(
     `${staleProviders.length} entry/entries in PROVIDERS no longer describe a data provider — the method is gone, is no longer declared by a TestCase subclass, or is now COLLECTED as a test:\n` +
@@ -386,26 +622,55 @@ exitProblem(run, label, problems);
 // against a database that is NOT THERE, with the gates still open, and a leg that PASSES anyway never
 // touched a server.
 //
-// Every test in LIVE_TESTS fails on a refused connection but the ones below. They are in LIVE_TESTS
-// because they live in a gated FILE (the same file-level derivation go uses), but they need no server:
-// they read the frozen corpus and the generated module, or run on SQLite in memory.
-// They are named here rather than dropped from LIVE_TESTS, so that deleting one is still loud.
+// A test of a gated FILE that reads no database is in LIVE_TESTS by the same file-level derivation go uses; it is
+// named here rather than dropped from LIVE_TESTS, so that deleting one is still loud.
+// @implements CI-1
 const OFFLINE_CHECKS = [
-  'LiteDbModel\\Runtime\\Tests\\ConformanceCorpusTest::testCorpusCoversBothLiveDialectsWithTheSameCases',
-  'LiteDbModel\\Runtime\\Tests\\ConformanceCorpusTest::testCorpusIsTheSupportedVersion',
-  'LiteDbModel\\Runtime\\Tests\\ConformanceCorpusTest::testEveryVectorNamesAnEndpointTheGeneratedModuleExposes',
-  'LiteDbModel\\Runtime\\Tests\\ScalarParamsLiveTest::testAScalarIsStoredAsItIsOnSqlite',
-  'LiteDbModel\\Runtime\\Tests\\ScalarParamsLiveTest::testTheTextOfAFloatIsOfNoSetting',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testALockIsRefusedAtOnceInATransactionThatHasRead_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\UserConnectionLiveTest::testValuesAreBoundAndFailuresThrown_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionRequirementsLiveTest::testAConnectionOfTheApplicationRunsTheCallsAndIsLeftAsItWas_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testADocumentIsReadAsItWasWrittenAndANullInOneIsNoNullOfTheColumn_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testANullInAColumnThatCanHoldOneIsTheNullOfTheLanguage_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testAColumnTheTableDoesNotHaveIsTheNullOfTheLanguageInARowOfARelation_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testAReadWithEveryConditionLeftOutHasNoWhereAndGivesAllTheRows_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ColumnRequirementsLiveTest::testTheFailureOfANullInAColumnThatHoldsNoneNamesTheColumn_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testAFiberGoesOnInItsTransaction_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testAFiberOfARequestRunsItsStatements_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testAFiberThatDoesNotStopIsPartOfTheTransactionItWasStartedIn_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testARequestDoesNotJoinThatOfAStoppedFiber_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testARequestThatEndsAroundAStoppedFiberLeavesNothingBehind_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testATransactionDoesNotEndWhileAFiberIsStoppedInOneInside_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testNothingRunsInTheTransactionOfAStoppedFiber_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testNothingRunsInTheWithWriterOfAStoppedFiber_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConcurrentFiberLiveTest::testTheTransactionOfAFiberGivenUpIsUndone_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionSettingsLiveTest::testAWriteWaitsForTheLockOfTheWriterAsTheMainConfigurationSays_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionSettingsLiveTest::testRequestsUseNoMoreThanOneConnection_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\ConnectionSettingsLiveTest::testTheLoggerGetsEachStatementTheEndOfEachTransactionAndEachFailure_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\FunctionLeavesTest::testTransactionLeafOptionsKeepTheDefaults',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::testAClientKeyWithoutItsCertificateIsRefused',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::testAnEmptyServerPublicKeyIsRefused',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::testPublicKeyRetrievalCannotBeRefusedWithoutTlsOrAKey',
+  'LiteDbModel\\Runtime\\Tests\\MysqlTlsLiveTest::testTheNameCannotBeLeftUncheckedAlone',
+  'LiteDbModel\\Runtime\\Tests\\TransactionControlMiddlewareLiveTest::testWhatAMiddlewareDoesWithAStatementOfTheTransactionSqlite',
+  'LiteDbModel\\Runtime\\Tests\\TransactionEndLiveTest::testACommitThatAMiddlewareDoesNotPassOnIsNoSuccess_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\TransactionEndLiveTest::testAStatementAfterTheEndOfItsTransactionFailsAndIsNotSent_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\TransactionRolledBackLiveTest::testSqliteStatementThatEndedTheTransactionFailsAndSavesNothing',
+  'LiteDbModel\\Runtime\\Tests\\TxBoundaryLiveTest::testSqliteANestedFailureTheOuterCatchesKeepsTheInnerRows',
+  'LiteDbModel\\Runtime\\Tests\\UserConnectionLiveTest::testSqliteReadFailingPartWayIsThrown',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testTheRelationsTheTransactionsAndTheRawSqlUseOneConnection_sqlite',
+  'LiteDbModel\\Runtime\\Tests\\RequestRequirementsLiveTest::testARequestKeepsTheNamesOfItsFirstRead_sqlite',
 ];
+// @implements CI-1
 if (problems.length === 0) {
   const out = join(mkdtempSync(join(tmpdir(), 'litedbmodel-phpunit-p2-')), 'junit.xml');
   const p2 = mustHaveStarted(
-    await runOwned('./vendor/bin/phpunit', [`--log-junit=${out}`], { cwd: PHP_DIR, stdout: 'inherit', env: UNREACHABLE }),
+    await runOwned('php', ['-d', 'zend.assertions=1', './vendor/bin/phpunit', '--do-not-cache-result', `--log-junit=${out}`], { cwd: PHP_DIR, stdout: 'inherit', env: UNREACHABLE }),
     `${label} (unreachable database)`,
   );
   const verdicts = new Map();
   if (existsSync(out)) {
     for (const { attributes, outcome } of junitTestcases(readFileSync(out, 'utf8'))) {
+      if (/ with data set \S*\bsqlite\b/.test(attributes.name ?? '')) continue; // SQLite has no server to be without
       const l = `${attributes.class ?? ''}::${(attributes.name ?? '').replace(/ with data set .*$/, '')}`;
       // A method expanded by a data provider reports several times; ONE passing testcase is enough to
       // say the method can pass with no server behind it.
@@ -444,6 +709,7 @@ if (problems.length === 0) {
   console.log(`phase 2: ${dialling.length} live leg(s) re-run against ${UNREACHABLE.TEST_DB_HOST}:${UNREACHABLE.TEST_DB_PORT}, none passed (${OFFLINE_CHECKS.length} offline checks excepted)`);
 }
 
+// @implements CI-1
 report(
   problems,
   `✅ the live-DB gates ${GATES_ENV} declares were OPEN in this process before phpunit started — including\n` +

@@ -14,7 +14,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
 
   @model(WORDS)
   class WordModel extends Base {
-    @column.custom((value) => value, (value) => value, { primaryKey: true }) id?: string;
+    @column.passthrough({ primaryKey: true }) id?: string;
     @column.text() name?: string;
     @column.json<object>() doc?: object;
   }

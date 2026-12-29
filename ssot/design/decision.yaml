@@ -1,0 +1,726 @@
+id: MODEL-3-1
+title: Filter columns are not qualified
+statement: >-
+  The columns of a `filter` are written without the table name, because `updateMany` and a composite-key `findById` give the
+  table an alias.
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [postgresql, mysql, sqlite]
+refinesTargets: [MODEL-3]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
+- {kind: record, ref: README.md@a93f47ca, note: 'Model Options: filter columns are not qualified'}
+---
+id: COL-2-1
+title: Decimals on SQLite
+statement: >-
+  SQLite stores no fixed-precision type, so a `decimal()` column reads back the text of the number SQLite holds, which may be rounded.
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [sqlite]
+refinesTargets: [COL-2]
+values:
+- {subject: column.decimal, property: maps-to, value: string, language: ts, dialect: sqlite}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
+- {kind: record, ref: README.md@a93f47ca, note: 'Declared Types: SQLite has no fixed-precision type'}
+---
+id: SQL-1-1
+title: JSONB operators with a question mark
+statement: >-
+  The PostgreSQL JSONB operators `?`, `?|` and `?&` cannot be told apart from a placeholder; a statement calls `jsonb_exists`,
+  `jsonb_exists_any` and `jsonb_exists_all` instead.
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [postgresql]
+refinesTargets: [SQL-1]
+basis:
+- {kind: record, ref: README.md@a93f47ca, note: 'sql Tagged Template: JSONB operators'}
+---
+id: TX-7-1
+title: A given connection inside an enclosing transaction
+statement: >-
+  Inside an enclosing transaction of the same base, the `connection` given must be the connection of the enclosing transaction,
+  which the inner one then joins; any other connection is an error.
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [postgresql, mysql, sqlite]
+refinesTargets: [TX-7]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
+- {kind: record, ref: README.md@a93f47ca, note: Transactions on an acquired connection}
+---
+id: TX-8-1
+title: A backend ended by the server is a connection error
+statement: >-
+  A PostgreSQL backend ended by the server (SQLSTATE `57P01`: `pg_terminate_backend`, a shutdown or a failover) is a connection
+  error and is retried as one.
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [postgresql]
+refinesTargets: [TX-8]
+basis:
+- {kind: record, ref: README.md@a93f47ca, note: 'Retry on connection errors: 57P01'}
+---
+id: GEN-5-1
+title: Returned keys read as rows of their declared types
+statement: >-
+  The keys a generated write returns are read from the database as rows of the key columns in the types the model declares, as any row
+  is, and the `values` of the `PkeyResult` are made of those rows. This is one step more than reading them into `values` at once. It is
+  there because a method may go on with the keys, and each then needs its type. What the step takes was measured on 1,000 rows, and is
+  within the spread of the measurement: 52 µs in Python, 41 µs in PHP, 2.4 µs in TypeScript, and no difference in Go. It was not
+  measured in Rust.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [GEN-5]
+basis:
+- {kind: decision, ref: '2026-12-28 12:58 JST', note: 'the step stays: what it takes is within the spread, the line that was set before it was measured'}
+---
+id: GEN-12-2
+title: Columns of a type without a declaration on PostgreSQL
+statement: >-
+  On PostgreSQL, a column read without a declared type, as in raw SQL, is read as the text of the database in Go, Python and PHP, and in
+  Rust for the scalar types, `inet`, `cidr`, `macaddr`, `interval`, `bit`, `hstore` and the ranges; in Rust a geometric type, a multirange
+  and any other type of which the driver gives no text fails with an error naming the column, which the SQL avoids with `::text`. A
+  `bytea` is read as its base64 in the four languages, as in a `passthrough` column (GEN-12).
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [postgresql]
+refinesTargets: [GEN-12]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-28 00:25', note: 'bytea without a declaration is its base64 in the four languages'}
+- {kind: decision, ref: '2026-12-27 15:43 JST', note: 'which types Rust reads without a declaration, and bytea as base64 in the four languages'}
+- {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
+- {kind: record, ref: rust/litedbmodel_runtime/src/livedb.rs@a93f47ca, note: 'lines 853-857: a type with no text form fails with "postgres read col <name>"'}
+---
+id: GEN-13-1
+title: Positions of an added condition
+statement: >-
+  The position where a middleware adds a condition is fixed when the code is generated, counted in bytes in Go, Rust and PHP,
+  in characters in Python and in UTF-16 code units in TypeScript; PostgreSQL placeholders are numbered after the conditions
+  are added.
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [postgresql, mysql, sqlite]
+refinesTargets: [GEN-13]
+basis:
+- {kind: record, ref: high-level design 3.4 (2026-12-25), note: section 14}
+- {kind: none, note: 'a design that no published record writes'}
+---
+id: GEN-4-1
+title: Dates written by generated code
+statement: >-
+  `new Date()` in a `@behavior` method is written in the form `DBModel` gives the driver: an ISO 8601 UTC string on
+  PostgreSQL and SQLite; on MySQL the local time for a datetime column, as the driver serializes a `Date`.
+  A `Date` for a `date()` column, written or compared, is the date in the time
+  zone where the code runs, on all three databases and in all five languages, as `DBModel` writes it.
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [postgresql, mysql, sqlite]
+refinesTargets: [GEN-4]
+basis:
+- {kind: record, ref: high-level design 3.4 (2026-12-25), note: section 2}
+- {kind: record, ref: README.md@a93f47ca, note: Date Utility Functions}
+- {kind: record, ref: src/decorators.ts@a93f47ca, note: 'lines 673-679: the doc comment of datetime serializes PostgreSQL to an ISO 8601 UTC string and passes the Date object to the driver on MySQL and SQLite (driver-dependent time zone)'}
+- {kind: record, ref: src/drivers/sqlite.ts@a93f47ca, note: 'lines 86-88: a Date given to a statement of SQLite is sent as its ISO 8601 UTC text'}
+- {kind: record, ref: docs/api/README.md@a93f47ca, note: 'lines 84-91: a Date goes through the dialect-specific datetime serializer, MySQL a local YYYY-MM-DD HH:mm:ss and PostgreSQL an ISO instant'}
+---
+id: TX-10-1
+title: The isolation level of a transaction
+statement: >-
+  `isolation` of the transaction options of the runtime (`withTransactionAsync` in TypeScript) is READ COMMITTED, REPEATABLE READ or
+  SERIALIZABLE, and is written in the form of the dialect when the transaction begins; on SQLite it is an error. In TypeScript the
+  options of `DBModel.transaction` do not have it; in Go, Python, PHP and Rust `DBModel.transaction` takes the same options as the
+  `TransactionOptions` of the public `transaction`.
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [postgresql, mysql, sqlite]
+refinesTargets: [TX-10]
+basis:
+- {kind: record, ref: src/scp/tx-options.ts@a93f47ca, note: 'lines 66-79: BEGIN ISOLATION LEVEL on PostgreSQL, SET TRANSACTION ISOLATION LEVEL then BEGIN on MySQL, an error on SQLite'}
+- {kind: record, ref: src/types.ts@a93f47ca, note: 'lines 315-334: the TransactionOptions of DBModel.transaction have no isolation'}
+- {kind: record, ref: python/litedbmodel_runtime/exec_context.py@a93f47ca, note: 'line 893: the public transaction applies the isolation of its TransactionOptions'}
+- {kind: record, ref: src/scp/tx-options.ts@a93f47ca, note: 'lines 52-63: on MySQL the SET comes before BEGIN, and an isolation level asked for on SQLite is an error'}
+---
+id: TX-8-2
+title: A PDO given by the application
+statement: >-
+  A `\PDO` the application gave is not replaced after a connection error; the read fails, and a new one must be opened.
+appliesTo:
+  languages: [php]
+  dialects: [postgresql, mysql, sqlite]
+refinesTargets: [TX-8]
+basis:
+- {kind: record, ref: README.md@a93f47ca, note: Retry on connection errors}
+- {kind: record, ref: php/src/ExecutionContext.php@a93f47ca, note: 'lines 323-331: a driver over a PDO of the caller cannot open another, so it probes the same one again'}
+---
+id: TX-2-1
+title: The message of an unfinished query
+statement: >-
+  The `TransactionClosedError` of an unfinished query says: "A query started inside the transaction had not finished when
+  the transaction function settled. Await every query started inside DBModel.transaction() before returning." A nested `transaction()`
+  uses the outer connection and is judged when the outer function settles.
+appliesTo:
+  languages: [ts, go, python]
+  dialects: [postgresql, mysql, sqlite]
+refinesTargets: [TX-2]
+basis:
+- {kind: record, ref: docs/architecture.md@87c4c954, note: 'lines 288-332, transactions'}
+- {kind: record, ref: docs/architecture.md@a93f47ca, note: 'lines 291-298: the message and the nested transaction'}
+- {kind: record, ref: php/src/ExecutionContext.php@a93f47ca, note: 'PHP runs a transaction synchronously; php/src has no TransactionClosedError and no check of unfinished queries'}
+---
+id: TX-3-1
+title: A late query does not stop the process
+statement: >-
+  In TypeScript, Go and Python, the `TransactionClosedError` of a late query says: "Query issued after the transaction
+  function settled. Await every query started inside DBModel.transaction() before returning." In every language BEGIN, COMMIT
+  and ROLLBACK go to the connection the transaction holds, not through the one the function sees. In TypeScript the rejected
+  promise is already handled, so a missing `await` does not raise an unhandled rejection, and the failure is written once to
+  the `error` of the logger; Go returns the error and Python raises it, to the caller.
+appliesTo:
+  languages: [ts, go, python]
+  dialects: [postgresql, mysql, sqlite]
+refinesTargets: [TX-3]
+basis:
+- {kind: record, ref: docs/architecture.md@87c4c954, note: 'lines 288-332, transactions'}
+- {kind: record, ref: docs/architecture.md@a93f47ca, note: 'lines 300-306: the message, the connection of BEGIN, COMMIT and ROLLBACK, and the logger, written for TypeScript'}
+- {kind: record, ref: go/litedbmodel_runtime/exec_context.go@a93f47ca, note: 'lines 659-690 return the error and write no log; python exec_context.py 192-205 raises TransactionClosedError and writes no log'}
+---
+id: TX-5-1
+title: Errors of idle PostgreSQL connections
+statement: An error emitted by an idle connection of a PostgreSQL pool does not crash the process either.
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [postgresql]
+refinesTargets: [TX-5]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
+- {kind: record, ref: docs/architecture.md@87c4c954, note: 'lines 288-332, transactions'}
+---
+id: TX-7-2
+title: Releasing an acquired connection
+statement: >-
+  `DBModel.acquireConnection()` returns a writer connection; its `release()` takes effect once however often it is called,
+  and `release(error)` discards the connection instead of pooling it. In a request scope it is the connection of the request:
+  `release()` leaves it to the request, which gives it back when it ends, and after `release(error)` the later statements of the
+  request run on another connection. Nested transactions of another `createDBBase()` base do not join each other's connection.
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [postgresql, mysql, sqlite]
+refinesTargets: [TX-7]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
+- {kind: record, ref: README.md@a93f47ca, note: 'line 1050: safe to call twice, and release(error) destroys the connection'}
+- {kind: record, ref: docs/architecture.md@87c4c954, note: 'lines 288-332, transactions, and line 545, in a request scope'}
+---
+id: TX-7-3
+title: A given connection of another database
+statement: >-
+  A `transaction()` given a connection acquired from another database than its own fails before a statement is sent, and its function
+  is not run. The database of a connection is the base class it was acquired from, `DBModel` or one that `createDBBase()` returned,
+  and a model has that of its base: two bases are two databases, also when they are configured with the same host and name.
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [postgresql, mysql, sqlite]
+refinesTargets: [TX-7]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-29 10:14', note: 'a connection of another database given to transaction() is an error'}
+---
+id: CONF-2-1
+title: Defaults of MySQL TLS
+statement: >-
+  Without a setting, a connection keeps the behaviour of the published version; a new release does not turn an encrypted connection
+  into plain text: TypeScript and Python keep the default of `mysql2` and of PyMySQL, and Go, PHP and Rust connect without TLS.
+  The check of the server name is on by default in Go, Python, PHP and Rust, and off in TypeScript, as `mysql2`
+  has it. Retrieving the server public key follows the driver when it is not set.
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [mysql]
+refinesTargets: [CONF-2]
+values:
+- {subject: mysql-verify-identity, property: default, value: false, language: ts}
+- {subject: mysql-verify-identity, property: default, value: true, language: go}
+- {subject: mysql-verify-identity, property: default, value: true, language: python}
+- {subject: mysql-verify-identity, property: default, value: true, language: php}
+- {subject: mysql-verify-identity, property: default, value: true, language: rust}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: the check of the server name is on by default in Go, Python, PHP and Rust'}
+---
+id: CONF-5-1
+title: Defaults of PostgreSQL TLS
+statement: >-
+  Without `PGSSLMODE` or a setting, a connection keeps the behaviour of the published version: Python and PHP use the libpq
+  default `prefer` (encrypted when the server offers TLS, without checking the certificate, and plain text otherwise), Go
+  connects without TLS, TypeScript uses the default of `pg`, and Rust takes the `sslmode` of the connection string and does not
+  read `PGSSLMODE`: it connects in plain text, and `sslmode=require` fails instead of connecting without TLS.
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [postgresql]
+refinesTargets: [CONF-5]
+values:
+- {subject: pgsslmode, property: default, value: prefer, language: python}
+- {subject: pgsslmode, property: default, value: prefer, language: php}
+- {subject: pgsslmode, property: default, value: disable, language: go}
+basis:
+- {kind: record, ref: rust/litedbmodel_runtime/src/livedb.rs@a93f47ca, note: 'lines 184-191: Rust takes sslmode from the connection string'}
+- {kind: record, ref: python/litedbmodel_runtime/driver.py@a93f47ca, note: 'lines 1165-1167: Python passes no sslmode, so libpq uses its default; php/src/ConnectionRouting.php 1093-1096 the same for PHP'}
+- {kind: record, ref: src/drivers/postgres.ts@a93f47ca, note: 'lines 53-68: TypeScript passes no ssl option to pg'}
+---
+id: REL-1-1
+title: How the parent keys of a relation read are bound
+statement: >-
+  The deduplicated parent keys of a relation read are bound on PostgreSQL and SQLite as one parameter, in `DBModel` and in generated code
+  alike: `= ANY($1::type[])` or `unnest` on PostgreSQL and `json_each(?)` on SQLite, with the type of the
+  key taken from the column declaration, or from the column itself for a text and a datetime column of `DBModel` on PostgreSQL, so a key of
+  a `CHAR(n)` column finds its rows. There the statement text does not depend on the number
+  of parents. On MySQL each key is a parameter of its own (SQL-2).
+  Two other ways were not chosen. Following the relations again from the query of the parents, in a WITH, gives children that do not fit
+  the parents when the data changes between two levels, and another statement for each condition of the parents. A temporary table of
+  the keys cannot be made on a read-only replica of PostgreSQL, and costs also for a relation that is not used.
+appliesTo:
+  languages: [ts, go, python, php, rust]
+  dialects: [postgresql, mysql, sqlite]
+refinesTargets: [REL-1]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 15:0x', note: 'each level is given the list of the keys of the rows that were read'}
+- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: a key whose column is CHAR(n) is matched'}
+- {kind: decision, ref: 'owner, 2026-12-29, before 16:20', note: on MySQL the parameters are passed as many as the values}
+- {kind: decision, ref: 'owner, 2026-12-26 01:0x', note: parent keys as one parameter on SQLite too}
+---
+id: MW-1-1
+title: Transaction control in the execute hook
+statement: >-
+  The `execute` hook of a middleware also receives the statements of transaction control, in every language and in the order they are
+  sent: BEGIN, COMMIT, the SET of the isolation level where it is a statement of its own, and ROLLBACK after a failure, after
+  `rollbackOnly` and before
+  each retry. On MySQL the SET comes before the BEGIN in every language; on PostgreSQL the level is part of the BEGIN in TypeScript and
+  Go (`BEGIN ISOLATION LEVEL …`), and a `SET TRANSACTION ISOLATION LEVEL …` right after it in Python, PHP and Rust.
+  Whether BEGIN, COMMIT and ROLLBACK ran is known from the connection, not from what a hook returns. When a hook does not pass BEGIN on,
+  `transaction()` fails before its function runs, with a message that says so. When a hook does not pass COMMIT or ROLLBACK on, the
+  library sends ROLLBACK on the connection itself, which no hook receives and the logger records, and discards the connection when that
+  fails: a COMMIT not passed on makes `transaction()` fail with nothing saved, and a ROLLBACK not passed on leaves its result as it would
+  be, the error of the function or, with `rollbackOnly`, the value of the function, and with `rollbackOnly` a failure when the ROLLBACK
+  of the library fails too.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [MW-1]
+basis:
+- {kind: decision, ref: '2026-12-27 10:00 JST', note: 'what a transaction does when a hook does not pass its statements on'}
+- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: the hook receives every statement of transaction control in every language'}
+- {kind: decision, ref: 'owner, 2026-12-26 03:08', note: TypeScript middleware also sees BEGIN and COMMIT}
+- {kind: record, ref: foo-ogawa/litedbmodel#93, note: "2026-07-16, runtime transaction control visible to middleware; #94, #96"}
+- {kind: record, ref: v2.3.12, note: the notes and tests of the four runtimes}
+---
+id: CONF-1-1
+title: A second setConfig
+statement: >-
+  A second `setConfig` builds the connections and the limits again from what it is given, and nothing of the earlier call stays, its
+  `writerConfig` neither, in every language: a call that only adds an option gives the other options again.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [CONF-1]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: a second setConfig keeps nothing of the earlier one'}
+- {kind: record, ref: src/DBModel.ts@a93f47ca, note: 'lines 416-430, setConfig rebuilds the connections and the limits'}
+- {kind: record, ref: go/litedbmodel_runtime/connection_routing.go@a93f47ca, note: 'lines 778-792: BuildRoutingConfig builds the routing from the setups given'}
+---
+id: COL-8-1
+title: A column whose value has another type
+statement: >-
+  When the database returns a value of another type than the one a column declares, TypeScript fails for an integer, a float (a NUMERIC or a
+  DECIMAL of MySQL and PostgreSQL is a text of its digits), a datetime or a
+  boolean column; a text, UUID or decimal column gives the text of the value, a date column the day of a number of milliseconds, and
+  a passthrough column the value of the driver as it is. The other languages fail with a type mismatch.
+  The whole number that a database gives as a text for a NUMERIC or a DECIMAL, as MySQL does for a `SUM`, is not another type for an
+  integer column: it is read as the integer, in every language (COL-9).
+  Nor is a text of digits, from a column of texts too, as a driver may give an integer so: it is read as the integer in every language. For
+  a boolean column the texts `t`, `true` and `1`, and `f`, `false` and `0`, are read as the boolean in TypeScript for the same reason,
+  and fail with a type mismatch in the other languages.
+  An element of a NUMERIC array of PostgreSQL arrives as its text, and is read as the number it is.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [COL-8]
+values:
+- {subject: column-type-mismatch, property: error, value: TYPE_MISMATCH, language: go}
+- {subject: column-type-mismatch, property: error, value: TYPE_MISMATCH, language: python}
+- {subject: column-type-mismatch, property: error, value: TYPE_MISMATCH, language: php}
+- {subject: column-type-mismatch, property: error, value: TYPE_MISMATCH, language: rust}
+basis:
+- {kind: record, ref: src/scp/coltype.ts@a93f47ca, note: 'lines 274-320: materializeCell throws for int, date and bool on a value of another type; passthrough is unchanged'}
+- {kind: record, ref: src/decorators.ts@a93f47ca, note: 'lines 425-432 and 602-616: text and decimal give the text of a number or a boolean; 878-886 uuid; 713-731 date, which reads a number as milliseconds; 901 passthrough'}
+- {kind: record, ref: CHANGELOG.md@a93f47ca, note: 'lines 505-507: a type mismatch of PHP is the structured failure TYPE_MISMATCH'}
+- {kind: record, ref: go/conformance/gen@a93f47ca, note: 'the generated code of Go, python/conformance/behaviors_*.py and rust/livedb_runner/src/gen fail with TYPE_MISMATCH'}
+---
+id: RAW-2-1
+title: RETURNING in raw SQL on MySQL
+statement: >-
+  On MySQL, raw SQL of an INSERT or UPDATE with RETURNING is sent as it is written, and MySQL refuses it: its failure is the syntax
+  error of the database. Raw SQL of a DELETE with a WHERE and RETURNING
+  returns the deleted rows: the rows its WHERE matches are selected FOR UPDATE, the DELETE without RETURNING runs, and the
+  number deleted is checked against the rows read, in the caller's transaction or in one opened for it, in every language.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [mysql] }
+refinesTargets: [RAW-2]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: MySQL refuses RETURNING in an INSERT or an UPDATE written by hand'}
+- {kind: record, ref: src/scp/makesql/mysql-returning.ts@a93f47ca, note: 'line 428 rewrites DELETE'}
+- {kind: record, ref: go/litedbmodel_runtime/livedb.go@a93f47ca, note: 'lines 785-787, 822-835; the same in python driver.py, php LiveDb.php and rust livedb.rs'}
+---
+id: TX-9-1
+title: Raw SQL outside a transaction
+statement: >-
+  The refusal of writes outside a transaction applies to the model and generated writes only: `DBModel.execute` and the raw SQL
+  functions of the other languages are not refused outside a transaction; a statement that certainly only reads goes to the
+  reader and every other statement, DDL and maintenance included, to the writer, after which the request reads from the writer.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [TX-9]
+basis:
+- {kind: record, ref: README.md@a93f47ca, note: 'DBModel.execute() - Non-Model Operations'}
+- {kind: decision, ref: 'owner, 2026-12-25 13:07', note: after the writer is used it is used to the end}
+---
+id: GEN-8-1
+title: Values of the bound TypeScript code
+statement: >-
+  Because the bound TypeScript methods return the instances `DBModel` returns, their values are those `find()` reads: an
+  `intArray()` column is a list of numbers and a `json()` column the parsed value. The values of Go, Python, PHP and Rust are
+  those of GEN-12.
+appliesTo: { languages: [ts], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [GEN-8]
+basis:
+- {kind: record, ref: README.md@a93f47ca, note: 'line 289: an INT[] column is number[]'}
+- {kind: decision, ref: 'owner, 2026-12-25 22:37', note: TypeScript production runs the generated code behind the same calls}
+- {kind: record, ref: high-level design 3.4 (2026-12-25), note: 'section 8, rows built once from the driver rows'}
+---
+id: CONF-3-1
+title: The logger type of the other languages
+statement: >-
+  The type a logger is given as in Go, Python, PHP and Rust is named `LogReceiver`. The ordinary logger of a language can
+  be passed as it is in Go (the methods of `*slog.Logger`), in Python (the standard `logging.Logger`) and in PHP (a PSR-3 logger); in
+  Rust the application implements the trait. The field of the configuration is `logger` in every language.
+appliesTo: { languages: [go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [CONF-3]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: the type of the logger is named LogReceiver'}
+---
+id: CRUD-4-1
+title: How the keys of a write are recovered on MySQL
+statement: >-
+  On MySQL, which has no RETURNING, how the primary keys of the written rows are known is decided where the statement is made, when
+  the code is generated for a generated method, and is passed to the leaf beside the statement; no runtime reads it from the text of
+  the SQL but for a raw DELETE (RAW-2-1), and the statement a middleware receives is the one MySQL is sent, without RETURNING. A key the
+  caller gave in a column declared an integer, a text, a varchar or a UUID is the answer as it was given, in its own type, and nothing is read, so a
+  `DATE` column declared a text gives back `20240102` where it was given so; an
+  AUTO_INCREMENT key of one row is the insert id, a signed 64-bit integer. The other keys are read in one statement on the same connection, inside the
+  transaction of the write: a given key of another type, such as a decimal, a datetime or a `CHAR`, after the write by the values given;
+  those of a `createMany` of an AUTO_INCREMENT model from the insert id up, also when only some of the rows give their own, with a
+  `SELECT 1` before the write that fixes what the transaction sees; those of an upsert by the columns of its conflict key; those of an
+  `update`, an `updateMany` and a `delete` before the write, with the rows locked, and no row found sends no write; those of an
+  `updateMany` that writes the primary key after it, as they were written, and on a model with a default filter before it, from the
+  values the records write, so that the write may change what the filter names. There a key of a type that is not read as it was
+  written, one SQL makes, and bytes fail with the message of an `update` that writes the primary key, and, in a column declared an
+  integer, an integer past a BIGINT fails the read before the write. A `delete`, and an insert whose keys are read back except an
+  upsert, fails when it wrote another number of rows than were read. An `update` that writes the primary key fails before it is sent
+  (when the code is generated, for a generated method), unless its own condition gives the column the same value. A duplicate
+  skipped by `onConflictIgnore` returns no row, and cancels that statement only, not the transaction; which records of a `createMany` were
+  so skipped is known by a read alone, so there, with `returning`, the keys that were given are read too. Since a key that was given is otherwise not
+  read back, `returning` is not for a table whose trigger replaces the primary key: the key returned is then not that of the row
+  written, and can be that of another row.
+  A record of a `createMany` with 0 in an AUTO_INCREMENT key is sent as it is given and is one MySQL numbers, as one with NULL or none:
+  where a list has records MySQL numbers and records that give their own, each run of one kind is a statement, and the keys are in the
+  order the records were given. Under the SQL mode NO_AUTO_VALUE_ON_ZERO, where MySQL stores the 0, a `create` returns 0 as the key and
+  a `createMany` with `returning` fails, so no key of another row is returned.
+  The reads that recover the keys are part of the write: no hook and no logger receives them, in any language.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [mysql] }
+refinesTargets: [CRUD-4]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: the plan of the keys is made with the statement'}
+- {kind: record, ref: high-level design 3.4 (2026-12-25), note: 'section 15, only the primary key is returned'}
+- {kind: decision, ref: 'owner, 2026-12-23 18:25', note: what can be fixed at build time is not resolved at run time}
+- {kind: decision, ref: '2026-12-27', note: 'a 0 in an AUTO_INCREMENT key is a record MySQL numbers, the keys are in the order given, and no other key is returned without a failure'}
+---
+id: CRUD-5-1
+title: Insert or ignore on MySQL
+statement: >-
+  On MySQL, `onConflictIgnore` is an INSERT whose `ON DUPLICATE KEY UPDATE` writes the key of the row that is there to itself, not an
+  `INSERT IGNORE`, so another failure than the duplicate fails the call. With `returning`, an insert-or-ignore of one row runs as
+  a plain INSERT whose duplicate-key error is the conflict it skipped; one of many rows is sent whole first, and when it fails on
+  a duplicate, the rows that repeat a key of any unique index of the table are read and left out at once, and the rest is sent: three
+  statements more, whatever the number of rows and of duplicates. Only for a duplicate by an index of a part of a column or of an
+  expression is it sent in halves. A skipped duplicate returns no row.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [mysql] }
+refinesTargets: [CRUD-5]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: INSERT IGNORE is not used'}
+- {kind: record, ref: CHANGELOG.md@a93f47ca, note: 'line 120: onConflictIgnore ignored violations other than the duplicate'}
+- {kind: record, ref: docs/api@a93f47ca, note: ignore the insert on conflict (DO NOTHING)}
+- {kind: record, ref: src/scp/makesql/mysql-returning.ts@a93f47ca, note: 'lines 20-22: an insert-or-ignore with RETURNING runs as the plain INSERT, and a duplicate-key error is the conflict it skipped, which returns nothing'}
+- {kind: record, ref: README.md@a93f47ca, note: 'line 566: insert-or-ignore, a skipped duplicate returns no row'}
+---
+id: COND-10-1
+title: An empty list in a condition
+statement: >-
+  `in` and `notIn` with an empty list match no row, as the published 2.x versions do, also in an update or a delete, in
+  DBModel and in generated code, for a column with or without a cast, on all three databases.
+  So does an empty list given to an `IN (?)` or a `NOT IN (?)` of a condition written as text (`'code NOT IN (?)'`): the list is written as `NULL`.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [COND-10]
+basis:
+- {kind: record, ref: commit bab170a0, note: an empty IN matches no row; before it an empty NOT IN failed on PostgreSQL and MySQL}
+---
+id: TX-10-2
+title: A nested transaction joins the outer one
+statement: >-
+  A `transaction()` called inside a transaction of the same database joins the outer transaction on its connection, in every
+  language, and creates no savepoint; an error of the inner function that the outer function catches leaves the outer
+  transaction to commit or roll back as the outer function settles.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [TX-10]
+basis:
+- {kind: record, ref: src/DBModel.ts@a93f47ca, note: 'Check if already in a transaction (nested transaction)'}
+- {kind: record, ref: src/DBModel.ts@a93f47ca, note: 'lines 3081-3087: a nested transaction runs the function on the outer one, with no savepoint, and passes its error on'}
+- {kind: record, ref: python/litedbmodel_runtime/exec_context.py@a93f47ca, note: 'lines 884-889: a nested call joins the outer transaction; go exec_context.go 990-1000 the same, and the outer decides COMMIT or ROLLBACK'}
+---
+id: TX-6-1
+title: The statement timeout on SQLite
+statement: >-
+  SQLite has no server that ends a statement, so the time is kept by the driver of each language, as far as it lets a running
+  statement be stopped. Python and Rust interrupt the statement when the time is over; it fails, and the connection is used again.
+  In Go the driver interrupts a statement until it has given its first row, and the time is checked between two rows: the search for
+  one later row runs to its end. The drivers of TypeScript and PHP have no way to stop a running statement: it runs to its end, and a
+  `queryTimeout` that is set for SQLite gives one warning when it is set, since a setting without effect is not to be left unsaid.
+  In TypeScript the time is not checked between rows either: a statement that sorts, aggregates or writes takes its time before the
+  first of them.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [sqlite] }
+refinesTargets: [TX-6]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-28 12:01', note: 'the time may work in another way in each language on SQLite; written as a constraint, made and tested as written'}
+- {kind: record, ref: 'better-sqlite3 13.2.0, src/objects/database.cpp, src/objects/statement.cpp and docs/api.md', note: 'neither sqlite3_interrupt nor a progress handler; `timeout` is the wait for a lock'}
+- {kind: record, ref: 'php-src PHP-8.5, ext/pdo_sqlite/sqlite_driver.c, ext/pdo_sqlite/sqlite_statement.c and ext/sqlite3/sqlite3.c', note: 'neither of the two; line 339 of sqlite_driver.c is the wait for a lock'}
+- {kind: record, ref: 'modernc.org/sqlite v1.50.0, stmt.go line 295 and rows.go line 87', note: 'the interrupt of a context is set for the call that gives the first row, not for Next'}
+- {kind: record, ref: 'python/litedbmodel_runtime/sqlite_limit.py line 68 and rust/litedbmodel_runtime/src/driver.rs line 450 (rusqlite 0.41.1, feature hooks)', note: 'a progress handler ends the statement when its time is over'}
+---
+id: PERF-1-1
+title: Prepared statements reused in TypeScript on PostgreSQL
+statement: >-
+  The TypeScript path of PostgreSQL makes a SQL text that runs a second time a named prepared statement and reuses it, with an
+  upper bound on the number of names; the statements of transaction control are not named, and a name the server refuses
+  after a change of a table is discarded and made again.
+  The setting `preparedStatements`, `true` when it is not given, sends every statement without a name when it is `false`: those of
+  `DBModel` and of the generated code, on a pool the library makes and on one the application gives. It is of TypeScript on PostgreSQL
+  only.
+appliesTo: { languages: [ts], dialects: [postgresql] }
+refinesTargets: [PERF-1]
+basis:
+- {kind: decision, ref: '2026-12-27 09:53 JST', note: 'one setting turns the named statements off in TypeScript, on by default; not in the other languages in this version'}
+- {kind: record, ref: commit 57847084, note: less work for each statement; the head comment of src/drivers/pg-statement.ts}
+- {kind: record, ref: CHANGELOG.md@a93f47ca, note: 'lines 485-487: only a text that comes a second time gets a name, and the number of names has a limit'}
+- {kind: record, ref: src/drivers/postgres.ts@a93f47ca, note: 'lines 126-136: a text is named only when it repeats, up to MAX_NAMED_STATEMENTS'}
+---
+id: PERF-1-3
+title: A prepared statement after a column was added or removed
+statement: >-
+  PostgreSQL refuses a prepared statement whose result has other columns than when it was made (SQLSTATE `0A000`). Outside a transaction a
+  statement that was reused and fails so is discarded and sent once more, made again; the state tells it, not the text of the
+  message, and a second failure is given to the caller. A statement that failed outside a transaction has written nothing, so
+  no write is there twice. Inside a transaction such a failure would end it: there a statement whose result is `*` is not a prepared
+  one that is reused, and neither is raw SQL of which that cannot be told; `COUNT(*)` and a product are not such a result. What remains is a
+  column whose type is altered while a transaction uses it, which the documents say.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql] }
+refinesTargets: [PERF-1]
+basis:
+- {kind: decision, ref: '2026-12-27 18:17 JST', note: 'a column is added while an application runs, and what did not fail in the published version must not fail'}
+---
+id: TX-10-4
+title: A transaction its own function ends
+statement: >-
+  After the function of a `transaction()` has sent a COMMIT or a ROLLBACK of its own, a write of that function fails, and a read
+  runs as before. On PostgreSQL a COMMIT of its own after a statement failed, also when the function caught the failure, fails,
+  since the database has rolled the transaction back. In both cases `transaction()` does not run the function again.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [TX-10]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-28 00:25', note: 'a write after a COMMIT or a ROLLBACK of the function itself fails, and so does its COMMIT after a failure; a read stays as it was'}
+---
+id: TX-10-3
+title: transaction() inside a transaction the application began
+statement: >-
+  Where the application has begun a transaction itself, a `transaction()` fails without running its function, and the transaction of
+  the application stays open as it was: after a BEGIN sent through `execute`, for a `transaction()` of the same request, and on a
+  connection the application acquired (TX-7) or opened itself (CONF-13). On PostgreSQL and MySQL no BEGIN, COMMIT or ROLLBACK is
+  sent, since it would commit that transaction half way; on SQLite the BEGIN is sent and the database refuses it. Whether a
+  transaction is open is known from the statements that ran on the connection, or from its driver; the server is asked on MySQL only,
+  in Go for a connection the application opened, and in Python before the `transaction()` fails. When a request ends, a transaction the
+  application began and left open on a connection of the library is rolled back, but on SQLite in TypeScript, where the requests share
+  one connection and it stays open.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [TX-10]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-29 10:14', note: 'transaction() on a connection on which the application began a transaction is an error, in the five languages'}
+- {kind: decision, ref: '2026-12-27 18:17 JST', note: 'Python and Rust take a connection of the application too; a BEGIN is not put on top of its transaction'}
+- {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
+- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions, whose line on PHP says that transaction() fails in a transaction the application began'}
+- {kind: record, ref: CHANGELOG.md@5dac31d4, note: 'line 93'}
+- {kind: record, ref: commit 892f2b24, note: 'PHP: transaction() inside a transaction the user began is an error'}
+---
+id: SQL-1-2
+title: Numbered placeholders out of order
+statement: >-
+  A PostgreSQL statement written with `$1`, `$2` and so on receives the values by their numbers, in whatever order and however
+  often they are written, in every language, also in PHP and Python, whose drivers take positional placeholders.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql] }
+refinesTargets: [SQL-1]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
+- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: the values of $N go by their numbers'}
+- {kind: record, ref: CHANGELOG.md@5dac31d4, note: 'line 103'}
+- {kind: record, ref: commit 892f2b24, note: '$N is passed by its number in PHP and Python'}
+---
+id: COL-8-2
+title: Integer and boolean parameters in PHP
+statement: >-
+  In PHP, a parameter `false` is sent as a false value, 0 or the false of the database, not as an empty string.
+  On MySQL an integer or a boolean that is by itself the value of a column — in a `SET`, a row of `VALUES`, a column of the `SELECT` of
+  an `INSERT`, an `ON DUPLICATE KEY UPDATE`, or as what a `COALESCE`, `IFNULL`, `IF`, `CASE`, a `SELECT` in parentheses or an expression
+  that gives its value back as it is (`NULLIF(?, NULL)`, `+?`, a `MAX`, `MIN` or `ANY_VALUE` of it alone) gives there — or an argument of
+  a `CALL` is sent as a number, as the other languages send it. So is one that is a column of a derived table or a CTE whose name stands
+  nowhere in the statement but where the column is defined, on the left of an assignment, in the column list of the `INSERT` and as the
+  value written. It is sent as its text where its name stands anywhere else, has a character outside ASCII, is missing or is passed on
+  under another, and where the table is made of anything but `SELECT`s joined by `UNION`, such as a `SELECT` in parentheses of a `UNION`
+  or a `VALUES`. So is every column of the derived tables and the CTEs of a statement that has an `EXCEPT` or an `INTERSECT` in the
+  `SELECT`s of a derived table or a CTE, or that has a `NATURAL JOIN`, a `t.*`, a `SELECT *` other than `EXISTS (SELECT * …)`, a `TABLE`,
+  or an `ORDER BY` or a `GROUP BY` by number, since a
+  number equals every text of a text column that reads as that number. Every other one is sent as its text: the value of a condition, of
+  a `SET @a = ?`, and one inside another function or an operator among them; `CAST(? AS SIGNED)` makes it a number.
+  The other languages do as COL-8 says without a rule of their own.
+appliesTo: { languages: [php], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [COL-8]
+basis:
+- {kind: decision, ref: '2026-12-27 10:14 JST', note: 'an integer and a boolean that is written goes to MySQL as a number, as in the other languages'}
+- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: a false of PHP is sent as a false value'}
+- {kind: record, ref: CHANGELOG.md@5dac31d4, note: 'line 127'}
+---
+id: GEN-6-1
+title: A connection name that cannot be served
+statement: >-
+  A statement that names a connection that is not registered fails, and so does one that names a connection on a context that
+  holds no registry of connections, instead of running on the one connection the context holds; inside a transaction, a
+  statement that names another database than the one of the transaction fails.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [GEN-6]
+basis:
+- {kind: record, ref: commit 0a2f6063, note: 'an unregistered name is loud; a named statement on a context without a registry is loud, in all five'}
+- {kind: record, ref: commit 40c1b6ee, note: the pin of a transaction rejects a statement naming another database}
+---
+id: PERF-1-2
+title: Prepared statements reused in PHP and Rust
+statement: >-
+  PHP keeps one cache of prepared statements for its `\PDO`, used in and out of a transaction, and prepares each SQL text once, but on
+  SQLite one with a `*` once for each request, so that it has the names the columns have then;
+  Rust on PostgreSQL reuses the prepared statement of each SQL text on each pooled connection, and on SQLite keeps a cache of
+  128 statements; transaction control is not prepared.
+appliesTo: { languages: [php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [PERF-1]
+basis:
+- {kind: record, ref: php/src/ExecutionContext.php@a93f47ca, note: 'line 159: the class PreparedStatements'}
+- {kind: record, ref: rust/litedbmodel_runtime/src/livedb.rs@a93f47ca, note: 'lines 905 and 916: prepare_cached; src/driver.rs lines 632 and 669 the same on SQLite'}
+- {kind: record, ref: commit 33f64eec, note: 'PHP: the native runtime reuses its prepared statements'}
+- {kind: record, ref: commit 2cdfda1b, note: 'Rust: prepared-statement caching for the live PostgreSQL path; tx-control untouched'}
+- {kind: record, ref: commit c6134ad5, note: 'Rust: the SQLite seam reuses its statements, capacity 128'}
+- {kind: record, ref: commit 3c2f0ce0, note: 'PHP: the tx-control statement stays exec(), not a prepared statement'}
+---
+id: RAW-2-2
+title: SAVEPOINT in raw SQL on MySQL
+statement: >-
+  On MySQL, raw SQL runs `SAVEPOINT` and `RELEASE SAVEPOINT` in every language.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [mysql] }
+refinesTargets: [RAW-2]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
+- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: SAVEPOINT runs in every language'}
+---
+id: GEN-12-3
+title: An optional field left out of a JSON value
+statement: >-
+  In a value written to a `json` column, an optional field that is not given, as `zip?: string`, is not written, in every language;
+  in Go, Python, PHP and Rust, whose types have no form for a field that is not given beside null, a field declared
+  `zip?: string | null` that is not given is written as null.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [GEN-12]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-23 21:43', note: the values of every language take the form of TypeScript}
+---
+id: GEN-12-4
+title: A value written to a JSON column
+statement: >-
+  In TypeScript a value given to a `json` column is written as the text of its JSON document, a string as a JSON string, by `DBModel`
+  and by the generated code alike. In Go, Python, PHP and Rust a string argument of a `json` column is the text of a document, as a
+  `json` column is read there, and is written as it is; an argument declared as an object or a list is written as its document.
+  A string written in the method itself, not taken as an argument, is written as a JSON string in every language.
+  In every language `dbCast(text, 'jsonb')` writes the text as the document.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [GEN-12]
+basis:
+- {kind: record, ref: CHANGELOG.md@a93f47ca, note: 'line 568: a string that looks like JSON reads back as the string that was written'}
+- {kind: decision, ref: 'owner, 2026-12-25 22:37', note: TypeScript production runs the generated code behind the same calls}
+- {kind: record, ref: src/drivers/PostgresSqlBuilder.ts@a93f47ca, note: 'lines 43-46: a json column writes JSON.stringify of its value, a string too, so a field given as undefined is not written; SqliteSqlBuilder.ts 49-52 and MysqlSqlBuilder.ts 50-53 the same'}
+- {kind: record, ref: docs/architecture.md@a93f47ca, note: 'section 4.1, line 203: in the generated code JSON / JSONB is a string, the JSON text'}
+- {kind: record, ref: README.md@a93f47ca, note: 'line 287: @column.json<T>() is a T, so an object can be given'}
+---
+id: RAW-2-3
+title: The result of DBModel.execute in a generated method
+statement: >-
+  In a `@behavior` method, `rowCount` of what `DBModel.execute` returns can be read, from a constant that holds the result or from
+  the call itself, and is the number `DBModel.execute` gives for the same statement, in every language: 0 for a statement that writes
+  no row, such as DDL. Its `rows` and the result
+  as a whole are refused when the code is generated, because the rows have no declared type; rows are read with `query` or `find`.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [RAW-2]
+basis:
+- {kind: record, ref: README.md@a93f47ca, note: 'line 1261: DBModel.execute() returns { rows, rowCount }'}
+- {kind: decision, ref: 'owner, 2026-12-25 22:37', note: TypeScript production runs the generated code behind the same calls}
+---
+id: GEN-19-1
+title: The values generation keeps
+statement: >-
+  Generation keeps the value of an expression from outside the method in the generated code in four forms and refuses every
+  other, with the place and how to rewrite it: a literal of a string, a number, a boolean or null, or a computation of such
+  values; a `const` or a `static readonly` whose initial value is one of these forms, the default of a destructuring included; a
+  member of an enum whose value is given, not computed; and a member of an object or a list that cannot be changed all the way
+  down (`as const`, or `Object.freeze` on it and on the objects in it). An object that can be changed is refused, a `Date` in a
+  `const` too, also when no file seems to write it; the text of the time in a `const`, given to `new Date(…)` in the method, is
+  kept. How the method names the value makes no difference: an import of any form, a namespace, a destructuring, a property or an
+  index.
+  The same holds for what a declaration gives to a method that uses it, written in the decorator or as a static member: the
+  condition and the order of a relation, the filter, the order and the grouping of a model, and the `QUERY` of a query-based
+  model. Of a function only the form of one `return` is read. When one of them reads a value that can change, in Go, Python, PHP
+  and Rust the generation fails with the place and what to write instead. In TypeScript the generated code of a read asks the
+  model for the condition of a relation and for the filter each time the statement runs, so that its value, the number of its
+  conditions and whether there is one are those of that time; a method that takes an order, a grouping or a `QUERY` of such a
+  value, or writes with such a filter, runs as it is written.
+  For the condition of a relation the failure shows, for that declaration, the two ways to give a value of the request: the
+  column as a part of the key of the relation, and a method that takes the value as an argument and reads with `find`.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [GEN-19]
+basis:
+- {kind: decision, ref: '2026-12-27 16:58 JST', note: 'a value of the request in the condition of a relation is refused in the four languages, with the two ways to write it; no argument is added to the methods'}
+- {kind: decision, ref: '2026-12-27 17:19 JST', note: 'in TypeScript the generated code asks the model at each call for the condition of a relation and for the filter, where that is faster than the method as written'}
+- {kind: record, ref: README.md@a93f47ca, note: 'the filter of a model and the where of a relation are functions, called when they are used'}
+- {kind: none, note: 'a design that no published record writes'}
+---
+id: GEN-19-2
+title: SKIP inside or()
+statement: >-
+  A condition inside `or()` whose value may be left out is generated for every language: the statement holds the condition as
+  `DBModel` writes it for each way of leaving values out, and the call keeps one of them, so that the SQL is the one of `DBModel`.
+  Up to four values of one `or()` can be left out; with five or more generation fails and says to divide the method.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [GEN-19]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
+---
+id: GEN-12-5
+title: Writing bytes
+statement: >-
+  An argument that is written to a column of bytes is declared `Uint8Array`; in Go, Python, PHP and Rust the generated method
+  takes it as base64, the form in which the column is read (GEN-12), in a write of one row and in a batch, on every database. A
+  text that is not base64 fails, and no row of that write is there. An argument declared `unknown` is an error when the code is
+  generated, which says to declare `Uint8Array`.
+appliesTo: { languages: [ts, go, python, php, rust], dialects: [postgresql, mysql, sqlite] }
+refinesTargets: [GEN-12]
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}

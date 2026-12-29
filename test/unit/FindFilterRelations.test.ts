@@ -12,16 +12,16 @@ const Base = DBModel.createDBBase({ database: ':memory:', driver: 'sqlite', max:
 
 @model('ffr_entry', { filter: () => [[Entry.is_deleted, 0]] })
 class EntryModel extends Base {
-  @column.number({ primaryKey: true }) id?: number;
-  @column.number() owner_id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
+  @column.bigint() owner_id?: bigint;
   @column.text() org?: string;
-  @column.number() is_deleted?: number;
+  @column.bigint() is_deleted?: bigint;
 }
 const Entry = EntryModel as typeof EntryModel & ColumnsOf<EntryModel>;
 
 @model('ffr_owner')
 class OwnerModel extends Base {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.text() org?: string;
   @hasMany(() => [Owner.id, Entry.owner_id])
   declare entries: Promise<EntryModel[]>;
@@ -44,16 +44,17 @@ const load = async (rel: 'entries' | 'entriesLimited' | 'entriesLimitedComposite
   return Promise.all(owners.map(async (o) => (await o[rel]).map((e) => e.id)));
 };
 
-describe("a relation load applies the target's default filter", () => {
+// @verifies MODEL-3, FR-026-01
+describe("a relation load applies the target's default filter on sqlite", () => {
   it('without a limit', async () => {
-    expect(await load('entries')).toEqual([[1], [3]]);
+    expect(await load('entries')).toEqual([[1n], [3n]]);
   });
 
   it('with a per-parent limit', async () => {
-    expect(await load('entriesLimited')).toEqual([[1], [3]]);
+    expect(await load('entriesLimited')).toEqual([[1n], [3n]]);
   });
 
   it('with a per-parent limit on a composite key', async () => {
-    expect(await load('entriesLimitedComposite')).toEqual([[1], [3]]);
+    expect(await load('entriesLimitedComposite')).toEqual([[1n], [3n]]);
   });
 });

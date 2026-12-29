@@ -11,18 +11,18 @@
  * `CROSS JOIN LATERAL`, `UNNEST`, cast, subquery, batch shapes) is TEXT inside `sql`.
  *
  * The three dialects share this compile: PG compiled text is the anchor and stays
- * byte-identical to v1 (`= ANY(?::t[])` / `UNNEST` / LATERAL). MySQL/SQLite array &
- * batch surfaces INTENTIONALLY DEVIATE from v1 (epic #43/#45): instead of v1's
- * N-placeholder `IN (?, …)` / multi-VALUES / `VALUES ROW` / `CASE WHEN`, they now emit a
- * SINGLE JSON param expanded server-side (`MEMBER OF` / `JSON_TABLE` / `json_each`; see
+ * byte-identical to v1 (`= ANY(?::t[])` / `UNNEST` / LATERAL). The array surfaces of SQLite and
+ * the batch surfaces of MySQL/SQLite INTENTIONALLY DEVIATE from v1 (epic #43/#45): instead of v1's
+ * N-placeholder `IN (?, …)` / multi-VALUES / `VALUES ROW` / `CASE WHEN`, they emit a
+ * SINGLE JSON param expanded server-side (`JSON_TABLE` / `json_each`; see
  * `json-array.ts` / `json-batch.ts`). Result parity with v1 is proven on real MySQL 8 +
  * SQLite (`test/scp/json-array-parity.test.ts`). Everything else stays v1 byte-match.
  */
 
-import { type ConditionObject } from '../../DBConditions';
+import { DBConditions, type ConditionObject } from '../../DBConditions';
 import type { SqlCastFormatter } from '../../DBValues';
 import type { MakeSQL } from './makesql';
-import { conditionsFor, type ColumnTypes } from './json-array';
+import { listFormatter, type ColumnTypes } from './json-array';
 import type { Dialect } from './handler';
 
 // ============================================================================
@@ -32,14 +32,10 @@ import type { Dialect } from './handler';
 // SqlCastFormatter is the anchor).
 // ============================================================================
 
-/** PostgreSQL cast formatter: `?` → `?::type` (matches `DBValues` default formatter). */
-export const pgCastFormatter: SqlCastFormatter = (placeholder, sqlType) => `${placeholder}::${sqlType}`;
-/** MySQL/SQLite cast formatter: no cast (placeholder unchanged). */
-export const noCastFormatter: SqlCastFormatter = (placeholder) => placeholder;
-
-/** The cast formatter the original builders use for a given dialect. */
-export function formatterFor(dialect: Dialect): SqlCastFormatter {
-  return dialect === 'postgres' ? pgCastFormatter : noCastFormatter;
+/** How `dialect` writes a condition's casts and lists. `columnTypes` are the declared types of the columns it names, `joined` is that of `listFormatter`. */
+// @implements SQL-2, COND-8
+export function formatterFor(dialect: Dialect, table?: string, columnTypes?: ColumnTypes, fromQuery?: boolean, joined?: boolean): SqlCastFormatter {
+  return listFormatter(dialect, table, columnTypes, fromQuery, undefined, joined);
 }
 
 // ============================================================================
@@ -62,41 +58,10 @@ export function formatterFor(dialect: Dialect): SqlCastFormatter {
  * present; folded here into an empty bundle so composition drops it). `columnTypes` (declared column
  * types) types a MySQL IN-list element ({@link import('./json-array').inListPredicate}).
  */
-export function compileWhere(conditions: ConditionObject, dialect: Dialect, columnTypes?: ColumnTypes): MakeSQL {
+// @implements COND-1, COND-3, COND-5, COND-8
+export function compileWhere(conditions: ConditionObject, dialect: Dialect, columnTypes?: ColumnTypes, table?: string, fromQuery?: boolean): MakeSQL {
   const params: unknown[] = [];
-  const formatter = formatterFor(dialect);
-  const core = conditionsFor(conditions, dialect, columnTypes).compile(params, formatter);
+  const core = new DBConditions(conditions).compile(params, formatterFor(dialect, table, columnTypes, fromQuery));
   return { sql: core, params };
 }
 
-// ============================================================================
-// Composition helpers: prefix a bare WHERE with the connector text the original uses.
-// ============================================================================
-
-/**
- * Wrap a bare WHERE core (from {@link compileWhere}) as the ` WHERE <core>` clause a
- * SELECT/UPDATE/DELETE appends — byte-identical to the originals which do
- * `sql += \` WHERE ${whereClause}\`` only when `whereClause` is non-empty. An empty
- * core yields an empty bundle (no ` WHERE`).
- */
-export function whereClause(where: MakeSQL): MakeSQL {
-  if (where.sql === '') return { sql: '', params: [] };
-  return { sql: ` WHERE ${where.sql}`, params: where.params };
-}
-
-/**
- * Compose a leading condition with an ordered list of optional (SKIP-guarded) trailing
- * conditions joined by ` AND `, exactly as the original relation/select path appends
- * `config.conditions` after a mandatory key predicate. Each optional member carries
- * its own connector (` AND <core>`), so a skipped member drops its connector too.
- *
- * Returns the list of `makeSQL` components (head + guarded tails); the caller composes.
- */
-export function andTrailing(head: MakeSQL, tails: MakeSQL[]): MakeSQL[] {
-  const guardedTails = tails.map((t) => ({
-    sql: ` AND ${t.sql}`,
-    params: t.params,
-    ...(t.skip !== undefined ? { skip: t.skip } : {}),
-  }));
-  return [head, ...guardedTails];
-}

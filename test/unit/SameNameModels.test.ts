@@ -1,7 +1,8 @@
 /** A relation reads the model its key names, whatever other model shares that model's class name. */
 import 'reflect-metadata';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { DBModel, belongsTo, column, createColumn, hasMany, hasOne, model } from '../../src';
+import { DBModel, belongsTo, column, hasMany, hasOne, model } from '../../src';
+import { createColumn } from '../../src/Column';
 import type { ColumnsOf } from '../../src';
 
 const memory = () => DBModel.createDBBase({ database: ':memory:', driver: 'sqlite', max: 1 } as never);
@@ -12,8 +13,8 @@ const OtherBase = memory();
 function declareModels(prefix: string, Db: typeof Base) {
   @model(`${prefix}_item`)
   class ItemModel extends Db {
-    @column.number({ primaryKey: true }) id?: number;
-    @column.number() owner_id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
+    @column.bigint() owner_id?: bigint;
     @column.text() org?: string;
     @column.text() label?: string;
     @belongsTo(() => [Item.owner_id, Owner.id]) declare owner: Promise<OwnerModel | null>;
@@ -21,7 +22,7 @@ function declareModels(prefix: string, Db: typeof Base) {
   const Item = ItemModel as typeof ItemModel & ColumnsOf<ItemModel>;
   @model(`${prefix}_owner`)
   class OwnerModel extends Db {
-    @column.number({ primaryKey: true }) id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
     @column.text() org?: string;
     @column.text() label?: string;
     @hasMany(() => [Owner.id, Item.owner_id]) declare items: Promise<ItemModel[]>;
@@ -43,6 +44,7 @@ beforeAll(async () => {
   }
 });
 
+// @verifies REL-2-01
 describe.each(sets)('$prefix', ({ prefix, Item, Owner }) => {
   it.each(['items', 'orgItems', 'item'] as const)('%s', async (relation) => {
     const [owner] = await Owner.find([]);
@@ -59,15 +61,16 @@ describe.each(sets)('$prefix', ({ prefix, Item, Owner }) => {
   });
 });
 
+// @verifies REL-2-01
 it('a key column made with createColumn names its target by class name', async () => {
   @model('bare_item')
   class BareItemModel extends Base {
-    @column.number({ primaryKey: true }) id?: number;
-    @column.number() owner_id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
+    @column.bigint() owner_id?: bigint;
   }
   @model('bare_owner')
   class BareOwnerModel extends Base {
-    @column.number({ primaryKey: true }) id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
     @hasMany(() => [(BareOwnerModel as typeof BareOwnerModel & ColumnsOf<BareOwnerModel>).id, createColumn('owner_id', 'bare_item', 'BareItemModel')])
     declare items: Promise<BareItemModel[]>;
   }
@@ -77,6 +80,6 @@ it('a key column made with createColumn names its target by class name', async (
   await Base.execute('INSERT INTO bare_owner VALUES (1)');
   const [owner] = await BareOwnerModel.find([]);
   const items = await owner.items;
-  expect(items.map((i) => i.id)).toEqual([7]);
+  expect(items.map((i) => i.id)).toEqual([7n]);
   expect(items[0]).toBeInstanceOf(BareItemModel);
 });

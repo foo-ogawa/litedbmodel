@@ -1,11 +1,10 @@
 /**
  * #217 — NAMED-DB ROUTING reaches the CODEGEN path, end to end, against TWO REAL DATABASES.
  *
- *   two decorated models on TWO connections (`test/scp/emit-models.ts` — zero SQL)
- *     → `emitBehaviorModule`                     (the lowering: the model's connection → `opts.db`)
- *     → `tsc --strict` over the emitted source    (bc's authoring requirement)
- *     → `bc generate --lang typescript-native`    (the real CLI)
- *     → `bindTypedAsync(leafHandlersAsync(routedCtx))`
+ *   two models on TWO connections, and methods over them (`test/scp/emit-models.ts`)
+ *     → `lowerBehaviors`                         (the model's connection → `opts.db`)
+ *     → `bc generate --lang typescript-native`
+ *     → `bindJsonAsync(leafHandlersAsync(routedCtx))`
  *     → a ROUTED PooledAsyncContext with TWO named connections registered
  *     → LIVE PostgreSQL
  *
@@ -15,8 +14,8 @@
  * same server and return the same rows. That is exactly why the defect survived: the conformance and
  * livedb suites are single-DB, and the named-DB tests hand-built their intents and never asked whether
  * a declaration could produce one. So this gate registers TWO connections whose reachable tables are
- * DISJOINT: `default` sees `public`, and `analytics` is a pool whose every checked-out connection runs
- * `SET search_path TO <schema>` (the shipped `ConnectionConfig.searchPath`, applied by `configuredPool`).
+ * DISJOINT: `default` sees `public`, and `analytics` is a pool whose every connection is made with the
+ * search_path `<schema>` (the shipped `ConnectionConfig.searchPath`, sent in the connection startup by `pgPoolFactory`).
  * `scp217_users` exists ONLY in the analytics schema and `scp217_posts` ONLY in public, so a statement
  * that lands on the wrong connection does not return the wrong rows — it cannot see a table at all.
  * A green result is therefore unforgeable, and the RED half is measured below rather than reasoned about.
@@ -26,28 +25,20 @@
  *  - a CROSS-DB RELATION — v1 `LazyRelation.ts:236` batch-loads a relation on the TARGET model's driver
  *    ("Use target model's driver type (important for multi-DB scenarios)"), so `postsWithAuthor` reads
  *    its parent page on `default` and its batched child SELECT on `analytics`;
- *  - an ENDPOINT whose OWN model is on another connection — v1 gives a model that authority through its
+ *  - a METHOD whose OWN model is on another connection — v1 gives a model that authority through its
  *    `createDBBase` handler — so `usersOnB` (read) and `renameUserOnB` (write) run entirely there.
  *
  * Requires live PG (:5433). Bring up: `npm run docker:livedb:up`.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { Pool } from 'pg';
-import {
-  buildRoutingConfig,
-  emitBehaviorModule,
-  executeAsync,
-  leafHandlersAsync,
-  pgPoolFactory,
-  PooledAsyncContext,
-  type PoolCloser,
-} from '../../src/scp';
-import { EMIT_COLUMN_OPTIONS, NAMED_DB, NAMED_DB_ENDPOINTS, emitModels } from '../scp/emit-models';
+import { lowerBehaviors } from '../../src';
+import { buildRoutingConfig, leafHandlersAsync, pgPoolFactory, PooledAsyncContext, transaction, type PoolCloser } from '../../src/scp';
+import { executeAsync } from '../../src/scp/exec-context';
+import { generatedModule } from '../helpers/generated-module';
+import { NAMED_DB } from '../scp/emit-models';
 
 const PG = {
   host: process.env.TEST_DB_HOST || 'localhost',
@@ -63,56 +54,28 @@ const PG_CONN = { driver: 'postgres', host: PG.host, port: PG.port, database: PG
 /** The SCHEMA that IS the `analytics` database for this gate (reached only via its own connection). */
 const B_SCHEMA = 'scp217_analytics';
 
-const ROOT = resolve(__dirname, '../..');
+const NAMED = { source: resolve(__dirname, '../scp/emit-models.ts'), behavior: 'NamedDb', dialect: 'postgres' } as const;
 
-interface UserRow { id: number | null; name: string | null }
-interface PostWithAuthor { id: number | null; author_id: number | null; title: string | null; author: UserRow | null }
-interface WriteSummary { changes: bigint; lastInsertRowid: bigint }
+interface UserRow { id: bigint; name: string | null }
+interface PostWithAuthor { id: bigint; author_id: bigint | null; title: string | null; author: UserRow | null }
 
-/** The generated module's typed facade for {@link NAMED_DB_ENDPOINTS}. */
+/** The generated methods of `NamedDb`. */
 interface NamedDb {
   postsWithAuthor(): Promise<PostWithAuthor[]>;
   usersOnB(): Promise<UserRow[]>;
-  renameUserOnB(i: { name: string; id: number }): Promise<WriteSummary[]>;
+  renameUserOnB(i: { name: string; id: number }): Promise<null>;
 }
 
 let ddl: Pool;
-let workDir: string;
 let emittedSource: string;
 
 /**
- * Lower → typecheck → `bc generate` → import → bind, over a ROUTED ctx with BOTH connections
- * registered. `transform` rewrites the EMITTED SOURCE before it is generated, which is how the negative
- * controls below drop or corrupt the ONE thing under test (the lowered connection name) while every
- * other link in the chain — bc, the leaf transport, the routing config, the server — stays production.
+ * Generate and bind, over a ROUTED ctx with BOTH connections registered. `edit` rewrites the LOWERED SOURCE before it is
+ * generated, which is how the negative controls below drop or corrupt the ONE thing under test (the connection name) while
+ * every other link in the chain — bc, the leaf transport, the routing config, the server — stays production.
  */
-async function build(transform: (source: string) => string = (s) => s): Promise<{ facade: NamedDb; close: PoolCloser }> {
-  const source = transform(
-    emitBehaviorModule({
-      behavior: 'NamedDb',
-      dialect: 'postgres',
-      leafImport: resolve(ROOT, 'src/scp/leaf-transport.js'),
-      endpoints: NAMED_DB_ENDPOINTS,
-      models: emitModels,
-      columnOptions: EMIT_COLUMN_OPTIONS,
-    }).source,
-  );
-  // Content-addressed so a transformed source is a NEW module (never a stale ESM import-cache hit).
-  const stamp = createHash('sha1').update(source).digest('hex').slice(0, 12);
-  const authored = join(workDir, `named-${stamp}.authored.ts`);
-  writeFileSync(authored, source, 'utf8');
-  execFileSync(
-    join(ROOT, 'node_modules/.bin/tsc'),
-    ['--noEmit', '--strict', '--target', 'es2022', '--module', 'esnext', '--moduleResolution', 'bundler',
-     '--experimentalDecorators', authored],
-    { cwd: ROOT, stdio: 'pipe' },
-  );
-  const out = join(workDir, `named-${stamp}.generated.ts`);
-  execFileSync(
-    join(ROOT, 'node_modules/.bin/bc'),
-    ['generate', '--lang', 'typescript-native', '--from', authored, '--behavior', 'NamedDb', '--out', out],
-    { cwd: ROOT, stdio: 'pipe' },
-  );
+async function build(edit?: (source: string) => string): Promise<{ facade: NamedDb; execAsync: PooledAsyncContext; close: PoolCloser }> {
+  const { module } = await generatedModule<NamedDb>(NAMED, edit);
 
   // TWO named connections, each its OWN constructed pool, through the SHIPPED pg pool factory. The
   // `analytics` one carries `searchPath`, so every connection it hands out sees ONLY that schema — the
@@ -122,13 +85,12 @@ async function build(transform: (source: string) => string = (s) => s): Promise<
     { name: NAMED_DB, config: { ...PG_CONN, searchPath: B_SCHEMA }, poolFactory: pgPoolFactory(await import('pg')) },
   ]);
   const execAsync = new PooledAsyncContext(built.routing);
-  const generated = (await import(out)) as { bindTypedAsync: (h: ReturnType<typeof leafHandlersAsync>) => NamedDb };
-  return { facade: generated.bindTypedAsync(leafHandlersAsync({ execAsync, dialect: 'postgres' })), close: built.close };
+  return { facade: module.bindJsonAsync(leafHandlersAsync({ execAsync, dialect: 'postgres' })), execAsync, close: built.close };
 }
 
-describe('#217 named-DB routing — declaration → codegen → TWO live databases', () => {
+// @verifies GEN-6-01
+describe('#217 named-DB routing — declaration → codegen → two live postgres databases', () => {
   beforeAll(async () => {
-    workDir = mkdtempSync(join(ROOT, '.emit-e2e-'));
     ddl = new Pool(PG);
     await ddl.query(`DROP SCHEMA IF EXISTS ${B_SCHEMA} CASCADE`);
     await ddl.query('DROP TABLE IF EXISTS public.scp217_posts');
@@ -137,18 +99,11 @@ describe('#217 named-DB routing — declaration → codegen → TWO live databas
     // DB "A" (default / public): the parent page ONLY.
     await ddl.query('CREATE TABLE public.scp217_posts (id INT PRIMARY KEY, author_id INT, title TEXT)');
     await ddl.query("INSERT INTO public.scp217_posts VALUES (10,1,'a1'),(11,2,'b1')");
-    // DB "B" (analytics): the relation TARGET + the other-connection endpoint's table ONLY. There is
+    // DB "B" (analytics): the relation TARGET, which is the table of the other methods too, ONLY. There is
     // deliberately NO scp217_users in public, so routing to A cannot silently succeed.
     await ddl.query(`CREATE TABLE ${B_SCHEMA}.scp217_users (id INT PRIMARY KEY, name TEXT)`);
     await ddl.query(`INSERT INTO ${B_SCHEMA}.scp217_users VALUES (1,'Ada'),(2,'Bob')`);
-    emittedSource = emitBehaviorModule({
-      behavior: 'NamedDb',
-      dialect: 'postgres',
-      leafImport: resolve(ROOT, 'src/scp/leaf-transport.js'),
-      endpoints: NAMED_DB_ENDPOINTS,
-      models: emitModels,
-      columnOptions: EMIT_COLUMN_OPTIONS,
-    }).source;
+    emittedSource = (await lowerBehaviors(NAMED)).source;
   }, 120_000);
 
   afterAll(async () => {
@@ -157,9 +112,9 @@ describe('#217 named-DB routing — declaration → codegen → TWO live databas
       await ddl.query('DROP TABLE IF EXISTS public.scp217_posts');
       await ddl.end();
     }
-    if (workDir !== undefined) rmSync(workDir, { recursive: true, force: true });
   });
 
+  // @verifies FR-037-01
   it('the two databases are genuinely disjoint — neither table is reachable from the other connection', async () => {
     // The premise every assertion below rests on, asserted rather than assumed: if `public` also held
     // scp217_users, a dropped connection name would still return rows and this whole gate would be
@@ -168,6 +123,7 @@ describe('#217 named-DB routing — declaration → codegen → TWO live databas
     await expect(ddl.query(`SELECT 1 FROM ${B_SCHEMA}.scp217_posts`)).rejects.toThrow(/does not exist/);
   });
 
+  // @verifies FR-037-02
   it('a CROSS-DB relation resolves: the parent page from A, the batched child SELECT from B', async () => {
     const { facade, close } = await build();
     try {
@@ -183,14 +139,14 @@ describe('#217 named-DB routing — declaration → codegen → TWO live databas
     }
   }, 120_000);
 
-  it('an ENDPOINT on the other connection runs its READ and its WRITE there', async () => {
-    const { facade, close } = await build();
+  // @verifies FR-037-01
+  it('a method of a model on the other connection runs its READ and its WRITE there', async () => {
+    const { facade, execAsync, close } = await build();
     try {
       expect(await facade.usersOnB()).toEqual([{ id: 1n, name: 'Ada' }, { id: 2n, name: 'Bob' }]);
       // The WRITE lands in B too — proven by reading it back through B and by B's own table being the
       // only place the row exists.
-      const summary = await facade.renameUserOnB({ name: 'Ada2', id: 1 });
-      expect(summary[0].changes).toBe(1n);
+      await transaction(execAsync, () => facade.renameUserOnB({ name: 'Ada2', id: 1 }), {}, 'postgres', undefined, NAMED_DB);
       const back = await ddl.query(`SELECT name FROM ${B_SCHEMA}.scp217_users WHERE id = 1`);
       expect(back.rows[0].name).toBe('Ada2');
       await ddl.query(`UPDATE ${B_SCHEMA}.scp217_users SET name = 'Ada' WHERE id = 1`);
@@ -200,8 +156,8 @@ describe('#217 named-DB routing — declaration → codegen → TWO live databas
   }, 120_000);
 
   it('NEGATIVE CONTROL — dropping the lowered name runs the statements against the PARENT\'s database', async () => {
-    // The faithful mutation of the ONE thing #217 adds: the emitter's `db` field goes back to `null`
-    // (the pre-#217 lowering, which emitted no `db` at all). Everything else — bc, the leaf, the two
+    // The faithful mutation of the ONE thing #217 adds: the `db` field goes back to `null`
+    // (as before #217, when there was no `db` at all). Everything else — bc, the leaf, the two
     // registered connections, the server — is untouched. Both surfaces must go RED, and they must go red
     // by hitting the DEFAULT connection, where the analytics table does not exist.
     const dropName = (s: string) => s.replaceAll(`db: "${NAMED_DB}"`, 'db: null');

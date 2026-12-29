@@ -3,9 +3,11 @@
  * @description Catches cases like User.find([[`${Post.id} = ?`, 1]]) where Post column is used in User query
  */
 
+// @implements REL-4
 "use strict";
 
 /** @type {import('eslint').Rule.RuleModule} */
+// @implements REL-4
 module.exports = {
   meta: {
     type: "problem",

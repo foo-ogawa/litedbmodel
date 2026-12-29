@@ -2,26 +2,29 @@
  * TypeCast Tests
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, beforeEach } from 'vitest';
 import {
   castToDatetime,
-  castToBoolean,
-  castToIntegerArray,
-  castToNumericArray,
-  castToStringArray,
-  castToBooleanArray,
-  castToDatetimeArray,
   castToJson,
+  formatLocalDate,
+  formatUTCDate,
   getTypeCast,
   setTypeCastImpl,
-  resetTypeCastImpl,
   type TypeCastFunctions,
 } from '../../src/TypeCast';
 
+const builtIn = getTypeCast();
+const castToBoolean = (val: unknown) => getTypeCast().castToBoolean(val);
+const castToIntegerArray = (val: unknown) => getTypeCast().castToIntegerArray(val);
+const castToNumericArray = (val: unknown) => getTypeCast().castToNumericArray(val);
+const castToStringArray = (val: unknown) => getTypeCast().castToStringArray(val);
+const castToBooleanArray = (val: unknown) => getTypeCast().castToBooleanArray(val);
+
+// @verifies COL-2, COL-7
 describe('TypeCast', () => {
   beforeEach(() => {
     // Reset to default implementation before each test
-    resetTypeCastImpl();
+    setTypeCastImpl(builtIn);
   });
 
   describe('castToDatetime', () => {
@@ -199,30 +202,6 @@ describe('TypeCast', () => {
     });
   });
 
-  describe('castToDatetimeArray', () => {
-    it('should convert array of dates', () => {
-      const dates = [new Date('2024-01-01'), new Date('2024-01-02')];
-      const result = castToDatetimeArray(dates);
-      expect(result.length).toBe(2);
-      expect(result[0]).toBeInstanceOf(Date);
-    });
-
-    it('should convert array of date strings', () => {
-      const result = castToDatetimeArray(['2024-01-01', '2024-01-02']);
-      expect(result.length).toBe(2);
-      expect(result[0]).toBeInstanceOf(Date);
-    });
-
-    it('should convert JSON array string', () => {
-      const result = castToDatetimeArray('["2024-01-01","2024-01-02"]');
-      expect(result.length).toBe(2);
-    });
-
-    it('should return empty array for null/undefined', () => {
-      expect(castToDatetimeArray(null)).toEqual([]);
-      expect(castToDatetimeArray(undefined)).toEqual([]);
-    });
-  });
 
   describe('castToJson', () => {
     it('should return object as-is', () => {
@@ -253,7 +232,7 @@ describe('TypeCast', () => {
     });
   });
 
-  describe('setTypeCastImpl / resetTypeCastImpl', () => {
+  describe('setTypeCastImpl', () => {
     it('should allow custom implementation', () => {
       const customImpl: TypeCastFunctions = {
         castToDatetime: () => new Date('2000-01-01'),
@@ -262,7 +241,6 @@ describe('TypeCast', () => {
         castToNumericArray: () => [99.9],
         castToStringArray: () => ['custom'],
         castToBooleanArray: () => [true],
-        castToDatetimeArray: () => [new Date()],
         castToJson: () => ({ custom: true }),
       };
 
@@ -272,7 +250,7 @@ describe('TypeCast', () => {
       expect(castToBoolean(null)).toBe(true);
       expect(castToIntegerArray([])).toEqual([999]);
 
-      resetTypeCastImpl();
+      setTypeCastImpl(builtIn);
 
       // After reset, should use default again
       expect(castToBoolean(null)).toBeNull();
@@ -286,3 +264,26 @@ describe('TypeCast', () => {
   });
 });
 
+
+// @verifies COL-7-01
+describe('formatLocalDate and formatUTCDate', () => {
+  const before = process.env.TZ;
+  afterEach(() => {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  });
+
+  // README.md@a93f47ca lines 385-389: the first is the date in the local time zone, the second in UTC. Midnight in Tokyo (UTC+9) is
+  // 15:00 UTC of the day before, and midnight in New York (UTC-4 in June) is 04:00 UTC of the same day
+  it.each([
+    ['Asia/Tokyo', '2024-06-14T14:59:59.999Z', '2024-06-14', '2024-06-14'],
+    ['Asia/Tokyo', '2024-06-14T15:00:00.000Z', '2024-06-15', '2024-06-14'],
+    ['Asia/Tokyo', '2024-12-31T15:00:00.000Z', '2025-01-01', '2024-12-31'],
+    ['America/New_York', '2024-06-15T03:59:59.999Z', '2024-06-14', '2024-06-15'],
+    ['America/New_York', '2024-06-15T04:00:00.000Z', '2024-06-15', '2024-06-15'],
+  ])('in %s, %s is %s there and %s in UTC', (zone, instant, local, utc) => {
+    process.env.TZ = zone;
+    expect(formatLocalDate(new Date(instant))).toBe(local);
+    expect(formatUTCDate(new Date(instant))).toBe(utc);
+  });
+});

@@ -11,8 +11,8 @@
  *       direct execution of the equivalent v1-SqlBuilder / v1-condition SQL on the SAME dialect.
  *
  * The SCP path renders + executes through the CURRENT shipped makeSQL runtime — reads via
- * `compileSelect` + `executeSQLAsync` (the op-independent leaf transport), writes/tx via
- * `compileWriteNode` + the batch bundles' derived `TransactionPlan` + `renderTxStatement`,
+ * `compileSelect` + the `query` leaf (the op-independent leaf transport), writes of many rows through
+ * the decorated model,
  * relation batches via `compileRelationOp` + its render (resolving the #46 deferred PG array cast
  * from the real keys). No mock, no hand-written SQL for the SCP side. The v1 side calls the REAL v1
  * SqlBuilders / DBConditions / `inferPgArrayType` (not hand-written expectations — avoids the WS3
@@ -24,39 +24,22 @@
 
 import 'reflect-metadata';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { Pool } from 'pg';
 import mysql from 'mysql2/promise';
 import { DBConditions } from '../../src/DBConditions';
-import { postgresSqlBuilder } from '../../src/drivers/PostgresSqlBuilder';
-import { mysqlSqlBuilder } from '../../src/drivers/MysqlSqlBuilder';
-import {
-  compileWriteNode,
-  compileCreateManyBundle,
-  compileUpdateManyBundle,
-  compileDeleteManyBundle,
-  compileUpdateBundle,
-  compileDeleteBundle,
-  compileRelationOp,
-  executeSQLAsync,
-  renderTxStatement,
-  renderPlaceholders,
-  resolvePgArrayCast,
-  inferPgArrayType,
-  mysqlConnectionPool,
-  MiddlewareChain,
-  type SqlBundle,
-  type TxOp,
-  type AsyncExecutionContext,
-  type AsyncConnection,
-  type RelationOp,
-} from '../../src/scp';
-import { compileSelect, compileDeleteMany, assembleMakeSQL, encodeJsonArrayParam, type SelectDesc, type Dialect as MakeSQLDialect } from '../../src/scp/makesql';
-import Database from 'better-sqlite3';
-import { emitBehaviorModule, leafHandlersAsync, PooledAsyncContext, pgConnectionPool, type EndpointSet } from '../../src/scp';
+import { type AsyncExecutionContext, type AsyncConnection } from '../../src/scp';
+import { compileWriteNode, renderPlaceholders } from '../../src/scp/makesql';
+import { compileRelationOp, type RelationOp } from '../../src/scp/relation';
+import { laidOut, LIST_MARK } from '../../src/scp/makesql/value-lists';
+import { MiddlewareChain } from '../../src/scp/exec-context';
+import { compileSelect, encodeJsonArrayParam, type SelectDesc, type Dialect as MakeSQLDialect } from '../../src/scp/makesql';
+import { leafHandlersAsync, PooledAsyncContext, pgConnectionPool } from '../../src/scp';
+import { generatedModule } from '../helpers/generated-module';
 import { model, column } from '../../src/decorators';
+import { DBModel, closeAllPools, type ColumnsOf } from '../../src';
+import { mysqlConfig, pgConfig, sqliteConfig } from '../helpers/setup';
+import { AS_GIVEN } from '../helpers/leaf-rows';
 
 // ── Connection config (env-driven; matches docker-compose.test.yml) ────────────
 
@@ -103,53 +86,7 @@ const POST_GUIDS = [
   '33333333-3333-3333-3333-333333333333',
 ];
 
-const REPO_ROOT = resolve(__dirname, '../..');
-
-// ── #153 / #46 — the DECORATED models + DECLARED IN-list endpoints the emitter lowers ────────────
-//
-// This is the whole ORM-side input: metadata collectors and endpoint declarations, no SQL. vitest
-// The column's SQL type comes from the family it declares, and the
-// non-INTEGER columns are pinned through the adapter's documented `columnTypes` escape hatch.
-
-@model(T_POSTS)
-class ScpPost {
-  @column.number() id?: number;
-  @column.number() user_id?: number;
-  @column.text() title?: string;
-  @column.number() view_count?: number;
-  @column.text() guid?: string;
-}
-
-@model(T_TYPED)
-class ScpTyped {
-  @column.number() big?: number;
-  @column.text() txt?: string;
-  @column.boolean() flag?: boolean;
-  @column.text() ts?: string;
-  @column.text() amt?: string;
-  @column.text() label?: string;
-}
-
-const IN_LIST_MODELS: Record<string, never> = { ScpPost, ScpTyped } as unknown as Record<string, never>;
-const IN_LIST_COLUMN_TYPES = {
-  columnTypes: {
-    title: 'VARCHAR(255)', guid: 'UUID',
-    big: 'BIGINT', txt: 'TEXT', flag: 'BOOLEAN', ts: 'TIMESTAMP', amt: 'NUMERIC(10,2)', label: 'TEXT',
-  },
-};
-
-/** One IN-list endpoint per element type — each declares only a column and a parameter name. */
-const IN_LIST_ENDPOINTS: EndpointSet = {
-  byIds: { kind: 'read', model: ScpPost, select: ['id', 'title'], where: [{ kind: 'in', column: 'id', param: 'ids' }], order: 'id ASC' },
-  byGuids: { kind: 'read', model: ScpPost, select: ['id', 'guid'], where: [{ kind: 'in', column: 'guid', param: 'guids' }], order: 'id ASC' },
-  byBig: { kind: 'read', model: ScpTyped, select: ['label'], where: [{ kind: 'in', column: 'big', param: 'keys' }], order: 'label ASC' },
-  byTxt: { kind: 'read', model: ScpTyped, select: ['label'], where: [{ kind: 'in', column: 'txt', param: 'keys' }], order: 'label ASC' },
-  byFlag: { kind: 'read', model: ScpTyped, select: ['label'], where: [{ kind: 'in', column: 'flag', param: 'keys' }], order: 'label ASC' },
-  byTs: { kind: 'read', model: ScpTyped, select: ['label'], where: [{ kind: 'in', column: 'ts', param: 'keys' }], order: 'label ASC' },
-  byAmt: { kind: 'read', model: ScpTyped, select: ['label'], where: [{ kind: 'in', column: 'amt', param: 'keys' }], order: 'label ASC' },
-};
-
-/** The generated module's typed facade for {@link IN_LIST_ENDPOINTS}. */
+/** The generated methods of `./authored/in-lists`. */
 interface InListApi {
   byIds(i: { ids: number[] }): Promise<Row[]>;
   byGuids(i: { guids: string[] }): Promise<Row[]>;
@@ -162,13 +99,8 @@ interface InListApi {
 
 // ── The authored reads (SelectDesc builders, driven ONLY by the real `compileSelect` compiler) ──
 //
-// `SelectDesc.conditions` takes a v1 `ConditionObject` — exactly what the removed `whereEq`/
-// `whereIn`/`inColumn` recorder sugar lowered to before handing it to the SAME `compileSelect` /
-// `conditionsFor` compile step used here. So a plain-array condition (`{ id: [...] }`) still
-// compiles to the dialect-appropriate IN-list form: PG keeps v1's `IN ($1, $2, …)` (`conditionsFor`
-// returns the base `DBConditions` for postgres — byte-identical to the v1 comparison side below);
-// MySQL/SQLite get the single-JSON-param `JSON_TABLE`/`json_each` form (`JsonArrayConditions`,
-// `json-array.ts` — untouched by the recorder removal).
+// `SelectDesc.conditions` takes a `ConditionObject`. A plain-array condition (`{ id: [...] }`) is ONE param on every
+// dialect: `= ANY($1)` on PG, the `JSON_TABLE` / `json_each` form on MySQL / SQLite (`listFormatter`, `json-array.ts`).
 
 function byUserDesc(dialect: MakeSQLDialect, userId: number): SelectDesc {
   return { dialect, tableName: T_POSTS, select: 'id, user_id, title, view_count', conditions: { user_id: userId }, order: 'id ASC' };
@@ -185,7 +117,7 @@ function byIdsDesc(dialect: MakeSQLDialect, ids: number[]): SelectDesc {
 
 // #46 item 4 (MySQL leg only — see the deletion note below): the single-JSON IN-list binds every PG
 // element type live through `T_TYPED`'s bigint/text/bool/timestamp/numeric key columns. The columns'
-// DECLARED types ride along (as the emitter passes a model's), so MySQL reads each key element as its
+// DECLARED types ride along (as the lowering passes a model's), so MySQL reads each key element as its
 // column's type (#376).
 function byTypedDesc(dialect: MakeSQLDialect, col: string, keys: unknown[]): SelectDesc {
   return {
@@ -193,7 +125,7 @@ function byTypedDesc(dialect: MakeSQLDialect, col: string, keys: unknown[]): Sel
     tableName: T_TYPED,
     select: 'label',
     conditions: { [col]: keys },
-    columnTypes: IN_LIST_COLUMN_TYPES.columnTypes,
+    columnTypes: { big: 'BIGINT', txt: 'TEXT', flag: 'BOOLEAN', ts: 'TIMESTAMP', amt: 'NUMERIC(10,2)', label: 'TEXT' },
     order: 'label ASC',
   };
 }
@@ -220,24 +152,6 @@ function countByUserDesc(dialect: MakeSQLDialect, userId: number): SelectDesc {
   return { dialect, tableName: T_POSTS, select: 'COUNT(*) as count', conditions: { user_id: userId } };
 }
 
-// ── The authored writes (TxOp builders via the real `compileWriteNode` SSoT write compiler) ──
-
-function createPostOp(dialect: MakeSQLDialect): TxOp {
-  return compileWriteNode(
-    {
-      component: 'Insert',
-      ports: {
-        table: T_POSTS,
-        'values.user_id': { ref: ['user_id'] },
-        'values.title': { ref: ['title'] },
-        'values.content': { ref: ['content'] },
-        returning: 'id, user_id, title, view_count',
-      },
-    } as never,
-    dialect,
-  );
-}
-
 // ── Async driver seams: render a compiled op (with dialect) + execute on the real DB ──
 
 type Row = Record<string, unknown>;
@@ -252,15 +166,9 @@ async function myQuery(conn: mysql.Connection, sql: string, params: unknown[]): 
   return Array.isArray(rows) ? (rows as Row[]) : [];
 }
 
-/** bc evaluates ints to bigint; convert to a driver-bindable JS value (numbers for i32 range). */
-function toPlain(v: unknown): unknown {
-  if (typeof v === 'bigint') return Number(v);
-  return v;
-}
-
 /**
  * Adapt a raw async `query(sql, params)` function to the {@link AsyncExecutionContext} seam
- * `executeSQLAsync` (`../../src/scp/leaves`) needs to run a compiled read — a THIN environment
+ * `leafHandlersAsync` (`../../src/scp/leaves`) needs to run a compiled read — a THIN environment
  * adapter (no SQL, no compile), exactly what a `LeafContext`/`AsyncLeafContext` is: the boundary
  * injection point, never a second compiler. `withConnection` is unused for a plain (non-tx) read.
  */
@@ -272,44 +180,37 @@ function asyncCtx(queryFn: (sql: string, params: unknown[]) => Promise<Row[]>): 
       return { changes: rows.length, lastInsertRowid: 0 };
     },
   };
-  const ctx: AsyncExecutionContext = { connectionFor: () => conn, middleware: new MiddlewareChain(), withConnection: () => ctx };
+  const ctx: AsyncExecutionContext = { connectionFor: () => conn, middleware: new MiddlewareChain(), withConnection: () => ctx, inTransaction: () => false };
   return ctx;
 }
 
 /**
  * Compile a read with the REAL `compileSelect` SSoT compiler and execute it through the REAL
- * op-independent `executeSQLAsync` leaf transport — the SAME two-step pipeline the removed
+ * op-independent `query` leaf transport — the SAME two-step pipeline the removed
  * `whereEq`/`whereIn` recorder sugar drove internally (compile → the ONE SQL transport). Also
  * renders the dialect placeholder form (`renderPlaceholders`) for the SQL-shape assertions.
  */
 async function scpSelect(desc: SelectDesc, execAsync: AsyncExecutionContext): Promise<{ rows: Row[]; renderedSql: string }> {
   const compiled = compileSelect(desc);
-  const rows = (await executeSQLAsync(
-    { sql: compiled.sql, params: compiled.params, write: null },
-    { execAsync, dialect: desc.dialect },
-  )) as Row[];
+  const rows = (await leafHandlersAsync({ execAsync, dialect: desc.dialect }).query(compiled.sql, compiled.params, '', '', 0, 0, null, ...AS_GIVEN)) as Row[];
   return { rows, renderedSql: renderPlaceholders(compiled.sql, desc.dialect) };
 }
 
-/**
- * Render a relation batch op's PG/MySQL SQL for a bound key set — the SAME render `runRelationOp`
- * performs: resolve the deferred PG array cast (#46) from the real keys, then `?`→`$N`. (The
- * MySQL/SQLite JSON single-param form carries no cast token, so it is a straight placeholder render.)
- */
-function renderRelationSql(op: RelationOp, keys: unknown[]): string {
-  const cast = op.dialect === 'postgres' ? resolvePgArrayCast(op.sql, keys) : op.sql;
-  return renderPlaceholders(cast, op.dialect);
+/** A relation batch op's SQL, its placeholders in the dialect's form. */
+function renderRelationSql(op: RelationOp): string {
+  return renderPlaceholders(op.sql, op.dialect);
 }
 
 /**
- * Render + bind a COMPOSITE relation op for a set of parent key tuples (#47 item 1) — the SAME work
- * the composite `runRelationOp` does: `?`→`$N`, then bind the ONE JSON array-of-tuples param every
- * dialect's composite batch expands server-side (#159). Returns `{ sql, params }` for direct pool
+ * Render + bind a COMPOSITE relation op for a set of parent key tuples (#47 item 1): `?`→`$N`, then bind a list for each key
+ * column, which MySQL takes as a parameter for each value, or the ONE JSON array of tuples of SQLite (#159). Returns `{ sql, params }` for direct pool
  * execution. The composite key set carries no deferred PG cast: its key rows are cast from the
  * DECLARED column types at compile.
  */
 function renderCompositeRelation(op: RelationOp, tuples: readonly unknown[][]): { sql: string; params: unknown[] } {
-  return { sql: renderPlaceholders(op.sql, op.dialect), params: [JSON.stringify(tuples.map((t) => [...t]))] };
+  if (op.dialect === 'sqlite') return { sql: op.sql, params: [JSON.stringify(tuples)] };
+  const lists = op.targetKeys!.map((_, i) => tuples.map((t) => t[i]));
+  return op.dialect === 'mysql' ? laidOut(LIST_MARK + op.sql, lists) : { sql: renderPlaceholders(op.sql, op.dialect), params: lists };
 }
 
 /** The composite fixtures' declared column types — what a model's `static columns` supplies. */
@@ -436,6 +337,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await closeAllPools();
   // Tear down our isolated tables so no residue leaks to other files/runs.
   try {
     if (pgPool) {
@@ -467,12 +369,13 @@ afterAll(async () => {
 
 // ── Postgres ───────────────────────────────────────────────────────────────────
 
+// @verifies GEN-2, SQL-2, REL-1-1
 describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with v1 direct execution', () => {
   const execAsync = () => asyncCtx((sql, params) => pgQuery(pgPool!, sql, params));
 
   it('SELECT by user_id: SCP rows == v1 direct execution (`$N` placeholders on real PG)', async () => {
     // Assert the emitted PG SQL (`$N`) via the real render axis, then execute via the real async
-    // runtime (compileSelect + executeSQLAsync).
+    // runtime (compileSelect + the query leaf).
     const { rows: scpRows, renderedSql } = await scpSelect(byUserDesc('postgres', 1), execAsync());
     expect(renderedSql).toBe(`SELECT id, user_id, title, view_count FROM ${T_POSTS} WHERE user_id = $1 ORDER BY id ASC`);
 
@@ -505,47 +408,25 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
 
   // ── #153 / #46 — the PG primary-read no-cast `= ANY($1)` IN-list, restored on the EMITTER ──────
   //
-  // A declared `in` predicate lowers to the dialect's value-length-INDEPENDENT membership form
+  // A condition with a list lowers to the dialect's value-length-INDEPENDENT membership form
   // (`inListPredicate`): on PostgreSQL `col = ANY(?)` with NO element-type cast. The cast is what
   // broke: `inferPgArrayType` sees only the values, so an EMPTY int list infers `text[]` (→ `integer
   // = text`) and a uuid list is indistinguishable from text (→ `uuid = text`). With no cast PG infers
   // the array type FROM THE COLUMN, which is right for every element type — proven live below on
   // int / uuid / bigint / text / bool / timestamp / numeric, empty lists included.
   //
-  // The path under test is the REAL one end-to-end: decorated model → `emitBehaviorModule` →
-  // `bc generate` → `bindTypedAsync(leafHandlersAsync)` → this live Postgres.
-  describe('#46 no-cast `= ANY($1)` IN-list — decorated model → emitter → bc generate → live PG', () => {
-    let inWorkDir: string;
+  // The path under test is the REAL one end-to-end: `User.find([[User.id, ids]])` → `lowerBehaviors` →
+  // `bc generate` → `bindJsonAsync(leafHandlersAsync)` → this live Postgres.
+  describe('#46 no-cast `= ANY($1)` IN-list — the method → bc generate → live PG', () => {
     let emittedIn: string;
     let q: InListApi;
 
     beforeAll(async () => {
-      const emitted = emitBehaviorModule({
-        behavior: 'InLists',
-        dialect: 'postgres',
-        leafImport: resolve(REPO_ROOT, 'src/scp/leaf-transport.js'),
-        endpoints: IN_LIST_ENDPOINTS,
-        models: (n) => IN_LIST_MODELS[n],
-        columnOptions: IN_LIST_COLUMN_TYPES,
-      });
-      emittedIn = emitted.source;
-      inWorkDir = mkdtempSync(join(REPO_ROOT, '.emit-e2e-'));
-      const authored = join(inWorkDir, 'in-lists.ts');
-      writeFileSync(authored, emitted.source, 'utf8');
-      const out = join(inWorkDir, 'in-lists-generated.ts');
-      execFileSync(
-        join(REPO_ROOT, 'node_modules/.bin/bc'),
-        ['generate', '--lang', 'typescript-native', '--from', authored, '--behavior', 'InLists', '--out', out],
-        { cwd: REPO_ROOT, stdio: 'pipe' },
-      );
-      const generated = (await import(out)) as { bindTypedAsync: (h: ReturnType<typeof leafHandlersAsync>) => InListApi };
+      const generated = await generatedModule<InListApi>({ source: resolve(__dirname, 'authored/in-lists.ts'), behavior: 'InLists', dialect: 'postgres' });
+      emittedIn = generated.source;
       const execAsyncCtx = new PooledAsyncContext(pgConnectionPool(pgPool as never));
-      q = generated.bindTypedAsync(leafHandlersAsync({ execAsync: execAsyncCtx, dialect: 'postgres' }));
+      q = generated.module.bindJsonAsync(leafHandlersAsync({ execAsync: execAsyncCtx, dialect: 'postgres' }));
     }, 120_000);
-
-    afterAll(() => {
-      if (inWorkDir !== undefined) rmSync(inWorkDir, { recursive: true, force: true });
-    });
 
     it('SELECT IN-list on an INT column: no-cast `= ANY(?)` — #46; PG infers int[]; SCP rows == v1', async () => {
       expect(emittedIn).toContain(`SELECT id, title FROM ${T_POSTS} WHERE id = ANY(?) ORDER BY id ASC`);
@@ -635,39 +516,7 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
     expect(scpRows.length).toBe(2); // LIMIT 2 caps the page (all 3 posts belong to user 1 or 2)
   });
 
-  it('INSERT + RETURNING: SCP persists + returns; parity with v1 postgresSqlBuilder', async () => {
-    // The compiled base write statement (canonical column order) — no transaction plan needed here.
-    const input = { user_id: 2, title: 'SCP PG Post', content: 'from scp' };
-    const { sql, params } = renderTxStatement(createPostOp('postgres'), input as never, 'postgres');
-    // The SCP Insert compiles columns in the canonical (alphabetical) order (WS3 SSoT), so the
-    // column list is `content, title, user_id` regardless of declaration order.
-    expect(sql).toBe(`INSERT INTO ${T_POSTS} (content, title, user_id) VALUES ($1, $2, $3) RETURNING id, user_id, title, view_count`);
-
-    const scpRows = await pgQuery(pgPool!, sql, params.map(toPlain));
-    expect(scpRows.length).toBe(1);
-    expect(scpRows[0]).toMatchObject({ user_id: 2, title: 'SCP PG Post', view_count: 0 });
-
-    // v1 parity: the REAL v1 builder produces the equivalent INSERT (canonical column order,
-    // matching DBModel._insert's Object.keys().sort()), converted `?`→`$N`.
-    const v1 = postgresSqlBuilder.buildInsert({
-      tableName: T_POSTS,
-      columns: ['content', 'title', 'user_id'],
-      records: [{ user_id: 2, title: 'v1 PG Post', content: 'from v1' }],
-      returning: 'id, user_id, title, view_count',
-    });
-    let i = 0;
-    const v1Sql = v1.sql.replace(/\?/g, () => `$${++i}`);
-    const v1Rows = await pgQuery(pgPool!, v1Sql, v1.params as unknown[]);
-    expect(v1Rows.length).toBe(1);
-    // Same shape + same non-id column values (ids differ by sequence).
-    expect(Object.keys(scpRows[0]).sort()).toEqual(Object.keys(v1Rows[0]).sort());
-    expect(v1Rows[0]).toMatchObject({ user_id: 2, title: 'v1 PG Post', view_count: 0 });
-
-    // Cleanup the two inserted rows.
-    await pgPool!.query(`DELETE FROM ${T_POSTS} WHERE id = ANY($1::bigint[])`, [[scpRows[0].id, v1Rows[0].id]]);
-  });
-
-  it('read-relation batch (belongsTo author, INT key): `$1::int[]` (NOT text[]) — #46; SCP == v1', async () => {
+  it('read-relation batch (belongsTo author, INT key): the array is of the declared type — #46; SCP == v1', async () => {
     // scp_posts.user_id → scp_users.id (belongsTo). Compile the relation op, render its batch SELECT.
     const op: RelationOp = compileRelationOp({
       name: 'author',
@@ -677,17 +526,15 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
       parentKey: 'user_id',
       targetKey: 'id',
       dialect: 'postgres',
-    });
+    }, (_table, column) => (column === 'id' ? 'INTEGER' : 'TEXT'));
     const parentRows = await pgQuery(pgPool!, `SELECT id, user_id FROM ${T_POSTS} ORDER BY id`, []);
     const keys = [...new Set(parentRows.map((r) => Number(r.user_id)))];
-    // #46: the deferred cast resolves to `int[]` from the real int keys — v1's live-correct form.
-    const scpSql = renderRelationSql(op, keys);
-    expect(scpSql).toBe(`SELECT id, name FROM ${T_USERS} WHERE ${T_USERS}.id = ANY($1::int[])`);
+    const scpSql = renderRelationSql(op);
+    expect(scpSql).toBe(`SELECT id, name FROM ${T_USERS} WHERE ${T_USERS}.id = ANY($1::bigint[])`);
     const scpChildren = await pgQuery(pgPool!, scpSql, [keys]);
 
     // v1 parity: the REAL v1 LazyRelation `= ANY(?::type[])` form over the same keys (`?`→`$N`).
-    const v1Type = inferPgArrayType(keys);
-    const v1Sql = `SELECT id, name FROM ${T_USERS} WHERE ${T_USERS}.id = ANY($1::${v1Type})`;
+    const v1Sql = `SELECT id, name FROM ${T_USERS} WHERE ${T_USERS}.id = ANY($1::int[])`;
     const v1Children = await pgQuery(pgPool!, v1Sql, [keys]);
     expect(scpChildren).toEqual(v1Children);
     expect(scpChildren.length).toBe(keys.length);
@@ -696,7 +543,7 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
   // #47 item 1 / #159 — COMPOSITE-key relation batch binds + executes live on PG (ONE JSON tuple param
   // expanded to typed key rows), and the (tenant_id, …) tuple correctly disambiguates the two tenants
   // sharing uid/doc_id.
-  it('composite belongsTo (tenant_id, owner_id) → users2: the single JSON key-tuple param binds live on PG', async () => {
+  it('composite belongsTo (tenant_id, owner_id) → users2: the array of each key column binds live on PG', async () => {
     const op: RelationOp = compileRelationOp({
       name: 'owner', kind: 'belongsTo', targetTable: T_USERS2, select: ['tenant_id', 'uid', 'name'],
       parentKeys: ['tenant_id', 'owner_id'], targetKeys: ['tenant_id', 'uid'], dialect: 'postgres',
@@ -704,8 +551,8 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
     const docs = await pgQuery(pgPool!, `SELECT tenant_id, doc_id, owner_id FROM ${T_DOCS2} ORDER BY tenant_id, doc_id`, []);
     const tuples = docs.map((d) => [Number(d.tenant_id), Number(d.owner_id)]);
     const { sql, params } = renderCompositeRelation(op, tuples);
-    expect(sql).toContain('JOIN (SELECT (_t->>0)::bigint AS key0, (_t->>1)::bigint AS key1 FROM json_array_elements($1::json) AS _t) AS _keys');
-    expect(params).toHaveLength(1); // the WHOLE key set is ONE param, whatever its length
+    expect(sql).toContain('JOIN unnest($1::bigint[], $2::bigint[]) AS _unnest_');
+    expect(params).toHaveLength(2); // one for each column, whatever the number of keys
     const children = await pgQuery(pgPool!, sql, params);
     // (2,100) must resolve to Bob (tenant 2), NOT Ada (tenant 1) — the composite key disambiguates.
     const bob = children.find((c) => Number(c.tenant_id) === 2 && Number(c.uid) === 100);
@@ -735,9 +582,9 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
     }, compositeColumnType);
     const tuples = [[1, 10], [1, 11], [2, 10]];
     const { sql, params } = renderCompositeRelation(op, tuples);
-    // STATIC composite-LIMITED = the v1 LATERAL window over the ONE JSON key-tuple param's key rows.
-    expect(sql).toContain('FROM (SELECT (_t->>0)::bigint AS key0, (_t->>1)::bigint AS key1 FROM json_array_elements($1::json) AS _t) AS _keys');
-    expect(params).toHaveLength(1);
+    // STATIC composite-LIMITED = the v1 LATERAL window over the arrays of the key columns.
+    expect(sql).toContain('FROM unnest($1::bigint[], $2::bigint[]) AS _keys(key0, key1)');
+    expect(params).toHaveLength(2);
     expect(sql).toContain('CROSS JOIN LATERAL');
     expect(sql).toContain('ORDER BY rev DESC LIMIT 1');
     const rows = await pgQuery(pgPool!, sql, params);
@@ -752,6 +599,7 @@ describe('WS6 integration — Postgres: SCP-compiled SQL executes + parity with 
 
 // ── MySQL ───────────────────────────────────────────────────────────────────────
 
+// @verifies GEN-2, SQL-2, REL-1-1, CRUD-4
 describe('WS6 integration — MySQL: SCP-compiled SQL executes + parity with v1 direct execution', () => {
   const execAsync = () => asyncCtx((sql, params) => myQuery(myConn!, sql, params));
 
@@ -782,18 +630,14 @@ describe('WS6 integration — MySQL: SCP-compiled SQL executes + parity with v1 
     expect(plain.rows.length).toBeGreaterThan(0);
   });
 
-  it('SELECT IN-list: single-JSON-param form (no cast token — MySQL); SCP rows == v1', async () => {
+  it('SELECT IN-list: a parameter for each value (no cast token — MySQL); SCP rows == v1', async () => {
     const { rows: scpRows, renderedSql } = await scpSelect(byIdsDesc('mysql', [1, 3]), execAsync());
-    // MySQL uses the single-JSON-param IN-list (epic #43/#45), NOT `IN (?, ?)`; NO PG cast token.
-    expect(renderedSql).toContain('JSON_TABLE');
-    expect(renderedSql).not.toContain('PG_ARRAY_CAST');
+    expect(renderedSql).toContain('IN (?, ?)');
     expect(scpRows.map((r) => Number(r.id))).toEqual([1, 3]);
   });
 
-  // #46 item 4 — every element type binds live through the single-JSON MySQL IN-list form
-  // (`JsonArrayConditions`, `json-array.ts` — unaffected by the recorder removal). The BOOLEAN
-  // element is encoded `1`/`0` in the JSON param (MySQL's JSON_UNQUOTE would stringify a JSON `true`
-  // to `'true'` → coerce to 0 against TINYINT). Each selects the stable `label` → [A,C].
+  // #46 item 4 — every element type binds live in a list of MySQL (`listFormatter`, `json-array.ts`). Each selects the stable
+  // `label` → [A,C].
   const myTypeCases: { entry: string; col: string; keys: unknown[] }[] = [
     { entry: 'ByBig', col: 'big', keys: [TYPED_BIG_TS[0], TYPED_BIG_TS[2]] },
     { entry: 'ByTxt', col: 'txt', keys: ['alpha', 'gamma'] },
@@ -802,7 +646,7 @@ describe('WS6 integration — MySQL: SCP-compiled SQL executes + parity with v1 
     { entry: 'ByAmt', col: 'amt', keys: [10.5, 30.75] },
   ];
   for (const c of myTypeCases) {
-    it(`SELECT IN-list ${c.entry}: single-JSON form binds live on MySQL — #46 item 4`, async () => {
+    it(`SELECT IN-list ${c.entry} binds live on MySQL — #46 item 4`, async () => {
       const { rows: scpRows } = await scpSelect(byTypedDesc('mysql', c.col, c.keys), execAsync());
       expect(scpRows.map((r) => String(r.label))).toEqual(['A', 'C']);
     });
@@ -828,36 +672,7 @@ describe('WS6 integration — MySQL: SCP-compiled SQL executes + parity with v1 
     expect(scpRows.length).toBe(2);
   });
 
-  it('INSERT: SCP persists (MySQL keeps `?`, RETURNING stripped by re-select) + parity with v1', async () => {
-    const input = { user_id: 2, title: 'SCP MY Post', content: 'from scp' };
-    const { sql, params } = renderTxStatement(createPostOp('mysql'), input as never, 'mysql');
-    // MySQL has no native RETURNING; the compiled text carries it (driver simulates via re-select).
-    // For the raw mysql2 seam we execute the INSERT sans RETURNING, then re-select — the v1
-    // MysqlSqlBuilder + mysql.ts do the same (RETURNING stripped, re-select the inserted PK).
-    const insertSql = sql.replace(/\s+RETURNING\s+.+$/i, '');
-    // Canonical (alphabetical) column order (WS3 SSoT): `content, title, user_id`.
-    expect(insertSql).toBe(`INSERT INTO ${T_POSTS} (content, title, user_id) VALUES (?, ?, ?)`);
-    const res = await myConn!.query(insertSql, params.map(toPlain));
-    const scpId = (res[0] as mysql.ResultSetHeader).insertId;
-    const scpRows = await myQuery(myConn!, `SELECT id, user_id, title, view_count FROM ${T_POSTS} WHERE id = ?`, [scpId]);
-    expect(scpRows[0]).toMatchObject({ user_id: 2, title: 'SCP MY Post', view_count: 0 });
-
-    // v1 parity: the REAL v1 builder produces the equivalent INSERT (canonical column order).
-    const v1 = mysqlSqlBuilder.buildInsert({
-      tableName: T_POSTS,
-      columns: ['content', 'title', 'user_id'],
-      records: [{ user_id: 2, title: 'v1 MY Post', content: 'from v1' }],
-    });
-    const v1res = await myConn!.query(v1.sql, v1.params as unknown[]);
-    const v1Id = (v1res[0] as mysql.ResultSetHeader).insertId;
-    const v1Rows = await myQuery(myConn!, `SELECT id, user_id, title, view_count FROM ${T_POSTS} WHERE id = ?`, [v1Id]);
-    expect(Object.keys(scpRows[0]).sort()).toEqual(Object.keys(v1Rows[0]).sort());
-    expect(v1Rows[0]).toMatchObject({ user_id: 2, title: 'v1 MY Post', view_count: 0 });
-
-    await myConn!.query(`DELETE FROM ${T_POSTS} WHERE id IN (?, ?)`, [scpId, v1Id]);
-  });
-
-  it('read-relation batch (belongsTo author): SCP single-JSON-param batch == v1 on real MySQL', async () => {
+  it('read-relation batch (belongsTo author): a parameter for each key == v1 on real MySQL', async () => {
     const op: RelationOp = compileRelationOp({
       name: 'author',
       kind: 'belongsTo',
@@ -869,28 +684,25 @@ describe('WS6 integration — MySQL: SCP-compiled SQL executes + parity with v1 
     });
     const parentRows = await myQuery(myConn!, `SELECT id, user_id FROM ${T_POSTS} ORDER BY id`, []);
     const keys = [...new Set(parentRows.map((r) => Number(r.user_id)))];
-    // MySQL binds the deduped key set as ONE JSON param (server-side expansion); NO PG cast token.
-    const scpSql = renderRelationSql(op, keys);
-    expect(scpSql).not.toContain('PG_ARRAY_CAST');
-    const scpChildren = await myQuery(myConn!, scpSql, [JSON.stringify(keys)]);
+    const { sql: scpSql, params: scpParams } = laidOut(LIST_MARK + op.sql, [keys]);
+    const scpChildren = await myQuery(myConn!, scpSql, scpParams);
 
     const v1Params: unknown[] = [];
     const v1Where = new DBConditions({ id: keys }).compile(v1Params);
     const v1Sql = `SELECT id, name FROM ${T_USERS} WHERE ${v1Where}`;
     const v1Children = await myQuery(myConn!, v1Sql, v1Params);
-    // Same rows (order-independent — the JSON form does not impose the IN-list order).
+    // Same rows (order-independent).
     expect([...scpChildren].sort((a, b) => Number(a.id) - Number(b.id))).toEqual(v1Children);
     expect(scpChildren.length).toBe(keys.length);
   });
 
-  // #47 item 1 — COMPOSITE-key relation batch binds + executes live on MySQL (single-JSON tuple
-  // param, `(k1,k2) IN (SELECT … JSON_TABLE …)`), disambiguating tenants sharing uid/doc_id.
-  it('composite belongsTo (tenant_id, owner_id): single-JSON tuple form binds live on MySQL', async () => {
+  // #47 item 1 — COMPOSITE-key relation batch binds + executes live on MySQL (a parameter for
+  // each value, `(k1,k2) IN ((?, ?), …)`), disambiguating tenants sharing uid/doc_id.
+  it('composite belongsTo (tenant_id, owner_id): the tuples bind live on MySQL', async () => {
     const op: RelationOp = compileRelationOp({
       name: 'owner', kind: 'belongsTo', targetTable: T_USERS2, select: ['tenant_id', 'uid', 'name'],
       parentKeys: ['tenant_id', 'owner_id'], targetKeys: ['tenant_id', 'uid'], dialect: 'mysql',
     }, compositeColumnType);
-    expect(op.sql).toContain('JSON_TABLE');
     const tuples = [[1, 100], [2, 100]]; // same uid 100 across two tenants
     const { sql, params } = renderCompositeRelation(op, tuples);
     const children = await myQuery(myConn!, sql, params);
@@ -920,10 +732,9 @@ describe('WS6 integration — MySQL: SCP-compiled SQL executes + parity with v1 
       parentKeys: ['tenant_id', 'doc_id'], targetKeys: ['tenant_id', 'doc_id'], order: 'rev DESC', limit: 1, dialect: 'mysql',
     }, compositeColumnType);
     const { sql, params } = renderCompositeRelation(op, [[1, 10], [1, 11], [2, 10]]);
-    // STATIC composite-LIMITED = v1 ROW_NUMBER window + static JSON key-set predicate (no tuple-IN).
+    // STATIC composite-LIMITED = v1 ROW_NUMBER window + the tuples of the keys.
     expect(sql).toContain('ROW_NUMBER() OVER (PARTITION BY tenant_id, doc_id ORDER BY rev DESC)');
-    expect(sql).toContain('JSON_TABLE');
-    expect(sql).not.toContain('IN ((?, ?)');
+    expect(sql).toContain('IN ((?, ?), (?, ?), (?, ?))');
     const rows = await myQuery(myConn!, sql, params);
     const got = rows
       .map((r) => `${Number(r.tenant_id)}/${Number(r.doc_id)}=${String(r.rev)}`)
@@ -934,243 +745,71 @@ describe('WS6 integration — MySQL: SCP-compiled SQL executes + parity with v1 
 
 });
 
-// ── Write-path completeness (#47 write side): the TS 5th-language live leg ─────
-//
-// createMany / updateMany / deleteMany — the SAME batch write bundles the decorator write path ships
-// (`compileCreateManyBundle` / `compileUpdateManyBundle` / `compileDeleteManyBundle`, called from
-// `decorator-adapter.ts`), executed live on PG + MySQL through the TS runtime's tx render
-// (`renderTxStatement`). MySQL has no native RETURNING, so a batch INSERT that declares one is run
-// stripped and its written rows recovered by the SELECT the connection adapter derives, which is why
-// both dialects return the created rows here. A dedicated `wc_posts` table keeps this isolated from
-// the seed above.
-//
-// The SINGLE-row writes (bare UPDATE/DELETE, UPDATE/DELETE … RETURNING, and the client-supplied
-// STRING / COMPOSITE primary-key INSERT … RETURNING) are NOT here: they are declared endpoints in the
-// conformance corpus (`renamePost` / `removePost` / `renamePostReturning` / `removePostReturning` /
-// `removePostsByAuthorReturning` / `createDoc` / `createLine`), captured per dialect from the emitted
-// + bc-generated module and executed live by `conformance:livedb` in all five languages.
+// ── Writes keyed by a set of keys, as an application writes them: DBModel on the real DBs ──
+const CONFIGS = { postgres: { ...pgConfig, driver: 'postgres' as const }, mysql: mysqlConfig, sqlite: sqliteConfig };
 
-const WC_POSTS = 'scp_wc_posts';
-
-/** A minimal per-dialect live client seam (parameterized query → rows / affected count). */
-interface LiveClient {
-  query(sql: string, params: unknown[]): Promise<{ rows: Row[]; affected: number; insertId: number }>;
-  begin(): Promise<void>;
-  commit(): Promise<void>;
-  rollback(): Promise<void>;
-}
-
-function pgClient(pool: Pool): LiveClient {
-  return {
-    async query(sql, params) {
-      const res = await pool.query(sql, params);
-      return { rows: (res.rows ?? []) as Row[], affected: res.rowCount ?? 0, insertId: 0 };
-    },
-    begin: async () => void (await pool.query('BEGIN')),
-    commit: async () => void (await pool.query('COMMIT')),
-    rollback: async () => void (await pool.query('ROLLBACK')),
-  };
-}
-
-/**
- * The MySQL leg goes through the PRODUCTION connection adapter (`mysqlConnectionPool` over this one
- * connection), NOT a raw `conn.query`, so the RETURNING recovery under test is the one that ships —
- * re-deriving it here would make this suite green against a broken `buildMysqlReselect`. Only the
- * pool shim is local: `getConnection` hands back the test's own connection, and release/destroy are
- * no-ops because the test owns its lifetime.
- */
-function myClient(conn: mysql.Connection): LiveClient {
-  const pool = mysqlConnectionPool({
-    getConnection: async () => ({
-      query: (sql: string, values?: unknown[]) => conn.query(sql, values) as Promise<[unknown, unknown]>,
-      release: () => {},
-      destroy: () => {},
-    }),
-  });
-  return {
-    async query(sql, params) {
-      // A RETURNING write rides `execute` (where the recovery lives); a bare write rides `run` — the
-      // same split `executeSQLAsync` makes from its `returning` port.
-      const ac = await pool.acquire();
-      if (/^\s*select\b/i.test(sql) || /\breturning\b/i.test(sql)) {
-        return { rows: (await ac.execute(sql, params)) as Row[], affected: 0, insertId: 0 };
-      }
-      const info = await ac.run(sql, params);
-      return { rows: [], affected: info.changes, insertId: Number(info.lastInsertRowid ?? 0) };
-    },
-    begin: async () => void (await conn.beginTransaction()),
-    commit: async () => void (await conn.commit()),
-    rollback: async () => void (await conn.rollback()),
-  };
-}
-
-/**
- * Execute a tx/batch bundle live through the TS runtime's render + a per-dialect client, with the
- * PK-aware MySQL RETURNING emulation. Returns the collected body RETURNING rows (batch "all created
- * rows" / single entity). This is the TS twin of the 4 runtimes' execute_transaction_bundle.
- */
-async function execTxLive(bundle: SqlBundle, input: Record<string, unknown>, client: LiveClient): Promise<Row[][]> {
-  const plan = bundle.transaction!;
-  const scope: Record<string, unknown> = { ...input };
-  const returned: Row[][] = [];
-  await client.begin();
-  try {
-    for (const stmt of plan.statements) {
-      const r = renderTxStatement(stmt.op, scope as never, bundle.dialect);
-      // Dialect-BLIND: MySQL's missing RETURNING is the connection adapter's business (`myClient`),
-      // exactly as it is in production, so this loop is the same code for both dialects.
-      const hasReturn = /^\s*select\b/i.test(r.sql) || /\breturning\b/i.test(r.sql);
-      const res = await client.query(r.sql, r.params.map(toPlain));
-      const rows = hasReturn ? res.rows : [];
-      if (stmt.role === 'body' && rows.length > 0) returned.push(rows);
-      if (stmt.id === plan.entityFrom && rows.length > 0) scope.__entity = rows[0];
-      if (stmt.binds !== undefined && rows.length > 0) scope[stmt.binds] = rows[0];
-    }
-    await client.commit();
-  } catch (e) {
-    await client.rollback();
-    throw e;
-  }
-  return returned;
-}
-
-describe('WS#47 write-path completeness — the BATCH write bundles execute live (TS leg, PG + MySQL)', () => {
-  async function setupPg(): Promise<void> {
-    await pgPool!.query(`DROP TABLE IF EXISTS ${WC_POSTS}`);
-    await pgPool!.query(`CREATE TABLE ${WC_POSTS} (id SERIAL PRIMARY KEY, author_id INTEGER NOT NULL, title TEXT NOT NULL, subtitle TEXT)`);
-  }
-  async function setupMy(): Promise<void> {
-    await myConn!.query(`DROP TABLE IF EXISTS ${WC_POSTS}`);
-    await myConn!.query(`CREATE TABLE ${WC_POSTS} (id INT AUTO_INCREMENT PRIMARY KEY, author_id INT NOT NULL, title VARCHAR(255) NOT NULL, subtitle VARCHAR(255))`);
-  }
-
-  it('createMany (homogeneous, RETURNING) + updateMany + deleteMany execute on PG and MySQL', async () => {
-    const records = [
-      { author_id: 7, title: 'B1' },
-      { author_id: 7, title: 'B2' },
-      { author_id: 8, title: 'B3' },
-    ];
-    const cmOpts = { tableName: WC_POSTS, records, rawRecords: records, returning: 'id, author_id, title', pk: { columns: ['id'], autoInc: 'id' } };
-
-    // ── PG ──
-    await setupPg();
-    const cmPg = await execTxLive(compileCreateManyBundle('CM', cmOpts, 'postgres'), {}, pgClient(pgPool!));
-    expect(cmPg.flat().map((r) => r.title).sort()).toEqual(['B1', 'B2', 'B3']);
-    const umPg = compileUpdateManyBundle('UM', { tableName: WC_POSTS, keyColumns: ['id'], updateColumns: ['title'], records: [{ id: 1, title: 'B1x' }, { id: 3, title: 'B3x' }], rawRecords: [{ id: 1, title: 'B1x' }, { id: 3, title: 'B3x' }] }, 'postgres');
-    await execTxLive(umPg, {}, pgClient(pgPool!));
-    const afterUmPg = await pgQuery(pgPool!, `SELECT id, title FROM ${WC_POSTS} ORDER BY id`, []);
-    expect(afterUmPg.map((r) => r.title)).toEqual(['B1x', 'B2', 'B3x']);
-    await execTxLive(compileDeleteManyBundle('DM', { tableName: WC_POSTS, keyColumns: ['id'], keys: [{ id: 1 }, { id: 3 }] }, 'postgres'), {}, pgClient(pgPool!));
-    const afterDmPg = await pgQuery(pgPool!, `SELECT id FROM ${WC_POSTS} ORDER BY id`, []);
-    expect(afterDmPg.map((r) => Number(r.id))).toEqual([2]);
-
-    // ── MySQL ──
-    await setupMy();
-    const cmMy = await execTxLive(compileCreateManyBundle('CM', cmOpts, 'mysql'), {}, myClient(myConn!));
-    expect(cmMy.flat().map((r) => r.title).sort()).toEqual(['B1', 'B2', 'B3']); // multi-row RETURNING range re-select
-    const umMy = compileUpdateManyBundle('UM', { tableName: WC_POSTS, keyColumns: ['id'], updateColumns: ['title'], records: [{ id: 1, title: 'B1x' }, { id: 3, title: 'B3x' }] }, 'mysql');
-    await execTxLive(umMy, {}, myClient(myConn!));
-    const afterUmMy = await myQuery(myConn!, `SELECT id, title FROM ${WC_POSTS} ORDER BY id`, []);
-    expect(afterUmMy.map((r) => r.title)).toEqual(['B1x', 'B2', 'B3x']);
-    await execTxLive(compileDeleteManyBundle('DM', { tableName: WC_POSTS, keyColumns: ['id'], keys: [{ id: 1 }, { id: 3 }] }, 'mysql'), {}, myClient(myConn!));
-    const afterDmMy = await myQuery(myConn!, `SELECT id FROM ${WC_POSTS} ORDER BY id`, []);
-    expect(afterDmMy.map((r) => Number(r.id))).toEqual([2]);
-  });
-
-  // The batch tables are this describe's own; drop them once the block is done (the deleted
-  // single-write cases used to carry this teardown).
-  afterAll(async () => {
-    await pgPool?.query(`DROP TABLE IF EXISTS ${WC_POSTS}`).catch(() => undefined);
-    await myConn?.query(`DROP TABLE IF EXISTS ${WC_POSTS}`).catch(() => undefined);
-  });
-});
-
-// #377 — a COMPOSITE-PK deleteMany deletes exactly the given key TUPLES. It used to split the tuples
-// into per-column IN-lists (`tenant_id IN (…) AND id IN (…)`), which deletes their cross product, and to
-// group them by the columns present, so a tuple missing `tenant_id` became `id IN (…)` across every
-// tenant. Asserted on the SURVIVING rows (not SQL bytes), on all three dialects, with keys that differ
-// in BOTH columns — the case a single-tenant key set hides.
-describe('#377 composite-PK deleteMany deletes exactly the given tuples (PG + MySQL + SQLite)', () => {
+// #377 — a COMPOSITE-key delete deletes exactly the given key TUPLES. Split into per-column IN-lists
+// (`tenant_id IN (…) AND id IN (…)`) it would delete their cross product. Asserted on the SURVIVING rows
+// (not SQL bytes), on all three dialects, with keys that differ in BOTH columns — the case a single-tenant
+// key set hides. A tuple that does not hold a value of each column is refused: `RelationKeys.test.ts`,
+// 'delete() fails on a tuple that does not hold a value of each column'.
+// @verifies SQL-2, CRUD-3
+describe('#377 composite-PK delete deletes exactly the given tuples (PG + MySQL + SQLite)', () => {
   const T = 'scp377_tenant_rows';
   const SEED: [number, number][] = [[1, 1], [1, 2], [2, 1], [2, 2], [3, 1], [3, 2]];
-  const KEYS = [{ tenant_id: 1, id: 1 }, { tenant_id: 2, id: 2 }];
   const SURVIVORS = ['1:2', '2:1', '3:1', '3:2'];
-  const DDL = `CREATE TABLE ${T} (tenant_id INT NOT NULL, id INT NOT NULL, PRIMARY KEY (tenant_id, id))`;
-  const survivors = (rows: Row[]): string[] => rows.map((r) => `${Number(r.tenant_id)}:${Number(r.id)}`);
   const ORDERED = `SELECT tenant_id, id FROM ${T} ORDER BY tenant_id, id`;
 
-  it('[postgres] only the two tuples go (compileDeleteManyBundle)', async () => {
-    await pgPool!.query(`DROP TABLE IF EXISTS ${T}`);
-    await pgPool!.query(DDL);
-    for (const [t, i] of SEED) await pgPool!.query(`INSERT INTO ${T} VALUES ($1, $2)`, [t, i]);
-    await execTxLive(compileDeleteManyBundle('DM', { tableName: T, keyColumns: ['tenant_id', 'id'], keys: KEYS }, 'postgres'), {}, pgClient(pgPool!));
-    expect(survivors(await pgQuery(pgPool!, ORDERED, []))).toEqual(SURVIVORS);
-  });
+  for (const dialect of ['postgres', 'mysql', 'sqlite'] as const) {
+    it(`[${dialect}] only the two tuples go`, async () => {
+      const Base = DBModel.createDBBase(CONFIGS[dialect]);
+      @model(T)
+      class RowModel extends Base {
+        @column.bigint({ primaryKey: true }) tenant_id?: bigint;
+        @column.bigint({ primaryKey: true }) id?: bigint;
+      }
+      const Row = RowModel as typeof RowModel & ColumnsOf<RowModel>;
+      await Base.execute(`DROP TABLE IF EXISTS ${T}`);
+      await Base.execute(`CREATE TABLE ${T} (tenant_id INT NOT NULL, id INT NOT NULL, PRIMARY KEY (tenant_id, id))`);
+      for (const [t, i] of SEED) await Base.execute(`INSERT INTO ${T} VALUES (${t}, ${i})`);
+      await Base.transaction(() => Row.delete([[[Row.tenant_id, Row.id], [[1n, 1n], [2n, 2n]]]]));
+      const left = (await Base.execute(ORDERED)).rows.map((r) => `${Number(r.tenant_id)}:${Number(r.id)}`);
+      expect(left).toEqual(SURVIVORS);
+      await Base.execute(`DROP TABLE IF EXISTS ${T}`);
+    });
+  }
 
-  it('[mysql] only the two tuples go (compileDeleteManyBundle)', async () => {
-    await myConn!.query(`DROP TABLE IF EXISTS ${T}`);
-    await myConn!.query(DDL);
-    for (const [t, i] of SEED) await myConn!.query(`INSERT INTO ${T} VALUES (?, ?)`, [t, i]);
-    await execTxLive(compileDeleteManyBundle('DM', { tableName: T, keyColumns: ['tenant_id', 'id'], keys: KEYS }, 'mysql'), {}, myClient(myConn!));
-    expect(survivors(await myQuery(myConn!, ORDERED, []))).toEqual(SURVIVORS);
-  });
-
-  it('[sqlite] only the two tuples go (compileDeleteMany)', () => {
-    const db = new Database(':memory:');
-    db.exec(DDL);
-    const ins = db.prepare(`INSERT INTO ${T} VALUES (?, ?)`);
-    for (const [t, i] of SEED) ins.run(t, i);
-    for (const op of compileDeleteMany({ dialect: 'sqlite', tableName: T, keyColumns: ['tenant_id', 'id'], keys: KEYS })) {
-      const asm = assembleMakeSQL(op);
-      db.prepare(renderPlaceholders(asm.sql, 'sqlite')).run(...(asm.params as never[]));
-    }
-    expect(survivors(db.prepare(ORDERED).all() as Row[])).toEqual(SURVIVORS);
-    db.close();
-  });
-
-  it('[mysql] the composite key compares a BIGINT key exactly (the #376 typing), untyped and typed', async () => {
+  it('[mysql] the composite key compares a BIGINT key exactly (the #376 typing), given as a bigint and as a string', async () => {
     const B = 'scp377_big_rows';
     const BOUND = '1234567890123456789';
     const ALL = ['1234567890123456700', '1234567890123456701', BOUND, '1234567890123456800'];
-    for (const variant of [
-      { keys: [{ tenant_id: 7, id: BigInt(BOUND) }] },
-      { keys: [{ tenant_id: 7, id: BOUND }], columnTypes: { tenant_id: 'INT', id: 'BIGINT' } },
-    ]) {
-      await myConn!.query(`DROP TABLE IF EXISTS ${B}`);
-      await myConn!.query(`CREATE TABLE ${B} (tenant_id INT NOT NULL, id BIGINT NOT NULL, PRIMARY KEY (tenant_id, id))`);
-      for (const id of ALL) await myConn!.query(`INSERT INTO ${B} VALUES (7, ?)`, [id]);
-      for (const op of compileDeleteMany({ dialect: 'mysql', tableName: B, keyColumns: ['tenant_id', 'id'], ...variant })) {
-        const asm = assembleMakeSQL(op);
-        await myConn!.query(renderPlaceholders(asm.sql, 'mysql'), asm.params);
-      }
-      const left = await myQuery(myConn!, `SELECT CAST(id AS CHAR) AS id FROM ${B} ORDER BY id`, []);
-      expect(left.map((r) => r.id), JSON.stringify(variant.columnTypes)).toEqual(ALL.filter((id) => id !== BOUND));
+    const Base = DBModel.createDBBase(CONFIGS.mysql);
+    @model(B)
+    class RowModel extends Base {
+      @column.bigint({ primaryKey: true }) tenant_id?: bigint;
+      @column.bigint({ primaryKey: true }) id?: bigint;
     }
-    await myConn!.query(`DROP TABLE IF EXISTS ${B}`);
-  });
-
-  it('a tuple missing a PK column throws instead of widening the DELETE to every tenant', () => {
-    for (const dialect of ['postgres', 'mysql', 'sqlite'] as const) {
-      expect(() =>
-        compileDeleteMany({ dialect, tableName: T, keyColumns: ['tenant_id', 'id'], keys: [{ tenant_id: 1, id: 1 }, { id: 2 }] }),
-        dialect,
-      ).toThrow(/PK column 'tenant_id'/);
+    const Row = RowModel as typeof RowModel & ColumnsOf<RowModel>;
+    for (const id of [BigInt(BOUND), BOUND as never as bigint]) {
+      await Base.execute(`DROP TABLE IF EXISTS ${B}`);
+      await Base.execute(`CREATE TABLE ${B} (tenant_id INT NOT NULL, id BIGINT NOT NULL, PRIMARY KEY (tenant_id, id))`);
+      for (const seeded of ALL) await Base.execute(`INSERT INTO ${B} VALUES (7, ${seeded})`);
+      await Base.transaction(() => Row.delete([[[Row.tenant_id, Row.id], [[7n, id]]]]));
+      const left = (await Base.execute(`SELECT CAST(id AS CHAR) AS id FROM ${B} ORDER BY id`)).rows;
+      expect(left.map((r) => r.id), typeof id).toEqual(ALL.filter((v) => v !== BOUND));
     }
-  });
-
-  afterAll(async () => {
-    await pgPool?.query(`DROP TABLE IF EXISTS ${T}`).catch(() => undefined);
-    await myConn?.query(`DROP TABLE IF EXISTS ${T}`).catch(() => undefined);
+    await Base.execute(`DROP TABLE IF EXISTS ${B}`);
   });
 });
 
-// #381 — the GENERATED updateMany endpoint matches its key exactly. The codegen batch Update
-// (`compileWriteNode`, the compile the emitter's `batch()` runs with the model's column-type resolver)
+// #381 — a GENERATED updateMany matches its key exactly. The codegen batch Update
+// (`compileWriteNode`, the compile the lowering runs with the model's column-type resolver)
 // handed MySQL `records: []`, so every JSON_TABLE column — the KEY included — was read as `JSON_UNQUOTE`
 // text and `ON u.k = JSON_UNQUOTE(v.k)` compared a string with a BIGINT as DOUBLE: one supplied key on a
 // non-indexed BIGINT column overwrote the other tenants' rows that round to the same double. The
 // statement below is the one baked into every runtime's generated module; it binds the records array
-// to each `?`, as the generated `Db.executeSQL(sql, [rows, …])` does.
+// to each `?`, as the generated `Db.query(sql, [rows, …])` does.
+// @verifies CRUD-6-01, SQL-2
 describe('#381 codegen MySQL updateMany keyed by a non-indexed BIGINT updates exactly one row', () => {
   const T = 'scp381_ext_rows';
   const TYPES: Record<string, string> = { id: 'INT', tenant: 'INT', ext_id: 'BIGINT', v: 'VARCHAR(20)' };
@@ -1187,7 +826,7 @@ describe('#381 codegen MySQL updateMany keyed by a non-indexed BIGINT updates ex
       `INSERT INTO ${T} VALUES (1, 1, 1900000000000000001, 'a'), (2, 2, 1900000000000000000, 'b'), (3, 2, 1900000000000000002, 'b')`,
     );
     const op = compileWriteNode(
-      { component: 'Update', ports: { table: T, batch: 'true', 'key.ext_id': { ref: ['rows'] }, 'set.v': { ref: ['rows'] } } } as Parameters<typeof compileWriteNode>[0],
+      { component: 'Update', ports: { table: T, batch: 'true', 'key.ext_id': 'rows', 'set.v': 'rows' } } as Parameters<typeof compileWriteNode>[0],
       'mysql',
       resolveType,
     );
@@ -1203,52 +842,44 @@ describe('#381 codegen MySQL updateMany keyed by a non-indexed BIGINT updates ex
   });
 });
 
-// Refs #378 / #381 — the batch write bundles match a key by ONE rule (json-array's), whoever calls them.
-// A non-indexed DECIMAL(30,0) key given as a STRING: read as `JSON_UNQUOTE` text it compared with the
-// column as DOUBLE, so its double neighbours (1e11 apart at this magnitude) were written too. Through the
-// decorated model (`compileUpdateBundle` / `compileDeleteBundle`) the key is typed from the model's
-// declared column and hits exactly its row; with NO type it is compared as a JSON value, which never
-// widens — a string key then matches no numeric row rather than its neighbours.
-const T_DEC = 'scp_dec_keys';
-@model(T_DEC)
-class ScpDecKey {
-  @column.number() id?: number;
-  @column.decimal() k?: string;
-  @column.text() v?: string;
-}
-
-describe('batch write bundles match a DECIMAL string key exactly (Refs #378 #381)', () => {
+// Refs #378 / #381 — the writes of many rows match a key by ONE rule (json-array's). A non-indexed
+// DECIMAL(30,0) key given as a STRING: read as `JSON_UNQUOTE` text it compared with the column as DOUBLE, so
+// its double neighbours (1e11 apart at this magnitude) were written too. The key is typed from the model's
+// declared column and hits exactly its row. (A column with no declared type cannot be declared at all.)
+// @verifies CRUD-6-01, SQL-2
+describe('writes of many rows match a DECIMAL string key exactly (Refs #378 #381)', () => {
+  const T_DEC = 'scp_dec_keys';
   const K = '1234567890123456789012345678';
   const ROWS: [number, string][] = [[1, '1234567890123456789012345677'], [2, K], [3, '1234567890123456789012345679']];
+  const Base = DBModel.createDBBase(CONFIGS.mysql);
+  @model(T_DEC)
+  class TypedModel extends Base {
+    @column.bigint({ primaryKey: true }) id?: bigint;
+    @column.decimal() k?: string;
+    @column.text() v?: string;
+  }
+  const Typed = TypedModel as typeof TypedModel & ColumnsOf<TypedModel>;
   async function seed(): Promise<void> {
-    await myConn!.query(`DROP TABLE IF EXISTS ${T_DEC}`);
-    await myConn!.query(`CREATE TABLE ${T_DEC} (id INT PRIMARY KEY, k DECIMAL(30,0) NOT NULL, v VARCHAR(20) NOT NULL)`);
-    for (const [id, k] of ROWS) await myConn!.query(`INSERT INTO ${T_DEC} VALUES (?, ?, 'seed')`, [id, k]);
+    await Base.execute(`DROP TABLE IF EXISTS ${T_DEC}`);
+    await Base.execute(`CREATE TABLE ${T_DEC} (id INT PRIMARY KEY, k DECIMAL(30,0) NOT NULL, v VARCHAR(20) NOT NULL)`);
+    for (const [id, k] of ROWS) await Base.execute(`INSERT INTO ${T_DEC} VALUES (${id}, ${k}, 'seed')`);
   }
   const state = async (): Promise<string[]> =>
-    (await myQuery(myConn!, `SELECT id, v FROM ${T_DEC} ORDER BY id`, [])).map((r) => `${Number(r.id)}:${String(r.v)}`);
-  const UM = { tableName: T_DEC, keyColumns: ['k'], updateColumns: ['v'], records: [{ k: K, v: 'hit' }] };
+    (await Base.execute(`SELECT id, v FROM ${T_DEC} ORDER BY id`)).rows.map((r) => `${Number(r.id)}:${String(r.v)}`);
 
   it('[mysql] updateMany through the decorated model updates exactly the bound row', async () => {
     await seed();
-    await execTxLive(compileUpdateBundle(ScpDecKey, 'UM', UM, 'mysql'), {}, myClient(myConn!));
+    await Base.transaction(() => Typed.updateMany([[[Typed.k, K], [Typed.v, 'hit']]], { keyColumns: Typed.k }));
     expect(await state()).toEqual(['1:seed', '2:hit', '3:seed']);
   });
 
-  it('[mysql] deleteMany through the decorated model deletes exactly the bound row', async () => {
+  it('[mysql] delete by a list of keys through the decorated model deletes exactly the bound row', async () => {
     await seed();
-    await execTxLive(compileDeleteBundle(ScpDecKey, 'DM', { tableName: T_DEC, keyColumns: ['k'], keys: [{ k: K }] }, 'mysql'), {}, myClient(myConn!));
+    await Base.transaction(() => Typed.delete([[Typed.k, [K]]]));
     expect(await state()).toEqual(['1:seed', '3:seed']);
   });
 
-  it('[mysql] updateMany with NO declared type never writes a neighbour of the key', async () => {
-    await seed();
-    await execTxLive(compileUpdateManyBundle('UM', UM, 'mysql'), {}, myClient(myConn!));
-    const touched = (await state()).filter((s) => s.endsWith(':hit'));
-    expect(touched.filter((s) => s !== '2:hit')).toEqual([]);
-  });
-
   afterAll(async () => {
-    await myConn?.query(`DROP TABLE IF EXISTS ${T_DEC}`).catch(() => undefined);
+    await Base.execute(`DROP TABLE IF EXISTS ${T_DEC}`).catch(() => undefined);
   });
 });

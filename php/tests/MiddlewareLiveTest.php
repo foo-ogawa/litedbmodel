@@ -8,7 +8,6 @@ use LiteDbModel\Runtime\Context;
 use LiteDbModel\Runtime\ExecutionContext;
 use LiteDbModel\Runtime\LiveDb;
 use LiteDbModel\Runtime\LogEntry;
-use LiteDbModel\Runtime\MethodKind;
 use PHPUnit\Framework\TestCase;
 
 use function LiteDbModel\Runtime\clearMiddlewares;
@@ -18,7 +17,6 @@ use function LiteDbModel\Runtime\Logger;
 use function LiteDbModel\Runtime\rawExecute;
 use function LiteDbModel\Runtime\rawQuery;
 use function LiteDbModel\Runtime\run;
-use function LiteDbModel\Runtime\runMethod;
 use function LiteDbModel\Runtime\transaction;
 use function LiteDbModel\Runtime\use_;
 use function LiteDbModel\Runtime\withMiddlewareScope;
@@ -29,7 +27,7 @@ use function LiteDbModel\Runtime\withMiddlewareScope;
  * The PHP analogue of the TS `test/integration/ScpMiddleware.test.ts`. The unit suite
  * ({@see MiddlewareTest}) proves the hook mechanics on the in-process PDO SQLite seam; THIS test
  * proves the SAME contract on the PRODUCTION live PDO seam against REAL databases, so a registered
- * middleware, `runMethod`, `Logger`, and the raw `execute`/`query` API all compose with the transaction
+ * middleware, `Logger`, and the raw `execute`/`query` API all compose with the transaction
  * boundary + connection ownership:
  *
  *   D1 a registered SQL middleware intercepts EVERY live statement of a REAL transaction() — the
@@ -105,6 +103,7 @@ final class MiddlewareLiveTest extends TestCase
     /** The `?`→`$N` placeholder the LiveDb PG PDO subclass rewrites; MySQL keeps `?`. So `?` is portable. */
 
     /** @dataProvider liveDrivers */
+    // @verifies MW-1-1
     public function testMiddlewareObservesRuntimeBeginAndCommitOfRealTransaction(string $dialect, callable $connect): void
     {
         // POSITIVE test (owner option A, Phase D #96): a registered middleware OBSERVES the RUNTIME
@@ -137,6 +136,7 @@ final class MiddlewareLiveTest extends TestCase
     }
 
     /** @dataProvider liveDrivers */
+    // @verifies MW-1-1
     public function testMiddlewareObservesRuntimeBeginAndRollbackOnError(string $dialect, callable $connect): void
     {
         // POSITIVE test: on a body error the RUNTIME's BEGIN + ROLLBACK are BOTH observed by the
@@ -170,6 +170,7 @@ final class MiddlewareLiveTest extends TestCase
     }
 
     /** @dataProvider liveDrivers */
+    // @verifies MW-1-1
     public function testRedProofUnregisteredDoesNotObserveTxControl(string $dialect, callable $connect): void
     {
         // RED proof for the POSITIVE tx-control test: WITHOUT a registered middleware, the runtime
@@ -191,6 +192,7 @@ final class MiddlewareLiveTest extends TestCase
     }
 
     /** @dataProvider liveDrivers */
+    // @verifies MW-4
     public function testRedProofUnregisteredIsBytePassthrough(string $dialect, callable $connect): void
     {
         $db = $this->connectOrFail($connect, $dialect);
@@ -207,6 +209,7 @@ final class MiddlewareLiveTest extends TestCase
     }
 
     /** @dataProvider liveDrivers */
+    // @verifies GEN-13, RAW-2-01, FR-022-01
     public function testRawExecuteAndRawQueryThroughLiveSeam(string $dialect, callable $connect): void
     {
         $db = $this->connectOrFail($connect, $dialect);
@@ -232,6 +235,7 @@ final class MiddlewareLiveTest extends TestCase
     }
 
     /** @dataProvider liveDrivers */
+    // @verifies MW-5
     public function testLoggerRecordsLiveStatement(string $dialect, callable $connect): void
     {
         $db = $this->connectOrFail($connect, $dialect);
@@ -265,6 +269,7 @@ final class MiddlewareLiveTest extends TestCase
     }
 
     /** @dataProvider liveDrivers */
+    // @verifies GEN-13
     public function testQueryMethodHookFiresAroundRawQuery(string $dialect, callable $connect): void
     {
         $db = $this->connectOrFail($connect, $dialect);
@@ -273,7 +278,7 @@ final class MiddlewareLiveTest extends TestCase
         $ctx = Context::forPdo($db);
         $events = [];
         withMiddlewareScope(function () use ($ctx, &$events): void {
-            use_(createMiddleware([MethodKind::QUERY => function ($m, callable $next, ...$args) use (&$events) {
+            use_(createMiddleware(['query' => function ($m, callable $next, ...$args) use (&$events) {
                 $events[] = 'query:before';
                 $r = $next(...$args);
                 $events[] = 'query:after';

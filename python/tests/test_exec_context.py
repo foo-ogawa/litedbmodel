@@ -19,7 +19,6 @@ from litedbmodel_runtime.exec_context import (
     READ_INTENT,
     WRITE_INTENT,
     Connection,
-    DriverConnection,
     ExecutionContext,
     MiddlewareChain,
     StatementIntent,
@@ -29,7 +28,7 @@ from litedbmodel_runtime.exec_context import (
     execute,
     rollback,
     run,
-    run_with_pinned_context,
+    run_with_pinned_contexts,
     with_transaction,
     with_transaction_decided,
 )
@@ -118,6 +117,7 @@ class _RecDriver:
 # ── Seam funnel + middleware ────────────────────────────────────────────────────
 
 
+# @verifies RW-1-01
 def test_seam_execute_funnels_to_driver():
     d = _RecDriver()
     ctx = context_for_driver(d)
@@ -126,6 +126,7 @@ def test_seam_execute_funnels_to_driver():
     assert d.log == ["SELECT 1"]
 
 
+# @verifies RW-1-01
 def test_seam_run_funnels_to_driver():
     d = _RecDriver()
     ctx = context_for_driver(d)
@@ -134,6 +135,7 @@ def test_seam_run_funnels_to_driver():
     assert d.log == ["INSERT INTO t VALUES (1)"]
 
 
+# @verifies GEN-13
 def test_empty_middleware_is_passthrough():
     chain = MiddlewareChain()
     assert chain.is_empty
@@ -141,6 +143,7 @@ def test_empty_middleware_is_passthrough():
     assert r == [{"n": 42}]
 
 
+# @verifies GEN-13
 def test_middleware_wraps_and_delegates():
     def mw(sql, params, next_):
         rows = next_(sql, params)
@@ -152,6 +155,7 @@ def test_middleware_wraps_and_delegates():
     assert r == [{"n": 1}, {"mw": True}]
 
 
+# @verifies GEN-13
 def test_middleware_order_is_outermost_first():
     order = []
 
@@ -175,13 +179,15 @@ def test_middleware_order_is_outermost_first():
 # ── connection_for resolution ───────────────────────────────────────────────────
 
 
+# @verifies RW-1
 def test_connection_for_resolves_driver_outside_tx():
     d = _seed_driver()
     ctx = context_for_driver(d)
     assert not ctx.in_transaction()
-    assert isinstance(ctx.connection_for(READ_INTENT), DriverConnection)
+    assert ctx.connection_for(READ_INTENT) is d
 
 
+# @verifies RW-1
 def test_with_connection_pins_only_when_tx():
     d = _seed_driver()
     ctx = context_for_driver(d)
@@ -205,7 +211,8 @@ def test_with_connection_pins_only_when_tx():
 # ── Per-execution owned-connection transaction ──────────────────────────────────
 
 
-def test_with_transaction_commits_on_ok():
+# @verifies FR-007-01
+def test_with_transaction_commits_on_ok_sqlite():
     d = _RecDriver()
     ctx = context_for_driver(d)
     out = with_transaction(ctx, lambda tx: (run(tx, "INSERT INTO t VALUES (1)", [], WRITE_INTENT), 7)[1])
@@ -215,7 +222,8 @@ def test_with_transaction_commits_on_ok():
     assert d.last_tx.released is False
 
 
-def test_with_transaction_rolls_back_on_err():
+# @verifies FR-007-01
+def test_with_transaction_rolls_back_on_err_sqlite():
     d = _RecDriver(fail_on="BAD")
     ctx = context_for_driver(d)
 
@@ -231,6 +239,7 @@ def test_with_transaction_rolls_back_on_err():
     assert d.last_tx.released is False
 
 
+# @verifies TX-10
 def test_with_transaction_decided_rollback_returns_value():
     d = _RecDriver()
     ctx = context_for_driver(d)
@@ -245,10 +254,11 @@ def test_with_transaction_decided_rollback_returns_value():
     assert d.last_tx.released is False
 
 
+# @verifies TX-15
 def test_release_runs_exactly_once_on_raising_commit():
     # LEAK REGRESSION GUARD (#78 audit): if COMMIT itself raises, the owned connection must STILL be
-    # released — destroyed (poisoned), EXACTLY ONCE — via the combinator's finally. Before the fix the
-    # release lived inside commit() (skipped when commit raised) ⇒ the connection leaked.
+    # released EXACTLY ONCE, via the combinator's finally. The ROLLBACK after it ran, so the connection is
+    # outside the transaction and goes back to the pool.
     d = _RecDriver(fail_commit=True)
     ctx = context_for_driver(d)
 
@@ -258,12 +268,11 @@ def test_release_runs_exactly_once_on_raising_commit():
 
     with pytest.raises(RuntimeError, match="commit-boom"):
         with_transaction(ctx, body)
-    # COMMIT raised → the open tx is rolled back → the connection is poisoned → RELEASE(destroy) runs once.
-    assert d.log == ["BEGIN", "INSERT INTO t VALUES (1)", "COMMIT", "ROLLBACK", "RELEASE(destroy)"]
-    assert d.last_tx.released is True
-    assert d.log.count("RELEASE(destroy)") == 1  # exactly once (no double-release)
+    assert d.log == ["BEGIN", "INSERT INTO t VALUES (1)", "COMMIT", "ROLLBACK", "RELEASE"]
+    assert d.last_tx.released is False
 
 
+# @verifies TX-15
 def test_sqlite_pool_not_leaked_on_raising_commit():
     """A faithful pool-level leak guard over a real pooled-shaped driver: a tx whose COMMIT raises
     must return the pool to its baseline free count (destroyed, not leaked). Uses a tiny fake pooled
@@ -308,9 +317,9 @@ def test_sqlite_pool_not_leaked_on_raising_commit():
 
         def run(self, sql, params):
             # tx-control (BEGIN/COMMIT/ROLLBACK) is issued through the seam onto this owned conn. A
-            # failing COMMIT poisons the connection ⇒ the combinator releases with destroy=True (the #78
-            # discard). The pool-leak accounting is what this test exercises.
-            if self._fail_commit and sql.strip().upper().startswith("COMMIT"):
+            # connection dropped at the COMMIT refuses the ROLLBACK too ⇒ the combinator releases with
+            # destroy=True (the #78 discard). The pool-leak accounting is what this test exercises.
+            if self._fail_commit and sql.strip().upper().startswith(("COMMIT", "ROLLBACK")):
                 raise RuntimeError("commit dropped the connection")
             return _RunInfo(1, 0)
 
@@ -352,6 +361,7 @@ def test_sqlite_pool_not_leaked_on_raising_commit():
     assert pool.opened == 1 and len(pool.free) == 1  # one live, returned to free
 
 
+# @verifies TX-9
 def test_tx_scoped_ctx_reports_in_transaction():
     d = _RecDriver()
     ctx = context_for_driver(d)
@@ -367,6 +377,7 @@ def test_tx_scoped_ctx_reports_in_transaction():
 # ── Real SQLite: tx commit persists, rollback undoes (owned-connection atomicity) ──
 
 
+# @verifies FR-007-01
 def test_sqlite_tx_commit_persists():
     d = _seed_driver()
     ctx = context_for_driver(d)
@@ -375,6 +386,7 @@ def test_sqlite_tx_commit_persists():
     assert len(rows) == 1 and rows[0]["v"] == "b"
 
 
+# @verifies FR-007-01
 def test_sqlite_tx_rollback_undoes_first_stmt():
     d = _seed_driver()
     ctx = context_for_driver(d)
@@ -394,20 +406,23 @@ def test_sqlite_tx_rollback_undoes_first_stmt():
 # ── contextvars propagation ─────────────────────────────────────────────────────
 
 
+# @verifies TX-10-2
 def test_current_context_is_none_outside_scope():
     assert current_context(context_for_driver(_seed_driver())) is None
 
 
+# @verifies TX-10-2
 def test_run_with_pinned_context_sets_and_restores():
     d = _seed_driver()
     ctx = context_for_driver(d)
     seen = []
-    run_with_pinned_context(ctx, lambda: seen.append(current_context(ctx)))
+    run_with_pinned_contexts([ctx], lambda: seen.append(current_context(ctx)))
     assert seen == [ctx]
     # Restored to None after the scope.
     assert current_context(ctx) is None
 
 
+# @verifies TX-10-2
 def test_with_transaction_pins_ctx_in_contextvar():
     d = _seed_driver()
     ctx = context_for_driver(d)
@@ -427,6 +442,7 @@ def test_with_transaction_pins_ctx_in_contextvar():
 # ── StatementIntent shape ───────────────────────────────────────────────────────
 
 
+# @verifies RW-1
 def test_statement_intent_defaults():
     assert StatementIntent.read().write is False
     assert StatementIntent.write_().write is True

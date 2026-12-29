@@ -6,7 +6,8 @@
 
 import 'reflect-metadata';
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { DBModel, model, column, ColumnsOf, closeAllPools, hasMany, createRelationContext } from '../../src';
+import { DBModel, model, column, ColumnsOf, closeAllPools, hasMany } from '../../src';
+import { createRelationContext } from '../helpers/relations';
 import type { DBConfig } from '../../src';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -15,9 +16,9 @@ import * as path from 'path';
 // Define a model for all types testing (outside describe block for decorator support)
 @model('all_types_test')
 class SqliteAllTypesModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() int_val?: number | null;
-  @column.number() float_val?: number | null;
+  @column.bigint() id?: bigint;
+  @column.bigint() int_val?: bigint | null;
+  @column.float() float_val?: number | null;
   @column.boolean() bool_val?: boolean | null;
   @column.text() text_val?: string | null;
   @column.text() varchar_val?: string | null;
@@ -45,7 +46,7 @@ const testConfig: DBConfig = {
 
 @model('users')
 class User extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
   @column.text() name?: string;
   @column.text() email?: string;
   @column.boolean() is_active?: boolean;
@@ -57,8 +58,8 @@ const UserModel = User as typeof User & ColumnsOf<User>;
 
 @model('posts')
 class Post extends DBModel {
-  @column.number() id?: number;
-  @column.number() user_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() user_id?: bigint;
   @column.text() title?: string;
   @column.text() content?: string;
   @column.boolean() published?: boolean;
@@ -70,6 +71,7 @@ const PostModel = Post as typeof Post & ColumnsOf<Post>;
 // Tests
 // ============================================
 
+// @verifies CRUD-1-01, CRUD-5-01, COL-2-01, REL-3-01, FR-007-01, COND-3-01, SQL-4, FR-029-01, FR-030-01
 describe('SQLite Driver', () => {
   beforeAll(async () => {
     // Clean up existing test database
@@ -134,7 +136,7 @@ describe('SQLite Driver', () => {
 
       expect(result).not.toBeNull();
       expect(result!.values).toHaveLength(1);
-      const userId = result!.values[0][0] as number;
+      const userId = result!.values[0][0] as bigint;
       expect(userId).toBeDefined();
 
       const user = await UserModel.findOne([[UserModel.id, userId]]);
@@ -174,6 +176,7 @@ describe('SQLite Driver', () => {
       });
 
       // SQLite stores boolean as 1/0, so query with 1
+      // @ts-expect-error the type of a boolean column takes no number; the database still answers it
       const activeUsers = await UserModel.find([[UserModel.is_active, 1]]);
       expect(activeUsers.length).toBe(1);
       expect(activeUsers[0].name).toBe('David');
@@ -199,7 +202,7 @@ describe('SQLite Driver', () => {
           [UserModel.email, 'grace@example.com'],
         ], { returning: true });
       });
-      const userId = result!.values[0][0] as number;
+      const userId = result!.values[0][0] as bigint;
 
       await DBModel.transaction(async () => {
         await UserModel.update(
@@ -219,7 +222,7 @@ describe('SQLite Driver', () => {
           [UserModel.email, 'henry@example.com'],
         ], { returning: true });
       });
-      const userId = result!.values[0][0] as number;
+      const userId = result!.values[0][0] as bigint;
 
       await DBModel.transaction(async () => {
         await UserModel.delete([[UserModel.id, userId]]);
@@ -255,7 +258,7 @@ describe('SQLite Driver', () => {
         ], { returning: true });
       });
 
-      const userId = createResult!.values[0][0] as number;
+      const userId = createResult!.values[0][0] as bigint;
 
       await DBModel.transaction(async () => {
         await UserModel.update(
@@ -276,7 +279,7 @@ describe('SQLite Driver', () => {
         ], { returning: true });
       });
 
-      const userId = createResult!.values[0][0] as number;
+      const userId = createResult!.values[0][0] as bigint;
 
       await DBModel.transaction(async () => {
         await UserModel.delete([[UserModel.id, userId]]);
@@ -294,7 +297,7 @@ describe('SQLite Driver', () => {
           [UserModel.name, 'Leo'],
           [UserModel.email, 'leo@example.com'],
         ], { returning: true });
-        const id = userResult!.values[0][0] as number;
+        const id = userResult!.values[0][0] as bigint;
 
         await PostModel.create([
           [PostModel.user_id, id],
@@ -317,6 +320,20 @@ describe('SQLite Driver', () => {
   });
 
   describe('Transactions', () => {
+    it('runs a statement that failed again with other values', async () => {
+      const insert = 'INSERT INTO users (name, email) VALUES (?, ?)';
+      const twice = async (first: string, second: string) => {
+        await DBModel.execute(insert, ['n', first]);
+        await expect(DBModel.execute(insert, ['n', first])).rejects.toThrow(/UNIQUE/);
+        await DBModel.execute(insert, ['n', second]);
+      };
+
+      await twice('a@example.com', 'b@example.com');
+      await DBModel.transaction(() => twice('c@example.com', 'd@example.com'));
+
+      expect((await UserModel.find([])).length).toBe(4);
+    });
+
     it('should commit transaction', async () => {
       await DBModel.transaction(async () => {
         await UserModel.create([
@@ -375,6 +392,7 @@ describe('SQLite Driver', () => {
       });
 
       // SQLite stores boolean as 1/0
+      // @ts-expect-error the type of a boolean column takes no number; the database still answers it
       const activeCount = await UserModel.count([[UserModel.is_active, 1]]);
       expect(activeCount).toBe(1);
     });
@@ -498,13 +516,13 @@ describe('SQLite Driver', () => {
       });
       
       expect(result).not.toBeNull();
-      const createdId = result!.values[0][0] as number;
+      const createdId = result!.values[0][0] as bigint;
 
       // Find and verify values are preserved
       const found = await SqliteAllTypes.findOne([[SqliteAllTypes.id, createdId]]);
       expect(found).not.toBeNull();
       expect(found!.id).toBeDefined();
-      expect(found!.int_val).toBe(42);
+      expect(found!.int_val).toBe(42n);
       expect(found!.float_val).toBeCloseTo(3.14159, 4);
       expect(found!.bool_val).toBe(true);
       expect(found!.text_val).toBe('long text content');
@@ -525,7 +543,7 @@ describe('SQLite Driver', () => {
         ], { returning: true });
       });
       
-      const createdId = result!.values[0][0] as number;
+      const createdId = result!.values[0][0] as bigint;
 
       // Find and verify
       const found = await SqliteAllTypes.findOne([[SqliteAllTypes.id, createdId]]);
@@ -543,7 +561,7 @@ describe('SQLite Driver', () => {
         ], { returning: true });
       });
       
-      const createdId = result!.values[0][0] as number;
+      const createdId = result!.values[0][0] as bigint;
 
       // Find and verify
       const found = await SqliteAllTypes.findOne([[SqliteAllTypes.id, createdId]]);
@@ -563,7 +581,7 @@ describe('SQLite Driver', () => {
             [SqliteAllTypes.json_decl_val, value],
           ], { returning: true });
         });
-        const found = await SqliteAllTypes.findOne([[SqliteAllTypes.id, result!.values[0][0] as number]]);
+        const found = await SqliteAllTypes.findOne([[SqliteAllTypes.id, result!.values[0][0] as bigint]]);
         expect(found!.json_val).toStrictEqual(value);
         expect(found!.json_decl_val).toStrictEqual(value);
       }
@@ -582,7 +600,7 @@ describe('SQLite Driver', () => {
         ], { returning: true });
       });
       
-      const createdId = result!.values[0][0] as number;
+      const createdId = result!.values[0][0] as bigint;
 
       // Find and verify
       const found = await SqliteAllTypes.findOne([[SqliteAllTypes.id, createdId]]);
@@ -611,7 +629,7 @@ describe('SQLite Driver', () => {
           [SqliteAllTypes.json_val, { key: 'initial' }],
         ], { returning: true });
       });
-      const createdId = result!.values[0][0] as number;
+      const createdId = result!.values[0][0] as bigint;
 
       // Update all values via high-level API
       await DBModel.transaction(async () => {
@@ -632,7 +650,7 @@ describe('SQLite Driver', () => {
       // Find and verify updated values
       const found = await SqliteAllTypes.findOne([[SqliteAllTypes.id, createdId]]);
       expect(found).not.toBeNull();
-      expect(found!.int_val).toBe(99);
+      expect(found!.int_val).toBe(99n);
       expect(found!.float_val).toBeCloseTo(9.99, 2);
       expect(found!.bool_val).toBe(true);
       expect(found!.text_val).toBe('updated text');
@@ -655,12 +673,12 @@ describe('SQLite Driver', () => {
           [SqliteAllTypes.json_val, {}],
         ], { returning: true });
       });
-      const createdId = result!.values[0][0] as number;
+      const createdId = result!.values[0][0] as bigint;
 
       // Find and verify
       const found = await SqliteAllTypes.findOne([[SqliteAllTypes.id, createdId]]);
       expect(found).not.toBeNull();
-      expect(found!.int_val).toBe(0);
+      expect(found!.int_val).toBe(0n);
       expect(found!.float_val).toBe(0);
       expect(found!.bool_val).toBe(false);
       expect(found!.text_val).toBe('');
@@ -673,7 +691,7 @@ describe('SQLite Driver', () => {
       const trueResult = await DBModel.transaction(async () => {
         return await SqliteAllTypes.create([[SqliteAllTypes.bool_val, true]], { returning: true });
       });
-      const trueId = trueResult!.values[0][0] as number;
+      const trueId = trueResult!.values[0][0] as bigint;
       const foundTrue = await SqliteAllTypes.findOne([[SqliteAllTypes.id, trueId]]);
       expect(foundTrue!.bool_val).toBe(true);
 
@@ -681,7 +699,7 @@ describe('SQLite Driver', () => {
       const falseResult = await DBModel.transaction(async () => {
         return await SqliteAllTypes.create([[SqliteAllTypes.bool_val, false]], { returning: true });
       });
-      const falseId = falseResult!.values[0][0] as number;
+      const falseId = falseResult!.values[0][0] as bigint;
       const foundFalse = await SqliteAllTypes.findOne([[SqliteAllTypes.id, falseId]]);
       expect(foundFalse!.bool_val).toBe(false);
 
@@ -689,7 +707,7 @@ describe('SQLite Driver', () => {
       const nullResult = await DBModel.transaction(async () => {
         return await SqliteAllTypes.create([[SqliteAllTypes.bool_val, null]], { returning: true });
       });
-      const nullId = nullResult!.values[0][0] as number;
+      const nullId = nullResult!.values[0][0] as bigint;
       const foundNull = await SqliteAllTypes.findOne([[SqliteAllTypes.id, nullId]]);
       expect(foundNull!.bool_val).toBeNull();
     });
@@ -700,7 +718,7 @@ describe('SQLite Driver', () => {
       const result1 = await DBModel.transaction(async () => {
         return await SqliteAllTypes.create([[SqliteAllTypes.timestamp_val, specificDate]], { returning: true });
       });
-      const id1 = result1!.values[0][0] as number;
+      const id1 = result1!.values[0][0] as bigint;
       const found1 = await SqliteAllTypes.findOne([[SqliteAllTypes.id, id1]]);
       // v2 read contract (issue #9): datetime → TZ-attached string; parse back to compare instants.
       expect(typeof found1!.timestamp_val).toBe('string');
@@ -710,7 +728,7 @@ describe('SQLite Driver', () => {
       const result2 = await DBModel.transaction(async () => {
         return await SqliteAllTypes.create([[SqliteAllTypes.timestamp_val, null]], { returning: true });
       });
-      const id2 = result2!.values[0][0] as number;
+      const id2 = result2!.values[0][0] as bigint;
       const found2 = await SqliteAllTypes.findOne([[SqliteAllTypes.id, id2]]);
       expect(found2!.timestamp_val).toBeNull();
 
@@ -719,7 +737,7 @@ describe('SQLite Driver', () => {
       const result3 = await DBModel.transaction(async () => {
         return await SqliteAllTypes.create([[SqliteAllTypes.timestamp_val, minDate]], { returning: true });
       });
-      const id3 = result3!.values[0][0] as number;
+      const id3 = result3!.values[0][0] as bigint;
       const found3 = await SqliteAllTypes.findOne([[SqliteAllTypes.id, id3]]);
       // v2 read contract (issue #9): datetime → TZ-attached string; parse back to compare instants.
       expect(typeof found3!.timestamp_val).toBe('string');
@@ -735,8 +753,8 @@ describe('SQLite Driver', () => {
     // Model with hasMany relation and limit
     @model('posts')
     class SqlitePostModel extends DBModel {
-      @column.number() id?: number;
-      @column.number() user_id?: number;
+      @column.bigint() id?: bigint;
+      @column.bigint() user_id?: bigint;
       @column.text() title?: string;
       @column.text() content?: string;
     }
@@ -744,7 +762,7 @@ describe('SQLite Driver', () => {
 
     @model('users')
     class SqliteUserWithPostsModel extends DBModel {
-      @column.number() id?: number;
+      @column.bigint() id?: bigint;
       @column.text() name?: string;
       @column.text() email?: string;
 
@@ -771,7 +789,7 @@ describe('SQLite Driver', () => {
           [UserModel.name, 'Test User'],
           [UserModel.email, 'rownum@test.com'],
         ], { returning: true });
-        const uId = result!.values[0][0] as number;
+        const uId = result!.values[0][0] as bigint;
 
         // Create 5 posts for the user
         for (let i = 1; i <= 5; i++) {
@@ -805,13 +823,13 @@ describe('SQLite Driver', () => {
           [UserModel.name, 'User 1'],
           [UserModel.email, 'batch1@test.com'],
         ], { returning: true });
-        const u1Id = u1Result!.values[0][0] as number;
+        const u1Id = u1Result!.values[0][0] as bigint;
         
         const u2Result = await UserModel.create([
           [UserModel.name, 'User 2'],
           [UserModel.email, 'batch2@test.com'],
         ], { returning: true });
-        const u2Id = u2Result!.values[0][0] as number;
+        const u2Id = u2Result!.values[0][0] as bigint;
 
         // Create posts for user1 (4 posts)
         for (let i = 1; i <= 4; i++) {
@@ -892,17 +910,17 @@ describe('SQLite Driver', () => {
     // Define models for composite key
     @model('tenant_posts')
     class SqliteTenantPostModel extends DBModel {
-      @column.number() tenant_id?: number;
-      @column.number() id?: number;
-      @column.number() user_id?: number;
+      @column.bigint() tenant_id?: bigint;
+      @column.bigint() id?: bigint;
+      @column.bigint() user_id?: bigint;
       @column.text() title?: string;
     }
     const SqliteTenantPost = SqliteTenantPostModel as typeof SqliteTenantPostModel & ColumnsOf<SqliteTenantPostModel>;
 
     @model('tenant_users')
     class SqliteTenantUserModel extends DBModel {
-      @column.number() tenant_id?: number;
-      @column.number() id?: number;
+      @column.bigint() tenant_id?: bigint;
+      @column.bigint() id?: bigint;
       @column.text() name?: string;
 
       @hasMany(() => [

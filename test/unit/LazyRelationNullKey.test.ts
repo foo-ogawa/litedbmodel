@@ -14,14 +14,14 @@ const Base = DBModel.createDBBase({ database: ':memory:', driver: 'sqlite', max:
 
 @model('lrn_user')
 class UserModel extends Base {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.text() handle?: string;
 }
 const User = UserModel as typeof UserModel & ColumnsOf<UserModel>;
 
 @model('lrn_item')
 class ItemModel extends Base {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.text() owner?: string;
   @belongsTo(() => [Item.owner, User.handle])
   declare ownerRow: Promise<UserModel | null>;
@@ -30,7 +30,7 @@ const Item = ItemModel as typeof ItemModel & ColumnsOf<ItemModel>;
 
 @model('lrn_child')
 class ChildModel extends Base {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.text() org?: string;
   @column.text() code?: string;
 }
@@ -38,7 +38,7 @@ const Child = ChildModel as typeof ChildModel & ColumnsOf<ChildModel>;
 
 @model('lrn_parent')
 class ParentModel extends Base {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.text() org?: string;
   @column.text() code?: string;
   @hasMany(() => [[Parent.org, Child.org], [Parent.code, Child.code]])
@@ -57,16 +57,17 @@ beforeAll(async () => {
   await Base.execute("INSERT INTO lrn_child VALUES (100, 'acme', '')");
 });
 
+// @verifies REL-2-01
 describe('lazy relations never resolve a NULL key (#357)', () => {
   it("belongsTo: a NULL FK batched with an FK of text 'null' resolves to null", async () => {
     const items = await Item.find([], { order: 'id' });
     const owners = await Promise.all(items.map(async (i) => (await i.ownerRow)?.id ?? null));
-    expect(owners).toEqual([null, 20, 10]);
+    expect(owners).toEqual([null, 20n, 10n]);
   });
 
   it("hasMany: a composite key with a NULL part does not receive the child whose part is ''", async () => {
     const parents = await Parent.find([], { order: 'id' });
     const kids = await Promise.all(parents.map(async (p) => (await p.kids).map((c) => c.id)));
-    expect(kids).toEqual([[], [100]]);
+    expect(kids).toEqual([[], [100n]]);
   });
 });

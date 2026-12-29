@@ -6,7 +6,7 @@
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { DBModel, model, column, sql } from '../../src';
+import { DBModel, dbIn, model, column, parentRef, sql } from '../../src';
 import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 /** A statement is built another way while a middleware is registered. */
@@ -14,7 +14,7 @@ const WAYS = [['postgres', false], ['postgres', true], ['mysql', false], ['mysql
 let statements = 0;
 const Count = DBModel.createMiddleware({
   execute: async function (next, sql, params) {
-    statements++;
+    if (!/^\s*(BEGIN|START|SET|SAVEPOINT|RELEASE|COMMIT|ROLLBACK)\b/i.test(sql)) statements++;
     return next(sql, params);
   },
 });
@@ -42,6 +42,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('a list for one value on %s, wi
     @column.bigint({ primaryKey: true }) hall?: bigint;
     @column.bigint({ primaryKey: true }) seat?: bigint;
     @column.text() name?: string;
+    @column.text() size?: string;
   }
   const Seat = SeatModel.asModel();
 
@@ -56,7 +57,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('a list for one value on %s, wi
     const [text, ints, json] = kind === 'postgres' ? ['TEXT', 'INT[]', 'JSONB'] : ['VARCHAR(50)', 'JSON', 'JSON'];
     await drop();
     await Base.execute(`CREATE TABLE ${ITEMS} (id BIGINT PRIMARY KEY, name ${text}, size BIGINT, marks ${ints}, doc ${json})`);
-    await Base.execute(`CREATE TABLE ${SEATS} (hall BIGINT, seat BIGINT, name ${text}, PRIMARY KEY (hall, seat))`);
+    await Base.execute(`CREATE TABLE ${SEATS} (hall BIGINT, seat BIGINT, name ${text}, size ${text}, PRIMARY KEY (hall, seat))`);
   }));
   beforeEach(() => Base.transaction(async () => {
     await Base.execute(`DELETE FROM ${ITEMS}`);
@@ -116,6 +117,31 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('a list for one value on %s, wi
     expect((await Item.find([[Item.marks, [[1, 7], [3, 7]]]] as never, { order: Item.id.asc() })).map((row) => Number(row.id))).toEqual([11, 13]);
   });
 
+  it('is of the type of the column of the subquery, where the model outside has one of the same name', async () => {
+    // `size` is a number of the items, and a text of the seats.
+    await Base.execute(`UPDATE ${SEATS} SET size = CASE seat WHEN 1 THEN 'paid' ELSE '7' END`);
+    const halls = async (condition: ReturnType<typeof Item.exists> | ReturnType<typeof Item.inSubquery>) => (await Item.find([condition], { order: 'id' })).map((item) => item.id);
+    const at = (sizes: string[]) => [[Seat.hall, 1n], [Seat.size, sizes]] as const;
+    expect(await halls(Item.inSubquery([[Item.id, Seat.seat]], [...at(['paid', 'shipped'])]))).toEqual([1n]);
+    expect(await halls(Item.notInSubquery([[Item.id, Seat.seat]], [...at(['paid', 'shipped'])]))).toEqual([2n, 3n, 4n]);
+    expect(await halls(Item.inSubquery([[Item.id, Seat.seat]], [...at(['007', '08'])]))).toEqual([]);
+    expect(await halls(Item.exists([[Seat.seat, parentRef(Item.id)], ...at(['paid', 'shipped'])]))).toEqual([1n]);
+  });
+
+  it('is of the types its values have for a column of a joined table, written with its table', async () => {
+    await Base.execute(`UPDATE ${SEATS} SET size = CASE seat WHEN 1 THEN 'paid' ELSE '7' END`);
+    const join = `INNER JOIN ${SEATS} ON ${SEATS}.hall = 1 AND ${SEATS}.seat = ${ITEMS}.id`;
+    const joined = async (sizes: string[]) => (await Item.find([[`${SEATS}.size`, sizes]], { select: `${ITEMS}.id`, join, order: `${ITEMS}.id` })).map((item) => item.id);
+    expect(await joined(['paid', 'shipped'])).toEqual([1n]);
+    expect(await joined(['007', '08'])).toEqual([]);
+  });
+
+  it('is refused among the values of dbIn() in a subquery', async () => {
+    statements = 0;
+    await expect(Item.find([Item.inSubquery([[Item.id, Seat.hall]], [[Seat.seat, dbIn([1n, list(1, 2)])]])])).rejects.toThrow('a list is no value of a column');
+    expect(statements).toBe(0);
+  });
+
   it('is each of its values in a condition', async () => {
     for (const condition of [[Item.id, [1n, 2n]], [sql`${Item.id} IN (?)`, [1n, 2n]], sql`${Item.id} IN (${[1n, 2n]})`]) {
       expect((await Item.find([condition] as never, { order: Item.id.asc() })).map((row) => row.name)).toEqual(['a', 'b']);
@@ -135,8 +161,8 @@ describe.skipIf(skipIntegrationTests).each([false, true])('a list for a JSON col
 
   @model(NOTES)
   class NoteModel extends Base {
-    @column.number({ primaryKey: true }) id?: number;
-    @column.custom((value) => value, (value) => value) body?: unknown;
+    @column.float({ primaryKey: true }) id?: number;
+    @column.passthrough() body?: unknown;
   }
   const Note = NoteModel.asModel();
 

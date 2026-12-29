@@ -1,0 +1,1396 @@
+id: DOC-1
+title: What litedbmodel is
+text: |-
+  **High-level ORM. Near-native performance.**
+
+  Use the high-level API the ordinary way, and the SQL it generates is fast. You do not have to think about:
+
+  - **N+1 queries**: a relation is read for all the parents together, not with one statement per parent.
+  - **Batch loading**: the keys of the parents are deduplicated and bound together.
+  - **Composite keys**: relations and writes take keys of several columns.
+  - **The number of SQL parameters**: on PostgreSQL and SQLite a list is bound as one parameter (for a list of tuples on PostgreSQL,
+    one per column), so the SQL does not change with the length of the list, and a log groups the statements of one operation as one.
+    On MySQL each value is a parameter ([details](./docs/usage.md#lists-and-sql-parameters)).
+  - **Reusing prepared statements**: TypeScript on PostgreSQL (from the second run) and SQLite (not on MySQL), Go, PHP, and Rust on
+    PostgreSQL and SQLite.
+  - **Building relations**: the rows come back as the objects of your classes, with their relations.
+
+  An ORM for PostgreSQL, MySQL and SQLite that keeps the SQL it runs visible and safe to operate.
+describesTargets: [MODEL-1, CONF-1, REL-1, REL-2, SQL-2, PERF-1, PERF-1-1, PERF-1-2]
+---
+id: DOC-2
+title: Conditions and raw SQL
+text: >-
+  Conditions are `[Column, value]` tuples and `sql` templates, and `query()` / `execute()` run your own SQL.
+describesTargets: [COND-1, RAW-1, RAW-2]
+---
+id: DOC-3
+title: Transactions and request scopes
+text: Writes run inside a transaction, and SQL runs only inside a request scope.
+describesTargets: [TX-9, REQ-1]
+---
+id: DOC-4
+title: Relations in batches
+text: 'Relations load in batches: a relation is read for all the parent rows together, not with one query per parent row.'
+describesTargets: [REL-1, REL-2]
+---
+id: DOC-5
+title: Hard limits
+text: Hard limits stop a query that loads more rows than expected.
+describesTargets: [LIMIT-1]
+---
+id: DOC-6
+title: Replicas
+text: Reads can go to a replica, with reads after a commit kept on the writer.
+describesTargets: [RW-1, RW-2]
+---
+id: DOC-7
+title: The other languages
+text: Runtimes in Go, Rust, Python and PHP run the code generated from declarations.
+describesTargets: [GEN-1, GEN-15]
+---
+id: DOC-8
+title: The usage in one paragraph
+text: >-
+  Define a model, configure the database, and run SQL inside a request scope. Writes run inside a transaction. In a web server
+  each HTTP request is a request scope already; in a script or a batch, wrap the work in `Middleware.run`.
+describesTargets: [MODEL-1, TX-9, REQ-1]
+---
+id: DOC-9
+title: Connecting
+text: >-
+  `DBModel.setConfig(config, options)` takes a `DBConfig` (`driver` is `'postgres'` by default, or `'mysql'` / `'sqlite'`)
+  and `DBConfigOptions` for the writer and the limits. `createDBBase()` makes a base class with its own connections for another
+  database. A value `writerConfig` does not give is that of `config`, `user`, `password` and the TLS settings included (in Go
+  every field, and in Rust `database`, count as not given at their zero value); give in `writerConfig` what the writer should
+  run at the default. In TypeScript, Python, Go and Rust a request holds one connection of each pool it uses until it ends,
+  so size the pool (`max`) for the number of requests that run at the same time.
+
+  The settings of a connection, `charset` and `queryTimeout` among them, are values the application decides: do not pass on a value received
+  from outside.
+
+  In Go, open SQLite with `OpenSqlite` (or `SetConfig`): a connection keeps the statements it prepared, and a later request
+  uses them again. With a `*sql.DB` you opened with `sql.Open`, a statement is kept only within one request, from its second
+  run.
+describesTargets: [CONF-1, RW-1, LIMIT-1, MDB-1]
+---
+id: DOC-10
+title: MySQL 8
+text: >-
+  MySQL 8 authenticates with `caching_sha2_password`: connect over TLS through the `mysql2` option (`mysql2.ssl` with `ca`
+  and `verifyIdentity: true`).
+describesTargets: [CONF-2]
+---
+id: DOC-11
+title: TypeScript configuration
+text: >-
+  Models work with either decorator protocol, standard (TC39, the TypeScript default) or `experimentalDecorators`, and `emitDecoratorMetadata`
+  is not needed: each column states its type with its `@column.*` decorator. A relation is declared as `declare posts: Promise<Post[]>`
+  with legacy decorators, and as `posts!: Promise<Post[]>` with standard ones. The `litedbmodel/eslint-plugin` checks this,
+  and columns of another model in a condition.
+describesTargets: [COL-1, REL-4]
+---
+id: DOC-12
+title: Conditions with sql
+text: A condition is a `[Column, value]` tuple, or a `sql` template for anything else than equality.
+describesTargets: [COND-1, COND-2]
+---
+id: DOC-13
+title: The specification page
+text: >-
+  The rules litedbmodel guarantees: the design items of the SSOT (`ssot/design`). An item names the tests that check it, and shows as
+  its example the part of a test that is marked as one, where there is one.
+describesTargets: [SQL-3, TX-2, REQ-1]
+---
+id: DOC-14
+title: Overlapping transactions and PHP
+text: >-
+  A PHP process serves one request at a time and does not run two transactions of one connection at once. Processes that
+  write one SQLite file wait for one another: a statement waits on a locked database for the `timeout` seconds of the
+  configuration (60 seconds, the default of PDO, unless it is set) and then fails with a retryable `SqlFailure`
+  (`SQLITE_BUSY`).
+describesTargets: [TX-12]
+---
+id: DOC-15
+title: SQL is not the enemy — opacity is.
+text: |-
+  Most ORMs hide SQL behind abstractions that are hard to debug and hard to tune.
+  litedbmodel keeps SQL visible and controllable: generated queries are intentionally simple, and complex cases use real SQL via `query()` / `execute()`.
+describesTargets: [RAW-1, RAW-2, COND-1]
+---
+id: DOC-16
+title: Make performance the default, not a post-mortem
+text: |-
+  - Lazy relations are supported, but **N+1 is prevented automatically** via batch loading.
+  - Per-parent limiting is done at the **SQL level** (efficient “top-N per group” patterns).
+  - Write operations default to **no RETURNING** for throughput; request PKs via `PkeyResult` only when needed.
+describesTargets: [REL-1, REL-3, CRUD-2]
+---
+id: DOC-17
+title: Production safety over convenience magic
+text: |-
+  - Supports **reader/writer routing** for read replicas and replication-lag-aware reads.
+  - Write operations (`create/createMany, update/updateMany, delete`) require an explicit **transaction boundary**.
+  - Configurable **hard limits** detect accidental over-fetching early.
+describesTargets: [RW-1, TX-9, LIMIT-1]
+---
+id: DOC-18
+title: Refactoring-friendly, without sacrificing SQL control
+text: |-
+  - Column references are **symbol-based** (`Model.column`) so IDE rename/find-references work.
+  - Conditions are **type-safe tuples** (`[Column, value]`), with a `sql` tagged template for operators (`[sql\`${Col} > ?\`, value]`). An ESLint plugin catches mistakes TS cannot.
+  - With `recommended`, the plugin also reports a connection passed to `transaction()` of another database, one `BEGIN` was sent on, and a `transaction()` after `BEGIN` was sent with `execute()`; it does not follow a connection across functions, and does not read a statement that is put together at run time.
+describesTargets: [MODEL-1, COND-1, REL-4]
+---
+id: DOC-19
+title: DX redefined for AI-assisted development
+text: |-
+  litedbmodel is not optimized for traditional ORM convenience.
+  It is optimized for AI-assisted development where predictable SQL, reviewable behavior, transaction safety, and operational stability matter more than hiding SQL behind abstractions.
+describesTargets: [MODEL-1, TX-9]
+---
+id: DOC-20
+title: Why AI-friendly?
+text: |-
+  AI agents generate and modify database code at scale. When that code reaches production, you need guarantees — not hope.
+
+  - **SQL is predictable** — generated queries are simple and reviewable; no hidden query plan changes from abstraction layers
+  - **No automatic eager loading** — a relation is loaded when you await it, in one batch for all the parents of the result
+  - **Transaction boundaries are explicit** — no implicit writes; every model write requires a declared transaction
+  - **Hard limits prevent accidental over-fetching** — configurable guards catch runaway queries before they hit production
+  - **Reader/writer separation enforces safe defaults** — reads go to replicas, model writes require a transaction, which runs on the writer
+  - **Every DB access is reviewable and auditable** — the SQL of `query()` / `execute()` runs as you wrote it, and every query and write, model operations included, passes through the `execute` middleware
+describesTargets: [TX-9, LIMIT-1, RW-1, MW-1, REL-1]
+---
+id: DOC-21
+title: Production Safety Features
+text: |-
+  | Feature | What it does |
+  |---------|-------------|
+  | **Transaction-required writes** | `create`, `update`, `delete` throw outside a transaction — no accidental writes |
+  | **Hard query limits** | `findHardLimit` / `hasManyHardLimit` cap result sets and throw `LimitExceededError` |
+  | **N+1 prevention** | Automatic batch loading for lazy relations — no manual eager-loading needed |
+  | **Reader/writer separation** | Reads route to replicas; once a request has used the writer, its later reads stay on the writer until the request ends |
+  | **SQL visibility** | Generated SQL is intentionally simple; complex queries use real SQL via `query()` / `execute()` |
+describesTargets: [TX-9, LIMIT-1, REL-1, RW-2, RAW-1]
+---
+id: DOC-22
+title: SQL Control & Modeling
+text: |-
+  - Predictable generated SQL (readable, hand-written style)
+  - Raw SQL escape hatch: `Model.query()` / `DBModel.execute()`
+  - Query-based models for complex reads (aggregations, JOINs, CTEs)
+describesTargets: [RAW-1, RAW-2, QM-1]
+---
+id: DOC-23
+title: Performance by Default
+text: |-
+  - Transparent N+1 prevention (automatic batch loading for lazy relations)
+  - SQL-level per-parent limit for relations
+  - Subqueries: IN/EXISTS with correlated conditions
+  - Generated code is measured against code written by hand. The aim is an abstraction that costs nothing at run time: `NFR-003` in [the requirements](./ssot/requirements/nonfunctional-requirement.yaml), judged on Layer 1, the generated code alone (`CR-014`). [The benchmark](./docs/BENCHMARK.md) compares whole operations with SQL written by hand and sent by the driver.
+describesTargets: [REL-1, REL-3, COND-5]
+---
+id: DOC-24
+title: Operational Readiness
+text: |-
+  - Reader/Writer separation; reads stay on the writer for the rest of a request that has used it (replication-lag-aware)
+  - Transactions with retry options (e.g., deadlock retry)
+  - Safety guards: `findHardLimit` / `hasManyHardLimit`
+describesTargets: [RW-2, TX-10, LIMIT-1]
+---
+id: DOC-25
+title: Developer Experience
+text: |-
+  - Symbol-based columns + tuple conditions for refactoring safety
+  - Declarative `SKIP` pattern for optional fields/conditions
+  - Middleware for cross-cutting concerns (logging, auth, tenant isolation)
+  - Multi-database support (portable tuple API; raw SQL is dialect-dependent)
+describesTargets: [COND-1, COND-6, MW-1, CONF-1]
+---
+id: DOC-26
+title: When litedbmodel is a good fit
+text: |-
+  Choose litedbmodel if you:
+  - Build **large or high-throughput** services where SQL tuning and explain plans matter
+  - Want ORM ergonomics, but refuse to lose the ability to write/own SQL
+  - Operate with **read replicas** and care about replication lag and routing rules
+  - Need safe defaults against “oops, loaded 10M rows” and N+1 regressions
+  - Prefer a model-centric approach (list/detail + relations) with predictable behavior
+describesTargets: [RAW-1, RW-1, LIMIT-1, REL-1]
+---
+id: DOC-27
+title: When it may NOT be a good fit
+text: |-
+  litedbmodel may be a poor fit if you:
+  - Want a “fully abstracted” ORM that hides SQL entirely
+  - Prefer a query-builder DSL as the primary interface (rather than SQL/tuple conditions)
+  - Need database-agnostic portability for complex raw SQL (dialect differences are real)
+describesTargets: [RAW-1, COND-1]
+---
+id: DOC-28
+title: Non-goals
+text: |-
+  Non-goals are deliberate trade-offs to keep SQL predictable and operations safe.
+  litedbmodel is intentionally **not** trying to be a “do-everything” ORM.
+
+  - **100% database-agnostic SQL**: complex queries are expected to use real SQL, and SQL dialect differences are real.
+  - **Migrations as a built-in feature**: schema migrations are out of scope (use your preferred migration tool).
+  - **Hiding SQL behind a large abstraction layer**: we prioritize predictable SQL over a fully abstracted API.
+  - **Automatic eager-loading everywhere**: relations are lazy by default; performance characteristics should stay explicit and controllable.
+describesTargets: [RAW-1, REL-2, CONF-1]
+---
+id: DOC-29
+title: Declare DATE and DATETIME columns separately
+text: |-
+  Databases distinguish date-only from datetime columns, and so do the decorators. Both read back as a
+  string, but a different one — pick the family that matches the column: `@column.datetime()` for a
+  `TIMESTAMPTZ` column reads `2024-06-15 10:30:00+00`, `@column.date()` for a `DATE` column reads `2024-06-15`.
+  Do not declare a `DATE` column with `@column.datetime()`: that family writes a `Date` as an instant, not as a
+  calendar date.
+
+  On write (PostgreSQL), `@column.datetime()` sends a `Date` as ISO 8601 UTC (`2024-06-15T10:30:00.000Z`) and
+  `@column.date()` sends a date string (`2024-06-15`, in the local timezone).
+describesTargets: [COL-2, COL-6]
+---
+id: DOC-30
+title: Parsing a datetime
+text: |-
+  Parse a datetime when you need a `Date`: `new Date(user.created_at)`. PostgreSQL returns
+  `2024-06-15 10:30:00+00` — a space, not a `T`; `new Date()` accepts that form as-is. Do not "repair"
+  it into `2024-06-15T10:30:00+00`, which is an `Invalid Date` (a `T` form needs `+00:00`).
+
+  A string from a column with **no** timezone (`timestamp`, MySQL `datetime`) has no offset to parse, so
+  `new Date()` reads it as LOCAL time. Declare the column `timestamptz` when the value is an instant —
+  that is a schema decision no client-side conversion can substitute for.
+describesTargets: [COL-2]
+---
+id: DOC-31
+title: Batch limits
+text: |-
+  `createMany` and `updateMany` do **not** auto-split large batches. Users are responsible for chunking.
+
+  | Database | What limits one statement |
+  |----------|---------------------------|
+  | PostgreSQL | 65,535 parameters, where a list, of any length, is one: the values of a condition, the keys of `findById` and of a relation load, and the values of each column of the rows of `createMany` and `updateMany` |
+  | MySQL | `max_allowed_packet` of the server (default 64MB): the whole statement with its values has to fit. In the generated code of Go, PHP and Rust also 65,535 parameters, one for each value of a list in a condition and one for each key of the parents of a relation, or two where numbers are given as texts for a column of numbers and where the key is a `decimal()` or a `datetime()` column (so 32,768 values fail): a statement with more fails, and with it the read of a relation for more parents than that. Read the parents, or give the list, in parts |
+  | SQLite | 32,766 parameters, where a list of any length is one, the rows of `createMany` and `updateMany` too |
+
+  A list that holds a SQL value such as `dbNow()`, in a condition or in the rows of a `createMany`, takes one parameter per value on every database.
+  On SQLite, so does a list of `DBModel`, in a condition or in the rows of `createMany` and `updateMany`, that holds a number beyond 1e115 or below 1e-80 in size.
+describesTargets: [CRUD-8, SQL-2]
+---
+id: DOC-32
+title: "Links of the front page"
+text: |-
+  [![npm version](https://img.shields.io/npm/v/litedbmodel.svg)](https://www.npmjs.com/package/litedbmodel)
+  [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+
+  **[Usage](./docs/usage.md)** · **[API reference](./docs/api/README.md)** · **[Specification](./docs/spec.md)**
+describesTargets: [DOCS-1]
+---
+id: DOC-33
+title: "The runtimes of the other languages"
+text: |-
+  Runtimes: [Go](./go/README.md) · [Rust](./rust/README.md) · [Python](./python/README.md) · [PHP](./php/README.md)
+describesTargets: [DOCS-1]
+---
+id: DOC-34
+title: "NULL in a column declared without a question mark"
+text: |-
+  In the code generated from your models, a column declared without `?` (`name!: string`) has a type without null, and
+  a NULL read for it fails the call; a `?` column and `string | null` include null. Calling `DBModel` directly does not
+  check this.
+describesTargets: [GEN-16]
+---
+id: DOC-35
+title: "Where the rest is described"
+text: |-
+  Connections, TypeScript settings and conditions are in [Usage](./docs/usage.md); every class, function,
+  option and error, with examples, in the [API reference](./docs/api/README.md). Model columns can be generated
+  from SQL DDL with [litedbmodel-gen](https://www.npmjs.com/package/litedbmodel-gen).
+
+  [Security](./SECURITY.md) · [Changelog](./CHANGELOG.md) · [Releasing](./RELEASING.md)
+describesTargets: [DOCS-1]
+---
+id: DOC-36
+title: "The license"
+text: |-
+  MIT
+describesTargets: [DOCS-1]
+---
+id: DOC-37
+title: "Outside a request scope"
+text: |-
+  Outside a scope SQL fails with `SqlOutsideScopeError`; `transaction()` and `withWriter()` called outside one open a scope of their own. A `transaction()` inside a transaction joins the outer one (there are no savepoints).
+describesTargets: [REQ-1, TX-2]
+---
+id: DOC-38
+title: "The types of the configuration"
+text: |-
+  See [`DBConfig`](./api/interfaces/DBConfig.md) and [`DBConfigOptions`](./api/interfaces/DBConfigOptions.md).
+describesTargets: [CONF-1]
+---
+id: DOC-39
+title: "The TLS options of mysql2"
+text: |-
+  The other choices are described in [`Mysql2ConnectionOptions`](./api/interfaces/Mysql2ConnectionOptions.md).
+  To use `verifyIdentity`, write the host as a name: `mysql2` does not check an IP address against the certificate.
+describesTargets: [CONF-2]
+---
+id: DOC-40
+title: "TLS in the Go, Python, PHP and Rust runtimes"
+text: |-
+  The TLS of PostgreSQL is set under `postgres.ssl` in the connection config of TypeScript, Python and PHP, and of Go
+  and Rust as `Postgres` / `postgres` (a `PostgresOptions`; its `ssl` is a `PostgresSSL` in Go and a `PostgresSsl` in
+  Python, PHP and Rust). Its fields are those of the MySQL settings:
+
+  | TypeScript | Go | Python | PHP | Rust |
+  |---|---|---|---|---|
+  | `ca`, `cert`, `key` (PEM) | `CA`, `Cert`, `Key` (PEM) | `ca`, `cert`, `key` (file paths) | `ca`, `cert`, `key` (file paths) | `ca`, `cert`, `key` (PEM) |
+  | `rejectUnauthorized` (default `true`) | `RejectUnauthorized` | `reject_unauthorized` | `rejectUnauthorized` | `reject_unauthorized` |
+  | `verifyIdentity` (default `true`) | `VerifyIdentity` | `verify_identity` | `verifyIdentity` | `verify_identity` |
+
+  - With `ssl`, the connection is over TLS only, whatever `PGSSLMODE` says, and a server without TLS fails it.
+  - `postgres.ssl` in a MySQL or SQLite configuration makes `setConfig` / `createDBBase` fail.
+  - TypeScript ignores `mysql2` in a configuration of a database that is not MySQL.
+  - The certificate and the host it names, a name or an IP address, are checked. Only `false` turns a check off.
+  - A writer config that does not write `postgres` takes that of the configuration; one that writes it replaces it
+    as a whole.
+  - Without `ca`, the certificate is checked against the certificate authorities of the environment: those of
+    Node.js in TypeScript (`NODE_EXTRA_CA_CERTS` adds to them), the system's roots in Go and Rust (Rust reads
+    `SSL_CERT_FILE` and `SSL_CERT_DIR` first), libpq's `sslrootcert=system` in PHP, and in Python the default CA
+    file of Python's `ssl` (`ssl.get_default_verify_paths().cafile`: `SSL_CERT_FILE`, else that of its OpenSSL).
+  - Python: in an environment without that file, the connection fails; give `ca`. A directory of CA certificates
+    (`SSL_CERT_DIR`) does not do, as libpq reads a file.
+  - PHP: `sslrootcert=system` needs libpq 16 or later; an earlier libpq fails the connection. It cannot leave the
+    name unchecked, so `verifyIdentity` set to `false` needs a `ca`.
+  - Python and PHP: libpq takes a private key only when other users cannot read its file. A `cert` or `key` left out
+    is the one libpq takes (`PGSSLCERT`, `PGSSLKEY`, `~/.postgresql/`).
+  - Python and PHP: libpq uses no TLS over a Unix-domain socket, whatever is set; give a `host` that is a name or an
+    IP address.
+  - Rust: a server certificate that is itself marked as a certificate authority (`CA:TRUE`, the default of a
+    self-signed `openssl req -x509`) is refused, also when it is the `ca`.
+
+  Without `postgres.ssl`, PostgreSQL in TypeScript follows `PGSSLMODE` as `pg` reads it, and in Go, Python and PHP
+  follows `PGSSLMODE`. Without that too, TypeScript keeps the default of `pg` and Go uses no TLS; Python and PHP set
+  no `sslmode`, so libpq decides: its other environment variables apply too, and its default is `prefer`. Rust does
+  not read `PGSSLMODE`: it connects in plain text, and `sslmode=require` in a connection string fails instead of
+  connecting in plain text.
+
+  MySQL in Go, Python, PHP and Rust takes the settings of `mysql2` under `Mysql` / `mysql` in the connection config
+  (a `MysqlOptions`; its `ssl` is a `MysqlSSL` in Go and a `MysqlSsl` in Python, PHP and Rust):
+
+  | TypeScript `mysql2` | Go `MysqlOptions` | Python `MysqlOptions` | PHP `MysqlOptions` | Rust `MysqlOptions` |
+  |---|---|---|---|---|
+  | `ssl.ca`, `ssl.cert`, `ssl.key` | `SSL.CA`, `SSL.Cert`, `SSL.Key` (PEM) | `ssl.ca`, `ssl.cert`, `ssl.key` (file paths) | `ssl.ca`, `ssl.cert`, `ssl.key` (file paths) | `ssl.ca`, `ssl.cert`, `ssl.key` (PEM) |
+  | `ssl.rejectUnauthorized` (default `true`) | `SSL.RejectUnauthorized` (default `true`) | `ssl.reject_unauthorized` (default `true`) | `ssl.rejectUnauthorized` (default `true`) | `ssl.reject_unauthorized` (default `true`) |
+  | `ssl.verifyIdentity` (default `false`: the host name is not checked) | `SSL.VerifyIdentity` (default `true`: **checked, unlike TypeScript**) | `ssl.verify_identity` (default `true`, unlike TypeScript) | `ssl.verifyIdentity` (default `true`, unlike TypeScript; `false` only with `rejectUnauthorized: false`) | `ssl.verify_identity` (default `true`, unlike TypeScript; with `ca`, `false` only with `reject_unauthorized: Some(false)`) |
+  | `serverPublicKey` | `ServerPublicKey` (PEM) | `server_public_key` (PEM) | `serverPublicKey` (file path) | `server_public_key` (always fails: the driver takes no key) |
+  | `allowPublicKeyRetrieval` (default `false`: refused) | `AllowPublicKeyRetrieval` (unset: **retrieved, unlike TypeScript**) | `allow_public_key_retrieval` (unset: retrieved, unlike TypeScript) | `allowPublicKeyRetrieval` (unset: retrieved, unlike TypeScript) | `allow_public_key_retrieval` (unset: retrieved, unlike TypeScript) |
+
+  The certificate and key fields take different values by language: **Python and PHP take file paths**; TypeScript, Go and
+  Rust take the PEM text itself. `serverPublicKey` is a file path in PHP and the PEM text elsewhere.
+
+  - With `ssl`, a server without TLS fails the connection. Only `false` turns a check off.
+  - An empty server public key is refused.
+  - Without `ssl`, Go, PHP and Rust do not encrypt. Python keeps the default of PyMySQL (1.2: TLS without verification
+    when the server offers it; 1.1: plain text), and does not use TLS when `server_public_key` is set.
+  - The Go, Python, PHP and Rust drivers ask the server for its public key whenever they need it, and cannot be told
+    not to: an unset `allowPublicKeyRetrieval` allows it, and `false` fails unless `ssl` (or, outside Rust, the
+    server's public key) is set.
+  - Python: `ssl` needs PyMySQL 1.2 or later, and a password exchange without TLS needs the `cryptography` package.
+  - Rust: the driver (sqlx) trusts the system's roots beside `ssl.ca`, not `ssl.ca` alone: a certificate one of them
+    signed for the host is accepted too. `MysqlDriver::connect(url)` connects in plain text unless the URL says
+    `ssl-mode=required` or `verify_identity`; `verify_ca` fails.
+  - In Go, `OpenMysql` takes a DSN with `tls=`.
+describesTargets: [CONF-2, CONF-2-1, CONF-5, CONF-5-1]
+---
+id: DOC-41
+title: "Overlapping transactions on SQLite (TypeScript)"
+text: |-
+  SQLite runs on one connection. Transactions that overlap run one after the other, and a statement outside them waits
+  until the open transaction ends. A wait longer than `timeout` (seconds, default 30; `0` is no limit) is an error, so do not wait inside a
+  transaction for work that needs the connection outside it.
+describesTargets: [TX-12]
+---
+id: DOC-42
+title: "What a middleware receives, and SQL of one's own"
+text: |-
+  See [`model`](./api/functions/model.md), [`hasMany`](./api/functions/hasMany.md),
+  [`DBModel`](./api/classes/DBModel.md) (transactions, raw SQL, query-based models) and
+  [`createMiddleware`](./api/functions/createMiddleware.md).
+  A middleware's `execute` also receives the statements of transaction control, in all five languages: `BEGIN`, `COMMIT`, `ROLLBACK`, and the
+  `SET` of the isolation level where it is a statement of its own. A middleware that counts statements counts them too.
+  An exception a hook throws after `COMMIT` is returned as a failure of a transaction that has committed; the transaction
+  is not run again. A hook that does not pass `BEGIN` or `COMMIT` on makes `transaction()` fail.
+
+  In SQL you write yourself, do not change the connection's autocommit; use `transaction()`.
+
+  In the code generated for Go, Python, PHP and Rust, a `@column.passthrough` column is read as a text: an integer as its digits (`"5"`),
+  bytes as base64, and a decimal without an exponent, which may differ from how the database prints it. Declare a column of integers
+  `@column.bigint()`.
+
+  A byte string cannot be declared as an argument of a `@behavior` method. Write it with `DBModel`; read it from a
+  `@column.passthrough` column.
+  Declare a column of bytes (`BYTEA`, `BLOB`, `VARBINARY`) as `@column.passthrough()` on a property of the type `Uint8Array`; it can then be
+  the key of a relation.
+describesTargets: [MW-1-1, RAW-2, GEN-12]
+---
+id: DOC-43
+title: "Transactions in a @behavior method"
+text: |-
+  A `@behavior` method calls `transaction()` and `withWriter()` the same way other code does (also on a base made with
+  `createDBBase()`). The generated code of all five languages opens them where the method does, with the options the method
+  gives. Naming a `connection` in the options fails when the code is generated.
+describesTargets: [GEN-3]
+---
+id: DOC-44
+title: "A condition value that may be missing"
+text: |-
+  In a `@behavior` method, a condition value that may be `null` (`IS NULL`) and may also be `undefined` (no row was found)
+  fails when the code is generated, because the other languages have only one of the two. Write which one you mean with
+  `?? null`, or leave the condition out with `?? SKIP`.
+describesTargets: [COND-6, GEN-19]
+---
+id: DOC-90
+title: "limit and offset that may be left out"
+text: |-
+  In a `@behavior` method, `limit` and `offset` can be arguments that may be left out (`limit?: Int`). When one is left
+  out, its clause is not in the statement, and without a `limit` the model's `findHardLimit` applies, as in `find()`.
+  `limit` and `offset` take 0 or more; a negative one fails as in `find()`: an argument before the statement is sent, a
+  constant when the code is
+  generated. On MySQL and SQLite, give `offset` together with `limit`: their SQL has no `OFFSET` without a `LIMIT`.
+describesTargets: [COND-3]
+---
+id: DOC-91
+title: "Very many rows"
+text: |-
+  Read and write very many rows in parts.
+describesTargets: [CRUD-8]
+---
+id: DOC-45
+title: "Fields left out of a value written to a JSON column"
+text: |-
+  In the type of a value written to a JSON column, a field `zip?: string` that you do not pass is not written; a field
+  `zip?: string | null` that you do not pass is not written in TypeScript, and is written as `null` in the other languages.
+
+  In Go, Python, PHP and Rust, a document passed as a value of a declared type has its declared fields alone, so a field
+  the type does not declare is not written; TypeScript writes all of what you pass, as `DBModel` does. A document read from
+  a JSON column is its text in those languages, with all of its fields.
+describesTargets: [GEN-12-3]
+---
+id: DOC-46
+title: "A JSON document you already have as text"
+text: |-
+  A string passed for a JSON column is written as a value in TypeScript (a JSON string), as `DBModel` does, and as the JSON
+  text itself in the Go, Python, PHP and Rust runtimes. To write a document in every language, cast the text,
+  `[Paper.doc, dbCast(text, 'jsonb')]`, or pass an object of a declared type.
+  A constant string written inside a method is written as a JSON string in every language.
+describesTargets: [GEN-12-4]
+---
+id: DOC-47
+title: "A Date in the sql template"
+text: |-
+  See the [`sql`](./api/functions/sql.md) function.
+  Pass a `Date` in one of these two forms: with one column it is then passed the way a write to that column passes it.
+describesTargets: [COND-5, GEN-4-1]
+---
+id: DOC-48
+title: "What the comparison benchmark compares"
+text: |-
+  Benchmark comparing litedbmodel with Prisma, Kysely, Drizzle, and TypeORM on PostgreSQL.
+describesTargets: [BENCH-3]
+---
+id: DOC-49
+title: "How the page of the benchmark is made"
+text: |-
+  > Measured on PostgreSQL 16 · Apple Silicon (arm64).
+  > Every table and the chart on this page are **regenerated from `benchmark/results/benchmark-results.csv`**
+  > (`npx embedoc build` for the tables, `npm run chart` for the SVG) — the numbers here are machine-derived,
+  > never hand-edited. litedbmodel's two v2 execution modes (`runtime`, `codegen`) are shown as separate series.
+
+  Based on [Prisma's official orm-benchmarks](https://github.com/prisma/orm-benchmarks) methodology.  
+  Reference: [Kysely performance comparison article](https://izanami.dev/post/1e3fa298-252c-4f6e-8bcc-b225d53c95fb)
+
+  ---
+describesTargets: [BENCH-3]
+---
+id: DOC-50
+title: "The environment of the benchmark"
+text: |-
+  **Test Environment:**
+  - PostgreSQL 16 (Docker, local - no network latency)
+  - Node.js v24 — **native arm64 (Apple Silicon)**, not x86_64/Rosetta
+  - **5 rounds × 50 iterations = 250 total per ORM**
+  - Interleaved execution to reduce environmental variance
+  - **All write operations use transactions for fair comparison**
+  - 1,000 users, 5,500 posts seed data
+  - Metrics: **Median** (primary), IQR, StdDev
+describesTargets: [BENCH-3]
+---
+id: DOC-51
+title: "The chart of the benchmark"
+text: |-
+  ![ORM Benchmark Chart](./benchmark-chart.svg)
+describesTargets: [BENCH-3]
+---
+id: DOC-52
+title: "Transactions in the benchmark"
+text: |-
+  *All write operations wrapped in transactions for fair comparison across all ORMs.*
+describesTargets: [BENCH-3]
+---
+id: DOC-53
+title: "The Go runtime"
+text: |-
+  The Go runtime of litedbmodel: the package that the code `generateBehaviors` makes from your models calls.
+
+  ```bash
+  go get github.com/foo-ogawa/litedbmodel/go/v2
+  ```
+
+  API reference: [docs/api/go](../docs/api/go/README.md).
+describesTargets: [GEN-1]
+---
+id: DOC-54
+title: "Calling the generated functions of Go"
+text: |-
+  Generate the package from your repository class with [`generateBehaviors`](https://github.com/foo-ogawa/litedbmodel/blob/main/docs/api/functions/generateBehaviors.md) (`lang: 'go'`).
+  The generated functions take a `context.Context` first. The examples below call the package generated from the
+  benchmark model (a `benchmark_users` table).
+  For the class in [Generate code from your models](https://github.com/foo-ogawa/litedbmodel/blob/main/README.md#generate-code-from-your-models), the function is `userrepo.WithPosts(ctx, id)`.
+describesTargets: [GEN-1]
+---
+id: DOC-55
+title: "Configuring the database in Go"
+text: |-
+  Configure the database once, at start-up. `Driver` is `postgres` (default), `mysql` or `sqlite`; PostgreSQL and
+  MySQL also take `Host`, `Port`, `User` and `Password`
+  ([`DBModel.SetConfig`](../docs/api/go/README.md)). MySQL's TLS and public key settings are `DBConfig.Mysql`, and PostgreSQL's TLS is
+  `DBConfig.Postgres`, or `PGSSLMODE` without it
+  ([TLS](../docs/usage.md#tls-in-the-go-python-php-and-rust-runtimes)):
+describesTargets: [CONF-1, CONF-5]
+---
+id: DOC-56
+title: "The request scope in Go"
+text: |-
+  SQL runs inside a connection scope: one connection per pool for a unit of work. Outside one, a call fails with
+  `SqlOutsideScopeError`. A `net/http` server writes nothing more, because the context of a request is its scope:
+describesTargets: [REQ-1, REQ-2]
+---
+id: DOC-57
+title: "A batch job in Go"
+text: |-
+  A batch job or a queue worker opens the scope with `Middleware.Run`. A write runs inside a transaction:
+describesTargets: [REQ-1, TX-9]
+---
+id: DOC-58
+title: "Commit and rollback in Go"
+text: |-
+  `DBModel.Transaction` commits when the function returns `nil`, and rolls back otherwise. When a statement in it fails and the database rolls
+  the transaction back, the call fails even if the function goes on (a failure of kind `transaction_rolled_back`):
+describesTargets: [GEN-3, TX-13]
+---
+id: DOC-59
+title: "The Python runtime"
+text: |-
+  The Python runtime of litedbmodel: the package that the code `generateBehaviors` makes from your models calls.
+
+  ```bash
+  pip install litedbmodel-runtime
+  ```
+
+  API reference: [docs/api/python](https://github.com/foo-ogawa/litedbmodel/blob/main/docs/api/python/README.md).
+describesTargets: [GEN-1]
+---
+id: DOC-60
+title: "Generating and calling a Python module"
+text: |-
+  Generate the module from your repository class with [`generateBehaviors`](https://github.com/foo-ogawa/litedbmodel/blob/main/docs/api/functions/generateBehaviors.md) (`lang: 'python'`).
+  Its functions have snake_case names and are called as they are. The examples below call the module generated from
+  the benchmark model (a `benchmark_users` table).
+  For the class in [Generate code from your models](https://github.com/foo-ogawa/litedbmodel/blob/main/README.md#generate-code-from-your-models), the function is `user_repo.with_posts(id)`.
+describesTargets: [GEN-1]
+---
+id: DOC-61
+title: "Configuring the database in Python"
+text: |-
+  Configure the database once, at start-up. PostgreSQL and MySQL also take `host`, `port`, `user` and `password`
+  ([`DBModel.set_config`](https://github.com/foo-ogawa/litedbmodel/blob/main/docs/api/python/classes/DBModel.md)). MySQL's TLS and public key settings are the `mysql` key,
+  and PostgreSQL's TLS is the `postgres` key, or `PGSSLMODE` without it ([TLS](https://github.com/foo-ogawa/litedbmodel/blob/main/docs/usage.md#tls-in-the-go-python-php-and-rust-runtimes)):
+describesTargets: [CONF-1, CONF-5]
+---
+id: DOC-62
+title: "The request scope in Python"
+text: |-
+  SQL runs inside a connection scope: one connection per pool for a unit of work. Outside one, a call fails with
+  `SqlOutsideScopeError`. A batch job or a queue worker opens the scope with `Middleware.run`:
+describesTargets: [REQ-1, REQ-2]
+---
+id: DOC-63
+title: "A write in Python"
+text: |-
+  A write runs inside a transaction. When a statement in it fails and the database rolls
+  the transaction back, the call fails even if the function goes on (a failure of kind `transaction_rolled_back`):
+describesTargets: [TX-9, TX-13]
+---
+id: DOC-64
+title: "A web server in Python"
+text: |-
+  In a web application of Starlette, FastAPI, Django (ASGI and WSGI) or Flask every request is a scope, with nothing to write.
+  `DBModel.set_config` and `DBModel.create_db_base` do it: they wrap the `__call__` of the application class of these frameworks
+  (`Starlette`, `ASGIHandler`, `WSGIHandler`, `Flask`), whether it is imported before them or later. Importing the package
+  changes nothing. The scope of a request ends when its response was sent and its background tasks are done; that of a WebSocket
+  ends with the connection, and holds a database connection from its first SQL to then. `django.test.Client` does not come
+  through the entry point: wrap its calls in `Middleware.run`. Another ASGI
+  framework needs one line, `app = LiteDBModelMiddleware(app)`; without it the SQL of a request fails with
+  `SqlOutsideScopeError`, whose message has the line:
+describesTargets: [REQ-1]
+---
+id: DOC-65
+title: "A connection of one's own in Python"
+text: |-
+  To run generated calls on a connection you opened yourself, pass it with `with_leaf_transport`:
+  `SqliteDriver(conn)`, `PostgresDriver.from_connection(conn)` (psycopg) or `MysqlDriver.from_connection(conn)`
+  (PyMySQL), or an `ExecutionContext` of your own. The connection is not closed and its settings are not
+  changed. In a transaction you began on it, a call is part of that
+  transaction, and `DBModel.transaction` fails. The wrapped call is a connection scope of its own:
+describesTargets: [CONF-13]
+---
+id: DOC-66
+title: "The PHP runtime"
+text: |-
+  The PHP runtime of litedbmodel: the package that the code `generateBehaviors` makes from your models calls.
+  For the class in [Generate code from your models](https://github.com/foo-ogawa/litedbmodel/blob/main/README.md#generate-code-from-your-models), the function is `$repo::withPosts($id)` on the generated class.
+
+  API reference: [docs/api/php](../docs/api/php/README.md).
+describesTargets: [GEN-1]
+---
+id: DOC-67
+title: "Generating and calling a PHP module"
+text: |-
+  Generate the module from your repository class with [`generateBehaviors`](../docs/api/functions/generateBehaviors.md) (`lang: 'php'`).
+  Its `require` returns an object whose public static methods are your functions. The examples below call the module
+  generated from the benchmark model (a `benchmark_users` table).
+
+  The argument types are checked by static analysis and by callers with `strict_types=1`; the generated methods do not check them again at run time.
+describesTargets: [GEN-1]
+---
+id: DOC-68
+title: "Configuring the database in PHP"
+text: |-
+  Configure the database once, at start-up. PostgreSQL and MySQL also take `host`, `port`, `user` and `password`
+  ([`DBModel::setConfig`](../docs/api/php/classes/DBModel.md)). MySQL's TLS and public key settings are the `mysql` key, and PostgreSQL's
+  TLS is the `postgres` key, or `PGSSLMODE` without it ([TLS](../docs/usage.md#tls-in-the-go-python-php-and-rust-runtimes)).
+  The strings your application passes are in UTF-8:
+describesTargets: [CONF-1, CONF-5, CONF-8]
+---
+id: DOC-69
+title: "The request scope in PHP"
+text: |-
+  PHP is supported where a script runs once for each request or command (PHP-FPM, mod_php, the
+  command line). A script that keeps running and serves one request or job after another (Swoole, RoadRunner, FrankenPHP's worker
+  mode, a queue worker) is not supported.
+
+  A web request needs nothing more: it uses one connection per pool. While a `Fiber` is suspended inside a transaction, a
+  `Middleware::run` or a `Leaves::withTransport`, a statement from elsewhere and another of the three fail before anything is
+  sent (`ConcurrentFiberError`). A transaction that ends while a `Fiber` is suspended inside it is rolled back and fails. A
+  `Fiber` started inside them can run statements, which are part of them: do not run an event loop that serves other work
+  inside a transaction, since its statements cannot be told from those.
+
+  A command wraps its work in `Middleware::run`:
+describesTargets: [REQ-1, REQ-2]
+---
+id: DOC-70
+title: "A write in PHP"
+text: |-
+  A write runs inside a transaction. When a statement in it fails and the database rolls
+  the transaction back, the call fails even if the closure goes on (a failure of kind `transaction_rolled_back`):
+describesTargets: [TX-9, TX-13]
+---
+id: DOC-71
+title: "A connection of one's own in PHP"
+text: |-
+  To run generated calls on a connection you opened yourself, pass it with `Leaves::withTransport`: a `\PDO`,
+  or an `ExecutionContext` of your own. The wrapped call is a connection scope of its own:
+describesTargets: [CONF-13]
+---
+id: DOC-72
+title: "The Rust runtime"
+text: |-
+  The Rust runtime of litedbmodel: the crate that the code `generateBehaviors` makes from your models calls.
+
+  ```bash
+  cargo add litedbmodel_runtime --features livedb
+  ```
+
+  The `livedb` feature has the PostgreSQL and MySQL drivers. API reference: [docs/api/rust](../docs/api/rust/README.md).
+describesTargets: [GEN-1]
+---
+id: DOC-73
+title: "The module the examples of Rust call"
+text: |-
+  Generate the module from your repository class with [`generateBehaviors`](https://github.com/foo-ogawa/litedbmodel/blob/main/docs/api/functions/generateBehaviors.md) (`lang: 'rust'`).
+  The examples below call the module generated from the benchmark model (a `benchmark_users` table), here named
+  `repo`.
+  For the class in [Generate code from your models](https://github.com/foo-ogawa/litedbmodel/blob/main/README.md#generate-code-from-your-models), the function is `user_repo::withPosts(id)`.
+describesTargets: [GEN-1]
+---
+id: DOC-74
+title: "Configuring the database in Rust"
+text: |-
+  Configure the database once, at start-up ([`DBModel::set_config`](../docs/api/rust/classes/DBModel.md)). `set_config` needs the `livedb`
+  feature, also for SQLite:
+describesTargets: [CONF-1]
+---
+id: DOC-75
+title: "TLS and the request scope in Rust"
+text: |-
+  MySQL's TLS and public key settings are `DBConfig::mysql` (a `MysqlOptions`: `ssl`, `server_public_key`,
+  `allow_public_key_retrieval`; see "TLS" in the [usage guide](../docs/usage.md#connecting)). PostgreSQL's TLS is
+  `DBConfig::postgres` (a `PostgresOptions`). Without `ssl` a connection is not encrypted.
+
+  To run generated calls on a connection you opened yourself, implement `UserConnection` for it (how your client runs a
+  statement and reads its rows) and call them in `with_connection(&connection, || ...)`. It is not closed and its settings
+  are not changed. In a transaction you began on it (`UserConnection::in_transaction`), a call is part of that
+  transaction, and `DBModel::transaction` fails.
+
+  SQL runs inside a request scope: one connection per pool for a unit of work. Outside one, a call fails. A batch
+  job or a queue worker opens the scope with `middleware::Middleware::run` (not the `Middleware` trait at the crate root).
+  A write runs inside a transaction:
+describesTargets: [CONF-2, REQ-1, REQ-2, TX-9]
+---
+id: DOC-76
+title: "Commit and rollback in Rust"
+text: |-
+  `DBModel::transaction` commits on `Ok` and rolls back on `Err`. When a statement in it fails and the database rolls
+  the transaction back, the call fails even if the closure goes on (a failure of kind `transaction_rolled_back`):
+describesTargets: [GEN-3, TX-13]
+---
+id: DOC-77
+title: "A web server in Rust"
+text: |-
+  Each web request is wrapped in one scope of its own, in one of two ways: wrap the whole request once, not in parts. SQL
+  outside a scope fails. Both ways use `litedbmodel_runtime::web::blocking`, so enable the `web` feature.
+
+  1. An axum (tower) server adds `.layer(LiteDBModelLayer::new())` when it builds the router: the
+     layer opens a scope for each request it is given and closes it at its end, and the handler calls the generated functions
+     inside `litedbmodel_runtime::web::blocking` ([`LiteDBModelLayer`](../docs/api/rust/classes/LiteDBModelLayer.md)).
+  2. Without the layer, in another framework or where the application decides what the scope holds, the handler wraps the work
+     of the request itself: `blocking(move || Middleware::run(|| …))`.
+
+  The first way in axum:
+describesTargets: [REQ-1]
+---
+id: DOC-78
+title: "A row in Rust"
+text: |-
+  A [`Row`](../docs/api/rust/classes/Row.md), the value of one result row, reads its columns by type:
+describesTargets: [GEN-7]
+---
+id: DOC-79
+title: Types of conditions and values in TypeScript
+text: |-
+  The value of a condition or of a write is checked against the type of its column when the project is compiled, also in a list that
+  mixes columns: `[[User.id, 'abc']]` and `[User.name, 1]` are errors. A value whose type is known to be right though the compiler
+  cannot see it takes `as unknown`: `[User.name, value as unknown]`.
+
+  Generated code takes a value of the declared type as it is, and does not look at it again. Check the type of a value from
+  outside, such as the body of a request, before you pass it to a generated function.
+
+  A function that takes conditions for any model types them `CondsOf<typeof DBModel>`. Conditions typed by a base class of your own
+  (`class Base extends DBModel`) do not pass to `find`.
+describesTargets: [COL-4]
+---
+id: DOC-80
+title: What a write returns
+text: |-
+  A write returns `null`, and with `returning: true` the primary keys of the rows it wrote: `key` lists the key columns and `values` the
+  key of each row. The generated code returns the same in every language; in Go, Python, PHP and Rust `key` lists the names of
+  the columns (`["id"]`), and for a composite key whose columns have different types each element of `values` is an instance of a
+  generated class.
+
+  On MySQL, do not use `returning: true` for a table whose trigger replaces the primary key: the key that is returned is then not that
+  of the row that was written, and can be that of another row.
+describesTargets: [CRUD-2, GEN-5, CRUD-4-1]
+---
+id: DOC-81
+title: One row for a key in updateMany
+text: |-
+  Give `updateMany` one row for a key. With two rows for the same key in a call, which of their values is kept is not decided on SQLite. On MySQL, with `returning`, the keys given back may then name a row that is not in the table.
+
+  Each key column of a row takes one value, not a list. In TypeScript, a list fails before the statement is sent. Check the type of a value that comes from outside the application before you pass it. In the conditions of `find`, `update` and `delete`, a list means `IN` and selects every row it names.
+describesTargets: [CRUD-6]
+---
+id: DOC-82
+title: Object arguments in Python
+text: |-
+  A row given to a function is an instance of its generated class, not a dict:
+  `create_many([NewUser(email="a@x", name="A")])`. A row that is returned is an instance too: `users[0].email`.
+describesTargets: [GEN-11]
+---
+id: DOC-83
+title: Object arguments in PHP
+text: |-
+  A row given to a function is an instance of its generated class, not a `\stdClass`:
+  `createMany([new NewUser(email: 'a@x', name: 'A')])`.
+describesTargets: [GEN-11]
+---
+id: DOC-84
+title: AUTO_INCREMENT keys below 2^63
+text: |-
+  On MySQL, an `AUTO_INCREMENT` key stays below 2^63: the insert id is read as a signed 64-bit integer in every language.
+describesTargets: [CRUD-4-1]
+---
+id: DOC-85
+title: The order of the values of a composite key
+text: |-
+  The values of a composite primary key follow the order of its columns, the order in which the `primaryKey` columns of the model are declared: `findById({ values: [[tenantId, id]] })`.
+describesTargets: [CRUD-1, MODEL-3]
+---
+id: DOC-86
+title: A question mark in SQL text
+text: |-
+  On PostgreSQL, MySQL and SQLite, a `?` in the SQL text of a condition or of a raw statement is a placeholder unless it is inside a string literal, a quoted name, a `--` or `/* */` comment, or a dollar-quoted string of PostgreSQL.
+describesTargets: [SQL-1]
+---
+id: DOC-87
+title: A bigint in JSON
+text: |-
+  An integer column reads back as a `bigint`, and `JSON.stringify` throws a `TypeError` on a `bigint` (a JavaScript rule). Convert it before serializing, for example `JSON.stringify(row, (_, v) => (typeof v === 'bigint' ? v.toString() : v))`.
+describesTargets: [COL-2]
+---
+id: DOC-88
+title: The failure behind the failure of a generated function
+text: |-
+  When a statement of a generated function fails, Python raises `BehaviorError` (code `OP_FAILED`) with the `SqlFailure` or `LimitExceededError` as its `__cause__`, PHP throws `BehaviorError` with it as `getPrevious()`, and Go and Rust return an error that unwraps to it (`errors.As`, `source()`). In TypeScript the `@behavior` method throws the original error itself.
+describesTargets: [TX-14, GEN-8]
+---
+id: DOC-89
+title: The order of the keys in JSON text
+text: |-
+  The order of the keys in the JSON text written to a JSON column is not part of the contract: TypeScript places integer-like keys such as `"2"` first.
+describesTargets: [GEN-12-4]
+---
+id: DOC-92
+title: "The API reference"
+text: |-
+  The public API of the `litedbmodel` package, generated from the sources by `npm run docs`. For how to
+  use it, start with [Usage](../usage.md). The language runtimes have their own references:
+  [Python](python/README.md), [PHP](php/README.md), [Go](go/README.md), [Rust](rust/README.md).
+describesTargets: [DOCS-1]
+---
+id: DOC-93
+title: "The API reference of Python"
+text: |-
+  The public API of the Python runtime (`litedbmodel_runtime`), generated from the sources by `npm run docs`.
+describesTargets: [DOCS-1]
+---
+id: DOC-94
+title: "The API reference of PHP"
+text: |-
+  The public API of the PHP runtime (`LiteDbModel\Runtime`), generated from the sources by `npm run docs`.
+describesTargets: [DOCS-1]
+---
+id: DOC-95
+title: "The API reference of Go"
+text: |-
+  The public API of the Go runtime (`github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime` and its `wire` package), generated from the sources by `npm run docs`.
+describesTargets: [DOCS-1]
+---
+id: DOC-96
+title: "The API reference of Rust"
+text: |-
+  The public API of the Rust runtime (`litedbmodel_runtime`), generated from the sources by `npm run docs`.
+describesTargets: [DOCS-1]
+---
+id: DOC-97
+title: "The context of the SQL inside a transaction in Go"
+text: |-
+  Pass the context the function receives to the SQL inside it. A statement given the outer context waits for the transaction to
+  end, so inside the function it fails at the wait limit.
+describesTargets: [TX-13]
+---
+id: DOC-98
+title: "What code generation needs"
+text: |-
+  To generate code from your models, see also [below](#generate-code-from-your-models).
+describesTargets: [GEN-1]
+---
+id: DOC-99
+title: "PostgreSQL prepared statements"
+text: |-
+  TypeScript names a statement on PostgreSQL the second time it runs, so that PostgreSQL keeps it prepared on the connection.
+  This is so for `DBModel` and for generated code, and MySQL and SQLite are not concerned.
+
+  `preparedStatements: false` turns it off: in the configuration, or as the third argument of a pool you make yourself,
+  `pgConnectionPool(pool, undefined, { preparedStatements: false })`. Turn it off when one of these is true:
+
+  - A pooler between the application and PostgreSQL does not carry prepared statements. PgBouncer in transaction mode needs
+    `max_prepared_statements` for that.
+  - You use Amazon RDS Proxy and want its connections to stay shared: a prepared statement pins a client to one of them.
+  - Tables are altered while the application runs. The first call of a statement whose result changed can fail with
+    `cached plan must not change result type`; the statement is then prepared again.
+describesTargets: [PERF-1-1]
+---
+id: DOC-100
+title: "Lists and SQL parameters"
+text: |-
+  On PostgreSQL and SQLite, a list in a condition, the keys of `findById` and of a relation read, and the rows of `createMany` and
+  `updateMany` are bound as one parameter (on PostgreSQL, one per column of a list of rows or tuples), so the statement does not
+  change with the length of the list, and the statements of one operation have one text in a log.
+
+  On MySQL each value of a list is a parameter of its own (`IN (?, ?, …)`), so the text of a statement changes with the number of values.
+  The generated code binds the rows of a `createMany` and an `updateMany` there as one parameter.
+
+  On PostgreSQL and SQLite, these are not one parameter either:
+
+  - a list that holds a SQL value such as `dbNow()`, in a condition or in the rows of a `createMany`: one parameter per value.
+  - on SQLite, a list of `DBModel` that holds a number beyond 1e115, or below 1e-80 and not 0, in size: one parameter per value.
+  - a list of `DBModel` in a condition written as text that goes on after the `IN (?)` or holds it in parentheses, such as `'code IN (?) AND id = 1'`: one parameter per value. End the text with the list, or write two conditions,
+    `[['code IN (?)', codes], ['id = 1']]`, and the list is one.
+  - a tuple with another number of values than the columns, or with `SKIP`: a mistake in the call, written value by value.
+
+  An empty list matches no row, and its statement is another text.
+  The text of a statement can differ between `DBModel` and the generated code of the same method, as that of `createMany` does: count and
+  group the two apart in a log. The values, the rows and the number of statements are the same.
+describesTargets: [SQL-2]
+---
+id: DOC-101
+title: "What is compared"
+text: |-
+  | Compared | What it shows |
+  |---|---|
+  | Hand-written SQL with the driver | the baseline |
+  | Query builders: Kysely, Drizzle | type-safe query building and execution |
+  | High-level ORMs: Prisma, TypeORM, litedbmodel (`DBModel` and generated code) | a high-level ORM |
+
+  Each library is used through its ordinary API: the library writes the SQL of a relation read, and that SQL is compared as
+  it is sent. A form where you compose several queries and join their results yourself is not included. SQL optimized by hand
+  is a different comparison and is not part of this one.
+describesTargets: [BENCH-3]
+---
+id: DOC-102
+title: "Values from outside"
+text: |-
+  > **Validate what comes from outside.** Check a value taken from a request, a file or a queue against the type of its column
+  > before you give it to a query. In TypeScript the types are checked when the code is compiled; do not count on a check at
+  > run time there, nor in Python or PHP. A value of another type can select rows you did not mean to.
+  > In Python on PostgreSQL, for example, a list given to an argument of one value is sent as one text, such as `{b}`: a
+  > `<>` condition on a text column then holds for every row that is not `NULL`.
+describesTargets: [COND-2]
+---
+id: DOC-104
+title: "Database types with limits"
+text: |-
+  | Where | What happens | What you can do |
+  |---|---|---|
+  | PHP, a MySQL `YEAR` column declared as an integer | reading it fails | select `CAST(col AS UNSIGNED)` in SQL of your own |
+  | TypeScript and Rust, a MySQL `BINARY` column declared as text | reading it fails | for a column that holds text, select `CAST(col AS CHAR)`: the value keeps its `\0` padding, and bytes that are not UTF-8 read as NULL |
+  | TypeScript and Python, a PostgreSQL `NUMERIC` column declared `@column.bigint()` | a list write with a value beyond 64 bits fails | declare it `@column.decimal()` |
+  | A text column (`VARCHAR`, `TEXT`) declared `@column.bigint()` or `@column.boolean()` | the text stored for a value differs by database, language and way of writing (`true`, `1` or `1.0`), and reading it can fail | declare it `@column.text()`, and write the text |
+  | Generated code on SQLite 3.47 to 3.51 (better-sqlite3 11.5 to 12.8), a list with a float of about 1e118 or more, or about 1e-83 or less, in a list write or a condition | its last digits can change, and a condition can miss its row, with no failure | use SQLite 3.53 or later (3.52 was not checked), or write and find such a value one at a time |
+  | A MySQL `FLOAT` column, a number too small for it (such as `1e-50`) | it is stored as 0, with no failure | declare the column `DOUBLE` |
+  | A MySQL `FLOAT` column, a value of more than 6 significant digits, such as 16777216 | TypeScript, Python and PHP read it rounded to 6 digits (16777200), and so does Go in a statement that binds no value; Rust reads it as it is stored, and so does Go in a statement that binds a value | declare the column `DOUBLE` or `DECIMAL` |
+  | A `FLOAT` (MySQL) or `REAL` (PostgreSQL) column as the key of a relation | do not use one: a value that four bytes do not hold exactly, such as 0.1, can have no related rows, and between a column of four bytes and one of eight (`FLOAT` and `DOUBLE`, `REAL` and `DOUBLE PRECISION`) a row can be missing or go to a parent the database does not hold equal (0.1 and 0.10000000149011612) | make the key `DOUBLE`, `DOUBLE PRECISION` or a decimal, and give both columns the same type |
+  | PostgreSQL, `DBModel`, a `REAL` column as the key of an `updateMany` | a row whose key four bytes do not hold exactly, such as 0.1, is not written | use another key, or write the row with `update` |
+  | A MySQL `JSON` column as the key of a relation | the read fails where a row holds an array (`a list is no value of a column`) | use a column whose type holds one value |
+  | On MySQL, a relation between a text column and a `DECIMAL` column | a row whose number is written in another way (`1.50` for `1.5`) can be missing | make both columns `DECIMAL` |
+  | Generated code on MySQL, a `VARCHAR` column declared `@column.decimal()` as the key of a relation | a parent of `2.50` that has no child of the same text is given those of `2.5` | declare the column as it is, `@column.text()` |
+  | SQLite, a number written to a `decimal()` column that is `TEXT` in the database | SQLite writes the number with 15 significant digits | write the value as a string |
+  | SQLite, bytes given to SQL of your own in Go, PHP and Rust | they are stored, and compared, as `TEXT`: `=` finds a row written in the same way, and not one that holds the bytes as a `BLOB`, such as one written by another tool or language; there is no failure | write and find the column in the same way, from the same language; in PHP, `CAST(? AS BLOB)` in both places does too |
+  | TypeScript on PostgreSQL, a text given for a `BYTEA` column to a `create`, a `createMany` of texts alone, or a condition (`=`, `IN`) | PostgreSQL reads it in its own notation (`\x` and hexadecimal digits, or backslash escapes); beside a byte string in a `createMany`, an `updateMany` or a `findById` it is taken as its UTF-8 bytes | give the bytes: `Buffer.from(text)` |
+  | The generated code of Rust on PostgreSQL, a `BIT(n)` column declared `@column.text()` | it is read, but a write to it and a condition on it fail (`error serializing parameter`) | in SQL of your own, write the digits with `CAST(CAST(? AS TEXT) AS BIT(n))` |
+  | A condition on a column of a joined table, written as text (`'notes.due IN (?)'`) | the type of the column is not known: a `Date` is compared as a time, which finds another day in a `DATE` column | write the column of the model: `` [sql`${Note.due} IN (?)`, dates] ``; or give the day as text (`'2026-06-02'`). In TypeScript this form does not type-check when the two models have any column of the same name with different types: write the column as `Note.due as Column<string, any>`, with the type of the value of the column (`Column` is exported by litedbmodel) |
+  | MySQL, a text column (`VARCHAR`, `CHAR`, `TEXT`, `VARBINARY`) declared as a number or a boolean, or not declared | a value given as a number is compared as one: a condition or a list of `1n` reads, updates and deletes the rows of `'001'`, `'1'` and `'1.0'`, as `=` of MySQL does; in a list that also holds texts, or a number of 16 digits or more, it can be compared as its text instead, and finds the row of `'1'` alone. A write with a list can fail where a row holds a text that is no number | declare the column as it is, `@column.text()`, and give texts; for a `VARBINARY` column, which `DBModel` does not read as `@column.text()`, give one text at a time |
+  | MySQL, `DBModel`, a column declared as another type than its own, with values of 16 digits or more: a `BETWEEN` of a text and a `bigint`, or a list of texts for a `DECIMAL` column declared `@column.float()` | the row of a neighbouring value can be found too | declare the column as it is |
+  | MySQL and PostgreSQL, `DBModel`, a `DECIMAL` or `NUMERIC` column declared `@column.float()` | reading the column fails, as a number would lose digits | declare it `@column.decimal()` |
+  | PostgreSQL, `DBModel`, a list of keys of two columns or more, one of them a `VARCHAR` column declared `@column.decimal()` or a `BIT` column declared `@column.bigint()` | the statement fails (`operator does not exist`) | declare the column as it is |
+  | MySQL, `DBModel`, an integer column declared `@column.text()`, a number with a fraction or a text that is no number in a list of an `update` or a `delete`, or in a list of keys of two columns or more | the statement fails | declare the column `@column.bigint()` |
+  | MySQL, `DBModel`, a `DECIMAL` column declared `@column.text()`, a number with a fraction (`1.5`) beside other values in a list or in the keys of `findById` | rows of neighbouring values are found too, and deleted by a `delete` | declare the column `@column.decimal()` |
+  | MySQL, `DBModel`, a list with a `null` for a `TIME` column | the list finds no row, as MySQL itself does with it | leave the `null` out of the list |
+  | MySQL, a list of keys of two columns or more, one of them a `TIME(3)` or a `TIME(6)` column, with a time of fewer decimals (`'00:00:12'`) | that key finds no row, in `DBModel` when it is the only one of the list, though `=` does | write as many decimals as the column has (`'00:00:12.000'`), or give each column a condition of its own |
+  | MySQL, `DBModel` and the generated code of TypeScript and Python, a list of two texts or more with an offset (`'2026-01-02T09:00:00+09:00'`) for a `DATETIME` or `TIMESTAMP` column that is not declared `@column.datetime()` | the offset is not read: the list names other rows, and `NOT IN` leaves out others, where `=` with one value is right | declare the column `@column.datetime()` |
+  | MySQL, `DBModel`, a list for a `BIGINT UNSIGNED` column with a value of 2^63 or more given as a text, beside a `null` or a value the column cannot hold (one with a fraction, a negative one, a text that is no number) | the list does not find the row of that value | give the value as a `bigint` (`12345678901234567890n`) |
+  | MySQL, a list of keys of two columns or more, one of them a `YEAR` given in one or two digits (`'24'`, `'0'`) | that key finds no row, though `=` with the value does, and a list of that column alone | write the year with four digits (`'2024'`) |
+  | MySQL, `DBModel`, a `YEAR` given in two digits (`24`) in a list beside a `null`, or as the key of an `updateMany` | that value finds no row | write the year with four digits (`2024`) |
+  | MySQL, `DBModel`, a `HAVING` that compares a `DECIMAL` column in a list of one key of two columns or more (`HAVING (a, b) IN ((?, ?))`) with a number given as a text of 15 characters or fewer | it finds no row | write `a = ? AND b = ?` in the `HAVING` |
+  | MySQL, `DBModel`, an `updateMany` with integers and numbers with a fraction for a text column declared `@column.decimal()` or `@column.float()` | an integer is written with a fraction (`5` as `5.0`) | declare the column `@column.text()` |
+  | MySQL, `DBModel`, an `updateMany` of an integer or a `DECIMAL` column, one of whose numbers is too small to be held in 30 decimals, such as `2.7755575615628914e-17` | the other values of that column pass through a `DOUBLE`: 2.5 can become 2 in an integer column, and the last digits of an integer of 16 digits or more can change | round that number before, or write its row with `update` |
+  | MySQL, `DBModel`, an `updateMany` with a SQL value that names another column the call writes too, or a key column (`dbRaw('m + 1')` for `n`, beside a value for `m`) | the statement fails: the column is ambiguous | write `t.` before the column (`t.m + 1`): the statement names its table `t`, whatever the table is called |
+  | MySQL, `DBModel`, an `updateMany` with a SQL value (`dbRaw`, `dbDynamic`) that names a column the model does not declare | the statement fails with `Unknown column` | declare the column in the model |
+  | MySQL, `DBModel`, an invalid `Date` (`new Date(NaN)`) as a value to write | for a column declared `@column.datetime()` or `@column.passthrough()`, `createMany` and `updateMany` fail before the statement is sent, `update` writes `NULL`, and `create` fails, or writes `NULL` where a middleware is registered; for a `@column.date()` column every write writes `NULL` | check the date before the write |
+  | MySQL, an `updateMany` with a time of the day (`'2024-01-04 10:00:00'`) as the key of a `DATE` column | the row of that day is written, which `=` with the value does not find | give the day alone |
+  | The generated code of PHP on MySQL, a `BIT(1)` column that has an index, declared `@column.boolean()` | a condition with `=` or a list, and a relation by it, find no row, with no failure; `NOT IN` is right | make the column `TINYINT(1)` (`BOOLEAN` of MySQL), or leave it without an index |
+  | MySQL, the generated code of Go, PHP and Rust, a list of one year of two digits (`'70'`) for a `YEAR` column | the list finds no row, and `NOT IN` keeps the rows it names, so that a `delete` with it deletes those rows too, but where the column is declared `@column.text()`. `=`, and a list of two years or more, find them | write the year with four digits (`'1970'`) |
+  | MySQL, the generated code of Go, PHP and Rust, a list of two times or more for a `TIME` column, one of them without `:` (`'101112'`), or, for a `TIME(3)` or a `TIME(6)`, with fewer decimals than the column has | that value finds no row | write the times with their colons, and with as many decimals as the column (`'10:11:12.000'`) |
+  | MySQL, the generated code, a `TIME` column declared `@column.datetime()`, a list with a time without `:` (`'101112'`) | the list does not find that value, and `NOT IN` keeps the rows it names, so that a `delete` with it deletes those rows too; for some values the statement fails | write the times with their colons (`'10:11:12'`) |
+  | MySQL, the generated code of Go, PHP and Rust, a list of two times or more for a `TIME` column in the `where` of a relation | the list finds no row, and `NOT IN` keeps every row | choose the rows after the read, or read them with `find` and the list in its condition |
+  | MySQL, the generated code, a `BIGINT`, `DECIMAL` or `NUMERIC` column declared `@column.text()` | a list with values of 16 digits or more can also read, update and delete the rows of neighbouring values | declare it `@column.bigint()` or `@column.decimal()` |
+  | MySQL, a list with a character the column cannot hold (such as Japanese for an `ascii` column) | the statement fails | leave that value out of the list |
+  | Generated code on MySQL, a list of numbers given as texts of 16 digits or more, for a name that is no column of a model (one of a subquery or of a `cte`) | the row of a neighbouring value can be found too | give the numbers as `bigint`, or name the column of the model |
+  | Generated code on MySQL, an integer or a `BIT` column declared with `float()` | a value halfway between two integers is rounded to the even one (2.5 to 2) by a `createMany`, an `updateMany` and an upsert of many rows, and in Go, Python and Rust by a write of one row too; in TypeScript and PHP a write of one row rounds it away from 0 (3) | declare such a column with `bigint()` |
+  | Go on MySQL, a `*sql.DB` opened with `sql.Open`, or with `sql.OpenDB` | a read outside a transaction takes longer: a connection opened in this way forgets its prepared statements when the request that uses it ends, so each request prepares them again | open it with `OpenMysql`, which takes the same DSN, or give the settings to `SetConfig`; a connector of your own, and a driver that wraps the one of MySQL, have no such form |
+  | PHP and Go on MySQL, a float whose size is below 1e-4, or is 1e15 or more, in a condition on a text column | it may miss a row written in another way (by `createMany` in Go, for one) or by another language, where the text of such a number differs | give the value as text |
+describesTargets: [SQL-2]
+---
+id: DOC-105
+title: "A failure may quote the row"
+text: |-
+  A database failure carries the database's own message, which can quote a row: a duplicate key names its value, on MySQL in
+  the message and on PostgreSQL in the detail of the error. Where such values must not reach a log, log only the `kind`
+  of the failure. `DBModel` in TypeScript writes a failed query, its SQL and the driver's error to
+  `console.error` unless the configuration gives a `logger` of your own.
+describesTargets: [TX-14]
+---
+id: DOC-106
+title: "BIT columns, and integers in PHP"
+text: |-
+  A PostgreSQL `BIT(1)` column declared as a boolean, and a `BIT(n)` column declared as an integer, are read as the value their
+  bits hold. To write one, or to compare one in a condition, declare it `@column.text()` and give its digits (`'00000101'`), but
+  not in the generated code of Rust (see the table above). A
+  `VARBIT` column and an array of bits are read as text only. An `execute` middleware is given the digits of such a column in TypeScript and Python,
+  and its value in Go, Rust and PHP.
+
+  In TypeScript, Go, Python and Rust, a MySQL `BIT(1)` column can be declared as a boolean and a `BIT(n)` column as an
+  integer. PHP sends the integers and booleans it writes to MySQL as numbers, and those of a condition as text. In SQL of your
+  own, an integer written to an `ENUM` column is
+  therefore the index of a value, to a `SET` column a bit mask, and `0` written to a `YEAR` column is `0000`: give a `JSON`
+  column the text of `json_encode`, and `ENUM` and `SET` columns a string.
+describesTargets: [SQL-2]
+---
+id: DOC-107
+title: "The values of the writer configuration"
+text: |-
+  A value that `writerConfig` does not give, `user` and `password` among them, is that of the main configuration, in all five
+  languages. To give the writer a default, write the value; a `queryTimeout` of `0` counts as not given. In Go, a field of
+  `writerConfig` at its zero value (`nil`, `""` or
+  `0`) counts as not given, and a pointer to `false` or `0` is a value, that of `QueryTimeout` apart. In Rust, `None` and an
+  empty `database` count as not
+  given.
+describesTargets: [CONF-1]
+---
+id: DOC-108
+title: "Generate code from your models"
+text: |-
+  `DBModel` is all you need to query. To run your queries as generated code, in TypeScript or in Go, Rust, Python and PHP,
+  write them as `@behavior` static methods, and generate.
+
+  Generating code needs the compiler API of TypeScript 5 or 6: `npm install --save-dev typescript@6`. A project on TypeScript 7
+  keeps it and adds `@typescript/typescript6`. The files below also need ES modules (`"type": "module"` in `package.json`) and
+  `experimentalDecorators` in `tsconfig.json`.
+
+  A class with one method that reads a user and their posts:
+describesTargets: [GEN-1]
+---
+id: DOC-109
+title: "The script that generates"
+text: |-
+  A script generates from it, here for TypeScript and for Go:
+describesTargets: [GEN-1]
+---
+id: DOC-110
+title: "Calling the generated code"
+text: |-
+  Import the generated file once. The method of `UserRepo` then runs the generated code, and the call stays the same:
+describesTargets: [GEN-1]
+---
+id: DOC-111
+title: "The other languages and what cannot be generated"
+text: |-
+  For the other languages, set `lang` to `'rust'`, `'python'` or `'php'`: see [Go](./go/README.md) · [Rust](./rust/README.md) ·
+  [Python](./python/README.md) · [PHP](./php/README.md). A method that cannot be generated is reported when you generate:
+  TypeScript names it on the console and runs it as you wrote it (generating fails only when no method can be generated);
+  for the other languages generating fails and names each place. See [Usage](./docs/usage.md) for more on `@behavior` methods.
+describesTargets: [GEN-1]
+---
+id: DOC-112
+title: "The Node.js version"
+text: |-
+  Node.js 22 or later is required.
+describesTargets: [CR-023]
+---
+id: DOC-113
+title: "Column types changed while the application runs"
+text: |-
+  On PostgreSQL, in every language except Python, restart the process after you change the type of a column while it runs.
+  In TypeScript, `preparedStatements: false` avoids this too.
+describesTargets: [PERF-1-1]
+---
+id: DOC-114
+title: "Relations in a @behavior method"
+text: |-
+  A method returns your model, and a relation is read from it when you use it, with one statement for all the rows read
+  together. A second statement is sent only when a text key may have a match that is written differently, as with a MySQL
+  collation that ignores case. Awaiting a relation in the method only reads it beforehand: the type you get and the way you
+  read the relation are the same.
+
+  A row you keep keeps what was read with it in memory: in Go the rows of the same read, in Python and PHP their values.
+  In Go, the keys of a relation are taken from the rows when it is first used: from before you start using a relation until
+  you stop using it, do not write the key columns of the rows of the same read from another goroutine.
+describesTargets: [REL-1]
+---
+id: DOC-115
+title: "limit and offset of DBModel"
+text: |-
+  `DBModel` writes the number of `limit` into the statement and sends `offset` as a parameter, so the statement text is one
+  for each different limit, whatever the page.
+describesTargets: [COND-3]
+---
+id: DOC-116
+title: "Stopping a commit"
+text: |-
+  A middleware can stop a commit, for example when the request was aborted: throw instead of passing `COMMIT` on. `COMMIT` is
+  not sent, the transaction rolls back, and `transaction()` fails with what the hook threw.
+describesTargets: [MW-1-1]
+---
+id: DOC-117
+title: "Query-based models"
+text: |-
+  A model can read from a query instead of a table: an aggregation, a JOIN or a CTE is then read with `find()`, `findOne()`
+  and `count()`, with conditions, an order, a `limit` and an `offset`.
+
+  - **A query with no argument**: make a view in the database and declare a model of it.
+  - **A query with arguments**: return `this.withQuery(…)` from a static method. The arguments are bound as parameters;
+    write the conditions on them inside the query.
+  - **A query used in one place**: `Model.query(sql, params)` gives instances of the model.
+
+  The type of a column of the result is the one the model declares: `@column.bigint()` for a `COUNT` or a `SUM` of
+  integers, `@column.decimal()` for an `AVG`.
+describesTargets: [QM-1]
+---
+id: DOC-118
+title: "Method hooks and the reads of a relation"
+text: |-
+  A method hook such as `find` is not called for the reads of a relation: a condition it adds does not reach the rows of the
+  relation. Those reads go through `query()`, so filter their rows in a `query` hook. The rows are dropped after they are
+  read, so a `limit` of the relation counts them too.
+describesTargets: [MW-1-1]
+---
+id: DOC-120
+title: Credentials given by a function
+text: >-
+  Not supported yet: the password of a connection is a text of the configuration, in every language. A function that is called for
+  each new connection, for a password that expires, cannot be given.
+describesTargets: [CONF-1]
+---
+id: DOC-119
+title: "The size of a pool"
+text: |-
+  A request keeps one connection of each pool it uses until it ends. Set the `max` of a pool to at least the number of
+  requests served at the same time.
+describesTargets: [REQ-4]
+---
+id: DOC-121
+title: "Assertions of the generated PHP"
+text: |-
+  The code generated for PHP checks the types of the columns of a row with `assert`. Run PHP with `zend.assertions=1` in
+  development and CI, so that a type that differs fails on the first call.
+describesTargets: [GEN-5]
+---
+id: DOC-122
+title: "Argument types in Python and TypeScript"
+text: |-
+  The generated functions of Python and TypeScript do not check the types of their arguments as they run. Pass them values of
+  the declared types, and check a value from outside before you pass it. Check the calls with a type checker: mypy or pyright
+  in Python, `tsc` in TypeScript.
+describesTargets: [GEN-5]
+---
+id: DOC-123
+title: "Argument types in PHP"
+text: |-
+  PHP checks the declared types of the parameters of the generated methods, as the mode of the calling file says
+  (`declare(strict_types=1)`), and not the elements of a list. Check the calls with static analysis.
+describesTargets: [GEN-5]
+---
+id: DOC-125
+title: The columns of a read with a join
+text: >-
+  With `join` and no `select`, the row has the columns of both tables, and of two columns of the same name, such as `id`, the one of the
+  later table. Write a `select` that names the table of each column, as `users.id, users.name`.
+  In a condition and an order a column of a model stands alone, but for the columns of a composite key: where the joined table has one of
+  the same name, name the table in a text, as `['users.id', ids]` and `order: 'users.id'`.
+describesTargets: [GEN-14]
+---
+id: DOC-126
+title: A reader that can be written
+text: >-
+  Outside a transaction the form of a statement decides where it goes: a `SELECT` of a function that writes, and a text of two statements
+  that begins with `SELECT`, go to the reader. Where the database of the reader can be written, they write there: run them in
+  `transaction()`.
+describesTargets: [SQL-3]
+---
+id: DOC-133
+title: "Statements of a list write"
+text: |-
+  A write without `returning` is one statement. `createMany` sends one statement for each set of columns its rows give (a
+  column left out with `SKIP` makes another set), and `updateMany` sends one statement for all its rows.
+describesTargets: [CRUD-1]
+---
+id: DOC-134
+title: "The connection of a relation"
+text: |-
+  The rows of a relation are read on the connection of the model they are of, not of the model that declares the relation.
+describesTargets: [REL-1]
+---
+id: DOC-135
+title: "Values by language"
+text: |-
+  | What | TypeScript | Go, Python, PHP and Rust |
+  |---|---|---|
+  | A `json` column read | the decoded value | the JSON text |
+  | A text written to a `json` column | written as a JSON string (`"a"`) | a text argument is written as the text of the document; an argument declared an object or an array is written as that document |
+  | A field not given of a `json` value (`zip?: string \| null`) | not written | written as `null` (`zip?: string` alone is not written) |
+  | A `passthrough()` column | the value of the driver | a text: an integer as its digits, bytes as base64 |
+  | An integer | `bigint` | a 64-bit integer |
+  | A date or time written | a `Date` or a text | a text |
+  | Bytes written | `Uint8Array` | a base64 text |
+  | A PostgreSQL column of no declared type, in SQL of your own | the value of the driver | a text; in Rust some types (geometric, multirange and others) fail: select them as `::text` |
+  | The keys a write returns (`returning: true`) | `key` holds the columns, `values` the values | `key` holds the column names; a key of columns of different types is a named type |
+describesTargets: [GEN-12]
+---
+id: DOC-136
+title: "Rows read, by language"
+text: |-
+  | What | TypeScript | Go | Python | PHP | Rust |
+  |---|---|---|---|---|---|
+  | A column of the table the model does not declare | on the row | dropped | dropped | dropped | dropped |
+  | A declared column missing from the result | `undefined` | a `?` column is `nil`, another fails | the same (`None`) | the same (`null`) | the same (`None`) |
+  | A row narrowed by `select` | the model; a column not read is `undefined` | a type of the columns read: using another does not compile | a type of the columns read: using another fails | the same as Python | a type of the columns read: using another does not compile |
+  | A `NULL` in a column that holds none | generated code fails, `find` of `DBModel` gives `null` | fails | fails | fails | fails |
+  | A relation | `await user.posts` | `user.Posts(ctx)` | `user.posts` | `$user->posts()` | `user.posts()` |
+  | Reading a relation again | `user.clearRelationCache()` | `user.ClearRelations()` | `user.clear_relations()` | `$user->clearRelations()` | `user.clear_relations()` |
+  | Comparing and making rows | | rows of different reads are not equal by `==`; make a row with the names of its fields | | `==` also compares what the row keeps to read its relations | make a row with `..Default::default()`, and add `..` to take one apart |
+
+  In Go, a relation takes the keys from all the rows of the read at its first use: do not write a key column of any of them from
+  another goroutine at the same time, or without waiting for that write to end. This is so too where each goroutine has a row of its
+  own and writes only that one. Other columns can be written.
+describesTargets: [GEN-14]
+---
+id: DOC-137
+title: "Type checks by language"
+text: |-
+  | What | TypeScript, Go and Rust | Python | PHP |
+  |---|---|---|---|
+  | An argument of another type | does not compile | a type checker reports it; it is not checked as the code runs | a call from a `strict_types` file fails; static analysis also reports it |
+  | An object argument | its type | an instance of the generated class only; a `dict` is refused | an instance of the generated class only; `\stdClass` is refused |
+describesTargets: [GEN-11]
+---
+id: DOC-138
+title: "Transactions by language"
+text: |-
+  | What | TypeScript | Go | Python | PHP | Rust |
+  |---|---|---|---|---|---|
+  | An isolation level option | not in `DBModel.transaction` | yes | yes | yes | yes |
+  | A read on a lost connection, outside a transaction, sent again | once, a statement known only to read | no | no | as the first statement of a scope, where the script had a scope before | on MySQL, as the first statement of a request |
+  | `transaction()` inside a transaction you began yourself (with `BEGIN` in SQL, or on a connection you gave) | fails before the function runs; your transaction stays open | the same | the same | the same | the same |
+  | A statement time limit (`queryTimeout`) not set | 30 seconds on PostgreSQL, none on MySQL | none | none | none | none |
+  | A statement after the transaction function returned | fails, and is logged once | returns a failure | raises | cannot happen: a statement has ended before the function goes on | does not compile |
+  | Transactions at the same time on SQLite | one after the other on one connection; wait up to `timeout` | a connection per request; wait up to `busy_timeout` (5 seconds in Go) | as in Go | one at a time | as in Go |
+  | `forUpdate` and `forShare` on MySQL | lock the rows that MySQL reads to find those it gives, which can be others than the list or the conditions name, up to every row of the table; the rows given are always locked. To lock no other row, read one primary key at a time, in one transaction. A long list locks fewer when it is read in parts, each of no more than a tenth of the rows of the table and of no more than some 32,000 keys (16,000 of two columns). | the same | the same | the same | the same |
+  | `update` and `delete` on MySQL, with a list in the condition | on a table of few rows MySQL can read the whole table, and locks every row it reads: another transaction that writes one of them waits. For which conditions it does so can differ from version 2.3. Keep the transaction short, or write the rows one at a time by the primary key | the same | the same | the same | the same |
+  | `forUpdate` and `forShare` on SQLite, in a transaction of `transaction()` or of a connection you gave (after a `BEGIN` you wrote as raw SQL none is taken) | lock the writes to the whole database until it ends; ask for the lock before any other read, or it can fail at once as busy. A model of a view names its table with `updateTable` | the same | the same | the same | the same |
+  | Setting the isolation level on PostgreSQL | `BEGIN ISOLATION LEVEL …` | the same | `SET TRANSACTION …` after `BEGIN` | the same as Python | the same as Python |
+
+  A connection can break while nobody uses it: the server restarts, or closes it after its idle time. The next request then runs on
+  another connection. In two cases its first statement fails instead, and the statement after it succeeds. Both are of a write
+  outside a transaction, and of a read that calls a function other than `COUNT` and `ROW_NUMBER`:
+
+  - PHP, in a script that opens one scope after another, such as a batch.
+  - Rust on MySQL, when the connection broke within a second after a request last took it.
+
+  Put such a statement in a `transaction()`: a transaction that finds the connection broken begins on another one.
+describesTargets: [TX-10, TX-16]
+---
+id: DOC-139
+title: "Connections and settings by language"
+text: |-
+  | What | TypeScript | Go | Python | PHP | Rust |
+  |---|---|---|---|---|---|
+  | `max` | applies | applies | applies | does not apply (one connection per process) | applies |
+  | `minPool` | applies on PostgreSQL, not on MySQL | does not apply | applies | does not apply | applies on MySQL, not on PostgreSQL |
+  | `keepAlive` | TCP keep-alive | the same on PostgreSQL; on MySQL the driver decides | as in Go | a persistent PDO connection | as in Go |
+  | `idleTimeoutMillis` | closed by a timer; a SQLite file only when it is written, once no request and no transaction uses it | closed by a timer | closed by a timer | no effect: a connection ends with its request, unless `keepAlive` keeps it | closed by a timer |
+  | `queryTimeout` on SQLite | a statement is not stopped; a time that is set gives one warning | a statement over the time fails before its first row or between two rows, and the connection can be used after it; the search for one row after the first is not stopped | a statement over the time fails, and the connection can be used after it | a statement is not stopped; a time that is set gives one warning | a statement over the time fails, and the connection can be used after it |
+  | MySQL TLS key and certificates | PEM text | PEM text | file paths | file paths | PEM text |
+  | MySQL server name check, when not set | no | yes | yes | yes | yes |
+  | Giving the public key of a MySQL server | applies | applies | applies | applies | fails (the driver does not take it) |
+  | PostgreSQL TLS when not set | the `pg` default and `PGSSLMODE` | `PGSSLMODE` and the like; plain without them | the libpq default (`prefer`) | the libpq default (`prefer`) | `sslmode` of the connection string; `PGSSLMODE` is not read |
+  | SQLite defaults | WAL; foreign keys as the driver | WAL, foreign keys, a 5 second wait | foreign keys | foreign keys | foreign keys |
+  | A MySQL connection lost while unused | found before use | found before use | found before use | found before use when it was last used a second or more ago; else the next request fails | as in PHP |
+  | Passing a connection you opened | a pool or a connection | `*sql.DB` | `SqliteDriver`; `from_connection` for PostgreSQL and MySQL | `\PDO` | implement `UserConnection` and call `with_connection` |
+describesTargets: [CONF-8]
+---
+id: DOC-140
+title: "Requests, middleware and logs by language"
+text: |-
+  | What | TypeScript | Go | Python | PHP | Rust |
+  |---|---|---|---|---|---|
+  | Opening a request scope in a web server | nothing to write on a Node HTTP server | nothing to write: pass on the context of the `net/http` request | nothing to write with Starlette, FastAPI, Django and Flask; one line, `LiteDBModelMiddleware`, with another ASGI framework | nothing to write where the script runs once for each request (FPM and the like); a command wraps its work in `Middleware::run` | each request: `LiteDBModelLayer` registered in axum (tower), or `Middleware::run` in `blocking` |
+  | Registering a middleware | `createMiddleware`, `use` | `NewMiddleware`, `RegisterMiddleware` | `create_middleware`, `use` | `createMiddleware`, `use_` | `create_middleware`, `use_middleware` |
+  | What a hook of an operation receives | the model and the arguments | the model name and the call | the same as Go, the state first | the same as Go | the same as Go |
+  | Logging SQL | the `logger` of the configuration | a `Logger` middleware | the same as Go | the same as Go | the same as Go |
+  | Passing your usual logger | an object of the `Logger` shape | `*slog.Logger` | `logging.Logger` | a PSR-3 logger | implement the trait |
+describesTargets: [REQ-1]
+---
+id: DOC-141
+title: "Generation by language"
+text: |-
+  | What | TypeScript | Go, Python, PHP and Rust |
+  |---|---|---|
+  | One form that cannot be generated | that method runs as written | no method is generated, and every place is reported with what to write instead |
+  | A failure of the driver | the driver's error | `SqlFailure`, a failure with a kind; generated functions of Python wrap it in `BehaviorError` |
+describesTargets: [GEN-19]
+---
+id: DOC-142
+title: "Reads of all columns in a Go transaction"
+text: |-
+  In Go on PostgreSQL, a statement with `*` takes two round trips inside a transaction, so that a change to the columns of a
+  table does not break the transaction. Where such a read is time-critical, list the columns in its `select`.
+describesTargets: [PERF-1-1]
+---
+id: DOC-143
+title: "UUID, money and list columns"
+text: |-
+  On PostgreSQL, a `@column.uuid()` column adds a `::uuid` cast to its conditions and to the values of INSERT and UPDATE;
+  `dbUuid(value)` and `dbUuidIn(values)` do the same for a value of your own. Declare a `MONEY` column as
+  `@column.text()`: it reads as the money text of the driver. On MySQL and SQLite, a column of an array family stores its list
+  as JSON text, as `@column.json<T[]>()` does.
+describesTargets: [COL-1]
+---
+id: DOC-144
+title: "Dependencies of the Python and PHP runtimes"
+text: |-
+  The Python and PHP runtimes do not depend on behavior-contracts. The Python runtime installs no other package: install the
+  driver of your database yourself, `psycopg` for PostgreSQL and `pymysql` for MySQL (SQLite needs none). The PHP runtime
+  needs the `json`, `mbstring` and `pdo` extensions, and the PDO driver of your database (`pdo_pgsql`, `pdo_mysql` or
+  `pdo_sqlite`).
+describesTargets: [GEN-1]
+---
+id: DOC-145
+title: "BIGINT arrays"
+text: |-
+  `@column.bigintArray()` declares a `BIGINT[]` column (JSON text on MySQL and SQLite). Its value is `(bigint | null)[]`:
+  values past the safe integers of a `number` are read and written as they are. `@column.intArray()` gives `number[]`.
+describesTargets: [COL-1]
+---
+id: DOC-146
+title: "Parallel stages of the generated Python"
+text: |-
+  In the generated Python, the statements of a parallel stage run with a copy of the context of the caller, so they use
+  the same connection settings.
+describesTargets: [GEN-1]
+---
+id: DOC-147
+title: "Reading a relation of a returned row"
+text: |-
+  ### Reading a relation of a returned row
+
+  A relation the method did not read can still be read from the returned row, in every language. It is read on its first
+  use, by one statement for all the rows of the same read. Reading a relation in the method (`await user?.posts`) only
+  reads it ahead: the type and the way you read it stay the same.
+
+  On the class above, whose method reads the posts ahead, in TypeScript (where the property is a `Promise`), Go, Rust,
+  Python and PHP:
+describesTargets: [REL-8]

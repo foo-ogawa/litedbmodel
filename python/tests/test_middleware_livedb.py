@@ -2,7 +2,7 @@
 
 The python mirror of the TS ``test/integration/ScpMiddleware.test.ts`` (#92). The unit test
 (``test_middleware.py``) proves the hook mechanics on the in-proc ``sqlite3`` seam; THIS test proves the
-SAME contract on the PRODUCTION path against REAL Postgres, so a registered middleware, ``run_method``,
+SAME contract on the PRODUCTION path against REAL Postgres, so a registered middleware,
 ``Logger``, and the raw ``execute``/``query`` API all compose with connection routing + the
 per-execution-ownership transaction on live PG:
 
@@ -38,23 +38,19 @@ import time
 import pytest
 
 from litedbmodel_runtime import (
-    ConnectionRegistry,
     Logger,
     PostgresDriver,
     RoutingConfig,
-    StatementIntent,
-    WriterStickyClock,
     context_for_driver,
     create_middleware,
-    execute as seam_execute,
     raw_execute,
     raw_query,
-    reader_writer_pair,
-    run as seam_run,
     transaction,
     use,
     with_middleware_scope,
 )
+from litedbmodel_runtime.connection_routing import ConnectionRegistryBuilder, ReaderWriterPools
+from litedbmodel_runtime.exec_context import StatementIntent, execute as seam_execute, run as seam_run
 from litedbmodel_runtime.connection_routing import ConnectionPool, RawConnectionPool
 from litedbmodel_runtime.driver import _ConnectionPool, _dollar_to_pyformat
 from litedbmodel_runtime.exec_context import ExecutionContext, MiddlewareChain, current_context
@@ -155,6 +151,7 @@ def raw_pool():
 # ── D1: SQL-level hook on the live seam ─────────────────────────────────────────
 
 
+# @verifies MW-1-1
 def test_d1_middleware_observes_runtime_begin_commit_of_real_transaction(raw_pool):
     """POSITIVE (owner decision A): a middleware observes the RUNTIME BEGIN + body write + COMMIT of a
     REAL live-PG ``transaction()`` — all funneled through the ONE seam on the SAME pinned connection."""
@@ -179,6 +176,7 @@ def test_d1_middleware_observes_runtime_begin_commit_of_real_transaction(raw_poo
     assert seen.index("BEGIN") < seen.index(f"INSERT INTO {TBL} (id, val) VALUES ($1, $2)") < seen.index("COMMIT")
 
 
+# @verifies MW-1-1
 def test_d1_middleware_observes_runtime_rollback_on_body_error(raw_pool):
     """POSITIVE: a body error rolls back — the middleware observes the runtime BEGIN + ROLLBACK (no
     COMMIT). Proves the error path's tx-control is seam-visible too."""
@@ -205,6 +203,7 @@ def test_d1_middleware_observes_runtime_rollback_on_body_error(raw_pool):
     assert rows == []
 
 
+# @verifies MW-1-1
 def test_d1_red_tx_control_bypassing_seam_is_not_observed(raw_pool):
     """RED proof (faithful mutation): if the tx-control were issued DIRECTLY on the owned connection
     (the pre-decision path) instead of through the seam, a middleware would NOT observe BEGIN/COMMIT.
@@ -220,10 +219,10 @@ def test_d1_red_tx_control_bypassing_seam_is_not_observed(raw_pool):
     ctx = context_for_driver(driver)
     seen = []
 
-    def bypass_with_transaction_decided(ctx, body, before=(), after=(), use_writer_after_transaction=True, check_attempts=0):
+    def bypass_with_transaction_decided(ctx, body, before=(), after=(), check_attempts=0, *_signals):
         # The OLD divergent path: tx-control issued on the OWNED tx handle DIRECTLY (bypassing the seam).
         tx = ctx.begin_tx()
-        tx_ctx = ctx.with_connection(ec._TxConnectionAdapter(tx), True)
+        tx_ctx = ctx.with_connection(ec._SettleGuardConnection(tx), True)
 
         def scoped():
             destroy = True
@@ -248,12 +247,11 @@ def test_d1_red_tx_control_bypassing_seam_is_not_observed(raw_pool):
                     return decision.value
                 tx.run("COMMIT", [])
                 destroy = False
-                ctx.mark_sticky()
                 return decision.value
             finally:
                 tx.release(destroy)
 
-        return ec.run_with_pinned_context(tx_ctx, scoped)
+        return ec.run_with_pinned_contexts([tx_ctx], scoped)
 
     orig = ec.with_transaction_decided
     ec.with_transaction_decided = bypass_with_transaction_decided
@@ -276,6 +274,7 @@ def test_d1_red_tx_control_bypassing_seam_is_not_observed(raw_pool):
     assert [dict(r) for r in rows] == [{"val": "y"}]
 
 
+# @verifies GEN-13
 def test_d1_red_without_registration_nothing_observed(raw_pool):
     driver = _pg_driver(raw_pool)
     ctx = context_for_driver(driver)
@@ -285,6 +284,7 @@ def test_d1_red_without_registration_nothing_observed(raw_pool):
     assert seen == []  # byte-identical passthrough — nothing observed
 
 
+# @verifies MW-2-01
 def test_d1_per_context_isolation_concurrent(raw_pool):
     driver = _pg_driver(raw_pool)
     ctx = context_for_driver(driver)
@@ -313,12 +313,12 @@ def test_d1_per_context_isolation_concurrent(raw_pool):
 # ── D3: Logger + raw execute/query through the live seam ────────────────────────
 
 
-def test_d3_raw_execute_through_seam_and_writer_routing(raw_pool):
+# @verifies TX-9-1, FR-022-01
+def test_d3_raw_execute_through_seam_and_writer_routing_postgres(raw_pool):
     log = []
     writer = _RecordingPool(_pg_pool(raw_pool), "writer", log)
     routing = RoutingConfig(
-        ConnectionRegistry.from_default(reader_writer_pair(writer, writer)).build(),
-        WriterStickyClock(use_writer_after_transaction=False),
+        ConnectionRegistryBuilder().add("default", ReaderWriterPools(writer, writer)).build(),
     )
     ctx = _routing_ctx(routing)
     seen = []
@@ -332,10 +332,25 @@ def test_d3_raw_execute_through_seam_and_writer_routing(raw_pool):
 
     with_middleware_scope(scope)
     assert seen == [f"INSERT INTO {TBL} (id, val) VALUES ($1, $2)", f"SELECT val FROM {TBL} WHERE id = $1"]
-    # Both statements acquired a connection from the (writer) pool — routing applied through the seam.
-    assert len(log) == 2
+    # Both statements ran on the scope's one (writer) connection — routing applied through the seam.
+    assert len(log) == 1
 
 
+# @verifies RAW-2, SQL-1-2
+def test_d3_raw_query_gives_each_numbered_placeholder_its_value(raw_pool):
+    ctx = context_for_driver(_pg_driver(raw_pool))
+
+    def query(sql, params):
+        return [dict(r) for r in raw_query(ctx, sql, params)]
+
+    assert query("SELECT $2::int AS a, $1::int AS b", [1, 2]) == [{"a": 2, "b": 1}]
+    assert query("SELECT $2::int - $1::int AS d, $1::int + $1::int AS s, '100%' AS p", [1, 5]) == [{"d": 4, "s": 2, "p": "100%"}]
+    for sql, params in (("SELECT $2::int", [1]), ("SELECT $2::int", [1, 2]), ("SELECT $1::int, $3::int", [1, 2, 3])):
+        with pytest.raises(Exception):
+            query(sql, params)
+
+
+# @verifies MW-5
 def test_d3_logger_records_live_sql_params_timing(raw_pool):
     driver = _pg_driver(raw_pool)
     ctx = context_for_driver(driver)
@@ -355,6 +370,7 @@ def test_d3_logger_records_live_sql_params_timing(raw_pool):
     with_middleware_scope(scope)
 
 
+# @verifies GEN-13
 def test_d3_query_method_hook_around_raw_query(raw_pool):
     driver = _pg_driver(raw_pool)
     ctx = context_for_driver(driver)
@@ -378,3 +394,13 @@ def test_d3_query_method_hook_around_raw_query(raw_pool):
 
     with_middleware_scope(scope)
     assert events == ["query:before", "query:after"]
+
+
+# @verifies RAW-2
+def test_raw_execute_of_a_write_that_starts_with_with(raw_pool):
+    """A write that starts with WITH and returns no rows runs, and has no rows: whether a statement has rows is
+    what the driver says, not its first word."""
+    ctx = context_for_driver(_pg_driver(raw_pool))
+    result = raw_execute(ctx, f"WITH v AS (SELECT $1::int AS id, $2::text AS val) INSERT INTO {TBL} (id, val) SELECT id, val FROM v", [3, "w"])
+    assert result.rows == []
+    assert [dict(r) for r in raw_query(ctx, f"SELECT val FROM {TBL} WHERE id = $1", [3])] == [{"val": "w"}]

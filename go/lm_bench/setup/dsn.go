@@ -15,6 +15,7 @@ import (
 // baseline must not inherit. So the DSN STRINGS live here, in the package that already declares itself
 // the shared loader for both cells, and each cell opens them its own way.
 
+// @implements BENCH-1
 func envOr(k, def string) string {
 	if v := os.Getenv(k); v != "" {
 		return v
@@ -23,6 +24,7 @@ func envOr(k, def string) string {
 }
 
 // PostgresDSN builds the pgx-stdlib / libpq URL for the bench Postgres.
+// @implements BENCH-1
 func PostgresDSN() string {
 	return fmt.Sprintf("postgres://%s:%s@%s:%s/%s?sslmode=disable",
 		envOr("TEST_DB_USER", "testuser"), envOr("TEST_DB_PASSWORD", "testpass"),
@@ -32,6 +34,7 @@ func PostgresDSN() string {
 
 // MysqlDSN builds the go-sql-driver DSN for the bench MySQL. `parseTime` is off: the cells decode
 // DATETIME as the driver's raw bytes, matching what the other languages' cells hold.
+// @implements BENCH-1
 func MysqlDSN() string {
 	return fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?multiStatements=false",
 		envOr("TEST_MYSQL_USER", "testuser"), envOr("TEST_MYSQL_PASSWORD", "testpass"),

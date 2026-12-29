@@ -28,15 +28,16 @@ import {
 
 @model('pg_skip_test')
 class PgSkipTestModel extends DBModel {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.text() name?: string;
   @column.text() email?: string;
   @column.text() status?: string;
-  @column.number() score?: number;
+  @column.bigint() score?: bigint;
 }
 const PgSkipTest = PgSkipTestModel.asModel();
 type PgSkipTest = PgSkipTestModel;
 
+// @verifies COND-6-01
 describe.skipIf(skipIntegrationTests)('SKIP Pattern - PostgreSQL', () => {
   beforeAll(async () => {
     DBModel.setConfig(pgConfig);
@@ -114,11 +115,11 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - PostgreSQL', () => {
 
       expect(user1?.email).toBe('default@example.com');
       expect(user1?.status).toBe('active');
-      expect(user1?.score).toBe(0);
+      expect(user1?.score).toBe(0n);
 
       expect(user2?.email).toBe('user2@test.com');
       expect(user2?.status).toBe('active');
-      expect(user2?.score).toBe(100);
+      expect(user2?.score).toBe(100n);
     });
   });
 
@@ -143,8 +144,8 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - PostgreSQL', () => {
       });
 
       const users = await PgSkipTest.find([]);
-      const john = users.find(u => u.id === 1);
-      const jane = users.find(u => u.id === 2);
+      const john = users.find(u => u.id === 1n);
+      const jane = users.find(u => u.id === 2n);
 
       expect(john?.email).toBe('john@test.com');  // Retained (SKIP)
       expect(john?.status).toBe('updated');
@@ -165,21 +166,21 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - PostgreSQL', () => {
       });
 
       const users = await PgSkipTest.find([]);
-      const john = users.find(u => u.id === 1);
-      const jane = users.find(u => u.id === 2);
-      const bob = users.find(u => u.id === 3);
+      const john = users.find(u => u.id === 1n);
+      const jane = users.find(u => u.id === 2n);
+      const bob = users.find(u => u.id === 3n);
 
       expect(john?.email).toBe('john@test.com');  // Retained
       expect(john?.status).toBe('active');  // Retained
-      expect(john?.score).toBe(100);
+      expect(john?.score).toBe(100n);
 
       expect(jane?.email).toBe('new@test.com');
       expect(jane?.status).toBe('mod');
-      expect(jane?.score).toBe(20);  // Retained
+      expect(jane?.score).toBe(20n);  // Retained
 
       expect(bob?.email).toBe('bob@test.com');  // Retained
       expect(bob?.status).toBe('admin');
-      expect(bob?.score).toBe(30);  // Retained
+      expect(bob?.score).toBe(30n);  // Retained
     });
 
     it('should handle null values distinct from SKIP', async () => {
@@ -193,8 +194,8 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - PostgreSQL', () => {
       });
 
       const users = await PgSkipTest.find([]);
-      const john = users.find(u => u.id === 1);
-      const jane = users.find(u => u.id === 2);
+      const john = users.find(u => u.id === 1n);
+      const jane = users.find(u => u.id === 2n);
 
       expect(john?.email).toBeNull();  // Set to NULL
       expect(john?.status).toBe('active');  // Retained (SKIP)
@@ -265,7 +266,7 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - PostgreSQL', () => {
 
 @model('pg_array_skip_test')
 class PgArraySkipTestModel extends DBModel {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.text() name?: string;
   @column.intArray() int_arr?: number[];
   @column.stringArray() str_arr?: string[];
@@ -276,6 +277,7 @@ class PgArraySkipTestModel extends DBModel {
 const PgArraySkipTest = PgArraySkipTestModel.asModel();
 type PgArraySkipTest = PgArraySkipTestModel;
 
+// @verifies COND-6-01
 describe.skipIf(skipIntegrationTests)('SKIP Pattern - PostgreSQL Array/JSON', () => {
   beforeAll(async () => {
     DBModel.setConfig(pgConfig);
@@ -449,8 +451,8 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - PostgreSQL Array/JSON', ()
       });
 
       const users = await PgArraySkipTest.find([]);
-      const user1 = users.find(u => u.id === 1);
-      const user2 = users.find(u => u.id === 2);
+      const user1 = users.find(u => u.id === 1n);
+      const user2 = users.find(u => u.id === 2n);
 
       expect(user1?.int_arr).toEqual([999]);
       expect(user1?.str_arr).toEqual(['x', 'y']);  // Retained (SKIP)
@@ -471,9 +473,9 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - PostgreSQL Array/JSON', ()
       });
 
       const users = await PgArraySkipTest.find([]);
-      const user1 = users.find(u => u.id === 1);
-      const user2 = users.find(u => u.id === 2);
-      const user3 = users.find(u => u.id === 3);
+      const user1 = users.find(u => u.id === 1n);
+      const user2 = users.find(u => u.id === 2n);
+      const user3 = users.find(u => u.id === 3n);
 
       expect(user1?.json_data).toEqual({ updated: true });
       expect(user1?.json_arr).toEqual([1]);  // Retained (SKIP)
@@ -497,8 +499,8 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - PostgreSQL Array/JSON', ()
       });
 
       const users = await PgArraySkipTest.find([]);
-      const user1 = users.find(u => u.id === 1);
-      const user2 = users.find(u => u.id === 2);
+      const user1 = users.find(u => u.id === 1n);
+      const user2 = users.find(u => u.id === 2n);
 
       expect(user1?.int_arr).toBeNull();  // Set to NULL
       expect(user1?.json_data).toEqual({ key: 'val1' });  // Retained (SKIP)
@@ -534,8 +536,8 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - PostgreSQL Array/JSON', ()
       });
 
       const users = await PgArraySkipTest.find([]);
-      const user1 = users.find(u => u.id === 1);
-      const user2 = users.find(u => u.id === 2);
+      const user1 = users.find(u => u.id === 1n);
+      const user2 = users.find(u => u.id === 2n);
 
       // User1: name, int_arr, bool_arr, json_arr updated; str_arr, json_data retained
       expect(user1?.name).toBe('Updated1');
@@ -560,17 +562,18 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - PostgreSQL Array/JSON', ()
 // MySQL Tests (using createDBBase)
 // ============================================
 
+// @verifies COND-6-01
 describe.skipIf(skipIntegrationTests)('SKIP Pattern - MySQL', () => {
   let MysqlBase: typeof DBModel;
   let MysqlSkipTest: typeof MysqlSkipTestModel & ColumnsOf<MysqlSkipTestModel>;
 
   @model('mysql_skip_test')
   class MysqlSkipTestModel extends DBModel {
-    @column.number({ primaryKey: true }) id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
     @column.text() name?: string;
     @column.text() email?: string;
     @column.text() status?: string;
-    @column.number() score?: number;
+    @column.bigint() score?: bigint;
   }
 
   beforeAll(async () => {
@@ -667,8 +670,8 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - MySQL', () => {
       });
 
       const users = await MysqlSkipTest.find([]);
-      const john = users.find(u => u.id === 1);
-      const jane = users.find(u => u.id === 2);
+      const john = users.find(u => u.id === 1n);
+      const jane = users.find(u => u.id === 2n);
 
       expect(john?.email).toBe('john@test.com');  // Retained
       expect(john?.status).toBe('updated');
@@ -688,16 +691,16 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - MySQL', () => {
       });
 
       const users = await MysqlSkipTest.find([]);
-      const john = users.find(u => u.id === 1);
-      const jane = users.find(u => u.id === 2);
+      const john = users.find(u => u.id === 1n);
+      const jane = users.find(u => u.id === 2n);
 
       expect(john?.email).toBe('john@test.com');  // Retained
       expect(john?.status).toBe('active');  // Retained
-      expect(john?.score).toBe(100);
+      expect(john?.score).toBe(100n);
 
       expect(jane?.email).toBe('new@test.com');
       expect(jane?.status).toBe('mod');
-      expect(jane?.score).toBe(20);  // Retained
+      expect(jane?.score).toBe(20n);  // Retained
     });
   });
 });
@@ -706,17 +709,18 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - MySQL', () => {
 // SQLite Tests (using createDBBase)
 // ============================================
 
+// @verifies COND-6-01
 describe.skipIf(skipIntegrationTests)('SKIP Pattern - SQLite', () => {
   let SqliteBase: typeof DBModel;
   let SqliteSkipTest: typeof SqliteSkipTestModel & ColumnsOf<SqliteSkipTestModel>;
 
   @model('lite_skip_test')
   class SqliteSkipTestModel extends DBModel {
-    @column.number({ primaryKey: true }) id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
     @column.text() name?: string;
     @column.text() email?: string;
     @column.text() status?: string;
-    @column.number() score?: number;
+    @column.bigint() score?: bigint;
   }
 
   beforeAll(async () => {
@@ -810,8 +814,8 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - SQLite', () => {
       });
 
       const users = await SqliteSkipTest.find([]);
-      const john = users.find(u => u.id === 1);
-      const jane = users.find(u => u.id === 2);
+      const john = users.find(u => u.id === 1n);
+      const jane = users.find(u => u.id === 2n);
 
       expect(john?.email).toBe('john@test.com');  // Retained
       expect(john?.status).toBe('updated');
@@ -831,16 +835,16 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - SQLite', () => {
       });
 
       const users = await SqliteSkipTest.find([]);
-      const john = users.find(u => u.id === 1);
-      const jane = users.find(u => u.id === 2);
+      const john = users.find(u => u.id === 1n);
+      const jane = users.find(u => u.id === 2n);
 
       expect(john?.email).toBe('john@test.com');  // Retained
       expect(john?.status).toBe('active');  // Retained
-      expect(john?.score).toBe(100);
+      expect(john?.score).toBe(100n);
 
       expect(jane?.email).toBe('new@test.com');
       expect(jane?.status).toBe('mod');
-      expect(jane?.score).toBe(20);  // Retained
+      expect(jane?.score).toBe(20n);  // Retained
     });
 
     it('should handle null values distinct from SKIP', async () => {
@@ -854,8 +858,8 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - SQLite', () => {
       });
 
       const users = await SqliteSkipTest.find([]);
-      const john = users.find(u => u.id === 1);
-      const jane = users.find(u => u.id === 2);
+      const john = users.find(u => u.id === 1n);
+      const jane = users.find(u => u.id === 2n);
 
       expect(john?.email).toBeNull();  // Set to NULL
       expect(john?.status).toBe('active');  // Retained
@@ -872,7 +876,7 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - SQLite', () => {
 
 @model('mysql_array_test')
 class MysqlArrayTestModel extends DBModel {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.text() name?: string;
   @column.json<number[]>() int_arr?: number[];
   @column.json<string[]>() str_arr?: string[];
@@ -880,6 +884,7 @@ class MysqlArrayTestModel extends DBModel {
 }
 let MysqlArrayTest: typeof MysqlArrayTestModel & ColumnsOf<MysqlArrayTestModel>;
 
+// @verifies COL-2-01, COL-8
 describe.skipIf(skipIntegrationTests)('Array (JSON) Pattern - MySQL', () => {
   let MysqlBase: ReturnType<typeof DBModel.createDBBase>;
 
@@ -969,7 +974,7 @@ describe.skipIf(skipIntegrationTests)('Array (JSON) Pattern - MySQL', () => {
 
 @model('lite_array_test')
 class SqliteArrayTestModel extends DBModel {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @column.text() name?: string;
   @column.json<number[]>() int_arr?: number[];
   @column.json<string[]>() str_arr?: string[];
@@ -977,6 +982,7 @@ class SqliteArrayTestModel extends DBModel {
 }
 let SqliteArrayTest: typeof SqliteArrayTestModel & ColumnsOf<SqliteArrayTestModel>;
 
+// @verifies COL-2-01, COL-8
 describe.skipIf(skipIntegrationTests)('Array (JSON) Pattern - SQLite', () => {
   let SqliteBase: ReturnType<typeof DBModel.createDBBase>;
 

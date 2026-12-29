@@ -4,7 +4,8 @@
  * Provides type conversion utilities and PostgreSQL-specific helpers.
  */
 
-import { DBDynamicValue, DBImmediateValue, escapeSqlQuotes, numberText, unitText } from '../DBValues';
+import { arrayInteger, pgArrayElements } from '../TypeCast';
+import { DBDynamicValue, DBImmediateValue, escapeSqlQuotes, numberText, wordText } from '../DBValues';
 
 // ============================================
 // Type Casting: DB -> TypeScript
@@ -13,6 +14,7 @@ import { DBDynamicValue, DBImmediateValue, escapeSqlQuotes, numberText, unitText
 /**
  * Cast a value to Date or null
  */
+// @implements COL-2
 export function castToDatetime(val: unknown): Date | null {
   if (val === null || val === undefined) {
     return null;
@@ -30,6 +32,7 @@ export function castToDatetime(val: unknown): Date | null {
 /**
  * Cast a value to boolean or null
  */
+// @implements COL-2
 export function castToBoolean(val: unknown): boolean | null {
   if (val === null || val === undefined) {
     return null;
@@ -55,22 +58,16 @@ export function castToBoolean(val: unknown): boolean | null {
 /**
  * Cast a value to integer array
  */
+// @implements COL-2
 export function castToIntegerArray(val: unknown): number[] {
   if (val === null || val === undefined) {
     return [];
   }
   if (Array.isArray(val)) {
-    return val.map((v) => {
-      if (typeof v === 'number') return v;
-      const n = parseInt(String(v), 10);
-      return isNaN(n) ? 0 : n;
-    });
+    return val.map(arrayInteger);
   }
   if (typeof val === 'string') {
-    return pgArrayParse(val).map((v) => {
-      const n = parseInt(v, 10);
-      return isNaN(n) ? 0 : n;
-    });
+    return pgArrayParse(val).map(arrayInteger);
   }
   return [];
 }
@@ -78,6 +75,7 @@ export function castToIntegerArray(val: unknown): number[] {
 /**
  * Cast a value to numeric array (with nulls)
  */
+// @implements COL-2
 export function castToNumericArray(val: unknown): (number | null)[] {
   if (val === null || val === undefined) {
     return [];
@@ -103,6 +101,7 @@ export function castToNumericArray(val: unknown): (number | null)[] {
 /**
  * Cast a value to string array
  */
+// @implements COL-2
 export function castToStringArray(val: unknown): string[] {
   if (val === null || val === undefined) {
     return [];
@@ -119,6 +118,7 @@ export function castToStringArray(val: unknown): string[] {
 /**
  * Cast a value to boolean array (with nulls)
  */
+// @implements COL-2
 export function castToBooleanArray(val: unknown): (boolean | null)[] {
   if (val === null || val === undefined) {
     return [];
@@ -133,31 +133,13 @@ export function castToBooleanArray(val: unknown): (boolean | null)[] {
 }
 
 /**
- * Cast a value to Date array (with nulls)
- */
-export function castToDatetimeArray(val: unknown): (Date | null)[] {
-  if (val === null || val === undefined) {
-    return [];
-  }
-  if (Array.isArray(val)) {
-    return val.map((v) => castToDatetime(v));
-  }
-  if (typeof val === 'string') {
-    return pgArrayParse(val).map((v) => castToDatetime(v));
-  }
-  return [];
-}
-
-/**
  * A json / jsonb column's value. `pg` decodes json / jsonb by the column's type OID, so the value
  * arrives as the JSON value itself — object, array, string, number or boolean — and is returned as is.
  */
+// @implements COL-2
 export function castToJson(val: unknown): unknown {
   return val ?? null;
 }
-
-// Alias for backward compatibility
-export const castToJsonArray = castToJson;
 
 // ============================================
 // PostgreSQL Array Parser
@@ -165,69 +147,17 @@ export const castToJsonArray = castToJson;
 
 /**
  * Parse a PostgreSQL array literal string
- *
- * @example
- * pgArrayParse('{1,2,3}') // => ['1', '2', '3']
- * pgArrayParse('{"a","b","c"}') // => ['a', 'b', 'c']
  */
+// @implements COL-2
 export function pgArrayParse(literal: string): string[] {
-  if (!literal || literal === '{}') {
-    return [];
-  }
-
-  // Remove outer braces
-  let content = literal.trim();
-  if (content.startsWith('{') && content.endsWith('}')) {
-    content = content.slice(1, -1);
-  }
-
-  if (content === '') {
-    return [];
-  }
-
-  const result: string[] = [];
-  let current = '';
-  let inQuotes = false;
-  let escaped = false;
-
-  for (let i = 0; i < content.length; i++) {
-    const char = content[i];
-
-    if (escaped) {
-      current += char;
-      escaped = false;
-      continue;
-    }
-
-    if (char === '\\') {
-      escaped = true;
-      continue;
-    }
-
-    if (char === '"') {
-      inQuotes = !inQuotes;
-      continue;
-    }
-
-    if (char === ',' && !inQuotes) {
-      result.push(current);
-      current = '';
-      continue;
-    }
-
-    current += char;
-  }
-
-  // Push last element
-  result.push(current);
-
-  return result;
+  return pgArrayElements(literal).map((e) => e ?? 'NULL');
 }
 
 /**
  * A PostgreSQL array literal (`{…}`). Every string is quoted: unquoted, an empty string, `null`, and
  * leading or trailing white space do not read back as themselves.
  */
+// @implements COL-2
 export function pgArrayLiteral(values: readonly unknown[]): string {
   const elements = values.map((v) => {
     if (v === null || v === undefined) return 'NULL';
@@ -243,6 +173,7 @@ export function pgArrayLiteral(values: readonly unknown[]): string {
 /**
  * Generate NOW() immediate value
  */
+// @implements SEC-3
 export function Now(): DBImmediateValue {
   return new DBImmediateValue('NOW()');
 }
@@ -250,6 +181,7 @@ export function Now(): DBImmediateValue {
 /**
  * Generate NULL immediate value
  */
+// @implements SEC-3
 export function Null(): DBImmediateValue {
   return new DBImmediateValue('NULL');
 }
@@ -257,6 +189,7 @@ export function Null(): DBImmediateValue {
 /**
  * Generate TRUE immediate value
  */
+// @implements SEC-3
 export function True(): DBImmediateValue {
   return new DBImmediateValue('TRUE');
 }
@@ -264,6 +197,7 @@ export function True(): DBImmediateValue {
 /**
  * Generate FALSE immediate value
  */
+// @implements SEC-3
 export function False(): DBImmediateValue {
   return new DBImmediateValue('FALSE');
 }
@@ -275,6 +209,7 @@ export function False(): DBImmediateValue {
 /**
  * Generate PostgreSQL integer array literal
  */
+// @implements SEC-3
 export function pgIntArray(
   val: number[],
   type: string = 'INTEGER'
@@ -286,26 +221,13 @@ export function pgIntArray(
 }
 
 /**
- * Generate PostgreSQL numeric array literal
- */
-export function pgNumericArray(
-  val: (number | null)[],
-  type: string = 'NUMERIC'
-): DBImmediateValue {
-  if (val.length === 0) {
-    return new DBImmediateValue(`ARRAY[]::${type}[]`);
-  }
-  const elements = val.map((v) => (v === null ? 'NULL' : numberText(v, 'pgNumericArray element')));
-  return new DBImmediateValue(`ARRAY[${elements.join(',')}]::${type}[]`);
-}
-
-/**
  * Generate PostgreSQL string array literal
  *
  * @param val - Array of strings
  * @param escape - Escape function (should escape single quotes)
  * @param type - PostgreSQL type (default: TEXT)
  */
+// @implements SEC-3
 export function pgStringArray(
   val: string[],
   escape?: (s: string) => string,
@@ -319,17 +241,6 @@ export function pgStringArray(
   return new DBImmediateValue(`ARRAY[${elements.join(',')}]::${type}[]`);
 }
 
-/**
- * Generate PostgreSQL date array literal
- */
-export function pgDateArray(val: Date[]): DBImmediateValue {
-  if (val.length === 0) {
-    return new DBImmediateValue("ARRAY[]::TIMESTAMP[]");
-  }
-  const elements = val.map((d) => `'${d.toISOString()}'`);
-  return new DBImmediateValue(`ARRAY[${elements.join(',')}]::TIMESTAMP[]`);
-}
-
 // ============================================
 // Time Calculation Helpers
 // ============================================
@@ -337,21 +248,20 @@ export function pgDateArray(val: Date[]): DBImmediateValue {
 /**
  * Generate interval after current time
  */
+// @implements SEC-3
 export function TimeAfter(
   val: number,
   interval: 'second' | 'minute' | 'hour' | 'day'
 ): DBImmediateValue {
-  return new DBImmediateValue(`NOW() + INTERVAL '${numberText(val, 'TimeAfter value')} ${unitText(interval, 'TimeAfter interval', ['second', 'minute', 'hour', 'day'])}'`);
+  return new DBImmediateValue(`NOW() + INTERVAL '${numberText(val, 'TimeAfter value')} ${wordText(interval, ['second', 'minute', 'hour', 'day'], 'TimeAfter interval')}'`);
 }
 
 /**
- * Generate interval after specific date
+ * Generate interval after current time. `interval` is any unit PostgreSQL reads (`'week'`).
  */
-export function DayAfter(val: number): DBImmediateValue;
-export function DayAfter(val: number, interval: string): DBDynamicValue;
-export function DayAfter(val: number, interval?: string): DBImmediateValue | DBDynamicValue {
-  const count = numberText(val, 'DayAfter value');
-  return interval === undefined ? new DBImmediateValue(`NOW() + INTERVAL '${count} day'`) : new DBDynamicValue('NOW() + ?::interval', [`${count} ${interval}`]);
+// @implements SEC-3
+export function DayAfter(val: number, interval: string = 'day'): DBDynamicValue {
+  return new DBDynamicValue('NOW() + ?::interval', [`${numberText(val, 'DayAfter value')} ${interval}`]);
 }
 
 // ============================================
@@ -359,83 +269,14 @@ export function DayAfter(val: number, interval?: string): DBImmediateValue | DBD
 // ============================================
 
 /**
- * Convert empty string to NULL
- */
-export function empty2null<T>(val: T): T | DBImmediateValue {
-  if (val === '' || val === undefined) {
-    return new DBImmediateValue('NULL');
-  }
-  return val;
-}
-
-/**
  * Default escape function for SQL strings
  */
+// @implements SEC-3
 function defaultEscape(s: string): string {
   return escapeSqlQuotes(s);
 }
 
-/**
- * Generate LIKE pattern string
- *
- * @param src - Source string
- * @param front - Add % at front
- * @param back - Add % at back
- */
-export function makeLikeString(
-  src: string,
-  front: boolean = true,
-  back: boolean = true
-): string {
-  // Escape special LIKE characters
-  const escaped = src.replace(/[%_\\]/g, '\\$&');
-  const prefix = front ? '%' : '';
-  const suffix = back ? '%' : '';
-  return `${prefix}${escaped}${suffix}`;
-}
-
-// ============================================
-// Type Mapping
-// ============================================
-
-/**
- * PostgreSQL to TypeScript type mapping
- */
-export const PG_TYPE_TO_TS: Record<string, string> = {
-  integer: 'number',
-  bigint: 'number',
-  smallint: 'number',
-  serial: 'number',
-  bigserial: 'number',
-  numeric: 'number',
-  decimal: 'number',
-  real: 'number',
-  'double precision': 'number',
-  text: 'string',
-  varchar: 'string',
-  'character varying': 'string',
-  char: 'string',
-  boolean: 'boolean',
-  timestamp: 'Date',
-  'timestamp with time zone': 'Date',
-  'timestamp without time zone': 'Date',
-  timestamptz: 'Date',
-  date: 'Date',
-  time: 'string',
-  uuid: 'string',
-  jsonb: 'Record<string, unknown>',
-  json: 'Record<string, unknown>',
-  'integer[]': 'number[]',
-  'text[]': 'string[]',
-  'boolean[]': 'boolean[]',
-};
-
-/**
- * Convert PostgreSQL type to TypeScript type
- */
-export function pgTypeToTsType(pgType: string): string {
-  return PG_TYPE_TO_TS[pgType.toLowerCase()] || 'unknown';
-}
+export { makeLikeString } from '../DBValues';
 
 // ============================================
 // SQL Type Casting for Parameters
@@ -449,6 +290,7 @@ export function pgTypeToTsType(pgType: string): string {
  * @param sqlCast - The SQL type to cast to (e.g., 'uuid')
  * @returns The formatted placeholder (e.g., '?::uuid')
  */
+// @implements COND-8
 export function formatSqlCast(placeholder: string, sqlCast: string): string {
   return `${placeholder}::${sqlCast}`;
 }
@@ -457,6 +299,7 @@ export function formatSqlCast(placeholder: string, sqlCast: string): string {
  * Check if a SQL type needs explicit casting in conditions.
  * PostgreSQL needs casting for UUID type.
  */
+// @implements SEC-3
 export function needsSqlCast(sqlCast: string): boolean {
   // UUID type needs explicit casting in PostgreSQL
   return sqlCast === 'uuid';

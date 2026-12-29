@@ -9,6 +9,7 @@ import path from 'path';
  * test suite does). It is kept OUT of the main `test/**` include so a normal `vitest run` never
  * (re)writes the frozen corpus; regeneration is an explicit, opt-in step.
  */
+// @implements GEN-2, GEN-15
 export default defineConfig({
   root: path.resolve(__dirname, '..'),
   test: {

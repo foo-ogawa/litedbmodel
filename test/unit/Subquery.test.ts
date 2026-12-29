@@ -17,47 +17,47 @@ import type { ColumnsOf } from '../../src/Column';
 
 @model('users')
 class UserModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() group_id?: number;
-  @column.number() tenant_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() group_id?: bigint;
+  @column.bigint() tenant_id?: bigint;
   @column.boolean() is_active?: boolean;
   @column.datetime() created_at?: string;
   @column.datetime() deleted_at?: string;
-  @column.number() parent_id?: number;
+  @column.bigint() parent_id?: bigint;
 }
 export const User = UserModel as typeof UserModel & ColumnsOf<UserModel>;
 
 @model('orders')
 class OrderModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() user_id?: number;
-  @column.number() group_id?: number;
-  @column.number() tenant_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() user_id?: bigint;
+  @column.bigint() group_id?: bigint;
+  @column.bigint() tenant_id?: bigint;
   @column.text() status?: string;
-  @column.number() amount?: number;
+  @column.bigint() amount?: bigint;
   @column.datetime() created_at?: string;
 }
 export const Order = OrderModel as typeof OrderModel & ColumnsOf<OrderModel>;
 
 @model('banned_users')
 class BannedUserModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() user_id?: number;
-  @column.number() group_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() user_id?: bigint;
+  @column.bigint() group_id?: bigint;
   @column.boolean() is_active?: boolean;
 }
 export const BannedUser = BannedUserModel as typeof BannedUserModel & ColumnsOf<BannedUserModel>;
 
 @model('complaints')
 class ComplaintModel extends DBModel {
-  @column.number() id?: number;
-  @column.number() user_id?: number;
+  @column.bigint() id?: bigint;
+  @column.bigint() user_id?: bigint;
 }
 export const Complaint = ComplaintModel as typeof ComplaintModel & ColumnsOf<ComplaintModel>;
 
 @model('temp_table')
 class TempModel extends DBModel {
-  @column.number() id?: number;
+  @column.bigint() id?: bigint;
 }
 export const Temp = TempModel as typeof TempModel & ColumnsOf<TempModel>;
 
@@ -65,6 +65,7 @@ export const Temp = TempModel as typeof TempModel & ColumnsOf<TempModel>;
 // Column.tableName property tests
 // ============================================
 
+// @verifies MODEL-1
 describe('Column.tableName property', () => {
   it('should have tableName property on Column', () => {
     expect(User.id.tableName).toBe('users');
@@ -83,6 +84,7 @@ describe('Column.tableName property', () => {
 // Low-level DBSubquery/DBExists Tests (using Column directly)
 // ============================================
 
+// @verifies COND-5
 describe('DBSubquery with Column type', () => {
   describe('single key IN subquery', () => {
     it('should compile simple IN subquery using Column directly', () => {
@@ -261,6 +263,7 @@ describe('DBSubquery with Column type', () => {
   });
 });
 
+// @verifies COND-5
 describe('DBExists with Column type', () => {
   it('should compile EXISTS subquery using Column directly', () => {
     const exists = new DBExists(
@@ -304,6 +307,7 @@ describe('DBExists with Column type', () => {
   });
 });
 
+// @verifies COND-5, COND-2
 describe('DBParentRef', () => {
   it('should compile parent reference using Column tableName', () => {
     const ref = parentRef(User.id);
@@ -322,6 +326,7 @@ describe('DBParentRef', () => {
   });
 });
 
+// @verifies COND-5
 describe('DBConditions with subqueries using Column', () => {
   it('should compile IN subquery condition in DBConditions', () => {
     const subquery = new DBSubquery(
@@ -387,6 +392,7 @@ describe('DBConditions with subqueries using Column', () => {
 // DBModel Static Method Tests (new API without targetModel)
 // ============================================
 
+// @verifies COND-5
 describe('DBModel.inSubquery', () => {
   it('should create IN subquery with single key pair', () => {
     const [key, subquery] = User.inSubquery(
@@ -467,6 +473,7 @@ describe('DBModel.inSubquery', () => {
   });
 });
 
+// @verifies COND-5
 describe('DBModel.notInSubquery', () => {
   it('should create NOT IN subquery', () => {
     const [key, subquery] = User.notInSubquery(
@@ -509,6 +516,7 @@ describe('DBModel.notInSubquery', () => {
   });
 });
 
+// @verifies COND-5
 describe('DBModel.exists', () => {
   it('should create EXISTS subquery', () => {
     const [key, exists] = User.exists([
@@ -539,6 +547,7 @@ describe('DBModel.exists', () => {
   });
 });
 
+// @verifies COND-5
 describe('DBModel.notExists', () => {
   it('should create NOT EXISTS subquery', () => {
     const [key, exists] = User.notExists([
@@ -571,6 +580,7 @@ describe('DBModel.notExists', () => {
 // Integration Tests (DBConditions with DBModel methods)
 // ============================================
 
+// @verifies COND-5
 describe('DBConditions integration with DBModel subquery methods', () => {
   it('should work with inSubquery in DBConditions', () => {
     const [key, subquery] = User.inSubquery(

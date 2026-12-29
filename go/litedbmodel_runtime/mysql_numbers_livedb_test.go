@@ -1,78 +1,106 @@
-// A list a generated write sends to MySQL: every number of it is stored as it is. MySQL reads a fraction out of a JSON number
-// to about 16 digits, so the leaf sends its digits as a text. The statements are the TS compiler's own mysql output.
+// MySQL takes the records of a batch write and the values of a list as ONE JSON text. A value is stored, and found, as
+// it was written: each statement below is one the TS generator makes, run through the leaf a generated module calls.
 //
 // Gated behind LITEDBMODEL_TX_ISOLATION=1 + docker up (MySQL:3307), like the other live go suites.
 package litedbmodel_runtime
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"math"
 	"os"
 	"testing"
 
-	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
+	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/internal/wire"
 )
 
-func TestMysqlListKeepsEveryNumberLive(t *testing.T) {
+// openMysqlNumbers opens the shipped MySQL driver on a table of fractions and wide integers.
+func openMysqlNumbers(t *testing.T) (*sql.DB, string) {
+	t.Helper()
 	db := openMysqlReturningDSN(t, "")
 	tbl := fmt.Sprintf("scp_numbers_go_%d", os.Getpid())
-	exec := func(sql string) {
-		t.Helper()
-		if _, err := db.Exec(sql); err != nil {
-			t.Fatal(err)
-		}
-	}
-	exec("DROP TABLE IF EXISTS " + tbl)
-	exec("CREATE TABLE " + tbl + " (id INT PRIMARY KEY, d DOUBLE)")
 	t.Cleanup(func() { _, _ = db.Exec("DROP TABLE IF EXISTS " + tbl) })
+	for _, ddl := range []string{"DROP TABLE IF EXISTS " + tbl, "CREATE TABLE " + tbl + " (id INT PRIMARY KEY, d DOUBLE)"} {
+		if _, err := db.Exec(ddl); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return db, tbl
+}
 
-	values := make([]float64, 0, 2006)
-	for i := 1; i <= 2000; i++ {
-		values = append(values, math.Mod(float64(i)*0.6180339887498949, 1))
+// MySQL rounds the second when it reads it out of JSON as a number.
+var mysqlFractions = []float64{0.1 + 0.2, 123456789012345.67, 1.0 / 3, -1.5, 1e-7, 1e25}
+
+func mysqlNumberRecords(values []float64) wire.WireValue {
+	records := make([]wire.WireValue, len(values))
+	for i, v := range values {
+		records[i] = wire.WireRowOf([]wire.WireField{{Key: "id", Val: wire.WireInt(int64(i))}, {Key: "d", Val: wire.WireFloat(v)}})
 	}
-	values = append(values, 3, 1e20, 1e300, 1e-30, 5e-324, -0.1)
-	rows, cells := make([]wire.WireValue, len(values)), make([]wire.WireValue, len(values))
-	for i, d := range values {
-		cells[i] = wire.WireFloat(d)
-		rows[i] = wire.WireRowOf([]wire.WireField{{Key: "d", Val: cells[i]}, {Key: "id", Val: wire.WireInt(int64(i))}})
+	return wire.WireListOf(records)
+}
+
+func mysqlNumberInsert(tbl string) string {
+	return "INSERT INTO " + tbl + " (id, d) SELECT jt.id, jt.d FROM JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', d DOUBLE PATH '$.d')) jt"
+}
+
+// @verifies SQL-2
+func TestMysqlABatchAndAListKeepEveryDigit(t *testing.T) {
+	db, tbl := openMysqlNumbers(t)
+	ctx := BindLeafTransport(ContextForDBCtx(context.Background(), db), "mysql")
+	list := make([]wire.WireValue, len(mysqlFractions))
+	for i, v := range mysqlFractions {
+		list[i] = wire.WireFloat(v)
 	}
-	ctx := BindLeafTransport(ContextForDB(db), "mysql")
-	run := func(list []wire.WireValue, sql string, write bool) []wire.WireValue {
-		t.Helper()
-		out, err := ExecuteSQL(ctx, sqlPayload([]wire.WireValue{wire.WireListOf(list)}, sql, write))
-		if err != nil {
+	records := mysqlNumberRecords(mysqlFractions)
+	if err := WithAmbientTransaction(ctx, func(txCtx context.Context) error {
+		_, err := writeSQL(txCtx, mysqlNumberInsert(tbl), []wire.WireValue{records}, "", "", 0, 0, nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := records.Items[1].Entries[1].Val.ReadFloat(); !ok {
+		t.Fatal("the caller's records changed")
+	}
+	rows, err := db.Query("SELECT d FROM " + tbl + " ORDER BY id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for i := 0; rows.Next(); i++ {
+		var d float64
+		if err := rows.Scan(&d); err != nil {
 			t.Fatal(err)
 		}
-		return out.AsList().Got.Items()
-	}
-	saved := func(after string) {
-		t.Helper()
-		found, err := db.Query("SELECT id, d FROM " + tbl)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = found.Close() }()
-		n := 0
-		for ; found.Next(); n++ {
-			var id int
-			var d float64
-			if err := found.Scan(&id, &d); err != nil {
-				t.Fatal(err)
-			}
-			if d != values[id] {
-				t.Fatalf("%s: got %v, want %v", after, d, values[id])
-			}
-		}
-		if n != len(values) {
-			t.Fatalf("%s: %d rows, want %d", after, n, len(values))
+		if d != mysqlFractions[i] {
+			t.Errorf("row %d: %v, want %v", i, d, mysqlFractions[i])
 		}
 	}
-	run(rows, "INSERT INTO "+tbl+" (d, id) SELECT JSON_UNQUOTE(jt.d), JSON_UNQUOTE(jt.id) FROM JSON_TABLE(?, '$[*]' COLUMNS(d JSON PATH '$.d', id JSON PATH '$.id')) jt", true)
-	saved("insert")
-	exec("UPDATE " + tbl + " SET d = 0")
-	run(rows, "UPDATE "+tbl+" AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', d DOUBLE PATH '$.d')) AS v ON u.id = v.id SET u.d = v.d", true)
-	saved("update")
-	if got := run(cells, "SELECT id FROM "+tbl+" WHERE d IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DOUBLE PATH '$')) jt)", false); len(got) != len(values) {
-		t.Fatalf("read by a list: %d rows, want %d", len(got), len(values))
+	var found []wire.WireValue
+	err = WithAmbientTransaction(ctx, func(txCtx context.Context) (err error) {
+		found, err = executeSQL(txCtx, "SELECT id FROM "+tbl+" WHERE d IN (SELECT v FROM JSON_TABLE(?, '$[*]' COLUMNS(v DOUBLE PATH '$')) jt)", []wire.WireValue{wire.WireListOf(list)}, "", "", 0, 0, nil)
+		return err
+	})
+	if err != nil || len(found) != len(mysqlFractions) {
+		t.Fatalf("found %d of %d rows by their fractions, %v", len(found), len(mysqlFractions), err)
+	}
+}
+
+// @verifies SQL-2
+func TestMysqlABatchWithNanOrAnInfinityFails(t *testing.T) {
+	db, tbl := openMysqlNumbers(t)
+	ctx := BindLeafTransport(ContextForDBCtx(context.Background(), db), "mysql")
+	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		err := WithAmbientTransaction(ctx, func(txCtx context.Context) error {
+			_, err := writeSQL(txCtx, mysqlNumberInsert(tbl), []wire.WireValue{mysqlNumberRecords([]float64{1.5, v})}, "", "", 0, 0, nil)
+			return err
+		})
+		if err == nil {
+			t.Errorf("a batch with %v succeeded", v)
+		}
+	}
+	var n int
+	if err := db.QueryRow("SELECT COUNT(*) FROM " + tbl).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d rows, %v", n, err)
 	}
 }

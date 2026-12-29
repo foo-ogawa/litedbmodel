@@ -1,0 +1,114 @@
+# @implements DOCS-1
+model: rule
+specs:
+  - id: REL-1
+    area: relation
+    rule: >-
+      A relation is not a JOIN. For each relation edge, one SELECT reads the children of the whole
+      parent page with the deduplicated parent keys bound together; there is no query per parent.
+    example: test/scp/leaves.test.ts#spec-REL-1
+  - id: SQL-1
+    area: sql
+    rule: >-
+      On PostgreSQL, `?` is turned into `$N` once, after the statement is final. A `?` inside a string
+      literal, a quoted identifier, a comment or a dollar-quoted string is not a placeholder.
+    example: test/scp/render-placeholders.test.ts#spec-SQL-1
+  - id: SQL-2
+    area: sql
+    rule: >-
+      In code generated from a declaration, an IN list is bound as one parameter, so the statement text
+      does not depend on the length of the list. An empty list matches no row.
+    example: test/scp/json-array-parity.test.ts#spec-SQL-2
+  - id: SQL-3
+    area: sql
+    rule: >-
+      `DBModel.execute` sends a statement to the reader only when it certainly only reads: it starts
+      with `select`, `show`, `pragma`, `values` or `table` and has no `RETURNING`, or it starts with
+      `with` or `explain` and names no `insert`, `update`, `delete` or `merge`; a row lock or `INTO`
+      anywhere makes it a write. A write goes to the writer and is not sent again. A read is sent again
+      after a connection error only when it also calls no function and is a single statement; its
+      comments are read as spaces. A statement with `/*!` is not sent again, nor is one with a `(` whose
+      comments the text alone does not tell (`#`, a backslash, a dollar quote, `--` with no space after
+      it, a comment in a comment, a carriage return with no line feed after it).
+    example: test/unit/RawExecuteRouting.test.ts#spec-SQL-3
+  - id: TYPE-1
+    area: type
+    rule: >-
+      The generated type of a column comes from its SQL type, not from its TypeScript type. An unknown
+      SQL type is an error; no default type is assumed.
+    example: test/scp/coverage-outtype.test.ts#spec-TYPE-1
+  - id: TX-1
+    area: transaction
+    rule: >-
+      `transaction()` does not run its function again when COMMIT fails with a connection error,
+      because the server may have committed. It runs it again after a serialization failure or a
+      deadlock, at COMMIT too, and after a connection error inside the function.
+    example: test/unit/ScpTransactionSafety.test.ts#spec-TX-1
+  - id: TX-2
+    area: transaction
+    rule: >-
+      When a query started in a transaction has not finished as its function settles, the transaction
+      is rolled back without a COMMIT and fails with `TransactionClosedError`, whose cause is the
+      function's own error if it threw. It is not retried.
+    example: test/unit/ScpTransactionSafety.test.ts#spec-TX-2
+  - id: TX-3
+    area: transaction
+    rule: >-
+      A query issued on the transaction after its function has settled fails with
+      `TransactionClosedError` and is not sent to the database.
+    example: test/unit/ScpTransactionSafety.test.ts#spec-TX-3
+  - id: TX-4
+    area: transaction
+    rule: When BEGIN fails, the connection is discarded.
+    example: test/unit/ScpTransactionSafety.test.ts#spec-TX-4
+  - id: TX-5
+    area: transaction
+    rule: >-
+      A leased PostgreSQL connection that emits an error does not crash the process; it is discarded
+      when it is released.
+    example: test/unit/ScpTransactionSafety.test.ts#spec-TX-5
+  - id: TX-6
+    area: transaction
+    rule: >-
+      `queryTimeout` (seconds) is a statement timeout enforced by the server. On PostgreSQL it is 30
+      seconds when unset or 0; on MySQL it applies only when set.
+    example: test/unit/ScpTransactionSafety.test.ts#spec-TX-6
+  - id: TX-7
+    area: transaction
+    rule: >-
+      A transaction given a connection (`TransactionOptions.connection`) runs BEGIN, its statements and
+      COMMIT or ROLLBACK on it and does not release it. A connection error on it is not retried; a
+      deadlock is retried on the same connection.
+    example: test/unit/AcquiredConnection.test.ts#spec-TX-7
+  - id: TX-8
+    area: transaction
+    rule: A write is not sent again after a connection error; a read is.
+    example: test/unit/TransactionSafety.test.ts#spec-TX-8
+  - id: REQ-1
+    area: request
+    rule: >-
+      SQL runs only inside a request scope: an HTTP request of a Node HTTP server, or the function
+      given to `Middleware.run()`. A `transaction()` called outside one is a scope of its own. Other SQL
+      fails with `SqlOutsideScopeError`.
+    example: test/unit/RequestConnections.test.ts#spec-REQ-1
+  - id: REQ-2
+    area: request
+    rule: >-
+      A request holds one connection per pool it uses, takes none from a pool it does not use, and gives
+      it back when the request ends. Its statements run on it one at a time.
+    example: test/unit/RequestConnections.test.ts#spec-REQ-2
+  - id: REQ-3
+    area: request
+    rule: After a request has used the writer of a database, its later statements use the writer.
+    example: test/unit/RequestConnections.test.ts#spec-REQ-3
+  - id: REQ-4
+    area: request
+    rule: >-
+      `Middleware.run()` inside a request that holds connections uses the same connections; they are
+      given back when the outer scope ends.
+    example: test/unit/RequestConnections.test.ts#spec-REQ-4
+  - id: WRITE-1
+    area: write
+    rule: >-
+      The values a batch write stores do not depend on the order in which each row lists its columns.
+    example: test/unit/BatchWriteColumnOrder.test.ts#spec-WRITE-1

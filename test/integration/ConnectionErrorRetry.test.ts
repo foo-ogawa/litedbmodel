@@ -16,15 +16,19 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import * as net from 'node:net';
+import { inspect } from 'node:util';
 import { Client, Pool as PgPool } from 'pg';
 import mysql from 'mysql2/promise';
 import { DBModel, getTransactionConnection } from '../../src/DBModel';
-import { DBHandler } from '../../src/DBHandler';
+import { Middleware } from '../../src/Middleware';
+import { DBHandler, closeAllPools as closeEveryPool } from '../../src/DBHandler';
 import type { Logger } from '../../src/drivers/types';
 import { closeAllPools, PostgresDriver } from '../../src/drivers/postgres';
 import { MysqlDriver } from '../../src/drivers/mysql';
-import { PooledAsyncContext, pgConnectionPool, mysqlConnectionPool, withTransactionAsync, runAsync, executeAsync } from '../../src/scp';
+import { PooledAsyncContext, pgConnectionPool, mysqlConnectionPool } from '../../src/scp';
+import { withTransactionAsync, runAsync, executeAsync } from '../../src/scp/exec-context';
 import { pgConfig, mysqlConfig, skipIntegrationTests } from '../helpers/setup';
+import { request } from '../helpers/requests';
 
 const silentLogger: Logger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
@@ -71,6 +75,7 @@ async function dropAfterCommitProxy(): Promise<{ port: number; arm: (marker: str
   };
 }
 
+// @verifies TX-8, SQL-3-01, FR-032-01
 describe.skipIf(skipIntegrationTests)('v1 re-send after a connection error (live PG)', () => {
   let admin: Client;
   let proxy: Awaited<ReturnType<typeof dropAfterCommitProxy>>;
@@ -99,6 +104,7 @@ describe.skipIf(skipIntegrationTests)('v1 re-send after a connection error (live
     await admin?.end();
   });
 
+  // @verifies FR-032-01
   it('runs a SELECT that calls a writing function once when the connection drops after the commit', async () => {
     await admin.query(`TRUNCATE ${LEDGER} RESTART IDENTITY`);
     proxy.arm(CHARGE);
@@ -171,7 +177,9 @@ const mysqlId = async (c: { query(sql: string): Promise<[unknown, unknown]> }): 
 
 const POOL_SIZE = 3; // = the default retryLimit: every connection the pool holds is dead after the kill
 
-describe.skipIf(skipIntegrationTests)('a retry after the pool\'s connections were killed (live PG + MySQL)', () => {
+// @verifies TX-11-01, TX-8
+// @verifies FR-040-04
+describe.skipIf(skipIntegrationTests)('a retry after the pool\'s connections were killed', () => {
   const TBL = `cer_tx_${process.pid}`;
   let pgAdmin: Client;
   let myAdmin: mysql.Connection;
@@ -255,6 +263,7 @@ describe.skipIf(skipIntegrationTests)('a retry after the pool\'s connections wer
       }
     });
 
+    // @verifies FR-032-02
     it('retries transaction() on a live connection and commits once', async () => {
       const { proxy, handler, KilledModel } = await killedPool();
       const label = `v1-${name}`;
@@ -270,6 +279,7 @@ describe.skipIf(skipIntegrationTests)('a retry after the pool\'s connections wer
     });
   });
 
+  // @verifies FR-032-02
   it('SCP withTransactionAsync (postgres) retries on a live connection and commits once', async () => {
     const proxy = await staleProxy(pgConfig.host!, pgConfig.port!);
     const pool = new PgPool({ host: '127.0.0.1', port: proxy.port, database: pgConfig.database, user: pgConfig.user, password: pgConfig.password, max: POOL_SIZE });
@@ -278,9 +288,10 @@ describe.skipIf(skipIntegrationTests)('a retry after the pool\'s connections wer
       const killed = await idsOf(POOL_SIZE, () => pool.connect(), pgId, (c) => c.release());
       proxy.stale();
       await killPg(killed);
-      await withTransactionAsync(new PooledAsyncContext(pgConnectionPool(pool as never)), async (tx) => {
+      // the transaction is a request of its own: its connection is back before `pool.end()` below
+      await request(() => withTransactionAsync(new PooledAsyncContext(pgConnectionPool(pool as never)), async (tx) => {
         await runAsync(tx, `INSERT INTO ${TBL} (label) VALUES ($1)`, ['scp-postgres']);
-      }, { retryDuration: 1 }, 'postgres');
+      }, { retryDuration: 1 }, 'postgres'));
       expect(await pgRows('scp-postgres')).toBe(1);
     } finally {
       await pool.end().catch(() => undefined);
@@ -288,6 +299,7 @@ describe.skipIf(skipIntegrationTests)('a retry after the pool\'s connections wer
     }
   });
 
+  // @verifies FR-032-02
   it('SCP withTransactionAsync (mysql) retries on a live connection and commits once', async () => {
     const proxy = await staleProxy(mysqlConfig.host!, mysqlConfig.port!);
     const pool = mysql.createPool({ host: '127.0.0.1', port: proxy.port, database: mysqlConfig.database, user: mysqlConfig.user, password: mysqlConfig.password, allowPublicKeyRetrieval: true, connectionLimit: POOL_SIZE });
@@ -312,6 +324,7 @@ describe.skipIf(skipIntegrationTests)('a retry after the pool\'s connections wer
  * the connection — what a restart or a failover sends. That is a connection error, so the transaction is
  * retried on another connection and commits once.
  */
+// @verifies TX-8-1
 describe.skipIf(skipIntegrationTests)('a transaction whose connection the server terminates (57P01, live PG)', () => {
   const TBL = `cer_admin_shutdown_${process.pid}`;
   let admin: Client;
@@ -333,7 +346,8 @@ describe.skipIf(skipIntegrationTests)('a transaction whose connection the server
     pool.on('error', () => undefined);
     let attempts = 0;
     try {
-      await withTransactionAsync(new PooledAsyncContext(pgConnectionPool(pool as never)), async (tx) => {
+      // the transaction is a request of its own: its connection is back before `pool.end()` below
+      await request(() => withTransactionAsync(new PooledAsyncContext(pgConnectionPool(pool as never)), async (tx) => {
         attempts++;
         if (attempts === 1) {
           const [{ id }] = (await executeAsync(tx, 'SELECT pg_backend_pid() AS id', [])) as Array<{ id: number }>;
@@ -342,11 +356,129 @@ describe.skipIf(skipIntegrationTests)('a transaction whose connection the server
           await Promise.all([executeAsync(tx, 'SELECT pg_sleep(5)', []), kill]);
         }
         await runAsync(tx, `INSERT INTO ${TBL} (label) VALUES ($1)`, ['after-admin-shutdown']);
-      }, { retryDuration: 1 }, 'postgres');
+      }, { retryDuration: 1 }, 'postgres'));
       expect(attempts).toBe(2);
       expect(Number((await admin.query(`SELECT count(*) AS n FROM ${TBL}`)).rows[0].n)).toBe(1);
     } finally {
       await pool.end().catch(() => undefined);
     }
+  });
+});
+
+/**
+ * A loopback proxy that cuts the connection, at the first byte of the answer, of the first statement holding
+ * `resend_mark` after each `arm()`. `sent` counts the sends of such a statement since the last `arm()`.
+ */
+async function cutAnswerProxy(host: string, port: number): Promise<{ port: number; arm: () => void; sent: () => number; close: () => Promise<void> }> {
+  let armed = false;
+  let sent = 0;
+  const open = new Set<net.Socket>();
+  const server = net.createServer((client) => {
+    const upstream = net.connect(port, host);
+    let cut = false;
+    for (const socket of [client, upstream]) open.add(socket.on('error', () => undefined));
+    client.on('data', (d) => {
+      if (d.includes('resend_mark')) {
+        sent++;
+        if (armed) { armed = false; cut = true; }
+      }
+      upstream.write(d);
+    });
+    upstream.on('data', (d) => {
+      if (cut) { client.destroy(); upstream.destroy(); } else client.write(d);
+    });
+    client.on('close', () => upstream.destroy());
+    upstream.on('close', () => client.destroy());
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    port: (server.address() as net.AddressInfo).port,
+    arm: () => { armed = true; sent = 0; },
+    sent: () => sent,
+    close: async () => {
+      for (const socket of open) socket.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+class Passing extends Middleware {}
+
+// @verifies SEC-2
+describe.skipIf(skipIntegrationTests).each([
+  ['no middleware', false],
+  ['a middleware', true],
+])('DBModel with %s (live servers)', (_, withMiddleware) => {
+  beforeAll(() => {
+    if (withMiddleware) DBModel.use(Passing);
+  });
+
+  afterAll(async () => {
+    DBModel.clearMiddlewares();
+    await closeEveryPool();
+  });
+
+  it.each([
+    ['postgres', pgConfig],
+    ['mysql', mysqlConfig],
+  ])('sends a read once more after a connection error, and a function call once (%s)', async (__, config) => {
+    const proxy = await cutAnswerProxy(config.host!, config.port!);
+    const Base = DBModel.createDBBase({ ...config, host: '127.0.0.1', port: proxy.port, max: 1 });
+    try {
+      proxy.arm();
+      const { rows } = await request(() => Base.execute('SELECT 1 AS resend_mark'));
+      expect(rows.map((r) => Number(r.resend_mark))).toEqual([1]);
+      expect(proxy.sent()).toBe(2);
+
+      proxy.arm();
+      await expect(request(() => Base.execute("SELECT LOWER('A') AS resend_mark"))).rejects.toThrow();
+      expect(proxy.sent()).toBe(1);
+    } finally {
+      await closeEveryPool();
+      await proxy.close();
+    }
+  });
+
+  // @verifies CRUD-4-1
+  // @verifies FR-041-07
+  it('closes a MySQL connection nobody has used for idleTimeoutMillis, 10000 when not given', async () => {
+    const admin = await mysql.createConnection({ host: mysqlConfig.host, port: mysqlConfig.port, database: mysqlConfig.database, user: mysqlConfig.user, password: mysqlConfig.password, allowPublicKeyRetrieval: true });
+    const isOpen = async (id: number): Promise<boolean> =>
+      ((await admin.query('SELECT id FROM information_schema.processlist WHERE id = ?', [id]))[0] as unknown[]).length === 1;
+    const Limited = DBModel.createDBBase({ ...mysqlConfig, max: 1, idleTimeoutMillis: 500 });
+    const Default = DBModel.createDBBase({ ...mysqlConfig, max: 1 });
+    const idOf = async (Base: typeof DBModel): Promise<number> =>
+      Number((await request(() => Base.execute('SELECT CONNECTION_ID() AS id'))).rows[0].id);
+    try {
+      const [limited, byDefault] = [await idOf(Limited), await idOf(Default)];
+      const released = Date.now();
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      expect(await isOpen(limited)).toBe(false);
+      expect(await isOpen(byDefault)).toBe(true);
+      expect(await idOf(Limited)).not.toBe(limited);
+      await new Promise((resolve) => setTimeout(resolve, released + 10500 - Date.now()));
+      expect(await isOpen(byDefault)).toBe(false);
+    } finally {
+      await closeEveryPool();
+      await admin.end();
+    }
+  }, 30_000);
+
+  it('ends a MySQL statement at queryTimeout', async () => {
+    const Base = DBModel.createDBBase({ ...mysqlConfig, queryTimeout: 1 });
+    const started = Date.now();
+    const { rows } = await Base.execute('SELECT SLEEP(3) AS s');
+    expect(Number(rows[0].s)).toBe(1); // SLEEP answers 1 when the server cuts it short
+    expect(Date.now() - started).toBeLessThan(2500);
+  });
+
+  it.each([
+    'SELECT * FROM cer_absent WHERE a = ?',
+    'INSERT INTO cer_absent (a) VALUES (?)',
+  ])('keeps the values out of the failure of %s (MySQL)', async (sql) => {
+    const Base = DBModel.createDBBase(mysqlConfig);
+    const error: unknown = await Base.execute(sql, ['value-of-the-caller']).then(() => undefined, (e: unknown) => e);
+    expect(error).toMatchObject({ sql });
+    expect(inspect(error)).not.toContain('value-of-the-caller');
   });
 });

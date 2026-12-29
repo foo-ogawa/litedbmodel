@@ -1,22 +1,17 @@
 /**
  * litedbmodel v2 SCP — CRUD compile → `makeSQL` bundles, by driving the ORIGINAL
- * dialect SQL builders (`postgresSqlBuilder` / `mysqlSqlBuilder` / `sqliteSqlBuilder`)
- * and the original single-row UPDATE/DELETE text. The produced `{ sql, params }` is
- * byte-identical to what the original library sends, for every dialect and every
- * shape:
+ * dialect SQL builders (`postgresSqlBuilder` / `mysqlSqlBuilder` / `sqliteSqlBuilder`).
+ * The produced `{ sql, params }` of an INSERT and of a batch UPDATE:
  *
  *   INSERT single (+per-col `?::sqlCast` on PG) & batch (PG UNNEST + type inference /
- *   MySQL·SQLite multi-VALUES) + ON CONFLICT (DO NOTHING / DO UPDATE incl. `= 'all'`
+ *   MySQL·SQLite JSON param) + ON CONFLICT (DO NOTHING / DO UPDATE incl. `= 'all'`
  *   → all columns) + RETURNING (bare / `t.col` alias / `table.col` / MySQL simulate);
- *   UPDATE single (`SET c = ?::sqlCast`) & batch (PG UNNEST / MySQL JOIN-VALUES /
- *   SQLite CASE-WHEN) + SKIP-column; DELETE; and the SELECT tail (LIMIT/OFFSET inline,
- *   FOR UPDATE, GROUP BY/HAVING) via `buildSelectSQL`.
+ *   UPDATE batch (PG UNNEST / MySQL JOIN / SQLite CASE-WHEN) + SKIP-column.
  *
  * These delegate to the SAME builders the runtime uses, so parity is by construction.
  */
 
 import { postgresSqlBuilder } from '../../drivers/PostgresSqlBuilder';
-import { castsWrittenValue } from '../../drivers/pg-array-param';
 import { mysqlSqlBuilder } from '../../drivers/MysqlSqlBuilder';
 import { sqliteSqlBuilder } from '../../drivers/SqliteSqlBuilder';
 import type {
@@ -24,22 +19,23 @@ import type {
   InsertBuildOptions,
   UpdateManyBuildOptions,
 } from '../../drivers/types';
-import type { ConditionObject } from '../../DBConditions';
-import { DBToken, DBImmediateValue, type SqlCastFormatter, listAsValue } from '../../DBValues';
+import { DBToken, isDefault } from '../../DBValues';
+import { getSqlCastFormatter } from '../../drivers';
+import { takeScope } from '../../drivers/types';
 import type { MakeSQL } from './makesql';
-import { formatterFor } from './compile';
-import { conditionsFor, encodeJsonArrayParam, tupleInPredicate, type ColumnTypes } from './json-array';
-import { resolvePgArrayCast } from './compile-relation';
+import { digitsOf, fitsDecimal, isTextType, NO_NUMBER, placeInList, type ColumnTypes } from './json-array';
+import { storedText } from '../../Column';
+import { insertKeys, updatedKeys, type KeysOf, type PrimaryKey } from './mysql-returning';
 import {
-  mysqlInsertJson,
+  writtenReads,
   sqliteInsertJson,
-  mysqlUpdateManyJson,
   sqliteUpdateManyJson,
-  rowsBeyondJson,
+  rowsHaveDbToken,
 } from './json-batch';
 import type { Dialect } from './handler';
 
 /** The original dialect builder for a dialect (the exact object the runtime uses). */
+// @implements CONF-1
 export function builderFor(dialect: Dialect): SqlBuilder {
   switch (dialect) {
     case 'postgres':
@@ -62,6 +58,7 @@ export function builderFor(dialect: Dialect): SqlBuilder {
  * original's exact verbs. `onConflictUpdate: 'all'` expands to every column (the
  * builder's fallback), so an empty DO-UPDATE never breaks.
  */
+// @implements CRUD-5, CRUD-2
 export function compileInsert(dialect: Dialect, options: InsertBuildOptions): MakeSQL {
   const { sql, params } = builderFor(dialect).buildInsert(options);
   return { sql, params };
@@ -73,6 +70,7 @@ export function compileInsert(dialect: Dialect, options: InsertBuildOptions): Ma
  * `sqlCastMap` / ON CONFLICT / RETURNING. The per-group `columns` are DERIVED here (not
  * supplied) — this is the whole point of the grouping.
  */
+// @implements WRITE-1, CRUD-5
 export interface InsertManyBuildOptions {
   tableName: string;
   /** Serialized records (as `DBModel._insert` holds them after `serializeRecord`). */
@@ -84,6 +82,19 @@ export interface InsertManyBuildOptions {
   onConflictIgnore?: boolean;
   onConflictUpdate?: 'all' | string[];
   returning?: string;
+  /** The one record is not a list: a statement of its values. */
+  one?: boolean;
+  /** MySQL, which has no RETURNING: the primary key `returning` names, and the declared types of the columns. */
+  pk?: PrimaryKey;
+  columnTypes?: ColumnTypes;
+  uncast?: ReadonlySet<string>;
+}
+
+/** An INSERT of {@link compileInsertMany}, the records it writes, and on MySQL how their keys are known. */
+// @implements CRUD-8, CRUD-4-1
+export interface InsertStatement extends MakeSQL {
+  readonly records: readonly Record<string, unknown>[];
+  readonly keys?: KeysOf;
 }
 
 /**
@@ -107,11 +118,23 @@ export interface InsertManyBuildOptions {
  *    so every component is byte-identical to the statement `_insert` sends for that
  *    group.
  *
- * The composition of the returned components (via `composeMakeSQL`) is the full
+ * The returned components are the full
  * multi-statement `createMany` the production path executes.
  */
-export function compileInsertMany(dialect: Dialect, options: InsertManyBuildOptions): MakeSQL[] {
-  const { records, rawRecords, tableName, sqlCastMap, onConflict, onConflictIgnore, onConflictUpdate, returning } = options;
+// @implements WRITE-1, SQL-2, CRUD-5, CRUD-8
+export function compileInsertMany(dialect: Dialect, options: InsertManyBuildOptions): InsertStatement[] {
+  const { records, rawRecords, tableName, sqlCastMap, onConflict, onConflictIgnore, onConflictUpdate, returning, one = false } = options;
+
+  // A list of rows is refused here; `create()` writes what the published version does.
+  if (dialect === 'mysql' && !one) for (const record of records) for (const column of Object.keys(record)) assertValue(column, record[column]);
+
+  // A NULL is a value MySQL makes, as one that is left out.
+  const made = dialect === 'mysql' && !one && returning !== undefined ? options.pk?.autoInc : undefined;
+  const leavesOut = (key: string, val: unknown): boolean => val === undefined || (val === null && key === made) || isDefault(val);
+  // MySQL makes a 0 too. Where it makes the ids of some records only, each run of one kind is a statement: the keys come in the order given.
+  const kind = (r: Record<string, unknown>): string => (leavesOut(made!, r[made!]) ? 'none' : !(r[made!] instanceof DBToken) && BigInt(r[made!] as bigint) === 0n ? 'zero' : 'given');
+  const first = made == null ? '' : kind(records[0]);
+  const mixed = made != null && records.some((r) => kind(r) !== first);
 
   // Group records by their sorted-column-set pattern — mirrors DBModel._insert:928-975
   // exactly (fast single-record path + multi-record Map grouping, same DEFAULT/undefined
@@ -127,64 +150,221 @@ export function compileInsertMany(dialect: Dialect, options: InsertManyBuildOpti
     const recordColumns: string[] = [];
     for (const key of Object.keys(record)) {
       const val = record[key];
-      if (val !== undefined && !(val instanceof DBImmediateValue && val.value === 'DEFAULT')) {
+      if (!leavesOut(key, val)) {
         recordColumns.push(key);
       }
     }
     recordColumns.sort();
     grouped.set('_', { columns: recordColumns, records: [record], rawRecords: [rawRecords ? rawRecords[0] : record] });
   } else {
+    let run = 0;
+    let last = '';
+    // The columns of the record before, as it lists them, and its group: most records of a call list the same.
+    let before: readonly string[] = [];
+    let group: { columns: string[]; records: Record<string, unknown>[]; rawRecords: Record<string, unknown>[] } | undefined;
     for (let i = 0; i < records.length; i++) {
       const record = records[i];
-      const recordColumns: string[] = [];
-      for (const key of Object.keys(record)) {
-        const val = record[key];
-        if (val !== undefined && !(val instanceof DBImmediateValue && val.value === 'DEFAULT')) {
-          recordColumns.push(key);
+      const listed = Object.keys(record).filter((key) => !leavesOut(key, record[key]));
+      if (mixed || group === undefined || listed.length !== before.length || listed.some((key, at) => key !== before[at])) {
+        before = listed;
+        const recordColumns = [...listed].sort();
+        let patternKey = recordColumns.join(',');
+        if (mixed) {
+          const of = `${kind(record)} ${patternKey}`;
+          if (of !== last) run++;
+          [last, patternKey] = [of, String(run)];
         }
+        group = grouped.get(patternKey);
+        if (group === undefined) grouped.set(patternKey, (group = { columns: recordColumns, records: [], rawRecords: [] }));
       }
-      recordColumns.sort();
-      const patternKey = recordColumns.join(',');
-      if (!grouped.has(patternKey)) {
-        grouped.set(patternKey, { columns: recordColumns, records: [], rawRecords: [] });
-      }
-      const group = grouped.get(patternKey)!;
       group.records.push(record);
       group.rawRecords.push(rawRecords ? rawRecords[i] : record);
     }
+  }
+
+  // MySQL reads a number as the place of a value of an ENUM. In a column that is of texts, or of no known type, one beside a text is written as its text.
+  if (dialect === 'mysql' && !one) for (const { columns, records: of } of grouped.values()) for (const c of columns) {
+    if (options.columnTypes === undefined || !(options.columnTypes[c] === undefined || isTextType(options.columnTypes[c])) || !of.some((r) => typeof r[c] === 'string')) continue;
+    of.forEach((r, i) => {
+      const v = r[c];
+      if ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'bigint' || typeof v === 'boolean') of[i] = { ...r, [c]: storedText(v) };
+    });
   }
 
   // One makeSQL INSERT component per group.
   //
   //  - PostgreSQL: UNCHANGED — the original `buildInsert` (UNNEST batch, byte-identical).
   //  - MySQL/SQLite: the single-JSON-param form (JSON_TABLE / json_each), UNLESS the
-  //    group carries a DBToken value (e.g. `NOW()`) or bytes, which can't be JSON-encoded — then it
-  //    falls back to the original `buildInsert` multi-VALUES for that group (correctness).
-  const components: MakeSQL[] = [];
-  for (const { columns, records: groupRecords, rawRecords: groupRawRecords } of grouped.values()) {
-    if (dialect !== 'postgres' && !rowsBeyondJson(groupRecords, columns)) {
-      // The lists a column of an array or JSON type holds are text by now; one of no declared type is written as JSON
-      const list = dialect === 'mysql' && groupRecords.length > 1 ? columns.find((c) => sqlCastMap?.has(c) === true && groupRecords.some((r) => Array.isArray(r[c]))) : undefined;
-      if (list !== undefined) throw listAsValue(list);
+  //    group carries a DBToken value (e.g. `NOW()`) which can't be JSON-encoded — then it
+  //    falls back to the original `buildInsert` multi-VALUES for that group (correctness),
+  //    or on SQLite a number it may read wrong out of the JSON.
+  const components: InsertStatement[] = [];
+  const groups = [...grouped.values()].flatMap((g) => {
+    // SQL has no place in a list: which of its records a duplicate left out is told of each by itself.
+    const each = dialect === 'mysql' && !one && onConflictIgnore === true && returning !== undefined && rowsHaveDbToken(g.records, g.columns);
+    return each ? g.records.map((r, i) => ({ columns: g.columns, records: [r], rawRecords: [g.rawRecords[i]], one: true })) : [{ ...g, one }];
+  });
+  for (const { columns, records: groupRecords, rawRecords: groupRawRecords, one } of groups) {
+    // The keys are asked of the records that are no duplicate: of a list, a plain INSERT fails on one.
+    const plain = dialect === 'mysql' && !one && onConflictIgnore === true && returning !== undefined;
+    const written = (of: Record<string, unknown>[], raw: Record<string, unknown>[]): MakeSQL =>
+      compileInsert(dialect, { tableName, columns, records: of, batch: !one, rawRecords: raw, sqlCastMap, ...(plain ? {} : { onConflict, onConflictIgnore, onConflictUpdate }), returning });
+    const some = (of: readonly number[]): MakeSQL => written(of.map((i) => groupRecords[i]), of.map((i) => groupRawRecords[i]));
+    const answer = {
+      records: groupRecords,
+      ...(dialect === 'mysql' && returning !== undefined && options.pk !== undefined ? { keys: insertedKeys({ ...options, one }, options.pk, columns, groupRecords, some) } : {}),
+    };
+    // MySQL writes its values in the statement, as the published version does.
+    if (dialect === 'sqlite' && !one && !rowsHaveDbToken(groupRecords, columns)) {
       const jsonOpts = { tableName, columns, records: groupRecords, onConflict, onConflictIgnore, onConflictUpdate, returning };
-      components.push(dialect === 'mysql' ? mysqlInsertJson(jsonOpts) : sqliteInsertJson(jsonOpts));
-      continue;
+      const { sql, params, far } = sqliteInsertJson({ ...jsonOpts, columnTypes: options.columnTypes, lists: true });
+      if (!far) {
+        components.push({ sql, params, ...answer });
+        continue;
+      }
     }
-    components.push(
-      compileInsert(dialect, {
-        tableName,
-        columns,
-        records: groupRecords,
-        rawRecords: groupRawRecords,
-        sqlCastMap,
-        onConflict,
-        onConflictIgnore,
-        onConflictUpdate,
-        returning,
-      })
-    );
+    components.push({ ...written(groupRecords, groupRawRecords), ...answer });
   }
   return components;
+}
+
+/** How the keys of the records of one INSERT are known on MySQL. */
+// @implements CRUD-4-1
+function insertedKeys(options: InsertManyBuildOptions, pk: PrimaryKey, columns: readonly string[], records: Record<string, unknown>[], write: (of: readonly number[]) => MakeSQL): KeysOf {
+  const { tableName: table, columnTypes = {}, onConflict: conflict, onConflictIgnore: ignore, one } = options;
+  const id = pk.autoInc;
+  // The records of a statement are of one kind. The key of a 0 is read as that of a record with no id.
+  const zero = one !== true && id !== null && columns.includes(id) && BigInt(records[0][id] as bigint) === 0n;
+  const named = [...new Set([...pk.columns, ...(conflict ?? [])])];
+  return insertKeys({
+    table, pk, columns: zero ? columns.filter((c) => c !== id) : columns, types: columnTypes, uncast: options.uncast, idsGiven: true,
+    ...(conflict === undefined ? {} : { conflict }),
+    ...(ignore === undefined ? {} : { ignore }),
+    ...(one === true
+      ? { one: columns.map((column) => ({ column, sql: records[0][column] instanceof DBToken ? '' : '?', params: [records[0][column]] })) }
+      : {
+          sqlColumns: new Set(named.filter((c) => records.some((r) => r[c] instanceof DBToken))),
+          rows: (of: readonly string[]) => records.map((r) => of.map((c) => r[c])),
+          ...(ignore === true ? { write, reads: writtenReads(zero ? columns.filter((c) => c !== id) : columns, records) } : {}),
+        }),
+  });
+}
+
+/** Fails for what a statement of MySQL with its values written in it would store as a NULL or as something else than it is. */
+// @implements CRUD-4, CRUD-6
+function assertValue(column: string, v: unknown): void {
+  if (typeof v === 'function' || typeof v === 'symbol') throw new TypeError(`a ${typeof v} is no value of a statement (in '${column}')`);
+  if (v instanceof Date && Number.isNaN(v.getTime())) throw new TypeError(`a time that is none is no value of a statement (in '${column}')`);
+}
+
+/** {@link digitsOf} of a key that is a number or the text of one. */
+// @implements CRUD-6, COL-3
+const keyDigits = (v: unknown): readonly [number, number] | undefined => (typeof v === 'string' || typeof v === 'number' || typeof v === 'bigint' ? digitsOf(v) : undefined);
+
+/** A batch UPDATE of MySQL with its rows written in the statement (`VALUES ROW(…)`), as the published version writes one. */
+// @implements CRUD-6, SQL-2
+function mysqlUpdateManyValues(options: UpdateManyBuildOptions & { pk?: readonly string[] }, columnTypes: ColumnTypes = {}): { sql: string; params: unknown[]; joined: MakeSQL; skipped: string[] } {
+  const { tableName, keyColumns, updateColumns, records, skipMap = new Map(), scope } = options;
+  const skipped = updateColumns.filter((c) => [...skipMap.values()].some((s) => s.has(c)));
+  const columns = [...keyColumns, ...updateColumns];
+  // MySQL compares a text of another column with a number column as DOUBLE, which finds its neighbours too: a key column with
+  // the text of a number among its keys has the number of each beside it, which a number column must hold as well.
+  // So has one beside it that is a number: MySQL compares all of them as texts then. In a column of texts a number is written as its text.
+  const exact = keyColumns.filter((c) => records.some((r) => keyDigits(r[c]) !== undefined && (typeof r[c] === 'string' || isTextType(columnTypes[c]))));
+  // The type of a number column of the table of values: the decimals that the integer digits of its keys leave of 65.
+  const scales = new Map(exact.map((c) => [c, Math.min(30, 65 - Math.min(65, records.reduce((most, r) => Math.max(most, keyDigits(r[c])?.[0] ?? 0), 0)))]));
+  // A key with more digits than that type holds names no row of a column of numbers but a DOUBLE: rounded, it would name
+  // another, so it is marked.
+  const holds = (c: string, v: unknown): boolean => {
+    const digits = keyDigits(v);
+    return digits === undefined || (digits[0] <= 65 - scales.get(c)! && digits[1] <= scales.get(c)!);
+  };
+  const params: unknown[] = [];
+  const cell = (v: unknown): string => (v instanceof DBToken ? v.compile(params, undefined, getSqlCastFormatter('mysql')) : (params.push(v), '?'));
+  // A table of values takes one type for a column, which could store other values than a row written alone does. A number
+  // with decimals or an exponent makes the integers of its column its type: in a column of texts those are written as the
+  // texts a row written alone stores. Integers and booleans alone stay numbers, which a BIT or an ENUM takes as they are.
+  // A number with an exponent makes the column a DOUBLE, which rounds a half to even and loses the digits of a long
+  // integer: beside one of those it is written as a DECIMAL.
+  const fraction = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && (!Number.isInteger(v) || String(v).includes('e'));
+  // A key is compared with its column, as texts in a column of texts.
+  const textual = new Set(columns.filter((c) => isTextType(columnTypes[c]) && (keyColumns.includes(c) || records.some((r) => fraction(r[c])))));
+  const changed = (v: unknown): boolean => (typeof v === 'number' && Math.abs(v % 1) === 0.5) || (typeof v === 'bigint' && BigInt(Number(v)) !== v);
+  const asDecimal = new Set(columns.filter((c) => (columnTypes[c] ?? '') !== '' && records.some((r) => changed(r[c]))));
+  const value = (c: string, v: unknown): string => {
+    assertValue(c, v);
+    if ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'bigint' || typeof v === 'boolean') {
+      if (textual.has(c)) return cell(storedText(v));
+      // Only where that holds every digit: none of the number is lost.
+      if (asDecimal.has(c) && typeof v === 'number' && String(v).includes('e') && fitsDecimal(String(v))) {
+        params.push(String(v));
+        return 'CAST(? AS DECIMAL(65,30))';
+      }
+    }
+    // A key with an offset names its moment, as in a list.
+    const place = keyColumns.includes(c) ? placeInList(columnTypes[c])(v) : '?';
+    return place === '?' ? cell(v) : (params.push(v), place);
+  };
+  // SQL of a record that names a column of the updated table cannot be in the table of values: it is written in SET, and a
+  // record says by a number which SQL of its column is its own. Any other SQL stays in the table of values, as the
+  // published version writes it, so that many different ones are not many branches of one CASE.
+  const own = [...new Set([...Object.keys(columnTypes), ...columns, ...(options.pk ?? [])])].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const namesColumn = new RegExp(`(?<![\\p{L}\\p{N}_$])(?:${own.join('|')})(?![\\p{L}\\p{N}_$]|\\s*\\()`, 'iu');
+  const written = new Map<string, { of: number[]; kinds: { kind: number; sql: string; params: unknown[] }[] }>();
+  for (const c of updateColumns) {
+    if (keyColumns.includes(c) || options.pk?.includes(c)) continue;
+    const kinds = new Map<string, { kind: number; sql: string; params: unknown[] }>();
+    const of = records.map((r) => {
+      const v = r[c];
+      if (!(v instanceof DBToken)) return 0;
+      const bound: unknown[] = [];
+      const sql = v.compile(bound, undefined, getSqlCastFormatter('mysql'));
+      if (!namesColumn.test(sql)) return 0;
+      const key = JSON.stringify([sql, bound], (_, x: unknown) => (typeof x === 'bigint' ? `${x}n` : x));
+      let kind = kinds.get(key);
+      if (kind === undefined) kinds.set(key, (kind = { kind: kinds.size + 1, sql, params: bound }));
+      return kind.kind;
+    });
+    if (kinds.size > 0) written.set(c, { of, kinds: [...kinds.values()] });
+  }
+  const apart = [...written.keys()];
+  // A column written apart is in the table of values under a name of its own, and only where a record gives it something.
+  const listed = columns.filter((c) => !written.has(c) || records.some((r, i) => written.get(c)!.of[i] === 0 && r[c] !== undefined));
+  const number = (c: string, v: unknown): string => (params.push(keyDigits(v) !== undefined && holds(c, v) ? v : null), `CAST(? AS DECIMAL(65,${scales.get(c)}))`);
+  const long = exact.filter((c) => records.some((r) => !holds(c, r[c])));
+  const rows = records.map((r, i) => `ROW(${[
+    ...listed.map((c) => value(c, written.get(c)?.of[i] ? null : r[c])),
+    ...apart.map((c) => cell(written.get(c)!.of[i])),
+    ...exact.map((c) => number(c, r[c])),
+    ...long.map((c) => cell(!holds(c, r[c]))),
+    ...skipped.map((c) => cell(skipMap.get(i)?.has(c) === true)),
+  ].join(', ')})`);
+  const numbered = (c: string): string => {
+    const held = `v._number_${c} IS NULL OR t.${c} = v._number_${c}`;
+    return long.includes(c) ? `IF(v._long_${c}, JSON_TYPE(JSON_EXTRACT(JSON_ARRAY(t.${c}), '$[0]')) = 'DOUBLE', ${held})` : `(${held})`;
+  };
+  // The number is compared only where the text matches, so that the key is read by its index and no other row with a number.
+  const on = keyColumns.map((c) => (exact.includes(c)
+    ? `t.${c} = v.${c} AND IF(t.${c} = v.${c}, ${NO_NUMBER(`t.${c}`)} OR ${numbered(c)}, FALSE)`
+    : `t.${c} = v.${c}`)).join(' AND ');
+  const joinParams = [...params];
+  const set = updateColumns.map((c) => {
+    const own = written.get(c);
+    let read = `v.${c}`;
+    if (own !== undefined) {
+      const cases = own.kinds.map(({ kind, sql, params: its }) => {
+        for (const p of its) params.push(p);
+        return `WHEN ${kind} THEN ${sql}`;
+      });
+      read = `CASE v._sql_${c} ${cases.join(' ')} ELSE ${listed.includes(c) ? `v._v_${c}` : `t.${c}`} END`;
+    }
+    return `t.${c} = ${skipped.includes(c) ? `IF(v._skip_${c}, t.${c}, ${read})` : read}`;
+  });
+  const filter = takeScope(scope, params, 't');
+  const names = [...listed.map((c) => (written.has(c) ? `_v_${c}` : c)), ...apart.map((c) => `_sql_${c}`),...exact.map((c) => `_number_${c}`), ...long.map((c) => `_long_${c}`), ...skipped.map((c) => `_skip_${c}`)];
+  const joined = `${tableName} AS t JOIN (VALUES ${rows.join(', ')}) AS v(${names.join(', ')}) ON ${on}`;
+  const sql = `UPDATE ${joined} SET ${set.join(', ')}`;
+  return { sql: filter === '' ? sql : `${sql} WHERE ${filter}`, params, joined: { sql: joined, params: joinParams }, skipped };
 }
 
 // ============================================================================
@@ -192,183 +372,26 @@ export function compileInsertMany(dialect: Dialect, options: InsertManyBuildOpti
 // ============================================================================
 
 /**
- * Compile batch UPDATE to a `makeSQL` bundle via the original `buildUpdateMany`: PG
- * UNNEST (`SET c = v.c FROM UNNEST(?::t[],…) AS v(cols) WHERE t.k = v.k`), MySQL
- * JOIN-VALUES (`JOIN (VALUES ROW(…)) AS v(…) ON … SET …`), SQLite CASE-WHEN
- * (`SET c = CASE WHEN k = ? THEN ? … END … WHERE k IN (…)`), with SKIP-column handling
- * (PG `CASE WHEN v._skip_c` / MySQL `IF(v._skip_c,…)` / SQLite `WHEN … THEN t.col`).
- * `columnTypes` are the key + update columns' declared types (they type the MySQL JSON_TABLE columns).
+ * Compile a batch UPDATE: PG has a parameter per column (`SET c = v.c FROM UNNEST(?::t[], …) AS v(cols) WHERE t.k = v.k`),
+ * MySQL and SQLite the JSON of the records as ONE. A record leaves a column out by `skipMap`, and may give SQL for it
+ * (`dbNow()`). `columnTypes` are the declared types of the key + update columns (they type the MySQL JSON_TABLE columns).
  */
-export function compileUpdateMany(dialect: Dialect, options: UpdateManyBuildOptions, columnTypes?: ColumnTypes): MakeSQL {
-  // PostgreSQL: UNCHANGED (UNNEST). MySQL/SQLite: single-JSON-param form (JSON_TABLE
-  // join / CASE-over-json_each) with SKIP preserved — unless a DBToken value or bytes are present
-  // (can't be JSON-encoded), in which case fall back to the original builder.
-  if (dialect !== 'postgres') {
-    const allCols = [...options.keyColumns, ...options.updateColumns];
-    if (!rowsBeyondJson(options.records, allCols)) {
-      const jsonOpts = {
-        tableName: options.tableName,
-        keyColumns: options.keyColumns,
-        updateColumns: options.updateColumns,
-        records: options.records,
-        skipMap: options.skipMap,
-        ...(columnTypes !== undefined ? { columnTypes } : {}),
-        returning: options.returning,
-      };
-      return dialect === 'mysql' ? mysqlUpdateManyJson(jsonOpts) : sqliteUpdateManyJson(jsonOpts);
-    }
+// @implements CRUD-6, SQL-2, COND-6
+export function compileUpdateMany(dialect: Dialect, options: UpdateManyBuildOptions & { pk?: readonly string[]; uncast?: ReadonlySet<string> }, columnTypes?: ColumnTypes): MakeSQL & { readonly keys?: KeysOf } {
+  // MySQL writes its values in the statement, as the published version does.
+  if (dialect === 'mysql') {
+    const { tableName: table, pk, keyColumns: keys, updateColumns: set, records, skipMap, scope } = options;
+    const { sql, params, joined, skipped } = mysqlUpdateManyValues(options, columnTypes);
+    if (pk === undefined) return { sql, params };
+    const scoped: unknown[] = [];
+    const sqlOf = (v: unknown): MakeSQL | undefined => {
+      const params: unknown[] = [];
+      return v instanceof DBToken ? { sql: v.compile(params, undefined, getSqlCastFormatter('mysql')), params } : undefined;
+    };
+    const filter = { sql: takeScope(scope, scoped, 't'), params: scoped };
+    return { sql, params, keys: updatedKeys({ joined, skipped, table, pk, types: columnTypes ?? {}, uncast: options.uncast, keys, set, records, skips: (i, c) => skipMap?.get(i)?.has(c) === true, sqlOf, filter }) };
   }
-  const { sql, params } = builderFor(dialect).buildUpdateMany(options);
+  if (dialect === 'sqlite') return sqliteUpdateManyJson({ ...options, columnTypes, lists: true });
+  const { sql, params } = postgresSqlBuilder.buildUpdateMany(options);
   return { sql, params };
-}
-
-// ============================================================================
-// UPDATE single — reproduces the ORIGINAL `_update` SET-clause + WHERE text exactly.
-// ============================================================================
-
-/**
- * Compile a single-row UPDATE to a `makeSQL` bundle, reproducing the original
- * `DBModel._update` text byte-for-byte: `UPDATE <t> SET <c = ?[::cast] | token>, … WHERE
- * <cond>[ RETURNING …]`. `serializedValues` is the already-serialized value map
- * (DBToken values compile via their own `.compile`, matching the original), and
- * `sqlCastMap` drives the per-column `?::sqlCast` on PG (skipping timestamp/date, as
- * the original does). Throws `UPDATE requires conditions` when the WHERE is empty
- * (v1 anchor: WHERE mandatory).
- */
-export function compileUpdateSingle(opts: {
-  dialect: Dialect;
-  tableName: string;
-  serializedValues: Record<string, unknown>;
-  conditions: ConditionObject;
-  /** The DECLARED types of the columns `conditions` names — types a MySQL IN-list element (#376). */
-  columnTypes?: ColumnTypes;
-  sqlCastMap?: Map<string, string>;
-  returning?: string;
-}): MakeSQL {
-  const params: unknown[] = [];
-  const formatter: SqlCastFormatter | undefined =
-    opts.dialect === 'postgres' ? formatterFor(opts.dialect) : undefined;
-  const sqlCastMap = opts.sqlCastMap ?? new Map<string, string>();
-
-  const setClauses: string[] = [];
-  for (const [col, val] of Object.entries(opts.serializedValues)) {
-    if (val instanceof DBToken) {
-      setClauses.push(`${col} = ${val.compile(params, undefined, formatter)}`);
-    } else {
-      params.push(val);
-      const sqlCast = sqlCastMap.get(col);
-      if (formatter && castsWrittenValue(sqlCast)) {
-        setClauses.push(`${col} = ${formatter('?', sqlCast)}`);
-      } else {
-        setClauses.push(`${col} = ?`);
-      }
-    }
-  }
-
-  const whereClause = conditionsFor(opts.conditions, opts.dialect, opts.columnTypes).compile(params, formatter);
-  if (!whereClause) throw new Error('UPDATE requires conditions');
-
-  let sql = `UPDATE ${opts.tableName} SET ${setClauses.join(', ')} WHERE ${whereClause}`;
-  if (opts.returning) sql += ` RETURNING ${opts.returning}`;
-  return { sql, params };
-}
-
-// ============================================================================
-// DELETE single — reproduces the ORIGINAL `_delete` text exactly.
-// ============================================================================
-
-/**
- * Compile DELETE to a `makeSQL` bundle, reproducing the original `DBModel._delete`
- * text: `DELETE FROM <t> WHERE <cond>[ RETURNING …]`. Throws `DELETE requires
- * conditions` when the WHERE is empty (v1 anchor: WHERE mandatory — the .rs "delete
- * everything" behavior is NOT reproduced).
- */
-export function compileDelete(opts: {
-  dialect: Dialect;
-  tableName: string;
-  conditions: ConditionObject;
-  /** The DECLARED types of the columns `conditions` names — types a MySQL IN-list element (#376). */
-  columnTypes?: ColumnTypes;
-  returning?: string;
-}): MakeSQL {
-  const params: unknown[] = [];
-  const formatter = opts.dialect === 'postgres' ? formatterFor(opts.dialect) : undefined;
-  const whereClause = conditionsFor(opts.conditions, opts.dialect, opts.columnTypes).compile(params, formatter);
-  if (!whereClause) throw new Error('DELETE requires conditions');
-
-  let sql = `DELETE FROM ${opts.tableName} WHERE ${whereClause}`;
-  if (opts.returning) sql += ` RETURNING ${opts.returning}`;
-  return { sql, params };
-}
-
-// ============================================================================
-// DELETE batch (deleteMany) — a single DELETE keyed by the PK set: a single-column PK by the v1 IN-list
-// (compileDelete → DBConditions/conditionsFor), a composite PK by the composite membership predicate.
-// ============================================================================
-
-/**
- * Compile a `deleteMany` — delete the rows whose primary key is in a given SET of keys — as ONE
- * `makeSQL` DELETE component ({@link compileDelete}):
- *
- *  - a single-column PK: the v1 IN-list condition (`{ pk: [values] }` → PG `= ANY` / MySQL·SQLite
- *    JSON-subquery via `conditionsFor`);
- *  - a COMPOSITE PK: the key TUPLES matched as tuples, by the ONE composite membership predicate
- *    ({@link tupleInPredicate} — the text relations and declared `tupleIn` endpoints use). Matching each
- *    column on its own (`k1 IN (…) AND k2 IN (…)`) would delete the CROSS PRODUCT of the columns' values:
- *    (1,1) and (2,2) would also take (1,2) and (2,1) (#377).
- *
- * Every key must carry EVERY PK column: a key missing one throws, because dropping that column from the
- * WHERE would widen the DELETE to every row sharing the other columns — another tenant's rows (#377).
- * `columnTypes` are the PK columns' declared types (the MySQL key elements are read as them, #376).
- *
- * Returned as a list so the batch tx plan composes it like the other batch writes. An empty key set
- * yields NO components (nothing to delete).
- */
-export function compileDeleteMany(opts: {
-  dialect: Dialect;
-  tableName: string;
-  /** The PK column names (single or composite). */
-  keyColumns: string[];
-  /** The key-tuples to delete: each row maps every PK column → its value. */
-  keys: Record<string, unknown>[];
-  /** The DECLARED types of the PK columns — types a MySQL key element (#376). */
-  columnTypes?: ColumnTypes;
-  returning?: string;
-}): MakeSQL[] {
-  const { dialect, tableName, keyColumns, keys, columnTypes, returning } = opts;
-  if (keyColumns.length === 0) throw new Error('compileDeleteMany: keyColumns must be non-empty');
-  if (keys.length === 0) return [];
-  keys.forEach((key, i) => {
-    for (const c of keyColumns) {
-      if (key[c] === undefined) {
-        throw new Error(
-          `compileDeleteMany: key #${i} has no value for PK column '${c}' — every key must name every PK column ` +
-            `(${keyColumns.join(', ')}); without it the DELETE would match every row sharing the other columns`,
-        );
-      }
-    }
-  });
-
-  if (keyColumns.length === 1) {
-    // Single PK → ONE DELETE with a v1 IN-list condition (`{ pk: [values] }`).
-    const col = keyColumns[0];
-    const values = keys.map((k) => k[col]);
-    const conditions: ConditionObject = { [col]: values };
-    return [compileDelete({ dialect, tableName, conditions, columnTypes, returning })];
-  }
-
-  // Composite PK → ONE DELETE matching the key TUPLES. PostgreSQL binds one array per key column
-  // (`UNNEST(?::T1, ?::T2)`); its casts come from the declared types, else from these concrete keys
-  // (the deferred cast token resolved right here, as the render step would). MySQL/SQLite bind the
-  // tuples as ONE JSON array-of-tuples param.
-  const tuples = keys.map((k) => keyColumns.map((c) => k[c]));
-  let membership = tupleInPredicate(dialect, tableName, keyColumns, keyColumns.map((c) => columnTypes?.[c]));
-  let params: unknown[];
-  if (dialect === 'postgres') {
-    params = keyColumns.map((_, i) => tuples.map((t) => t[i]));
-    for (const column of params) membership = resolvePgArrayCast(membership, column as unknown[]);
-  } else {
-    params = [encodeJsonArrayParam(dialect, tuples)];
-  }
-  return [compileDelete({ dialect, tableName, conditions: { __raw__: [membership, params] }, returning })];
 }

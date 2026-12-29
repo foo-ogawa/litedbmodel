@@ -1,0 +1,335 @@
+id: CR-001
+level: L1
+name: Lowering and generation
+description: litedbmodel lowers what its decorators leave out, and BC generates the code of each language.
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-001-01, description: The code of each language is the output of BC., verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-24 02:02', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-24 02:09', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-24 11:41', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-24 12:36', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-002
+level: L1
+name: Lowering in memory
+description: The lowering from decorators may run in memory at build time, without writing TypeScript sources.
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-002-01, description: No lowered TypeScript source is part of the application sources., verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-24 11:31', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-24 12:37', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-003
+level: L1
+name: Generation by BC alone
+description: >-
+  Code generation is done by BC's command alone, and litedbmodel puts no layer of its own over the generated results, but for the
+  TypeScript code that makes the instances of a model from the rows, which litedbmodel writes when the code is generated.
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-003-01, description: The generated code is produced by the command of BC., verificationMethod: inspection}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-23 09:55', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-23 18:54', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-24 02:06', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: the exception of the TypeScript code that makes the instances'}
+confirmation: confirmed
+---
+id: CR-004
+level: L1
+name: Fixed runtime code
+description: >-
+  The runtime of litedbmodel consists of fixed code only and contains no generated code; the fixed file of the type of a value
+  (`WireValue`), which BC writes and no declaration of a user changes, is not counted as generated code.
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-004-01, description: The runtimes contain no code generated from declarations., verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-22 19:30', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-005
+level: L1
+name: litedbmodel concerns stay in litedbmodel
+description: Concerns specific to litedbmodel stay in litedbmodel and are not brought into BC.
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-005-01, description: BC holds no vocabulary or logic of litedbmodel., verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-26 04:38', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 01:31', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 01:33', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 15:34', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 15:39', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-006
+level: L1
+name: Benchmarks use transactions
+description: >-
+  The litedbmodel benchmark cases use transactions correctly and report the number of queries they issue.
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-006-01, description: Each benchmark case reports its number of queries., verificationMethod: analysis}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-24 01:18', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-24 01:20', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 20:21', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-007
+level: L1
+name: Changes verified on three databases
+description: A database-related change is verified on PostgreSQL, MySQL and SQLite.
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-007-01, description: The tests of a change run on the three databases., verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-23 10:17', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-23 21:18', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-23 21:21', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-008
+level: L1
+name: Benchmark operations outside the library
+description: >-
+  The benchmark operations are not part of litedbmodel but are declared from the standpoint of its user.
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-008-01, description: The benchmark declarations are outside the package sources., verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-24 11:35', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-24 11:36', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-24 11:37', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-009
+level: L1
+name: Benchmarks through the high-level API
+description: >-
+  The litedbmodel benchmark cases call the high-level API and generated code and write no SQL directly.
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-009-01, description: The litedbmodel cases of the benchmark contain no SQL text., verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-22 19:30', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 21:28', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 21:30', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 23:13', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-010
+level: L1
+name: Same benchmark conditions
+description: >-
+  The cross-language and cross-ORM benchmarks run under the same conditions, including record counts and runs.
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-010-01, description: Both benchmarks use the same record counts and runs., verificationMethod: analysis}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-07-28 00:12', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-28 15:38', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-07-28 16:04', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-011
+level: L1
+name: The hand-written baseline
+description: 'The performance baseline of litedbmodel is optimal hand-written code that uses the database driver directly, and that baseline also includes the validation and error handling required by the contract.'
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-011-01, description: 'The benchmark compares with hand-written code on the driver that does the same validation and error handling.', verificationMethod: review, evidence: [ssot/records/CR-011-01.md]}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 18:25', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-012
+level: L1
+name: Three benchmark layers
+description: 'Benchmarks are separated into three layers: Layer 1 for the generated code alone (CPU time, allocations, copies, complexity), Layer 2 for the integration with low-level libraries and data conversion, and Layer 3 for end-to-end performance including communication, the database and the driver.'
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-012-01, description: 'The benchmark reports the three layers separately.', verificationMethod: analysis}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 18:25', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-013
+level: L1
+name: Regressions in every layer
+description: 'Performance regressions are managed in all three layers, so that inefficiencies in lower layers are not overlooked even when top-layer performance improves.'
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-013-01, description: 'A regression in any layer fails the benchmark check.', verificationMethod: analysis}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 18:25', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-014
+level: L1
+name: Layer 1 evaluates zero-cost abstraction
+description: 'Layer 1 (the generated code alone) is the primary evaluation target for zero-cost abstraction.'
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-014-01, description: 'Zero-cost abstraction is judged on Layer 1 results.', verificationMethod: review}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 18:25', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-015
+level: L1
+name: Explaining a remaining gap
+description: 'When a performance gap against hand-written code remains, it is explained by distinguishing measurement error from processing required by the contract.'
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-015-01, description: 'Each remaining gap in the benchmark report has its explanation.', verificationMethod: review}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 18:25', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-016
+level: L1
+name: Boundary of database access
+description: 'The responsibility boundary of database access is maintained.'
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-016-01, description: 'Generated code reaches the database only through the leaves of litedbmodel, and `DBModel` only through its handler of the connections, in which the connection of a request and the middleware apply to every statement.', verificationMethod: review}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 21:15', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-12-25 12:54', note: one connection per database for a request}
+- {kind: record, ref: src/DBModel.ts@a93f47ca, note: 'lines 2960-2972, 3125, 3153, 3228: DBModel runs a statement on the pools of the runtime or through DBHandler'}
+- {kind: record, ref: src/DBHandler.ts@a93f47ca, note: 'lines 186-228: DBHandler calls the driver'}
+confirmation: confirmed
+---
+id: CR-017
+level: L1
+name: Common processing in one place
+description: 'Definitions of processing common to all languages are managed in one place as the single source of truth.'
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-017-01, description: 'Processing common to the languages is defined once.', verificationMethod: review, evidence: [ssot/records/CR-017-01.md]}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 21:15', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-018
+level: L1
+name: Behaviour fixed, implementation native
+description: 'Only processing results and behaviour are fixed through BC; while preserving that behaviour, each language uses its most efficient native implementation, and intermediate steps and data structures are not fixed.'
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-018-01, description: 'The behaviour of each language matches the shared results while each uses its own native implementation.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 21:15', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-019
+level: L1
+name: Function names are implementation specifications
+description: 'Concrete function names and the way functions are divided are managed as implementation specifications, not as principles.'
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-019-01, description: 'Names and divisions of functions appear in the design items, not in the requirements.', verificationMethod: review, evidence: [ssot/records/CR-019-01.md]}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-23 21:15', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-020
+level: L1
+name: Model definitions in source fix the types
+description: 'litedbmodel treats model definitions in source code, rather than a DSL, as the input that fixes types.'
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-020-01, description: 'The types of generated code come from the model classes in the source.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-12-22 00:16', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-021
+level: L1
+name: Known vulnerabilities stop a release
+description: >-
+  A known vulnerability in a dependency, in the lockfiles of the subdirectories too, is found by a check, and nothing is released with it.
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-021-01, description: 'A finding of the audit fails the check that the release runs.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: decision, ref: 'owner, 2026-08-06 15:13', note: statement of the owner}
+- {kind: decision, ref: 'owner, 2026-08-26 14:00', note: statement of the owner}
+confirmation: confirmed
+---
+id: CR-022
+level: L1
+name: Only checked releases, with one version
+description: >-
+  Only what passed the checks of format, types and dependencies is released, with one version for all five languages.
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-022-01, description: 'The checks run before a release, and every runtime has the version of the npm package.', verificationMethod: test}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
+- {kind: record, ref: RELEASING.md@a93f47ca, note: 'lines 44-53'}
+- {kind: record, ref: CHANGELOG.md@a93f47ca, note: 'line 868'}
+confirmation: confirmed
+---
+id: CR-023
+level: L1
+name: Supported Node.js versions
+description: >-
+  litedbmodel runs on Node.js 22 or later.
+type: constraint
+priority: must
+acceptanceCriteria:
+- {id: CR-023-01, description: 'The package declares Node.js 22 as its lowest version.', verificationMethod: inspection}
+basis:
+- {kind: decision, ref: 'owner, 2026-12-27 11:4x', note: the lowest version is raised from 18 to 22}
+confirmation: confirmed

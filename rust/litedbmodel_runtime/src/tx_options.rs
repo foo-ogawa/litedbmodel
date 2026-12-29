@@ -6,14 +6,14 @@
 //! This is the rust mirror of the Phase B **API REFERENCE** (`tx-options.ts`, #81): the option
 //! field names + defaults, guard-error semantics, isolation-level→SQL mapping per dialect,
 //! retryable-error classification, and retry-loop policy all match that contract exactly. It is
-//! dialect-neutral and driver-agnostic on purpose: [`crate::exec_context::transaction`] consumes it;
+//! dialect-neutral and driver-agnostic on purpose: [`crate::seam::transaction`] consumes it;
 //! nothing here touches a connection. It layers the options/guards/retry/isolation on top of the
-//! Phase A [`crate::exec_context::ExecutionContext`] + owned-connection ownership
-//! ([`crate::exec_context::with_transaction_decided`]); it does NOT re-implement connection
+//! Phase A [`crate::seam::ExecutionContext`] + owned-connection ownership
+//! ([`crate::seam::with_transaction_decided`]); it does NOT re-implement connection
 //! ownership. It mirrors v1 `litedbmodel.rs` `transaction_with_options` (`handler.rs:216`) + the v1
 //! `TransactionOptions` (`types.rs:299`) + the write=tx guard (`model.rs:1045`) but on the SCP seam.
 
-use crate::errors::SqlFailure;
+use crate::errors::{failure_of_db_code, SqlError, SqlFailure};
 
 // ── Isolation level (the portable enum + per-dialect SQL) ─────────────────────
 
@@ -21,6 +21,7 @@ use crate::errors::SqlFailure;
 /// READ UNCOMMITTED is deliberately NOT offered — neither PG (which silently upgrades it to READ
 /// COMMITTED) nor a correctness-minded default wants it, and omitting it keeps the ports' enum
 /// identical. The value maps to the canonical SQL phrase via [`IsolationLevel::phrase`].
+// @implements TX-10-1
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IsolationLevel {
     /// `READ COMMITTED` — a statement sees rows committed before it began (no dirty reads).
@@ -31,8 +32,10 @@ pub enum IsolationLevel {
     Serializable,
 }
 
+// @implements TX-10-1
 impl IsolationLevel {
     /// The canonical SQL phrase for this level (e.g. `SERIALIZABLE`). Mirrors `isolationPhrase`.
+    // @implements TX-10-1
     pub fn phrase(self) -> &'static str {
         match self {
             IsolationLevel::ReadCommitted => "READ COMMITTED",
@@ -43,6 +46,7 @@ impl IsolationLevel {
 }
 
 /// The dialect a tx runs against (the isolation-SQL is per-dialect). Mirrors the makeSQL `Dialect`.
+// @implements TX-10-1
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
     Postgres,
@@ -50,8 +54,10 @@ pub enum Dialect {
     Sqlite,
 }
 
+// @implements TX-10-1
 impl Dialect {
     /// Parse the dialect name the bundle carries (fail-closed on an unknown value).
+    // @implements TX-10-1
     pub fn parse(name: &str) -> Result<Dialect, SqlFailure> {
         match name {
             "postgres" => Ok(Dialect::Postgres),
@@ -62,50 +68,8 @@ impl Dialect {
     }
 }
 
-/// The tx-start statements for `dialect` at `isolation` (in issue order). Per-dialect because the
-/// three engines express per-transaction isolation DIFFERENTLY (mirror `beginStatements`):
-///
-///   - **postgres**: `BEGIN ISOLATION LEVEL <phrase>` — one statement, the level rides the BEGIN.
-///   - **mysql**: `SET TRANSACTION ISOLATION LEVEL <phrase>` MUST precede `BEGIN` (it scopes the
-///     very NEXT transaction only), so this returns TWO statements: the SET, then a bare `BEGIN`.
-///   - **sqlite**: SQLite has NO per-transaction isolation-level knob — its isolation is a
-///     process/PRAGMA property (`journal_mode=WAL` for snapshot reads), NOT a `BEGIN` clause. So an
-///     isolation request on SQLite is a HARD ERROR here (we do NOT silently drop it — that would
-///     fake honoring the level). Absent `isolation` SQLite emits a bare `BEGIN`.
-///
-/// With no `isolation`, every dialect emits a single bare `BEGIN` (the Phase A behavior).
-///
-/// NB: the actual `BEGIN` is issued by the driver's [`crate::driver::Driver::begin_tx`] (which owns
-/// the connection). So this returns the PRELUDE statements to run on the owned connection BEFORE the
-/// tx body — for PG the isolation-aware BEGIN REPLACES the plain BEGIN, for MySQL the SET precedes
-/// the plain BEGIN. The runtime uses [`isolation_prelude`] (the driver-facing split) to bridge the
-/// two; [`begin_statements`] is retained as the TS-parity / conformance-facing SQL-text form.
-pub fn begin_statements(
-    dialect: Dialect,
-    isolation: Option<IsolationLevel>,
-) -> Result<Vec<String>, SqlFailure> {
-    let Some(level) = isolation else {
-        return Ok(vec!["BEGIN".to_string()]);
-    };
-    let phrase = level.phrase();
-    match dialect {
-        Dialect::Postgres => Ok(vec![format!("BEGIN ISOLATION LEVEL {phrase}")]),
-        // The SET scopes ONLY the next tx; it must be issued before BEGIN, on the SAME connection.
-        Dialect::Mysql => Ok(vec![
-            format!("SET TRANSACTION ISOLATION LEVEL {phrase}"),
-            "BEGIN".to_string(),
-        ]),
-        Dialect::Sqlite => Err(tx_failure(&format!(
-            "scp tx: SQLite does not support a per-transaction isolation level ('{phrase}'). \
-             SQLite isolation is a connection/PRAGMA property (e.g. journal_mode=WAL for snapshot \
-             reads), not a BEGIN clause — set it on the connection, and omit \
-             TransactionOptions.isolation for SQLite."
-        ))),
-    }
-}
-
 /// The isolation prelude split into (before-BEGIN, after-BEGIN) statements the driver runs around
-/// its own `BEGIN` (Phase B / #82). This is the DRIVER-facing form of [`begin_statements`]: because
+/// its own `BEGIN` (Phase B / #82): because
 /// each driver's [`crate::driver::Driver::begin_tx`] issues the plain `BEGIN` itself, the isolation
 /// SET is delivered as prelude statements it runs BEFORE (MySQL — the SET scopes the next tx) or
 /// AFTER (Postgres — the SET is valid as the first in-tx statement) that `BEGIN`.
@@ -115,6 +79,7 @@ pub fn begin_statements(
 ///   - **sqlite** with isolation: a HARD ERROR (no per-tx level); no isolation ⇒ both empty.
 ///
 /// No isolation ⇒ `([], [])` for every dialect (the Phase A bare `BEGIN`, byte-identical).
+// @implements TX-10-1
 pub fn isolation_prelude(
     dialect: Dialect,
     isolation: Option<IsolationLevel>,
@@ -141,9 +106,10 @@ pub fn isolation_prelude(
 /// Options for a transaction (the Phase B contract; mirrors v1 `TransactionOptions` in `types.rs`
 /// plus the new `isolation`, and the TS `TransactionOptions`). Every field has a stable default via
 /// [`TransactionOptions::default`]; the field names + defaults match the other ports EXACTLY.
+// @implements TX-10, TX-10-1, API-1
 #[derive(Debug, Clone)]
 pub struct TransactionOptions {
-    /// Per-transaction isolation level. Issued via [`begin_statements`] on the tx-owned connection
+    /// Per-transaction isolation level. Issued via [`isolation_prelude`] on the tx-owned connection
     /// (PG: on BEGIN; MySQL: a preceding SET). `None` ⇒ the engine default. SQLite has no per-tx
     /// level ⇒ passing this on SQLite is an error.
     pub isolation: Option<IsolationLevel>,
@@ -157,25 +123,19 @@ pub struct TransactionOptions {
     /// and its result is returned, but NO change is committed. A body error still ROLLBACKs +
     /// re-raises as usual. Default false.
     pub rollback_only: bool,
-    /// Override the GLOBAL writer-after-transaction setting FOR THIS TRANSACTION (mirror the TS
-    /// `TransactionOptions.useWriterAfterTransaction`; v1 parity — `DBModel.transaction` :3103).
-    ///
-    /// `false` means this transaction's COMMIT does NOT arm writer-stickiness: the reads that follow
-    /// go straight back to the reader pool instead of being pinned to the writer for
-    /// `writer_sticky_duration`. Use it for a transaction whose writes nobody reads back.
-    ///
-    /// `true` (the default) ⇒ the GLOBAL setting decides, exactly as before: the arming call lands on
-    /// the ctx's [`crate::connection_routing::WriterStickyClock`], which is itself disabled when the
-    /// deployment configured `use_writer_after_transaction: false`. So a per-tx `true` cannot switch
-    /// stickiness ON against a global `false` (mirror v1 `_shouldUseWriterSticky` :487).
-    pub use_writer_after_transaction: bool,
+    /// The connection the transaction runs on, instead of taking one ([`crate::DBModel::acquire_connection`]). The
+    /// transaction does not release it. A connection error on it is not retried, and a deadlock is retried on the same
+    /// connection. Inside a transaction it is the connection of that transaction, or a failure.
+    pub connection: Option<crate::AcquiredConnection>,
 }
 
+// @implements TX-10
 impl Default for TransactionOptions {
     /// The Phase B defaults (mirror TS `resolveTxOptions`: retryOnError=true, retryLimit=3,
     /// retryDuration=200). NB: this DIFFERS from the v1 `.rs` `TransactionOptions::default`
     /// (`retry_on_error=false`, `retry_duration_ms=100`) — the v2 Phase B contract (`tx-options.ts`)
     /// is the SSoT the 5 ports mirror, and it defaults retry ON with a 200ms base.
+    // @implements TX-10
     fn default() -> Self {
         TransactionOptions {
             isolation: None,
@@ -183,7 +143,7 @@ impl Default for TransactionOptions {
             retry_limit: 3,
             retry_duration_ms: 200,
             rollback_only: false,
-            use_writer_after_transaction: true,
+            connection: None,
         }
     }
 }
@@ -191,30 +151,26 @@ impl Default for TransactionOptions {
 // ── Retryable-error classification (per dialect) ──────────────────────────────
 
 /// Is `error` a RETRYABLE transaction failure — a deadlock, a serialization failure, or a broken
-/// connection — for which re-running the whole transaction can succeed? Classification is by the
-/// driver's stable error CODE first (PG `SQLSTATE`, MySQL `errno`), with the v1 message substrings
-/// as a fallback (mirrors TS `isRetryableTxError`). A data conflict (unique/FK/check) is NOT
-/// retryable — re-running would fail identically.
+/// connection — for which re-running the whole transaction can succeed? A failure the database gave a
+/// number ([`SqlFailure::db_code`]: PG `SQLSTATE`, MySQL `errno`) is decided by that number only; the v1
+/// message substrings decide only a failure without one (mirrors TS `isRetryableTxError`). A data
+/// conflict (unique/FK/check) is NOT retryable — re-running would fail identically.
 ///
-/// Codes (per dialect), carried in the [`SqlFailure::message`] (the live drivers embed the driver
-/// error text, which includes the SQLSTATE / errno):
+/// Codes (per dialect):
 ///   - **postgres** SQLSTATE: `40001` serialization_failure, `40P01` deadlock_detected.
 ///   - **mysql** errno: `1213` ER_LOCK_DEADLOCK, `1205` ER_LOCK_WAIT_TIMEOUT.
 ///   - **connection errors** (either dialect): a dropped/reset/refused connection is retryable
 ///     (reconnect on the next attempt) — [`is_connection_error`].
+// @implements TX-14, TX-1
 pub fn is_retryable_tx_error(error: &SqlFailure) -> bool {
     if is_connection_error(error) {
         return true;
     }
+    if let Some(code) = error.db_code() {
+        return failure_of_db_code(&code) == Some("retryable");
+    }
+    // A failure without a number: the v1 message substrings (driver-version-independent phrasing).
     let m = &error.message;
-    // PG SQLSTATE / MySQL errno appear in the driver error text the live drivers embed.
-    if m.contains("40001") || m.contains("40P01") {
-        return true; // serialization_failure / deadlock_detected
-    }
-    if m.contains("1213") || m.contains("1205") {
-        return true; // ER_LOCK_DEADLOCK / ER_LOCK_WAIT_TIMEOUT
-    }
-    // Fallback: the v1 message substrings (driver-version-independent phrasing).
     m.contains("The transaction might succeed if retried")
         || m.contains("try restarting transaction")
         || m.contains("could not serialize access due to concurrent update")
@@ -224,10 +180,21 @@ pub fn is_retryable_tx_error(error: &SqlFailure) -> bool {
         || m.contains("Lock wait timeout exceeded")
 }
 
-/// Is `error` a broken/stale connection (retryable via reconnect)? A message/-code heuristic
-/// matching `src/connection-errors.ts` (`isConnectionError`) — a dropped/reset/refused connection
-/// on the next attempt reconnects on a fresh pooled connection.
-pub fn is_connection_error(error: &SqlFailure) -> bool {
+/// Is `error` a broken/stale connection (retryable via reconnect)? A failure the database gave a number
+/// ([`SqlFailure::db_code`]) is decided by the number (PG SQLSTATE 57P01 admin_shutdown: the server ended
+/// this connection — pg_terminate_backend, a shutdown, a failover — and answers the statement in flight
+/// with it before closing); one without a number by a message/-code heuristic matching
+/// `src/connection-errors.ts` (`isConnectionError`) — a dropped/reset/refused connection on the next
+/// attempt reconnects on a fresh pooled connection. The failure of a generated function or of a transaction is read by its
+/// causes.
+// @implements TX-8, TX-8-1, TX-14, API-1
+pub fn is_connection_error<E: SqlError>(error: &E) -> bool {
+    let Some(error) = error.sql_failure() else {
+        return false;
+    };
+    if let Some(code) = error.db_code() {
+        return failure_of_db_code(&code) == Some("connection");
+    }
     let m = &error.message;
     m.contains("Connection terminated")
         || m.contains("Client has encountered a connection error")
@@ -244,10 +211,6 @@ pub fn is_connection_error(error: &SqlFailure) -> bool {
         // sqlx's I/O failure (`sqlx::Error::Io`): what the MySQL driver reports when the server's end
         // of the connection is gone (EOF, reset, broken pipe).
         || m.contains("error communicating with database")
-        // PG SQLSTATE 57P01 admin_shutdown: the server ended this connection (pg_terminate_backend, a
-        // shutdown, a failover) and answers the statement in flight with it before closing. The PG
-        // driver embeds the SQLSTATE in the failure (`livedb.rs` `pg_err`).
-        || m.contains("SQLSTATE 57P01")
 }
 
 // ── write=tx guards (mirror v1 `create`/`update`/… guard, model.rs:1045) ───────
@@ -255,27 +218,64 @@ pub fn is_connection_error(error: &SqlFailure) -> bool {
 /// The write=tx guard error: a write issued OUTSIDE a `transaction()` boundary. Mirrors v1
 /// `Error::WriteOutsideTransaction` (`error.rs:25`) + the TS `WriteOutsideTransactionError`. A
 /// [`SqlFailure`] with `kind = "write_outside_transaction"` so the runtime surfaces it uniformly.
+// @implements TX-9
 pub fn write_outside_transaction(operation: &str, model: Option<&str>) -> SqlFailure {
-    let model = model.unwrap_or("");
+    let on = model.map_or(String::new(), |model| format!(" on {model}"));
     SqlFailure {
+        wrapped: None,
         kind: "write_outside_transaction".into(),
         policy: "fail".into(),
         sqlite_code: None,
-        message: format!("Write operation \"{operation}\" on {model} requires a transaction"),
+        message: format!(
+            "Write operation \"{operation}\"{on} requires a transaction. {USE_TRANSACTION}"
+        ),
+    }
+}
+
+const USE_TRANSACTION: &str = "Use DBModel::transaction to wrap write operations.";
+
+/// [`write_outside_transaction`] for a write issued after the transaction function ended its transaction with a COMMIT or a
+/// ROLLBACK of its own.
+// @implements TX-9
+pub(crate) fn write_after_own_end(operation: &str) -> SqlFailure {
+    let mut failure = write_outside_transaction(operation, None);
+    failure.message = failure.message.replace(
+        USE_TRANSACTION,
+        &format!("The function ended its transaction with a COMMIT or a ROLLBACK of its own: open another one. {USE_TRANSACTION}"),
+    );
+    failure
+}
+
+/// A statement issued OUTSIDE a request scope: SQL runs only inside one, so that the requests of a
+/// process do not share a connection by accident and each keeps its own. Mirrors the TS
+/// `SqlOutsideScopeError`. A [`SqlFailure`] with `kind = "sql_outside_scope"`. The message names the one
+/// line to add: `Middleware::run(|| …)` around the work of a batch or a worker, or
+/// `.layer(LiteDBModelLayer::new())` on the web server.
+// @implements REQ-1
+pub fn sql_outside_scope_error() -> SqlFailure {
+    SqlFailure {
+        wrapped: None,
+        kind: "sql_outside_scope".into(),
+        policy: "fail".into(),
+        sqlite_code: None,
+        message: "litedbmodel: SQL outside a request scope — wrap the work in Middleware::run(|| …) \
+                  (batch, worker), or add .layer(LiteDBModelLayer::new()) to the web server and run \
+                  its SQL through web::blocking"
+            .into(),
     }
 }
 
 /// The write=tx guard error: a write issued in a READ-ONLY scope. Mirrors v1
 /// `Error::WriteInReadOnlyContext` (`error.rs:28`) + the TS `WriteInReadOnlyContextError`.
+// @implements RW-3
 pub fn write_in_read_only(operation: &str, model: Option<&str>) -> SqlFailure {
-    let model = model.unwrap_or("");
+    let on = model.map_or(String::new(), |model| format!(" on {model}"));
     SqlFailure {
+        wrapped: None,
         kind: "write_in_read_only_context".into(),
         policy: "fail".into(),
         sqlite_code: None,
-        message: format!(
-            "Write operation \"{operation}\" on {model} is not allowed in read-only context"
-        ),
+        message: format!("Write operation \"{operation}\"{on} is not allowed in read-only context"),
     }
 }
 
@@ -284,9 +284,10 @@ pub fn write_in_read_only(operation: &str, model: Option<&str>) -> SqlFailure {
 /// NO active transaction → [`write_outside_transaction`]. Called at every write ENTRY BEFORE any
 /// SQL. The order matches v1: read-only is checked FIRST (the more specific rejection).
 ///
-/// `in_transaction` / `read_only` come from the CALLER's [`crate::exec_context::ExecutionContext`]
+/// `in_transaction` / `read_only` come from the CALLER's [`crate::seam::ExecutionContext`]
 /// (the explicit-ctx analogue of the TS async-local markers): a write inside `transaction()` runs
 /// with a tx-scoped ctx (`in_transaction = true`), a bare write with a base ctx (`false`).
+// @implements TX-9, RW-3
 pub fn check_write_allowed(
     operation: &str,
     model: Option<&str>,
@@ -303,8 +304,10 @@ pub fn check_write_allowed(
 }
 
 /// A plain tx-layer [`SqlFailure`] (unknown dialect / unsupported isolation).
+// @implements TX-10-1
 fn tx_failure(message: &str) -> SqlFailure {
     SqlFailure {
+        wrapped: None,
         kind: "driver_error".into(),
         policy: "fail".into(),
         sqlite_code: None,
@@ -318,6 +321,7 @@ fn tx_failure(message: &str) -> SqlFailure {
 mod tests {
     use super::*;
 
+    // @verifies TX-10
     #[test]
     fn defaults_match_the_phase_b_contract() {
         let o = TransactionOptions::default();
@@ -328,41 +332,19 @@ mod tests {
         assert!(o.isolation.is_none());
     }
 
-    #[test]
-    fn begin_statements_per_dialect() {
-        assert_eq!(
-            begin_statements(Dialect::Postgres, None).unwrap(),
-            vec!["BEGIN".to_string()]
-        );
-        assert_eq!(
-            begin_statements(Dialect::Postgres, Some(IsolationLevel::Serializable)).unwrap(),
-            vec!["BEGIN ISOLATION LEVEL SERIALIZABLE".to_string()]
-        );
-        assert_eq!(
-            begin_statements(Dialect::Mysql, Some(IsolationLevel::RepeatableRead)).unwrap(),
-            vec![
-                "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ".to_string(),
-                "BEGIN".to_string(),
-            ]
-        );
-        assert_eq!(
-            begin_statements(Dialect::Mysql, None).unwrap(),
-            vec!["BEGIN".to_string()]
-        );
-    }
-
+    // @verifies TX-10-1
     #[test]
     fn sqlite_isolation_is_a_hard_error() {
-        assert!(begin_statements(Dialect::Sqlite, Some(IsolationLevel::Serializable)).is_err());
-        // …but a bare BEGIN with no isolation is fine (the Phase A path).
+        assert!(isolation_prelude(Dialect::Sqlite, Some(IsolationLevel::Serializable)).is_err());
         assert_eq!(
-            begin_statements(Dialect::Sqlite, None).unwrap(),
-            vec!["BEGIN".to_string()]
+            isolation_prelude(Dialect::Sqlite, None).unwrap(),
+            (vec![], vec![])
         );
     }
 
     fn err(msg: &str) -> SqlFailure {
         SqlFailure {
+            wrapped: None,
             kind: "driver_error".into(),
             policy: "fail".into(),
             sqlite_code: None,
@@ -370,6 +352,7 @@ mod tests {
         }
     }
 
+    // @verifies TX-14
     #[test]
     fn retryable_classification() {
         // PG serialization / deadlock (SQLSTATE in the message).
@@ -395,6 +378,22 @@ mod tests {
         assert!(!is_retryable_tx_error(&err("some unrelated driver error")));
     }
 
+    /// A failure without a number is decided by the phrasing of its text, never by the digits in it.
+    // @verifies TX-14
+    #[test]
+    fn a_failure_without_a_number_is_not_retried_for_the_digits_in_its_text() {
+        for m in [
+            "Duplicate entry '1213' for key 'users.code'",
+            "Duplicate entry '1205' for key 'users.code'",
+            "value 40001 is out of range",
+            "no row with code 40P01",
+            "no row with code SQLSTATE 57P01",
+        ] {
+            assert!(!is_retryable_tx_error(&err(m)), "{m}");
+        }
+    }
+
+    // @verifies RW-3, TX-9
     #[test]
     fn guard_order_read_only_first() {
         // Read-only is rejected FIRST (more specific), even with no active tx.

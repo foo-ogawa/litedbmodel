@@ -6,7 +6,7 @@
 function formatLocalDate(d: Date): string;
 ```
 
-Defined in: [TypeCast.ts:306](https://github.com/foo-ogawa/litedbmodel/blob/main/src/TypeCast.ts#L306)
+Defined in: [TypeCast.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/TypeCast.ts)
 
 Format Date as YYYY-MM-DD using local time components
 
@@ -20,3 +20,7 @@ Format Date as YYYY-MM-DD using local time components
 
 `string`
 
+
+<!--@embedoc:api_examples name="formatLocalDate"-->
+<!-- no example -->
+<!--@embedoc:end-->

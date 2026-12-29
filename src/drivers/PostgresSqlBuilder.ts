@@ -9,15 +9,15 @@ import type {
   SqlBuilder,
   InsertBuildOptions,
   UpdateManyBuildOptions,
-  PkeyMatchOptions,
-  PkeyMatch,
   SqlBuildResult,
 } from './types';
-import { selectByPkeys, takeScope } from './types';
-import { castToJson, pgArrayLiteral } from './PostgresHelper';
-import { castsWrittenValue, columnParam, inferPgType, isDatetimeArray, pgAnyOf, pgDatetimeArrayFromJson, pgUnnestArray } from './pg-array-param';
+import { takeScope, writtenSql } from './types';
+import { assertOneValue } from '../one-value';
+import { castToJson, formatSqlCast, pgArrayLiteral } from './PostgresHelper';
+import { castsWrittenValue, inferPgType, isDatetimeArray, pgColumnFromJson, pgUnnestArray } from './pg-array-param';
 import { DBToken } from '../DBValues';
-import { formatUTCDate } from '../TypeCast';
+import { columnList, textOf, type StatementList, type StatementShape } from './statement-shape';
+import { listColumnJson } from '../scp/makesql/json-array';
 
 // ============================================
 // PostgreSQL Type Cast Implementation
@@ -26,6 +26,7 @@ import { formatUTCDate } from '../TypeCast';
 /**
  * PostgreSQL type cast implementation
  */
+// @implements COL-6, COL-2
 export const postgresTypeCast: DriverTypeCast = {
   driverName: 'postgres',
 
@@ -69,14 +70,6 @@ export const postgresTypeCast: DriverTypeCast = {
   serializeDatetime(val: Date): string {
     return val.toISOString();
   },
-
-  /**
-   * PostgreSQL: serialize to UTC date string (YYYY-MM-DD)
-   * Uses UTC components to avoid timezone-related date shifts
-   */
-  serializeDate(val: Date): string {
-    return formatUTCDate(val);
-  },
 };
 
 // ============================================
@@ -86,20 +79,27 @@ export const postgresTypeCast: DriverTypeCast = {
 /**
  * Get element type from PostgreSQL array type (e.g., 'int[]' -> 'int')
  */
+// @implements SQL-2
 function getArrayElementType(arrayType: string): string {
   if (!arrayType.endsWith('[]')) return arrayType;
   return arrayType.slice(0, -2);
 }
 
+/** The type of a list of base64 texts whose column is bytes: the values the generated code writes to one. */
+// @implements GEN-12-5
+export const PG_BASE64 = 'base64';
+
 /**
  * Build SQL expression to convert JSON text to target PostgreSQL type.
  * Handles NULL and empty array values gracefully.
  */
+// @implements SQL-2
 function buildJsonToTypeExpr(colRef: string, pgType: string, table: string, column: string): string {
   if (pgType === 'jsonb' || pgType === 'json') {
     return `${colRef}::${pgType}`;
   }
-  if (isDatetimeArray(pgType)) return pgDatetimeArrayFromJson(colRef, table, column);
+  if (pgType === PG_BASE64) return `decode(${colRef}, 'base64')`;
+  if (isDatetimeArray(pgType)) return pgColumnFromJson(colRef, table, column);
   if (pgType.endsWith('[]')) {
     const elemType = getArrayElementType(pgType);
     // Use CASE to handle NULL values (jsonb_array_elements_text fails on NULL)
@@ -109,10 +109,27 @@ function buildJsonToTypeExpr(colRef: string, pgType: string, table: string, colu
   return colRef;
 }
 
+/** A byte string has no place in an array parameter (SQL-2): it is bound by itself. */
+// @implements SQL-2
+function isBytes(v: unknown): boolean {
+  return v instanceof Uint8Array;
+}
+
+/**
+ * The values of one column in the rows of a statement: beside bytes, a text or any other value is the bytes of its UTF-8. As a
+ * text PostgreSQL would read it as a `bytea` is written, where `\` begins an escape, and take other bytes.
+ */
+// @implements SQL-2
+export function besideBytes(values: readonly unknown[]): readonly unknown[] {
+  if (!values.some(isBytes)) return values;
+  return values.map((v) => (v === null || v === undefined || isBytes(v) || v instanceof DBToken ? v : Buffer.from(String(v))));
+}
+
 /**
  * Whether no record gives the column a value. With no declared type there is then nothing to infer one from, so
  * the statement writes `NULL`, which takes the type of the column.
  */
+// @implements SQL-2
 function isAllNull(records: readonly Record<string, unknown>[], column: string, sqlCast: string | undefined): boolean {
   return sqlCast === undefined && records.every((r) => r[column] === null || r[column] === undefined);
 }
@@ -121,13 +138,19 @@ function isAllNull(records: readonly Record<string, unknown>[], column: string, 
 // PostgreSQL SQL Builder
 // ============================================
 
+/** The values of one column are one array: PostgreSQL would spread a list among them into the other rows. */
+// @implements SEC-1, SQL-2
+function assertNoList(values: readonly unknown[], column: string): void {
+  for (const value of values) assertOneValue(Array.isArray(value) ? value : null, column);
+}
+
 /**
  * PostgreSQL SQL Builder implementation
  */
-export const postgresSqlBuilder: SqlBuilder = {
+// @implements SQL-2, CRUD-5, CRUD-6, COND-6, MODEL-3
+export const postgresSqlBuilder: SqlBuilder & { buildUpdateMany(options: UpdateManyBuildOptions): SqlBuildResult } = {
   driverType: 'postgres',
   typeCast: postgresTypeCast,
-  supportsReturning: true,
 
   buildInsert(options: InsertBuildOptions): SqlBuildResult {
     const {
@@ -140,17 +163,18 @@ export const postgresSqlBuilder: SqlBuilder = {
       onConflictIgnore,
       onConflictUpdate,
       returning,
+      made,
     } = options;
 
     const params: unknown[] = [];
 
-    // Use UNNEST for batch INSERT (2+ records)
-    if (records.length > 1) {
+    if (options.batch ?? records.length > 1) {
+      const listed = made === undefined ? columns : columns.filter((c) => !made.has(c));
       const unnestArrays: string[] = [];
       const selectExprs: string[] = [];
-      let hasDBToken = false;
+      let byValue = false;
 
-      for (const col of columns) {
+      for (const col of listed) {
         const sqlCast = sqlCastMap.get(col);
         // Find first non-null value to infer type
         let pgType = sqlCast;
@@ -158,13 +182,13 @@ export const postgresSqlBuilder: SqlBuilder = {
         pgType = pgType || 'text';
 
         const isArrayType = pgType.endsWith('[]') && pgType !== 'jsonb' && pgType !== 'json';
-        const isJsonType = pgType === 'jsonb' || pgType === 'json';
+        const isJsonType = pgType === 'jsonb' || pgType === 'json' || pgType === PG_BASE64;
 
         // Collect values for this column
         const colValues = records.map((r, idx) => {
           const serializedVal = r[col];
-          if (serializedVal instanceof DBToken) {
-            hasDBToken = true;
+          if (serializedVal instanceof DBToken || isBytes(serializedVal)) {
+            byValue = true;
             return serializedVal;
           }
 
@@ -172,16 +196,19 @@ export const postgresSqlBuilder: SqlBuilder = {
             // Array types: use raw value and JSON.stringify
             const rawVal = rawRecords?.[idx]?.[col];
             if (rawVal === null || rawVal === undefined) return null;
-            return JSON.stringify(rawVal);
+            return listColumnJson('postgres', rawVal);
           }
 
-          // JSON and scalar types: use serialized value as-is, but a list no type was declared for
-          return isJsonType && Array.isArray(serializedVal) ? JSON.stringify(serializedVal) : serializedVal;
+          // A list of a column read as JSON from its values (a column of no declared type) goes as its text, as updateMany sends it
+          if (isJsonType && Array.isArray(serializedVal)) return JSON.stringify(serializedVal);
+          // JSON and scalar types: use serialized value as-is
+          return serializedVal;
         });
 
-        if (hasDBToken) break;
+        if (byValue) break;
+        if (!isArrayType && !isJsonType) assertNoList(colValues, col);
 
-        params.push(columnParam(col, colValues));
+        params.push(colValues);
 
         // Array types: pass as text[] and convert via jsonb_array_elements_text
         // JSON types: pass as text[] and cast to jsonb
@@ -191,50 +218,49 @@ export const postgresSqlBuilder: SqlBuilder = {
           selectExprs.push(buildJsonToTypeExpr(`v.${col}`, pgType, tableName, col));
         } else if (isJsonType) {
           unnestArrays.push(`?::text[]`);
-          selectExprs.push(`v.${col}::${pgType}`);
+          selectExprs.push(buildJsonToTypeExpr(`v.${col}`, pgType, tableName, col));
         } else {
           unnestArrays.push(pgUnnestArray(`${pgType}[]`, tableName, col));
           selectExprs.push(isAllNull(records, col, sqlCast) ? 'NULL' : `v.${col}`);
         }
       }
 
-      // If no DBToken, use UNNEST
-      if (!hasDBToken) {
-        let sql = `INSERT INTO ${tableName} (${columns.join(', ')}) ` +
-              `SELECT ${selectExprs.join(', ')} ` +
-              `FROM UNNEST(${unnestArrays.join(', ')}) AS v(${columns.join(', ')})`;
-
-        // Handle ON CONFLICT
-        if (onConflict) {
-          sql += ` ON CONFLICT (${onConflict.join(', ')})`;
-          if (onConflictIgnore) {
-            sql += ' DO NOTHING';
-          } else if (onConflictUpdate) {
-            const updateCols = onConflictUpdate === 'all' ? columns : onConflictUpdate;
-            const updateClauses = updateCols.map(c => `${c} = EXCLUDED.${c}`);
-            sql += ` DO UPDATE SET ${updateClauses.join(', ')}`;
-          }
-        }
-
-        if (returning) {
-          sql += ` RETURNING ${returning}`;
-        }
-
-        return { sql, params };
+      // With no value of its own form, use UNNEST
+      if (!byValue) {
+        const returned = returning ? ` RETURNING ${returning}` : '';
+        const assign = (c: string): string => `${c} = EXCLUDED.${c}`;
+        const target = onConflict ? ` ON CONFLICT (${onConflict.join(', ')})` : '';
+        const conflict: StatementList = onConflict && !onConflictIgnore && onConflictUpdate
+          ? onConflictUpdate === 'all'
+            ? { ...columnList(columns, assign, returned), lead: `${target} DO UPDATE SET ` }
+            : { lead: `${target} DO UPDATE SET `, join: ', ', items: onConflictUpdate.map((c) => ({ sql: assign(c) })), tail: returned }
+          : { lead: '', join: '', items: [], tail: target + (onConflict && onConflictIgnore ? ' DO NOTHING' : '') + returned };
+        const shape: StatementShape = {
+          head: `INSERT INTO ${tableName} (`,
+          lists: [
+            columnList(columns, (c) => c, ') SELECT '),
+            { lead: '', join: ', ', items: columns.map((column) => made?.get(column) ?? { sql: selectExprs[listed.indexOf(column)], column }), tail: ' FROM UNNEST(' },
+            { lead: '', join: ', ', items: listed.map((column, i) => ({ sql: unnestArrays[i], params: [params[i]], column })), tail: ') AS v(' },
+            columnList(listed, (c) => c, ')'),
+            conflict,
+          ],
+        };
+        return { ...textOf(shape), shape };
       }
 
-      // Fall through to VALUES clause (DBToken detected)
+      // Fall through to VALUES clause
       params.length = 0;
     }
 
-    // Single record or DBToken fallback: Use VALUES clause
+    // Single record, or SQL values or byte strings: Use VALUES clause
     const valueRows: string[] = [];
-    for (const record of records) {
+    const values = records.length > 1 ? new Map(columns.map((col) => [col, besideBytes(records.map((r) => r[col]))])) : undefined;
+    for (const [row, record] of records.entries()) {
       const rowValues: string[] = [];
       for (const col of columns) {
-        const val = record[col];
+        const val = values === undefined ? record[col] : values.get(col)![row];
         if (val instanceof DBToken) {
-          rowValues.push(val.compile(params));
+          rowValues.push(val.compile(params, undefined, formatSqlCast));
         } else {
           params.push(val);
           const sqlCast = sqlCastMap.get(col);
@@ -284,7 +310,8 @@ export const postgresSqlBuilder: SqlBuilder = {
     } = options;
 
     const params: unknown[] = [];
-    const allColumns = [...keyColumns, ...updateColumns];
+    const written = writtenSql(records, updateColumns, keyColumns, 't', formatSqlCast);
+    const allColumns = [...keyColumns, ...updateColumns.filter((c) => written.get(c)?.all !== true)];
     
     // Collect skip flags needed
     const skipColumnsNeeded = new Set<string>();
@@ -300,15 +327,14 @@ export const postgresSqlBuilder: SqlBuilder = {
 
     for (const col of allColumns) {
       const sqlCast = sqlCastMap.get(col);
-      // A key of no declared type is no list either: one would be read as the value of an array column
-      if (sqlCast === undefined && keyColumns.includes(col)) columnParam(col, records.map((r) => r[col]));
-      let pgType = sqlCast;
+      const bytes = records.some((r) => isBytes(r[col]));
+      let pgType = bytes ? 'bytea' : sqlCast;
       if (!pgType && rawRecords) pgType = inferPgType(rawRecords.map((r) => r[col]).filter((v) => !(v instanceof DBToken)));
       pgType = pgType || 'text';
       colTypes.set(col, pgType);
 
       const isArrayType = pgType.endsWith('[]') && pgType !== 'jsonb' && pgType !== 'json';
-      const isJsonType = pgType === 'jsonb' || pgType === 'json';
+      const isJsonType = pgType === 'jsonb' || pgType === 'json' || pgType === PG_BASE64;
 
       const colValues = records.map((r, idx) => {
         // For skipped columns, we still need a placeholder value
@@ -316,10 +342,15 @@ export const postgresSqlBuilder: SqlBuilder = {
           return null;
         }
         const serializedVal = r[col];
+        if (serializedVal instanceof DBToken) {
+          // A value written may be SQL ({@link writtenSql}); a key that finds its row may not.
+          if (keyColumns.includes(col)) throw new Error(`updateMany: the key '${col}' of a row is a value, not SQL`);
+          return null;
+        }
         if (isArrayType) {
           const rawVal = rawRecords?.[idx]?.[col];
           if (rawVal === null || rawVal === undefined) return null;
-          return JSON.stringify(rawVal);
+          return listColumnJson('postgres', rawVal);
         }
         if (isJsonType && serializedVal !== null && serializedVal !== undefined) {
           return typeof serializedVal === 'string' ? serializedVal : JSON.stringify(serializedVal);
@@ -327,8 +358,14 @@ export const postgresSqlBuilder: SqlBuilder = {
         return serializedVal;
       });
 
-      params.push(columnParam(col, colValues));
-      
+      if (!isArrayType && !isJsonType) assertNoList(colValues, col);
+      if (bytes) {
+        params.push(...besideBytes(colValues));
+        unnestArrays.push(`ARRAY[${colValues.map(() => '?').join(', ')}]::bytea[]`);
+        continue;
+      }
+      params.push(colValues);
+
       if (isArrayType || isJsonType) {
         unnestArrays.push(`?::text[]`);
       } else {
@@ -345,31 +382,26 @@ export const postgresSqlBuilder: SqlBuilder = {
       unnestArrays.push(`?::boolean[]`);
     }
 
+    // A value of the batch as the type of its column, in the SET clause and against a key alike
+    const typed = (col: string): string => buildJsonToTypeExpr(`v.${col}`, colTypes.get(col)!, tableName, col);
+
     // Build SET clause
     const setClauses: string[] = [];
+    const setParams: unknown[] = [];
     for (const col of updateColumns) {
-      const pgType = colTypes.get(col)!;
-      const isArrayType = pgType.endsWith('[]') && pgType !== 'jsonb' && pgType !== 'json';
-      const isJsonType = pgType === 'jsonb' || pgType === 'json';
-
-      let valueExpr: string;
-      if (isArrayType) {
-        valueExpr = buildJsonToTypeExpr(`v.${col}`, pgType, tableName, col);
-      } else if (isJsonType) {
-        valueExpr = `v.${col}::${pgType}`;
-      } else {
-        valueExpr = isAllNull(records, col, sqlCastMap.get(col)) ? 'NULL' : `v.${col}`;
-      }
-
-      if (skipColumnsNeeded.has(col)) {
-        setClauses.push(`${col} = CASE WHEN v._skip_${col} THEN t.${col} ELSE ${valueExpr} END`);
-      } else {
-        setClauses.push(`${col} = ${valueExpr}`);
-      }
+      const own = written.get(col);
+      const valueExpr = own?.all || isAllNull(records, col, sqlCastMap.get(col)) ? 'NULL' : typed(col);
+      const left = (own: string, given: string): string => `CASE WHEN v._skip_${col} THEN ${own} ELSE ${given} END`;
+      // The column may be `json` or `jsonb`, and a CASE takes values of one type: the text of each, which keeps the document left as it is
+      const asText = skipColumnsNeeded.has(col) && (colTypes.get(col) === 'json' || colTypes.get(col) === 'jsonb');
+      const value = asText ? left(`t.${col}::text`, `${valueExpr}::text`) : skipColumnsNeeded.has(col) ? left(`t.${col}`, valueExpr) : valueExpr;
+      const set = own?.set(value, asText ? (sql) => `(${sql})::text` : undefined) ?? { sql: value, params: [] };
+      setClauses.push(`${col} = ${asText ? `(${set.sql})::json` : set.sql}`);
+      setParams.push(...set.params);
     }
 
     // Build WHERE clause for key columns, then the default filter (qualified by the target alias `t`)
-    const whereConditions = keyColumns.map(col => `t.${col} = v.${col}`);
+    const whereConditions = keyColumns.map(col => `t.${col} = ${typed(col)}`);
     const filter = takeScope(scope, params, 't');
     if (filter !== '') whereConditions.push(filter);
 
@@ -382,25 +414,8 @@ export const postgresSqlBuilder: SqlBuilder = {
       sql += ` RETURNING ${returning}`;
     }
 
-    return { sql, params };
+    return { sql, params: [...setParams, ...params] };
   },
-
-  joinsCompositePkeys: false,
-
-  buildPkeyMatch({ tableName, fromQuery, ref, pkeyColumns, pkeyValues, sqlCastMap }: PkeyMatchOptions): PkeyMatch {
-    const columns = pkeyColumns.map((col) => (ref === undefined ? col : `${ref}.${col}`));
-    const params = pkeyColumns.map((col, i) => columnParam(col, pkeyValues.map(v => v[i])));
-    const types = pkeyColumns.map((col, i) => `${sqlCastMap?.get(col) || inferPgType(params[i])}[]`);
-
-    // Single PK: id = ANY($1::type[])
-    if (columns.length === 1) return { where: pgAnyOf(columns[0], types[0]), params, ref };
-
-    // Composite PK: (col1, col2) IN (SELECT * FROM UNNEST(...))
-    const arrays = types.map((type, i) => pgUnnestArray(type, tableName, pkeyColumns[i], fromQuery));
-    return { where: `(${columns.join(', ')}) IN (SELECT * FROM UNNEST(${arrays.join(', ')}))`, params, ref };
-  },
-
-  buildFindByPkeys: (options) => selectByPkeys(postgresSqlBuilder, options),
 
   buildReturning(_tableName: string, columns: string[], alias?: string): string | undefined {
     // PostgreSQL: Use alias if provided (e.g., t.col for UPDATE ... AS t)

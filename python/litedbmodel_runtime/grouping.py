@@ -1,109 +1,93 @@
-"""litedbmodel v2 SCP — the SHARED relation-grouping CORE (#141), Python port.
-
-The ONE implementation of relation key-identity + dedupe + parent grouping over plain dict
-records, behaviour-identical to the TS SSoT ``src/scp/grouping.ts`` and the Rust port
-``rust/litedbmodel_runtime/src/grouping.rs``. It is consumed by BOTH relation surfaces so there is
-a single source of truth (no duplicated grouping logic):
-
-  - the op-INDEPENDENT ``pluck`` / ``group`` leaves (``./leaves``) — the eager N+1-free graph
-    (``parents → pluck → executeSQL(WHERE fk = ANY(?)) → group``);
-  - already-fetched rows, grouped over the SAME algorithm,
-    which groups already-fetched rows over the SAME core.
-
-Nothing here touches SQL or a driver: it is pure in-memory grouping over already-fetched rows
-(plain ``dict`` records — Python's native value model IS the wire, so no ``WireValue`` enum). Ordered
-TUPLE keys are supported (composite keys), matching TS/Rust.
-"""
+"""The grouping of a relation: the keys its children are read by, and the children of each parent (TS
+``src/scp/grouping.ts``). Nothing here touches SQL or a driver."""
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Mapping, Sequence
+import re
+from collections import defaultdict
+from operator import attrgetter
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-__all__ = ["key_identity", "dedupe_key_tuples", "group_by_key", "attach_to_parent"]
-
-def _key_cell(v: Any) -> Any:
-    """One key column's value, in the form a dict key takes it. A whole float and the same integer are ONE
-    key (a parent read as ``1`` and a child FK read as ``1.0`` must land in one bucket) — the rendering
-    this replaces collapsed them the same way (``str(int(v))``).
-
-    ``bool`` rides as its TEXT, and that is not cosmetic: ``bool`` is a subclass of ``int`` with
-    ``hash(True) == hash(1)`` and ``True == 1``, so RETURNING THE BOOL puts ``True`` and ``1`` in the SAME
-    dict bucket. Rendering it keeps them apart, exactly as the reference does (``String(true)`` is
-    ``'true'``, ``String(1)`` is ``'1'``)."""
-    if isinstance(v, bool):
-        return "true" if v else "false"
-    if isinstance(v, float) and v == v and v not in (float("inf"), float("-inf")) and v.is_integer():
-        return int(v)
-    if isinstance(v, str) and v and (v[0].isdigit() or v[0] == "-"):
-        # `1` and `"1"` are ONE key. The rendering this replaces collapsed them (both `String(v)` to
-        # `"1"`), and a driver may hand back a numeric column as text (mysql2 does for BIGINT), so the
-        # collapse is load-bearing, not incidental. Only an EXACT round-trip collapses, so `"01"` and
-        # `" 1"` stay distinct strings, exactly as `String(v)` kept them.
-        try:
-            n = int(v)
-        except ValueError:
-            return v
-        return n if str(n) == v else v
-    return v
+# @implements REL-1
+__all__ = ["distinct_keys", "fraction_key", "group_by_key", "identity", "keys_to_match", "with_equal_keys"]
 
 
-def key_identity(values: Sequence[Any]) -> Any:
-    """The key identity for dedupe/grouping — the key CELLS, not a rendering of them.
-
-    A raw-driver consumer groups on the native value (a dict keyed by the id, a tuple key for a composite
-    one). Rendering each cell to text and joining built a generator, N strings and a joined string PER ROW,
-    per relation level; a tuple of the cells hashes directly and allocates one small tuple. A single-column
-    key is the cell itself — no tuple at all.
-    """
-    if len(values) == 1:
-        return _key_cell(values[0])
-    return tuple(_key_cell(v) for v in values)
+# @implements REL-1
+def _identities(keys: Sequence[Any]) -> Sequence[Any]:
+    """The identity of each key: the key, or of a composite one, a pair (``a``, ``b``, whose ``b`` may be another), the
+    tuple of its values. The keys of a relation, a parent's and a child's, are of one declared type."""
+    first = next((key for key in keys if key is not None), None)
+    if not hasattr(first, "a"):
+        return keys
+    of = _PAIR if not hasattr(first.b, "a") else lambda key: (key.a, *_identities([key.b]))
+    return [key and of(key) for key in keys]
 
 
-def dedupe_key_tuples(rows: Sequence[Mapping[str, Any]], key_cols: Sequence[str]) -> List[List[Any]]:
-    """The deduped, non-null key TUPLES of ``rows`` over ``key_cols`` (insertion order preserved —
-    deterministic). A tuple is DROPPED if ANY of its key columns is absent or ``None`` (no partial
-    keys); deduped on the tuple identity. Port of TS ``dedupeKeyTuples``."""
-    seen: set = set()
-    out: List[List[Any]] = []
-    for r in rows:
-        tuple_ = [r.get(c) for c in key_cols]
-        if any(v is None for v in tuple_):
-            continue
-        ident = key_identity(tuple_)
-        if ident in seen:
-            continue
-        seen.add(ident)
-        out.append(tuple_)
-    return out
+_PAIR = attrgetter("a", "b")
 
 
-def group_by_key(
-    children: Sequence[Mapping[str, Any]], fk_cols: Sequence[str]
-) -> Dict[Any, List[Mapping[str, Any]]]:
-    """Group ``children`` by their ``fk_cols`` tuple identity (a null/absent key drops the child). Child
-    order within a bucket is the input order. Port of TS ``groupByKey``."""
-    by_key: Dict[Any, List[Mapping[str, Any]]] = {}
-    for c in children:
-        tuple_ = [c.get(col) for col in fk_cols]
-        if any(v is None for v in tuple_):
-            continue
-        by_key.setdefault(key_identity(tuple_), []).append(c)
+# @implements REL-1
+def distinct_keys(keys: Sequence[Any]) -> List[Any]:
+    """The keys, each once, without ``None``, in the order they appear."""
+    found: Dict[Any, Any] = {}
+    for ident, key in zip(_identities(keys), keys):
+        if ident not in found:
+            found[ident] = key
+    found.pop(None, None)
+    return list(found.values())
+
+
+# @implements REL-1
+def group_by_key(children: Sequence[Any], keys: Sequence[Any]) -> Dict[Any, List[Any]]:
+    """The children of each key, by its :func:`identity`. ``keys`` are the key of each child."""
+    by_key: Dict[Any, List[Any]] = defaultdict(list)
+    for ident, child in zip(_identities(keys), children):
+        by_key[ident].append(child)
+    by_key.pop(None, None)
     return by_key
 
 
-def attach_to_parent(
-    parent: Mapping[str, Any],
-    pk_cols: Sequence[str],
-    by_key: Mapping[Any, List[Mapping[str, Any]]],
-    single: bool,
-) -> Any:
-    """Distribute grouped children onto ONE parent per cardinality (port of TS ``attachToParent``):
-    ``single is False`` (hasMany) → the child list (``[]`` when none); ``single is True``
-    (belongsTo/hasOne) → the single child (or ``None``). Keyed by the parent's ``pk_cols`` tuple
-    identity; a null/absent parent key matches nothing (``[]``/``None``)."""
-    tuple_ = [parent.get(c) for c in pk_cols]
-    rows = None if any(v is None for v in tuple_) else by_key.get(key_identity(tuple_))
-    if not single:
-        return rows if rows is not None else []
-    return rows[0] if rows else None
+# @implements REL-1
+def identity(key: Any) -> Any:
+    """The identity of one key, ``None`` where any of its values is."""
+    [ident] = _identities([key])
+    return None if type(ident) is tuple and None in ident else ident
+
+
+_FRACTION = re.compile(r"\.(\d*?)0+(?!\d)")
+
+
+# @implements REL-1
+def fraction_key(text: Optional[str]) -> Optional[str]:
+    """The ``fractionKey`` leaf: the text of a DECIMAL or a time in a key, as the database compares it: without the zeros its
+    column writes at the end of the fraction. A column of a row may be ``None``."""
+    return text if text is None else _FRACTION.sub(lambda m: f".{m[1]}" if m[1] else "", text, count=1)
+
+
+# @implements REL-1
+def keys_to_match(keys: Sequence[Any], child_keys: Sequence[Any], always: bool) -> List[Any]:
+    """The ``keysToMatch`` leaf: the ``keys`` to ask the database about, which of its keys are equal to them: all, when a child has
+    a key that is written as none of them is; else, with ``always``, those without a child; else none."""
+    ids = _identities(keys)
+    children = {ident for ident in _identities(child_keys) if ident is not None}
+    if not children.issubset(ids):
+        return list(keys)
+    return [key for key, ident in zip(keys, ids) if ident not in children] if always and children else []
+
+
+# @implements REL-1
+def with_equal_keys(children: Sequence[Any], child_keys: Sequence[Any], asked: Sequence[Any], equal: Sequence[Any]) -> Tuple[List[Any], List[Any]]:
+    """The ``children`` in their order and the key of each, and each once more with every other key of ``asked`` the database
+    takes for equal to its own: ``equal`` has the number of the key in ``asked``, from 1, and the key of a child."""
+    others: Dict[Any, Dict[int, Any]] = defaultdict(dict)
+    for pair in equal:
+        ident, key = identity(pair.b), asked[pair.a - 1]
+        if identity(key) != ident:
+            others[ident][pair.a] = key
+    found: List[Any] = []
+    keys: List[Any] = []
+    for child, key, ident in zip(children, child_keys, _identities(child_keys)):
+        of = [key, *others[ident].values()] if ident in others else [key]
+        found.extend([child] * len(of))
+        keys.extend(of)
+    return found, keys

@@ -6,7 +6,7 @@
 function createSqliteDriver(options: DBDriverOptions): SqliteDriver;
 ```
 
-Defined in: [drivers/sqlite.ts:279](https://github.com/foo-ogawa/litedbmodel/blob/main/src/drivers/sqlite.ts#L279)
+Defined in: [drivers/sqlite.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/drivers/sqlite.ts)
 
 Create a SQLite driver instance
 
@@ -20,3 +20,7 @@ Create a SQLite driver instance
 
 `SqliteDriver`
 
+
+<!--@embedoc:api_examples name="createSqliteDriver"-->
+<!-- no example -->
+<!--@embedoc:end-->

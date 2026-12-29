@@ -2,18 +2,28 @@
  * How a PostgreSQL array parameter gets its element type.
  *
  * `@column.datetime()` does not say whether the column is a `timestamp` or a `timestamptz`, and a cast to
- * the wrong one of the two shifts the value by the session's time zone. So a datetime array takes its type
- * from the COLUMN, as the single value of a `create` / `update` does; every other type is cast as declared.
+ * the wrong one of the two shifts the value by the session's time zone. `@column.text()` does not say whether it is a
+ * `TEXT`, a `VARCHAR`, a `CHAR(n)` or an `ENUM`: as text, a `CHAR(n)` loses the spaces it is filled with, and an `ENUM`
+ * is not comparable. So an array of the two takes its type from the COLUMN, as the single value of a `create` /
+ * `update` does; every other type is cast as declared.
  */
 
-import { listAsValue } from '../DBValues';
-
+// @implements SQL-2, REL-1-1, COND-12
 const DATETIME_ARRAY = 'timestamp[]';
+// @implements SQL-2, REL-1-1
+const TEXT_ARRAY = 'text[]';
+
+/** Whether an array of `arrayType` takes its type from the column its values are of. */
+// @implements SQL-2, REL-1-1, COND-12
+export function isTypedByColumn(arrayType: string): boolean {
+  return arrayType === DATETIME_ARRAY || arrayType === TEXT_ARRAY;
+}
 
 /**
  * The names that `NULL::"<name>"` reads as a built-in type, never as a table: the types of `pg_catalog`
  * (PostgreSQL 16).
  */
+// @implements SQL-2, REL-1-1
 const BUILT_IN_TYPES: ReadonlySet<string> = new Set(
   (
     'aclitem any anyarray anycompatible anycompatiblearray anycompatiblemultirange anycompatiblenonarray ' +
@@ -32,16 +42,19 @@ const BUILT_IN_TYPES: ReadonlySet<string> = new Set(
  * Whether a single value written to a column is cast to the column's declared type. A datetime, in an array or
  * not, is typed by the column, for the reason above; so is a date, which every form of the value already fits.
  */
+// @implements COL-6
 export function castsWrittenValue(sqlCast: string | undefined): sqlCast is string {
   return sqlCast !== undefined && sqlCast !== 'timestamp' && sqlCast !== 'date' && sqlCast !== DATETIME_ARRAY;
 }
 
 /** Whether a condition casts its value to the column's declared type: every one but a datetime's. */
+// @implements COND-12
 export function castsConditionValue(sqlCast: string | undefined): sqlCast is string {
   return sqlCast !== undefined && sqlCast !== 'timestamp' && sqlCast !== DATETIME_ARRAY;
 }
 
 /** The name PostgreSQL reads an identifier as: folded to lower case unless quoted. `undefined` for a qualified one. */
+// @implements SQL-2, REL-1-1
 function nameOf(identifier: string): string | undefined {
   if (/^[^\s".]+$/.test(identifier)) return identifier.replace(/[A-Z]/g, (c) => c.toLowerCase());
   const quoted = /^"((?:[^"]|"")*)"$/.exec(identifier);
@@ -49,71 +62,95 @@ function nameOf(identifier: string): string | undefined {
 }
 
 /** An identifier in quotes, so that one named as an SQL word (`position`) is not read as it. */
+// @implements SQL-2, REL-1-1
 function quoted(identifier: string): string {
   const name = nameOf(identifier);
   return name === undefined ? identifier : `"${name.replace(/"/g, '""')}"`;
 }
 
 /** Whether `NULL::<table>` is a value of a built-in type instead of a row of the table. */
+// @implements SQL-2, REL-1-1
 function namesBuiltInType(table: string): boolean {
   return BUILT_IN_TYPES.has(nameOf(table) ?? '');
 }
 
-/** `<ref> = ANY(?)` over an array parameter of `arrayType` (`int[]`, `timestamp[]`, …). */
-export function pgAnyOf(ref: string, arrayType: string): string {
-  return arrayType === DATETIME_ARRAY ? `${ref} = ANY(?)` : `${ref} = ANY(?::${arrayType})`;
+/** `<ref> = ANY(?)` over an array parameter of `arrayType` (`int[]`, `timestamp[]`, …); `not`: `<ref> <> ALL(?)`. */
+// @implements SQL-2, REL-1-1, COND-10-1
+export function pgAnyOf(ref: string, arrayType: string, not = false): string {
+  return `${ref} ${not ? '<> ALL' : '= ANY'}(?${isTypedByColumn(arrayType) ? '' : `::${arrayType}`})`;
 }
 
 /**
- * An array parameter that has the type of `specimen`, an expression of the element type. `COALESCE` gives the
- * untyped parameter the type of its other argument; the parameter is never NULL.
+ * An array parameter that has the type of `specimen`, an expression of an element of `arrayType`. `COALESCE` gives the
+ * untyped parameter the type of its other argument: a NULL parameter is one NULL of datetimes, and no element of text,
+ * as with a cast.
  */
-function arrayTypedAs(specimen: string): string {
-  return `COALESCE(?, ARRAY[${specimen}])`;
+// @implements SQL-2, REL-1-1
+function arrayTypedAs(arrayType: string, specimen: string): string {
+  return arrayType === DATETIME_ARRAY ? `COALESCE(?, ARRAY[${specimen}])` : `COALESCE(?, (ARRAY[${specimen}])[1:0])`;
+}
+
+/** An array parameter cast to `arrayType`. */
+// @implements SQL-2, REL-1-1
+export function pgCastArray(arrayType: string): string {
+  return `?::${arrayType}`;
+}
+
+/** Every form {@link pgUnnestArray} writes: a cast to `arrayType`, or a parameter typed as `specimen`. */
+// @implements SQL-2, SQL-3
+export function pgUnnestArrayForms(arrayType: string, specimen: string): string[] {
+  return [pgCastArray(arrayType), arrayTypedAs(DATETIME_ARRAY, specimen), arrayTypedAs(TEXT_ARRAY, specimen)];
 }
 
 /**
  * An array parameter of `arrayType` to `UNNEST`, holding values of `table`.`column`. A field of a NULL row
- * needs no privilege on the column, so a role that may only INSERT can use it. `fromQuery`: `table` is a CTE, which is no type.
+ * needs no privilege on the column, so a role that may only INSERT can use it.
  */
-export function pgUnnestArray(arrayType: string, table: string, column: string, fromQuery = false): string {
-  if (arrayType !== DATETIME_ARRAY) return `?::${arrayType}`;
-  return arrayTypedAs(fromQuery || namesBuiltInType(table) ? `(SELECT ${column} FROM ${table} LIMIT 0)` : `(NULL::${quoted(table)}).${column}`);
+// @implements SQL-2, REL-1-1
+export function pgUnnestArray(arrayType: string, table: string, column: string): string {
+  if (!isTypedByColumn(arrayType)) return pgCastArray(arrayType);
+  return arrayTypedAs(arrayType, namesBuiltInType(table) ? `(SELECT ${column} FROM ${table} LIMIT 0)` : `(NULL::${quoted(table)}).${column}`);
 }
 
 /**
- * An array parameter to `UNNEST` holding datetimes of a `column` of the rows `query` returns, none of which is
- * read. The text holds `query`, so the parameters of `query` follow the array's.
+ * An array parameter of `arrayType` to `UNNEST`, holding values of a `column` of the rows `query` returns, none of
+ * which is read. The text holds `query`, so the parameters of `query` follow the array's.
  */
-export function pgDatetimeArrayOfQuery(query: string, column: string): string {
-  return arrayTypedAs(`(SELECT ${column} FROM (${query}) AS _q LIMIT 0)`);
+// @implements REL-1-1, QM-1
+export function pgArrayOfQuery(arrayType: string, query: string, column: string): string {
+  return arrayTypedAs(arrayType, `(SELECT ${column} FROM (${query}) AS _q LIMIT 0)`);
 }
 
-/** Whether an array type is a datetime's, which no cast names. */
+/** Whether the type of an array column is a datetime's, which no cast names. */
+// @implements SQL-2
 export function isDatetimeArray(arrayType: string): boolean {
   return arrayType === DATETIME_ARRAY;
 }
 
 /**
- * The datetime array in the JSON text `json`, as the type of `table`.`column`. The row that names the types has
+ * The value in the JSON text `json`, as the type of `table`.`column`. The row that names the types has
  * every field NULL rather than being NULL: PostgreSQL then takes the fields as valid, where it would refuse the
  * missing value of another column whose domain is NOT NULL.
  */
-export function pgDatetimeArrayFromJson(json: string, table: string, column: string): string {
+// @implements SQL-2, REL-1-1
+export function pgColumnFromJson(json: string, table: string, column: string): string {
   const row = namesBuiltInType(table) ? `(SELECT _r FROM ${table} AS _r LIMIT 0)` : `ROW((NULL::${quoted(table)}).*)::${quoted(table)}`;
   const key = (nameOf(column) ?? column).replace(/'/g, "''");
   return `(jsonb_populate_record(${row}, jsonb_build_object('${key}', ${json}::jsonb))).${quoted(column)}`;
 }
 
+// @implements SQL-2
 const INT32_MAX = 2147483647;
 
 /** The PostgreSQL type that holds every one of `values`, JS numbers of an undeclared column. */
+// @implements SQL-2
 function pgNumberType(values: readonly unknown[]): string {
   if (!values.every((v) => typeof v === 'bigint' || Number.isSafeInteger(Number(v)))) return 'numeric';
   return values.every((v) => Number(v) >= -INT32_MAX - 1 && Number(v) <= INT32_MAX) ? 'int' : 'bigint';
 }
 
 /** The PostgreSQL type of one value, for a column that declares none. */
+// @implements SQL-2
 function pgValueType(value: unknown): string {
   if (typeof value === 'number') return pgNumberType([value]);
   if (typeof value === 'bigint') return 'bigint';
@@ -133,23 +170,12 @@ function pgValueType(value: unknown): string {
  * The PostgreSQL type of a column that declares none, from the values bound to it. One value gives the
  * family; for numbers every value counts, since one fraction or one integer past 32 bits needs a wider type.
  */
+// @implements SQL-2
 export function inferPgType(values: readonly unknown[]): string {
   const present = values.filter((v) => v !== null && v !== undefined);
   if (present.length === 0) return 'text';
-  if (present.some((v) => v instanceof Uint8Array)) return 'bytea';
   if (typeof present[0] === 'number') return pgNumberType(present);
   const type = pgValueType(present.find((v) => !Array.isArray(v) || v.some((e) => e !== null && e !== undefined)) ?? present[0]);
   if (!['int[]', 'bigint[]', 'numeric[]'].includes(type)) return type;
   return `${pgNumberType(present.flat().filter((v) => v !== null && v !== undefined))}[]`;
-}
-
-/**
- * The values `column` has in the rows of a statement, as its one array parameter. An array of PostgreSQL holds no
- * lists: `UNNEST` and `ANY` take the elements of one for values of other rows. The lists a column of an array or JSON
- * type holds are text by now. Bytes are the hexadecimal text of a `bytea`, and so is a text beside them, as its UTF-8.
- */
-export function columnParam(column: string, values: unknown[]): unknown[] {
-  if (values.some(Array.isArray)) throw listAsValue(column);
-  if (!values.some((v) => v instanceof Uint8Array)) return values;
-  return values.map((v) => (v === null || v === undefined ? null : `\\x${Buffer.from(v instanceof Uint8Array ? v : String(v)).toString('hex')}`));
 }

@@ -18,14 +18,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Pool } from 'pg';
 import mysql from 'mysql2/promise';
-import {
-  PooledAsyncContext,
-  pgConnectionPool,
-  mysqlConnectionPool,
-  withTransactionAsync,
-  executeAsync,
-  runAsync,
-} from '../../src/scp';
+import { PooledAsyncContext, pgConnectionPool, mysqlConnectionPool } from '../../src/scp';
+import { withTransactionAsync, executeAsync, runAsync } from '../../src/scp/exec-context';
+import { request } from '../helpers/requests';
 
 const PG = {
   host: process.env.TEST_DB_HOST || 'localhost',
@@ -70,10 +65,20 @@ afterAll(async () => {
   await myPool?.end().catch(() => undefined);
 }, 20000);
 
-const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** Holds each of two transactions until both have arrived; a retry arrives after that and goes on. */
+function meetingOfTwo(): () => Promise<void> {
+  let arrived = 0;
+  let open!: () => void;
+  const both = new Promise<void>((resolve) => (open = resolve));
+  return () => {
+    if (++arrived === 2) open();
+    return both;
+  };
+}
 
 // ── (A) ISOLATION — repeatable read is stable; read committed sees the concurrent commit ──
 
+// @verifies TX-10-1
 describe('#81 isolation level (LIVE) — repeatable read snapshot vs. read committed', () => {
   async function resetPg(): Promise<void> {
     await pgPool!.query(`DROP TABLE IF EXISTS ${TBL}`);
@@ -163,6 +168,7 @@ describe('#81 isolation level (LIVE) — repeatable read snapshot vs. read commi
 
 // ── (B) RETRY on REAL contention ──────────────────────────────────────────────
 
+// @verifies TX-1, TX-10-01
 describe('#81 tx retry (LIVE) — real induced contention retries and succeeds', () => {
   it('PG SERIALIZABLE write-skew (40001): the serialization-failure loser RETRIES and succeeds', async () => {
     // Two accounts; the classic write-skew: each tx reads the SUM of both, then decrements one, with
@@ -175,10 +181,9 @@ describe('#81 tx retry (LIVE) — real induced contention retries and succeeds',
 
     let attemptsTx1 = 0;
     let attemptsTx2 = 0;
-    const barrier = { firstRead: undefined as undefined | (() => void), gate: null as null | Promise<void> };
-    barrier.gate = new Promise<void>((res) => (barrier.firstRead = res));
+    const bothRead = meetingOfTwo();
 
-    // Both txs SELECT both rows (building the read-set), pause for overlap, then UPDATE their own row.
+    // Both txs SELECT both rows (building the read-set), and neither UPDATEs its own row before both have read.
     // SERIALIZABLE detects the read/write dependency cycle and aborts one with 40001.
     async function transfer(which: 1 | 2, count: () => void): Promise<void> {
       await withTransactionAsync(
@@ -187,7 +192,7 @@ describe('#81 tx retry (LIVE) — real induced contention retries and succeeds',
           count();
           const rows = await executeAsync(txCtx, `SELECT id, val FROM ${TBL} ORDER BY id`, [], { write: true });
           const total = rows.reduce((s, r) => s + Number(r.val), 0);
-          await delay(60); // hold the snapshot so BOTH txs read before EITHER writes → the cycle
+          await bothRead();
           // decrement this tx's own row (write-skew: the decision used the shared read-set)
           await runAsync(txCtx, `UPDATE ${TBL} SET val = val - 10 WHERE id = ${which} AND ${total} >= 0`, []);
         },
@@ -197,7 +202,8 @@ describe('#81 tx retry (LIVE) — real induced contention retries and succeeds',
     }
 
     // Run both concurrently — one WILL hit 40001 and must be retried by the loop.
-    await Promise.all([transfer(1, () => attemptsTx1++), transfer(2, () => attemptsTx2++)]);
+    // each transaction is a request of its own (a request runs its transactions one after the other)
+    await Promise.all([request(() => transfer(1, () => attemptsTx1++)), request(() => transfer(2, () => attemptsTx2++))]);
 
     // At least one tx ran more than once (it was retried after a 40001). Both ultimately committed.
     expect(attemptsTx1 + attemptsTx2).toBeGreaterThan(2);
@@ -215,6 +221,8 @@ describe('#81 tx retry (LIVE) — real induced contention retries and succeeds',
     let attemptsA = 0;
     let attemptsB = 0;
 
+    const bothLocked = meetingOfTwo();
+
     // txA locks row 1 then row 2; txB locks row 2 then row 1 — the classic opposite-order deadlock.
     // InnoDB aborts ONE with errno 1213; the retry loop re-runs it (locks now free) → success.
     async function lockInOrder(first: number, second: number, count: () => void): Promise<void> {
@@ -223,7 +231,7 @@ describe('#81 tx retry (LIVE) — real induced contention retries and succeeds',
         async (txCtx) => {
           count();
           await runAsync(txCtx, `UPDATE ${TBL} SET val = val + 1 WHERE id = ${first}`, []);
-          await delay(60); // hold row `first` locked so the other tx grabs `second` first → deadlock
+          await bothLocked(); // each holds its first row before either asks for the other's
           await runAsync(txCtx, `UPDATE ${TBL} SET val = val + 1 WHERE id = ${second}`, []);
         },
         { isolation: 'repeatable read', retryLimit: 5, retryDuration: 20 },
@@ -231,7 +239,8 @@ describe('#81 tx retry (LIVE) — real induced contention retries and succeeds',
       );
     }
 
-    await Promise.all([lockInOrder(1, 2, () => attemptsA++), lockInOrder(2, 1, () => attemptsB++)]);
+    // each transaction is a request of its own (a request runs its transactions one after the other)
+    await Promise.all([request(() => lockInOrder(1, 2, () => attemptsA++)), request(() => lockInOrder(2, 1, () => attemptsB++))]);
 
     expect(attemptsA + attemptsB).toBeGreaterThan(2); // a deadlock forced a retry
     const [rows] = await myPool!.query(`SELECT id, val FROM ${TBL} ORDER BY id`);

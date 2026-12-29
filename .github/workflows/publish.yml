@@ -1,3 +1,4 @@
+# @implements PUB-1
 name: Publish Package to npm
 
 on:
@@ -23,8 +24,8 @@ jobs:
        github.event.workflow_run.path == '.github/workflows/release.yml')
     runs-on: ubuntu-latest
     # The owner gate is the PR approval into `main`, which only the owner can give — not this
-    # Environment, which carries no protection rules on purpose (RELEASING.md, "Where the owner signs
-    # off"). It is declared so the three registry uploads are grouped and auditable. Same for
+    # Environment, which carries no protection rules on purpose (the approval of the pull request is
+    # the release decision). It is declared so the three registry uploads are grouped and auditable. Same for
     # publish-pypi.yml / publish-crates.yml.
     environment: release
     permissions:

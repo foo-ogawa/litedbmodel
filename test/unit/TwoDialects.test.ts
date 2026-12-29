@@ -8,16 +8,16 @@ function defineRow(config: DBConfig) {
   const Base = DBModel.createDBBase(config);
   @model('td_row')
   class Row extends Base {
-    @column.number({ primaryKey: true }) id?: number;
+    @column.bigint({ primaryKey: true }) id?: bigint;
     @column.stringArray() tags?: string[];
     @column.json<unknown>() data?: unknown;
-    @column.custom((v, extra: unknown = 'default') => `${String(v)}/${String(extra)}`) note?: string;
   }
   return Row;
 }
 const sqlite: DBConfig = { database: ':memory:', driver: 'sqlite' };
 const postgres: DBConfig = { host: 'two-dialects.invalid', database: 'd', driver: 'postgres' };
 
+// @verifies MDB-1, COL-8
 describe.each([
   ['SQLite first', [sqlite, postgres]],
   ['PostgreSQL first', [postgres, sqlite]],
@@ -30,9 +30,5 @@ describe.each([
     expect(S.fromObject({ tags: '["a","b"]', data: '{"k":1}' })).toMatchObject({ tags: ['a', 'b'], data: { k: 1 } });
     expect(P.fromObject({ tags: ['a', 'b'], data: 'hello' })).toMatchObject({ tags: ['a', 'b'], data: 'hello' });
     expect(P.fromObject({ tags: '{a,"b c"}', data: { k: 1 } })).toMatchObject({ tags: ['a', 'b c'], data: { k: 1 } });
-  });
-
-  it("calls a custom converter with the value alone", () => {
-    expect(defineRow(configs[0]).fromObject({ note: 'n' })).toMatchObject({ note: 'n/default' });
   });
 });

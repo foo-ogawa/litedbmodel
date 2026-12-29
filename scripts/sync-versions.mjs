@@ -29,8 +29,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
+// @implements PUB-1
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// @implements PUB-1
 const version = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).version;
+// @implements PUB-1
 const check = process.argv.includes('--check');
 
 /**
@@ -54,6 +57,7 @@ const check = process.argv.includes('--check');
  * dependency added to a manifest without being resolved into it — is `cargo check --locked`, which
  * conformance.yml's rust leg now runs; a bare `cargo check` repairs a stale lock in place and exits 0.
  */
+// @implements PUB-1
 function cargoLock(label) {
   return {
     label,
@@ -69,6 +73,7 @@ function cargoLock(label) {
  * package/manifest version marker), never a dependency spec — the loop below ENFORCES that count, so a
  * pattern that grows a second match fails loudly instead of updating only the first.
  */
+// @implements PUB-1, PUB-2
 const targets = [
   {
     label: 'python/pyproject.toml',
@@ -122,8 +127,10 @@ const targets = [
   },
 ];
 
+// @implements PUB-1
 let drift = false;
 
+// @implements PUB-1
 for (const { label, path, re, render } of targets) {
   const contents = readFileSync(path, 'utf8');
   // "Matches exactly one place" is what every pattern above is written to do, and it is what `exec` and
@@ -155,6 +162,7 @@ for (const { label, path, re, render } of targets) {
   console.log(`Synced ${label} to ${version}`);
 }
 
+// @implements PUB-1
 if (drift) {
   console.error('Run `npm run sync:versions` and commit the result.');
   process.exit(1);

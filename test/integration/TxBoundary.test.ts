@@ -23,21 +23,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Pool } from 'pg';
 import mysql from 'mysql2/promise';
-import {
-  compileWriteNode,
-  executeTransactionAsync,
-  transaction,
-  withReadOnly,
-  PooledAsyncContext,
-  pgConnectionPool,
-  mysqlConnectionPool,
-  WriteOutsideTransactionError,
-  WriteInReadOnlyContextError,
-  type AsyncConnection,
-  type AsyncConnectionPool,
-  type TransactionPlan,
-  type TxOp,
-} from '../../src/scp';
+import { leafHandlersAsync, transaction, PooledAsyncContext, pgConnectionPool, mysqlConnectionPool, type AsyncConnection, type AsyncConnectionPool } from '../../src/scp';
+import { withReadOnly, WriteOutsideTransactionError, WriteInReadOnlyContextError } from '../../src/scp/tx-options';
 
 const PG = {
   host: process.env.TEST_DB_HOST || 'localhost',
@@ -59,40 +46,11 @@ const MY = {
 
 const TBL = 'scp_tx_boundary';
 
-// ── The write behavior under test: a bare INSERT command (id, worker, seq) ──────
-// compileWriteNode is the SSoT write-descriptor→TxOp compiler (src/scp/makesql/tx.ts) — the same
-// one the (now-removed) catalog-call authoring (`L.Insert(...)`) drove internally.
-function insertOp(dialect: 'postgres' | 'mysql'): TxOp {
-  return compileWriteNode(
-    {
-      component: 'Insert',
-      ports: {
-        table: TBL,
-        'values.id': { ref: ['id'] },
-        'values.worker': { ref: ['worker'] },
-        'values.seq': { ref: ['seq'] },
-        returning: 'id, worker, seq',
-        // The table's PK is a CLIENT-supplied `id` (no AUTO_INCREMENT), so a dialect without native
-        // RETURNING recovers the written row by the id the write itself bound. Declared, not guessed.
-        pk: 'id',
-      },
-    } as never,
-    dialect,
-  );
-}
-/**
- * The single-statement {@link TransactionPlan} the tx runtime consumes for that write. The plan IS the
- * runtime's input — declaring it here is the harness handing `executeTransactionAsync` its argument,
- * not a second compiler: the statement's SQL still comes from the SSoT write compiler
- * (`compileWriteNode`) and every assertion below is about the BOUNDARY (one connection, one
- * BEGIN/COMMIT, the guards), never about how a statement list is derived.
- */
-function insertPlan(dialect: 'postgres' | 'mysql'): TransactionPlan {
-  return {
-    phase: 'create',
-    entityFrom: 'tx_body_0',
-    statements: [{ id: 'tx_body_0', role: 'body', op: insertOp(dialect), label: 'Insert' }],
-  };
+// ── The write behavior under test: a bare INSERT (id, worker, seq), run by the leaf a generated module binds ──
+/** `INSERT` one row on `ctx` through `leafHandlersAsync(…).writeSQL`; resolves the number of rows written. */
+function insert(ctx: PooledAsyncContext, dialect: 'postgres' | 'mysql', id: number, worker: number): Promise<bigint> {
+  const { writeSQL } = leafHandlersAsync({ execAsync: ctx, dialect });
+  return writeSQL(`INSERT INTO ${TBL} (id, worker, seq) VALUES (?, ?, ?)`, [id, worker, 0], 'T.create', '', 0, 0, null);
 }
 
 let pgPool: Pool | undefined;
@@ -151,9 +109,9 @@ function capturingPool(real: AsyncConnectionPool): AsyncConnectionPool & { sql: 
       state.acquires++;
       const conn = await real.acquire();
       const capturing: AsyncConnection = {
-        async execute(s, p) {
+        async execute(s, p, key) {
           state.sql.push(s);
-          return conn.execute(s, p);
+          return conn.execute(s, p, key);
         },
         async run(s, p) {
           state.sql.push(s);
@@ -178,6 +136,7 @@ const countRollbacks = (sql: string[]): number => sql.filter((s) => /^\s*ROLLBAC
 
 // ── (A) MULTI-OPERATION ATOMICITY — one BEGIN/COMMIT, one connection, A rolls back when B fails ──
 
+// @verifies FR-007-01
 describe('#86 transaction(fn) boundary — multi-operation atomicity (LIVE)', () => {
   async function multiOpCommits(
     reset: () => Promise<void>,
@@ -188,16 +147,15 @@ describe('#86 transaction(fn) boundary — multi-operation atomicity (LIVE)', ()
     await reset();
     const cap = capturingPool(rawPool);
     const ctx = new PooledAsyncContext(cap);
-    const plan = insertPlan(dialect);
 
     // TWO separate operations inside ONE boundary — they must JOIN the ambient tx.
     await transaction(
       ctx,
       async () => {
-        const a = await executeTransactionAsync(ctx, plan, { id: 1, worker: 1, seq: 0 }, dialect);
-        expect(a.committed).toBe(true);
-        const b = await executeTransactionAsync(ctx, plan, { id: 2, worker: 2, seq: 0 }, dialect);
-        expect(b.committed).toBe(true);
+        const a = await insert(ctx, dialect, 1, 1);
+        expect(a).toBe(1n);
+        const b = await insert(ctx, dialect, 2, 2);
+        expect(b).toBe(1n);
       },
       { retryOnError: false },
       dialect,
@@ -222,17 +180,16 @@ describe('#86 transaction(fn) boundary — multi-operation atomicity (LIVE)', ()
     await reset();
     const cap = capturingPool(rawPool);
     const ctx = new PooledAsyncContext(cap);
-    const plan = insertPlan(dialect);
 
     // op A inserts id=1; op B collides on id=1 (PK) → B throws → the WHOLE boundary rolls back.
     await expect(
       transaction(
         ctx,
         async () => {
-          const a = await executeTransactionAsync(ctx, plan, { id: 1, worker: 1, seq: 0 }, dialect);
-          expect(a.committed).toBe(true); // A "succeeded" WITHIN the tx…
+          const a = await insert(ctx, dialect, 1, 1);
+          expect(a).toBe(1n); // A "succeeded" WITHIN the tx…
           // …but B's PK collision aborts the whole boundary, so A must NOT survive.
-          await executeTransactionAsync(ctx, plan, { id: 1, worker: 2, seq: 0 }, dialect);
+          await insert(ctx, dialect, 1, 2);
         },
         { retryOnError: false },
         dialect,
@@ -264,34 +221,32 @@ describe('#86 transaction(fn) boundary — multi-operation atomicity (LIVE)', ()
 
 // ── (B) WRITE=TX GUARD ─────────────────────────────────────────────────────────
 
+// @verifies TX-9-01, RW-3
 describe('#86 write=tx guard (LIVE) — writes require an explicit transaction', () => {
   async function guardOutside(reset: () => Promise<void>, rawPool: AsyncConnectionPool, dialect: 'postgres' | 'mysql'): Promise<void> {
     await reset();
     const ctx = new PooledAsyncContext(rawPool);
-    const plan = insertPlan(dialect);
     // A write OUTSIDE any transaction(fn) is REJECTED.
-    await expect(executeTransactionAsync(ctx, plan, { id: 5, worker: 1, seq: 0 }, dialect)).rejects.toBeInstanceOf(
+    await expect(insert(ctx, dialect, 5, 1)).rejects.toBeInstanceOf(
       WriteOutsideTransactionError,
     );
   }
   async function guardReadOnly(reset: () => Promise<void>, rawPool: AsyncConnectionPool, dialect: 'postgres' | 'mysql'): Promise<void> {
     await reset();
     const ctx = new PooledAsyncContext(rawPool);
-    const plan = insertPlan(dialect);
     // A write inside a withReadOnly scope is REJECTED (read-only takes precedence).
     await expect(
-      withReadOnly(() => executeTransactionAsync(ctx, plan, { id: 6, worker: 1, seq: 0 }, dialect)),
+      withReadOnly(() => insert(ctx, dialect, 6, 1)),
     ).rejects.toBeInstanceOf(WriteInReadOnlyContextError);
   }
   async function guardInsideOk(reset: () => Promise<void>, rawPool: AsyncConnectionPool, dialect: 'postgres' | 'mysql', readAll: () => Promise<number[]>): Promise<void> {
     await reset();
     const ctx = new PooledAsyncContext(rawPool);
-    const plan = insertPlan(dialect);
     await transaction(
       ctx,
       async () => {
-        const r = await executeTransactionAsync(ctx, plan, { id: 7, worker: 1, seq: 0 }, dialect);
-        expect(r.committed).toBe(true);
+        const r = await insert(ctx, dialect, 7, 1);
+        expect(r).toBe(1n);
       },
       { retryOnError: false },
       dialect,
@@ -321,22 +276,22 @@ describe('#86 write=tx guard (LIVE) — writes require an explicit transaction',
 
 // ── (C) NESTED transaction(fn) — one BEGIN/COMMIT; inner error rolls back the whole ──
 
+// @verifies TX-10-2
 describe('#86 nested transaction(fn) (LIVE) — joins the outer (one physical BEGIN/COMMIT)', () => {
   async function nestedCommits(reset: () => Promise<void>, rawPool: AsyncConnectionPool, dialect: 'postgres' | 'mysql', readAll: () => Promise<number[]>): Promise<void> {
     await reset();
     const cap = capturingPool(rawPool);
     const ctx = new PooledAsyncContext(cap);
-    const plan = insertPlan(dialect);
 
     await transaction(
       ctx,
       async () => {
-        await executeTransactionAsync(ctx, plan, { id: 10, worker: 1, seq: 0 }, dialect);
+        await insert(ctx, dialect, 10, 1);
         // A NESTED transaction() joins the outer — NO new BEGIN/COMMIT/connection.
         await transaction(
           ctx,
           async () => {
-            await executeTransactionAsync(ctx, plan, { id: 11, worker: 1, seq: 0 }, dialect);
+            await insert(ctx, dialect, 11, 1);
           },
           {},
           dialect,
@@ -356,18 +311,17 @@ describe('#86 nested transaction(fn) (LIVE) — joins the outer (one physical BE
     await reset();
     const cap = capturingPool(rawPool);
     const ctx = new PooledAsyncContext(cap);
-    const plan = insertPlan(dialect);
 
     await expect(
       transaction(
         ctx,
         async () => {
-          await executeTransactionAsync(ctx, plan, { id: 20, worker: 1, seq: 0 }, dialect); // outer op
+          await insert(ctx, dialect, 20, 1); // outer op
           await transaction(
             ctx,
             async () => {
               // inner op collides with the outer op's id → throws → whole tx rolls back
-              await executeTransactionAsync(ctx, plan, { id: 20, worker: 2, seq: 0 }, dialect);
+              await insert(ctx, dialect, 20, 2);
             },
             {},
             dialect,

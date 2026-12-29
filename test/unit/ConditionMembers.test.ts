@@ -9,7 +9,8 @@
  */
 import 'reflect-metadata';
 import { describe, it, expect, beforeAll } from 'vitest';
-import { DBModel, model, column, hasMany, sql, condsToRecord } from '../../src';
+import { DBModel, model, column, hasMany, sql } from '../../src';
+import { condsToRecord } from '../../src/Column';
 import type { ColumnsOf } from '../../src';
 import { DBConditions } from '../../src/DBConditions';
 
@@ -17,18 +18,18 @@ const Base = DBModel.createDBBase({ database: ':memory:', driver: 'sqlite', max:
 
 @model('cm_post')
 class PostModel extends Base {
-  @column.number({ primaryKey: true }) id?: number;
-  @column.number() owner_id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
+  @column.bigint() owner_id?: bigint;
   @column.text() visibility?: string;
   @column.text() title?: string;
-  @column.number() tenant_id?: number;
-  @column.number() price?: number;
+  @column.bigint() tenant_id?: bigint;
+  @column.bigint() price?: bigint;
 }
 const Post = PostModel as typeof PostModel & ColumnsOf<PostModel>;
 
 @model('cm_owner')
 class OwnerModel extends Base {
-  @column.number({ primaryKey: true }) id?: number;
+  @column.bigint({ primaryKey: true }) id?: bigint;
   @hasMany(() => [Owner.id, Post.owner_id], { where: () => [[Post.owner_id, 2]] })
   declare postsOfTwo: Promise<PostModel[]>;
 }
@@ -46,6 +47,7 @@ const compile = (rec: Record<string, unknown>) => {
   return { sql: new DBConditions(rec as never).compile(params), params };
 };
 
+// @verifies COND-7, REL-3
 describe('a repeated key is one more AND member', () => {
   const twoOrs = () => [
     Post.or([[Post.owner_id, 1]], [[Post.visibility, 'public']]),
@@ -54,19 +56,19 @@ describe('a repeated key is one more AND member', () => {
 
   it('two or() groups both reach the WHERE', () => {
     const { sql: where, params } = compile(condsToRecord(twoOrs() as never));
-    expect(where).toBe('((owner_id = ?) OR (visibility = ?)) AND (((title LIKE ?) OR (title = ?)))');
+    expect(where).toBe('((owner_id = ?::bigint) OR (visibility = ?)) AND (((title LIKE ?) OR (title = ?)))');
     expect(params).toEqual([1, 'public', '%a%', 'a']);
   });
 
   it('the same column twice keeps both predicates', () => {
     const { sql: where, params } = compile(condsToRecord([[Post.tenant_id, 1], [Post.tenant_id, 2]] as never));
-    expect(where).toBe('tenant_id = ? AND (tenant_id = ?)');
+    expect(where).toBe('tenant_id = ?::bigint AND (tenant_id = ?::bigint)');
     expect(params).toEqual([1, 2]);
   });
 
   it('find returns only the rows every member admits', async () => {
     const rows = await Post.find(twoOrs() as never, { order: 'id' });
-    expect(rows.map((p) => p.id)).toEqual([1]);
+    expect(rows.map((p) => p.id)).toEqual([1n]);
   });
 
   it('delete removes only the rows every member admits', async () => {
@@ -77,16 +79,17 @@ describe('a repeated key is one more AND member', () => {
       },
       { rollbackOnly: true },
     );
-    expect(left).toEqual([1, 2, 3]);
+    expect(left).toEqual([1n, 2n, 3n]);
   });
 
   it("a relation's where on the key column ANDs with the key, never replaces it", async () => {
     const owners = await Owner.find([], { order: 'id' });
     const posts = await Promise.all(owners.map(async (o) => (await o.postsOfTwo).map((p) => p.id)));
-    expect(posts).toEqual([[], [2, 3]]);
+    expect(posts).toEqual([[], [2n, 3n]]);
   });
 });
 
+// @verifies COND-1-02
 describe("a value fills exactly its condition's placeholders", () => {
   it.each([
     ['more values than placeholders', { 'price BETWEEN ? AND ?': [0, 1000000, 2], owner_id: 1 }],
@@ -106,7 +109,7 @@ describe("a value fills exactly its condition's placeholders", () => {
 
   it('a boolean interpolated by the sql tag is bound', () => {
     expect(compile(condsToRecord([sql`${Post.visibility} = ${true}`, [Post.owner_id, 1]] as never))).toEqual({
-      sql: 'visibility = ? AND owner_id = ?',
+      sql: 'visibility = ? AND owner_id = ?::bigint',
       params: [true, 1],
     });
   });

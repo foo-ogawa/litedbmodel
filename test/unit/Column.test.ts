@@ -7,7 +7,6 @@ import {
   createColumn,
   isColumn,
   OrderColumn,
-  isOrderColumn,
   orderToString,
   columnsToNames,
   Values,
@@ -19,8 +18,10 @@ import {
   createOrCond,
   type Conds,
 } from '../../src/Column';
-import { DBNotNullValue, DBCast, DBCastArray } from '../../src/DBValues';
+import { DBConditions } from '../../src/DBConditions';
+import { DBArrayValue, DBCast, DBCastArray } from '../../src/DBValues';
 
+// @verifies MODEL-1, COND-10, COND-11
 describe('Column', () => {
   describe('createColumn', () => {
     it('should create a callable column function', () => {
@@ -102,7 +103,7 @@ describe('Column', () => {
     });
 
     it('in should create IN condition', () => {
-      expect(col.in([1, 2, 3])).toEqual({ age: [1, 2, 3] });
+      expect(col.in([1, 2, 3])).toEqual({ 'age IN (?)': new DBArrayValue([1, 2, 3]) });
     });
 
     it('notIn should create NOT IN condition', () => {
@@ -110,12 +111,11 @@ describe('Column', () => {
     });
 
     it('isNull should create IS NULL condition', () => {
-      expect(col.isNull()).toEqual({ age: null });
+      expect(col.isNull()).toEqual({ 'age IS NULL': true });
     });
 
     it('isNotNull should create IS NOT NULL condition', () => {
-      const result = col.isNotNull();
-      expect(result.age).toBeInstanceOf(DBNotNullValue);
+      expect(col.isNotNull()).toEqual({ 'age IS NOT NULL': true });
     });
   });
 
@@ -177,6 +177,7 @@ describe('Column', () => {
   });
 });
 
+// @verifies COND-11, COND-3
 describe('OrderColumn', () => {
   describe('constructor', () => {
     it('should create OrderColumn with defaults', () => {
@@ -209,40 +210,22 @@ describe('OrderColumn', () => {
       expect(order.toString()).toBe('name ASC NULLS LAST');
     });
   });
-
-  describe('isOrderColumn', () => {
-    it('should return true for OrderColumn instances', () => {
-      const order = new OrderColumn('name', 'User', 'ASC');
-      expect(isOrderColumn(order)).toBe(true);
-    });
-
-    it('should return true for objects with _brand', () => {
-      const obj = { _brand: 'OrderColumn' as const, columnName: 'name', direction: 'ASC' };
-      expect(isOrderColumn(obj)).toBe(true);
-    });
-
-    it('should return false for non-OrderColumn values', () => {
-      expect(isOrderColumn(null)).toBe(false);
-      expect(isOrderColumn(undefined)).toBe(false);
-      expect(isOrderColumn('name ASC')).toBe(false);
-      expect(isOrderColumn({})).toBe(false);
-    });
-  });
 });
 
+// @verifies COND-3
 describe('orderToString', () => {
   it('should return undefined for null/undefined', () => {
-    expect(orderToString(null)).toBeUndefined();
-    expect(orderToString(undefined)).toBeUndefined();
+    expect(orderToString(null, () => 'postgres')).toBeUndefined();
+    expect(orderToString(undefined, () => 'postgres')).toBeUndefined();
   });
 
   it('should pass through string as-is', () => {
-    expect(orderToString('name ASC')).toBe('name ASC');
+    expect(orderToString('name ASC', () => 'postgres')).toBe('name ASC');
   });
 
   it('should convert single OrderColumn to string', () => {
     const order = new OrderColumn('name', 'User', 'ASC');
-    expect(orderToString(order)).toBe('name ASC');
+    expect(orderToString(order, () => 'postgres')).toBe('name ASC');
   });
 
   it('should convert array of OrderColumns to string', () => {
@@ -250,10 +233,11 @@ describe('orderToString', () => {
       new OrderColumn('name', 'User', 'ASC'),
       new OrderColumn('created_at', 'User', 'DESC'),
     ];
-    expect(orderToString(orders)).toBe('name ASC, created_at DESC');
+    expect(orderToString(orders, () => 'postgres')).toBe('name ASC, created_at DESC');
   });
 });
 
+// @verifies MODEL-1
 describe('columnsToNames', () => {
   it('should convert columns to names array', () => {
     const cols = [
@@ -268,6 +252,7 @@ describe('columnsToNames', () => {
   });
 });
 
+// @verifies COND-9-01
 describe('Values builder', () => {
   const idCol = createColumn<number, unknown>('id', 'users', 'User');
   const nameCol = createColumn<string, unknown>('name', 'users', 'User');
@@ -303,6 +288,7 @@ describe('Values builder', () => {
   });
 });
 
+// @verifies COND-9-01
 describe('Conditions builder', () => {
   const idCol = createColumn<number, unknown>('id', 'users', 'User');
   const nameCol = createColumn<string, unknown>('name', 'users', 'User');
@@ -354,6 +340,7 @@ describe('Conditions builder', () => {
   });
 });
 
+// @verifies COND-6
 describe('SKIP and pairsToRecord', () => {
   const idCol = createColumn<number, unknown>('id', 'users', 'User');
   const nameCol = createColumn<string, unknown>('name', 'users', 'User');
@@ -384,6 +371,7 @@ describe('SKIP and pairsToRecord', () => {
   });
 });
 
+// @verifies COND-1, COND-3, COND-6
 describe('condsToRecord', () => {
   const idCol = createColumn<number, unknown>('id', 'users', 'User');
   const nameCol = createColumn<string, unknown>('name', 'users', 'User');
@@ -446,6 +434,7 @@ describe('condsToRecord', () => {
   });
 });
 
+// @verifies COND-3
 describe('isOrCond', () => {
   it('should return true for OR conditions', () => {
     const orCond = createOrCond([]);
@@ -469,6 +458,7 @@ describe('isOrCond', () => {
   });
 });
 
+// @verifies COND-3
 describe('createOrCond', () => {
   it('should create OR condition marker', () => {
     const col = createColumn<number, unknown>('id', 'users', 'User');
@@ -485,6 +475,7 @@ describe('createOrCond', () => {
 });
 
 
+// @verifies COND-6
 describe('SKIP in createMany/updateMany scenarios', () => {
   const idCol = createColumn<number, unknown>('id', 'users', 'User');
   const nameCol = createColumn<string, unknown>('name', 'users', 'User');
@@ -534,6 +525,7 @@ describe('SKIP in createMany/updateMany scenarios', () => {
   });
 });
 
+// @verifies COND-12, COND-7
 describe('BigInt sqlCast behavior', () => {
   const bigintCol = createColumn<bigint, unknown>('id', 'sessions', 'Session', 'id', 'bigint');
   const plainCol = createColumn<number, unknown>('count', 'sessions', 'Session');
@@ -558,20 +550,28 @@ describe('BigInt sqlCast behavior', () => {
 
     it('ne() should return DBCast with != operator', () => {
       const cond = bigintCol.ne(1546n);
-      expect(cond['id']).toBeInstanceOf(DBCast);
-      expect((cond['id'] as DBCast).operator).toBe('!=');
+      expect(cond['id != ?']).toBeInstanceOf(DBCast);
+      expect((cond['id != ?'] as DBCast).operator).toBe('!=');
     });
 
     it('gt() should return DBCast with > operator', () => {
       const cond = bigintCol.gt(1000n);
-      expect(cond['id']).toBeInstanceOf(DBCast);
-      expect((cond['id'] as DBCast).operator).toBe('>');
+      expect(cond['id > ?']).toBeInstanceOf(DBCast);
+      expect((cond['id > ?'] as DBCast).operator).toBe('>');
+    });
+
+    it('two bounds of one column are both kept', () => {
+      const params: unknown[] = [];
+      const where = new DBConditions({ ...bigintCol.gt(1n), ...bigintCol.lt(9n) } as never);
+      expect(where.compile(params)).toBe('id > ?::bigint AND id < ?::bigint');
+      expect(params).toEqual([1n, 9n]);
+      expect(where.compile([], (placeholder) => placeholder)).toBe('id > ? AND id < ?');
     });
 
     it('in() should return DBCastArray', () => {
       const cond = bigintCol.in([1n, 2n, 3n]);
-      expect(cond['id']).toBeInstanceOf(DBCastArray);
-      expect((cond['id'] as DBCastArray).sqlType).toBe('bigint');
+      expect(cond['id IN (?)']).toBeInstanceOf(DBCastArray);
+      expect((cond['id IN (?)'] as DBCastArray).sqlType).toBe('bigint');
     });
   });
 
