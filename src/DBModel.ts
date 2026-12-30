@@ -1292,7 +1292,7 @@ export abstract class DBModel {
     operation: 'UPDATE' | 'DELETE'
   ): Promise<{ rows: Record<string, unknown>[]; locked: ConditionObject }> {
     const selectParams: unknown[] = [];
-    const whereClause = normalizeConditions(conditions).compile(selectParams);
+    const whereClause = normalizeConditions(conditions).compile(selectParams, this._getSqlCastFormatter());
     if (!whereClause) {
       throw new Error(`${operation} requires conditions`);
     }

@@ -303,12 +303,12 @@ export class DBConditions {
 
     // Handle __exists__ special key for EXISTS/NOT EXISTS subquery
     if (key === '__exists__' && value instanceof DBExists) {
-      return value.compile(params);
+      return value.compile(params, undefined, formatter);
     }
 
     // Handle __subquery__ special key for IN/NOT IN subquery
     if (key === '__subquery__' && value instanceof DBSubquery) {
-      return value.compile(params);
+      return value.compile(params, undefined, formatter);
     }
 
     // Handle __raw__ special key for raw SQL conditions
