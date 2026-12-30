@@ -66,7 +66,7 @@ jobs:
         if: steps.need.outputs.publish == 'true'
         run: npm install -g npm@^11.5.1
 
-      # The dist-tag is release-1.2 (package.json publishConfig.tag); latest stays on 2.x.
+      # npm の公開タグは package.json の publishConfig.tag で指定する。1.2 系は latest、2 系は alpha。
       - name: Publish to npm
         if: steps.need.outputs.publish == 'true'
         run: npm publish --access public

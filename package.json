@@ -59,7 +59,7 @@
     "url": "git+https://github.com/foo-ogawa/litedbmodel.git"
   },
   "publishConfig": {
-    "tag": "release-1.2"
+    "tag": "latest"
   },
   "dependencies": {
     "reflect-metadata": "^0.2.2"
