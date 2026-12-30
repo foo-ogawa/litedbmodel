@@ -119,7 +119,7 @@ jobs:
         run: npm run build
       # No test step, and the issue body below says so rather than claiming one. The suite's only
       # sanctioned invocation is `npm run ts:test`, the run gate, and it is red unless every gate
-      # livedb-gates.env declares is open — the live PostgreSQL + MySQL that conformance.yml starts.
+      # livedb-gates.env declares is open — the live PostgreSQL that conformance.yml starts.
       # A narrowed `vitest run test/unit` in its place is what check-reachable-test-gates.mjs clause
       # D rejects: a partial run reports green for a suite that never ran. ci.yml, the pull_request
       # gate, runs no test step for the same reason, and the pull request opened against the branch
@@ -226,7 +226,7 @@ jobs:
             - npm install scripts are disabled
             - The fix brought in no advisory that was not already there
             - npm audit signatures, lint, build, and npm pack --dry-run passed
-            - The suite is NOT run here: it needs the live PostgreSQL + MySQL that conformance.yml starts, so the pull request is what runs it
+            - The suite is NOT run here: it needs the live PostgreSQL that conformance.yml starts, so the pull request is what runs it
 
             Policy:
             - Dependabot version updates are not used

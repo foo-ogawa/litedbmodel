@@ -2,7 +2,7 @@
 name: Publish Runtime to crates.io
 
 # Publishes the Rust SCP runtime crate (`litedbmodel_runtime`) to crates.io when a GitHub Release
-# is published (the same trigger as the npm / PyPI publishers). Mirrors graphddb's
+# is published (the same trigger as the npm publisher). Mirrors graphddb's
 # publish-crates.yml.
 #
 # The crate version lives in rust/litedbmodel_runtime/Cargo.toml and is kept in lockstep with the
@@ -18,7 +18,7 @@ on:
   # The GitHub Release is created by the "GitHub Release" workflow using the default GITHUB_TOKEN,
   # and GitHub does NOT re-trigger workflows from a token-created release event — so
   # `release: published` alone never fires here. Chain off the "GitHub Release" workflow completing
-  # instead (same pattern as the npm / PyPI publishers). `workflow_dispatch` allows a manual publish.
+  # instead (same pattern as the npm publisher). `workflow_dispatch` allows a manual publish.
   release:
     types: [published]
   workflow_run:
@@ -65,7 +65,7 @@ jobs:
         id: need
         run: |
           VERSION=$(cargo metadata --no-deps --format-version 1 \
-            | python3 -c "import sys,json;print(next(p['version'] for p in json.load(sys.stdin)['packages'] if p['name']=='litedbmodel_runtime'))")
+            | jq -ers '[.[0].packages[] | select(.name == "litedbmodel_runtime")][0].version')
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           # crates.io requires a User-Agent; without it the API returns 403 (which would break this
           # guard and make every release attempt a publish).

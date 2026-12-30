@@ -44,7 +44,7 @@ jobs:
       - name: Install
         if: steps.tag.outcome == 'failure'
         run: npm ci --ignore-scripts
-      - name: Version SSoT in lockstep (npm → PyPI/crates/Go-tag/Packagist)
+      - name: Version SSoT in lockstep (npm → crates/Go-tag)
         if: steps.tag.outcome == 'failure'
         run: npm run sync:versions:check
       - name: No local (../-escaping) dependencies
@@ -86,8 +86,7 @@ jobs:
       # Go's module rules resolve a versioned import ONLY via a `go/vX.Y.Z` tag, so tag the SAME
       # commit the root release points at (github.sha) — `go get .../litedbmodel/go@vX.Y.Z` then
       # serves the go/ subtree of that commit. Without this, consumers are stuck on a `@main`
-      # pseudo-version. Packagist (litedbmodel/runtime) syncs off the root `vX.Y.Z` tag via its
-      # repo webhook, so no dedicated PHP publish workflow is needed (see RELEASING.md).
+      # pseudo-version.
       #
       # This step is deliberately NOT gated on the root-tag outcome: it self-heals off the REMOTE
       # existence of go/vX.Y.Z alone (present → no-op, absent → create+push), so a re-run backfills

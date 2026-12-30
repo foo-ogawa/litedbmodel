@@ -25,8 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     # The owner gate is the PR approval into `main`, which only the owner can give — not this
     # Environment, which carries no protection rules on purpose (the approval of the pull request is
-    # the release decision). It is declared so the three registry uploads are grouped and auditable. Same for
-    # publish-pypi.yml / publish-crates.yml.
+    # the release decision). It is declared so both registry uploads are grouped and auditable. Same for
+    # publish-crates.yml.
     environment: release
     permissions:
       contents: read
