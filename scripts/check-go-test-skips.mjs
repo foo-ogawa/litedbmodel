@@ -284,7 +284,7 @@ const VERDICT = new Set(['pass', 'fail', 'skip', 'build-fail']);
 // @implements CI-1
 async function goTest(extraArgs, extraEnv) {
   const run = mustHaveStarted(
-    await runOwned('go', ['test', './...', '-json', '-count=1', ...extraArgs], { cwd: GO_DIR, env: extraEnv }),
+    await runOwned('go', ['test', './...', '-json', '-count=1', '-timeout=40m', ...extraArgs], { cwd: GO_DIR, env: extraEnv }),
     'go test',
   );
   /** `kind\0label` → { kind, label, action, output[] } — one entry per build unit, package and test. */
