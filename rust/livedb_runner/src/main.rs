@@ -1310,7 +1310,7 @@ mod imp {
     fn run_leg(
         dialect: &str,
         driver: &dyn Driver,
-        reseed: &dyn Fn() -> Result<(), SqlFailure>,
+        reseed: &dyn Fn(bool) -> Result<(), SqlFailure>,
         vectors: &[&J],
     ) -> (usize, usize) {
         eprintln!(
@@ -1322,7 +1322,7 @@ mod imp {
         let (mut pass, mut fail) = (0usize, 0usize);
         for v in vectors {
             let name = v.get("name").and_then(J::as_str).unwrap_or("?");
-            if let Err(e) = reseed() {
+            if let Err(e) = reseed(pass == 0) {
                 fail += 1;
                 eprintln!("  XX  {name}\n      seed: {}", e.message);
                 continue;
@@ -1506,7 +1506,7 @@ mod imp {
             "sqlite",
             &lite_driver,
             // One transaction: a commit of a database file is a sync to disk.
-            &|| {
+            &|_| {
                 ["BEGIN"]
                     .into_iter()
                     .chain(lite_schema.iter().map(String::as_str))
@@ -1518,18 +1518,24 @@ mod imp {
         drop(lite_driver);
         let _ = std::fs::remove_file(&file);
 
+        let reset_of = |dialect: &str, schema: &[String]| -> Vec<String> {
+            serde_json::from_value(corpus["reset"][dialect].clone())
+                .unwrap_or_else(|_| schema.to_vec())
+        };
         let pg_schema = schema_of("postgres");
+        let pg_reset = reset_of("postgres", &pg_schema);
         let pg_tally = run_leg(
             "postgres",
             &pg_driver,
-            &|| pg_driver.exec_ddl(&pg_schema),
+            &|first| pg_driver.exec_ddl(if first { &pg_schema } else { &pg_reset }),
             &vectors_of("postgres"),
         );
         let my_schema = schema_of("mysql");
+        let my_reset = reset_of("mysql", &my_schema);
         let my_tally = run_leg(
             "mysql",
             &my_driver,
-            &|| my_driver.exec_ddl(&my_schema),
+            &|first| my_driver.exec_ddl(if first { &my_schema } else { &my_reset }),
             &vectors_of("mysql"),
         );
 
@@ -1540,7 +1546,7 @@ mod imp {
             total_pass + total_fail
         );
         print_summary(lite_tally, pg_tally, my_tally, false);
-        i32::from(total_fail > 0)
+        i32::from(total_fail > 0 || lite_tally.0 == 0 || pg_tally.0 == 0 || my_tally.0 == 0)
     }
 }
 

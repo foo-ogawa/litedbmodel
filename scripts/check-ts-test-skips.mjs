@@ -1290,10 +1290,27 @@ if (configInclude !== INCLUDE) {
 
 /** Every test file the tree holds, as a repository-relative POSIX path. */
 // @implements CI-1
-const inTree = new Set(globSync(INCLUDE, { cwd: ROOT }).map((p) => p.split(sep).join('/')).sort());
+const allFiles = new Set(globSync(INCLUDE, { cwd: ROOT }).map((p) => p.split(sep).join('/')).sort());
 
 // @implements CI-1
 assertGatesOpen('TypeScript');
+
+// Each matrix job owns a disjoint slice of the same sorted tree. Use that slice again for
+// the negative control, keeping the manifest checks against the whole checkout.
+// @implements CI-1
+const count = Number(process.env.TS_SHARDS ?? 1);
+const index = Number(process.env.TS_SHARD ?? 0);
+delete process.env.TS_SHARD;
+delete process.env.TS_SHARDS;
+if (!Number.isInteger(count) || !Number.isInteger(index) || index < 0 || index >= count) throw new Error('Invalid TypeScript shard');
+const inTree = new Set([...allFiles].filter((_, i) => i % count === index));
+if (!inTree.size) throw new Error('Empty TypeScript shard');
+const integration = [...inTree].filter((file) => file.startsWith('test/integration/'));
+const liveCount = LIVE_FILES.filter((f) => inTree.has(f)).length;
+const offline = OFFLINE_TESTS.filter((key) => {
+  const file = key.split(' › ')[0];
+  return inTree.has(file) || !allFiles.has(file);
+});
 
 /** Where to keep a copy of vitest's report, when asked. The tests do not inherit it: one that runs a gate would write over it. */
 // @implements CI-1
@@ -1309,7 +1326,7 @@ const label = 'vitest run';
 // `--outputFile.json` is how vitest routes a file for ONE of several reporters.
 // @implements CI-1
 const run = mustHaveStarted(
-  await runOwned(join(ROOT, 'node_modules', '.bin', 'vitest'), ['run', '--reporter=default', '--reporter=json', `--outputFile.json=${out}`], {
+  await runOwned(join(ROOT, 'node_modules', '.bin', 'vitest'), ['run', ...(count === 1 ? [] : [...inTree]), '--reporter=default', '--reporter=json', `--outputFile.json=${out}`], {
     cwd: ROOT,
     stdout: 'inherit',
   }),
@@ -1350,7 +1367,7 @@ const silent = [...inTree].filter((f) => (reported.get(f) ?? []).length === 0);
 // @implements CI-1
 const unglobbed = [...reported.keys()].filter((f) => !inTree.has(f)).sort();
 // @implements CI-1
-const liveGone = LIVE_FILES.filter((f) => !inTree.has(f));
+const liveGone = LIVE_FILES.filter((f) => !allFiles.has(f));
 /**
  * A file under test/integration in NEITHER LIVE_FILES nor OFFLINE_FILES. ONE predicate, because it is
  * one condition: such a file is both unprotected against silent deletion AND unclassified for phase 2,
@@ -1407,7 +1424,7 @@ if (unclassified.length > 0) {
   );
 }
 // @implements CI-1
-const offlineGone = OFFLINE_FILES.filter((f) => !inTree.has(f));
+const offlineGone = OFFLINE_FILES.filter((f) => !allFiles.has(f));
 // @implements CI-1
 if (offlineGone.length > 0) {
   problems.push(`${offlineGone.length} file(s) listed in OFFLINE_FILES are no longer in the tree — deleted or renamed:\n` + list(offlineGone));
@@ -1428,12 +1445,12 @@ exitProblem(run, label, problems);
 // not run — so phase 2 still cannot tell an emptied body from a real one in Mysql (or any hook-guarded
 // file); it catches that only where the test's OWN body dials, e.g. Postgres. See the green line's SCOPE.
 // @implements CI-1
-if (problems.length === 0) {
+if (problems.length === 0 && integration.length > 0) {
   const out2 = join(mkdtempSync(join(tmpdir(), 'litedbmodel-vitest-p2-')), 'vitest.json');
   const p2 = mustHaveStarted(
     await runOwned(
       join(ROOT, 'node_modules', '.bin', 'vitest'),
-      ['run', 'test/integration', '--reporter=default', '--reporter=json', `--outputFile.json=${out2}`],
+      ['run', ...integration, '--reporter=default', '--reporter=json', `--outputFile.json=${out2}`],
       { cwd: ROOT, stdout: 'inherit', env: UNREACHABLE },
     ),
     `${label} test/integration (unreachable database)`,
@@ -1450,8 +1467,8 @@ if (problems.length === 0) {
       for (const r of f.assertionResults ?? []) verdicts.set(`${file} › ${r.fullName || r.title}`, r.status);
     }
     const passedWithoutServer = [...verdicts].filter(([k, v]) => v === 'passed' && !OFFLINE_TESTS.includes(k)).map(([k]) => k);
-    const misclassified = OFFLINE_TESTS.filter((k) => verdicts.has(k) && verdicts.get(k) !== 'passed');
-    const staleOffline = OFFLINE_TESTS.filter((k) => !verdicts.has(k));
+    const misclassified = offline.filter((k) => verdicts.has(k) && verdicts.get(k) !== 'passed');
+    const staleOffline = offline.filter((k) => !verdicts.has(k));
     if (passedWithoutServer.length > 0) {
       problems.push(
         `${passedWithoutServer.length} test(s) in a live-DB file PASSED with no database behind them (${UNREACHABLE.TEST_DB_HOST}:${UNREACHABLE.TEST_DB_PORT} refuses every connection). A test that passes without a server never dialled one, so its green above says nothing about a live database:\n` +
@@ -1475,8 +1492,8 @@ if (problems.length === 0) {
       );
     }
     console.log(
-      `phase 2: ${verdicts.size} test(s) across the ${LIVE_FILES.length} live-DB files re-run against ${UNREACHABLE.TEST_DB_HOST}:${UNREACHABLE.TEST_DB_PORT}; ` +
-        `none passed except the ${OFFLINE_TESTS.length} named in OFFLINE_TESTS`,
+      `phase 2: ${verdicts.size} test(s) across the ${liveCount} live-DB files re-run against ${UNREACHABLE.TEST_DB_HOST}:${UNREACHABLE.TEST_DB_PORT}; ` +
+        `none passed except the ${offline.length} named in OFFLINE_TESTS`,
     );
   }
 }
@@ -1488,9 +1505,9 @@ report(
     `   ${inTree.size} test files \`${INCLUDE}\` matches reported at least one test in vitest's own --reporter=json report,\n` +
     `   and all ${results.length} of them passed (${skipped.length} skipped or todo, budget ${SKIP_BUDGET}) — so no inherited\n` +
     `   SKIP_INTEGRATION_TESTS=1 took the live-DB half out of the run, which vitest itself would have called\n` +
-    `   \`success: true\`. All ${LIVE_FILES.length} live-DB files listed in LIVE_FILES are still present in the tree.\n` +
-    `   The ${LIVE_FILES.length} live-DB files were then run AGAIN against an UNREACHABLE database (${UNREACHABLE.TEST_DB_HOST}:${UNREACHABLE.TEST_DB_PORT}) and NO test\n` +
-    `   passed there except the ${OFFLINE_TESTS.length} named in OFFLINE_TESTS, which were required to — so no live test passes\n` +
+    `   \`success: true\`. All ${liveCount} live-DB files listed in LIVE_FILES are still present in the tree.\n` +
+    `   The ${liveCount} live-DB files were then run AGAIN against an UNREACHABLE database (${UNREACHABLE.TEST_DB_HOST}:${UNREACHABLE.TEST_DB_PORT}) and NO test\n` +
+    `   passed there except the ${offline.length} named in OFFLINE_TESTS, which were required to — so no live test passes\n` +
     `   with no server behind it (an emptied body or a bail-out that RETURNS would, #230).\n` +
     `   SCOPE, and it falls GREEN: phase 2 tells an emptied body from a real one ONLY for a test whose OWN\n` +
     `   body dials — measured, ~47 of the live tests (Postgres + MultiDB), where an emptied body FLIPS to\n` +

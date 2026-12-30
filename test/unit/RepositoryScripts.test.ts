@@ -148,19 +148,23 @@ describe('the tests of a pull request', () => {
   const WORKFLOW = '.github/workflows/conformance.yml';
   const SUITES = ['ts:test', 'py:test', 'php:test', 'go:test', 'rust:test'];
   const { on, jobs } = workflow('conformance.yml');
-  const job = jobs['conformance-livedb'];
 
   it('[CR-007-01] run in the five languages with PostgreSQL and MySQL started and no test skipped', () => {
     expect(on).toHaveProperty('pull_request');
-    expect(job.services!.postgres).toMatchObject({ image: expect.stringMatching(/^postgres:/), ports: [`${job.env!.TEST_DB_PORT}:5432`] });
-    expect(job.services!.mysql).toMatchObject({ image: expect.stringMatching(/^mysql:/), ports: [`${job.env!.TEST_MYSQL_PORT}:3306`] });
     for (const suite of SUITES) {
+      const job = jobs[`conformance-${suite.split(':')[0]}`];
+      expect(job).toHaveProperty('timeout-minutes', 15);
+      expect(job.services!.postgres).toMatchObject({ image: expect.stringMatching(/^postgres:/), ports: [`${job.env!.TEST_DB_PORT}:5432`] });
+      expect(job.services!.mysql).toMatchObject({ image: expect.stringMatching(/^mysql:/), ports: [`${job.env!.TEST_MYSQL_PORT}:3306`] });
       expect(commands(job).split('\n').map((line) => line.trim()), suite).toContain(`npm run ${suite}`);
       const gate = JSON.parse(read('package.json')).scripts[suite].replace('node ', '');
       expect(read(gate), gate).toMatch(/^const (SKIP|IGNORE)_BUDGET = 0;$/m);
     }
     // It fails for a language and a database without a scenario that passes.
-    expect(commands(job)).toContain('npm run conformance:livedb');
+    expect(commands(jobs['conformance-py'])).toContain('npm run conformance:livedb -- --leg python');
+    expect(commands(jobs['conformance-php'])).toContain('npm run conformance:livedb -- --leg php');
+    expect(commands(jobs['conformance-matrix'])).toContain('npx tsx conformance/matrix/run.ts');
+    expect(commands(jobs['conformance-livedb'])).toContain('npm run conformance:gen:livedb');
     // The script fails when a suite, or the failure of one, would not fail the job.
     expect(run(ROOT, SCRIPT)).toMatchObject({ status: 0 });
     expect(onPullRequests()).toContain('npm run gates:check');
@@ -470,7 +474,7 @@ if (command === 'embedoc') process.exitCode = require('node:child_process').spaw
     }, 60000);
 
     it('[FR-015-01] runs for a pull request', () => {
-      const step = workflow('conformance.yml').jobs['conformance-livedb'].steps.find((s) => s.run?.includes('npm run docs:check'))!;
+      const step = workflow('conformance.yml').jobs['conformance-docs'].steps.find((s) => s.run?.includes('npm run docs:check'))!;
       expect(step).not.toHaveProperty('if');
       expect(step).not.toHaveProperty('continue-on-error');
       expect(JSON.parse(read('package.json')).scripts['docs:check']).toBe(`node ${SCRIPT}`);

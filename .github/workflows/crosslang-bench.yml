@@ -26,6 +26,7 @@ permissions:
 jobs:
   codegen-gates:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       # The bc codegen CLI, resolved from the installed npm dependency (the `bc` bin) rather than a
       # sibling checkout — so the drift gate re-generates against the SAME bc the repo pins.

@@ -491,6 +491,7 @@ let myPool: mysql.Pool | undefined;
 /** Release the live PG / MySQL pools (a runner MUST call this, or the process keeps their sockets). */
 // @implements GEN-2, CONF-1
 export async function closeLiveConnections(): Promise<void> {
+  seeded.clear();
   if (pgPool !== undefined) {
     const p = pgPool;
     pgPool = undefined;
@@ -597,6 +598,27 @@ export const OWN_SCHEMA: Readonly<Record<DialectName, readonly string[]>> = {
   mysql: [...payers({ amount: ['DECIMAL(10,1)', 'DECIMAL(10,2)'], at: ['DATETIME(3)', 'DATETIME(6)'], code: ['CHAR(4)', 'CHAR(6)'], uid: 'CHAR(36)' }), ...files('BLOB'), ...blobs('VARBINARY(16)', (hex) => `X'${hex}'`), ...tokens('VARBINARY(16)', (hex) => `X'${hex}'`), ...samples({ amount: 'DECIMAL(38,2)', time: 'DATETIME(3)', day: 'DATE', uid: 'VARCHAR(36)', json: 'JSON', texts: 'JSON', ints: 'JSON', numbers: 'JSON', flags: 'JSON', times: 'JSON' })],
 };
 
+// Fixed tables have explicit keys and no sequences or foreign keys. Vectors change rows only.
+// @implements GEN-2, CONF-1
+export function resetStatements(dialect: DialectName): string[] {
+  return [...SCHEMA, ...OWN_SCHEMA[dialect]].flatMap((sql) => {
+    if (sql.startsWith('INSERT INTO ')) return [sql];
+    if (sql.startsWith('DROP TABLE IF EXISTS ')) return [sql.replace('DROP TABLE IF EXISTS ', 'DELETE FROM ')];
+    if (/^(CREATE TABLE |CREATE VIEW |DROP VIEW IF EXISTS )/.test(sql)) return [];
+    throw new Error(`Unknown fixture statement: ${sql}`);
+  });
+}
+
+// @implements GEN-2, CONF-1
+const seeded = new Map<DialectName, string[]>();
+
+// @implements GEN-2, CONF-1
+async function seedLive(dialect: DialectName, execute: (sql: string) => Promise<unknown>): Promise<void> {
+  const reset = seeded.get(dialect);
+  for (const sql of reset ?? [...SCHEMA, ...OWN_SCHEMA[dialect]]) await execute(sql);
+  if (!reset && dialect !== 'sqlite') seeded.set(dialect, resetStatements(dialect));
+}
+
 /** Two tables whose columns of a name are of one kind, of another number of digits or length each. */
 // @implements GEN-2, REL-1
 function payers(t: Readonly<{ amount: readonly string[]; at: readonly string[]; code: readonly string[]; uid: string }>): string[] {
@@ -702,7 +724,7 @@ async function modelsSeam(dialect: DialectName, uses: Uses): Promise<Seam> {
   const debug = (text: string, params?: unknown): void => void (text.startsWith('SQL: ') && log.push({ sql: text.slice(5), params: [...(params as unknown[])] }));
   const config = { sqlite: { driver: 'sqlite', database: ':memory:' }, postgres: PG_CONFIG, mysql: { driver: 'mysql', ...MYSQL_CONFIG, mysql2: { allowPublicKeyRetrieval: true } } }[dialect] as DBConfig;
   DBModel.setConfig(config, { logger: { debug, info: none, warn: none, error: none } });
-  for (const statement of [...SCHEMA, ...OWN_SCHEMA[dialect]]) await DBModel.execute(statement);
+  await seedLive(dialect, (sql) => DBModel.execute(sql));
   const methods = await bound(dialect);
   return seamOver(
     log,
@@ -767,7 +789,7 @@ async function seamFor(dialect: DialectName, config?: LimitConfigSpec): Promise<
       ? pgConnectionPool((pgPool ??= (configurePgDeboxTypeParsers(pgTypes), new PgPool(PG_CONFIG))) as never)
       : mysqlConnectionPool((myPool ??= mysql.createPool({ ...MYSQL_CONFIG, ...mysqlDeboxPoolOptions, connectionLimit: 4 })) as never);
   const ctx = new PooledAsyncContext(tapAsyncPool(pool, log));
-  for (const stmt of [...SCHEMA, ...OWN_SCHEMA[dialect]]) await runAsync(ctx, stmt, []);
+  await seedLive(dialect, (sql) => runAsync(ctx, sql, []));
   const leaves = leafHandlersAsync({ execAsync: ctx, dialect });
   const [facade, typed] = [module.bindJsonAsync(leaves), module.bindAsync(leaves)];
   return seamOver(log, (entry, input) => (holdsBigint(input) ? typed : facade)[entry](input), (body) => transaction(ctx, body, {}, dialect), (sql) => executeAsync(ctx, sql, []), () => Promise.resolve());
