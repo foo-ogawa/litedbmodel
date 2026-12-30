@@ -601,12 +601,19 @@ export const OWN_SCHEMA: Readonly<Record<DialectName, readonly string[]>> = {
 // Fixed tables have explicit keys and no sequences or foreign keys. Vectors change rows only.
 // @implements GEN-2, CONF-1
 export function resetStatements(dialect: DialectName): string[] {
-  return [...SCHEMA, ...OWN_SCHEMA[dialect]].flatMap((sql) => {
-    if (sql.startsWith('INSERT INTO ')) return [sql];
-    if (sql.startsWith('DROP TABLE IF EXISTS ')) return [sql.replace('DROP TABLE IF EXISTS ', 'DELETE FROM ')];
-    if (/^(CREATE TABLE |CREATE VIEW |DROP VIEW IF EXISTS )/.test(sql)) return [];
-    throw new Error(`Unknown fixture statement: ${sql}`);
-  });
+  const tables: string[] = [];
+  const rows: string[] = [];
+  for (const sql of [...SCHEMA, ...OWN_SCHEMA[dialect]]) {
+    if (sql.startsWith('INSERT INTO ')) rows.push(sql);
+    else if (sql.startsWith('DROP TABLE IF EXISTS ')) {
+      const table = sql.slice('DROP TABLE IF EXISTS '.length);
+      if (dialect === 'postgres') tables.push(table);
+      else rows.push(`DELETE FROM ${table}`);
+    } else if (!/^(CREATE TABLE |CREATE VIEW |DROP VIEW IF EXISTS )/.test(sql)) throw new Error(`Unknown fixture statement: ${sql}`);
+  }
+  // Repeated DELETE leaves dead tuples in PostgreSQL. Start with fresh heaps as
+  // the original CREATE did, without rebuilding the schema or changing the oracle.
+  return dialect === 'postgres' ? [`TRUNCATE TABLE ${tables.join(', ')}`, ...rows] : rows;
 }
 
 // @implements GEN-2, CONF-1
