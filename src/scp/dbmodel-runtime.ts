@@ -4,7 +4,7 @@
  * The runtime glue that puts `DBModel`'s pooled execution on the Phase A-E substrate
  * (`exec-context.ts` / `connection-routing.ts` / `middleware.ts` / `tx-options.ts`): **connection wiring**
  * ({@link buildContextFromConfig}) — a v1 `DBConfig` (+ `writerConfig` / reader/writer split) → a
- * {@link PooledAsyncContext} over REAL pg / mysql2 pools (via `pgPoolFactory` / `mysqlPoolFactory` +
+ * {@link PooledAsyncContext} over REAL pg pools (via `pgPoolFactory` +
  * `buildRoutingConfig`) and a `close()`. This is the C3 `setConfig → ConnectionRegistry → pool` path.
  * Every statement DBModel issues goes through this ONE ctx, so routing, middleware and an ambient
  * transaction pin apply uniformly (the pin serves every statement of the tx's own database; a statement
@@ -33,12 +33,11 @@ import {
 import { PooledAsyncContext } from './exec-context';
 import {
   pgPoolFactory,
-  mysqlPoolFactory,
   type PgTypesLike,
 } from './makesql/pool-executor';
 import { renderPlaceholders } from './makesql/handler';
 import type { DialectName } from './dialect';
-import type { Mysql2ConnectionOptions, PostgresConnectionOptions, Logger } from '../types';
+import type { PostgresConnectionOptions, Logger } from '../types';
 
 // ── Connection wiring (setConfig → PooledAsyncContext over real pools) ──────────────────────────
 
@@ -53,12 +52,11 @@ export interface RuntimeDbConfig {
   readonly max?: number;
   /** Seconds allowed for getting a connection (v1 `DBConfig.timeout`). */
   readonly timeout?: number;
-  /** Seconds a statement may run (v1 `DBConfig.queryTimeout`; postgres: absent or 0 ⇒ 30 s; mysql: absent or 0 ⇒ none). */
+  /** Seconds a statement may run (v1 `DBConfig.queryTimeout`; postgres: absent or 0 ⇒ 30 s). */
   readonly queryTimeout?: number;
   readonly idleTimeoutMillis?: number;
   readonly keepAlive?: boolean;
   readonly keepAliveInitialDelayMillis?: number;
-  readonly mysql2?: Mysql2ConnectionOptions;
   readonly postgres?: PostgresConnectionOptions;
   /** Minimum pooled connections kept open (v1 `DBConfig.minPool`). */
   readonly minPool?: number;
@@ -66,7 +64,7 @@ export interface RuntimeDbConfig {
   readonly searchPath?: string;
   /** PostgreSQL: whether a repeated statement is prepared (v1 `DBConfig.preparedStatements`). */
   readonly preparedStatements?: boolean;
-  readonly driver?: 'postgres' | 'mysql' | 'sqlite';
+  readonly driver?: 'postgres' | 'sqlite';
 }
 
 /** Options for {@link buildContextFromConfig} — reader/writer split (C3 / v1 parity). */
@@ -88,7 +86,7 @@ export interface RuntimeContext {
    * `bindAsync(leafHandlersAsync({ execAsync: ctx, dialect }))`.
    */
   readonly ctx: PooledAsyncContext;
-  /** The compiled SQL dialect (`postgres` / `mysql`). */
+  /** The compiled SQL dialect (`postgres`). */
   readonly dialect: DialectName;
   /** Shut every constructed pool (v1 `closeAllPools`). */
   readonly close: PoolCloser;
@@ -107,7 +105,7 @@ export function toConnectionConfig(config: RuntimeDbConfig): ConnectionConfig {
     ...(config.database !== undefined ? { database: config.database } : {}),
     ...(config.user !== undefined ? { user: config.user } : {}),
     ...(config.password !== undefined ? { password: config.password } : {}),
-    // A `max` of 0 reaches the pool: `pg` reads it as 10, `mysql2` as no limit.
+    // A `max` of 0 reaches the pool: `pg` reads it as 10.
     ...(config.max !== undefined ? { maxPool: config.max } : {}),
     // The wait for a connection: absent ⇒ 30 s, 0 ⇒ no limit.
     ...(config.timeout !== undefined ? { connectTimeoutMillis: config.timeout * 1000 } : {}),
@@ -115,7 +113,6 @@ export function toConnectionConfig(config: RuntimeDbConfig): ConnectionConfig {
     ...(config.idleTimeoutMillis !== undefined ? { idleTimeoutMillis: config.idleTimeoutMillis } : {}),
     ...(config.keepAlive !== undefined ? { keepAlive: config.keepAlive } : {}),
     ...(config.keepAliveInitialDelayMillis !== undefined ? { keepAliveInitialDelayMillis: config.keepAliveInitialDelayMillis } : {}),
-    ...(config.mysql2 !== undefined ? { mysql2: config.mysql2 } : {}),
     ...(config.postgres !== undefined ? { postgres: config.postgres } : {}),
     ...(config.minPool !== undefined ? { minPool: config.minPool } : {}),
     ...(config.searchPath !== undefined ? { searchPath: config.searchPath } : {}),
@@ -127,12 +124,6 @@ export function toConnectionConfig(config: RuntimeDbConfig): ConnectionConfig {
 // @implements CONF-1
 function requirePg(): { Pool: new (config: Record<string, unknown>) => { end?: () => Promise<void> }; types: PgTypesLike } {
   return require('pg');
-}
-
-/** Lazily `require` the mysql2/promise module (optional peer dep). */
-// @implements CONF-1
-function requireMysql2(): { createPool(config: Record<string, unknown>): { end?: () => Promise<void> } } {
-  return require('mysql2/promise');
 }
 
 /**
@@ -154,7 +145,7 @@ function splitPoolFactory(baseFactory: PoolFactory, writerConfig: RuntimeDbConfi
 
 /**
  * Build a Phase A-E {@link PooledAsyncContext} + reader executor from a v1 `DBConfig` (the
- * `setConfig → ConnectionRegistry → pool` wiring). Constructs a REAL pg / mysql2 pool via
+ * `setConfig → ConnectionRegistry → pool` wiring). Constructs a REAL pg pool via
  * `buildRoutingConfig` + the driver pool factory (sizing/keepAlive applied at pool construction), wires
  * the default connection, and — when `writerConfig` is present — a distinct writer pool (reader/writer
  * replica split).
@@ -167,9 +158,9 @@ export function buildContextFromConfig(config: RuntimeDbConfig, options: Runtime
   if (driver === 'sqlite') {
     throw new Error('scp dbmodel-runtime: the sqlite dialect is not routed through the async SCP runtime (v1 in-proc path).');
   }
-  const dialect: DialectName = driver === 'mysql' ? 'mysql' : 'postgres';
+  const dialect: DialectName = 'postgres';
 
-  const baseFactory: PoolFactory = dialect === 'mysql' ? mysqlPoolFactory(requireMysql2() as never, options.logger) : pgPoolFactory(requirePg() as never, options.logger);
+  const baseFactory: PoolFactory = pgPoolFactory(requirePg() as never, options.logger);
   const writerConfig = options.writerConfig === undefined ? undefined : writerConfigOf(config, options.writerConfig);
   const hasWriter = writerConfig !== undefined;
   const built = buildRoutingConfig(
@@ -177,8 +168,7 @@ export function buildContextFromConfig(config: RuntimeDbConfig, options: Runtime
       config: {
         ...toConnectionConfig(config),
         driver,
-        // v1 PostgresDriver: absent or 0 ⇒ 30 s `statement_timeout`. v1 MySQL had no server-side limit,
-        // so MySQL keeps the scp default (0 ⇒ none) and only an explicit value is applied.
+        // v1 PostgresDriver: absent or 0 ⇒ 30 s `statement_timeout`.
         ...(driver === 'postgres' && !config.queryTimeout ? { queryTimeout: PG_DEFAULT_QUERY_TIMEOUT_MS } : {}),
       },
       poolFactory: hasWriter ? splitPoolFactory(baseFactory, writerConfig) : baseFactory,
@@ -206,7 +196,7 @@ export function buildContextFromConfig(config: RuntimeDbConfig, options: Runtime
 /**
  * Every pool set this module has constructed and not yet closed.
  *
- * The same shape `src/drivers/mysql.ts` uses for the v1 pools: the module that CREATES the pools owns
+ * The same shape `src/drivers/postgres.ts` uses for the v1 pools: the module that CREATES the pools owns
  * the registry that can close them. Without it, `closeAllPools()` closed the v1 caches only and the
  * routed SCP pools stayed open — `closeAllPools()` resolved in 0ms with three live sockets, and a
  * consumer process could not exit.
@@ -247,11 +237,11 @@ export async function closeAllScpRuntimes(): Promise<void> {
 /**
  * Render a v1-built raw SQL string (with `?` placeholders) to the ctx dialect's placeholder form for
  * the escape-hatch seam path: `postgres` renumbers `?`→`$N` (string-literal-aware, via the SAME
- * `renderPlaceholders` the makesql render uses); `mysql` keeps `?`. v1's DBHandler did this `?`→`$N`
+ * `renderPlaceholders` the makesql render uses). v1's DBHandler did this `?`→`$N`
  * conversion on the imperative path — the SCP seam passes SQL verbatim to the driver, so the raw path
  * must renumber here to stay byte-equivalent. Phase F-2 (#105).
  */
 // @implements SQL-1, RAW-2
 export function renderRawSql(sql: string, dialect: DialectName): string {
-  return renderPlaceholders(sql, dialect === 'postgres' ? 'postgres' : dialect === 'mysql' ? 'mysql' : 'sqlite');
+  return renderPlaceholders(sql, dialect);
 }

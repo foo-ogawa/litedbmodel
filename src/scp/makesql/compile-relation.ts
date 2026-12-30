@@ -73,7 +73,6 @@ const PLACEHOLDER_TUPLES: unknown[][] = [PLACEHOLDER_KEYS];
 
 /** The place of composite keys: MySQL takes a list for each column, SQLite the one list. */
 // @implements REL-1-1
-const keysOf = (dialect: Dialect, columns: readonly string[]): unknown[] => (dialect === 'mysql' ? columns.map(() => PLACEHOLDER_KEYS) : PLACEHOLDER_TUPLES);
 
 // @implements REL-1-1
 const PLACEHOLDER_JSON = JSON.stringify(PLACEHOLDER_KEYS);
@@ -162,7 +161,7 @@ export function compileCompositeKeyStaticUnlimited(
   const jsonSubquery = compositeJsonMembership(opts.dialect, tableName, targetKeys, opts.keyTypes);
   // Between the relation's own conditions and the default filter of the model, as DBModel writes them.
   const { [FILTER]: filter, ...where } = opts.conditions ?? {};
-  const conditions: ConditionObject = mergeConditions(where, { __raw__: [jsonSubquery, keysOf(opts.dialect, targetKeys)] }, filter === undefined ? undefined : { [FILTER]: filter });
+  const conditions: ConditionObject = mergeConditions(where, { __raw__: [jsonSubquery, PLACEHOLDER_TUPLES] }, filter === undefined ? undefined : { [FILTER]: filter });
   return compileSelect({
     dialect: opts.dialect,
     tableName,
@@ -356,7 +355,7 @@ export function compileCompositeKeyStaticLimited(
   const orderBy = opts.order || targetKeys.join(', ');
   const partitionBy = targetKeys.join(', ');
   const jsonSubquery = compositeJsonMembership(opts.dialect, tableName, targetKeys, opts.keyTypes);
-  const cteConditions: ConditionObject = mergeConditions({ __raw__: [jsonSubquery, keysOf(opts.dialect, targetKeys)] }, opts.conditions);
+  const cteConditions: ConditionObject = mergeConditions({ __raw__: [jsonSubquery, PLACEHOLDER_TUPLES] }, opts.conditions);
   const cte = compileSelect({
     dialect: opts.dialect,
     tableName,

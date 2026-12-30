@@ -74,9 +74,6 @@ export function beginStatements(dialect: Dialect, isolation?: IsolationLevel): r
   switch (dialect) {
     case 'postgres':
       return [`BEGIN ISOLATION LEVEL ${phrase}`];
-    case 'mysql':
-      // The SET scopes ONLY the next tx; it must be issued before BEGIN, on the SAME connection.
-      return [`SET TRANSACTION ISOLATION LEVEL ${phrase}`, 'BEGIN'];
     case 'sqlite':
       throw new Error(
         `scp tx: SQLite does not support a per-transaction isolation level ('${isolation}'). ` +

@@ -6,7 +6,6 @@
  */
 
 import { append } from '../append';
-import type { MysqlKeys } from '../scp/makesql/mysql-returning';
 import { DBToken, type SqlCastFormatter } from '../DBValues';
 import type { ListItem, StatementShape } from './statement-shape';
 import type { DBConfig, Logger } from '../types';
@@ -31,8 +30,8 @@ export interface QueryResult {
  */
 // @implements TX-7, TX-7-2, REQ-2
 export interface DBConnection extends TransactionConnection {
-  /** Execute a query on this connection. `keys`: on MySQL, what gives the primary keys of the rows it writes ({@link import('../scp/exec-context').StatementIntent.keys}). `exact`: for one who knows the type of each column. On SQLite an integer is a `bigint`; without it, a `number`, or its digits when a `number` does not hold it. On PostgreSQL and MySQL a JSON document is its text; without it, its value. */
-  query(sql: string, params?: unknown[], keys?: MysqlKeys, exact?: boolean): Promise<QueryResult>;
+  /** Execute a query on this connection. `exact`: for one who knows the type of each column. On SQLite an integer is a `bigint`; without it, a `number`, or its digits when a `number` does not hold it. On PostgreSQL a JSON document is its text; without it, its value. */
+  query(sql: string, params?: unknown[], keys?: undefined, exact?: boolean): Promise<QueryResult>;
   /**
    * Release this connection back to the pool.
    * When an error is passed, the connection is destroyed instead of
@@ -66,7 +65,7 @@ export interface DBDriver {
    * Execute a write query (INSERT/UPDATE/DELETE)
    * May use a different connection pool for write operations. `keys`, `exact`: as {@link DBConnection.query}.
    */
-  executeWrite(sql: string, params?: unknown[], keys?: MysqlKeys, exact?: boolean): Promise<QueryResult>;
+  executeWrite(sql: string, params?: unknown[], keys?: undefined, exact?: boolean): Promise<QueryResult>;
 
   /**
    * Get a connection from the pool (for transactions). `checkAttempts` is given by a retry after a
@@ -134,19 +133,19 @@ export interface DriverTypeCast {
    * Driver name for identification
    * Used by serialize functions to apply driver-specific formatting
    */
-  readonly driverName: 'postgres' | 'mysql' | 'sqlite';
+  readonly driverName: 'postgres' | 'sqlite';
 
   /**
    * Serialize array to DB format
    * PostgreSQL: '{1,2,3}' native format
-   * MySQL/SQLite: '[1,2,3]' JSON format
+   * SQLite: '[1,2,3]' JSON format
    */
   serializeArray<T>(val: T[]): unknown;
 
   /**
    * Deserialize DB value to array
    * PostgreSQL: native array (already converted by driver)
-   * MySQL/SQLite: JSON string -> array
+   * SQLite: JSON string -> array
    */
   deserializeArray<T>(val: unknown): T[] | null;
 
@@ -173,7 +172,7 @@ export interface DriverTypeCast {
   /**
    * Serialize Date to DB format for datetime/timestamp columns
    * PostgreSQL: ISO 8601 UTC string for explicit timezone
-   * MySQL/SQLite: Date object (driver handles conversion)
+   * SQLite: Date object (driver handles conversion)
    */
   serializeDatetime(val: Date): unknown;
 }
@@ -262,7 +261,7 @@ export interface SqlBuildResult {
 // @implements CRUD-5, CRUD-2
 export interface SqlBuilder {
   /** Driver type identifier */
-  readonly driverType: 'postgres' | 'sqlite' | 'mysql';
+  readonly driverType: 'postgres' | 'sqlite';
 
   /** Type cast helper for this driver */
   readonly typeCast: DriverTypeCast;

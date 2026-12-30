@@ -1,4 +1,4 @@
-# The DB servers of the TLS connection tests (go / python / php / rust), beside the plain ones of the live-DB suites.
+# The DB servers of the TLS connection tests (go / rust), beside the plain ones of the live-DB suites.
 # The certificates are made first, into the directory mounted here:
 #
 #   bash test/fixtures/tls/gen-certs.sh
@@ -20,19 +20,3 @@ services:
       interval: 2s
       timeout: 5s
       retries: 30
-
-  mysql-tls:
-    image: mysql:8.0
-    user: mysql
-    entrypoint: ["bash", "/fixtures/mysql-tls.sh", "/certs", "3306"]
-    ports:
-      - "3308:3306"
-    volumes:
-      - ./test/fixtures/tls:/fixtures:ro
-      - ${TEST_TLS_DIR:-/tmp/litedbmodel-tls}:/certs:ro
-    healthcheck:
-      # TCP, not the socket: the server used to initialize the data directory answers on no TCP port.
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-P", "3306", "--protocol=tcp", "-u", "pkuser", "-ptestpass"]
-      interval: 2s
-      timeout: 5s
-      retries: 60

@@ -1,11 +1,10 @@
 /**
  * litedbmodel - the pooled drivers' statements
  *
- * The PostgreSQL and MySQL drivers run every statement on the current request's connection of their
+ * The PostgreSQL driver run every statement on the current request's connection of their
  * reader or writer pool ({@link import('../RequestScope').ConnectionTable}).
  */
 
-import type { MysqlKeys } from '../scp/makesql/mysql-returning';
 import type { DBConnection, Logger, QueryResult } from './types';
 import { runHolding, type ConnectionSource, type ConnectionTable } from '../RequestScope';
 import { isConnectionError, acquireCheckedConnection } from '../connection-errors';
@@ -40,7 +39,7 @@ export async function scopedQuery<P extends object>(
   params: unknown[],
   read: boolean,
   logger: Logger,
-  keys?: MysqlKeys,
+  keys?: undefined,
   exact?: boolean,
 ): Promise<QueryResult> {
   const pool = table.route(driver, pools.reader(), pools.writer(), toWriter);

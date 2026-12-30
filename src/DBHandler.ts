@@ -12,24 +12,20 @@
  * Supported drivers:
  * - PostgreSQL (via pg package - optional)
  * - SQLite (via better-sqlite3 package - optional)
- * - MySQL (via mysql2 package - optional)
  */
 
-import type { MysqlKeys } from './scp/makesql/mysql-returning';
 import type { DBDriver, DBConnection, QueryResult, Logger } from './drivers/types';
 import type { DBConfig } from './types';
 import { defaultLogger } from './drivers/types';
 import { defaultTypeCast, setTypeCastImpl, type TypeCastFunctions } from './TypeCast';
 
-// Static imports for drivers (pg/better-sqlite3/mysql2 are still optional at runtime)
+// Static imports for drivers (pg/better-sqlite3 are still optional at runtime)
 import { PostgresDriver, closeAllPools as closeAllPostgresPools } from './drivers/postgres';
 import { SqliteDriver, closeAllSqlitePools } from './drivers/sqlite';
-import { MysqlDriver, closeAllMysqlPools } from './drivers/mysql';
 import { closeAllScpRuntimes } from './scp/dbmodel-runtime';
 import { checkDriverSettings, closeEach } from './scp/connection-routing';
 import * as PostgresHelper from './drivers/PostgresHelper';
 import * as SqliteHelper from './drivers/SqliteHelper';
-import * as MysqlHelper from './drivers/MysqlHelper';
 
 // Re-export for backward compatibility
 export type { QueryResult, Logger, DBConnection, DBConfig };
@@ -57,12 +53,6 @@ function createDriver(config: DBConfig, options?: DBHandlerOptions): DBDriver {
       writerConfig: options?.writerConfig,
       logger: options?.logger || defaultLogger,
     });
-  } else if (driverType === 'mysql') {
-    return new MysqlDriver({
-      config,
-      writerConfig: options?.writerConfig,
-      logger: options?.logger || defaultLogger,
-    });
   } else {
     // PostgreSQL (default)
     return new PostgresDriver({
@@ -77,7 +67,7 @@ function createDriver(config: DBConfig, options?: DBHandlerOptions): DBDriver {
  * Get type cast functions for the specified driver.
  */
 // @implements COL-2, COL-8
-export function getTypeCastForDriver(driverType: 'postgres' | 'sqlite' | 'mysql'): TypeCastFunctions {
+export function getTypeCastForDriver(driverType: 'postgres' | 'sqlite'): TypeCastFunctions {
   if (driverType === 'sqlite') {
     return {
       castToDatetime: SqliteHelper.castToDatetime,
@@ -90,19 +80,6 @@ export function getTypeCastForDriver(driverType: 'postgres' | 'sqlite' | 'mysql'
         return arr.map((v: string) => SqliteHelper.castToBoolean(v));
       },
       castToJson: SqliteHelper.castToJson,
-    };
-  } else if (driverType === 'mysql') {
-    return {
-      castToDatetime: MysqlHelper.castToDatetime,
-      castToBoolean: MysqlHelper.castToBoolean,
-      castToIntegerArray: MysqlHelper.castToIntegerArray,
-      castToNumericArray: defaultTypeCast.castToNumericArray,
-      castToStringArray: MysqlHelper.castToStringArray,
-      castToBooleanArray: (val: unknown) => {
-        const arr = MysqlHelper.castToStringArray(val);
-        return arr.map((v: string) => MysqlHelper.castToBoolean(v));
-      },
-      castToJson: MysqlHelper.castToJson,
     };
   } else {
     // PostgreSQL (default)
@@ -138,7 +115,7 @@ export class DBHandler {
   private driver: DBDriver;
   private connection: DBConnection | null = null;
   private logger: Logger;
-  private driverType: 'postgres' | 'sqlite' | 'mysql';
+  private driverType: 'postgres' | 'sqlite';
 
   // @implements CONF-6, CONF-1
   constructor(config: DBConfig, options?: DBHandlerOptions) {
@@ -160,7 +137,7 @@ export class DBHandler {
    * Get the driver type
    */
   // @implements CONF-6
-  getDriverType(): 'postgres' | 'sqlite' | 'mysql' {
+  getDriverType(): 'postgres' | 'sqlite' {
     return this.driverType;
   }
 
@@ -188,7 +165,7 @@ export class DBHandler {
    * @internal
    */
   // @implements CONF-6, RW-1, TX-8, CRUD-4-1
-  executeWrite(sql: string, params: unknown[] = [], keys?: MysqlKeys, exact = false): Promise<QueryResult> {
+  executeWrite(sql: string, params: unknown[] = [], keys?: undefined, exact = false): Promise<QueryResult> {
     if (this.connection) {
       return this.connection.query(sql, params, keys, exact);
     }
@@ -203,7 +180,7 @@ export class DBHandler {
    * @internal
    */
   // @implements RW-1, TX-8, CRUD-4-1
-  executeOnWriter(sql: string, params: unknown[] = [], read = false, keys?: MysqlKeys, exact = false): Promise<QueryResult> {
+  executeOnWriter(sql: string, params: unknown[] = [], read = false, keys?: undefined, exact = false): Promise<QueryResult> {
     if (this.connection) {
       return this.connection.query(sql, params, keys, exact);
     }
@@ -266,8 +243,8 @@ export class DBHandler {
    */
   // @implements CONF-14
   getPool(): unknown {
-    if (this.driverType !== 'postgres' && this.driverType !== 'mysql') {
-      throw new Error('getPool() is only available for PostgreSQL and MySQL drivers');
+    if (this.driverType !== 'postgres') {
+      throw new Error('getPool() is only available for the PostgreSQL driver');
     }
     return (this.driver as unknown as { getPool: () => unknown }).getPool();
   }
@@ -325,7 +302,6 @@ export async function closeAllPools(): Promise<void> {
     async () => handler?.close(),
     // Also close any remaining pools from all drivers
     closeAllPostgresPools,
-    closeAllMysqlPools,
     closeAllSqlitePools,
     // …and the ROUTED pools the SCP execution path builds (`buildContextFromConfig`). Those live in their
     // own registry, not in the per-driver caches above, so this call is what makes `closeAllPools` mean

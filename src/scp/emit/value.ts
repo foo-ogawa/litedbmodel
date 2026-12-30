@@ -250,13 +250,12 @@ export class Dyn extends DBToken {
 
   private isText = false;
 
-  /** A number or a boolean is compared with a text: on MySQL as the text it is stored as there, on PostgreSQL as its own. */
+  /** Compare a numeric value as text. */
   // @implements COND-12, GEN-4
   override asText(): this {
     const isNumber = isNumeric;
     const { text, type } = this.given;
-    if (this.dialect === 'mysql') this.isText = isNumber(type);
-    else if (isNumber(type)) this.given = expr(textIn(text, type), type === nonNull(type) ? 'string' : orNull('string'));
+    if (isNumber(type)) this.given = expr(textIn(text, type), type === nonNull(type) ? 'string' : orNull('string'));
     else if (this.isList && isNumber(elementOf(type)!)) {
       const element = elementOf(type)!;
       const list: PType = { arr: element === nonNull(element) ? 'string' : orNull('string') };
@@ -403,9 +402,9 @@ export class Dyn extends DBToken {
 
 /** A time as DBModel hands it to the driver: a date is the local one; of a time, PostgreSQL and SQLite take the instant, MySQL the local wall clock. */
 // @implements GEN-4-1
-export function timeText(iso: string, sqlType: string, dialect: DialectName): string {
+export function timeText(iso: string, sqlType: string, _dialect: DialectName): string {
   if (/^date\b/i.test(sqlType)) return `Db.dateText(${iso}, "localDate")`;
-  return dialect === 'mysql' ? `Db.dateText(${iso}, "localTime")` : iso;
+  return iso;
 }
 
 /** A value or a condition that is left out (`SKIP`) when `skipped` holds at the call. */

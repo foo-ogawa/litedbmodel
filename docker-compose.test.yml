@@ -27,15 +27,8 @@ services:
       TEST_DB_USER: testuser
       TEST_DB_PASSWORD: testpass
       TEST_DB_NAME: testdb
-      TEST_MYSQL_HOST: mysql
-      TEST_MYSQL_PORT: "3306"
-      TEST_MYSQL_USER: testuser
-      TEST_MYSQL_PASSWORD: testpass
-      TEST_MYSQL_DB: testdb
     depends_on:
       postgres:
-        condition: service_healthy
-      mysql:
         condition: service_healthy
     networks:
       - test-internal
@@ -56,29 +49,6 @@ services:
       interval: 2s
       timeout: 5s
       retries: 10
-    networks:
-      - test-internal
-
-  mysql:
-    image: mysql:8.0
-    environment:
-      MYSQL_ROOT_PASSWORD: rootpass
-      MYSQL_USER: testuser
-      MYSQL_PASSWORD: testpass
-      MYSQL_DATABASE: testdb
-    volumes:
-      - ./test/fixtures/init-mysql.sql:/docker-entrypoint-initdb.d/init.sql:ro
-    tmpfs:
-      - /var/lib/mysql
-    healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpass"]
-      interval: 2s
-      timeout: 5s
-      retries: 10
-    # --skip-log-bin: the datadir above is tmpfs (RAM). Binlog is pure overhead for a throwaway test
-    # DB (no replication, no PITR) and grows ~1x the written bytes, so a bench run fills the tmpfs
-    # and stalls writes instead of failing — silently contaminating the measurements.
-    command: --default-authentication-plugin=mysql_native_password --skip-log-bin
     networks:
       - test-internal
 

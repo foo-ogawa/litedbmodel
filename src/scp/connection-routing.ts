@@ -36,7 +36,7 @@
 
 import { PREPARES } from '../drivers/pg-statement';
 import type { AsyncConnectionPool } from './exec-context';
-import type { Mysql2ConnectionOptions, PostgresConnectionOptions } from '../types';
+import type { PostgresConnectionOptions } from '../types';
 import { closeAfterRequestConnections, currentRequestScope, openRequestScope, requestConnectionTable } from '../RequestScope';
 
 // ── The runtime config (C3) — mirrors v1 DBConfig/DBConfigOptions ──────────────
@@ -46,13 +46,13 @@ import { closeAfterRequestConnections, currentRequestScope, openRequestScope, re
  * `DBConfig`/`DBHandler` (`src/DBHandler.ts`, `src/types.ts`): connection target + pool sizing +
  * per-statement/keepalive/session knobs. Every field is optional with a documented default; the 4
  * native ports MUST expose the SAME field names + defaults. This is a DATA contract — it describes
- * how to BUILD a pool; the actual `pg.Pool` / `mysql2.createPool` construction lives in the driver
+ * how to BUILD a pool; the actual `pg.Pool` construction lives in the driver
  * adapters (`makesql/pool-executor.ts`), which read these fields.
  */
 // @implements CONF-1, CONF-8, CONF-11, TX-6
 export interface ConnectionConfig {
   /** Driver dialect for this connection. @default 'postgres' */
-  readonly driver?: 'postgres' | 'mysql' | 'sqlite';
+  readonly driver?: 'postgres' | 'sqlite';
   /** DB host (server-based dialects). */
   readonly host?: string;
   /** DB port. */
@@ -66,7 +66,7 @@ export interface ConnectionConfig {
   /**
    * Per-statement timeout in MILLISECONDS, enforced by the SERVER so a runaway query is aborted.
    * PG: `statement_timeout` passed to the `pg.Pool` at construction (`pgPoolFactory`; a custom
-   * {@link PoolFactory} must pass it itself). MySQL: session `max_execution_time`, set once when the connection is made.
+   * {@link PoolFactory} must pass it itself).
    * `0`/absent ⇒ no statement timeout (the engine default). v1 exposed this as `queryTimeout` in SECONDS
    * on the pg CLIENT (`query_timeout`); the v2 contract is server-side ms so it fires uniformly across drivers.
    * @default 0 (no timeout)
@@ -93,7 +93,7 @@ export interface ConnectionConfig {
    */
   readonly searchPath?: string;
   /**
-   * MySQL connection charset, `SET NAMES <charset>`, run once when the connection is made. PG: the `pg` driver sends and reads UTF8 only, so
+   * The `pg` driver sends and reads UTF8 only, so
    * `pgPoolFactory` takes `UTF8` and fails on any other value.
    */
   readonly charset?: string;
@@ -103,8 +103,6 @@ export interface ConnectionConfig {
    * @default true
    */
   readonly preparedStatements?: boolean;
-  /** Options of the TypeScript `mysql2` driver; the native ports use other drivers and have no counterpart. */
-  readonly mysql2?: Mysql2ConnectionOptions;
   /** TLS of a PostgreSQL connection (`pgPoolFactory`). */
   readonly postgres?: PostgresConnectionOptions;
 }
@@ -112,7 +110,7 @@ export interface ConnectionConfig {
 /** The resolved (defaults-applied) config the pool builder consumes — no `undefined` holes on the knobs. */
 // @implements CONF-8, CONF-11, TX-6
 export interface ResolvedConnectionConfig {
-  readonly driver: 'postgres' | 'mysql' | 'sqlite';
+  readonly driver: 'postgres' | 'sqlite';
   readonly host?: string;
   readonly port?: number;
   readonly database?: string;
@@ -128,17 +126,15 @@ export interface ResolvedConnectionConfig {
   readonly preparedStatements: boolean;
   readonly searchPath?: string;
   readonly charset?: string;
-  readonly mysql2?: Mysql2ConnectionOptions;
   readonly postgres?: PostgresConnectionOptions;
 }
 
 /**
- * `mysql2` on another database than MySQL, and `postgres.ssl` on another than PostgreSQL, fail: no TLS setting is
+ * A PostgreSQL TLS setting on another database must never be
  * dropped without notice.
  */
-// @implements CONF-2, CONF-8
-export function checkDriverSettings(config: { readonly mysql2?: unknown; readonly postgres?: { readonly ssl?: unknown } }, driver: string, what: string): void {
-  if (driver !== 'mysql' && config.mysql2 != null) throw new Error(`${what}: 'mysql2' is not supported by the ${driver} driver`);
+// @implements CONF-8
+export function checkDriverSettings(config: { readonly postgres?: { readonly ssl?: unknown } }, driver: string, what: string): void {
   if (driver !== 'postgres' && config.postgres?.ssl != null) throw new Error(`${what}: 'postgres.ssl' is not supported by the ${driver} driver`);
 }
 
@@ -165,22 +161,11 @@ export function resolveConnectionConfig(config: ConnectionConfig = {}): Resolved
     preparedStatements: config.preparedStatements ?? PREPARES,
     ...(config.searchPath !== undefined ? { searchPath: config.searchPath } : {}),
     ...(config.charset !== undefined ? { charset: config.charset } : {}),
-    ...(config.mysql2 !== undefined ? { mysql2: config.mysql2 } : {}),
     ...(config.postgres !== undefined ? { postgres: config.postgres } : {}),
   };
 }
 
 /**
- * The SESSION statements a connection runs to honor a {@link ResolvedConnectionConfig}: once, in order, when the
- * connection is made (`mysqlPoolFactory` and the v1 MySQL driver, through `takeMysqlConnection`; a custom
- * {@link PoolFactory} must run them itself). Nothing is run when the connection is borrowed or given back. This is
- * the per-dialect mapping the port agents mirror; it is pure (no connection contact) so it is testable in isolation:
- *
- *   - **charset**: MySQL `SET NAMES <charset>`.
- *   - **statement timeout** (`queryTimeout` > 0): MySQL `SET SESSION max_execution_time = <ms>`
- *     (server-side, ms). PG has none here: its `statement_timeout` is a `pg.Pool` option set at pool
- *     construction (`pgPoolFactory`).
- *
  * PG has no session statement: its `search_path` is sent in the connection startup and its encoding is the `pg`
  * driver's UTF8 (`pgConnectionOptions`).
  *
@@ -188,15 +173,8 @@ export function resolveConnectionConfig(config: ConnectionConfig = {}): Resolved
  * untouched, backward-compatible). sqlite has no server session ⇒ empty.
  */
 // @implements CONF-8, TX-6
-export function sessionStatements(config: ResolvedConnectionConfig): readonly string[] {
-  const out: string[] = [];
-  const dialect = config.driver;
-  if (dialect === 'sqlite') return out;
-  if (config.charset !== undefined && dialect === 'mysql') out.push(`SET NAMES ${config.charset}`);
-  if (config.queryTimeout > 0 && dialect === 'mysql') {
-    out.push(`SET SESSION max_execution_time = ${config.queryTimeout}`);
-  }
-  return out;
+export function sessionStatements(_config: ResolvedConnectionConfig): readonly string[] {
+  return [];
 }
 
 // ── Reader/writer pool pair (C1) ───────────────────────────────────────────────
@@ -446,7 +424,7 @@ export function resolvePool(intent: { readonly write: boolean; readonly db?: str
 
 // ── setConfig / closeAllPools (C3 public surface) ──────────────────────────────
 
-/** A pool CLOSER — closes a pool's underlying connections (pg `pool.end()` / mysql2 `pool.end()`). */
+/** A pool CLOSER — closes a pool's underlying connections (pg `pool.end()`). */
 // @implements CONF-4
 export type PoolCloser = () => Promise<void>;
 
@@ -454,7 +432,7 @@ export type PoolCloser = () => Promise<void>;
  * A driver's pool factory: BUILD a pool from a {@link ResolvedConnectionConfig}, returning the
  * {@link AsyncConnectionPool} seam adapter plus a {@link PoolCloser}. This is where the CONSTRUCTION
  * knobs — pool sizing (`minPool`/`maxPool`) + `keepAlive`/`keepAliveInitialDelayMillis` — reach the
- * real driver (`new pg.Pool({ max, keepAlive, … })` / `mysql2.createPool({ connectionLimit, … })`),
+ * real driver (`new pg.Pool({ max, keepAlive, … })`),
  * because those are pool-CONSTRUCTION options a pre-built pool can no longer accept.
  *
  * `buildRoutingConfig` OWNS the call to this factory with the RESOLVED config, so the configured
@@ -465,7 +443,7 @@ export type PoolCloser = () => Promise<void>;
  *
  * The module stays driver-AGNOSTIC: the factory is supplied by the peer-dep-owning caller (this file
  * imports no driver). The pool-executor adapters (`makesql/pool-executor.ts`) provide the concrete
- * pg/mysql2 factories; the port agents (#88-91) supply their language's equivalent — the SAME shape.
+ * pg factory; the port agents (#88-91) supply their language's equivalent — the SAME shape.
  */
 // @implements CONF-8, RW-1
 export type PoolFactory = (config: ResolvedConnectionConfig, role: 'reader' | 'writer') => { pool: AsyncConnectionPool; close: PoolCloser };
@@ -497,8 +475,7 @@ export interface ConnectionSetup {
  *
  * For each setup: resolve the config, CALL its {@link PoolFactory} to construct the pool(s) — so
  * `minPool`/`maxPool`/`keepAlive`/`keepAliveInitialDelayMillis` are applied at `new Pool()` /
- * `createPool()` time (the config is the SOLE source of the cap). The factory also applies the SESSION knobs (the MySQL
- * charset/queryTimeout, {@link sessionStatements}) once on each connection, when it is made.
+ * `createPool()` time (the config is the sole source of the cap).
  */
 // @implements CONF-1, CONF-8, RW-1, MDB-1
 export function buildRoutingConfig(

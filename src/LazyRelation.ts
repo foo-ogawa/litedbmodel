@@ -6,7 +6,7 @@
  *
  * Batch loading strategies by driver:
  * - PostgreSQL: Uses `= ANY($1::type[])` for single keys, `unnest + JOIN` for composite keys
- * - MySQL/SQLite: Uses traditional `IN (?, ?, ...)` clause
+ * - SQLite: Uses traditional `IN (?, ?, ...)` clause
  *
  * Usage with decorators:
  * ```typescript
@@ -43,10 +43,10 @@ import { inferPgType, pgAnyOf } from './drivers/pg-array-param';
 import { tableOf } from './drivers/types';
 import { BYTES, isTextType } from './scp/coltype';
 import { equalKeysSelect } from './scp/relation';
-import { assembleMakeSQL, type MakeSQL } from './scp/makesql/makesql';
-import { compileSelect, pageCountText } from './scp/makesql/compile-select';
+import { assembleMakeSQL } from './scp/makesql/makesql';
+import { pageCountText } from './scp/makesql/compile-select';
 import { compileSingleKeyLimited, pgKeyArray, pgKeysJoin, pgKeysLateral, pgKeysOfOne } from './scp/makesql/compile-relation';
-import { encodeJsonArrayParam, isDecimal, pgAnyBytes } from './scp/makesql/json-array';
+import { encodeJsonArrayParam, pgAnyBytes } from './scp/makesql/json-array';
 
 // ============================================
 // Type Inference Helpers
@@ -68,32 +68,8 @@ const keyArray = (target: typeof DBModel, column: string, values: unknown[], sql
 /** Are the `values` of a key bytes? The declaration of such a column does not say so. They are sent as texts, as the generated code sends them ({@link BYTES}). */
 // @implements REL-1, REL-1-1
 const holdsBytes = (values: readonly unknown[]): boolean => values.some((v) => v instanceof Uint8Array);
-/** The identity of a key by the {@link KeyForm}s of its columns: none that {@link keyIdentity} gives a key as it is written. */
-// @implements REL-1
-const formIdentity = (key: readonly unknown[], forms: readonly (KeyForm | undefined)[]): KeyIdentity => `\u0000form\u0000${String(keyIdentity(inForms(key, forms)))}`;
 // @implements REL-1-1
 const hexOf = (v: unknown): unknown => (v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v);
-
-/**
- * MySQL: which rows of the target have in `columns` a key the database takes for equal to one of `keys`: the number of that key from 1, as
- * `_lm_n`, and the key of the row, each way one is written once. A text of the list of keys takes the collation of the column.
- */
-// @implements REL-1, REL-1-1
-function equalKeysOfValues(target: typeof DBModel, columns: readonly string[], types: readonly (string | undefined)[], keys: readonly (readonly unknown[])[]): MakeSQL {
-  const query = target._resolveQuery();
-  const tableName = target.getTableName();
-  const own = columns.map((c) => `${tableOf(tableName).ref}.${c}`);
-  // MySQL compares a DECIMAL with a text as DOUBLEs.
-  const each = types.map((type) => (isDecimal(type) ? 'CAST(? AS DECIMAL(65,30))' : '?')).join(', ');
-  const list = keys.map((_, n) => `ROW(${n + 1}, ${each})`).join(', ');
-  return compileSelect({
-    dialect: 'mysql', tableName, cte: query === null ? undefined : { name: tableName, ...query },
-    select: ['_lm_keys._lm_n', ...own.map((c, i) => `MIN(${c}) AS ${columns[i]}`)].join(', '),
-    join: `JOIN (VALUES ${list}) AS _lm_keys(_lm_n, ${columns.map((_, i) => `_lm_k${i}`).join(', ')}) ON ${own.map((c, i) => `${c} = _lm_keys._lm_k${i}`).join(' AND ')}`,
-    joinParams: keys.flat(),
-    group: ['_lm_keys._lm_n', ...own.map((c) => `CAST(${c} AS BINARY)`)].join(', '),
-  });
-}
 
 // ============================================
 // Types
@@ -193,7 +169,7 @@ export class LazyRelationContext {
     // The grouping core's rule (childrenOf): a key with a null/undefined part relates to nothing.
     // Stringified, NULL became 'null' (and '' in a composite) and matched a related row whose key is
     // that text — loaded because another record of the same batch references it (#357).
-    const result = tuple.some(v => v === undefined || v === null) ? undefined : (relationMap.get(keyIdentity(this.written(tuple, relationType, config))) ?? relationMap.get(formIdentity(tuple, this.keyForms(relationType, config))));
+    const result = tuple.some(v => v === undefined || v === null) ? undefined : relationMap.get(keyIdentity(this.written(tuple, relationType, config)));
 
     if (relationType === 'hasMany') {
       return (result as T[]) || [];
@@ -218,12 +194,11 @@ export class LazyRelationContext {
   }
 
   /**
-   * A key as it is compared first: on MySQL as it is written, as a DECIMAL has one text for each number there and a column of texts that is
-   * declared one has several; elsewhere by its {@link KeyForm}s, as a `NUMERIC` of PostgreSQL keeps the zeros each value was given.
+   * Compare a key in its declared form, including PostgreSQL NUMERIC scale.
    */
   // @implements REL-1
   private written(key: readonly unknown[], relationType: RelationType, config: RelationConfig): readonly unknown[] {
-    return config.targetClass.getDriverType() === 'mysql' ? key : inForms(key, this.keyForms(relationType, config));
+    return inForms(key, this.keyForms(relationType, config));
   }
 
   /**
@@ -255,7 +230,7 @@ export class LazyRelationContext {
    * Uses optimized loading strategy based on database driver:
    * - PostgreSQL: `= ANY($1::type[])` for single keys, `unnest + JOIN` for composite keys
    *   - With limit: Uses LATERAL JOIN for efficient per-key limiting
-   * - MySQL/SQLite: Traditional `IN (?, ?, ...)` clause
+   * - SQLite: Traditional `IN (?, ?, ...)` clause
    *   - With limit: Uses ROW_NUMBER() OVER (PARTITION BY ...) window function
    */
   // @implements REL-1, REL-1-1, REL-3, REL-5
@@ -270,7 +245,6 @@ export class LazyRelationContext {
     // Get all source key values from records
     const sourceKeyValues: unknown[] = [];
     const compositeKeyValues: Record<string, unknown>[] = [];
-    const forms = this.keyForms(relationType, config);
 
     for (const record of this.records) {
       if (isCompositeKey) {
@@ -322,7 +296,7 @@ export class LazyRelationContext {
         // PostgreSQL: Use unnest + JOIN for composite keys
         results = await this.batchLoadWithUnnestJoin(TargetClass, targetKeys, uniqueTuples, config);
       } else {
-        // MySQL/SQLite: Use traditional (col1, col2) IN ((v1, v2), ...) clause
+        // SQLite: Use traditional (col1, col2) IN ((v1, v2), ...) clause
         results = await this.batchLoadWithCompositeIn(TargetClass, targetKeys, uniqueTuples, config);
       }
     } else {
@@ -348,7 +322,7 @@ export class LazyRelationContext {
         // PostgreSQL: Use = ANY($1::type[]) for single key
         results = await this.batchLoadWithAnyArray(TargetClass, targetKey, uniqueValues, config);
       } else {
-        // MySQL/SQLite: Use traditional IN (?, ?, ...) clause
+        // SQLite: Use traditional IN (?, ?, ...) clause
         results = await this.batchLoadWithIn(TargetClass, targetKey, uniqueValues, config);
       }
     }
@@ -365,13 +339,10 @@ export class LazyRelationContext {
     const keys = (): unknown[][] => (isCompositeKey ? compositeKeyValues.map((key) => config.sourceKeys!.map((k) => key[k])) : sourceKeyValues.map((key) => [key]));
     const equal = await this.askForEqualKeys(relationType, config, keys, results, targetKeys);
     if (equal === undefined) {
-      // The database gave the rows whose keys are equal to one of the batch. One written as a key of the batch is of that alone: a column
-      // of texts that is declared a DECIMAL holds `1.5` and `1.50` as two. Another is of the keys that are the same number, or time.
-      const given = driverType !== 'mysql' || forms.every((form) => form === undefined) ? undefined : new Set(keys().map(keyIdentity));
       for (const result of results) {
         const key = this.keyOf(result, targetKeys, relationType, config);
         const id = keyIdentity(key);
-        hold(given === undefined || given.has(id) ? id : formIdentity(key, forms), result);
+        hold(id, result);
       }
     }
     else for (const { a, b } of equal) hold(keyIdentity(a as readonly unknown[]), b);
@@ -410,11 +381,6 @@ export class LazyRelationContext {
     if (given.length === 1) return results.map((result) => ({ a: given[0], b: result }));
     const asked = keysToMatch(given, own, relationType === 'belongsTo');
     if (asked.length === 0) return undefined;
-    if (dialect === 'mysql') {
-      const { sql, params } = assembleMakeSQL(equalKeysOfValues(TargetClass, targetKeys, types, asked));
-      const rows = await TargetClass._selectForRelation(sql, params as unknown[]);
-      return withEqualKeys(results, own, asked, rows.map((row) => ({ a: (row as unknown as { _lm_n: unknown })._lm_n, b: this.keyOf(row, targetKeys, relationType, config) })));
-    }
     const lists = dialect === 'postgres' ? targetKeys.map((_, i) => asked.map((key) => hexOf(key[i]))) : [encodeJsonArrayParam(dialect, asked.map((key) => (key.length === 1 ? key[0] : key)))];
     const query = TargetClass._resolveQuery();
     const tableName = TargetClass.getTableName();
@@ -501,7 +467,7 @@ export class LazyRelationContext {
   }
 
   /**
-   * MySQL/SQLite: Single key batch load using IN (?, ?, ...)
+   * SQLite: Single key batch load using IN (?, ?, ...)
    */
   // @implements REL-1, REL-1-1
   private async batchLoadWithIn(
@@ -524,7 +490,7 @@ export class LazyRelationContext {
   }
 
   /**
-   * MySQL/SQLite: Composite key batch load using (col1, col2) IN ((v1, v2), ...)
+   * SQLite: Composite key batch load using (col1, col2) IN ((v1, v2), ...)
    */
   // @implements REL-1, REL-1-1
   private async batchLoadWithCompositeIn(
@@ -622,7 +588,7 @@ export class LazyRelationContext {
   }
 
   /**
-   * MySQL/SQLite: Composite key batch load with LIMIT using ROW_NUMBER().
+   * SQLite: Composite key batch load with LIMIT using ROW_NUMBER().
    */
   // @implements REL-3, MODEL-3
   private async batchLoadWithRowNumberComposite(

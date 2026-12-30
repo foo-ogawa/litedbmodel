@@ -432,7 +432,7 @@ export function equalKeysSelect({ dialect, tableName, columns, types, cte, keys,
 /** The text of `column` as one that is another when it is written in another way: the collation of the column is not of it. */
 // @implements REL-1
 const asWritten = (dialect: Dialect, column: string): string =>
-  ({ postgres: `${column}::text COLLATE "C"`, mysql: `CAST(${column} AS BINARY)`, sqlite: `${column} COLLATE BINARY` })[dialect];
+  ({ postgres: `${column}::text COLLATE "C"`, sqlite: `${column} COLLATE BINARY` })[dialect];
 
 /** {@link RelationOp.equal} of a relation, none when no column of its key is declared a text. */
 // @implements REL-1, REL-1-1

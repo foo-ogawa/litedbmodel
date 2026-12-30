@@ -6,7 +6,7 @@
  *    ↓  lowerBehaviors — reads the SOURCE with the TypeScript compiler; the method is not run
  * @behavior static findByEmail(email: string): User | null { … Db.executeSQL("SELECT …", [email], …) … }
  *    ↓  bc generate --from
- * go / rust / python / php / typescript
+ * go / rust / typescript
  * ```
  *
  * The method is read, not recorded: running it once with stand-in arguments would take one side of every `?:`, and leave
@@ -2183,8 +2183,7 @@ class MethodReader {
         const list = Array.isArray(given) && given.some((x) => x instanceof Dyn) ? this.no(e, 'write the list as an argument, or of constants') : given;
         if (!(list instanceof Dyn && list.isList)) return f(list, ...how);
         if (f === dbCastIn || f === dbUuidIn) return list.castTo(f === dbUuidIn ? 'uuid' : (how[0] as string));
-        // As `DBCast` has it: a list is one value of an array or a JSON type alone, and never on MySQL.
-        const one = f === dbCast && this.emit.dialect !== 'mysql' && typeHoldsList(how[0] as string);
+        const one = f === dbCast && typeHoldsList(how[0] as string);
         return one ? f(list, ...how) : this.no(e, 'a list is not one value: cast its elements with dbCastIn()');
       }
       if (typeof f === 'function' && VALUES.has(f)) return f(...e.arguments.map((a) => this.value(a)));
@@ -2429,7 +2428,7 @@ class MethodReader {
     const op = loose ?? given;
     if (op === K.AmpersandAmpersandToken || op === K.BarBarToken) return expr(this.holds(e), 'bool');
     const [l, r] = [this.text(e.left), op === K.QuestionQuestionToken ? this.aside(() => this.text(e.right)) : this.text(e.right)];
-    // Go, Python, PHP and Rust have one nothing: there a `null` and an `undefined` that `===` tells apart are equal.
+    // Go and Rust have one nothing: there a `null` and an `undefined` that `===` tells apart are equal.
     if (given === K.EqualsEqualsEqualsToken || given === K.ExclamationEqualsEqualsToken) {
       const [a, b] = [this.nothings(e.left, l), this.nothings(e.right, r)];
       if ((a.null && b.undefined) || (a.undefined && b.null)) return this.no(e, `'${e.getText()}' tells null from undefined, which the other languages have as one; test with '== null'`);

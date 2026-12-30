@@ -24,9 +24,7 @@ export interface GenerateSpec extends Omit<LowerSpec, 'language'> {
   /** Where the file generated for TypeScript imports this library from. Default `litedbmodel`. */
   readonly runtimeImport?: string;
   /**
-   * Where the types of the rows are, for the code that uses them: the import path of the package of `out` in Go, the package
-   * of `out` in Python, a namespace in PHP. By default it is found from the `go.mod` or the `__init__.py` files above `out`,
-   * and in PHP is that of the other classes of `out`, `BehaviorContractsNative\\<behavior>`.
+   * Import path for generated Go row types. Inferred from the go.mod above the output by default.
    */
   readonly typesIn?: string;
 }
@@ -61,12 +59,6 @@ const TARGETS: Readonly<Record<TargetLanguage, { readonly emitter: string; reado
     leaf: snake,
     from: { 'shared-types-import': 'litedbmodel_runtime::generated', 'leaf-transport-import': 'litedbmodel_runtime::generated' },
   },
-  python: {
-    emitter: 'python-native',
-    leaf: snake,
-    from: { 'leaf-transport-import': 'litedbmodel_runtime.leaves' },
-  },
-  php: { emitter: 'php-native', leaf: (name) => name, from: { 'leaf-transport-import': 'LiteDbModel\\Runtime\\Leaves' } },
 };
 
 /** The options of `bc generate` for a language. */
@@ -153,7 +145,7 @@ export async function generateModule(
   const lowerResult = await lowerModule({ ...rest, language: lang }, how.models);
   const { source, rows } = lowerResult;
   const from = lowered(spec, how.edit?.(source) ?? source, lowerResult.rowTypes);
-  const files = lang === 'typescript' || !rows.some((r) => r.relations.length > 0) ? undefined : { language: lang, dir: dirname(out), name: basename(out).replace(/\.\w+$/, ''), behavior: spec.behavior, rows, within: spec.typesIn ?? withinOf(lang, out, spec.behavior) };
+  const files = lang === 'typescript' || !rows.some((r) => r.relations.length > 0) ? undefined : { language: lang, dir: dirname(out), name: basename(out).replace(/\.\w+$/, ''), behavior: spec.behavior, rows, within: spec.typesIn ?? withinOf(lang, out) };
   const names = files === undefined ? undefined : await bcNames(spec.source, files.language);
   const placed = files === undefined ? undefined : rowFiles(files.language, files, names!, GO_RUNTIME);
   const behaviors = placed?.behaviors ?? out;
@@ -178,8 +170,7 @@ export async function generateModule(
 
 /** Where `out` is, as the code that uses it names it. */
 // @implements GEN-1, REL-8
-function withinOf(lang: TargetLanguage, out: string, behavior: string): string {
-  if (lang === 'php') return `BehaviorContractsNative\\${behavior}`;
+function withinOf(lang: TargetLanguage, out: string): string {
   if (lang === 'go') {
     const given = `give typesIn, the import path of the package of '${out}'`;
     const root = above(out, 'go.mod', given);
@@ -187,9 +178,7 @@ function withinOf(lang: TargetLanguage, out: string, behavior: string): string {
     if (module === undefined) throw new Error(`generateBehaviors: '${join(root, 'go.mod')}' names no module; ${given}`);
     return [module, ...relative(root, dirname(resolve(out))).split(/[\\/]/).filter((p) => p !== '')].join('/');
   }
-  const parts: string[] = [];
-  for (let at = dirname(resolve(out)); existsSync(join(at, '__init__.py')); at = dirname(at)) parts.unshift(basename(at));
-  return parts.join('.');
+  return '';
 }
 
 /** The lowered module, in the cache of the packages the source uses: `bc` resolves its imports from there. */

@@ -8,7 +8,7 @@ targets:
     comment_style: html
     exclude:
       - "**/node_modules/**"
-  - pattern: "./{go,rust,python,php}/README.md"
+  - pattern: "./{go,rust}/README.md"
     comment_style: html
 
 datasources:
@@ -50,35 +50,8 @@ datasources:
         where: { hasPage: "true", kind: function }
         prune: true
 
-  # The public API of the four language runtimes, with the same records and pages as `api`. Each reads
-  # its own toolchain (python3, php, go, cargo).
-  api_python:
-    type: python
-    package_dir: "./python/litedbmodel_runtime"
-    source_link_template: "https://github.com/foo-ogawa/litedbmodel/blob/{gitRevision}/{path}"
-    git_revision: main
-    pages: [class, interface, function]
-    generators:
-      - output_path: "./docs/api/python/{kindDir}/{name}.md"
-        template: language_api_page.hbs
-        overwrite: true
-        where: { hasPage: "true" }
-        prune: true
-
-  api_php:
-    type: php
-    source_dirs:
-      - "./php/src"
-    source_link_template: "https://github.com/foo-ogawa/litedbmodel/blob/{gitRevision}/{path}"
-    git_revision: main
-    pages: [class, interface, function]
-    generators:
-      - output_path: "./docs/api/php/{kindDir}/{name}.md"
-        template: language_api_page.hbs
-        overwrite: true
-        where: { hasPage: "true" }
-        prune: true
-
+  # The public API of the Go and Rust runtimes, with the same records and pages as `api`. Each reads
+  # its own toolchain (go, cargo).
   api_go:
     type: go
     package_dirs:

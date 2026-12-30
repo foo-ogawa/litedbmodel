@@ -38,7 +38,7 @@ async function main(): Promise<string[]> {
 ## Connecting
 
 <!--@embedoc:explanation id="DOC-9"-->
-`DBModel.setConfig(config, options)` takes a `DBConfig` (`driver` is `'postgres'` by default, or `'mysql'` / `'sqlite'`) and `DBConfigOptions` for the writer and the limits. `createDBBase()` makes a base class with its own connections for another database. A value `writerConfig` does not give is that of `config`, `user`, `password` and the TLS settings included (in Go every field, and in Rust `database`, count as not given at their zero value); give in `writerConfig` what the writer should run at the default. In TypeScript, Python, Go and Rust a request holds one connection of each pool it uses until it ends, so size the pool (`max`) for the number of requests that run at the same time.
+`DBModel.setConfig(config, options)` takes a `DBConfig` (`driver` is `'postgres'` by default, or `'sqlite'`) and `DBConfigOptions` for the writer and the limits. `createDBBase()` makes a base class with its own connections for another database. A value `writerConfig` does not give is that of `config`, `user`, `password` and the TLS settings included (in Go every field, and in Rust `database`, count as not given at their zero value); give in `writerConfig` what the writer should run at the default. In TypeScript, Go and Rust a request holds one connection of each pool it uses until it ends, so size the pool (`max`) for the number of requests that run at the same time.
 The settings of a connection, `charset` and `queryTimeout` among them, are values the application decides: do not pass on a value received from outside.
 In Go, open SQLite with `OpenSqlite` (or `SetConfig`): a connection keeps the statements it prepared, and a later request uses them again. With a `*sql.DB` you opened with `sql.Open`, a statement is kept only within one request, from its second run.
 <!--@embedoc:end-->
@@ -48,25 +48,12 @@ See [`DBConfig`](./api/interfaces/DBConfig.md) and [`DBConfigOptions`](./api/int
 <!--@embedoc:end-->
 
 <!--@embedoc:explanation id="DOC-107"-->
-A value that `writerConfig` does not give, `user` and `password` among them, is that of the main configuration, in all five
+A value that `writerConfig` does not give, `user` and `password` among them, is that of the main configuration, in all three
 languages. To give the writer a default, write the value; a `queryTimeout` of `0` counts as not given. In Go, a field of
 `writerConfig` at its zero value (`nil`, `""` or
 `0`) counts as not given, and a pointer to `false` or `0` is a value, that of `QueryTimeout` apart. In Rust, `None` and an
 empty `database` count as not
 given.
-<!--@embedoc:end-->
-
-<!--@embedoc:explanation id="DOC-10"-->
-MySQL 8 authenticates with `caching_sha2_password`: connect over TLS through the `mysql2` option (`mysql2.ssl` with `ca` and `verifyIdentity: true`).
-<!--@embedoc:end-->
-
-<!--@embedoc:explanation id="DOC-84"-->
-On MySQL, an `AUTO_INCREMENT` key stays below 2^63: the insert id is read as a signed 64-bit integer in every language.
-<!--@embedoc:end-->
-
-<!--@embedoc:explanation id="DOC-39"-->
-The other choices are described in [`Mysql2ConnectionOptions`](./api/interfaces/Mysql2ConnectionOptions.md).
-To use `verifyIdentity`, write the host as a name: `mysql2` does not check an IP address against the certificate.
 <!--@embedoc:end-->
 
 ### PostgreSQL prepared statements
@@ -90,72 +77,32 @@ On PostgreSQL, in every language except Python, restart the process after you ch
 In TypeScript, `preparedStatements: false` avoids this too.
 <!--@embedoc:end-->
 
-### TLS in the Go, Python, PHP and Rust runtimes
+### TLS in the Go and Rust runtimes
 
 <!--@embedoc:explanation id="DOC-40"-->
-The TLS of PostgreSQL is set under `postgres.ssl` in the connection config of TypeScript, Python and PHP, and of Go
+The TLS of PostgreSQL is set under `postgres.ssl` in the connection config of TypeScript, and of Go
 and Rust as `Postgres` / `postgres` (a `PostgresOptions`; its `ssl` is a `PostgresSSL` in Go and a `PostgresSsl` in
-Python, PHP and Rust). Its fields are those of the MySQL settings:
+Rust).
 
-| TypeScript | Go | Python | PHP | Rust |
-|---|---|---|---|---|
-| `ca`, `cert`, `key` (PEM) | `CA`, `Cert`, `Key` (PEM) | `ca`, `cert`, `key` (file paths) | `ca`, `cert`, `key` (file paths) | `ca`, `cert`, `key` (PEM) |
-| `rejectUnauthorized` (default `true`) | `RejectUnauthorized` | `reject_unauthorized` | `rejectUnauthorized` | `reject_unauthorized` |
-| `verifyIdentity` (default `true`) | `VerifyIdentity` | `verify_identity` | `verifyIdentity` | `verify_identity` |
+| TypeScript | Go | Rust |
+|---|---|---|
+| `ca`, `cert`, `key` (PEM) | `CA`, `Cert`, `Key` (PEM) | `ca`, `cert`, `key` (PEM) |
+| `rejectUnauthorized` (default `true`) | `RejectUnauthorized` | `reject_unauthorized` |
+| `verifyIdentity` (default `true`) | `VerifyIdentity` | `verify_identity` |
 
 - With `ssl`, the connection is over TLS only, whatever `PGSSLMODE` says, and a server without TLS fails it.
-- `postgres.ssl` in a MySQL or SQLite configuration makes `setConfig` / `createDBBase` fail.
-- TypeScript ignores `mysql2` in a configuration of a database that is not MySQL.
+- `postgres.ssl` in a SQLite configuration makes `setConfig` / `createDBBase` fail.
 - The certificate and the host it names, a name or an IP address, are checked. Only `false` turns a check off.
 - A writer config that does not write `postgres` takes that of the configuration; one that writes it replaces it
   as a whole.
 - Without `ca`, the certificate is checked against the certificate authorities of the environment: those of
   Node.js in TypeScript (`NODE_EXTRA_CA_CERTS` adds to them), the system's roots in Go and Rust (Rust reads
-  `SSL_CERT_FILE` and `SSL_CERT_DIR` first), libpq's `sslrootcert=system` in PHP, and in Python the default CA
-  file of Python's `ssl` (`ssl.get_default_verify_paths().cafile`: `SSL_CERT_FILE`, else that of its OpenSSL).
-- Python: in an environment without that file, the connection fails; give `ca`. A directory of CA certificates
-  (`SSL_CERT_DIR`) does not do, as libpq reads a file.
-- PHP: `sslrootcert=system` needs libpq 16 or later; an earlier libpq fails the connection. It cannot leave the
-  name unchecked, so `verifyIdentity` set to `false` needs a `ca`.
-- Python and PHP: libpq takes a private key only when other users cannot read its file. A `cert` or `key` left out
-  is the one libpq takes (`PGSSLCERT`, `PGSSLKEY`, `~/.postgresql/`).
-- Python and PHP: libpq uses no TLS over a Unix-domain socket, whatever is set; give a `host` that is a name or an
-  IP address.
+  `SSL_CERT_FILE` and `SSL_CERT_DIR` first).
 - Rust: a server certificate that is itself marked as a certificate authority (`CA:TRUE`, the default of a
   self-signed `openssl req -x509`) is refused, also when it is the `ca`.
 
-Without `postgres.ssl`, PostgreSQL in TypeScript follows `PGSSLMODE` as `pg` reads it, and in Go, Python and PHP
-follows `PGSSLMODE`. Without that too, TypeScript keeps the default of `pg` and Go uses no TLS; Python and PHP set
-no `sslmode`, so libpq decides: its other environment variables apply too, and its default is `prefer`. Rust does
-not read `PGSSLMODE`: it connects in plain text, and `sslmode=require` in a connection string fails instead of
-connecting in plain text.
-
-MySQL in Go, Python, PHP and Rust takes the settings of `mysql2` under `Mysql` / `mysql` in the connection config
-(a `MysqlOptions`; its `ssl` is a `MysqlSSL` in Go and a `MysqlSsl` in Python, PHP and Rust):
-
-| TypeScript `mysql2` | Go `MysqlOptions` | Python `MysqlOptions` | PHP `MysqlOptions` | Rust `MysqlOptions` |
-|---|---|---|---|---|
-| `ssl.ca`, `ssl.cert`, `ssl.key` | `SSL.CA`, `SSL.Cert`, `SSL.Key` (PEM) | `ssl.ca`, `ssl.cert`, `ssl.key` (file paths) | `ssl.ca`, `ssl.cert`, `ssl.key` (file paths) | `ssl.ca`, `ssl.cert`, `ssl.key` (PEM) |
-| `ssl.rejectUnauthorized` (default `true`) | `SSL.RejectUnauthorized` (default `true`) | `ssl.reject_unauthorized` (default `true`) | `ssl.rejectUnauthorized` (default `true`) | `ssl.reject_unauthorized` (default `true`) |
-| `ssl.verifyIdentity` (default `false`: the host name is not checked) | `SSL.VerifyIdentity` (default `true`: **checked, unlike TypeScript**) | `ssl.verify_identity` (default `true`, unlike TypeScript) | `ssl.verifyIdentity` (default `true`, unlike TypeScript; `false` only with `rejectUnauthorized: false`) | `ssl.verify_identity` (default `true`, unlike TypeScript; with `ca`, `false` only with `reject_unauthorized: Some(false)`) |
-| `serverPublicKey` | `ServerPublicKey` (PEM) | `server_public_key` (PEM) | `serverPublicKey` (file path) | `server_public_key` (always fails: the driver takes no key) |
-| `allowPublicKeyRetrieval` (default `false`: refused) | `AllowPublicKeyRetrieval` (unset: **retrieved, unlike TypeScript**) | `allow_public_key_retrieval` (unset: retrieved, unlike TypeScript) | `allowPublicKeyRetrieval` (unset: retrieved, unlike TypeScript) | `allow_public_key_retrieval` (unset: retrieved, unlike TypeScript) |
-
-The certificate and key fields take different values by language: **Python and PHP take file paths**; TypeScript, Go and
-Rust take the PEM text itself. `serverPublicKey` is a file path in PHP and the PEM text elsewhere.
-
-- With `ssl`, a server without TLS fails the connection. Only `false` turns a check off.
-- An empty server public key is refused.
-- Without `ssl`, Go, PHP and Rust do not encrypt. Python keeps the default of PyMySQL (1.2: TLS without verification
-  when the server offers it; 1.1: plain text), and does not use TLS when `server_public_key` is set.
-- The Go, Python, PHP and Rust drivers ask the server for its public key whenever they need it, and cannot be told
-  not to: an unset `allowPublicKeyRetrieval` allows it, and `false` fails unless `ssl` (or, outside Rust, the
-  server's public key) is set.
-- Python: `ssl` needs PyMySQL 1.2 or later, and a password exchange without TLS needs the `cryptography` package.
-- Rust: the driver (sqlx) trusts the system's roots beside `ssl.ca`, not `ssl.ca` alone: a certificate one of them
-  signed for the host is accepted too. `MysqlDriver::connect(url)` connects in plain text unless the URL says
-  `ssl-mode=required` or `verify_identity`; `verify_ca` fails.
-- In Go, `OpenMysql` takes a DSN with `tls=`.
+Without `postgres.ssl`, TypeScript follows the defaults of `pg`, including `PGSSLMODE`. Go uses
+`PGSSLMODE` and otherwise uses no TLS. Rust uses the connection string's `sslmode`.
 <!--@embedoc:end-->
 
 <!--@embedoc:explanation id="DOC-119"-->
@@ -238,7 +185,7 @@ transaction for work that needs the connection outside it.
 See [`model`](./api/functions/model.md), [`hasMany`](./api/functions/hasMany.md),
 [`DBModel`](./api/classes/DBModel.md) (transactions, raw SQL, query-based models) and
 [`createMiddleware`](./api/functions/createMiddleware.md).
-A middleware's `execute` also receives the statements of transaction control, in all five languages: `BEGIN`, `COMMIT`, `ROLLBACK`, and the
+A middleware's `execute` also receives the statements of transaction control, in all three languages: `BEGIN`, `COMMIT`, `ROLLBACK`, and the
 `SET` of the isolation level where it is a statement of its own. A middleware that counts statements counts them too.
 An exception a hook throws after `COMMIT` is returned as a failure of a transaction that has committed; the transaction
 is not run again. A hook that does not pass `BEGIN` or `COMMIT` on makes `transaction()` fail.
@@ -253,11 +200,6 @@ A byte string cannot be declared as an argument of a `@behavior` method. Write i
 `@column.passthrough` column.
 Declare a column of bytes (`BYTEA`, `BLOB`, `VARBINARY`) as `@column.passthrough()` on a property of the type `Uint8Array`; it can then be
 the key of a relation.
-<!--@embedoc:end-->
-
-<!--@embedoc:explanation id="DOC-121"-->
-The code generated for PHP checks the types of the columns of a row with `assert`. Run PHP with `zend.assertions=1` in
-development and CI, so that a type that differs fails on the first call.
 <!--@embedoc:end-->
 
 <!--@embedoc:explanation id="DOC-116"-->
@@ -434,15 +376,8 @@ for each different limit, whatever the page.
 A PostgreSQL `BIT(1)` column declared as a boolean, and a `BIT(n)` column declared as an integer, are read as the value their
 bits hold. To write one, or to compare one in a condition, declare it `@column.text()` and give its digits (`'00000101'`), but
 not in the generated code of Rust (see the table above). A
-`VARBIT` column and an array of bits are read as text only. An `execute` middleware is given the digits of such a column in TypeScript and Python,
-and its value in Go, Rust and PHP.
-
-In TypeScript, Go, Python and Rust, a MySQL `BIT(1)` column can be declared as a boolean and a `BIT(n)` column as an
-integer. PHP sends the integers and booleans it writes to MySQL as numbers, and those of a condition too in the generated code,
-but as text in a condition in SQL of your own. In SQL of your
-own, an integer written to an `ENUM` column is
-therefore the index of a value, to a `SET` column a bit mask, and `0` written to a `YEAR` column is `0000`: give a `JSON`
-column the text of `json_encode`, and `ENUM` and `SET` columns a string.
+`VARBIT` column and an array of bits are read as text only. An `execute` middleware is given the digits of such a column in TypeScript,
+and its value in Go and Rust.
 <!--@embedoc:end-->
 
 ### Relations in a `@behavior` method
@@ -462,7 +397,7 @@ you stop using it, do not write the key columns of the rows of the same read fro
 
 <!--@embedoc:explanation id="DOC-43"-->
 A `@behavior` method calls `transaction()` and `withWriter()` the same way other code does (also on a base made with
-`createDBBase()`). The generated code of all five languages opens them where the method does, with the options the method
+`createDBBase()`). The generated code of all three languages opens them where the method does, with the options the method
 gives. Naming a `connection` in the options fails when the code is generated.
 <!--@embedoc:end-->
 
@@ -515,9 +450,8 @@ When a statement of a generated function fails, Python raises `BehaviorError` (c
 <!--@embedoc:end-->
 
 <!--@embedoc:explanation id="DOC-122"-->
-The generated functions of Python and TypeScript do not check the types of their arguments as they run. Pass them values of
-the declared types, and check a value from outside before you pass it. Check the calls with a type checker: mypy or pyright
-in Python, `tsc` in TypeScript.
+The generated functions of TypeScript do not check the types of their arguments as they run. Pass them values of
+the declared types, and check a value from outside before you pass it. Check the calls with `tsc`.
 <!--@embedoc:end-->
 
 <!--@embedoc:explanation id="DOC-105"-->
@@ -551,7 +485,7 @@ Pass a `Date` in one of these two forms: with one column it is then passed the w
 <!--@embedoc:end-->
 
 <!--@embedoc:explanation id="DOC-86"-->
-On PostgreSQL, MySQL and SQLite, a `?` in the SQL text of a condition or of a raw statement is a placeholder unless it is inside a string literal, a quoted name, a `--` or `/* */` comment, or a dollar-quoted string of PostgreSQL.
+On PostgreSQL and SQLite, a `?` in the SQL text of a condition or of a raw statement is a placeholder unless it is inside a string literal, a quoted name, a `--` or `/* */` comment, or a dollar-quoted string of PostgreSQL.
 <!--@embedoc:end-->
 
 <!--@embedoc:code_snippet file="test/examples/api-conditions.test.ts" block_start="^// #region conditions " block_end="^// #endregion$"-->

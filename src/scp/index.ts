@@ -32,7 +32,7 @@ export type {
   SqliteDriver,
   StatementIntent,
 } from './exec-context';
-export { configurePgDeboxTypeParsers, mysqlDeboxPoolOptions, pgConnectionPool, mysqlConnectionPool, pgPoolFactory, mysqlPoolFactory } from './makesql';
+export { configurePgDeboxTypeParsers, pgConnectionPool, pgPoolFactory } from './makesql';
 export { buildRoutingConfig } from './connection-routing';
 export type { ConnectionConfig, RoutingConfig, ConnectionSetup, PoolCloser, PoolFactory } from './connection-routing';
 export type { IsolationLevel, TransactionOptions } from './tx-options';

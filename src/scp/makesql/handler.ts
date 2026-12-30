@@ -7,7 +7,7 @@ import { textMemo } from './text-memo';
 
 /** The dialect placeholder form: PostgreSQL uses `$N`, MySQL/SQLite keep `?`. */
 // @implements CONF-1
-export type Dialect = 'postgres' | 'mysql' | 'sqlite';
+export type Dialect = 'postgres' | 'sqlite';
 
 /**
  * Render `?` placeholders into the dialect form.

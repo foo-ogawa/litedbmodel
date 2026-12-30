@@ -1,5 +1,5 @@
 /**
- * The types of the rows that read their relations when they are used, in Go, Rust, Python and PHP: a type of each row, with
+ * The types of the rows that read their relations when they are used, in Go and Rust: a type of each row, with
  * a method for each relation. `bc generate` writes the code that reads the rows, and is told where the types are.
  *
  * Responsibility: the text of these types, and of the file that joins them to the generated code.
@@ -38,7 +38,7 @@ export interface RowFilesSpec {
   /** The path of the file the application uses, in parts. */
   readonly dir: string;
   readonly name: string;
-  /** The Go import path, the Python package, or the PHP namespace the files are in. */
+  /** The Go import path for generated row types. */
   readonly within: string;
   /** The package of the Go file `bc generate` wrote. */
   readonly package?: string;
@@ -79,7 +79,6 @@ function readsOf(rows: readonly LaterRow[]): LaterRelation[] {
 
 /** What a row of `row` is, in words: `posts` of a `User`. */
 const upper = (s: string): string => s[0].toUpperCase() + s.slice(1);
-const snake = (s: string): string => s.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase();
 
 /** The types of the documents in the columns of the rows. */
 // @implements GEN-12-3
@@ -304,183 +303,14 @@ ${own.map(row).join('')}`;
   return { typeImport: 'super::data', behaviors: `${dir}/${name}/behaviors.rs`, files: new Map([[`${dir}/${name}.rs`, text]]) };
 }
 
-// ── Python ────────────────────────────────────────────────────────────────────────────────────
-
-// @implements GEN-7
-function pythonType(t: PType): string {
-  if (typeof t === 'string') return { int: 'int', float: 'float', bool: 'bool', string: 'str', time: 'str', bytes: 'str', null: 'None' }[t];
-  if ('opt' in t) return `${pythonType(t.opt)} | None`;
-  return 'arr' in t ? `list[${pythonType(t.arr)}]` : t.name;
-}
-
-// @implements REL-8, GEN-1
-function python(spec: RowFilesSpec, pythonName: Names['field']): RowFiles {
-  const { rows, dir, name, within } = spec;
-  const at = (file: string): string => (within === '' ? file : `${within}.${file}`);
-  const [models, behaviors] = [`_${name}_rows`, `_${name}_behaviors`];
-  const key = (columns: readonly string[], of: string, forms: KeyForms): string => paired(columns.map((c, i) => inForm(`${of}.${pythonName(c)}`, forms[i], (form) => `${form}_key`)), (a, b) => `${part('pair_of')}(${a}, ${b})`);
-  const tuple = (names: readonly string[], forms: KeyForms = []): string => `(${names.map((n, i) => (forms[i] === undefined ? JSON.stringify(n) : `(${JSON.stringify(n)}, ${forms[i]}_key)`)).join(', ')}${names.length === 1 ? ',' : ''})`;
-  const types = [...documentsOf(rows).map((d) => d.name), ...rows.map((r) => r.type.name)];
-  // A field or a relation `property` hides that of the language from the relations after it.
-  const part = partsBut([...types, ...rows.flatMap((r) => (r.relations.length === 0 ? [] : [...Object.keys(r.type.obj), ...r.relations.map((x) => x.name)])).filter((n) => n === 'property')]);
-  const classOf = (type: RowType, relations: readonly LaterRelation[], row?: LaterRow): string => {
-    const fields = Object.entries(type.obj);
-    const cells = fields.map(([k, t]) => `    ${pythonName(k)}: ${pythonType(t)}${nonNull(t) === t ? '' : ' = None'}\n`).join('');
-    // The columns the relations are read by: what `pickle` takes of the rows read together.
-    const keyed = relations.length === 0 ? '' : `    _relation_keys = ${tuple([...new Set(relations.flatMap((r) => r.parentKeys))])}\n`;
-    return `@${part('dataclass')}(slots=True, kw_only=True)\nclass ${type.name}${relations.length > 0 ? `(${part('RowGroup')})` : ''}:\n${keyed}${cells}${relations.map((r) => {
-      const related = `${part('related')}(self, ${JSON.stringify(r.name)}, ${tuple(r.parentKeys, r.forms)}, ${key(r.parentKeys, 'self', r.forms)}, _Reads.${snake(r.read.slice(1))}, _Reads._key${snake(r.read)}${r.equal === undefined ? '' : `, (_Reads.${snake(r.equal.read.slice(1))}, ${r.equal.always ? 'True' : 'False'})`})`;
-      return `\n    @${part('property')}\n    def ${pythonName(r.name)}(self) -> ${r.many ? `list[${r.child.name}]` : `${r.child.name} | None`}:\n        """${upper(says(row!, r))}"""\n        ${r.many ? `return ${related}` : `found = ${related}\n        return found[0] if found else None`}\n`;
-    }).join('')}`;
-  };
-  const reads = readsOf(rows);
-  const pairs = rows.some((r) => r.relations.some((x) => x.parentKeys.length > 1));
-  const file = `# ${HEAD}
-"""The rows of ${spec.behavior}."""
-from __future__ import annotations
-
-${part('property') === 'property' ? '' : `from builtins import ${imported(['property'], part)}\n`}from dataclasses import ${imported(['dataclass'], part)}
-from typing import ${imported(['Any', 'Callable'], part)}
-
-from litedbmodel_runtime.leaves import ${[...formsOf(rows).map((form) => `${form}_key`), imported(['related'], part)].join(', ')}
-from litedbmodel_runtime.relations import ${imported(['RowGroup', ...(pairs ? ['pair_of'] : [])], part)}
-
-
-${[...documentsOf(rows).map((d) => classOf(d, [])), ...rows.map((r) => classOf(r.type, r.relations, r))].join('\n\n')}
-
-class _Reads:
-    """What the relations are read with: the module of ${spec.behavior} sets it."""
-
-${reads.map((r) => `    @staticmethod
-    def _key${snake(r.read)}(c: ${r.child.name}) -> ${part('Any')}:
-        return ${key(r.childKeys, 'c', r.forms)}
-
-`).join('')}${reads.flatMap((r) => [[r.read, r.child.name], ...(r.equal === undefined ? [] : [[r.equal.read, part('Any')]])].map(([read, row]) => `    ${snake(read.slice(1))}: ${part('Callable')}[[list[${part('Any')}]], list[${row}]]\n`)).join('')}`;
-  const entry = `# ${HEAD}
-from ${at(behaviors)} import *
-from ${at(behaviors)} import ${readNames(reads).map(snake).join(', ')}
-from ${at(models)} import ${['_Reads', ...types].join(', ')}
-
-${readNames(reads).map((read) => `_Reads.${snake(read.slice(1))} = staticmethod(${snake(read)})\n`).join('')}`;
-  return { typeImport: at(models), behaviors: `${dir}/${behaviors}.py`, files: new Map([[`${dir}/${models}.py`, file], [`${dir}/${name}.py`, entry]]) };
-}
-
-// ── PHP ───────────────────────────────────────────────────────────────────────────────────────
-
-// @implements REL-8, GEN-1
-function php(spec: RowFilesSpec, phpName: Names['field']): RowFiles {
-  const { rows, dir, name, within } = spec;
-  const part = partsBut([...documentsOf(rows).map((d) => d.name), ...rows.map((r) => r.type.name)]);
-  const type = (t: PType): { readonly native: string; readonly doc?: string } => {
-    if (typeof t === 'string') return { native: { int: 'int', float: 'float', bool: 'bool', string: 'string', time: 'string', bytes: 'string', null: 'mixed' }[t] };
-    if ('opt' in t) {
-      const { native, doc } = type(t.opt);
-      return { native: `?${native}`, ...(doc === undefined ? {} : { doc: `${doc}|null` }) };
-    }
-    if ('arr' in t) {
-      const of = type(t.arr);
-      return { native: 'array', doc: `list<${of.doc ?? of.native}>` };
-    }
-    return { native: t.name };
-  };
-  const formed = (form: string): string => `\\LiteDbModel\\Runtime\\Leaves::${form}Key`;
-  const key = (columns: readonly string[], of: string, forms: KeyForms): string => paired(columns.map((c, i) => inForm(`${of}->${phpName(c)}`, forms[i], formed)), (a, b) => `${part('RowGroup')}::pairOf(${a}, ${b})`);
-  const list = (names: readonly string[], forms: KeyForms = []): string => `[${names.map((n, i) => (forms[i] === undefined ? `'${n}'` : `['${n}', ${formed(forms[i])}(...)]`)).join(', ')}]`;
-  const classOf = (t: RowType, relations: readonly LaterRelation[], row?: LaterRow): string => {
-    // `bc generate` gives a constructor its arguments by position: by name, and those that may be null last.
-    const fields = Object.entries(t.obj).sort(([a], [b]) => (a < b ? -1 : 1)).sort(([, a], [, b]) => Number(nonNull(a) !== a) - Number(nonNull(b) !== b));
-    const cells = fields.map(([k, of]) => {
-      const { native, doc } = type(of);
-      return `${doc === undefined ? '' : `/** @var ${doc} */ `}public ${native} $${phpName(k)}${nonNull(of) === of ? '' : ' = null'}`;
-    });
-    const methods = relations.map((r) => {
-      const related = `$this->_row()->related('${r.name}', ${list(r.parentKeys, r.forms)}, ${key(r.parentKeys, '$this', r.forms)}, _Reads::$${phpName(r.read.slice(1))}, static fn (${r.child.name} $c): mixed => ${key(r.childKeys, '$c', r.forms)}${r.equal === undefined ? '' : `, _Reads::$${phpName(r.equal.read.slice(1))}, ${r.equal.always}`})`;
-      return `\n            /** ${upper(says(row!, r))}${r.many ? ` @return list<${r.child.name}>` : ''} */\n            public function ${phpName(r.name)}(): ${r.many ? 'array' : `?${r.child.name}`}\n            {\n                return ${related}${r.many ? '' : '[0] ?? null'};\n            }\n`;
-    });
-    const group = relations.length === 0 ? '' : `
-            /** Have the relations of the row, and of those it was read with, read again when they are next used. */
-            public function clearRelations(): void
-            {
-                $this->_row?->clearRelations();
-            }
-
-            /** @internal */
-            public function _row(): ${part('RowGroup')}
-            {
-                return $this->_row ??= new ${part('RowGroup')}();
-            }
-
-            /** @internal @param list<self> $rows */
-            public static function _join(array $rows, ${part('RowGroup')} $group): void
-            {
-                foreach ($rows as $row) {
-                    $row->_row = $group;
-                }
-            }
-`;
-    const definition = `${t.name}(${cells.join(', ')})${relations.map((r) => ` ${r.name}:${r.child.name}`).join('')}`;
-    return `    if (!\\class_exists(${t.name}::class, false)) {
-        final class ${t.name}
-        {
-            public const DEFINITION = ${JSON.stringify(definition).replace(/\$/g, '\\$')};
-${relations.length > 0 ? `            private ?${part('RowGroup')} $_row = null;\n            /** The columns the relations are read by: what \`serialize\` takes of the rows read together. */\n            public const RELATION_KEYS = ${list([...new Set(relations.flatMap((r) => r.parentKeys))])};\n` : ''}
-            public function __construct(${cells.join(', ')}) {}
-${methods.join('')}${group}        }
-    } elseif (${t.name}::DEFINITION !== ${JSON.stringify(definition).replace(/\$/g, '\\$')}) {
-        throw new \\LogicException('Conflicting definition: ' . ${t.name}::class);
-    }
-`;
-  };
-  const reads = readsOf(rows);
-  const file = `<?php
-
-// ${HEAD}
-
-declare(strict_types=1);
-
-namespace ${within} {
-    use LiteDbModel\\Runtime\\${imported(['RowGroup'], part)};
-
-    if (!\\class_exists(_Reads::class, false)) {
-        /** @internal What the relations are read with: ${name}.php sets it. */
-        final class _Reads
-        {
-            /** @var array<string, \\Closure> */
-            public static array $of = [];
-            /** The file that set them. */
-            public static ?string $in = null;
-        }
-    }
-${[...documentsOf(rows).map((d) => classOf(d, [])), ...rows.map((r) => classOf(r.type, r.relations, r))].join('\n')}}
-`.replace(/_Reads::\$(\w+)/g, (_, n: string) => (n === 'of' || n === 'in' ? `_Reads::$${n}` : `_Reads::$of['${n}']`));
-  const entry = `<?php
-
-// ${HEAD}
-
-declare(strict_types=1);
-
-require_once __DIR__ . '/${name}/rows.php';
-
-return (static function (): string|object {
-    if (!in_array(\\${within}\\_Reads::$in, [null, __FILE__], true)) {
-        throw new \\LogicException('Two generated files have their rows in the namespace ${within}: generate each with a typesIn of its own');
-    }
-    \\${within}\\_Reads::$in = __FILE__;
-    $behaviors = require __DIR__ . '/${name}/behaviors.php';
-${readNames(reads).map((read) => `    \\${within}\\_Reads::$of['${phpName(read.slice(1))}'] = $behaviors::${read}(...);\n`).join('')}    return $behaviors;
-})();
-`;
-  return { typeImport: within, behaviors: `${dir}/${name}/behaviors.php`, files: new Map([[`${dir}/${name}/rows.php`, file], [`${dir}/${name}.php`, entry]]) };
-}
-
 /** The files of the rows of a language, and where the code of `bc generate` goes. */
 // @implements REL-8, GEN-1
 export function rowFiles(language: Exclude<TargetLanguage, 'typescript'>, declared: RowFilesSpec, names: Names, goRuntime: string): RowFiles {
   const types = [...documentsOf(declared.rows), ...declared.rows.map((r) => r.type)];
   apart(types.map((t) => t.name), names.type, `the rows of ${declared.behavior}`);
   for (const t of types) apart(Object.keys(t.obj), names.field, `the row ${t.name}`);
-  // In Go and Python a relation is where the fields are.
-  for (const r of declared.rows) apart([...(language === 'go' || language === 'python' ? Object.keys(r.type.obj) : []), ...r.relations.map((x) => x.name)], names.field, `the row ${r.type.name}`);
+  // In Go a relation is where the fields are.
+  for (const r of declared.rows) apart([...(language === 'go' ? Object.keys(r.type.obj) : []), ...r.relations.map((x) => x.name)], names.field, `the row ${r.type.name}`);
   const spec = { ...declared, rows: named(declared.rows, names) };
-  return { go: () => go(spec, names.field, goRuntime), rust: () => rust(spec, names.field), python: () => python(spec, names.field), php: () => php(spec, names.field) }[language]();
+  return { go: () => go(spec, names.field, goRuntime), rust: () => rust(spec, names.field) }[language]();
 }

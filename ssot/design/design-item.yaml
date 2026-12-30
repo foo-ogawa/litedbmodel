@@ -7,7 +7,7 @@ statement: >-
   property; conditions, orders and writes name columns through these references.
 appliesTo:
   languages: [ts]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: Quick Start; Model Options}
 acceptanceCriteria:
@@ -25,8 +25,8 @@ statement: >-
   model, and its `order` where the relation writes none. An option that names columns of the model is a function, evaluated
   after the model is defined.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-026]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: Model Options}
@@ -45,8 +45,8 @@ statement: >-
   still needs conditions of its own. The filter is not added to `create`, `createMany`, an upsert, `query`, `execute`, or
   the subquery of `exists` and `inSubquery`.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-026]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: 'Model Options: filter'}
@@ -66,7 +66,7 @@ statement: >-
   read from the type annotation or from decorator metadata.
 appliesTo:
   languages: [ts]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: 'Column Decorators: Declared Types; TypeScript configuration'}
 acceptanceCriteria:
@@ -91,7 +91,7 @@ statement: >-
   The values of Go, Python, PHP and Rust are those of GEN-12.
 appliesTo:
   languages: [ts]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 values:
 - {subject: column.text, property: maps-to, value: string, language: ts}
 - {subject: column.float, property: maps-to, value: number, language: ts}
@@ -118,7 +118,7 @@ statement: >-
   In Go, Python, PHP and Rust it is the 64-bit integer of GEN-12.
 appliesTo:
   languages: [ts]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-027]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: 'Declared Types: an integer column is one type'}
@@ -153,7 +153,7 @@ statement: >-
   In Go, Python, PHP and Rust the types of the arguments of a generated method have that part (GEN-11).
 appliesTo:
   languages: [ts]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-023]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
@@ -176,8 +176,8 @@ statement: >-
   `autoIncrement` a key the server assigns, which a write does not supply. A model that declares no primary key is treated
   as having a server-assigned `id`.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-027]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: Column Options}
@@ -208,8 +208,8 @@ derivedFrom: record
 statement: >-
   `formatLocalDate` gives the calendar date of a `Date` in the local time zone, and `formatUTCDate` in UTC, as `YYYY-MM-DD`.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-027]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: Date Utility Functions}
@@ -224,8 +224,8 @@ statement: >-
   rows, and `findById` the rows of the primary keys given in the form of a `PkeyResult`, in no specified order. `findById` takes the
   options of `find`; the default order and grouping of the model and `findHardLimit` do not apply to it.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-029]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: CRUD Operations; findById}
@@ -243,8 +243,8 @@ statement: >-
   a `PkeyResult` whose `key` lists the primary key columns and whose `values` lists the key of each row, each value in the
   type of its column; that result can be passed to `findById` as it is.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-009]
 values:
 - {subject: returning, property: default, value: false}
@@ -266,8 +266,8 @@ statement: >-
   is listed twice, a write of no row gives an empty `values`, and `key` holds the primary key also when `updateMany` matched
   by other `keyColumns`.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-028]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: 'lines 402-, PkeyResult with key and values'}
@@ -278,26 +278,6 @@ acceptanceCriteria:
     An update returns the matched rows, a delete the deleted rows, no row twice, and no row as an empty list.
   verificationMethod: test
 ---
-id: CRUD-4
-title: Returning keys on MySQL
-derivedFrom: record
-statement: >-
-  On MySQL, a write with `returning` and the statements that recover its keys run in the caller's transaction, which a model or
-  generated write always has (TX-9), and open none of their own, so the result lists exactly the rows this call wrote: `update`,
-  `delete` and an `updateMany` that does not write the primary key, or is of a model with a `filter`, lock the matching rows and read their keys
-  before the write, and a
-  `delete` checks that it wrote as many;
-  a server-assigned key is taken from the first id of the insert, checked against the number of
-  rows written, never assumed consecutive; any other key is known as CRUD-4-1 says; a duplicate skipped by
-  an insert-or-ignore is not listed.
-appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [mysql]
-satisfiesTargets: [FR-008]
-basis:
-- {kind: record, ref: README.md@a93f47ca, note: 'Behavior Notes: MySQL returning'}
-- {kind: record, ref: README.md@a93f47ca, note: 'line 565: the PKs are read by the same key tuples the update matched'}
----
 id: CRUD-5
 title: Insert or ignore, insert or update
 derivedFrom: record
@@ -306,8 +286,8 @@ statement: >-
   with `onConflictUpdate` it updates the listed columns of that row. The ignore skips only a duplicate key, never another
   violation of a constraint: on PostgreSQL and SQLite a duplicate of the columns of `onConflict`, on MySQL one of any unique key.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-028]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: the ignore skips only a duplicate of the key on every database'}
@@ -325,8 +305,8 @@ statement: >-
   are the values written to it. A key is given once: with two rows for one key in a call, which of their values is kept is not
   decided on SQLite.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-028]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: a row is given once to updateMany'}
@@ -341,8 +321,8 @@ statement: >-
   `createMany` and `updateMany` of no rows, inside a transaction, and `findById` of no keys send no statement and return the empty
   result; a `find` or a `delete` with an empty list in a condition is still sent and matches no row.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-028]
 basis:
 - {kind: record, ref: high-level design 3.4 (2026-12-25), note: section 4}
@@ -355,8 +335,8 @@ title: Column order in a batch write
 derivedFrom: record
 statement: The values a batch write stores do not depend on the order in which each row lists its columns.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-028]
 basis:
 - {kind: record, ref: docs/architecture.md@87c4c954, note: 'lines 281-282, column order of batch writes'}
@@ -372,8 +352,8 @@ statement: >-
   condition that matches no row, and the values of `dbRaw()`, `dbImmediate()` and `dbDynamic()`, which are written into the
   statement for trusted code only.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-024]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: Type-Safe Conditions}
@@ -396,8 +376,8 @@ statement: >-
   `undefined` are written as `NULL`; every other value becomes one `?` parameter. A `[sql, value]` tuple binds its value to
   the `?` of the template.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-024]
 basis:
 - {kind: record, ref: docs/sql-tagged-template.md@f0a52866, note: 'lines 172-215, interpolation rules'}
@@ -414,8 +394,8 @@ statement: >-
   out of the statement, also when it is an
   argument of a generated method; a value that is not a non-negative integer fails before the statement is sent.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-024]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: OR Conditions and ORDER BY}
@@ -432,8 +412,8 @@ statement: >-
   `makeLikeString` escapes `%`, `_` and `\` with `\`. PostgreSQL and MySQL use `\` as the escape character by default; on
   SQLite the statement names it with `ESCAPE`.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-024]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: 'sql Tagged Template: makeLikeString'}
@@ -451,8 +431,8 @@ statement: >-
   any other pair fails before the statement is sent.
   When every condition of a subquery is left out by `SKIP`, it is the subquery without conditions, over the whole target table.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-024]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
@@ -474,8 +454,8 @@ statement: >-
   the database as a value: inside a value, such as an element of a list, a key of a tuple, a value of a `sql` template or a parameter of raw
   SQL, it fails before the statement is sent, with the place.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-025]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: Declarative SKIP Pattern}
@@ -492,8 +472,8 @@ statement: >-
   for a composite key. A `hasMany` reads as an array, a `belongsTo` and a `hasOne` as one row or null, when the property is
   awaited. The table of either model may be named with a schema and an alias.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-001]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: relations of a table with an alias or a schema'}
@@ -508,8 +488,8 @@ statement: >-
   The `order` and `where` options of a relation order and filter its rows; `limit` keeps the first rows of that order for
   each parent key, in SQL.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-030]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: 'Relation Decorators: With Options'}
@@ -524,8 +504,8 @@ statement: >-
   and the library removes the class field that would hide the relation. The ESLint plugin reports the form that does not fit
   the protocol, columns of another model in a condition, and column names written as text.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-030]
 basis:
 - {kind: none, note: 'not decided: to be asked of the owner whether Go, Python, PHP and Rust are left out, since it is a way to write in TypeScript; the relation it declares is generated for every language'}
@@ -539,8 +519,8 @@ title: No statement for no parent
 derivedFrom: record
 statement: A relation load for no parent row sends no statement and gives each relation its empty value.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-030]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
@@ -558,8 +538,8 @@ statement: >-
   of the load; the `hardLimit` of a relation replaces the latter for it, and null removes it. A limited read asks for one
   row more than the limit and fails when it gets it. A read that gives its own `limit` is outside the check.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 values:
 - {subject: hardLimit, property: error, value: LimitExceededError}
 satisfiesTargets: [FR-031]
@@ -581,8 +561,8 @@ derivedFrom: record
 statement: >-
   `create`, `createMany`, `update`, `updateMany` and `delete` outside a transaction fail before any statement is sent.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-008]
 values:
 - {subject: write, property: error, value: WriteOutsideTransactionError}
@@ -602,8 +582,8 @@ statement: >-
   In PHP, a transaction that ends while a `Fiber` is suspended inside it is rolled back instead of committed, and fails with
   `ConcurrentFiberError`, as the statements of that `Fiber` do after it goes on (REQ-2).
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-007]
 values:
 - {subject: retryOnError, property: default, value: true}
@@ -626,8 +606,8 @@ statement: >-
   and another is taken, up to `retryLimit` connections. When none passes, the attempt fails with the error of the check. The
   first attempt, and a retry after a deadlock or a serialization failure, take a connection without the check.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-032]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: Retry on connection errors}
@@ -647,7 +627,7 @@ statement: >-
   set) before it fails. A database in memory has one connection, for which a later scope waits up to the time limit of taking
   a connection.
 appliesTo:
-  languages: [ts, go, python, php, rust]
+  languages: [ts, go, rust]
   dialects: [sqlite]
 values:
 - {subject: timeout, property: default, value: 30, dialect: sqlite}
@@ -668,8 +648,8 @@ statement: >-
   With `writerConfig`, a statement inside `transaction()` runs on the writer and a read outside one on the reader; without
   it, both use the one configured database.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-008]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: Reader/Writer Separation}
@@ -683,8 +663,8 @@ statement: >-
   Once a request has used the writer of a database, it uses the writer for that database until the request ends, while other
   requests keep reading from the reader; the next request does not inherit it.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-018]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-26 00:3x', note: 'writer until the request ends, not carried over'}
@@ -701,8 +681,8 @@ statement: >-
   The conditions of a read are joined with AND in the order written, so a column may carry several conditions of different
   kinds; a column whose name starts with `__` is written and bound like any other column.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
 - {kind: decision, ref: 'owner, 2026-12-25 23:5x', note: several conditions on one column}
@@ -724,8 +704,8 @@ statement: >-
   language. On PostgreSQL they are read so; the database refuses a number written to one or compared with one, and takes the digits as a text. A
   `VARBIT` column and an array of bits are read as text, and fail where they are declared a number, a boolean or a list of them.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-011, NFR-001]
 basis:
 - {kind: decision, ref: '2026-12-27 10:08 JST', note: 'BIT of MySQL is read and written in every language'}
@@ -746,8 +726,8 @@ statement: >-
   and all of them are written in one transaction; a loop over slices of the rows written in a `@behavior` method is generated
   as one write per slice of the same size.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-028]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: 'Behavior Notes: Batch Limits'}
@@ -763,8 +743,8 @@ statement: >-
   read from it by a generated function fails, in TypeScript too; a property with `?` (`name?: string`) holds null
   (`string | null`). `find` and the other reads of `DBModel` do not check it: they return the null.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-019]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-26 00:49', note: 'columns without ? do not hold null'}
@@ -781,8 +761,8 @@ statement: >-
   gives them a type only once, at the end. A value whose type is fixed (an argument, a row after it has the declared type, a
   constant) is not turned back into a generic value, except where a leaf declares its argument as one.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-25 11:44', note: the conversion from the generic value to the class is the key of each language}
 - {kind: decision, ref: 'owner, 2026-12-23 17:06', note: convert once where the value is put into the class}
@@ -796,8 +776,8 @@ title: withWriter
 derivedFrom: record
 statement: The reads inside `withWriter()` run on the writer, and a write inside it fails.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 values:
 - {subject: withWriter, property: error, value: WriteInReadOnlyContextError}
 satisfiesTargets: [FR-036]
@@ -816,8 +796,8 @@ statement: >-
   `Model.query(sql, params)` sends the SQL as written, with the placeholders of the database, and returns its rows as instances
   of the model.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-022]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: Model.query()}
@@ -834,8 +814,8 @@ statement: >-
   SQL written by hand takes its values by `$1`, `$2` and so on as well as by `?`, also a number written twice or
   out of order, in `DBModel` and in the generated code of every language.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-022]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: a write that returns no rows gives an empty list'}
@@ -856,8 +836,8 @@ statement: >-
   conditions. A query-based model takes no writes.
   The parameters may be arguments of a generated method: they are bound inside the CTE at each call, in every language.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-035]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:42', note: 'withQuery with the parameters of the call is generated for every language in the next version'}
@@ -877,7 +857,7 @@ statement: >-
   inherit: false })` starts a scope without the middlewares registered outside it, and those registered inside it are its own.
 appliesTo:
   languages: [ts]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-034]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-26 00:49', note: 'StatisticsMiddleware is removed'}
@@ -900,8 +880,8 @@ statement: >-
   `remove_middleware` and `remove_method_hook`, and all of them by `clearMiddlewares`, in the case of the language; the logger of
   the configuration stays.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: the middleware functions have the names of TypeScript in every language'}
@@ -917,8 +897,8 @@ title: Relation loads and hooks
 derivedFrom: record
 statement: A relation load calls the `query` hook and none of the method hooks.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-034]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
@@ -935,8 +915,8 @@ statement: >-
   transaction of another opens a transaction of its own on its own database, and one of the same base joins (TX-10-2). A model
   that names no database uses the default one, also inside a transaction of another base.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-037]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-28 00:25', note: 'a transaction of another database opens its own, and a model without a name of a database uses the default one, in every language'}
@@ -957,8 +937,8 @@ statement: >-
   The user and the password are values of the configuration. There is no setting of a function that gives them again when the database
   refuses a new connection for them (28P01 on PostgreSQL, 1045 on MySQL): it is not supported in any language.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-011]
 values:
 - {subject: driver, property: default, value: postgres}
@@ -973,51 +953,18 @@ basis:
 acceptanceCriteria:
 - {id: CONF-1-01, description: The same model code runs on the three databases by changing the configuration only., verificationMethod: test}
 ---
-id: CONF-2
-title: TLS on MySQL
-derivedFrom: record
-statement: >-
-  The TLS settings of a MySQL connection have the meaning of the `mysql2.ssl` options of TypeScript in every language: the
-  CA, the client certificate and key, the checks of the server certificate and of its name, and the two options of the server
-  public key, of which Rust, whose driver takes no key, fails on the key. The CA, the certificate and the key are the text of a PEM in
-  TypeScript, Go and Rust, and the path of a PEM file in
-  Python and PHP, as the driver of each takes them. In TypeScript an option that is not set keeps the default of `mysql2`, so the
-  name of the server is checked only when `verifyIdentity` is set; in Go, Python, PHP and Rust the certificate and the name are
-  checked unless the configuration says not to; PHP, and Rust when a CA is given, leave out the check of the name only together with
-  the check of the certificate, and the check of the name turned off alone fails.
-  On a connection to another database these settings, and `postgres.ssl` on a database other than PostgreSQL, fail the
-  configuration: no TLS setting is ignored.
-appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [mysql]
-satisfiesTargets: [FR-020]
-basis:
-- {kind: decision, ref: '2026-12-27 16:29 JST', note: 'the check of the name in TypeScript stays as published; the part on the settings of mysql2 on another database is replaced on 2026-12-28'}
-- {kind: decision, ref: 'owner, 2026-12-28 10:47', note: 'the design follows the requirement FR-020-03: a setting of TLS is not ignored'}
-- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: what the certificate fields take in each language'}
-- {kind: record, ref: README.md@a93f47ca, note: Connecting to MySQL 8}
-- {kind: decision, ref: 'owner, 2026-12-26 00:49', note: 'MySQL TLS in Go, Python, PHP and Rust too'}
-- {kind: record, ref: CHANGELOG.md@a93f47ca, note: 'lines 146-147: the values of DBConfig.mysql2 are passed to mysql2 as they are, and an option not set keeps the default of mysql2'}
-- {kind: record, ref: docs/architecture.md@a93f47ca, note: 'line 459: the MySQL pool of TypeScript opens with DBConfig.mysql2, the default being that of mysql2'}
-- {kind: record, ref: README.md@a93f47ca, note: 'line 144: the example sets verifyIdentity: true to check the name'}
-- {kind: record, ref: src/types.ts@a93f47ca, note: 'lines 85-93: the options are passed to mysql2 as they are; mysql2 checks no name when the host is written as an IP address, so in TypeScript the host is written as a name for verifyIdentity to check it'}
-acceptanceCriteria:
-- {id: CONF-2-01, description: 'Each language connects to a server that requires TLS, on PostgreSQL and MySQL.', verificationMethod: test}
-- {id: CONF-2-02, description: Each language fails to connect when the certificate or the name of the server does not match.,
-  verificationMethod: test}
----
 id: CONF-5
 title: TLS on PostgreSQL
 derivedFrom: record
 statement: >-
   The TLS of a PostgreSQL connection is set in the configuration in every language, with the CA, the client certificate and key and
-  the checks of the server certificate and of its name, in the form of the settings of MySQL (CONF-2). A setting that is written comes
+  the checks of the server certificate and of its name. A setting that is written comes
   before the environment. Without one, TLS is chosen by the standard libpq environment variables (`PGSSLMODE` and the others) in
   Python, PHP and Go, by `PGSSLMODE` as `pg` reads it in TypeScript, and by the `sslmode` of the connection string in Rust; without
   these a connection is as before (CONF-5-1).
   These settings on a connection to another database fail, in every language.
 appliesTo:
-  languages: [ts, go, python, php, rust]
+  languages: [ts, go, rust]
   dialects: [postgresql]
 satisfiesTargets: [FR-041]
 basis:
@@ -1050,8 +997,8 @@ statement: >-
   PostgreSQL. The JSON values and the lists of texts of the helpers are encoded as a literal (SEC-3). The `charset` on MySQL, in
   TypeScript, Go and PHP, and the `queryTimeout` on MySQL are written as the application configured them, in Go by its driver.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-038]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
@@ -1068,8 +1015,8 @@ statement: >-
   intermediate file is written to a temporary place and is not part of the application sources. Nothing of it is written into the
   runtime of a language, which is the same for every application.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: record, ref: high-level design 3.4 (2026-12-25), note: section 8}
 - {kind: none, note: 'a design that no published record writes'}
@@ -1086,8 +1033,8 @@ statement: >-
   `DBModel`, as where a list is bound as one argument. A relation the method did not load sends, when the caller uses it, the
   statement of that relation, and none when it is not used.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-014]
 basis:
 - {kind: decision, ref: '2026-12-27 18:00 JST', note: 'what is the same as DBModel: the values, the failures, the rows, and the number, order, kind and table of the statements'}
@@ -1107,8 +1054,8 @@ statement: >-
   a function. `retryOnError`, `rollbackOnly`, `retryLimit` and `retryDuration` may be constants or arguments; `connection`
   is an error when the code is generated. A write inside `withWriter()` fails when it runs.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: record, ref: high-level design 3.4 (2026-12-25), note: section 3}
 - {kind: decision, ref: 'owner, 2026-12-25 22:4x', note: leaves take a function}
@@ -1127,8 +1074,8 @@ statement: >-
   and undefined is an error when the code is generated. An empty batch and a relation of no parent send no statement, and an
   empty batch outside a transaction fails as any write there does (TX-9).
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-025]
 basis:
 - {kind: record, ref: high-level design 3.4 (2026-12-25), note: section 4}
@@ -1149,8 +1096,8 @@ statement: >-
   as strings in Go, Python, PHP and Rust. There, for a composite key whose columns have different types, each element of
   `values` is an instance of a named key row class instead of a list.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: key and values in every language'}
 - {kind: record, ref: high-level design 3.4 (2026-12-25), note: section 5}
@@ -1166,8 +1113,8 @@ statement: >-
   The variable name of a `createDBBase()` base is the connection name of its models in the generated code, and its `transaction()`
   is a transaction of that connection.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-037]
 basis:
 - {kind: record, ref: high-level design 3.4 (2026-12-25), note: section 6}
@@ -1186,8 +1133,8 @@ statement: >-
   names of a declaration that would be one in the generated code of a language fail when the code is generated, naming
   both.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-010]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:55', note: 'one type for a model in every language, no type with relations added'}
@@ -1207,8 +1154,8 @@ statement: >-
   taken for a value that was read. The type has the methods of the relations whose key it holds. In TypeScript the row is an instance of
   the model, whose columns that were not read are undefined.
 appliesTo:
-  languages: [go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-010]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 17:1x', note: 'only a method that selects columns returns a type of the columns it read'}
@@ -1225,7 +1172,7 @@ statement: >-
   the driver rows, by code that generation writes beside the module, not made at start-up. Without the import, `DBModel` runs.
 appliesTo:
   languages: [ts]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-010, FR-017, CR-003]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: the code that makes the instances is written when the code is generated'}
@@ -1248,7 +1195,7 @@ statement: >-
   does not handle.
 appliesTo:
   languages: [ts]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-017]
 basis:
 - {kind: record, ref: high-level design 3.4 (2026-12-25), note: section 8}
@@ -1266,8 +1213,8 @@ statement: >-
   runtime counts the rows and throws `LimitExceededError` when they exceed the limit. Its `model` is the class of the model that is read,
   or that declares the relation, and its `count` the limit plus one, also when there are more rows, as in `DBModel`.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 values:
 - {subject: hardLimit, property: error, value: LimitExceededError}
 basis:
@@ -1291,8 +1238,8 @@ statement: >-
   column that writes no number fails when it is given, in every language. The generated code of TypeScript, Python and PHP adds no other check
   of the type when it runs, and their documents say so.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-014, FR-023]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
@@ -1313,8 +1260,8 @@ statement: >-
   `passthrough` is the driver value unchanged. In the generated code of the other languages it is a text: an integer as its digits
   and bytes as their base64; a column of integers is declared `bigint()`.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 values:
 - {subject: column.bigint, property: maps-to, value: int64, language: go}
 - {subject: column.bigint, property: maps-to, value: i64, language: rust}
@@ -1351,8 +1298,8 @@ statement: >-
   parameters of every statement and may change them, but for the reads that recover the keys of a write on MySQL (CRUD-4-1),
   which it does not see.
 appliesTo:
-  languages: [go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-034]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
@@ -1385,8 +1332,8 @@ statement: >-
   such an error too, not an empty relation; in TypeScript only where the method itself reads the relation, and one that the caller of
   the method reads is what `DBModel` gives.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 17:5x', note: 'the default is `*`, and the specification is not changed for the convenience of the implementation'}
 - {kind: decision, ref: 'owner, 2026-12-27 18:0x', note: 'the order is taken from the names of the columns that come back; an expression with a name is a column too; the names of a select are not changed'}
@@ -1408,8 +1355,8 @@ statement: >-
   The runtime joins the parts of a statement that are not skipped, does not send a statement whose required part is empty,
   and converts the placeholders after the statement is complete.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 dependsOnTargets: [SQL-1]
 basis:
 - {kind: record, ref: high-level design 3.4 (2026-12-25), note: section 2}
@@ -1448,8 +1395,8 @@ statement: >-
   four bytes finds the rows of 0.1 in eight, which the database does not hold equal, and one in eight bytes finds none in four. Where the
   keys read together are one, the generated code may give it all the rows found.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-001, FR-002, FR-003]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
@@ -1471,8 +1418,8 @@ statement: >-
   On every database a `?` inside a string literal, a quoted identifier, a comment or a dollar-quoted string of PostgreSQL is not a
   placeholder. On PostgreSQL the others are turned into `$N` once, after the statement is final.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-013]
 basis:
 - {kind: record, ref: src/DBValues.ts@a93f47ca, note: 'replacePlaceholders: one reading of which ? is a placeholder, for the conditions on every database and the $N of PostgreSQL'}
@@ -1509,8 +1456,8 @@ statement: >-
   On PostgreSQL the
   type of the parameter is given without reading the table, so a role that may only INSERT can use `createMany`.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-002]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-29, before 16:20', note: 'on MySQL the parameters are passed as many as the values, in general, and not one variable in some places only; PostgreSQL and SQLite can be made better that far, MySQL cannot; the gist, in words of ours'}
@@ -1536,8 +1483,8 @@ statement: >-
   TypeScript, and in Rust as TX-16 says. In TypeScript a comment in it does not keep it from being sent again, except a comment the server runs (`/*!`) and, in a statement with a
   `(`, one whose text alone does not tell where it ends.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-036]
 basis:
 - {kind: record, ref: docs/architecture.md@87c4c954, note: 'lines 328-332, DBModel.execute'}
@@ -1555,8 +1502,8 @@ statement: >-
   The generated type of a column comes from its SQL type, not from its TypeScript type. An unknown SQL type is an error; no
   default type is assumed.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: record, ref: docs/architecture.md@87c4c954, note: 'lines 190-206, SQL types'}
 ---
@@ -1569,8 +1516,8 @@ statement: >-
   When a hook of a middleware throws after the COMMIT succeeded, `transaction()` fails with that error and never runs its function again,
   whatever the error is: the writes are saved.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-032]
 basis:
 - {kind: decision, ref: '2026-12-27 10:00 JST', note: 'an error of a hook after the COMMIT is a failure after the writes are saved'}
@@ -1584,8 +1531,8 @@ statement: >-
   COMMIT and fails; the cause of the failure is the function's own error if it threw. It is not retried. In PHP a statement has ended before the function goes on, and in Rust the function cannot give its
   context to work that outlives it, so that such a query cannot be written; that is shown, not assumed.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 values:
 - {subject: transaction-unfinished-query, property: error, value: TransactionClosedError}
 satisfiesTargets: [FR-039]
@@ -1602,8 +1549,8 @@ statement: >-
   A query issued on the transaction after its function has settled fails and is not sent to the database. In Rust the context does not outlive the function, and such
   a query does not compile.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 values:
 - {subject: transaction-late-query, property: error, value: TransactionClosedError}
 satisfiesTargets: [FR-039]
@@ -1622,8 +1569,8 @@ statement: >-
   transaction whose BEGIN has passed is not moved: when its connection breaks, every later statement of it fails, also when its
   function goes on, and none is sent on another connection; whether its function runs again is for `retryOnError` to say.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-040]
 basis:
 - {kind: decision, ref: '2026-12-27 20:21 JST', note: 'back to the published version: another connection only where BEGIN failed with a connection error'}
@@ -1637,7 +1584,7 @@ derivedFrom: record
 statement: >-
   A leased PostgreSQL connection that emits an error does not crash the process; it is discarded when it is released.
 appliesTo:
-  languages: [ts, go, python, rust]
+  languages: [ts, go, rust]
   dialects: [postgresql]
 satisfiesTargets: [FR-040]
 basis:
@@ -1655,8 +1602,8 @@ statement: >-
   SQLite does not get, and MySQL applies it only when set; in Go, Python, PHP and Rust an unset or zero value sets no
   timeout. In `writerConfig` an unset or zero value is the one of the main configuration, in every language.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 values:
 - {subject: queryTimeout, property: default, value: 30, language: ts, dialect: postgresql}
 - {subject: queryTimeout, property: default, value: 0, language: go}
@@ -1679,8 +1626,8 @@ statement: >-
   A transaction given a connection (`TransactionOptions.connection`) runs BEGIN, its statements and COMMIT or ROLLBACK on
   it and does not release it. A connection error on it is not retried; a deadlock is retried on the same connection.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-033]
 basis:
 - {kind: record, ref: src/connection-errors.ts@a93f47ca, note: 'lines 56-68: a connection error on a connection that was given is not retried; src/types.ts line 334: TransactionOptions.connection'}
@@ -1698,8 +1645,8 @@ statement: >-
   functions are `COUNT`, `ROW_NUMBER` and those the library reads a list with is sent again too. Go and Python send no statement
   again outside a transaction.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-032]
 basis:
 - {kind: record, ref: docs/architecture.md@87c4c954, note: 'lines 288-332, transactions'}
@@ -1723,8 +1670,8 @@ statement: >-
   built-in server); in the CLI,
   a scope is opened as in the other languages. Which PHP processes are supported is said by FR-006-04.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-006]
 values:
 - {subject: sql-outside-scope, property: error, value: SqlOutsideScopeError}
@@ -1759,8 +1706,8 @@ statement: >-
   request scope it opened, a statement from elsewhere, on any database, and a scope or a transaction opened there fail before
   anything is sent, with `ConcurrentFiberError`.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-005]
 basis:
 - {kind: record, ref: docs/architecture.md@87c4c954, note: 'section 15, request scopes'}
@@ -1778,8 +1725,8 @@ title: The writer after it was used
 derivedFrom: record
 statement: After a request has used the writer of a database, its later statements use the writer.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-018]
 basis:
 - {kind: record, ref: docs/architecture.md@87c4c954, note: 'section 15, request scopes'}
@@ -1795,8 +1742,8 @@ statement: >-
   `Middleware.run()` inside a request that holds connections uses the same connections; they are given back when the outer
   scope ends.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: record, ref: docs/architecture.md@87c4c954, note: 'section 15, request scopes'}
 - {kind: decision, ref: 'owner, 2026-12-25 14:25', note: web servers set the scope automatically}
@@ -1810,8 +1757,8 @@ statement: >-
   the boolean literals; `dbNow` the `NOW()` of the database; `dbIn` a list; `dbCast` and `dbCastIn` a value or a list cast
   to a named type; `dbUuid` and `dbUuidIn` a UUID or a list of them. Values are bound.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-024]
 basis:
 - {kind: record, ref: docs/api@a93f47ca, note: functions/db*}
@@ -1825,8 +1772,8 @@ statement: >-
   `Values` collects value pairs and `Conditions` conditions with methods that take the same column and value types as the
   tuples, and each gives the list a write or a read takes.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-024]
 basis:
 - {kind: none, note: 'not decided: to be asked of the owner whether Go, Python, PHP and Rust are left out, since it is a way to write in TypeScript; there the same conditions are written as a list in the method, and give the same SQL'}
@@ -1841,8 +1788,8 @@ statement: >-
   The `logger` of the configuration (`DBConfigOptions.logger` in TypeScript, the same field of `set_config` in the other languages)
   receives the messages the library logs; without it nothing is logged through it.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-041]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: the logger is a field of the configuration in every language'}
@@ -1858,8 +1805,8 @@ statement: >-
   generated code included, and ends when they are closed. A pool that fails to close does not keep the others open: all are
   closed, and the first failure is thrown.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-041]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
@@ -1877,7 +1824,7 @@ statement: >-
   In Go, Python, PHP and Rust the configuration given to the runtime (CONF-1) has that part.
 appliesTo:
   languages: [ts]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-041]
 basis:
 - {kind: record, ref: docs/architecture.md@87c4c954, note: 'line 571, public API'}
@@ -1938,8 +1885,8 @@ statement: >-
   A failure of `DBModel.execute` and `DBModel.query` is the exception of the driver in Python and PHP too, and a `SqlFailure` with its
   kind in Go and Rust.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-032]
 basis:
 - {kind: record, ref: docs/api@a93f47ca, note: 'isConnectionError is a public function'}
@@ -1955,8 +1902,8 @@ statement: >-
   The benchmark runs the same operations on the same data with the generated code and with hand-written code of each language,
   and its table is generated from the measured results.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [CR-006, CR-008, CR-009, CR-010]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-25 14:44', note: no needless work in generated code}
@@ -1975,8 +1922,8 @@ statement: >-
   litedbmodel sets no collation and no SQL mode, so they are those the driver and the server give; the texts are UTF-8 (CONF-8);
   a TIMESTAMP is read in the time zone of the server in every language, Rust included.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-011]
 basis:
 - {kind: decision, ref: '2026-12-27 09:57 JST', note: 'PHP checks foreign keys on SQLite as the other languages do'}
@@ -2001,8 +1948,8 @@ statement: >-
   LIKE on PostgreSQL. Condition objects merged with spread (`{ ...User.age.gt(1), ...User.age.lt(9) }`) are taken as the conditions
   of `find`, `findOne`, `count`, `update` and `delete`, besides the list of tuples.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-25 23:3x', note: User.age.gt(1) and lt(9)}
 - {kind: record, ref: docs/api@a93f47ca, note: 'functions/model, findAll example'}
@@ -2019,8 +1966,8 @@ statement: >-
   An order with NULLs first or last is written per dialect: `NULLS FIRST` / `NULLS LAST` on PostgreSQL and SQLite, and on
   MySQL an `<expression> IS NULL` sort key placed before the expression, which gives the same order.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-024]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
@@ -2036,8 +1983,8 @@ statement: >-
   NUMERIC or a DECIMAL as the integer, in `DBModel` and in the generated code of every language; one with a fraction, or past 64 bits,
   fails.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-011]
 values:
 - {subject: sum-of-int, property: maps-to, value: integer, dialect: postgresql}
@@ -2083,8 +2030,8 @@ statement: >-
   the text in UTF-8. A setting is not given when it is absent, or null; in Go when it is the zero value of its field (`nil` for a
   pointer, `""` for a text, 0 for the port), and in Rust `None`, or an empty `database`.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql]
+  languages: [ts, go, rust]
+  dialects: [postgresql]
 values:
 - {subject: timeout, property: default, value: 30}
 satisfiesTargets: [FR-041]
@@ -2119,8 +2066,8 @@ statement: >-
   On PostgreSQL the COMMIT that the server answers with a rollback is such a failure; on MySQL and SQLite the statements after
   the rollback are refused, not sent. A transaction without a failure talks to the database as often as before.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 values:
 - {subject: transaction-rolled-back, property: error, value: TransactionRolledBackError, language: ts}
 - {subject: transaction-rolled-back, property: error, value: transaction_rolled_back, language: go}
@@ -2153,7 +2100,7 @@ statement: >-
   statement is prepared on its second run, RETURNING, PRAGMA and the statements of transaction control are not cached.
 appliesTo:
   languages: [go]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: record, ref: go/litedbmodel_runtime/stmt_cache.go@a93f47ca, note: 'lines 159 and 241-291: a text is prepared once for the handle, and in a transaction on its own connection'}
 - {kind: record, ref: commit e033d4cf, note: prepared statements of the Go runtime}
@@ -2166,8 +2113,8 @@ statement: >-
   A value in a condition is one its column takes (COL-4), and is bound the way it is written, so a `Date` compared with a `timestamptz`
   column matches whatever the time zone of the process.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-024]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
@@ -2184,8 +2131,8 @@ statement: >-
   no transaction has used it for that time, and not while a transaction begun by hand is open on it; what the application
   attached to it or set on it goes with it.
 appliesTo:
-  languages: [ts, go, python, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 values:
 - {subject: idleTimeoutMillis, property: default, value: 10000}
 satisfiesTargets: [FR-041]
@@ -2204,7 +2151,7 @@ statement: >-
   the test runner; it is not a setting of the application and is not documented for it.
 appliesTo:
   languages: [rust]
-  dialects: [postgresql, mysql]
+  dialects: [postgresql]
 satisfiesTargets: [CR-007]
 basis:
 - {kind: record, ref: rust/litedbmodel_runtime/src/livedb.rs@a93f47ca, note: 'lines 93 and 109: LITEDBMODEL_ACQUIRE_TIMEOUT_SECS'}
@@ -2220,8 +2167,8 @@ statement: >-
   outside it, since that read may wait for the connection the transaction holds; and in Go a use whose reader was cancelled by
   its own context reads again instead of failing with it.
 appliesTo:
-  languages: [ts, go, python, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-004]
 basis:
 - {kind: decision, ref: '2026-12-27 16:58 JST', note: 'the design of the relations read later, with the two exceptions of the uses at the same time'}
@@ -2249,7 +2196,7 @@ statement: >-
   In Go, Python, PHP and Rust the types of the arguments of a generated method have that part (GEN-11).
 appliesTo:
   languages: [ts]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-023]
 basis:
 - {kind: record, ref: README.md@a93f47ca, note: 'Type-Safe Conditions: the value type is validated at compile time (lines
@@ -2264,8 +2211,8 @@ statement: >-
   model, that column takes it or refuses it (COL-4): a `date()` column takes the text of a day. A `Date` the caller casts to a
   day (`dbCast(at, 'date')`) is its day in the time zone the program runs in.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-024]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
@@ -2291,7 +2238,7 @@ statement: >-
   change in any version. The parts below the public API, such as the leaves, a connection given by the application and the fields of
   `SqlFailure`, take the types and the field names of the generated code.
 appliesTo:
-  languages: [ts, go, python, php, rust]
+  languages: [ts, go, rust]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: only the names a user writes are public'}
 - {kind: decision, ref: 'owner, 2026-12-25 16:43', note: manage how far each API is public}
@@ -2358,7 +2305,7 @@ statement: >-
   the values list them; a combination the CI does not run is a defect of the CI.
 appliesTo:
   languages: [file]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 values:
 - {subject: driver, property: maps-to, value: pg, language: ts, dialect: postgresql}
 - {subject: driver, property: maps-to, value: mysql2, language: ts, dialect: mysql}
@@ -2401,8 +2348,8 @@ statement: >-
   of the repository, and every library, language and database, and the hand-written code, reads the same number at the same turn.
   Layers 1 and 2 keep their numbers fixed.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: decision, ref: '2026-12-27 20:15 JST', note: 'a row of a model with relations is made by the leaves, with the rows read with it; the benchmark follows the library, which gets no opening for it'}
 - {kind: decision, ref: 'owner, 2026-12-23 18:25', note: three benchmark layers}
@@ -2462,8 +2409,8 @@ statement: >-
   The connection of the transaction is released exactly once on every path, also when the COMMIT or the ROLLBACK itself
   fails, and a connection not proven clean is discarded instead of returning to the pool with a transaction open.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: an exception just after BEGIN rolls back'}
 - {kind: record, ref: commit 08d942f0, note: 'the tx connection is released from one point on every path, a panicking body included, as in the other four runtimes'}
@@ -2488,8 +2435,8 @@ statement: >-
   used for a second, or not since another connection of the pool was found broken. A MySQL failure 4031 is one of a broken
   connection in every language.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql]
+  languages: [ts, go, rust]
+  dialects: [postgresql]
 satisfiesTargets: [FR-040]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
@@ -2503,27 +2450,13 @@ statement: >-
   A statement that failed can be run again with the next values; a prepared
   statement that failed is closed before it is used again.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-032]
 basis:
 - {kind: record, ref: commit dec36ce5, note: 'PHP on SQLite runs a failed statement with the next values; the tests of the other languages and databases'}
 - {kind: record, ref: php/src/ExecutionContext.php@a93f47ca, note: 'lines 171-179: a cached prepared statement is closed with closeCursor before each reuse'}
 - {kind: none, note: 'a design that no published record writes'}
----
-id: PERF-2
-title: Rows of the Python runtime
-derivedFrom: record
-satisfiesTargets: [NFR-003]
-statement: >-
-  The Python runtime builds the dict of each row with a function made once for each set of column names, with the keys in
-  the order of the columns, instead of zipping the names and the values for every row.
-appliesTo:
-  languages: [python]
-  dialects: [postgresql, mysql, sqlite]
-basis:
-- {kind: record, ref: commit 374ced34, note: per-column-set row builder for the read path}
-- {kind: record, ref: python/litedbmodel_runtime/driver.py@a93f47ca, note: 'lines 20-31: the mapping of a row is compiled once per set of column names and cached, with the keys in column order'}
 ---
 id: PERF-3
 title: Derivations from a statement text in TypeScript
@@ -2534,7 +2467,7 @@ statement: >-
   for each SQL text, not each time the statement runs.
 appliesTo:
   languages: [ts]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: record, ref: commit 891292b2, note: 'TypeScript: the derivation for each statement is made once per SQL text'}
 - {kind: none, note: 'a design that no published record writes'}
@@ -2554,8 +2487,8 @@ statement: >-
   on a `\PDO` the application opened, the parameters of a PostgreSQL statement are bound, a failure is an exception whatever the
   error mode of the `\PDO`, and on SQLite a statement given fewer values than its parameters fails.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-042]
 basis:
 - {kind: decision, ref: '2026-12-27 18:17 JST', note: 'how Rust and Python take the connection; Rust in place of the public Driver of the published version'}
@@ -2578,8 +2511,8 @@ statement: >-
   false)` in PHP and `with_middleware_scope_opts(false, f)` in Rust, as with `Middleware.run(fn, { inherit: false })` in
   TypeScript (MW-1); those registered inside it are its own.
 appliesTo:
-  languages: [go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-034]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
@@ -2602,8 +2535,8 @@ statement: >-
   passes it. Each request scope collects its own entries, and outside a scope nothing is kept. In TypeScript the `logger` of the
   configuration (CONF-3) has that part.
 appliesTo:
-  languages: [go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-034]
 basis:
 - {kind: record, ref: commit a5e024e5, note: 'Go: D3 Logger (SQL, params, timing, per-scope state)'}
@@ -2637,8 +2570,8 @@ statement: >-
   connection or a file that is read-only fails. A read that asks for no lock is the
   one statement it is.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-043]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
@@ -2658,29 +2591,12 @@ statement: >-
   `reload(forUpdate)` reads the row of an instance again from the database, locking it when `forUpdate` is true, and returns
   the reloaded instance, or null when the row is not found.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-043]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:50', note: 'the relations of a model are read later in every language; every functional requirement is met in the five languages'}
 - {kind: record, ref: docs/api@a93f47ca, note: 'classes/DBModel, reload()'}
----
-id: SEC-2
-title: Failures carry the statement without its values
-derivedFrom: record
-statement: >-
-  On MySQL, the failure of a statement does not carry the values of its parameters: the `sql` of TypeScript is the statement as it was
-  passed, the message of a failure of Rust has the statement as it was sent, with its placeholders, and the failures of Go, Python and
-  PHP have no statement. The message of the server is given as it is.
-appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [mysql]
-satisfiesTargets: [FR-038]
-basis:
-- {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
-- {kind: decision, ref: 'owner, 2026-12-26 14:25', note: 'accepted the recommendation of a list of questions: no value in the statement of a failure'}
-- {kind: record, ref: CHANGELOG.md@5dac31d4, note: 'line 120'}
-- {kind: record, ref: commit d0c21e6f, note: the sql of a failure does not hold the values of the parameters}
 ---
 id: MODEL-4
 title: Helpers for instances and lists of rows
@@ -2703,8 +2619,8 @@ statement: >-
   `buildSelectSQL(conditions, options, params)` builds the SELECT of a model without running it, for a CTE or a subquery, and
   returns the SQL with `?` placeholders and the list of its parameters.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-022]
 basis:
 - {kind: none, note: 'not decided: to be asked of the owner whether Go, Python, PHP and Rust are left out, since it is a way to write in TypeScript; there a subquery, a cte or withQuery has its part'}
@@ -2718,8 +2634,8 @@ statement: >-
   the database again. Nothing else discards them: a relation that was read inside a transaction gives what was read also after
   the transaction was rolled back.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-043]
 basis:
 - {kind: record, ref: src/DBModel.ts@a93f47ca, note: 'lines 1941-1943 and 2003-2034: the relations of an instance are kept until clearRelationCache(); a rollback does not touch them'}
@@ -2752,8 +2668,8 @@ statement: >-
   }` and taken apart with `let User { id, name, .. }`, and `==` and `{:?}` leave the field out. Rows are compared by their
   columns.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-030, FR-001, FR-003, FR-004]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-28 07:1x', note: 'asked whether a cost of relations nobody uses that is not a fixed one is right'}
@@ -2781,7 +2697,7 @@ statement: >-
   In Go, Python, PHP and Rust the type of the argument refuses it (GEN-11).
 appliesTo:
   languages: [ts]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-023]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'every pair that goes together is in one table and any other is an error; nothing is converted implicitly'}
@@ -2812,7 +2728,7 @@ statement: >-
   set on it.
 appliesTo:
   languages: [ts]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 09:55', note: 'the benchmark compares the SQL the libraries make, in groups by what is evaluated; SQL tuned by hand is another evaluation'}
 - {kind: decision, ref: 'owner, 2026-12-27 09:51', note: 'prepared statements are on, and off for a query of a library where they have no effect, which the conditions of the benchmark say'}
@@ -2837,7 +2753,7 @@ statement: >-
   the same SQL and gives the same form (BENCH-2), for another library too.
 appliesTo:
   languages: [ts]
-  dialects: [postgresql, mysql, sqlite]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 14:4x', note: 'the weight of the code, the usual API and the way of reading are compared apart'}
 - {kind: decision, ref: 'owner, 2026-12-25', note: 'the relations are read level by level, not aggregated in one statement'}
@@ -2972,8 +2888,8 @@ statement: >-
   The PostgreSQL and MySQL drivers give the pool they wrap with `getPool()`, and the SQLite driver its database with
   `getDatabase()`; `DBHandler.getPool()` gives the pool of its PostgreSQL or MySQL driver and fails for SQLite.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-033]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
@@ -2988,8 +2904,8 @@ statement: >-
   The generated code of a class holds the row types, the key types and the calls of the leaves its methods use, and none of a
   model, a relation or a feature that no method uses. A relation that the model of a returned row declares counts as used (REL-8).
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:50', note: 'a relation is declared to be used, so the ones of a returned model are generated'}
 - {kind: decision, ref: 'owner, 2026-12-23 18:25', note: statement of the owner}
@@ -3011,8 +2927,8 @@ statement: >-
   other failure while generating fails the whole call, in every language, which then writes no file and leaves those of an earlier
   call as they are.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 basis:
 - {kind: decision, ref: '2026-12-27 09:29 JST', note: 'only a form that generation names is passed over in TypeScript; another failure is one of the whole call'}
 - {kind: none, note: 'a design that no published record writes'}
@@ -3029,8 +2945,8 @@ statement: >-
   write their value into the text of the statement encoded as a literal of the database: on SQLite every quote of a JSON text
   is doubled, on MySQL the JSON text is the hexadecimal literal of its UTF-8 bytes, and a number that is not finite is an error.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-038]
 basis:
 - {kind: none, note: 'not decided: to be asked of the owner whether Go, Python, PHP and Rust are left out, since it is a way to write in TypeScript; there the sql template of the method has its part'}
@@ -3045,8 +2961,8 @@ statement: >-
   A failure to convert a value names the column or the argument where it is known, the type expected, and the type received. The
   message does not hold the value. A failure raised by the driver or the database is passed on as it is.
 appliesTo:
-  languages: [ts, go, python, php, rust]
-  dialects: [postgresql, mysql, sqlite]
+  languages: [ts, go, rust]
+  dialects: [postgresql, sqlite]
 satisfiesTargets: [FR-038]
 basis:
 - {kind: decision, ref: '2026-12-25 20:36 JST', note: 'a design that applies the decision on the failures of generated code to the failures of a conversion of a value'}

@@ -23,14 +23,11 @@
 
 import { DBToken } from '../../DBValues';
 import { formatLocalDateTime } from '../../TypeCast';
-import { encodeJsonDocument, isFarNumber, isInt64, jsonCells, sqliteJsonValue, type ColumnTypes, type JsonArrayDialect } from './json-array';
-import { inRange, joinedKeys, ORDINAL, recordKeys, sameKey, writtenKeyRead, type KeysOf } from './mysql-returning';
-import { sqlTypeToBcScalar } from '../coltype';
+import { encodeJsonDocument, isFarNumber, jsonCells, sqliteJsonValue, type ColumnTypes, type JsonArrayDialect } from './json-array';
 import type { Dialect } from './handler';
 import type { MakeSQL } from './makesql';
 import { takeScope, writtenSql, type ScopeFragment, type WrittenSql } from '../../drivers/types';
 import { getSqlCastFormatter } from '../../drivers';
-import { mysqlIgnore } from '../../drivers/MysqlHelper';
 import { columnList, textOf, type ListItem, type StatementList, type StatementShape } from '../../drivers/statement-shape';
 
 /** Are the values of `col` bytes? They are hex in the JSON. */
@@ -114,142 +111,6 @@ export function rowsHaveDbToken(rows: Record<string, unknown>[], columns: string
   return false;
 }
 
-/** Reads a JSON element as its text, which the column itself reads. */
-// @implements SQL-2
-const MYSQL_TEXT = { colType: 'JSON', selectExpr: (ref: string): string => `JSON_UNQUOTE(${ref})` };
-
-/**
- * Reads a JSON element as an integer or a boolean (1 or 0), of which a column of texts takes the digits alone: a text that is no
- * number fails the statement.
- */
-// @implements SQL-2, COL-3
-const MYSQL_INTEGER = { colType: 'JSON', selectExpr: (ref: string): string => `CAST(${ref} AS DECIMAL(65,0))` };
-
-/** The same of a float. `CAST(… AS DOUBLE)` reads an empty text as 0, so that one is cast as a `DECIMAL`, which fails. */
-// @implements SQL-2, COL-3
-const MYSQL_FLOAT = { colType: 'JSON', selectExpr: (ref: string): string => `IF(JSON_UNQUOTE(${ref}) = '', CAST(${ref} AS DECIMAL(65,30)), CAST(${ref} AS DOUBLE))` };
-
-/** The integers a `DOUBLE` holds, each as itself. */
-// @implements SQL-2, COL-3
-const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
-
-/** Whether a `DOUBLE` does not hold the integer, or a column of texts takes an exponent of it. */
-// @implements SQL-2, COL-3
-function isLong(v: unknown): boolean {
-  if (typeof v === 'bigint') return v > MAX_SAFE || v < -MAX_SAFE;
-  return Number.isInteger(v) && Math.abs(v as number) >= 1e15 && Math.abs(v as number) < 1e21;
-}
-
-/** Whether `DECIMAL(65,30)` takes a number as it is: 17 digits, none beyond the 30th decimal. */
-// @implements SQL-2, COL-3
-function isShortNumber(v: unknown): boolean {
-  return typeof v === 'number' && Math.abs(v) >= 1e-13 && Math.abs(v) < 1e35;
-}
-
-/**
- * Reads numbers of which one is halfway between two integers as decimals, each with the decimals it is written with, so that a
- * column of texts takes no more of them. A column of integers rounds 2.5 to 3 of a decimal, as of a record written alone, and to
- * the even 2 of a `DOUBLE`.
- */
-// @implements SQL-2, COL-3
-const MYSQL_HALVES = {
-  colType: 'CHAR(64)',
-  selectExpr: (ref: string): string => {
-    // '1.5e-7' has the one decimal of 1.5 and seven more
-    const decimals = `IF(LOCATE('.', ${ref}) = 0, 0, CHAR_LENGTH(SUBSTRING_INDEX(SUBSTRING_INDEX(${ref}, 'e', 1), '.', -1)))`;
-    return `ROUND(CAST(${ref} AS DECIMAL(65,30)), ${decimals} + IF(LOCATE('e-', ${ref}) = 0, 0, SUBSTRING_INDEX(${ref}, 'e-', -1)))`;
-  },
-};
-
-/** Whether {@link MYSQL_HALVES} reads the numbers of a column as they are, and one of them is such a half. */
-// @implements SQL-2, COL-3
-function hasHalves(col: string, rows: readonly Record<string, unknown>[]): boolean {
-  let half = false;
-  for (const { [col]: v } of rows) {
-    if (v === null || v === undefined || typeof v === 'bigint') continue;
-    if (typeof v !== 'number' || (v !== 0 && Math.abs(v) < 1e-13) || Math.abs(v) >= 1e21) return false;
-    half ||= Math.abs(v % 1) === 0.5;
-  }
-  return half;
-}
-
-/** Is it an integer a `DECIMAL` of 65 digits takes? */
-// @implements SQL-2, COL-3
-function isWide(v: unknown): boolean {
-  return typeof v === 'bigint' && v > -(10n ** 65n) && v < 10n ** 65n;
-}
-
-/**
- * The MySQL `JSON_TABLE` COLUMNS type + SELECT expression for a column a batch WRITES — the ONE typing point
- * of the batch rows. A value is read as a number only by a type that takes every value of the column as it is;
- * any other goes as its text, which the column itself reads. Two sources, one rule:
- *
- * - the column's DECLARED SQL type, when the caller has the schema (the codegen batch write,
- *   `tx.ts` `compileWriteNode`, which compiles with NO records): an integer, a boolean and a float are
- *   numbers — as a text, a `BIT` column stores the codes of the digits — and a text that is no number fails;
- *   a `DECIMAL`, which may hold more digits than a `JSON_TABLE` column of numbers does, is a text. So is a
- *   column of texts. But where every value of the call is a number or a boolean, the column goes by the values, below,
- *   as a record written alone does: the column of the database may be of another type than the declared one;
- * - otherwise EVERY non-null serialized value in the group — never the first one alone (#378): a key
- *   column typed `BIGINT` from a leading `1` made MySQL silently round a later `1.5` to `2`, so the batch
- *   UPDATE's JOIN wrote a row no record named:
- *   - every value a boolean or an integer of 64 bits → `BIGINT` (JSON true/false → 1/0),
- *   - every value a boolean or an integer, some past 64 bits → `DECIMAL(65,0)`: as a text, a `BIT` column stores the codes of the digits,
- *   - every value a number → `DOUBLE`, what a record written alone sends: a column of texts takes `1.5` of
- *     it, where a `DECIMAL(65,30)` is `1.500000…`. An integer that a `DOUBLE` does not hold, or writes with an exponent, goes as its text beside a fraction.
- *     With a number halfway between two integers among them, which a column of integers rounds otherwise of a `DOUBLE`, each is a decimal,
- *     and a key that is read back (`exact`) is compared as a `DECIMAL(65,30)`, where that takes it as it is,
- *   - every value an object / array → `JSON` kept as JSON (json columns),
- *   - anything else, or an all-null column → `JSON`, then
- *     `JSON_UNQUOTE(...)` in the SELECT, so arbitrary-length text (beyond CHAR's 255 cap) and
- *     JSON-null → SQL NULL work.
- *
- * Returns `{ colType, selectExpr }` where `selectExpr` is applied to the JSON_TABLE
- * output column reference (e.g. `jt.name`).
- */
-// @implements SQL-2, COL-3
-export function mysqlJsonTableColumn(
-  col: string,
-  rows: Record<string, unknown>[],
-  declaredType?: string,
-  exact = false,
-): { colType: string; selectExpr: (ref: string) => string } {
-  const numbers = rows.some((r) => r[col] != null) && rows.every((r) => r[col] == null || ['number', 'bigint', 'boolean'].includes(typeof r[col]));
-  if (declaredType !== undefined && !numbers && !holdsBytes(col, rows)) {
-    // An array is stored as its JSON text.
-    const scalar = declaredType.endsWith('[]') ? 'string' : sqlTypeToBcScalar(declaredType);
-    return scalar === 'string' ? MYSQL_TEXT : scalar === 'float' ? MYSQL_FLOAT : MYSQL_INTEGER;
-  }
-  if (holdsBytes(col, rows)) return { colType: 'JSON', selectExpr: (ref) => `UNHEX(JSON_UNQUOTE(${ref}))` };
-  let kind: 'none' | 'int' | 'number' | 'object' | 'text' = 'none';
-  for (const r of rows) {
-    const v = r[col];
-    if (v === null || v === undefined) continue;
-    const k = isInt64(v) ? 'int' : (exact ? isShortNumber(v) : typeof v === 'number') ? 'number' : typeof v === 'object' && !(v instanceof Date) ? 'object' : 'text'; // a time is a text in the JSON
-    if (kind === 'none' || kind === k) kind = k;
-    else if ((kind === 'int' || kind === 'number') && (k === 'int' || k === 'number')) kind = 'number';
-    else kind = 'text';
-  }
-  if (kind === 'int') return { colType: 'BIGINT', selectExpr: (ref) => ref };
-  if (kind === 'number' && exact) return { colType: 'DECIMAL(65,30)', selectExpr: (ref) => ref };
-  if (kind === 'number' && !rows.some((r) => isLong(r[col]))) return hasHalves(col, rows) ? MYSQL_HALVES : { colType: 'DOUBLE', selectExpr: (ref) => ref };
-  if (kind === 'text' && !exact && rows.every((r) => r[col] == null || isInt64(r[col]) || isWide(r[col]))) return MYSQL_INTEGER;
-  // Object/array serialized value (e.g. a json column) — keep as JSON.
-  if (kind === 'object') return { colType: 'JSON', selectExpr: (ref) => ref };
-  // string, date-as-string, json-string, a mix of kinds, or all-null column → text via JSON_UNQUOTE.
-  return MYSQL_TEXT;
-}
-
-/** How {@link mysqlInsertJson} reads the columns of `records` that are a number or a text. */
-// @implements CRUD-5-1
-export function writtenReads(columns: readonly string[], records: Record<string, unknown>[]): Record<string, { type: string; text: boolean }> {
-  return Object.fromEntries(columns.flatMap((c) => {
-    const { colType: type, selectExpr } = mysqlJsonTableColumn(c, records, undefined, true);
-    const text = selectExpr(c) === `JSON_UNQUOTE(${c})`;
-    return text || type !== 'JSON' ? [[c, { type, text }]] : [];
-  }));
-}
-
 /** Where the rows {@link rowsToJson} writes for SQLite have a column: `columns`, then the flags of those that mix bytes. */
 // @implements SQL-2
 function pathsOf(rows: readonly Record<string, unknown>[], columns: readonly string[], lists: boolean): PathOf {
@@ -306,38 +167,6 @@ export interface JsonInsertOptions {
   made?: ReadonlyMap<string, ListItem>;
   /** SQLite: a row of the JSON is the list of its values, as `DBModel` writes it, and not a record of them, as the generated code does. */
   lists?: boolean;
-}
-
-/**
- * Build the MySQL single-JSON-param batch INSERT. `INSERT INTO t (cols)
- * SELECT <typed exprs> FROM JSON_TABLE(?, '$[*]' COLUMNS(…)) jt [ON DUPLICATE KEY …]`. An insert-or-ignore
- * with `returning` is a plain INSERT of some of the records ({@link import('./mysql-returning').MysqlKeys.duplicates}).
- */
-// @implements SQL-2, CRUD-5, CRUD-8
-export function mysqlInsertJson(opts: JsonInsertOptions): MakeSQL & { readonly shape: StatementShape } {
-  const { tableName, columns, records, onConflict, onConflictIgnore, onConflictUpdate, returning, columnTypes, made } = opts;
-  const listed = columns.filter((c) => made?.has(c) !== true);
-  const some = onConflict !== undefined && onConflictIgnore === true && returning !== undefined;
-  const jtCols: string[] = [];
-  const selectExprs: string[] = [];
-  for (const col of listed) {
-    const read = mysqlJsonTableColumn(col, records, columnTypes?.[col]);
-    jtCols.push(`${col} ${read.colType} PATH '$.${col}'`);
-    selectExprs.push(read.selectExpr(`jt.${col}`));
-  }
-  const jsonParam = rowsToJson('mysql', records, listed, false);
-  const assign = (c: string): string => `${c} = VALUES(${c})`;
-  return madeOf({
-    head: `INSERT INTO ${tableName} (`,
-    lists: [
-      columnList(columns, (c) => c, ') SELECT '),
-      { lead: '', join: ', ', items: columns.map((column) => made?.get(column) ?? { sql: selectExprs[listed.indexOf(column)], column }), tail: ` FROM JSON_TABLE(?, '$[*]' COLUMNS(${some ? `${ORDINAL}, ` : ''}`, tailParams: [jsonParam] },
-      columnList(listed, (c) => jtCols[listed.indexOf(c)], `)) jt${some ? inRange('jt') : ''}`),
-      onConflict && !onConflictIgnore && onConflictUpdate
-        ? updateList(' ON DUPLICATE KEY UPDATE ', columns, onConflictUpdate, assign, '')
-        : { lead: '', join: '', items: [], tail: onConflict && onConflictIgnore && !returning ? mysqlIgnore(tableName, onConflict) : '' },
-    ],
-  });
 }
 
 /** A statement, and its parts. */
@@ -433,95 +262,6 @@ function updatePayload(dialect: JsonArrayDialect, table: string, opts: JsonUpdat
   const untyped = new Set(keyColumns.filter((c) => opts.columnTypes?.[c] === undefined));
   const listed = [...columns, ...[...skipped].map((c) => `_skip_${c}`)];
   return { param: rowsToJson(dialect, payload, listed, lists, undefined, untyped), far: cells?.far === true, listed, columns, skipped, written };
-}
-
-/**
- * Build the MySQL single-JSON-param batch UPDATE: JSON_TABLE join with the SKIP-column
- * `IF(v._skip_c, u.c, v.c)` logic preserved. Each row's `_skip_c` flag is carried inside
- * the ONE JSON param (as `0`/`1`), so the SQL text stays static.
- *
- *   UPDATE t AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(k <T> PATH '$.k', c <T> PATH '$.c',
- *     _skip_c BIGINT PATH '$._skip_c', …)) AS v ON u.k = v.k
- *     SET u.c = IF(v._skip_c, u.c, v.c), …
- */
-// @implements CRUD-6, SQL-2, COND-6
-export function mysqlUpdateManyJson(opts: JsonUpdateManyOptions): MakeSQL & { readonly keys?: KeysOf } {
-  const { tableName, keyColumns, updateColumns, records, columnTypes, uncast, pk, scope } = opts;
-  const reads = new Map(updateColumns.filter((c) => !keyColumns.includes(c)).map((c) => [c, mysqlJsonTableColumn(c, records, columnTypes?.[c])]));
-  const { param, columns, skipped, written } = updatePayload('mysql', 'u', opts);
-
-  // The values of a column of the records, where they are those of a call: a shape compiled without records has none.
-  const valuesOf = (k: string): unknown[] | undefined => {
-    const values = records.map((r) => r[k]).filter((v) => v !== undefined);
-    return values.length === 0 ? undefined : values;
-  };
-  const keyed = recordKeys(keyColumns, columnTypes, 'v', valuesOf);
-  // A key of bytes is hex in the JSON.
-  for (const read of keyed.reads) if (holdsBytes(read.key, records)) read.select = `UNHEX(JSON_UNQUOTE(v.${read.key}))`;
-  const jtCols: string[] = [...keyed.columns];
-  const selectExprOf = new Map<string, (ref: string) => string>();
-  for (const col of columns) {
-    // A KEY column is COMPARED with the target row, so it takes the one key rule the membership
-    // predicates use ({@link recordKeys}: the declared type, else the JSON value — never text, which
-    // MySQL compares with a numeric column as DOUBLE). An update column is WRITTEN, so it is typed for
-    // the write ({@link mysqlJsonTableColumn}).
-    if (keyColumns.includes(col)) continue;
-    const { colType, selectExpr } = reads.get(col)!;
-    jtCols.push(`${col} ${colType} PATH '$.${col}'`);
-    selectExprOf.set(col, selectExpr);
-  }
-  for (const c of skipped) jtCols.push(`_skip_${c} BIGINT PATH '$._skip_${c}'`);
-
-  const params: unknown[] = [param];
-  const setClauses = updateColumns.map((col) => {
-    const read = selectExprOf.get(col)?.(`v.${col}`) ?? 'NULL';
-    const value = skipped.has(col) ? `IF(v._skip_${col}, u.${col}, ${read})` : read;
-    const set = written.get(col)?.set(value) ?? { sql: value, params: [] };
-    params.push(...set.params);
-    return `u.${col} = ${set.sql}`;
-  });
-  const joined = (cols: readonly string[]): string =>
-    `${tableName} AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(${cols.join(', ')})) AS v ON ${keyed.reads.map((r) => sameKey(`u.${r.key}`, r)).join(' AND ')}`;
-
-  // Target aliased `u`, JSON_TABLE derived rows aliased `v`; the two aliases only need to
-  // differ from each other so `u.col` / `v.col` are unambiguous. (v1's MySQL builder used
-  // `AS t`; `u` here just keeps the target distinct from the `v` derived table — not a
-  // correctness requirement, purely disambiguation.)
-  // The default filter, qualified by the target alias `u`; its values bind last.
-  const scoped: unknown[] = [];
-  const filter = takeScope(scope, scoped, 'u');
-  const where = filter === '' ? '' : ` WHERE ${filter}`;
-  return {
-    sql: `UPDATE ${joined(jtCols)} SET ${setClauses.join(', ')}${where}`,
-    params: [...params, ...scoped],
-    ...(pk === undefined ? {} : { keys: returnedKeys(pk) }),
-  };
-
-  /**
-   * The primary keys of the rows written. Where the records write them, a row is found after the write by what they wrote (a value
-   * SQL makes names no row). A default filter cannot be asked then, as the write may change what it names: the keys are what the
-   * records write, read before it of the rows the filter admits.
-   */
-  function returnedKeys(pk: readonly string[]): KeysOf {
-    const params = [param, ...scoped];
-    const set = pk.filter((c) => updateColumns.includes(c));
-    if (set.length === 0) return joinedKeys(pk, { sql: joined(keyed.columns) + where, params });
-    const flags = (cols: readonly string[]): string[] => cols.filter((c) => skipped.has(c)).map((c) => `_skip_${c} BIGINT PATH '$._skip_${c}'`);
-    if (filter === '') {
-      const known = set.filter((c) => !written.has(c));
-      const as = recordKeys(known, columnTypes, 'v', valuesOf);
-      const after = joined([...keyed.columns, ...as.columns, ...flags(known)]) + as.reads.map((r) => ` AND ${skipped.has(r.key) ? `(v._skip_${r.key} = 1 OR (${sameKey(`u.${r.key}`, r)}))` : sameKey(`u.${r.key}`, r)}`).join('');
-      return joinedKeys(pk, { sql: joined(keyed.columns), params }, after);
-    }
-    // What SQL makes is not in the records, and bytes are in them as their hex: neither is read of them as it is written.
-    const reads = new Map(set.map((c) => [c, writtenKeyRead(c, written.has(c) || holdsBytes(c, records) || (opts.made !== undefined && uncast?.has(c) === true) ? undefined : columnTypes?.[c], 'v', 'u', records.map((r) => r[c]).filter((x) => x !== undefined))]));
-    const select = pk.map((c) => {
-      const read = reads.get(c)?.select;
-      if (read === undefined) return `u.${c}`;
-      return skipped.has(c) ? `IF(v._skip_${c}, u.${c}, ${read})` : read;
-    });
-    return joinedKeys(pk, { sql: joined([...keyed.columns, ...[...reads.values()].map((r) => r.column), ...flags(set)]) + where, params }, undefined, select);
-  }
 }
 
 /**

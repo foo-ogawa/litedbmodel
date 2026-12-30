@@ -47,7 +47,6 @@ acceptanceCriteria:
 basis:
 - {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
 - {kind: decision, ref: '2026-12-29 09:46 JST', note: 'the exception of FR-002-12, the form the published version has; not a decision of the owner, whose confirmation is of the rest of the requirement'}
-- {kind: decision, ref: 'owner, 2026-12-29, before 16:20', note: 'on MySQL the parameters are passed as many as the values, in general, and not one variable in some places only; PostgreSQL and SQLite can be made better that far, MySQL cannot; the gist, in words of ours'}
 - {kind: decision, ref: '2026-12-29 14:47 JST', note: 'a list in the middle of a condition written as text stays bound value by value, as in the published version (FR-002-14)'}
 - {kind: decision, ref: 'owner, 2026-12-26 15:46', note: 'a list stays one parameter, which groups the statements in a log'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
@@ -120,7 +119,6 @@ acceptanceCriteria:
 - {id: FR-006-03, description: 'Of two requests at the same time, neither sees the uncommitted writes of the other.', verificationMethod: test}
 basis:
 - {kind: decision, ref: 'owner, 2026-12-31 01:28', note: 'TypeScript, Rust and Go only, and PostgreSQL and SQLite only; the others are not needed'}
-- {kind: decision, ref: 'owner, 2026-12-28 11:21', note: 'a PHP script that keeps running and serves one request or job after another is not supported'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
 - {kind: decision, ref: 'owner, 2026-12-28 11:19', note: 'in Rust a request is wrapped in one of two ways: the layer registered in axum, which wraps each request it is given, or Middleware::run in the handler'}
 - {kind: decision, ref: 'owner, 2026-12-25 14:25', note: statement of the owner}
@@ -753,8 +751,6 @@ acceptanceCriteria:
 basis:
 - {kind: decision, ref: 'owner, 2026-12-27 12:46', note: 'the functional requirements are met in the five languages'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
-- {kind: record, ref: python/README.md@a93f47ca, note: 'lines 20-29'}
-- {kind: record, ref: php/README.md@a93f47ca, note: 'lines 23-30'}
 confirmation: confirmed
 ---
 id: FR-043

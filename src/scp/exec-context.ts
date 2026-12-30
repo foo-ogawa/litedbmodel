@@ -54,7 +54,6 @@
  * `test/integration/tx-isolation` proof).
  */
 
-import type { MysqlKeys } from './makesql/mysql-returning';
 import { AsyncSlot } from '../AsyncSlot';
 import {
   type TransactionOptions,
@@ -96,8 +95,6 @@ export interface StatementIntent {
   readonly db?: string;
   /** How a JSON column's cell arrives ({@link AsyncConnection.execute}). Absent ⇒ parsed, as the driver does. */
   readonly json?: 'text';
-  /** On MySQL, which has no RETURNING: what gives the primary keys of the rows the statement writes. */
-  readonly keys?: MysqlKeys;
   /**
    * May this row-returning `sql`, which failed with a connection error outside a transaction, be sent once
    * more? A connection taken for that must pass a `SELECT 1` probe. Absent ⇒ every statement is sent once.
@@ -109,7 +106,7 @@ export interface StatementIntent {
 
 /** How {@link AsyncConnection.execute} reads a statement's rows — the read-side facts of its {@link StatementIntent}. */
 // @implements CRUD-4-1, GEN-12
-export type ReadAs = Pick<StatementIntent, 'json' | 'keys' | 'record'>;
+export type ReadAs = Pick<StatementIntent, 'json' | 'record'>;
 
 /** Gives the value of the driver for a cell of a column. */
 export type CellParser = (cell: any) => unknown;
@@ -165,7 +162,7 @@ export interface SyncConnection {
 export interface AsyncConnection extends TransactionConnection {
   /**
    * `as.json: 'text'` ⇒ a JSON column's cell is the database's own text (the generated code's declared type), not the
-   * parsed value; `as.keys` ⇒ the rows are the keys of those the statement writes ({@link StatementIntent.keys});
+   * parsed value;
    * `as.record` ⇒ the rows are what it makes of them.
    */
   execute(sql: string, params: readonly unknown[], as?: ReadAs): Promise<Rows>;
@@ -811,7 +808,7 @@ export async function withTransactionAsync<R>(
       // returned to the pool) is rejected instead of being sent. The isolation SET before a BEGIN, the BEGIN, the
       // COMMIT and the ROLLBACK are not statements of the application: they go to `conn` itself, past the pin,
       // through the `execute` hooks of the middlewares (`control`).
-      const control = new TransactionControl<RunInfo>((s, p = []) => conn.run(s, p), () => (ctx.middleware.isEmpty ? undefined : (s, send) => ctx.middleware.wrap<Promise<unknown>>(s, [], send, true)), () => dialect === 'mysql');
+      const control = new TransactionControl<RunInfo>((s, p = []) => conn.run(s, p), () => (ctx.middleware.isEmpty ? undefined : (s, send) => ctx.middleware.wrap<Promise<unknown>>(s, [], send, true)));
       const guard = createTransactionGuard(ctx.logger, conn, control);
       const pinned: AsyncConnection = {
         execute: (sql, params, as) => {

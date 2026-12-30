@@ -296,13 +296,11 @@ export class TransactionControl<A extends { readonly command?: string } | undefi
   /** No hook passed the COMMIT on. */
   private withheld = false;
 
-  /** @param mysql The database commits before some statements by itself. */
   // @implements MW-1-1
-  constructor(private readonly send: Send<A>, private readonly hooks: () => ((sql: string, send: Send<A>) => Promise<unknown>) | undefined, private readonly mysql: () => boolean) {}
+  constructor(private readonly send: Send<A>, private readonly hooks: () => ((sql: string, send: Send<A>) => Promise<unknown>) | undefined) {}
 
   /**
-   * The function ran `written` in the transaction: does it end it, begin another one, or save what was written before? MySQL
-   * saves that before it runs some statements, so also of one that `failed`. `answer` is that of the connection.
+   * Track transaction boundaries of statements sent by the caller.
    */
   // @implements TX-1, TX-9, TX-13, TX-10-4
   ran(written: string, failed = false, answer?: unknown): void {
@@ -317,7 +315,6 @@ export class TransactionControl<A extends { readonly command?: string } | undefi
         else this.committed = true;
       }
     }
-    if (COMMITS_FIRST.test(sql) && this.mysql()) this.committed = true;
   }
 
   /** After the function ended the transaction itself, a statement runs outside one: a write is refused, as it is there. */

@@ -8,7 +8,7 @@
  * Nothing here touches SQL or a driver: it is pure in-memory grouping over already-fetched rows.
  */
 
-import { isExactNumber, normalizeSqlTypeToken } from './coltype';
+import { isExactNumber } from './coltype';
 import type { Dialect } from './makesql/handler';
 
 /**
@@ -68,7 +68,7 @@ export function keyForm(dialect: Dialect, parent: string | undefined, child: str
     if (type === undefined || dialect === 'sqlite') return undefined; // a text there is one with itself only, and a number has one text
     if (isExactNumber(type)) return 'fraction';
     // PostgreSQL writes a time in one way
-    return dialect === 'mysql' && /^(timestamp|timestamptz|datetime|time)$/.test(normalizeSqlTypeToken(type).toLowerCase()) ? 'fraction' : undefined;
+    return undefined;
   };
   return of(parent) === of(child) ? of(parent) : undefined;
 }

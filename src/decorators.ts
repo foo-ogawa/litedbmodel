@@ -154,7 +154,7 @@ export interface RelationDecoratorOptions {
   /**
    * SQL LIMIT for hasMany relations.
    * Limits the number of records returned per parent key.
-   * Uses LATERAL JOIN (PostgreSQL) or ROW_NUMBER (MySQL/SQLite) for efficient batch loading.
+   * Uses LATERAL JOIN (PostgreSQL) or ROW_NUMBER (SQLite) for efficient batch loading.
    * Give `order` with it: without one, which records come back is undefined.
    */
   limit?: number;
@@ -744,7 +744,7 @@ export const column = Object.assign(
      * 
      * Timezone handling:
      * - PostgreSQL: Serializes to ISO 8601 UTC string with 'Z' suffix for explicit timezone
-     * - MySQL/SQLite: Passes Date object to driver (driver-dependent timezone handling)
+     * - SQLite: Passes Date object to driver (driver-dependent timezone handling)
      */
     datetime: (columnNameOrOptions?: string | ColumnOptions) =>
       createColumnDecorator<string | null | undefined>(

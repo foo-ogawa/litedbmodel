@@ -9,9 +9,9 @@
 
 import { replacePlaceholders } from '../DBValues';
 
-/** The SQL dialects the Backend Compile targets (PG/MySQL/SQLite). */
+/** The SQL dialects the Backend Compile targets (PG/SQLite). */
 // @implements CONF-1
-export type DialectName = 'sqlite' | 'postgres' | 'mysql';
+export type DialectName = 'sqlite' | 'postgres';
 
 /**
  * A dialect strategy. One frozen record per dialect (the SSoT). Every method is a pure text producer — no side
@@ -24,8 +24,7 @@ export interface Dialect {
   /**
    * Deterministic NULL ordering for an `ORDER BY <expr> <dir>` term when the model requires it
    * (`ORDER BY … NULLS` is forced). Postgres supports `NULLS FIRST/LAST` natively; SQLite
-   * (3.30+) also supports it; MySQL does NOT, so the convention is emulated with a leading
-   * `<expr> IS NULL` sort key. Returns the full ORDER BY term text.
+   * (3.30+) also supports it.
    */
   orderByNulls(expr: string, dir: 'ASC' | 'DESC', nulls: 'FIRST' | 'LAST'): string;
 }
@@ -45,7 +44,7 @@ export function toDollarPlaceholders(sql: string): string {
   return replacePlaceholders(sql, () => `$${++n}`);
 }
 
-// ── The three frozen dialect strategies (SSoT) ─────────────────────────────────
+// ── The two frozen dialect strategies (SSoT) ─────────────────────────────────
 
 /** SQLite. NULL ordering uses the native `NULLS FIRST/LAST` (SQLite 3.30+). */
 // @implements COND-11
@@ -65,27 +64,11 @@ export const POSTGRES: Dialect = Object.freeze({
   },
 });
 
-/** MySQL. NULL ordering is emulated with a leading `<expr> IS NULL` sort key (MySQL has no `NULLS FIRST/LAST`). */
-// @implements COND-11
-export const MYSQL: Dialect = Object.freeze({
-  name: 'mysql',
-  orderByNulls(expr: string, dir: 'ASC' | 'DESC', nulls: 'FIRST' | 'LAST'): string {
-    // MySQL: emulate NULLS FIRST/LAST with a leading `IS NULL` key.
-    //   NULLS FIRST → `expr IS NULL DESC, expr <dir>` (nulls sort as 1, before 0... wait)
-    // In MySQL, NULL sorts LOWEST by default. `expr IS NULL` is 1 for null, 0 otherwise.
-    //   NULLS FIRST: nulls must come first → order the IS-NULL flag DESC (1 before 0).
-    //   NULLS LAST:  nulls must come last  → order the IS-NULL flag ASC  (0 before 1).
-    const flagDir = nulls === 'FIRST' ? 'DESC' : 'ASC';
-    return `${expr} IS NULL ${flagDir}, ${expr} ${dir}`;
-  },
-});
-
 /** Resolve a {@link DialectName} to its frozen {@link Dialect} strategy (fail-closed). */
 // @implements COND-11
 const DIALECTS: Record<DialectName, Dialect> = Object.freeze({
   sqlite: SQLITE,
   postgres: POSTGRES,
-  mysql: MYSQL,
 });
 
 /** Look up a dialect strategy by name (throws on an unknown dialect — no silent default). */

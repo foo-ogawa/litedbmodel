@@ -70,41 +70,8 @@ export interface ModelOptions {
 // Database Configuration
 // ============================================
 
-/** The `SecureContextOptions` that `mysql2` reads from `ssl`; it ignores the others. */
-// @implements CONF-2
-type Mysql2SecureContextOption =
-  | 'pfx' | 'key' | 'passphrase' | 'cert' | 'ca' | 'crl'
-  | 'ciphers' | 'ecdhCurve' | 'sigalgs' | 'secureOptions' | 'minVersion' | 'maxVersion';
-
 /**
- * Connection security options of the `mysql2` driver, passed to `mysql2` as they are. An option that is
- * not set keeps the `mysql2` default. See the `mysql2` documentation for their meaning.
- *
- * MySQL 8 authenticates with `caching_sha2_password` by default. Over a connection without TLS, `mysql2`
- * 3.26.0 and later rejects it unless `serverPublicKey` or `allowPublicKeyRetrieval` is set.
- *
- * To use `verifyIdentity`, write the host as a name: `mysql2` does not check an IP address against the certificate.
- */
-// @implements CONF-2, CONF-2-1
-export interface Mysql2ConnectionOptions {
-  /** TLS options, or the name of a `mysql2` SSL profile. Prefer TLS over the two options below. */
-  readonly ssl?: string | (Pick<SecureContextOptions, Mysql2SecureContextOption> & { rejectUnauthorized?: boolean; verifyIdentity?: boolean });
-  /**
-   * The server's trusted RSA public key (PEM), used to encrypt the password without TLS.
-   * Effective with `mysql2` 3.26.0 or later: 3.25.x ignores it with a warning and requests the key from
-   * the server, so the key is NOT pinned there.
-   */
-  readonly serverPublicKey?: string | Buffer;
-  /**
-   * Allow requesting the server's RSA public key without TLS. The key cannot be verified: anyone on the
-   * network path can substitute their own and recover the password.
-   * Effective with `mysql2` 3.26.0 or later: 3.25.x ignores it with a warning and always requests the key.
-   */
-  readonly allowPublicKeyRetrieval?: boolean;
-}
-
-/**
- * The TLS of a PostgreSQL connection: the fields of `mysql2.ssl`. `ca`, `cert` and `key` are PEM.
+ * The TLS of a PostgreSQL connection. `ca`, `cert` and `key` are PEM.
  */
 // @implements CONF-5
 export interface PostgresSslOptions extends Pick<SecureContextOptions, 'ca' | 'cert' | 'key'> {
@@ -136,8 +103,8 @@ export interface PostgresConnectionOptions {
  */
 // @implements CONF-1, CONF-8, CONF-11, TX-6, CONF-2
 export interface DBConfig {
-  /** Database driver: 'postgres' (default), 'sqlite', or 'mysql' */
-  driver?: 'postgres' | 'sqlite' | 'mysql';
+  /** Database driver: 'postgres' (default) or 'sqlite' */
+  driver?: 'postgres' | 'sqlite';
   /** Database host (for server-based DBs like PostgreSQL) */
   host?: string;
   /** Database port */
@@ -178,8 +145,6 @@ export interface DBConfig {
    * @default true
    */
   preparedStatements?: boolean;
-  /** TLS and public key options of the `mysql2` driver (`driver: 'mysql'`; on another driver the configuration fails) */
-  mysql2?: Mysql2ConnectionOptions;
   /** TLS of a PostgreSQL connection (`driver: 'postgres'`; `postgres.ssl` on another driver fails the configuration) */
   postgres?: PostgresConnectionOptions;
 }

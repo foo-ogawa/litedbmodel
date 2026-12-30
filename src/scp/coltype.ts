@@ -437,7 +437,7 @@ export function materializeCell(value: unknown, klass: MaterializeClass, column?
       if (typeof value === 'bigint') return checkI64(value, column);
       if (typeof value === 'string') {
         if (!/^-?\d+$/.test(value)) throw new Error(`materialize int${named(column)}: driver returned a non-integer string`);
-        return checkI64(BigInt(value), column); // pg int8-as-string / mysql2 bigNumberStrings
+        return checkI64(BigInt(value), column); // pg int8-as-string
       }
       if (typeof value === 'number') {
         if (!Number.isInteger(value)) throw new Error(`materialize int${named(column)}: driver returned a non-integer number for an integer column`);
@@ -446,7 +446,7 @@ export function materializeCell(value: unknown, klass: MaterializeClass, column?
             `materialize int${named(column)}: driver returned an UNSAFE JS number for an integer column — ` +
               `precision was already lost before materialization (the driver must return integers as ` +
               `bigint/string, not a rounded double). Configure the driver (better-sqlite3 safeIntegers / ` +
-              `mysql2 supportBigNumbers+bigNumberStrings / pg int-as-bigint).`,
+              `pg int-as-bigint).`,
           );
         }
         return BigInt(value);

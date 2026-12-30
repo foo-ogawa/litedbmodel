@@ -67,7 +67,7 @@ export const TAKEN_AS_THEY_ARE = Object.fromEntries((Object.entries(VALUE_TYPES)
 
 /** The numbers a database has no value of in a column of floating-point numbers. */
 // @implements COL-3, COL-8
-const NOT_HELD: Readonly<Record<string, readonly ValueKind[]>> = { mysql: ['infinite', 'nan'], sqlite: ['nan'] };
+const NOT_HELD: Readonly<Record<string, readonly ValueKind[]>> = { sqlite: ['nan'] };
 
 const NAMES: Readonly<Record<ValueKind, string>> = {
   text: 'a text', numeral: 'a text of a number', integer: 'a bigint', whole: 'a number', number: 'a number with a fraction, or past 2^53,', infinite: 'an infinite number',

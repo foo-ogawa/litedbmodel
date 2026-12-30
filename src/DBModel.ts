@@ -28,7 +28,7 @@ import { isRetryableTxError } from './scp/tx-options';
 import { LazyRelationContext, type RelationType, type RelationConfig } from './LazyRelation';
 
 // Phase F-2 (#105): the SCP runtime bridge — puts DBModel's pooled execution on the Phase A-E runtime
-// (real tx / reader-writer routing / multi-DB / middleware). Wired for the live pg/mysql dialects;
+// (real tx / reader-writer routing / multi-DB / middleware). Wired for the live pg dialects;
 // sqlite + an uninitialized handler keep the v1 in-proc path. Every statement — a v1-built SELECT as
 // much as a compiled write bundle — reaches the DB through this ONE ctx seam.
 import {
@@ -37,7 +37,6 @@ import {
   scpRuntimeGeneration,
   type RuntimeContext,
 } from './scp/dbmodel-runtime';
-import { whereKeys, withWhere, writtenRows, type KeysOf, type MysqlKeys } from './scp/makesql/mysql-returning';
 import {
   transaction as scpTransaction,
   currentPinnedAsyncConnection,
@@ -257,7 +256,7 @@ export function getTransactionConnection(): DBConnection | undefined {
 
 /** The casts of each driver, made once. */
 // @implements COL-2
-const readTypeCasts: Partial<Record<'postgres' | 'mysql' | 'sqlite', TypeCastFunctions>> = {};
+const readTypeCasts: Partial<Record<'postgres' | 'sqlite', TypeCastFunctions>> = {};
 
 /**
  * Base class for all database models in litedbmodel.
@@ -342,7 +341,7 @@ export abstract class DBModel {
   protected static _configOptions: DBConfigOptions = {};
 
   /**
-   * The Phase A-E SCP runtime context (built lazily from `_dbConfig` for the live pg/mysql dialects).
+   * The Phase A-E SCP runtime context (built lazily from `_dbConfig` for the live pg dialects).
    * `null` when not yet built; `false` when the config is sqlite / uninitialized (⇒ v1 in-proc path,
    * the backward-compat fallback). Rebuilt on `setConfig`. Phase F-2 (#105). @internal
    */
@@ -358,7 +357,7 @@ export abstract class DBModel {
   /**
    * Get the SCP runtime context for this model's config (Phase F-2 / #105), lazily built from
    * `_dbConfig`. Returns `null` when the model should use the v1 in-proc path (sqlite, or no live
-   * config, or the pg/mysql peer dep is unavailable) — the backward-compat fallback (empty middleware
+   * config, or the pg peer dep is unavailable) — the backward-compat fallback (empty middleware
    * / single-DB / sqlite behavior unchanged). The routed reader/writer pools and the
    * ctx seam (middleware + tx-pinning) all come from here.
    *
@@ -382,7 +381,7 @@ export abstract class DBModel {
     try {
       const rt = buildContextFromConfig(
         // The fields of the config were checked when it was set (`DBHandler`); `toConnectionConfig` reads each of them.
-        { ...config, driver: driver as 'postgres' | 'mysql' },
+        { ...config, driver: driver as 'postgres' },
         {
           ...(this._configOptions.writerConfig !== undefined ? { writerConfig: this._configOptions.writerConfig as never } : {}),
           ...(this._configOptions.logger !== undefined ? { logger: this._configOptions.logger } : {}),
@@ -392,7 +391,7 @@ export abstract class DBModel {
       owner._scpRuntimeGen = scpRuntimeGeneration();
       return rt;
     } catch {
-      // The pg/mysql peer dep is unavailable (or pool construction failed) — fall back to the v1 path.
+      // The pg peer dep is unavailable (or pool construction failed) — fall back to the v1 path.
       owner._scpRuntime = false;
       return null;
     }
@@ -483,10 +482,10 @@ export abstract class DBModel {
 
   /**
    * Get the database driver type.
-   * Returns 'postgres', 'mysql', or 'sqlite'.
+   * Returns 'postgres' or 'sqlite'.
    */
   // @implements CONF-1
-  static getDriverType(): 'postgres' | 'mysql' | 'sqlite' {
+  static getDriverType(): 'postgres' | 'sqlite' {
     return this.getHandler().getDriverType();
   }
 
@@ -496,7 +495,7 @@ export abstract class DBModel {
    */
   // @implements COL-2
   static _readTypeCast(): TypeCastFunctions {
-    let driver: 'postgres' | 'mysql' | 'sqlite';
+    let driver: 'postgres' | 'sqlite';
     try {
       driver = this.getDriverType();
     } catch {
@@ -532,15 +531,12 @@ export abstract class DBModel {
   }
 
   /**
-   * The declared types of the columns. On MySQL, which compares a text and a number by other rules than two of one kind, a column of
-   * `@column.passthrough()`, whose type the declaration does not say, is none of them.
+   * The declared types of the columns.
    */
   // @implements SQL-2, REL-1-1
   private static _columnTypes(): ColumnTypes | undefined {
     const model = this as unknown as ModelClassLike;
-    const types = deriveModelColumns(model)[tableNameOf(model)];
-    const uncast = uncastColumns(model);
-    return types === undefined || uncast.size === 0 || this._getConditionTypeCast()?.driverName !== 'mysql' ? types : Object.fromEntries(Object.entries(types).filter(([column]) => !uncast.has(column)));
+    return deriveModelColumns(model)[tableNameOf(model)];
   }
 
   /** The declared SQL type of each of `columns`, `undefined` for one the declaration does not type. @internal */
@@ -1041,7 +1037,7 @@ export abstract class DBModel {
       const connection: AsyncConnection = {
         // The generated code reads each column as its declared type; a record is made of what `find` has, and of the integers of SQLite.
         execute: async (sql, params, as) => {
-          const { rows } = await owner._execute(sql, [...params], as?.keys, as?.record === undefined || owner.getDriverType() === 'sqlite');
+          const { rows } = await owner._execute(sql, [...params], undefined, as?.record === undefined || owner.getDriverType() === 'sqlite');
           return as?.record === undefined ? rows : (rows.map((row) => as.record!.ofRow(row)) as typeof rows);
         },
         run: async (sql, params) => ({ changes: (await owner.execute(sql, [...params])).rowCount ?? 0, lastInsertRowid: 0 }),
@@ -1242,11 +1238,10 @@ export abstract class DBModel {
     };
     const written = { tableName, records, rawRecords, sqlCastMap, ...conflict, ...(options.returning !== undefined ? { returning: options.returning } : {}) };
     // The records of a list are one parameter, or one per column; a record is a statement of its values.
-    const statements = compileInsertMany(driverType, { ...written, one: !Array.isArray(values), ...(options.returning || Array.isArray(values) ? { columnTypes: this._columnTypes() } : {}), ...(options.returning ? { pk: getPrimaryKey(this), uncast: uncastColumns(this as unknown as ModelClassLike) } : {}) });
-    if (statements[0].keys !== undefined && options.conflict) throw new Error('MySQL cannot return the keys of a create with a conflict clause of its own: use onConflict');
+    const statements = compileInsertMany(driverType, { ...written, one: !Array.isArray(values), ...(options.returning || Array.isArray(values) ? { columnTypes: this._columnTypes() } : {}) });
 
     const allResults: InstanceType<T>[] = [];
-    for (const { sql: insert, params, keys, records: written } of statements) {
+    for (const { sql: insert, params } of statements) {
       let sql = insert;
       if (!options.onConflict && options.conflict) {
         // The caller's own conflict clause, before RETURNING. SQLite reads one after `FROM x` as the ON of a join.
@@ -1256,8 +1251,7 @@ export abstract class DBModel {
           sql += ` RETURNING ${options.returning}`;
         }
       }
-      const result = await this._execute(sql, params as unknown[], keys?.plan ?? undefined);
-      if (keys !== undefined) result.rows = writtenRows(keys, written, result.rows);
+      const result = await this._execute(sql, params as unknown[]);
       const instances = this._createInstances<T>(result.rows as Record<string, unknown>[]);
       append(allResults, instances);
     }
@@ -1312,17 +1306,13 @@ export abstract class DBModel {
       return [];
     }
 
-    const { rows } = await this._writeWhere('UPDATE', `UPDATE ${tableName} SET ${setClauses.join(', ')}`, params, conditions, options.returning, () => {
-      // A key that is written as the condition has it stays.
-      const kept = (c: string): boolean => String((conditions[c] as { value?: unknown } | undefined)?.value ?? conditions[c]) === String(serializedValues[c]);
-      return whereKeys(tableName, options.returning!, Object.keys(serializedValues).filter((c) => !(c in conditions && kept(c))));
-    });
+    const { rows } = await this._writeWhere('UPDATE', `UPDATE ${tableName} SET ${setClauses.join(', ')}`, params, conditions, options.returning);
     return this._createInstances<T>(rows);
   }
 
-  /** Run an UPDATE / a DELETE with its WHERE, returning the columns `returning` of its rows: on MySQL, by `keys`. @internal */
+  /** Run an UPDATE / a DELETE with its WHERE, returning the columns `returning` of its rows. @internal */
   // @implements CRUD-3, CRUD-4-1, MODEL-3
-  private static _writeWhere(what: string, head: string, params: unknown[], conditions: ConditionObject, returning: readonly string[] | undefined, keys: () => KeysOf): Promise<ExecuteResult> {
+  private static _writeWhere(what: string, head: string, params: unknown[], conditions: ConditionObject, returning: readonly string[] | undefined): Promise<ExecuteResult> {
     const bound: unknown[] = [];
     const formatter = this._getSqlCastFormatter();
     const where = this._whereClause(conditions, bound, formatter);
@@ -1330,9 +1320,8 @@ export abstract class DBModel {
     if ((this.FIND_FILTER ? normalizeConditions(conditions).compile([], formatter) : where) === '') {
       throw new Error(`${what} requires conditions`);
     }
-    const plan = returning === undefined || this.getDriverType() !== 'mysql' ? undefined : withWhere(keys(), { sql: where, params: bound }).plan!;
-    const sql = `${head} WHERE ${where}${returning === undefined || plan !== undefined ? '' : ` RETURNING ${returning.join(', ')}`}`;
-    return this._execute(sql, [...params, ...bound], plan);
+    const sql = `${head} WHERE ${where}${returning === undefined ? '' : ` RETURNING ${returning.join(', ')}`}`;
+    return this._execute(sql, [...params, ...bound]);
   }
 
   /**
@@ -1349,7 +1338,7 @@ export abstract class DBModel {
     this._checkWriteAllowed('DELETE');
 
     const tableName = options.tableName || this.getUpdateTableName();
-    const { rows } = await this._writeWhere('DELETE', `DELETE FROM ${tableName}`, [], conditions, options.returning, () => whereKeys(tableName, options.returning!));
+    const { rows } = await this._writeWhere('DELETE', `DELETE FROM ${tableName}`, [], conditions, options.returning);
     return this._createInstances<T>(rows);
   }
 
@@ -1400,11 +1389,11 @@ export abstract class DBModel {
    * connection error. `keys`: {@link import('./scp/exec-context').StatementIntent.keys}. Phase F-2 (#105). @internal
    */
   // @implements RAW-2, TX-8, CRUD-4-1
-  protected static _scpRawExecute(sql: string, params: unknown[], rt: RuntimeContext, keys?: MysqlKeys): Promise<RawResult> {
+  protected static _scpRawExecute(sql: string, params: unknown[], rt: RuntimeContext, _keys?: undefined): Promise<RawResult> {
     const ctx = rt.ctx as unknown as AsyncExecutionContext;
     // v1-built SQL uses `?` placeholders; the SCP seam passes SQL verbatim, so renumber `?`→`$N` for
-    // postgres (mysql keeps `?`) — the conversion v1's DBHandler did on the imperative path.
-    return rawExecuteAsync(ctx, renderRawSql(sql, rt.dialect), params, { resend: isResendableStatement, keys });
+    // postgres — the conversion v1's DBHandler did on the imperative path.
+    return rawExecuteAsync(ctx, renderRawSql(sql, rt.dialect), params, { resend: isResendableStatement });
   }
 
   /**
@@ -2563,7 +2552,7 @@ export abstract class DBModel {
 
   /**
    * Update multiple records with different values per row.
-   * Uses efficient bulk update strategies (UNNEST for PostgreSQL, VALUES for MySQL/SQLite).
+   * Uses efficient bulk update strategies (UNNEST for PostgreSQL, VALUES for SQLite).
    *
    * `keyColumns` must identify each row (the primary key or a unique constraint) and every row must give them;
    * the other columns are set. The rows are not split into batches: split a very large list yourself.
@@ -2659,7 +2648,7 @@ export abstract class DBModel {
         }
       }
 
-      const { sql, params, keys } = compileUpdateMany(driverType, {
+      const { sql, params } = compileUpdateMany(driverType, {
         tableName,
         keyColumns: keyColumnNames,
         updateColumns: valueColumnNames,
@@ -2667,11 +2656,11 @@ export abstract class DBModel {
         rawRecords,
         sqlCastMap,
         skipMap,
-        ...(opts.returning ? (driverType === 'mysql' ? { pk: pkeyColumnNames, uncast: uncastColumns(this as unknown as ModelClassLike) } : { returning: sqlBuilder.buildReturning(tableName, pkeyColumnNames, 't') }) : {}),
+        ...(opts.returning ? { returning: sqlBuilder.buildReturning(tableName, pkeyColumnNames, 't') } : {}),
         scope: (qualifier) => this._scopeFragment(qualifier),
       }, this._columnTypes());
 
-      const result = await this._execute(sql, params as unknown[], keys?.plan ?? undefined);
+      const result = await this._execute(sql, params as unknown[]);
 
       if (!opts.returning) {
         return null;
@@ -2713,7 +2702,7 @@ export abstract class DBModel {
 
   /** {@link execute} of a statement, with what gives the primary keys of the rows it writes on MySQL ({@link MysqlKeys}), and `exact` as {@link DBConnection.query} takes it. @internal */
   // @implements RAW-2, CRUD-4-1
-  static _execute(sql: string, params?: unknown[], keys?: MysqlKeys, exact = false): Promise<ExecuteResult> {
+  static _execute(sql: string, params?: unknown[], keys?: undefined, exact = false): Promise<ExecuteResult> {
     // Before a middleware sees the statement: nothing of it is sent.
     const skipped = params?.findIndex(holdsSkip) ?? -1;
     if (skipped >= 0) return Promise.reject(skipAsValue(`parameter ${skipped + 1} of the statement`));
@@ -2927,7 +2916,7 @@ export abstract class DBModel {
 
     while (true) {
       attempt++;
-      // A failure to acquire the connection is this attempt's failure (the go / rust / python / php
+      // A failure to acquire the connection is this attempt's failure (the go / rust
       // transaction retry decides it the same way). A given connection is released by whoever acquired it,
       // never here.
       let connection: DBConnection | undefined;
@@ -2941,7 +2930,7 @@ export abstract class DBModel {
         assertNoneBegun(conn);
         // func sees the connection only through this guard; BEGIN/COMMIT/ROLLBACK use `conn` directly and pass the
         // `execute` hooks of the middlewares.
-        control = new TransactionControl((s, p) => conn.query(s, p as unknown[]), () => (registeredHere().length === 0 ? undefined : (s, send) => this._applyExecuteMiddleware(send, s, [])), () => this.getDriverType() === 'mysql');
+        control = new TransactionControl((s, p) => conn.query(s, p as unknown[]), () => (registeredHere().length === 0 ? undefined : (s, send) => this._applyExecuteMiddleware(send, s, [])));
         const guard = createTransactionGuard(this._configOptions.logger ?? defaultLogger, conn, control);
         const guarded: DBConnection = {
           query: (sql, params, key, exact) => guard.run(sql, () => conn.query(sql, params, key, exact)),
@@ -3211,7 +3200,7 @@ export abstract class DBModel {
       protected static _configOptions: DBConfigOptions = { ...options };
       // Phase F-2 (#105): this base class gets its OWN SCP runtime slot (built lazily from ITS config),
       // isolated from DBModel's default-config runtime and from other base classes — otherwise a
-      // sqlite/mysql base would inherit DBModel's shared pg runtime and route its SQL to the wrong DB.
+      // sqlite base would inherit DBModel's shared pg runtime and route its SQL to the wrong DB.
       protected static _scpRuntime: RuntimeContext | null | false = null;
 
       // Override to use this base class's transaction context

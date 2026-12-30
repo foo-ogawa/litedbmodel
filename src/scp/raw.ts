@@ -113,22 +113,19 @@ export interface RawResult {
 
 /**
  * How {@link rawExecute} runs a statement: `write: true` forces the write intent; `db` names its connection (absent ⇒ the
- * default); `resend` is the {@link StatementIntent.resend} of a row-returning statement ({@link rawExecuteAsync}); `keys` is
- * the {@link StatementIntent.keys} of a write that returns them.
+ * default); `resend` is the {@link StatementIntent.resend} of a row-returning statement ({@link rawExecuteAsync}).
  */
 // @implements RAW-2, SQL-3
 export interface RawOptions {
   readonly write?: boolean;
   readonly db?: string | null;
   readonly resend?: StatementIntent['resend'];
-  readonly keys?: StatementIntent['keys'];
 }
 
 /** The intent a raw statement runs with. */
 // @implements SQL-3, TX-9-1
 function rawIntent(opts: RawOptions, write: boolean): StatementIntent {
-  const intent: StatementIntent = opts.db != null ? { write, db: opts.db } : { write };
-  return opts.keys === undefined ? intent : { ...intent, keys: opts.keys };
+  return opts.db != null ? { write, db: opts.db } : { write };
 }
 
 /**
@@ -155,7 +152,7 @@ export function rawExecute(ctx: ExecutionContext, sql: string, params: readonly 
  */
 // @implements RAW-2, SQL-3, TX-9-1
 export async function rawExecuteAsync(ctx: AsyncExecutionContext, sql: string, params: readonly unknown[] = [], opts: RawOptions = {}): Promise<RawResult> {
-  if (opts.keys !== undefined || returnsRows(sql)) {
+  if (returnsRows(sql)) {
     const intent = rawIntent(opts, opts.write === true || !isReadOnlyStatement(sql));
     const rows = await seamExecuteAsync(ctx, sql, params, opts.resend === undefined ? intent : { ...intent, resend: opts.resend });
     return { rows, rowCount: rows.length };

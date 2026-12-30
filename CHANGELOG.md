@@ -5,6 +5,10 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- 対応言語を TypeScript・Go・Rust、対応 DB を PostgreSQL・SQLite に限定しました。
+
 ## [2.4.1] - 2026-12-31
 
 **型の違う値を渡している所は、SQL を送る前に失敗する。上げる前に、次の書き方が在るかを確かめる。** 前は、値を黙って別の型に直していた。DB と書き方によっては、違う行を読み・書き替え・削除していた。
