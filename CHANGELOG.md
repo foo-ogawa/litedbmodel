@@ -9,6 +9,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 **型の違う値を渡している所は、SQL を送る前に失敗する。上げる前に、次の書き方が在るかを確かめる。** 前は、値を黙って別の型に直していた。DB と書き方によっては、違う行を読み・書き替え・削除していた。
 
+この版の後、Go と PHP の新しい版は社外からは取得できなくなります。npm・PyPI・crates.io の版は、今までどおり取得できます。
+
 ### 更新の前に確認する変更
 
 TypeScript（`DBModel` と、生成したコードのもとになるメソッド）:
