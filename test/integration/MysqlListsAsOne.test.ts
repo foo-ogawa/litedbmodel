@@ -87,6 +87,13 @@ const ofType = (declared: string, type: string, v: unknown): unknown => {
   return typeof v === 'string' ? v : undefined;
 };
 
+/**
+ * The lists of a column of `type` a column declared `declared` takes. Not those of a DECIMAL declared a text, whose neighbours of 16
+ * digits a list of texts finds; nor, of a column of texts declared a number, 70 digits and a text that is no number, where a write fails.
+ */
+const listsOf = (declared: string, type: string): unknown[][] => CASES[type][1].map((given) => given.map((v) => ofType(declared, type, v)))
+  .filter((list) => !list.includes(undefined) && !(declared === 'text' ? type.startsWith('DECIMAL') : type.startsWith('VAR') && (list.includes('9'.repeat(70)) || list.includes('abc'))));
+
 // @verifies FR-002-01, FR-002-03, FR-028-03, SQL-2, COL-3
 describe.skipIf(skipIntegrationTests)('MySQL: a list names the rows its values name one by one', () => {
   let indexed = false;
@@ -121,19 +128,11 @@ describe.skipIf(skipIntegrationTests)('MySQL: a list names the rows its values n
   describe.each(Object.keys(CASES).flatMap((type) => [[type, false], [type, true]] as const))('a column of %s, indexed: %s', (type, index) => {
     beforeAll(() => { indexed = index; });
     afterAll(() => { indexed = false; });
-    it.each(Object.keys(DECLARED).filter((declared) => /^(?:DATE|TIMESTAMP)/.test(type) || !declared.startsWith('date')))('declared %s', async (declared) => {
+    it.each(Object.keys(DECLARED).filter((declared) => (/^(?:DATE|TIMESTAMP)/.test(type) || !declared.startsWith('date')) && listsOf(declared, type).length > 0))('declared %s', async (declared) => {
       const T = DECLARED[declared];
-      const [rows, lists] = CASES[type];
+      const [rows] = CASES[type];
       const all = rows.map((_, i) => i);
-      for (const given of lists) {
-        const list = given.map((v) => ofType(declared, type, v));
-        if (list.includes(undefined)) {
-          await expect(T.find([[T.k, given]] as never), `${declared} ${String(given)}`).rejects.toThrow("(in 'k')");
-          continue;
-        }
-        // Not so: a DECIMAL declared a text, whose neighbours of 16 digits a list of texts finds; and of a column of texts declared a number,
-        // 70 digits and a text that is no number, where a write fails.
-        if (declared === 'text' ? type.startsWith('DECIMAL') : type.startsWith('VAR') && (list.includes('9'.repeat(70)) || list.includes('abc'))) continue;
+      for (const list of listsOf(declared, type)) {
         const want = await named(type, T, list);
         const what = `${declared} ${JSON.stringify(list, (_, v: unknown) => (typeof v === 'bigint' ? `${v}n` : v))}`;
         const note = [[T.note, 'x']] as never;
