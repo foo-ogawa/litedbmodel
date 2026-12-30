@@ -16,6 +16,7 @@ concurrency:
 jobs:
   remediate:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Resolves, installs and runs the dependencies the fix picks (lint, build). It holds no write
     # credential: the token is read-only and is not persisted into .git/config. What it produced
     # travels to publish-fix as an artifact.
@@ -148,6 +149,7 @@ jobs:
     needs: remediate
     if: needs.remediate.outputs.clean == 'false'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # The only job holding a write credential. It runs gh, git and sh — no code from the
     # repository, no node_modules, no npm, no node — so nothing the fix pulled in executes here.
     permissions:

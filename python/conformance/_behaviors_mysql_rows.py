@@ -22,12 +22,12 @@ class ConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the ConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
     @_property
     def author(self) -> ConfUser | None:
         """The row of the relation author of the ConfPost, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "author", ("author_id",), self.author_id, _Reads.conf_post_author, lambda c: c.id)
+        found = related(self, "author", ("author_id",), self.author_id, _Reads.conf_post_author, _Reads._key_conf_post_author)
         return found[0] if found else None
 
 
@@ -48,83 +48,83 @@ class ConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the ConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the ConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -175,7 +175,7 @@ class PageConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PageConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -187,7 +187,7 @@ class PageGivenConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PageGivenConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -199,7 +199,7 @@ class SelectUpperConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the SelectUpperConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -211,7 +211,7 @@ class SelectRenamedConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the SelectRenamedConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -223,7 +223,7 @@ class SelectCoalescedConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the SelectCoalescedConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -240,7 +240,7 @@ class SelectSpacedConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the SelectSpacedConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -252,7 +252,7 @@ class SelectJoinedConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the SelectJoinedConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -264,7 +264,7 @@ class PostsByIdsConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PostsByIdsConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -276,7 +276,7 @@ class PostsByIdsJoinedConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PostsByIdsJoinedConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -290,12 +290,12 @@ class PageOfAuthorsConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PageOfAuthorsConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
     @_property
     def author(self) -> ConfUser | None:
         """The row of the relation author of the PageOfAuthorsConfPost, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "author", ("author_id",), self.author_id, _Reads.conf_post_author, lambda c: c.id)
+        found = related(self, "author", ("author_id",), self.author_id, _Reads.conf_post_author, _Reads._key_conf_post_author)
         return found[0] if found else None
 
 
@@ -310,12 +310,12 @@ class FeedConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the FeedConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
     @_property
     def author(self) -> ConfUser | None:
         """The row of the relation author of the FeedConfPost, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "author", ("author_id",), self.author_id, _Reads.conf_post_author, lambda c: c.id)
+        found = related(self, "author", ("author_id",), self.author_id, _Reads.conf_post_author, _Reads._key_conf_post_author)
         return found[0] if found else None
 
 
@@ -330,12 +330,12 @@ class PagedFeedConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PagedFeedConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
     @_property
     def author(self) -> ConfUser | None:
         """The row of the relation author of the PagedFeedConfPost, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "author", ("author_id",), self.author_id, _Reads.conf_post_author, lambda c: c.id)
+        found = related(self, "author", ("author_id",), self.author_id, _Reads.conf_post_author, _Reads._key_conf_post_author)
         return found[0] if found else None
 
 
@@ -349,12 +349,12 @@ class OptionalOnlyFeedConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the OptionalOnlyFeedConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
     @_property
     def author(self) -> ConfUser | None:
         """The row of the relation author of the OptionalOnlyFeedConfPost, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "author", ("author_id",), self.author_id, _Reads.conf_post_author, lambda c: c.id)
+        found = related(self, "author", ("author_id",), self.author_id, _Reads.conf_post_author, _Reads._key_conf_post_author)
         return found[0] if found else None
 
 
@@ -368,12 +368,12 @@ class EitherFeedConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the EitherFeedConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
     @_property
     def author(self) -> ConfUser | None:
         """The row of the relation author of the EitherFeedConfPost, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "author", ("author_id",), self.author_id, _Reads.conf_post_author, lambda c: c.id)
+        found = related(self, "author", ("author_id",), self.author_id, _Reads.conf_post_author, _Reads._key_conf_post_author)
         return found[0] if found else None
 
 
@@ -388,12 +388,12 @@ class QuotedOrderFeedConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the QuotedOrderFeedConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
     @_property
     def author(self) -> ConfUser | None:
         """The row of the relation author of the QuotedOrderFeedConfPost, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "author", ("author_id",), self.author_id, _Reads.conf_post_author, lambda c: c.id)
+        found = related(self, "author", ("author_id",), self.author_id, _Reads.conf_post_author, _Reads._key_conf_post_author)
         return found[0] if found else None
 
 
@@ -407,7 +407,7 @@ class QuotedWhereOrderFeedConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the QuotedWhereOrderFeedConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -426,83 +426,83 @@ class UsersPostedConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersPostedConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -513,83 +513,83 @@ class UsersNotPostedConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersNotPostedConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -600,83 +600,83 @@ class UsersWithPostConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersWithPostConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -687,83 +687,83 @@ class UsersWithoutPostConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersWithoutPostConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -774,83 +774,83 @@ class SomeUsersPostedConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the SomeUsersPostedConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -868,83 +868,83 @@ class UsersOfPartsConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersOfPartsConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -955,83 +955,83 @@ class UsersOfPostsConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersOfPostsConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1043,83 +1043,83 @@ class UsersWithPostsConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersWithPostsConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1131,34 +1131,34 @@ class ConfMember(RowGroup):
     @_property
     def items(self) -> list[ConfItem]:
         """The rows of the relation items of the ConfMember: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "items", ("group_id", "id"), pair_of(self.group_id, self.id), _Reads.conf_member_items, lambda c: pair_of(c.group_id, c.member_id))
+        return related(self, "items", ("group_id", "id"), pair_of(self.group_id, self.id), _Reads.conf_member_items, _Reads._key_conf_member_items)
 
     @_property
     def profile(self) -> ConfProfile | None:
         """The row of the relation profile of the ConfMember, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "profile", ("id",), self.id, _Reads.conf_member_profile, lambda c: c.member_id)
+        found = related(self, "profile", ("id",), self.id, _Reads.conf_member_profile, _Reads._key_conf_member_profile)
         return found[0] if found else None
 
     @_property
     def item(self) -> ConfItem | None:
         """The row of the relation item of the ConfMember, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "item", ("group_id", "id"), pair_of(self.group_id, self.id), _Reads.conf_member_item, lambda c: pair_of(c.group_id, c.member_id))
+        found = related(self, "item", ("group_id", "id"), pair_of(self.group_id, self.id), _Reads.conf_member_item, _Reads._key_conf_member_item)
         return found[0] if found else None
 
     @_property
     def lastItems(self) -> list[ConfItem]:
         """The rows of the relation lastItems of the ConfMember: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "lastItems", ("group_id", "id"), pair_of(self.group_id, self.id), _Reads.conf_member_last_items, lambda c: pair_of(c.group_id, c.member_id))
+        return related(self, "lastItems", ("group_id", "id"), pair_of(self.group_id, self.id), _Reads.conf_member_last_items, _Reads._key_conf_member_last_items)
 
     @_property
     def badges(self) -> list[ConfBadge]:
         """The rows of the relation badges of the ConfMember: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "badges", ("id",), self.id, _Reads.conf_member_badges, lambda c: c.member_id)
+        return related(self, "badges", ("id",), self.id, _Reads.conf_member_badges, _Reads._key_conf_member_badges)
 
     @_property
     def otherItems(self) -> list[ConfOtherItem]:
         """The rows of the relation otherItems of the ConfMember: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "otherItems", ("id",), self.id, _Reads.conf_member_other_items, lambda c: c.member_id)
+        return related(self, "otherItems", ("id",), self.id, _Reads.conf_member_other_items, _Reads._key_conf_member_other_items)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1171,7 +1171,7 @@ class ConfItem(RowGroup):
     @_property
     def member(self) -> ConfMember | None:
         """The row of the relation member of the ConfItem, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "member", ("group_id", "member_id"), pair_of(self.group_id, self.member_id), _Reads.conf_item_member, lambda c: pair_of(c.group_id, c.id))
+        found = related(self, "member", ("group_id", "member_id"), pair_of(self.group_id, self.member_id), _Reads.conf_item_member, _Reads._key_conf_item_member)
         return found[0] if found else None
 
 
@@ -1186,7 +1186,7 @@ class ConfProfile(RowGroup):
     @_property
     def mentor(self) -> ConfMember | None:
         """The row of the relation mentor of the ConfProfile, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "mentor", ("mentor_id",), self.mentor_id, _Reads.conf_profile_mentor, lambda c: c.id)
+        found = related(self, "mentor", ("mentor_id",), self.mentor_id, _Reads.conf_profile_mentor, _Reads._key_conf_profile_mentor)
         return found[0] if found else None
 
 
@@ -1219,42 +1219,42 @@ class ConfSlot(RowGroup):
     @_property
     def bookings(self) -> list[ConfBooking]:
         """The rows of the relation bookings of the ConfSlot: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "bookings", (("at", fraction_key),), fraction_key(self.at), _Reads.conf_slot_bookings, lambda c: fraction_key(c.at))
+        return related(self, "bookings", (("at", fraction_key),), fraction_key(self.at), _Reads.conf_slot_bookings, _Reads._key_conf_slot_bookings)
 
     @_property
     def roomBookings(self) -> list[ConfBooking]:
         """The rows of the relation roomBookings of the ConfSlot: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "roomBookings", (("at", fraction_key), "room"), pair_of(fraction_key(self.at), self.room), _Reads.conf_slot_room_bookings, lambda c: pair_of(fraction_key(c.at), c.room), (_Reads.conf_slot_room_bookings_equal, False))
+        return related(self, "roomBookings", (("at", fraction_key), "room"), pair_of(fraction_key(self.at), self.room), _Reads.conf_slot_room_bookings, _Reads._key_conf_slot_room_bookings, (_Reads.conf_slot_room_bookings_equal, False))
 
     @_property
     def keptBookings(self) -> list[ConfKeptBooking]:
         """The rows of the relation keptBookings of the ConfSlot: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "keptBookings", (("at", fraction_key), "room"), pair_of(fraction_key(self.at), self.room), _Reads.conf_slot_kept_bookings, lambda c: pair_of(fraction_key(c.at), c.room), (_Reads.conf_slot_kept_bookings_equal, False))
+        return related(self, "keptBookings", (("at", fraction_key), "room"), pair_of(fraction_key(self.at), self.room), _Reads.conf_slot_kept_bookings, _Reads._key_conf_slot_kept_bookings, (_Reads.conf_slot_kept_bookings_equal, False))
 
     @_property
     def queriedById(self) -> list[ConfQueriedBooking]:
         """The rows of the relation queriedById of the ConfSlot: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "queriedById", ("id",), self.id, _Reads.conf_slot_queried_by_id, lambda c: c.slot_id)
+        return related(self, "queriedById", ("id",), self.id, _Reads.conf_slot_queried_by_id, _Reads._key_conf_slot_queried_by_id)
 
     @_property
     def queriedByAt(self) -> list[ConfQueriedBooking]:
         """The rows of the relation queriedByAt of the ConfSlot: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "queriedByAt", (("at", fraction_key),), fraction_key(self.at), _Reads.conf_slot_queried_by_at, lambda c: fraction_key(c.at))
+        return related(self, "queriedByAt", (("at", fraction_key),), fraction_key(self.at), _Reads.conf_slot_queried_by_at, _Reads._key_conf_slot_queried_by_at)
 
     @_property
     def queriedByRoom(self) -> list[ConfQueriedBooking]:
         """The rows of the relation queriedByRoom of the ConfSlot: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "queriedByRoom", (("at", fraction_key), "room"), pair_of(fraction_key(self.at), self.room), _Reads.conf_slot_queried_by_room, lambda c: pair_of(fraction_key(c.at), c.room), (_Reads.conf_slot_queried_by_room_equal, False))
+        return related(self, "queriedByRoom", (("at", fraction_key), "room"), pair_of(fraction_key(self.at), self.room), _Reads.conf_slot_queried_by_room, _Reads._key_conf_slot_queried_by_room, (_Reads.conf_slot_queried_by_room_equal, False))
 
     @_property
     def lastQueriedByAt(self) -> list[ConfQueriedBooking]:
         """The rows of the relation lastQueriedByAt of the ConfSlot: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "lastQueriedByAt", (("at", fraction_key),), fraction_key(self.at), _Reads.conf_slot_last_queried_by_at, lambda c: fraction_key(c.at))
+        return related(self, "lastQueriedByAt", (("at", fraction_key),), fraction_key(self.at), _Reads.conf_slot_last_queried_by_at, _Reads._key_conf_slot_last_queried_by_at)
 
     @_property
     def lastQueriedByRoom(self) -> list[ConfQueriedBooking]:
         """The rows of the relation lastQueriedByRoom of the ConfSlot: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "lastQueriedByRoom", (("at", fraction_key), "room"), pair_of(fraction_key(self.at), self.room), _Reads.conf_slot_last_queried_by_room, lambda c: pair_of(fraction_key(c.at), c.room), (_Reads.conf_slot_last_queried_by_room_equal, False))
+        return related(self, "lastQueriedByRoom", (("at", fraction_key), "room"), pair_of(fraction_key(self.at), self.room), _Reads.conf_slot_last_queried_by_room, _Reads._key_conf_slot_last_queried_by_room, (_Reads.conf_slot_last_queried_by_room_equal, False))
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1289,22 +1289,22 @@ class ConfSwitch(RowGroup):
     @_property
     def lampsByLit(self) -> list[ConfLamp]:
         """The rows of the relation lampsByLit of the ConfSwitch: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "lampsByLit", ("lit",), self.lit, _Reads.conf_switch_lamps_by_lit, lambda c: c.lit)
+        return related(self, "lampsByLit", ("lit",), self.lit, _Reads.conf_switch_lamps_by_lit, _Reads._key_conf_switch_lamps_by_lit)
 
     @_property
     def lampsByLevel(self) -> list[ConfLamp]:
         """The rows of the relation lampsByLevel of the ConfSwitch: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "lampsByLevel", ("level",), self.level, _Reads.conf_switch_lamps_by_level, lambda c: c.level)
+        return related(self, "lampsByLevel", ("level",), self.level, _Reads.conf_switch_lamps_by_level, _Reads._key_conf_switch_lamps_by_level)
 
     @_property
     def lampsByBoth(self) -> list[ConfLamp]:
         """The rows of the relation lampsByBoth of the ConfSwitch: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "lampsByBoth", ("lit", "level"), pair_of(self.lit, self.level), _Reads.conf_switch_lamps_by_both, lambda c: pair_of(c.lit, c.level))
+        return related(self, "lampsByBoth", ("lit", "level"), pair_of(self.lit, self.level), _Reads.conf_switch_lamps_by_both, _Reads._key_conf_switch_lamps_by_both)
 
     @_property
     def lastLampByBoth(self) -> list[ConfLamp]:
         """The rows of the relation lastLampByBoth of the ConfSwitch: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "lastLampByBoth", ("lit", "level"), pair_of(self.lit, self.level), _Reads.conf_switch_last_lamp_by_both, lambda c: pair_of(c.lit, c.level))
+        return related(self, "lastLampByBoth", ("lit", "level"), pair_of(self.lit, self.level), _Reads.conf_switch_last_lamp_by_both, _Reads._key_conf_switch_last_lamp_by_both)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1331,17 +1331,17 @@ class Option(RowGroup):
     @_property
     def return_(self) -> list[Result]:
         """The rows of the relation return of the Option: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "return", ("id",), self.id, _Reads.option_return, lambda c: c.fn)
+        return related(self, "return", ("id",), self.id, _Reads.option_return, _Reads._key_option_return)
 
     @_property
     def match(self) -> list[Result]:
         """The rows of the relation match of the Option: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "match", ("id", "type"), pair_of(self.id, self.type), _Reads.option_match, lambda c: pair_of(c.fn, c.nil), (_Reads.option_match_equal, False))
+        return related(self, "match", ("id", "type"), pair_of(self.id, self.type), _Reads.option_match, _Reads._key_option_match, (_Reads.option_match_equal, False))
 
     @_property
     def async_(self) -> Result | None:
         """The row of the relation async of the Option, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "async", ("fn",), self.fn, _Reads.option_async, lambda c: c.id)
+        found = related(self, "async", ("fn",), self.fn, _Reads.option_async, _Reads._key_option_async)
         return found[0] if found else None
 
 
@@ -1358,7 +1358,7 @@ class Result(RowGroup):
     @_property
     def yield_(self) -> Option | None:
         """The row of the relation yield of the Result, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "yield", ("fn",), self.fn, _Reads.result_yield, lambda c: c.id)
+        found = related(self, "yield", ("fn",), self.fn, _Reads.result_yield, _Reads._key_result_yield)
         return found[0] if found else None
 
 
@@ -1376,12 +1376,12 @@ class Vec(RowGroup):
     @_property
     def import_(self) -> list[List]:
         """The rows of the relation import of the Vec: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "import", ("class",), self.class_, _Reads.vec_import, lambda c: c.class_, (_Reads.vec_import_equal, False))
+        return related(self, "import", ("class",), self.class_, _Reads.vec_import, _Reads._key_vec_import, (_Reads.vec_import_equal, False))
 
     @_property
     def from_(self) -> list[List]:
         """The rows of the relation from of the Vec: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "from", ("class", "class_"), pair_of(self.class_, self.class__), _Reads.vec_from, lambda c: pair_of(c.class_, c.this), (_Reads.vec_from_equal, False))
+        return related(self, "from", ("class", "class_"), pair_of(self.class_, self.class__), _Reads.vec_from, _Reads._key_vec_from, (_Reads.vec_from_equal, False))
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1394,7 +1394,7 @@ class List(RowGroup):
     @_property
     def is_(self) -> Vec | None:
         """The row of the relation is of the List, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "is", ("class",), self.class_, _Reads.list_is, lambda c: c.class_, (_Reads.list_is_equal, True))
+        found = related(self, "is", ("class",), self.class_, _Reads.list_is, _Reads._key_list_is, (_Reads.list_is_equal, True))
         return found[0] if found else None
 
 
@@ -1407,12 +1407,12 @@ class DelVec(RowGroup):
     @_property
     def import_(self) -> list[List]:
         """The rows of the relation import of the DelVec: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "import", ("class",), self.class_, _Reads.vec_import, lambda c: c.class_, (_Reads.vec_import_equal, False))
+        return related(self, "import", ("class",), self.class_, _Reads.vec_import, _Reads._key_vec_import, (_Reads.vec_import_equal, False))
 
     @_property
     def from_(self) -> list[List]:
         """The rows of the relation from of the DelVec: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "from", ("class", "class_"), pair_of(self.class_, self.class__), _Reads.vec_from, lambda c: pair_of(c.class_, c.this), (_Reads.vec_from_equal, False))
+        return related(self, "from", ("class", "class_"), pair_of(self.class_, self.class__), _Reads.vec_from, _Reads._key_vec_from, (_Reads.vec_from_equal, False))
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1423,33 +1423,33 @@ class ConfWriter(RowGroup):
     @_property
     def newPosts(self) -> list[ConfWriterNewPostsConfNewPost]:
         """The rows of the relation newPosts of the ConfWriter: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "newPosts", ("id",), self.id, _Reads.conf_writer_new_posts, lambda c: c.author_id)
+        return related(self, "newPosts", ("id",), self.id, _Reads.conf_writer_new_posts, _Reads._key_conf_writer_new_posts)
 
     @_property
     def oldPosts(self) -> list[ConfWriterOldPostsConfNewPost]:
         """The rows of the relation oldPosts of the ConfWriter: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "oldPosts", ("id",), self.id, _Reads.conf_writer_old_posts, lambda c: c.author_id)
+        return related(self, "oldPosts", ("id",), self.id, _Reads.conf_writer_old_posts, _Reads._key_conf_writer_old_posts)
 
     @_property
     def firstPost(self) -> list[ConfWriterFirstPostConfNewPost]:
         """The rows of the relation firstPost of the ConfWriter: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "firstPost", ("id",), self.id, _Reads.conf_writer_first_post, lambda c: c.author_id)
+        return related(self, "firstPost", ("id",), self.id, _Reads.conf_writer_first_post, _Reads._key_conf_writer_first_post)
 
     @_property
     def newPost(self) -> ConfWriterNewPostConfNewPost | None:
         """The row of the relation newPost of the ConfWriter, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "newPost", ("id",), self.id, _Reads.conf_writer_new_post, lambda c: c.author_id)
+        found = related(self, "newPost", ("id",), self.id, _Reads.conf_writer_new_post, _Reads._key_conf_writer_new_post)
         return found[0] if found else None
 
     @_property
     def asAuthor(self) -> list[ConfPostAuthor]:
         """The rows of the relation asAuthor of the ConfWriter: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "asAuthor", ("id",), self.id, _Reads.conf_writer_as_author, lambda c: c.author_id)
+        return related(self, "asAuthor", ("id",), self.id, _Reads.conf_writer_as_author, _Reads._key_conf_writer_as_author)
 
     @_property
     def asLastAuthor(self) -> list[ConfPostAuthor]:
         """The rows of the relation asLastAuthor of the ConfWriter: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "asLastAuthor", ("id",), self.id, _Reads.conf_writer_as_last_author, lambda c: c.author_id)
+        return related(self, "asLastAuthor", ("id",), self.id, _Reads.conf_writer_as_last_author, _Reads._key_conf_writer_as_last_author)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1494,7 +1494,7 @@ class ConfShelf(RowGroup):
     @_property
     def labels(self) -> list[ConfTag]:
         """The rows of the relation labels of the ConfShelf: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "labels", ("id",), self.id, _Reads.conf_shelf_labels, lambda c: c.post_id)
+        return related(self, "labels", ("id",), self.id, _Reads.conf_shelf_labels, _Reads._key_conf_shelf_labels)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1506,7 +1506,7 @@ class ConfMate(RowGroup):
     @_property
     def pals(self) -> list[ConfMate]:
         """The rows of the relation pals of the ConfMate: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "pals", ("team",), self.team, _Reads.conf_mate_pals, lambda c: c.team)
+        return related(self, "pals", ("team",), self.team, _Reads.conf_mate_pals, _Reads._key_conf_mate_pals)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1518,7 +1518,7 @@ class ConfOldMate(RowGroup):
     @_property
     def pals(self) -> list[ConfOldMate]:
         """The rows of the relation pals of the ConfOldMate: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "pals", ("team",), self.team, _Reads.conf_old_mate_pals, lambda c: c.team)
+        return related(self, "pals", ("team",), self.team, _Reads.conf_old_mate_pals, _Reads._key_conf_old_mate_pals)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1531,22 +1531,22 @@ class ConfToken(RowGroup):
     @_property
     def tokenUses(self) -> list[ConfTokenUse]:
         """The rows of the relation tokenUses of the ConfToken: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tokenUses", ("token",), self.token, _Reads.conf_token_token_uses, lambda c: c.token)
+        return related(self, "tokenUses", ("token",), self.token, _Reads.conf_token_token_uses, _Reads._key_conf_token_token_uses)
 
     @_property
     def lastTokenUse(self) -> list[ConfTokenUse]:
         """The rows of the relation lastTokenUse of the ConfToken: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "lastTokenUse", ("token",), self.token, _Reads.conf_token_last_token_use, lambda c: c.token)
+        return related(self, "lastTokenUse", ("token",), self.token, _Reads.conf_token_last_token_use, _Reads._key_conf_token_last_token_use)
 
     @_property
     def partUses(self) -> list[ConfTokenUse]:
         """The rows of the relation partUses of the ConfToken: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "partUses", ("token", "part"), pair_of(self.token, self.part), _Reads.conf_token_part_uses, lambda c: pair_of(c.token, c.part))
+        return related(self, "partUses", ("token", "part"), pair_of(self.token, self.part), _Reads.conf_token_part_uses, _Reads._key_conf_token_part_uses)
 
     @_property
     def lastPartUse(self) -> list[ConfTokenUse]:
         """The rows of the relation lastPartUse of the ConfToken: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "lastPartUse", ("token", "part"), pair_of(self.token, self.part), _Reads.conf_token_last_part_use, lambda c: pair_of(c.token, c.part))
+        return related(self, "lastPartUse", ("token", "part"), pair_of(self.token, self.part), _Reads.conf_token_last_part_use, _Reads._key_conf_token_last_part_use)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1559,7 +1559,7 @@ class ConfTokenUse(RowGroup):
     @_property
     def tokenOf(self) -> ConfToken | None:
         """The row of the relation tokenOf of the ConfTokenUse, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "tokenOf", ("token",), self.token, _Reads.conf_token_use_token_of, lambda c: c.token)
+        found = related(self, "tokenOf", ("token",), self.token, _Reads.conf_token_use_token_of, _Reads._key_conf_token_use_token_of)
         return found[0] if found else None
 
 
@@ -1578,47 +1578,47 @@ class ConfPayer(RowGroup):
     @_property
     def paidByAmount(self) -> list[ConfPayment]:
         """The rows of the relation paidByAmount of the ConfPayer: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "paidByAmount", (("amount", fraction_key),), fraction_key(self.amount), _Reads.conf_payer_paid_by_amount, lambda c: fraction_key(c.amount))
+        return related(self, "paidByAmount", (("amount", fraction_key),), fraction_key(self.amount), _Reads.conf_payer_paid_by_amount, _Reads._key_conf_payer_paid_by_amount)
 
     @_property
     def paidByAt(self) -> list[ConfPayment]:
         """The rows of the relation paidByAt of the ConfPayer: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "paidByAt", (("at", fraction_key),), fraction_key(self.at), _Reads.conf_payer_paid_by_at, lambda c: fraction_key(c.at))
+        return related(self, "paidByAt", (("at", fraction_key),), fraction_key(self.at), _Reads.conf_payer_paid_by_at, _Reads._key_conf_payer_paid_by_at)
 
     @_property
     def paidByCode(self) -> list[ConfPayment]:
         """The rows of the relation paidByCode of the ConfPayer: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "paidByCode", ("code",), self.code, _Reads.conf_payer_paid_by_code, lambda c: c.code, (_Reads.conf_payer_paid_by_code_equal, False))
+        return related(self, "paidByCode", ("code",), self.code, _Reads.conf_payer_paid_by_code, _Reads._key_conf_payer_paid_by_code, (_Reads.conf_payer_paid_by_code_equal, False))
 
     @_property
     def paidByUid(self) -> list[ConfPayment]:
         """The rows of the relation paidByUid of the ConfPayer: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "paidByUid", ("uid",), self.uid, _Reads.conf_payer_paid_by_uid, lambda c: c.uid, (_Reads.conf_payer_paid_by_uid_equal, False))
+        return related(self, "paidByUid", ("uid",), self.uid, _Reads.conf_payer_paid_by_uid, _Reads._key_conf_payer_paid_by_uid, (_Reads.conf_payer_paid_by_uid_equal, False))
 
     @_property
     def paidByWord(self) -> list[ConfPayment]:
         """The rows of the relation paidByWord of the ConfPayer: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "paidByWord", ("word",), self.word, _Reads.conf_payer_paid_by_word, lambda c: c.word, (_Reads.conf_payer_paid_by_word_equal, False))
+        return related(self, "paidByWord", ("word",), self.word, _Reads.conf_payer_paid_by_word, _Reads._key_conf_payer_paid_by_word, (_Reads.conf_payer_paid_by_word_equal, False))
 
     @_property
     def paidByExact(self) -> list[ConfPayment]:
         """The rows of the relation paidByExact of the ConfPayer: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "paidByExact", ("exact",), self.exact, _Reads.conf_payer_paid_by_exact, lambda c: c.exact, (_Reads.conf_payer_paid_by_exact_equal, False))
+        return related(self, "paidByExact", ("exact",), self.exact, _Reads.conf_payer_paid_by_exact, _Reads._key_conf_payer_paid_by_exact, (_Reads.conf_payer_paid_by_exact_equal, False))
 
     @_property
     def paidByAmountAndAt(self) -> list[ConfPayment]:
         """The rows of the relation paidByAmountAndAt of the ConfPayer: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "paidByAmountAndAt", (("amount", fraction_key), ("at", fraction_key)), pair_of(fraction_key(self.amount), fraction_key(self.at)), _Reads.conf_payer_paid_by_amount_and_at, lambda c: pair_of(fraction_key(c.amount), fraction_key(c.at)))
+        return related(self, "paidByAmountAndAt", (("amount", fraction_key), ("at", fraction_key)), pair_of(fraction_key(self.amount), fraction_key(self.at)), _Reads.conf_payer_paid_by_amount_and_at, _Reads._key_conf_payer_paid_by_amount_and_at)
 
     @_property
     def paidByPartAndWord(self) -> list[ConfPayment]:
         """The rows of the relation paidByPartAndWord of the ConfPayer: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "paidByPartAndWord", ("part", "word"), pair_of(self.part, self.word), _Reads.conf_payer_paid_by_part_and_word, lambda c: pair_of(c.part, c.word), (_Reads.conf_payer_paid_by_part_and_word_equal, False))
+        return related(self, "paidByPartAndWord", ("part", "word"), pair_of(self.part, self.word), _Reads.conf_payer_paid_by_part_and_word, _Reads._key_conf_payer_paid_by_part_and_word, (_Reads.conf_payer_paid_by_part_and_word_equal, False))
 
     @_property
     def lastPaidByWord(self) -> list[ConfPayment]:
         """The rows of the relation lastPaidByWord of the ConfPayer: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "lastPaidByWord", ("word",), self.word, _Reads.conf_payer_last_paid_by_word, lambda c: c.word, (_Reads.conf_payer_last_paid_by_word_equal, False))
+        return related(self, "lastPaidByWord", ("word",), self.word, _Reads.conf_payer_last_paid_by_word, _Reads._key_conf_payer_last_paid_by_word, (_Reads.conf_payer_last_paid_by_word_equal, False))
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1636,7 +1636,7 @@ class ConfPayment(RowGroup):
     @_property
     def payerByWord(self) -> ConfPayer | None:
         """The row of the relation payerByWord of the ConfPayment, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "payerByWord", ("word",), self.word, _Reads.conf_payment_payer_by_word, lambda c: c.word, (_Reads.conf_payment_payer_by_word_equal, True))
+        found = related(self, "payerByWord", ("word",), self.word, _Reads.conf_payment_payer_by_word, _Reads._key_conf_payment_payer_by_word, (_Reads.conf_payment_payer_by_word_equal, True))
         return found[0] if found else None
 
 
@@ -1649,83 +1649,83 @@ class UserWithPostsConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UserWithPostsConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1737,83 +1737,83 @@ class UsersWithFilteredRelationsConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersWithFilteredRelationsConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1825,83 +1825,83 @@ class UsersWithCappedPostsConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersWithCappedPostsConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -1913,83 +1913,83 @@ class UsersWithUncappedPostsConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersWithUncappedPostsConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2001,83 +2001,83 @@ class UsersWithTopPostsConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersWithTopPostsConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2132,7 +2132,7 @@ class PostsTaggedConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PostsTaggedConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2156,7 +2156,7 @@ class EitherPageConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the EitherPageConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2178,7 +2178,7 @@ class NewestPostOfConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the NewestPostOfConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2190,7 +2190,7 @@ class PostsOfIdsConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PostsOfIdsConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2202,7 +2202,7 @@ class PostsOfIdOrSqlConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PostsOfIdOrSqlConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2214,7 +2214,7 @@ class PostsOfTitleOrSqlConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PostsOfTitleOrSqlConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2226,7 +2226,7 @@ class PostsOfNeitherTitleConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PostsOfNeitherTitleConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2260,7 +2260,7 @@ class PostsInSqlConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PostsInSqlConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2272,7 +2272,7 @@ class PostsNotInSqlConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PostsNotInSqlConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2333,83 +2333,83 @@ class UsersBySubqueriesConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersBySubqueriesConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2420,83 +2420,83 @@ class UsersWithoutNoteConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersWithoutNoteConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2537,83 +2537,83 @@ class UsersWithPostOfStatusPageConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersWithPostOfStatusPageConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2624,83 +2624,83 @@ class UsersWithAnyNoteConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersWithAnyNoteConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2724,7 +2724,7 @@ class CreateTagsAndRemoveConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the CreateTagsAndRemoveConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2743,7 +2743,7 @@ class PostsOfStatusesConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PostsOfStatusesConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2768,83 +2768,83 @@ class UsersWithLimitedPostsConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersWithLimitedPostsConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2856,83 +2856,83 @@ class UsersWithRelationLimitsConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersWithRelationLimitsConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -2966,36 +2966,36 @@ class ConfBox(RowGroup):
     @_property
     def owner(self) -> ConfOwner | None:
         """The row of the relation owner of the ConfBox, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "owner", ("owner_id",), self.owner_id, _Reads.conf_box_owner, lambda c: c.id)
+        found = related(self, "owner", ("owner_id",), self.owner_id, _Reads.conf_box_owner, _Reads._key_conf_box_owner)
         return found[0] if found else None
 
     @_property
     def place(self) -> ConfPlace | None:
         """The row of the relation place of the ConfBox, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "place", ("room", "spot"), pair_of(self.room, self.spot), _Reads.conf_box_place, lambda c: pair_of(c.room, c.spot))
+        found = related(self, "place", ("room", "spot"), pair_of(self.room, self.spot), _Reads.conf_box_place, _Reads._key_conf_box_place)
         return found[0] if found else None
 
     @_property
     def ownerSeal(self) -> ConfSeal | None:
         """The row of the relation ownerSeal of the ConfBox, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "ownerSeal", ("owner_id",), self.owner_id, _Reads.conf_box_owner_seal, lambda c: c.owner_id)
+        found = related(self, "ownerSeal", ("owner_id",), self.owner_id, _Reads.conf_box_owner_seal, _Reads._key_conf_box_owner_seal)
         return found[0] if found else None
 
     @_property
     def placeSeal(self) -> ConfSeal | None:
         """The row of the relation placeSeal of the ConfBox, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "placeSeal", ("room", "spot"), pair_of(self.room, self.spot), _Reads.conf_box_place_seal, lambda c: pair_of(c.room, c.spot))
+        found = related(self, "placeSeal", ("room", "spot"), pair_of(self.room, self.spot), _Reads.conf_box_place_seal, _Reads._key_conf_box_place_seal)
         return found[0] if found else None
 
     @_property
     def ownerNotes(self) -> list[ConfNote]:
         """The rows of the relation ownerNotes of the ConfBox: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "ownerNotes", ("owner_id",), self.owner_id, _Reads.conf_box_owner_notes, lambda c: c.author_id)
+        return related(self, "ownerNotes", ("owner_id",), self.owner_id, _Reads.conf_box_owner_notes, _Reads._key_conf_box_owner_notes)
 
     @_property
     def placeLines(self) -> list[ConfLine]:
         """The rows of the relation placeLines of the ConfBox: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "placeLines", ("room", "spot"), pair_of(self.room, self.spot), _Reads.conf_box_place_lines, lambda c: pair_of(c.order_id, c.line_no))
+        return related(self, "placeLines", ("room", "spot"), pair_of(self.room, self.spot), _Reads.conf_box_place_lines, _Reads._key_conf_box_place_lines)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -3037,7 +3037,7 @@ class ConfWord(RowGroup):
     @_property
     def uses(self) -> list[ConfWordUse]:
         """The rows of the relation uses of the ConfWord: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uses", ("word",), self.word, _Reads.conf_word_uses, lambda c: c.word, (_Reads.conf_word_uses_equal, False))
+        return related(self, "uses", ("word",), self.word, _Reads.conf_word_uses, _Reads._key_conf_word_uses, (_Reads.conf_word_uses_equal, False))
 
 
 @dataclass(slots=True, kw_only=True)
@@ -3055,7 +3055,7 @@ class PostsByCastsConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PostsByCastsConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -3074,7 +3074,7 @@ class ConfLink(RowGroup):
     @_property
     def user(self) -> ConfUser | None:
         """The row of the relation user of the ConfLink, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "user", ("name",), self.name, _Reads.conf_link_user, lambda c: c.name, (_Reads.conf_link_user_equal, True))
+        found = related(self, "user", ("name",), self.name, _Reads.conf_link_user, _Reads._key_conf_link_user, (_Reads.conf_link_user_equal, True))
         return found[0] if found else None
 
 
@@ -3087,83 +3087,83 @@ class UsersWithPostsByIdsConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersWithPostsByIdsConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -3220,7 +3220,7 @@ class PostsByTuplesConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PostsByTuplesConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -3231,7 +3231,7 @@ class PostsByMixedBoundsConfPost(RowGroup):
     @_property
     def tags(self) -> list[ConfTag]:
         """The rows of the relation tags of the PostsByMixedBoundsConfPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, lambda c: c.post_id)
+        return related(self, "tags", ("id",), self.id, _Reads.conf_post_tags, _Reads._key_conf_post_tags)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -3247,83 +3247,83 @@ class UsersBySubqueriesPageConfUser(RowGroup):
     @_property
     def posts(self) -> list[ConfPost]:
         """The rows of the relation posts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.conf_user_posts, _Reads._key_conf_user_posts)
 
     @_property
     def cappedPosts(self) -> list[ConfPost]:
         """The rows of the relation cappedPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, lambda c: c.author_id)
+        return related(self, "cappedPosts", ("id",), self.id, _Reads.conf_user_capped_posts, _Reads._key_conf_user_capped_posts)
 
     @_property
     def uncappedPosts(self) -> list[ConfPost]:
         """The rows of the relation uncappedPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, lambda c: c.author_id)
+        return related(self, "uncappedPosts", ("id",), self.id, _Reads.conf_user_uncapped_posts, _Reads._key_conf_user_uncapped_posts)
 
     @_property
     def topPosts(self) -> list[ConfPost]:
         """The rows of the relation topPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, lambda c: c.author_id)
+        return related(self, "topPosts", ("id",), self.id, _Reads.conf_user_top_posts, _Reads._key_conf_user_top_posts)
 
     @_property
     def livePosts(self) -> list[ConfPost]:
         """The rows of the relation livePosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, lambda c: c.author_id)
+        return related(self, "livePosts", ("id",), self.id, _Reads.conf_user_live_posts, _Reads._key_conf_user_live_posts)
 
     @_property
     def notes(self) -> list[ConfNote]:
         """The rows of the relation notes of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, lambda c: c.author_id)
+        return related(self, "notes", ("id",), self.id, _Reads.conf_user_notes, _Reads._key_conf_user_notes)
 
     @_property
     def latestNote(self) -> list[ConfNote]:
         """The rows of the relation latestNote of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, lambda c: c.author_id)
+        return related(self, "latestNote", ("id",), self.id, _Reads.conf_user_latest_note, _Reads._key_conf_user_latest_note)
 
     @_property
     def limitedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation limitedPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, lambda c: c.author_id)
+        return related(self, "limitedPosts", ("id",), self.id, _Reads.conf_user_limited_posts, _Reads._key_conf_user_limited_posts)
 
     @_property
     def freedPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation freedPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, lambda c: c.author_id)
+        return related(self, "freedPosts", ("id",), self.id, _Reads.conf_user_freed_posts, _Reads._key_conf_user_freed_posts)
 
     @_property
     def fittingPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation fittingPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, lambda c: c.author_id)
+        return related(self, "fittingPosts", ("id",), self.id, _Reads.conf_user_fitting_posts, _Reads._key_conf_user_fitting_posts)
 
     @_property
     def perParentPosts(self) -> list[ConfCappedPost]:
         """The rows of the relation perParentPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, lambda c: c.author_id)
+        return related(self, "perParentPosts", ("id",), self.id, _Reads.conf_user_per_parent_posts, _Reads._key_conf_user_per_parent_posts)
 
     @_property
     def unnarrowedPosts(self) -> list[ConfPost]:
         """The rows of the relation unnarrowedPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, lambda c: c.author_id)
+        return related(self, "unnarrowedPosts", ("id",), self.id, _Reads.conf_user_unnarrowed_posts, _Reads._key_conf_user_unnarrowed_posts)
 
     @_property
     def namedPosts(self) -> list[ConfPost]:
         """The rows of the relation namedPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, lambda c: c.author_id)
+        return related(self, "namedPosts", ("id",), self.id, _Reads.conf_user_named_posts, _Reads._key_conf_user_named_posts)
 
     @_property
     def postCount(self) -> ConfPostCount | None:
         """The row of the relation postCount of the UsersBySubqueriesPageConfUser, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, lambda c: c.author_id)
+        found = related(self, "postCount", ("id",), self.id, _Reads.conf_user_post_count, _Reads._key_conf_user_post_count)
         return found[0] if found else None
 
     @_property
     def tableTitlePosts(self) -> list[ConfTableTitle]:
         """The rows of the relation tableTitlePosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, lambda c: c.author_id)
+        return related(self, "tableTitlePosts", ("id",), self.id, _Reads.conf_user_table_title_posts, _Reads._key_conf_user_table_title_posts)
 
     @_property
     def modelSubtitlePosts(self) -> list[ConfModelSubtitle]:
         """The rows of the relation modelSubtitlePosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, lambda c: c.author_id)
+        return related(self, "modelSubtitlePosts", ("id",), self.id, _Reads.conf_user_model_subtitle_posts, _Reads._key_conf_user_model_subtitle_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -3348,19 +3348,19 @@ class ConfReader(RowGroup):
     @_property
     def sameNote(self) -> ConfNote | None:
         """The row of the relation sameNote of the ConfReader, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "sameNote", ("id",), self.id, _Reads.conf_reader_same_note, lambda c: c.id)
+        found = related(self, "sameNote", ("id",), self.id, _Reads.conf_reader_same_note, _Reads._key_conf_reader_same_note)
         return found[0] if found else None
 
     @_property
     def ownNote(self) -> ConfNote | None:
         """The row of the relation ownNote of the ConfReader, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "ownNote", ("id",), self.id, _Reads.conf_reader_own_note, lambda c: c.author_id)
+        found = related(self, "ownNote", ("id",), self.id, _Reads.conf_reader_own_note, _Reads._key_conf_reader_own_note)
         return found[0] if found else None
 
     @_property
     def ownNotes(self) -> list[ConfNote]:
         """The rows of the relation ownNotes of the ConfReader: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "ownNotes", ("id",), self.id, _Reads.conf_reader_own_notes, lambda c: c.author_id)
+        return related(self, "ownNotes", ("id",), self.id, _Reads.conf_reader_own_notes, _Reads._key_conf_reader_own_notes)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -3373,17 +3373,17 @@ class ConfRate(RowGroup):
     @_property
     def uses(self) -> list[ConfRateUse]:
         """The rows of the relation uses of the ConfRate: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "uses", (("k", fraction_key),), fraction_key(self.k), _Reads.conf_rate_uses, lambda c: fraction_key(c.rate_k))
+        return related(self, "uses", (("k", fraction_key),), fraction_key(self.k), _Reads.conf_rate_uses, _Reads._key_conf_rate_uses)
 
     @_property
     def groupUses(self) -> list[ConfRateUse]:
         """The rows of the relation groupUses of the ConfRate: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "groupUses", ("g", ("k", fraction_key)), pair_of(self.g, fraction_key(self.k)), _Reads.conf_rate_group_uses, lambda c: pair_of(c.g, fraction_key(c.rate_k)))
+        return related(self, "groupUses", ("g", ("k", fraction_key)), pair_of(self.g, fraction_key(self.k)), _Reads.conf_rate_group_uses, _Reads._key_conf_rate_group_uses)
 
     @_property
     def lastUse(self) -> list[ConfRateUse]:
         """The rows of the relation lastUse of the ConfRate: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "lastUse", (("k", fraction_key),), fraction_key(self.k), _Reads.conf_rate_last_use, lambda c: fraction_key(c.rate_k))
+        return related(self, "lastUse", (("k", fraction_key),), fraction_key(self.k), _Reads.conf_rate_last_use, _Reads._key_conf_rate_last_use)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -3437,6 +3437,338 @@ class ConfLabel:
 
 class _Reads:
     """What the relations are read with: the module of Conformance sets it."""
+
+    @staticmethod
+    def _key_conf_post_tags(c: ConfTag) -> Any:
+        return c.post_id
+
+    @staticmethod
+    def _key_conf_post_author(c: ConfUser) -> Any:
+        return c.id
+
+    @staticmethod
+    def _key_conf_user_posts(c: ConfPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_capped_posts(c: ConfPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_uncapped_posts(c: ConfPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_top_posts(c: ConfPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_live_posts(c: ConfPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_notes(c: ConfNote) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_latest_note(c: ConfNote) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_limited_posts(c: ConfCappedPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_freed_posts(c: ConfCappedPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_fitting_posts(c: ConfCappedPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_per_parent_posts(c: ConfCappedPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_unnarrowed_posts(c: ConfPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_named_posts(c: ConfPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_post_count(c: ConfPostCount) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_table_title_posts(c: ConfTableTitle) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_user_model_subtitle_posts(c: ConfModelSubtitle) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_member_items(c: ConfItem) -> Any:
+        return pair_of(c.group_id, c.member_id)
+
+    @staticmethod
+    def _key_conf_member_profile(c: ConfProfile) -> Any:
+        return c.member_id
+
+    @staticmethod
+    def _key_conf_member_item(c: ConfItem) -> Any:
+        return pair_of(c.group_id, c.member_id)
+
+    @staticmethod
+    def _key_conf_member_last_items(c: ConfItem) -> Any:
+        return pair_of(c.group_id, c.member_id)
+
+    @staticmethod
+    def _key_conf_member_badges(c: ConfBadge) -> Any:
+        return c.member_id
+
+    @staticmethod
+    def _key_conf_member_other_items(c: ConfOtherItem) -> Any:
+        return c.member_id
+
+    @staticmethod
+    def _key_conf_item_member(c: ConfMember) -> Any:
+        return pair_of(c.group_id, c.id)
+
+    @staticmethod
+    def _key_conf_profile_mentor(c: ConfMember) -> Any:
+        return c.id
+
+    @staticmethod
+    def _key_conf_slot_bookings(c: ConfBooking) -> Any:
+        return fraction_key(c.at)
+
+    @staticmethod
+    def _key_conf_slot_room_bookings(c: ConfBooking) -> Any:
+        return pair_of(fraction_key(c.at), c.room)
+
+    @staticmethod
+    def _key_conf_slot_kept_bookings(c: ConfKeptBooking) -> Any:
+        return pair_of(fraction_key(c.at), c.room)
+
+    @staticmethod
+    def _key_conf_slot_queried_by_id(c: ConfQueriedBooking) -> Any:
+        return c.slot_id
+
+    @staticmethod
+    def _key_conf_slot_queried_by_at(c: ConfQueriedBooking) -> Any:
+        return fraction_key(c.at)
+
+    @staticmethod
+    def _key_conf_slot_queried_by_room(c: ConfQueriedBooking) -> Any:
+        return pair_of(fraction_key(c.at), c.room)
+
+    @staticmethod
+    def _key_conf_slot_last_queried_by_at(c: ConfQueriedBooking) -> Any:
+        return fraction_key(c.at)
+
+    @staticmethod
+    def _key_conf_slot_last_queried_by_room(c: ConfQueriedBooking) -> Any:
+        return pair_of(fraction_key(c.at), c.room)
+
+    @staticmethod
+    def _key_conf_switch_lamps_by_lit(c: ConfLamp) -> Any:
+        return c.lit
+
+    @staticmethod
+    def _key_conf_switch_lamps_by_level(c: ConfLamp) -> Any:
+        return c.level
+
+    @staticmethod
+    def _key_conf_switch_lamps_by_both(c: ConfLamp) -> Any:
+        return pair_of(c.lit, c.level)
+
+    @staticmethod
+    def _key_conf_switch_last_lamp_by_both(c: ConfLamp) -> Any:
+        return pair_of(c.lit, c.level)
+
+    @staticmethod
+    def _key_option_return(c: Result) -> Any:
+        return c.fn
+
+    @staticmethod
+    def _key_option_match(c: Result) -> Any:
+        return pair_of(c.fn, c.nil)
+
+    @staticmethod
+    def _key_option_async(c: Result) -> Any:
+        return c.id
+
+    @staticmethod
+    def _key_result_yield(c: Option) -> Any:
+        return c.id
+
+    @staticmethod
+    def _key_vec_import(c: List) -> Any:
+        return c.class_
+
+    @staticmethod
+    def _key_vec_from(c: List) -> Any:
+        return pair_of(c.class_, c.this)
+
+    @staticmethod
+    def _key_list_is(c: Vec) -> Any:
+        return c.class_
+
+    @staticmethod
+    def _key_conf_writer_new_posts(c: ConfWriterNewPostsConfNewPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_writer_old_posts(c: ConfWriterOldPostsConfNewPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_writer_first_post(c: ConfWriterFirstPostConfNewPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_writer_new_post(c: ConfWriterNewPostConfNewPost) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_writer_as_author(c: ConfPostAuthor) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_writer_as_last_author(c: ConfPostAuthor) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_shelf_labels(c: ConfTag) -> Any:
+        return c.post_id
+
+    @staticmethod
+    def _key_conf_mate_pals(c: ConfMate) -> Any:
+        return c.team
+
+    @staticmethod
+    def _key_conf_old_mate_pals(c: ConfOldMate) -> Any:
+        return c.team
+
+    @staticmethod
+    def _key_conf_token_token_uses(c: ConfTokenUse) -> Any:
+        return c.token
+
+    @staticmethod
+    def _key_conf_token_last_token_use(c: ConfTokenUse) -> Any:
+        return c.token
+
+    @staticmethod
+    def _key_conf_token_part_uses(c: ConfTokenUse) -> Any:
+        return pair_of(c.token, c.part)
+
+    @staticmethod
+    def _key_conf_token_last_part_use(c: ConfTokenUse) -> Any:
+        return pair_of(c.token, c.part)
+
+    @staticmethod
+    def _key_conf_token_use_token_of(c: ConfToken) -> Any:
+        return c.token
+
+    @staticmethod
+    def _key_conf_payer_paid_by_amount(c: ConfPayment) -> Any:
+        return fraction_key(c.amount)
+
+    @staticmethod
+    def _key_conf_payer_paid_by_at(c: ConfPayment) -> Any:
+        return fraction_key(c.at)
+
+    @staticmethod
+    def _key_conf_payer_paid_by_code(c: ConfPayment) -> Any:
+        return c.code
+
+    @staticmethod
+    def _key_conf_payer_paid_by_uid(c: ConfPayment) -> Any:
+        return c.uid
+
+    @staticmethod
+    def _key_conf_payer_paid_by_word(c: ConfPayment) -> Any:
+        return c.word
+
+    @staticmethod
+    def _key_conf_payer_paid_by_exact(c: ConfPayment) -> Any:
+        return c.exact
+
+    @staticmethod
+    def _key_conf_payer_paid_by_amount_and_at(c: ConfPayment) -> Any:
+        return pair_of(fraction_key(c.amount), fraction_key(c.at))
+
+    @staticmethod
+    def _key_conf_payer_paid_by_part_and_word(c: ConfPayment) -> Any:
+        return pair_of(c.part, c.word)
+
+    @staticmethod
+    def _key_conf_payer_last_paid_by_word(c: ConfPayment) -> Any:
+        return c.word
+
+    @staticmethod
+    def _key_conf_payment_payer_by_word(c: ConfPayer) -> Any:
+        return c.word
+
+    @staticmethod
+    def _key_conf_box_owner(c: ConfOwner) -> Any:
+        return c.id
+
+    @staticmethod
+    def _key_conf_box_place(c: ConfPlace) -> Any:
+        return pair_of(c.room, c.spot)
+
+    @staticmethod
+    def _key_conf_box_owner_seal(c: ConfSeal) -> Any:
+        return c.owner_id
+
+    @staticmethod
+    def _key_conf_box_place_seal(c: ConfSeal) -> Any:
+        return pair_of(c.room, c.spot)
+
+    @staticmethod
+    def _key_conf_box_owner_notes(c: ConfNote) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_box_place_lines(c: ConfLine) -> Any:
+        return pair_of(c.order_id, c.line_no)
+
+    @staticmethod
+    def _key_conf_word_uses(c: ConfWordUse) -> Any:
+        return c.word
+
+    @staticmethod
+    def _key_conf_link_user(c: ConfUser) -> Any:
+        return c.name
+
+    @staticmethod
+    def _key_conf_reader_same_note(c: ConfNote) -> Any:
+        return c.id
+
+    @staticmethod
+    def _key_conf_reader_own_note(c: ConfNote) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_reader_own_notes(c: ConfNote) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_conf_rate_uses(c: ConfRateUse) -> Any:
+        return fraction_key(c.rate_k)
+
+    @staticmethod
+    def _key_conf_rate_group_uses(c: ConfRateUse) -> Any:
+        return pair_of(c.g, fraction_key(c.rate_k))
+
+    @staticmethod
+    def _key_conf_rate_last_use(c: ConfRateUse) -> Any:
+        return fraction_key(c.rate_k)
 
     conf_post_tags: Callable[[list[Any]], list[ConfTag]]
     conf_post_author: Callable[[list[Any]], list[ConfUser]]

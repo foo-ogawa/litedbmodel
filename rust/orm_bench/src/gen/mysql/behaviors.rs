@@ -7,6 +7,7 @@ use litedbmodel_runtime::generated::*;
 pub type _RowGroup = litedbmodel_runtime::generated::_RowGroup;
 
 #[rustfmt::skip]
+#[derive(Clone)]
 #[allow(dead_code)]
 pub struct User {
     pub _row: _RowGroup, // "_row"
@@ -19,6 +20,7 @@ pub struct User {
 pub type _ExecOptions = litedbmodel_runtime::generated::_ExecOptions;
 
 #[rustfmt::skip]
+#[derive(Clone)]
 #[allow(dead_code)]
 pub struct Post {
     pub _row: _RowGroup, // "_row"
@@ -40,6 +42,7 @@ pub struct Comment {
 }
 
 #[rustfmt::skip]
+#[derive(Clone)]
 #[allow(dead_code)]
 pub struct TenantUser {
     pub _row: _RowGroup, // "_row"
@@ -53,6 +56,7 @@ pub struct TenantUser {
 type _bc_Pair_int_int = litedbmodel_runtime::generated::_Pair<i64, i64>;
 
 #[rustfmt::skip]
+#[derive(Clone)]
 #[allow(dead_code)]
 pub struct TenantPost {
     pub _row: _RowGroup, // "_row"
@@ -149,250 +153,250 @@ fn bc_leaf_failure(mut error: BehaviorError) -> BehaviorError {
 }
 
 #[rustfmt::skip]
-const _BC_READ_0_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "email", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: true, optional: false, children: &[] }];
+const _BC_READ__DATA_USER_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "email", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_0(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<super::data::User, BehaviorError> {
-    Ok(super::data::User { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("User", "id", "int")), _ => bc_read_failure(bc_json_mismatch("User", "id", "int", r.describe(0), false)) })?, email: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("User", "email", "string", r.describe(1), false))) }, name: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("User", "name", "string", r.describe(2), false))) } })
+fn _bc_read__data_User(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<super::data::User, BehaviorError> {
+    Ok(super::data::User { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("User", "id", "int")), _ => bc_read_failure(bc_json_mismatch("User", "id", "int", r.describe(0))) })?, email: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("User", "email", "string", r.describe(1)))) }, name: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("User", "name", "string", r.describe(2)))) } })
 }
 
 #[rustfmt::skip]
-const _BC_READ_1_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "title", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "content", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "published", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "author_id", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "created_at", kind: "string", nullable: true, optional: false, children: &[] }];
+const _BC_READ__DATA_POST_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "title", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "content", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "published", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "author_id", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "created_at", kind: "string", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_1(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<super::data::Post, BehaviorError> {
-    Ok(super::data::Post { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("Post", "id", "int")), _ => bc_read_failure(bc_json_mismatch("Post", "id", "int", r.describe(0), false)) })?, title: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Post", "title", "string", r.describe(1), false))) }, content: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Post", "content", "string", r.describe(2), false))) }, published: match r.int(3) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Post", "published", "int", r.describe(3), false))) }, author_id: match r.int(4) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Post", "author_id", "int", r.describe(4), false))) }, created_at: match r.text(5) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Post", "created_at", "string", r.describe(5), false))) } })
+fn _bc_read__data_Post(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<super::data::Post, BehaviorError> {
+    Ok(super::data::Post { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("Post", "id", "int")), _ => bc_read_failure(bc_json_mismatch("Post", "id", "int", r.describe(0))) })?, title: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Post", "title", "string", r.describe(1)))) }, content: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Post", "content", "string", r.describe(2)))) }, published: match r.int(3) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Post", "published", "int", r.describe(3)))) }, author_id: match r.int(4) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Post", "author_id", "int", r.describe(4)))) }, created_at: match r.text(5) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Post", "created_at", "string", r.describe(5)))) } })
 }
 
 #[rustfmt::skip]
-const _BC_READ_2_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "body", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "post_id", kind: "int", nullable: true, optional: false, children: &[] }];
+const _BC_READ_COMMENT_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "body", kind: "string", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "post_id", kind: "int", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_2(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<Comment, BehaviorError> {
-    Ok(Comment { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("Comment", "id", "int")), _ => bc_read_failure(bc_json_mismatch("Comment", "id", "int", r.describe(0), false)) })?, body: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Comment", "body", "string", r.describe(1), false))) }, post_id: match r.int(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Comment", "post_id", "int", r.describe(2), false))) } })
+fn _bc_read_Comment(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<Comment, BehaviorError> {
+    Ok(Comment { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("Comment", "id", "int")), _ => bc_read_failure(bc_json_mismatch("Comment", "id", "int", r.describe(0))) })?, body: match r.text(1) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Comment", "body", "string", r.describe(1)))) }, post_id: match r.int(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("Comment", "post_id", "int", r.describe(2)))) } })
 }
 
 #[rustfmt::skip]
-const _BC_READ_3_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "tenant_id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "user_id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: true, optional: false, children: &[] }];
+const _BC_READ__DATA_TENANTUSER_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "tenant_id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "user_id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "name", kind: "string", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_3(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<super::data::TenantUser, BehaviorError> {
-    Ok(super::data::TenantUser { tenant_id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("TenantUser", "tenant_id", "int")), _ => bc_read_failure(bc_json_mismatch("TenantUser", "tenant_id", "int", r.describe(0), false)) })?, user_id: r.int(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("TenantUser", "user_id", "int")), _ => bc_read_failure(bc_json_mismatch("TenantUser", "user_id", "int", r.describe(1), false)) })?, name: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("TenantUser", "name", "string", r.describe(2), false))) } })
+fn _bc_read__data_TenantUser(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<super::data::TenantUser, BehaviorError> {
+    Ok(super::data::TenantUser { tenant_id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("TenantUser", "tenant_id", "int")), _ => bc_read_failure(bc_json_mismatch("TenantUser", "tenant_id", "int", r.describe(0))) })?, user_id: r.int(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("TenantUser", "user_id", "int")), _ => bc_read_failure(bc_json_mismatch("TenantUser", "user_id", "int", r.describe(1))) })?, name: match r.text(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("TenantUser", "name", "string", r.describe(2)))) } })
 }
 
 #[rustfmt::skip]
-const _BC_READ_4_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "tenant_id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "post_id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "user_id", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "title", kind: "string", nullable: true, optional: false, children: &[] }];
+const _BC_READ__DATA_TENANTPOST_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "tenant_id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "post_id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "user_id", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "title", kind: "string", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_4(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<super::data::TenantPost, BehaviorError> {
-    Ok(super::data::TenantPost { tenant_id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("TenantPost", "tenant_id", "int")), _ => bc_read_failure(bc_json_mismatch("TenantPost", "tenant_id", "int", r.describe(0), false)) })?, post_id: r.int(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("TenantPost", "post_id", "int")), _ => bc_read_failure(bc_json_mismatch("TenantPost", "post_id", "int", r.describe(1), false)) })?, user_id: match r.int(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("TenantPost", "user_id", "int", r.describe(2), false))) }, title: match r.text(3) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("TenantPost", "title", "string", r.describe(3), false))) } })
+fn _bc_read__data_TenantPost(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<super::data::TenantPost, BehaviorError> {
+    Ok(super::data::TenantPost { tenant_id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("TenantPost", "tenant_id", "int")), _ => bc_read_failure(bc_json_mismatch("TenantPost", "tenant_id", "int", r.describe(0))) })?, post_id: r.int(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("TenantPost", "post_id", "int")), _ => bc_read_failure(bc_json_mismatch("TenantPost", "post_id", "int", r.describe(1))) })?, user_id: match r.int(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("TenantPost", "user_id", "int", r.describe(2)))) }, title: match r.text(3) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("TenantPost", "title", "string", r.describe(3)))) } })
 }
 
 #[rustfmt::skip]
-const _BC_READ_5_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "tenant_id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "comment_id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "post_id", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "body", kind: "string", nullable: true, optional: false, children: &[] }];
+const _BC_READ_TENANTCOMMENT_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "tenant_id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "comment_id", kind: "int", nullable: false, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "post_id", kind: "int", nullable: true, optional: false, children: &[] }, litedbmodel_runtime::generated::Field { name: "body", kind: "string", nullable: true, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_5(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<TenantComment, BehaviorError> {
-    Ok(TenantComment { tenant_id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("TenantComment", "tenant_id", "int")), _ => bc_read_failure(bc_json_mismatch("TenantComment", "tenant_id", "int", r.describe(0), false)) })?, comment_id: r.int(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("TenantComment", "comment_id", "int")), _ => bc_read_failure(bc_json_mismatch("TenantComment", "comment_id", "int", r.describe(1), false)) })?, post_id: match r.int(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("TenantComment", "post_id", "int", r.describe(2), false))) }, body: match r.text(3) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("TenantComment", "body", "string", r.describe(3), false))) } })
+fn _bc_read_TenantComment(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<TenantComment, BehaviorError> {
+    Ok(TenantComment { tenant_id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("TenantComment", "tenant_id", "int")), _ => bc_read_failure(bc_json_mismatch("TenantComment", "tenant_id", "int", r.describe(0))) })?, comment_id: r.int(1).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("TenantComment", "comment_id", "int")), _ => bc_read_failure(bc_json_mismatch("TenantComment", "comment_id", "int", r.describe(1))) })?, post_id: match r.int(2) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("TenantComment", "post_id", "int", r.describe(2)))) }, body: match r.text(3) { Ok(v) => Some(v), Err(litedbmodel_runtime::generated::State::Missing | litedbmodel_runtime::generated::State::Null) => None, _ => return Err(bc_read_failure(bc_json_mismatch("TenantComment", "body", "string", r.describe(3)))) } })
 }
 
 #[rustfmt::skip]
-const _BC_READ_6_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }];
+const _BC_READ__USERKEY_FIELDS: &[litedbmodel_runtime::generated::Field] = &[litedbmodel_runtime::generated::Field { name: "id", kind: "int", nullable: false, optional: false, children: &[] }];
 
 #[rustfmt::skip]
-fn _bc_read_6(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<_UserKey, BehaviorError> {
-    Ok(_UserKey { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("_UserKey", "id", "int")), _ => bc_read_failure(bc_json_mismatch("_UserKey", "id", "int", r.describe(0), false)) })? })
+fn _bc_read__UserKey(r: &litedbmodel_runtime::generated::Reader<'_>) -> Result<_UserKey, BehaviorError> {
+    Ok(_UserKey { id: r.int(0).map_err(|s| match s { litedbmodel_runtime::generated::State::Missing => bc_read_failure(BehaviorError::missing("_UserKey", "id", "int")), _ => bc_read_failure(bc_json_mismatch("_UserKey", "id", "int", r.describe(0))) })? })
 }
 
 #[rustfmt::skip]
 pub fn findAll(
 ) -> Result<Vec<User>, BehaviorError> {
-    let ex_1 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_3 = litedbmodel_runtime::generated::query::<super::data::User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "User.find:id,email,name", " WHERE ", 29i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_5 = Vec::with_capacity(ex_3.len());
-    for ex_4 in ex_3.into_iter() {
-        ex_5.push(User { id: ex_4.id, email: ex_4.email, name: ex_4.name, _row: ex_1.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::query::<super::data::User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![]; __v }, "User.find:id,email,name", " WHERE ", 29i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_USER_FIELDS, _bc_read__data_User).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(User { id: r.id, email: r.email, name: r.name, _row: none.clone() });
     }
-    let ex_7 = litedbmodel_runtime::generated::joined::<User>(ex_5, "id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_7)
+    let rows = litedbmodel_runtime::generated::joined::<User>(ex_1, "id").map_err(BehaviorError::op_failed)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn filterPaginateSort(
     published: i64,
 ) -> Result<Vec<Post>, BehaviorError> {
-    let ex_9 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_11 = litedbmodel_runtime::generated::query::<super::data::Post>("SELECT * FROM benchmark_posts WHERE published = ? ORDER BY created_at DESC LIMIT 20 OFFSET 10", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(published)]; __v }, "Post.find:id,title,content,published,author_id,created_at", " AND ", 49i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)?;
-    let mut ex_13 = Vec::with_capacity(ex_11.len());
-    for ex_12 in ex_11.into_iter() {
-        ex_13.push(Post { id: ex_12.id, title: ex_12.title, content: ex_12.content, published: ex_12.published, author_id: ex_12.author_id, created_at: ex_12.created_at, _row: ex_9.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::query::<super::data::Post>("SELECT * FROM benchmark_posts WHERE published = ? ORDER BY created_at DESC LIMIT 20 OFFSET 10", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(published)]; __v }, "Post.find:id,title,content,published,author_id,created_at", " AND ", 49i64, 1i64, Option::<_ExecOptions>::None, _BC_READ__DATA_POST_FIELDS, _bc_read__data_Post).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(Post { id: r.id, title: r.title, content: r.content, published: r.published, author_id: r.author_id, created_at: r.created_at, _row: none.clone() });
     }
-    let ex_15 = litedbmodel_runtime::generated::joined::<Post>(ex_13, "author_id,id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_15)
+    let rows = litedbmodel_runtime::generated::joined::<Post>(ex_1, "author_id,id").map_err(BehaviorError::op_failed)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn findFirst(
     name: String,
 ) -> Result<Option<User>, BehaviorError> {
-    let ex_17 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_19 = litedbmodel_runtime::generated::query::<super::data::User>("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(name)]; __v }, "User.findOne:id,email,name", " AND ", 47i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_21 = Vec::with_capacity(ex_19.len());
-    for ex_20 in ex_19.into_iter() {
-        ex_21.push(User { id: ex_20.id, email: ex_20.email, name: ex_20.name, _row: ex_17.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::query::<super::data::User>("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(name)]; __v }, "User.findOne:id,email,name", " AND ", 47i64, 1i64, Option::<_ExecOptions>::None, _BC_READ__DATA_USER_FIELDS, _bc_read__data_User).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(User { id: r.id, email: r.email, name: r.name, _row: none.clone() });
     }
-    let ex_23 = litedbmodel_runtime::generated::joined::<User>(ex_21, "id").map_err(BehaviorError::op_failed)?;
-    let ex_25 = litedbmodel_runtime::generated::first::<User>(ex_23).map_err(BehaviorError::op_failed)?;
-    Ok(ex_25)
+    let rowList = litedbmodel_runtime::generated::joined::<User>(ex_1, "id").map_err(BehaviorError::op_failed)?;
+    let row = litedbmodel_runtime::generated::first::<User>(rowList).map_err(BehaviorError::op_failed)?;
+    Ok(row)
 }
 
 #[rustfmt::skip]
 pub fn findUnique(
     email: String,
 ) -> Result<Option<User>, BehaviorError> {
-    let ex_27 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_29 = litedbmodel_runtime::generated::query::<super::data::User>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email)]; __v }, "User.findOne:id,email,name", " AND ", 45i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_31 = Vec::with_capacity(ex_29.len());
-    for ex_30 in ex_29.into_iter() {
-        ex_31.push(User { id: ex_30.id, email: ex_30.email, name: ex_30.name, _row: ex_27.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::query::<super::data::User>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email)]; __v }, "User.findOne:id,email,name", " AND ", 45i64, 1i64, Option::<_ExecOptions>::None, _BC_READ__DATA_USER_FIELDS, _bc_read__data_User).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(User { id: r.id, email: r.email, name: r.name, _row: none.clone() });
     }
-    let ex_33 = litedbmodel_runtime::generated::joined::<User>(ex_31, "id").map_err(BehaviorError::op_failed)?;
-    let ex_35 = litedbmodel_runtime::generated::first::<User>(ex_33).map_err(BehaviorError::op_failed)?;
-    Ok(ex_35)
+    let rowList = litedbmodel_runtime::generated::joined::<User>(ex_1, "id").map_err(BehaviorError::op_failed)?;
+    let row = litedbmodel_runtime::generated::first::<User>(rowList).map_err(BehaviorError::op_failed)?;
+    Ok(row)
 }
 
 #[rustfmt::skip]
 pub fn nestedFindAll(
     parents: i64,
 ) -> Result<Vec<User>, BehaviorError> {
-    let ex_37 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_39 = litedbmodel_runtime::generated::page_count("LIMIT", parents).map_err(BehaviorError::op_failed)?;
-    let ex_40 = litedbmodel_runtime::generated::query::<super::data::User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_39)]; __v }, "User.find:id,email,name", " WHERE ", 29i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_42 = Vec::with_capacity(ex_40.len());
-    for ex_41 in ex_40.into_iter() {
-        ex_42.push(User { id: ex_41.id, email: ex_41.email, name: ex_41.name, _row: ex_37.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::page_count("LIMIT", parents).map_err(BehaviorError::op_failed)?;
+    let ex_1 = litedbmodel_runtime::generated::query::<super::data::User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_0)]; __v }, "User.find:id,email,name", " WHERE ", 29i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_USER_FIELDS, _bc_read__data_User).map_err(bc_leaf_failure)?;
+    let mut ex_2 = Vec::with_capacity(ex_1.len());
+    for r in ex_1.into_iter() {
+        ex_2.push(User { id: r.id, email: r.email, name: r.name, _row: none.clone() });
     }
-    let ex_44 = litedbmodel_runtime::generated::joined::<User>(ex_42, "id").map_err(BehaviorError::op_failed)?;
-    let mut ex_47 = Vec::with_capacity(ex_44.len());
-    for ex_46 in ex_44.iter() {
-        ex_47.push(Some(ex_46.id));
+    let users = litedbmodel_runtime::generated::joined::<User>(ex_2, "id").map_err(BehaviorError::op_failed)?;
+    let mut postsParentKeys = Vec::with_capacity(users.len());
+    for p_r in users.iter() {
+        postsParentKeys.push(Some(p_r.id));
     }
-    let ex_50 = litedbmodel_runtime::generated::distinct::<i64>(ex_47).map_err(BehaviorError::op_failed)?;
-    let ex_52: Vec<Post> = if ((ex_50).len() as i64) == 0i64 { { let __v: Vec<Post> = vec![]; __v } } else { let ex_53 = litedbmodel_runtime::generated::query::<super::data::Post>("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_50)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)?; let mut ex_55 = Vec::with_capacity(ex_53.len()); for ex_54 in ex_53.into_iter() {     ex_55.push(Post { id: ex_54.id, title: ex_54.title, content: ex_54.content, published: ex_54.published, author_id: ex_54.author_id, created_at: ex_54.created_at, _row: ex_37.clone() }); } litedbmodel_runtime::generated::joined::<Post>(ex_55, "author_id,id").map_err(BehaviorError::op_failed)? };
-    let mut ex_60 = Vec::with_capacity(ex_52.len());
-    for ex_59 in ex_52.iter() {
-        ex_60.push(ex_59.author_id);
+    let postsKeys = litedbmodel_runtime::generated::distinct::<i64>(postsParentKeys).map_err(BehaviorError::op_failed)?;
+    let posts: Vec<Post> = if ((postsKeys).len() as i64) == 0i64 { { let __v: Vec<Post> = vec![]; __v } } else { let ex_5 = litedbmodel_runtime::generated::query::<super::data::Post>("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(postsKeys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_POST_FIELDS, _bc_read__data_Post).map_err(bc_leaf_failure)?; let mut ex_6 = Vec::with_capacity(ex_5.len()); for p_p_r in ex_5.into_iter() {     ex_6.push(Post { id: p_p_r.id, title: p_p_r.title, content: p_p_r.content, published: p_p_r.published, author_id: p_p_r.author_id, created_at: p_p_r.created_at, _row: none.clone() }); } litedbmodel_runtime::generated::joined::<Post>(ex_6, "author_id,id").map_err(BehaviorError::op_failed)? };
+    let mut ex_9 = Vec::with_capacity(posts.len());
+    for p_p_p_r in posts.iter() {
+        ex_9.push(p_p_p_r.author_id);
     }
-    let ex_62 = litedbmodel_runtime::generated::loaded_many::<User, Post, i64>(ex_44, "posts", ex_52, ex_60).map_err(BehaviorError::op_failed)?;
-    Ok(ex_62)
+    let usersWithPosts = litedbmodel_runtime::generated::loaded_many::<User, Post, i64>(users, "posts", posts, ex_9).map_err(BehaviorError::op_failed)?;
+    Ok(usersWithPosts)
 }
 
 #[rustfmt::skip]
 pub fn nestedFindFirst(
     name: String,
 ) -> Result<Option<User>, BehaviorError> {
-    let ex_64 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_66 = litedbmodel_runtime::generated::query::<super::data::User>("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(name)]; __v }, "User.findOne:id,email,name", " AND ", 47i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_68 = Vec::with_capacity(ex_66.len());
-    for ex_67 in ex_66.into_iter() {
-        ex_68.push(User { id: ex_67.id, email: ex_67.email, name: ex_67.name, _row: ex_64.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::query::<super::data::User>("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(name)]; __v }, "User.findOne:id,email,name", " AND ", 47i64, 1i64, Option::<_ExecOptions>::None, _BC_READ__DATA_USER_FIELDS, _bc_read__data_User).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(User { id: r.id, email: r.email, name: r.name, _row: none.clone() });
     }
-    let ex_70 = litedbmodel_runtime::generated::joined::<User>(ex_68, "id").map_err(BehaviorError::op_failed)?;
-    let ex_72 = litedbmodel_runtime::generated::first::<User>(ex_70).map_err(BehaviorError::op_failed)?;
-    let ex_80: Vec<Post> = match (ex_72).as_ref() { Some(_ex_74) => { let ex_75 = litedbmodel_runtime::generated::query::<super::data::Post>("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from((*_ex_74).id)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)?; let mut ex_77 = Vec::with_capacity(ex_75.len()); for ex_76 in ex_75.into_iter() {     ex_77.push(Post { id: ex_76.id, title: ex_76.title, content: ex_76.content, published: ex_76.published, author_id: ex_76.author_id, created_at: ex_76.created_at, _row: ex_64.clone() }); } litedbmodel_runtime::generated::joined::<Post>(ex_77, "author_id,id").map_err(BehaviorError::op_failed)? }, None => { { let __v: Vec<Post> = vec![]; __v } } };
-    let ex_84: Option<User> = match (ex_72).as_ref() { Some(_ex_82) => { let ex_83 = litedbmodel_runtime::generated::loaded_one::<User, Post>((*_ex_82).clone(), "posts", ex_80).map_err(BehaviorError::op_failed)?; Some(ex_83) }, None => { Option::<User>::None } };
-    Ok(ex_84)
+    let userList = litedbmodel_runtime::generated::joined::<User>(ex_1, "id").map_err(BehaviorError::op_failed)?;
+    let userRow = litedbmodel_runtime::generated::first::<User>(userList).map_err(BehaviorError::op_failed)?;
+    let posts: Vec<Post> = match (userRow).as_ref() { Some(_ex_3) => { let ex_4 = litedbmodel_runtime::generated::query::<super::data::Post>("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(_ex_3.id)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_POST_FIELDS, _bc_read__data_Post).map_err(bc_leaf_failure)?; let mut ex_5 = Vec::with_capacity(ex_4.len()); for p_r in ex_4.into_iter() {     ex_5.push(Post { id: p_r.id, title: p_r.title, content: p_r.content, published: p_r.published, author_id: p_r.author_id, created_at: p_r.created_at, _row: none.clone() }); } litedbmodel_runtime::generated::joined::<Post>(ex_5, "author_id,id").map_err(BehaviorError::op_failed)? }, None => { { let __v: Vec<Post> = vec![]; __v } } };
+    let userRowLoaded: Option<User> = match (userRow).as_ref() { Some(_ex_8) => { let ex_9 = litedbmodel_runtime::generated::loaded_one::<User, Post>((*_ex_8).clone(), "posts", posts).map_err(BehaviorError::op_failed)?; Some(ex_9) }, None => { Option::<User>::None } };
+    Ok(userRowLoaded)
 }
 
 #[rustfmt::skip]
 pub fn nestedFindUnique(
     email: String,
 ) -> Result<Option<User>, BehaviorError> {
-    let ex_86 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_88 = litedbmodel_runtime::generated::query::<super::data::User>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email)]; __v }, "User.findOne:id,email,name", " AND ", 45i64, 1i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_90 = Vec::with_capacity(ex_88.len());
-    for ex_89 in ex_88.into_iter() {
-        ex_90.push(User { id: ex_89.id, email: ex_89.email, name: ex_89.name, _row: ex_86.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::query::<super::data::User>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email)]; __v }, "User.findOne:id,email,name", " AND ", 45i64, 1i64, Option::<_ExecOptions>::None, _BC_READ__DATA_USER_FIELDS, _bc_read__data_User).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(User { id: r.id, email: r.email, name: r.name, _row: none.clone() });
     }
-    let ex_92 = litedbmodel_runtime::generated::joined::<User>(ex_90, "id").map_err(BehaviorError::op_failed)?;
-    let ex_94 = litedbmodel_runtime::generated::first::<User>(ex_92).map_err(BehaviorError::op_failed)?;
-    let ex_102: Vec<Post> = match (ex_94).as_ref() { Some(_ex_96) => { let ex_97 = litedbmodel_runtime::generated::query::<super::data::Post>("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from((*_ex_96).id)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)?; let mut ex_99 = Vec::with_capacity(ex_97.len()); for ex_98 in ex_97.into_iter() {     ex_99.push(Post { id: ex_98.id, title: ex_98.title, content: ex_98.content, published: ex_98.published, author_id: ex_98.author_id, created_at: ex_98.created_at, _row: ex_86.clone() }); } litedbmodel_runtime::generated::joined::<Post>(ex_99, "author_id,id").map_err(BehaviorError::op_failed)? }, None => { { let __v: Vec<Post> = vec![]; __v } } };
-    let ex_106: Option<User> = match (ex_94).as_ref() { Some(_ex_104) => { let ex_105 = litedbmodel_runtime::generated::loaded_one::<User, Post>((*_ex_104).clone(), "posts", ex_102).map_err(BehaviorError::op_failed)?; Some(ex_105) }, None => { Option::<User>::None } };
-    Ok(ex_106)
+    let userList = litedbmodel_runtime::generated::joined::<User>(ex_1, "id").map_err(BehaviorError::op_failed)?;
+    let userRow = litedbmodel_runtime::generated::first::<User>(userList).map_err(BehaviorError::op_failed)?;
+    let posts: Vec<Post> = match (userRow).as_ref() { Some(_ex_3) => { let ex_4 = litedbmodel_runtime::generated::query::<super::data::Post>("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(_ex_3.id)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_POST_FIELDS, _bc_read__data_Post).map_err(bc_leaf_failure)?; let mut ex_5 = Vec::with_capacity(ex_4.len()); for p_r in ex_4.into_iter() {     ex_5.push(Post { id: p_r.id, title: p_r.title, content: p_r.content, published: p_r.published, author_id: p_r.author_id, created_at: p_r.created_at, _row: none.clone() }); } litedbmodel_runtime::generated::joined::<Post>(ex_5, "author_id,id").map_err(BehaviorError::op_failed)? }, None => { { let __v: Vec<Post> = vec![]; __v } } };
+    let userRowLoaded: Option<User> = match (userRow).as_ref() { Some(_ex_8) => { let ex_9 = litedbmodel_runtime::generated::loaded_one::<User, Post>((*_ex_8).clone(), "posts", posts).map_err(BehaviorError::op_failed)?; Some(ex_9) }, None => { Option::<User>::None } };
+    Ok(userRowLoaded)
 }
 
 #[rustfmt::skip]
 pub fn nestedRelations(
     parents: i64,
 ) -> Result<Vec<User>, BehaviorError> {
-    let ex_108 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_110 = litedbmodel_runtime::generated::page_count("LIMIT", parents).map_err(BehaviorError::op_failed)?;
-    let ex_111 = litedbmodel_runtime::generated::query::<super::data::User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_110)]; __v }, "User.find:id,email,name", " WHERE ", 29i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_113 = Vec::with_capacity(ex_111.len());
-    for ex_112 in ex_111.into_iter() {
-        ex_113.push(User { id: ex_112.id, email: ex_112.email, name: ex_112.name, _row: ex_108.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::page_count("LIMIT", parents).map_err(BehaviorError::op_failed)?;
+    let ex_1 = litedbmodel_runtime::generated::query::<super::data::User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_0)]; __v }, "User.find:id,email,name", " WHERE ", 29i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_USER_FIELDS, _bc_read__data_User).map_err(bc_leaf_failure)?;
+    let mut ex_2 = Vec::with_capacity(ex_1.len());
+    for r in ex_1.into_iter() {
+        ex_2.push(User { id: r.id, email: r.email, name: r.name, _row: none.clone() });
     }
-    let ex_115 = litedbmodel_runtime::generated::joined::<User>(ex_113, "id").map_err(BehaviorError::op_failed)?;
-    let mut ex_118 = Vec::with_capacity(ex_115.len());
-    for ex_117 in ex_115.iter() {
-        ex_118.push(Some(ex_117.id));
+    let users = litedbmodel_runtime::generated::joined::<User>(ex_2, "id").map_err(BehaviorError::op_failed)?;
+    let mut postsParentKeys = Vec::with_capacity(users.len());
+    for p_r in users.iter() {
+        postsParentKeys.push(Some(p_r.id));
     }
-    let ex_121 = litedbmodel_runtime::generated::distinct::<i64>(ex_118).map_err(BehaviorError::op_failed)?;
-    let ex_123: Vec<Post> = if ((ex_121).len() as i64) == 0i64 { { let __v: Vec<Post> = vec![]; __v } } else { let ex_124 = litedbmodel_runtime::generated::query::<super::data::Post>("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_121)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)?; let mut ex_126 = Vec::with_capacity(ex_124.len()); for ex_125 in ex_124.into_iter() {     ex_126.push(Post { id: ex_125.id, title: ex_125.title, content: ex_125.content, published: ex_125.published, author_id: ex_125.author_id, created_at: ex_125.created_at, _row: ex_108.clone() }); } litedbmodel_runtime::generated::joined::<Post>(ex_126, "author_id,id").map_err(BehaviorError::op_failed)? };
-    let mut ex_131 = Vec::with_capacity(ex_123.len());
-    for ex_130 in ex_123.iter() {
-        ex_131.push(Some(ex_130.id));
+    let postsKeys = litedbmodel_runtime::generated::distinct::<i64>(postsParentKeys).map_err(BehaviorError::op_failed)?;
+    let posts: Vec<Post> = if ((postsKeys).len() as i64) == 0i64 { { let __v: Vec<Post> = vec![]; __v } } else { let ex_5 = litedbmodel_runtime::generated::query::<super::data::Post>("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(postsKeys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_POST_FIELDS, _bc_read__data_Post).map_err(bc_leaf_failure)?; let mut ex_6 = Vec::with_capacity(ex_5.len()); for p_p_r in ex_5.into_iter() {     ex_6.push(Post { id: p_p_r.id, title: p_p_r.title, content: p_p_r.content, published: p_p_r.published, author_id: p_p_r.author_id, created_at: p_p_r.created_at, _row: none.clone() }); } litedbmodel_runtime::generated::joined::<Post>(ex_6, "author_id,id").map_err(BehaviorError::op_failed)? };
+    let mut commentsParentKeys = Vec::with_capacity(posts.len());
+    for p_p_p_r in posts.iter() {
+        commentsParentKeys.push(Some(p_p_p_r.id));
     }
-    let ex_134 = litedbmodel_runtime::generated::distinct::<i64>(ex_131).map_err(BehaviorError::op_failed)?;
-    let ex_136: Vec<Comment> = if ((ex_134).len() as i64) == 0i64 { { let __v: Vec<Comment> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<Comment>("/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_134)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_2_FIELDS, _bc_read_2).map_err(bc_leaf_failure)? };
-    let mut ex_140 = Vec::with_capacity(ex_136.len());
-    for ex_139 in ex_136.iter() {
-        ex_140.push(ex_139.post_id);
+    let commentsKeys = litedbmodel_runtime::generated::distinct::<i64>(commentsParentKeys).map_err(BehaviorError::op_failed)?;
+    let comments: Vec<Comment> = if ((commentsKeys).len() as i64) == 0i64 { { let __v: Vec<Comment> = vec![]; __v } } else { litedbmodel_runtime::generated::query::<Comment>("/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(commentsKeys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_COMMENT_FIELDS, _bc_read_Comment).map_err(bc_leaf_failure)? };
+    let mut ex_11 = Vec::with_capacity(comments.len());
+    for p_p_p_p_r in comments.iter() {
+        ex_11.push(p_p_p_p_r.post_id);
     }
-    let ex_142 = litedbmodel_runtime::generated::loaded_many::<Post, Comment, i64>(ex_123, "comments", ex_136, ex_140).map_err(BehaviorError::op_failed)?;
-    let mut ex_145 = Vec::with_capacity(ex_142.len());
-    for ex_144 in ex_142.iter() {
-        ex_145.push(ex_144.author_id);
+    let postsWithComments = litedbmodel_runtime::generated::loaded_many::<Post, Comment, i64>(posts, "comments", comments, ex_11).map_err(BehaviorError::op_failed)?;
+    let mut ex_13 = Vec::with_capacity(postsWithComments.len());
+    for p_p_p_p_p_r in postsWithComments.iter() {
+        ex_13.push(p_p_p_p_p_r.author_id);
     }
-    let ex_147 = litedbmodel_runtime::generated::loaded_many::<User, Post, i64>(ex_115, "posts", ex_142, ex_145).map_err(BehaviorError::op_failed)?;
-    Ok(ex_147)
+    let usersWithPosts = litedbmodel_runtime::generated::loaded_many::<User, Post, i64>(users, "posts", postsWithComments, ex_13).map_err(BehaviorError::op_failed)?;
+    Ok(usersWithPosts)
 }
 
 #[rustfmt::skip]
 pub fn compositeRelations(
     parents: i64,
 ) -> Result<Vec<TenantUser>, BehaviorError> {
-    let ex_149 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_151 = litedbmodel_runtime::generated::page_count("LIMIT", parents).map_err(BehaviorError::op_failed)?;
-    let ex_152 = litedbmodel_runtime::generated::query::<super::data::TenantUser>("SELECT * FROM benchmark_tenant_users ORDER BY user_id ASC LIMIT ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_151)]; __v }, "TenantUser.find:tenant_id,user_id,name", " WHERE ", 36i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_3_FIELDS, _bc_read_3).map_err(bc_leaf_failure)?;
-    let mut ex_154 = Vec::with_capacity(ex_152.len());
-    for ex_153 in ex_152.into_iter() {
-        ex_154.push(TenantUser { tenant_id: ex_153.tenant_id, user_id: ex_153.user_id, name: ex_153.name, _row: ex_149.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::page_count("LIMIT", parents).map_err(BehaviorError::op_failed)?;
+    let ex_1 = litedbmodel_runtime::generated::query::<super::data::TenantUser>("SELECT * FROM benchmark_tenant_users ORDER BY user_id ASC LIMIT ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_0)]; __v }, "TenantUser.find:tenant_id,user_id,name", " WHERE ", 36i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_TENANTUSER_FIELDS, _bc_read__data_TenantUser).map_err(bc_leaf_failure)?;
+    let mut ex_2 = Vec::with_capacity(ex_1.len());
+    for r in ex_1.into_iter() {
+        ex_2.push(TenantUser { tenant_id: r.tenant_id, user_id: r.user_id, name: r.name, _row: none.clone() });
     }
-    let ex_156 = litedbmodel_runtime::generated::joined::<TenantUser>(ex_154, "tenant_id,user_id").map_err(BehaviorError::op_failed)?;
-    let mut ex_159 = Vec::with_capacity(ex_156.len());
-    for ex_158 in ex_156.iter() {
-        ex_159.push(Some(_bc_Pair_int_int { a: ex_158.tenant_id, b: ex_158.user_id }));
+    let users = litedbmodel_runtime::generated::joined::<TenantUser>(ex_2, "tenant_id,user_id").map_err(BehaviorError::op_failed)?;
+    let mut postsParentKeys = Vec::with_capacity(users.len());
+    for p_r in users.iter() {
+        postsParentKeys.push(Some(_bc_Pair_int_int { a: p_r.tenant_id, b: p_r.user_id }));
     }
-    let ex_162 = litedbmodel_runtime::generated::distinct::<_bc_Pair_int_int>(ex_159).map_err(BehaviorError::op_failed)?;
-    let ex_164: Vec<TenantPost> = if ((ex_162).len() as i64) == 0i64 { { let __v: Vec<TenantPost> = vec![]; __v } } else { let ex_165 = litedbmodel_runtime::generated::firsts::<i64, i64>(ex_162.clone()).map_err(BehaviorError::op_failed)?; let ex_166 = litedbmodel_runtime::generated::seconds::<i64, i64>(ex_162.clone()).map_err(BehaviorError::op_failed)?; let ex_167 = litedbmodel_runtime::generated::query::<super::data::TenantPost>("/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_165), litedbmodel_runtime::generated::Param::from(ex_166)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_4_FIELDS, _bc_read_4).map_err(bc_leaf_failure)?; let mut ex_169 = Vec::with_capacity(ex_167.len()); for ex_168 in ex_167.into_iter() {     ex_169.push(TenantPost { tenant_id: ex_168.tenant_id, post_id: ex_168.post_id, user_id: ex_168.user_id, title: ex_168.title, _row: ex_149.clone() }); } litedbmodel_runtime::generated::joined::<TenantPost>(ex_169, "tenant_id,post_id").map_err(BehaviorError::op_failed)? };
-    let mut ex_174 = Vec::with_capacity(ex_164.len());
-    for ex_173 in ex_164.iter() {
-        ex_174.push(Some(_bc_Pair_int_int { a: ex_173.tenant_id, b: ex_173.post_id }));
+    let postsKeys = litedbmodel_runtime::generated::distinct::<_bc_Pair_int_int>(postsParentKeys).map_err(BehaviorError::op_failed)?;
+    let posts: Vec<TenantPost> = if ((postsKeys).len() as i64) == 0i64 { { let __v: Vec<TenantPost> = vec![]; __v } } else { let ex_5 = litedbmodel_runtime::generated::firsts::<i64, i64>(postsKeys.clone()).map_err(BehaviorError::op_failed)?; let ex_6 = litedbmodel_runtime::generated::seconds::<i64, i64>(postsKeys.clone()).map_err(BehaviorError::op_failed)?; let ex_7 = litedbmodel_runtime::generated::query::<super::data::TenantPost>("/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_5), litedbmodel_runtime::generated::Param::from(ex_6)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_TENANTPOST_FIELDS, _bc_read__data_TenantPost).map_err(bc_leaf_failure)?; let mut ex_8 = Vec::with_capacity(ex_7.len()); for p_p_r in ex_7.into_iter() {     ex_8.push(TenantPost { tenant_id: p_p_r.tenant_id, post_id: p_p_r.post_id, user_id: p_p_r.user_id, title: p_p_r.title, _row: none.clone() }); } litedbmodel_runtime::generated::joined::<TenantPost>(ex_8, "tenant_id,post_id").map_err(BehaviorError::op_failed)? };
+    let mut commentsParentKeys = Vec::with_capacity(posts.len());
+    for p_p_p_r in posts.iter() {
+        commentsParentKeys.push(Some(_bc_Pair_int_int { a: p_p_p_r.tenant_id, b: p_p_p_r.post_id }));
     }
-    let ex_177 = litedbmodel_runtime::generated::distinct::<_bc_Pair_int_int>(ex_174).map_err(BehaviorError::op_failed)?;
-    let ex_179: Vec<TenantComment> = if ((ex_177).len() as i64) == 0i64 { { let __v: Vec<TenantComment> = vec![]; __v } } else { let ex_180 = litedbmodel_runtime::generated::firsts::<i64, i64>(ex_177.clone()).map_err(BehaviorError::op_failed)?; let ex_181 = litedbmodel_runtime::generated::seconds::<i64, i64>(ex_177.clone()).map_err(BehaviorError::op_failed)?; litedbmodel_runtime::generated::query::<TenantComment>("/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_180), litedbmodel_runtime::generated::Param::from(ex_181)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_5_FIELDS, _bc_read_5).map_err(bc_leaf_failure)? };
-    let mut ex_185 = Vec::with_capacity(ex_179.len());
-    for ex_184 in ex_179.iter() {
-        ex_185.push(match (ex_184.post_id).as_ref() { Some(_ex_186) => { Some(_bc_Pair_int_int { a: ex_184.tenant_id, b: (*_ex_186) }) }, None => { Option::<_bc_Pair_int_int>::None } });
+    let commentsKeys = litedbmodel_runtime::generated::distinct::<_bc_Pair_int_int>(commentsParentKeys).map_err(BehaviorError::op_failed)?;
+    let comments: Vec<TenantComment> = if ((commentsKeys).len() as i64) == 0i64 { { let __v: Vec<TenantComment> = vec![]; __v } } else { let ex_12 = litedbmodel_runtime::generated::firsts::<i64, i64>(commentsKeys.clone()).map_err(BehaviorError::op_failed)?; let ex_13 = litedbmodel_runtime::generated::seconds::<i64, i64>(commentsKeys.clone()).map_err(BehaviorError::op_failed)?; litedbmodel_runtime::generated::query::<TenantComment>("/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_12), litedbmodel_runtime::generated::Param::from(ex_13)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_TENANTCOMMENT_FIELDS, _bc_read_TenantComment).map_err(bc_leaf_failure)? };
+    let mut ex_15 = Vec::with_capacity(comments.len());
+    for p_p_p_p_r in comments.iter() {
+        ex_15.push(match (p_p_p_p_r.post_id).as_ref() { Some(_ex_16) => { Some(_bc_Pair_int_int { a: p_p_p_p_r.tenant_id, b: (*_ex_16) }) }, None => { Option::<_bc_Pair_int_int>::None } });
     }
-    let ex_188 = litedbmodel_runtime::generated::loaded_many::<TenantPost, TenantComment, _bc_Pair_int_int>(ex_164, "comments", ex_179, ex_185).map_err(BehaviorError::op_failed)?;
-    let mut ex_191 = Vec::with_capacity(ex_188.len());
-    for ex_190 in ex_188.iter() {
-        ex_191.push(match (ex_190.user_id).as_ref() { Some(_ex_192) => { Some(_bc_Pair_int_int { a: ex_190.tenant_id, b: (*_ex_192) }) }, None => { Option::<_bc_Pair_int_int>::None } });
+    let postsWithComments = litedbmodel_runtime::generated::loaded_many::<TenantPost, TenantComment, _bc_Pair_int_int>(posts, "comments", comments, ex_15).map_err(BehaviorError::op_failed)?;
+    let mut ex_18 = Vec::with_capacity(postsWithComments.len());
+    for p_p_p_p_p_r in postsWithComments.iter() {
+        ex_18.push(match (p_p_p_p_p_r.user_id).as_ref() { Some(_ex_19) => { Some(_bc_Pair_int_int { a: p_p_p_p_p_r.tenant_id, b: (*_ex_19) }) }, None => { Option::<_bc_Pair_int_int>::None } });
     }
-    let ex_194 = litedbmodel_runtime::generated::loaded_many::<TenantUser, TenantPost, _bc_Pair_int_int>(ex_156, "posts", ex_188, ex_191).map_err(BehaviorError::op_failed)?;
-    Ok(ex_194)
+    let usersWithPosts = litedbmodel_runtime::generated::loaded_many::<TenantUser, TenantPost, _bc_Pair_int_int>(users, "posts", postsWithComments, ex_18).map_err(BehaviorError::op_failed)?;
+    Ok(usersWithPosts)
 }
 
 #[rustfmt::skip]
@@ -418,12 +422,12 @@ pub fn upsert(
     email: String,
     name: String,
 ) -> Result<UserPkeyResult, BehaviorError> {
-    let ex_196 = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email.clone()), litedbmodel_runtime::generated::Param::from(name)]; __v }, Some(_WrittenKeys { idColumn: "".to_string(), before: Option::<_KeyRead>::None, after: Some(_KeyRead { sql: "SELECT id FROM benchmark_users WHERE email = ?".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email.clone())]; __v }, tail: " ORDER BY id".to_string() }), anchorSql: "".to_string(), counted: false, skipsDuplicate: false, duplicates: Option::<_KeyRead>::None }), "User.create:id,email,name;email!0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_6_FIELDS, _bc_read_6).map_err(bc_leaf_failure)?;
-    let mut ex_198 = Vec::with_capacity(ex_196.len());
-    for ex_197 in ex_196.into_iter() {
-        ex_198.push({ let __v: Vec<i64> = vec![ex_197.id]; __v });
+    let written = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email.clone()), litedbmodel_runtime::generated::Param::from(name)]; __v }, Some(_WrittenKeys { idColumn: "".to_string(), before: Option::<_KeyRead>::None, after: Some(_KeyRead { sql: "SELECT id FROM benchmark_users WHERE email = ?".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email.clone())]; __v }, tail: " ORDER BY id".to_string() }), anchorSql: "".to_string(), counted: false, skipsDuplicate: false, duplicates: Option::<_KeyRead>::None }), "User.create:id,email,name;email!0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__USERKEY_FIELDS, _bc_read__UserKey).map_err(bc_leaf_failure)?;
+    let mut ex_0 = Vec::with_capacity(written.len());
+    for r in written.into_iter() {
+        ex_0.push({ let __v: Vec<i64> = vec![r.id]; __v });
     }
-    Ok(UserPkeyResult { key: { let __v: Vec<String> = vec!["id".to_string()]; __v }, values: ex_198 })
+    Ok(UserPkeyResult { key: { let __v: Vec<String> = vec!["id".to_string()]; __v }, values: ex_0 })
 }
 
 #[rustfmt::skip]
@@ -465,14 +469,14 @@ pub fn nestedCreate(
     name: String,
     title: String,
 ) -> Result<UserPkeyResult, BehaviorError> {
-    let ex_201 = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email), litedbmodel_runtime::generated::Param::from(name)]; __v }, Some(_WrittenKeys { idColumn: "id".to_string(), before: Option::<_KeyRead>::None, after: Option::<_KeyRead>::None, anchorSql: "".to_string(), counted: false, skipsDuplicate: false, duplicates: Option::<_KeyRead>::None }), "User.create:id,email,name;email=0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_6_FIELDS, _bc_read_6).map_err(bc_leaf_failure)?;
-    let ex_203 = litedbmodel_runtime::generated::one::<_UserKey>(ex_201.clone()).map_err(BehaviorError::op_failed)?;
-    litedbmodel_runtime::generated::write_sql("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_203.id), litedbmodel_runtime::generated::Param::from(title)]; __v }, "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
-    let mut ex_205 = Vec::with_capacity(ex_201.len());
-    for ex_204 in ex_201.into_iter() {
-        ex_205.push({ let __v: Vec<i64> = vec![ex_204.id]; __v });
+    let created = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email), litedbmodel_runtime::generated::Param::from(name)]; __v }, Some(_WrittenKeys { idColumn: "id".to_string(), before: Option::<_KeyRead>::None, after: Option::<_KeyRead>::None, anchorSql: "".to_string(), counted: false, skipsDuplicate: false, duplicates: Option::<_KeyRead>::None }), "User.create:id,email,name;email=0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__USERKEY_FIELDS, _bc_read__UserKey).map_err(bc_leaf_failure)?;
+    let createdRow = litedbmodel_runtime::generated::one::<_UserKey>(created.clone()).map_err(BehaviorError::op_failed)?;
+    litedbmodel_runtime::generated::write_sql("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(createdRow.id), litedbmodel_runtime::generated::Param::from(title)]; __v }, "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
+    let mut ex_0 = Vec::with_capacity(created.len());
+    for r in created.into_iter() {
+        ex_0.push({ let __v: Vec<i64> = vec![r.id]; __v });
     }
-    Ok(UserPkeyResult { key: { let __v: Vec<String> = vec!["id".to_string()]; __v }, values: ex_205 })
+    Ok(UserPkeyResult { key: { let __v: Vec<String> = vec!["id".to_string()]; __v }, values: ex_0 })
 }
 
 #[rustfmt::skip]
@@ -481,14 +485,14 @@ pub fn nestedUpsert(
     name: String,
     title: String,
 ) -> Result<UserPkeyResult, BehaviorError> {
-    let ex_208 = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email.clone()), litedbmodel_runtime::generated::Param::from(name)]; __v }, Some(_WrittenKeys { idColumn: "".to_string(), before: Option::<_KeyRead>::None, after: Some(_KeyRead { sql: "SELECT id FROM benchmark_users WHERE email = ?".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email.clone())]; __v }, tail: " ORDER BY id".to_string() }), anchorSql: "".to_string(), counted: false, skipsDuplicate: false, duplicates: Option::<_KeyRead>::None }), "User.create:id,email,name;email!0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_6_FIELDS, _bc_read_6).map_err(bc_leaf_failure)?;
-    let ex_210 = litedbmodel_runtime::generated::one::<_UserKey>(ex_208.clone()).map_err(BehaviorError::op_failed)?;
-    litedbmodel_runtime::generated::write_sql("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_210.id), litedbmodel_runtime::generated::Param::from(title)]; __v }, "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
-    let mut ex_212 = Vec::with_capacity(ex_208.len());
-    for ex_211 in ex_208.into_iter() {
-        ex_212.push({ let __v: Vec<i64> = vec![ex_211.id]; __v });
+    let upserted = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email.clone()), litedbmodel_runtime::generated::Param::from(name)]; __v }, Some(_WrittenKeys { idColumn: "".to_string(), before: Option::<_KeyRead>::None, after: Some(_KeyRead { sql: "SELECT id FROM benchmark_users WHERE email = ?".to_string(), params: { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email.clone())]; __v }, tail: " ORDER BY id".to_string() }), anchorSql: "".to_string(), counted: false, skipsDuplicate: false, duplicates: Option::<_KeyRead>::None }), "User.create:id,email,name;email!0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__USERKEY_FIELDS, _bc_read__UserKey).map_err(bc_leaf_failure)?;
+    let upsertedRow = litedbmodel_runtime::generated::one::<_UserKey>(upserted.clone()).map_err(BehaviorError::op_failed)?;
+    litedbmodel_runtime::generated::write_sql("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(upsertedRow.id), litedbmodel_runtime::generated::Param::from(title)]; __v }, "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", 0i64, 0i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
+    let mut ex_0 = Vec::with_capacity(upserted.len());
+    for r in upserted.into_iter() {
+        ex_0.push({ let __v: Vec<i64> = vec![r.id]; __v });
     }
-    Ok(UserPkeyResult { key: { let __v: Vec<String> = vec!["id".to_string()]; __v }, values: ex_212 })
+    Ok(UserPkeyResult { key: { let __v: Vec<String> = vec!["id".to_string()]; __v }, values: ex_0 })
 }
 
 #[rustfmt::skip]
@@ -507,85 +511,81 @@ pub fn delete(
     email: String,
     name: String,
 ) -> Result<UserPkeyResult, BehaviorError> {
-    let ex_215 = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email), litedbmodel_runtime::generated::Param::from(name)]; __v }, Some(_WrittenKeys { idColumn: "id".to_string(), before: Option::<_KeyRead>::None, after: Option::<_KeyRead>::None, anchorSql: "".to_string(), counted: false, skipsDuplicate: false, duplicates: Option::<_KeyRead>::None }), "User.create:id,email,name;email=0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_6_FIELDS, _bc_read_6).map_err(bc_leaf_failure)?;
-    let ex_217 = litedbmodel_runtime::generated::one::<_UserKey>(ex_215.clone()).map_err(BehaviorError::op_failed)?;
-    litedbmodel_runtime::generated::write_sql("DELETE FROM benchmark_users WHERE id = ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_217.id)]; __v }, "User.delete:id,email,name", " AND ", 40i64, 1i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
-    let mut ex_219 = Vec::with_capacity(ex_215.len());
-    for ex_218 in ex_215.into_iter() {
-        ex_219.push({ let __v: Vec<i64> = vec![ex_218.id]; __v });
+    let created = litedbmodel_runtime::generated::write_returning::<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(email), litedbmodel_runtime::generated::Param::from(name)]; __v }, Some(_WrittenKeys { idColumn: "id".to_string(), before: Option::<_KeyRead>::None, after: Option::<_KeyRead>::None, anchorSql: "".to_string(), counted: false, skipsDuplicate: false, duplicates: Option::<_KeyRead>::None }), "User.create:id,email,name;email=0,name=1", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__USERKEY_FIELDS, _bc_read__UserKey).map_err(bc_leaf_failure)?;
+    let createdRow = litedbmodel_runtime::generated::one::<_UserKey>(created.clone()).map_err(BehaviorError::op_failed)?;
+    litedbmodel_runtime::generated::write_sql("DELETE FROM benchmark_users WHERE id = ?", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(createdRow.id)]; __v }, "User.delete:id,email,name", " AND ", 40i64, 1i64, Option::<_ExecOptions>::None).map_err(BehaviorError::op_failed)?;
+    let mut ex_0 = Vec::with_capacity(created.len());
+    for r in created.into_iter() {
+        ex_0.push({ let __v: Vec<i64> = vec![r.id]; __v });
     }
-    Ok(UserPkeyResult { key: { let __v: Vec<String> = vec!["id".to_string()]; __v }, values: ex_219 })
+    Ok(UserPkeyResult { key: { let __v: Vec<String> = vec!["id".to_string()]; __v }, values: ex_0 })
 }
 
 #[rustfmt::skip]
 pub fn _userPosts(
     keys: Vec<i64>,
 ) -> Result<Vec<Post>, BehaviorError> {
-    let ex_222 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_224 = litedbmodel_runtime::generated::query::<super::data::Post>("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_1_FIELDS, _bc_read_1).map_err(bc_leaf_failure)?;
-    let mut ex_226 = Vec::with_capacity(ex_224.len());
-    for ex_225 in ex_224.into_iter() {
-        ex_226.push(Post { id: ex_225.id, title: ex_225.title, content: ex_225.content, published: ex_225.published, author_id: ex_225.author_id, created_at: ex_225.created_at, _row: ex_222.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::query::<super::data::Post>("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_POST_FIELDS, _bc_read__data_Post).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(Post { id: r.id, title: r.title, content: r.content, published: r.published, author_id: r.author_id, created_at: r.created_at, _row: none.clone() });
     }
-    let ex_228 = litedbmodel_runtime::generated::joined::<Post>(ex_226, "author_id,id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_228)
+    let rows = litedbmodel_runtime::generated::joined::<Post>(ex_1, "author_id,id").map_err(BehaviorError::op_failed)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn _postAuthor(
     keys: Vec<i64>,
 ) -> Result<Vec<User>, BehaviorError> {
-    let ex_230 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_232 = litedbmodel_runtime::generated::query::<super::data::User>("/*v*/SELECT * FROM benchmark_users WHERE id IN (/*[*/?/*]*/)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_0_FIELDS, _bc_read_0).map_err(bc_leaf_failure)?;
-    let mut ex_234 = Vec::with_capacity(ex_232.len());
-    for ex_233 in ex_232.into_iter() {
-        ex_234.push(User { id: ex_233.id, email: ex_233.email, name: ex_233.name, _row: ex_230.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::query::<super::data::User>("/*v*/SELECT * FROM benchmark_users WHERE id IN (/*[*/?/*]*/)", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_USER_FIELDS, _bc_read__data_User).map_err(bc_leaf_failure)?;
+    let mut ex_1 = Vec::with_capacity(ex_0.len());
+    for r in ex_0.into_iter() {
+        ex_1.push(User { id: r.id, email: r.email, name: r.name, _row: none.clone() });
     }
-    let ex_236 = litedbmodel_runtime::generated::joined::<User>(ex_234, "id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_236)
+    let rows = litedbmodel_runtime::generated::joined::<User>(ex_1, "id").map_err(BehaviorError::op_failed)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn _postComments(
     keys: Vec<i64>,
 ) -> Result<Vec<Comment>, BehaviorError> {
-    let ex_238 = litedbmodel_runtime::generated::query::<Comment>("/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_2_FIELDS, _bc_read_2).map_err(bc_leaf_failure)?;
-    Ok(ex_238)
+    let rows = litedbmodel_runtime::generated::query::<Comment>("/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(keys)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_COMMENT_FIELDS, _bc_read_Comment).map_err(bc_leaf_failure)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn _tenantUserPosts(
     keys: Vec<litedbmodel_runtime::generated::_Pair<i64, i64>>,
 ) -> Result<Vec<TenantPost>, BehaviorError> {
-    let ex_240 = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
-    let ex_242 = litedbmodel_runtime::generated::firsts::<i64, i64>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_243 = litedbmodel_runtime::generated::seconds::<i64, i64>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_244 = litedbmodel_runtime::generated::query::<super::data::TenantPost>("/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_242), litedbmodel_runtime::generated::Param::from(ex_243)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_4_FIELDS, _bc_read_4).map_err(bc_leaf_failure)?;
-    let mut ex_246 = Vec::with_capacity(ex_244.len());
-    for ex_245 in ex_244.into_iter() {
-        ex_246.push(TenantPost { tenant_id: ex_245.tenant_id, post_id: ex_245.post_id, user_id: ex_245.user_id, title: ex_245.title, _row: ex_240.clone() });
+    let none = litedbmodel_runtime::generated::row_group().map_err(BehaviorError::op_failed)?;
+    let ex_0 = litedbmodel_runtime::generated::firsts::<i64, i64>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_1 = litedbmodel_runtime::generated::seconds::<i64, i64>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_2 = litedbmodel_runtime::generated::query::<super::data::TenantPost>("/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_0), litedbmodel_runtime::generated::Param::from(ex_1)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ__DATA_TENANTPOST_FIELDS, _bc_read__data_TenantPost).map_err(bc_leaf_failure)?;
+    let mut ex_3 = Vec::with_capacity(ex_2.len());
+    for r in ex_2.into_iter() {
+        ex_3.push(TenantPost { tenant_id: r.tenant_id, post_id: r.post_id, user_id: r.user_id, title: r.title, _row: none.clone() });
     }
-    let ex_248 = litedbmodel_runtime::generated::joined::<TenantPost>(ex_246, "tenant_id,post_id").map_err(BehaviorError::op_failed)?;
-    Ok(ex_248)
+    let rows = litedbmodel_runtime::generated::joined::<TenantPost>(ex_3, "tenant_id,post_id").map_err(BehaviorError::op_failed)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
 pub fn _tenantPostComments(
     keys: Vec<litedbmodel_runtime::generated::_Pair<i64, i64>>,
 ) -> Result<Vec<TenantComment>, BehaviorError> {
-    let ex_250 = litedbmodel_runtime::generated::firsts::<i64, i64>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_251 = litedbmodel_runtime::generated::seconds::<i64, i64>(keys.clone()).map_err(BehaviorError::op_failed)?;
-    let ex_252 = litedbmodel_runtime::generated::query::<TenantComment>("/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_250), litedbmodel_runtime::generated::Param::from(ex_251)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_5_FIELDS, _bc_read_5).map_err(bc_leaf_failure)?;
-    Ok(ex_252)
+    let ex_0 = litedbmodel_runtime::generated::firsts::<i64, i64>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let ex_1 = litedbmodel_runtime::generated::seconds::<i64, i64>(keys.clone()).map_err(BehaviorError::op_failed)?;
+    let rows = litedbmodel_runtime::generated::query::<TenantComment>("/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC", { let __v: Vec<litedbmodel_runtime::generated::Param> = vec![litedbmodel_runtime::generated::Param::from(ex_0), litedbmodel_runtime::generated::Param::from(ex_1)]; __v }, "", "", 0i64, 0i64, Option::<_ExecOptions>::None, _BC_READ_TENANTCOMMENT_FIELDS, _bc_read_TenantComment).map_err(bc_leaf_failure)?;
+    Ok(rows)
 }
 
 #[rustfmt::skip]
-fn bc_json_mismatch(model: &str, field: &str, expected: &str, (actual, raw): (String, String), external: bool) -> BehaviorError {
-    let message = if external && expected == "int" && actual == "number" {
-        format!("{field}: expected int, got a number outside ±(2^53-1) or with a fraction")
-    } else {
-        format!("{field}: expected {expected}, got {actual}")
-    };
+fn bc_json_mismatch(model: &str, field: &str, expected: &str, (actual, raw): (String, String)) -> BehaviorError {
+    let message = format!("{field}: expected {expected}, got {actual}");
     let mut err = BehaviorError::new("TYPE_MISMATCH", format!("{model}: {message}"));
     err.detail = Some(Box::new(ErrorDetail {
         kind: Some(ErrorKind::TypeMismatch), model: Some(model.into()), field: Some(field.into()), expected_type: Some(expected.into()),

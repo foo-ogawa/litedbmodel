@@ -158,7 +158,7 @@ Node.js 22 or later is required.
 <!--@embedoc:end-->
 
 ```bash
-npm install litedbmodel pg   # MySQL: mysql2 · SQLite: better-sqlite3
+npm install litedbmodel@alpha pg   # MySQL: mysql2 · SQLite: better-sqlite3
 ```
 
 <!--@embedoc:explanation id="DOC-98"-->

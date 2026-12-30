@@ -39,7 +39,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bc, bcOptions, generateModule } from '../src/scp/emit/generate';
 import { type DialectName } from '../src/scp/dialect';
-import { CORPUS_VERSION, OWN_SCHEMA, SCHEMA, lowerSpecFor, type EncodedStatement, type EncodedValue, type ExpectErrorVector, type Suite } from './harness';
+import { CORPUS_VERSION, OWN_SCHEMA, SCHEMA, resetStatements, lowerSpecFor, type EncodedStatement, type EncodedValue, type ExpectErrorVector, type Suite } from './harness';
 
 // @implements GEN-2
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -146,10 +146,11 @@ export interface LivedbSuite {
   readonly suite: 'livedb';
   readonly corpusVersion: number;
   readonly note: string;
-  /** The DDL + seed each language leg applies in its OWN namespace before every vector. */
+  /** The DDL + seed each language leg applies in its OWN namespace before the first vector. */
   readonly schema: readonly string[];
   /** What it applies after them, on each database. */
   readonly ownSchema: Readonly<Record<string, readonly string[]>>;
+  readonly reset: Readonly<Record<string, readonly string[]>>;
   readonly vectors: readonly LivedbVector[];
 }
 
@@ -209,6 +210,7 @@ export function buildLivedbCorpus(): LivedbSuite {
       'alike.',
     schema: SCHEMA,
     ownSchema: OWN_SCHEMA,
+    reset: { postgres: resetStatements('postgres'), mysql: resetStatements('mysql') },
     vectors,
   };
 }

@@ -19,7 +19,7 @@ class User(RowGroup):
     @property
     def posts(self) -> list[Post]:
         """The rows of the relation posts of the User: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.user_posts, _Reads._key_user_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -35,13 +35,13 @@ class Post(RowGroup):
     @property
     def author(self) -> User | None:
         """The row of the relation author of the Post, or none: read for all the rows read with it, when one of them first uses it."""
-        found = related(self, "author", ("author_id",), self.author_id, _Reads.post_author, lambda c: c.id)
+        found = related(self, "author", ("author_id",), self.author_id, _Reads.post_author, _Reads._key_post_author)
         return found[0] if found else None
 
     @property
     def comments(self) -> list[Comment]:
         """The rows of the relation comments of the Post: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "comments", ("id",), self.id, _Reads.post_comments, lambda c: c.post_id)
+        return related(self, "comments", ("id",), self.id, _Reads.post_comments, _Reads._key_post_comments)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -61,7 +61,7 @@ class TenantUser(RowGroup):
     @property
     def posts(self) -> list[TenantPost]:
         """The rows of the relation posts of the TenantUser: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("tenant_id", "user_id"), pair_of(self.tenant_id, self.user_id), _Reads.tenant_user_posts, lambda c: pair_of(c.tenant_id, c.user_id))
+        return related(self, "posts", ("tenant_id", "user_id"), pair_of(self.tenant_id, self.user_id), _Reads.tenant_user_posts, _Reads._key_tenant_user_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -75,7 +75,7 @@ class TenantPost(RowGroup):
     @property
     def comments(self) -> list[TenantComment]:
         """The rows of the relation comments of the TenantPost: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "comments", ("tenant_id", "post_id"), pair_of(self.tenant_id, self.post_id), _Reads.tenant_post_comments, lambda c: pair_of(c.tenant_id, c.post_id))
+        return related(self, "comments", ("tenant_id", "post_id"), pair_of(self.tenant_id, self.post_id), _Reads.tenant_post_comments, _Reads._key_tenant_post_comments)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -88,6 +88,26 @@ class TenantComment:
 
 class _Reads:
     """What the relations are read with: the module of Bench sets it."""
+
+    @staticmethod
+    def _key_user_posts(c: Post) -> Any:
+        return c.author_id
+
+    @staticmethod
+    def _key_post_author(c: User) -> Any:
+        return c.id
+
+    @staticmethod
+    def _key_post_comments(c: Comment) -> Any:
+        return c.post_id
+
+    @staticmethod
+    def _key_tenant_user_posts(c: TenantPost) -> Any:
+        return pair_of(c.tenant_id, c.user_id)
+
+    @staticmethod
+    def _key_tenant_post_comments(c: TenantComment) -> Any:
+        return pair_of(c.tenant_id, c.post_id)
 
     user_posts: Callable[[list[Any]], list[Post]]
     post_author: Callable[[list[Any]], list[User]]

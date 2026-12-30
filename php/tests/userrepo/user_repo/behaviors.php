@@ -22,46 +22,7 @@ namespace BehaviorContractsNative {
 }
 
 namespace BehaviorContractsNative\UserRepo {
-    if (!\class_exists(_ExecOptions::class, false)) {
-        final class _ExecOptions {
-            public const BC_DEFINITION = "fnv1a64:e4c7e90fe0903e52";
-            public function __construct(public ?\BehaviorContractsNative\UserRepo\_CastColumns $cast = null, public ?string $db = null, public ?\BehaviorContractsNative\UserRepo\_CapGuard $guard = null, /** @var list<\BehaviorContractsNative\UserRepo\_StatementPart>|null */ public ?array $parts = null) {}
-        }
-    } elseif (_ExecOptions::BC_DEFINITION !== "fnv1a64:e4c7e90fe0903e52") {
-        throw new \LogicException('Conflicting definition: ' . _ExecOptions::class);
-    }
-    if (!\class_exists(_CastColumns::class, false)) {
-        final class _CastColumns {
-            public const BC_DEFINITION = "fnv1a64:77a6f8e40d66fe7f";
-            public function __construct(/** @var list<string>|null */ public ?array $bool = null, /** @var list<string>|null */ public ?array $passthrough = null, /** @var list<string>|null */ public ?array $text = null) {}
-        }
-    } elseif (_CastColumns::BC_DEFINITION !== "fnv1a64:77a6f8e40d66fe7f") {
-        throw new \LogicException('Conflicting definition: ' . _CastColumns::class);
-    }
-    if (!\class_exists(_CapGuard::class, false)) {
-        final class _CapGuard {
-            public const BC_DEFINITION = "fnv1a64:ce2250584c82c636";
-            public function __construct(public int $limit, public string $relation, public ?string $model = null) {}
-        }
-    } elseif (_CapGuard::BC_DEFINITION !== "fnv1a64:ce2250584c82c636") {
-        throw new \LogicException('Conflicting definition: ' . _CapGuard::class);
-    }
-    if (!\class_exists(_StatementPart::class, false)) {
-        final class _StatementPart {
-            public const BC_DEFINITION = "fnv1a64:d0b3da08f4585460";
-            public function __construct(/** @var list<\BehaviorContractsNative\UserRepo\_PartItem> */ public array $items, public string $join, public string $lead, public bool $needed, public string $tail, /** @var list<mixed|null> */ public array $tailParams) {}
-        }
-    } elseif (_StatementPart::BC_DEFINITION !== "fnv1a64:d0b3da08f4585460") {
-        throw new \LogicException('Conflicting definition: ' . _StatementPart::class);
-    }
-    if (!\class_exists(_PartItem::class, false)) {
-        final class _PartItem {
-            public const BC_DEFINITION = "fnv1a64:7b9e1a221c82b8cf";
-            public function __construct(/** @var list<mixed|null> */ public array $params, public bool $skipped, public string $sql) {}
-        }
-    } elseif (_PartItem::BC_DEFINITION !== "fnv1a64:7b9e1a221c82b8cf") {
-        throw new \LogicException('Conflicting definition: ' . _PartItem::class);
-    }
+
 }
 
 namespace {
@@ -72,14 +33,25 @@ namespace {
         /** The components on the native path (declaration order) — each a 1:1 entry <name>(<positional params>). */
         public const COMPONENT_NAMES_NATIVE = ["withPosts", "_userPosts"];
 
-        private const _bc_read0_fields = ["model" => "User", "columns" => [["id", "int"], ["name", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read0_fn = null;
-        private static function _bc_read0(array $rows, array $pos): array
+        private const _bc_read_UserRepo_User_fields = ["model" => "User", "columns" => [["id", "int"], ["name", ["nullable" => "string", "optional" => false]]]];
+        private static ?\Closure $_bc_read_UserRepo_User_fn = null;
+        private static function _bc_read_UserRepo_User(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1] = $pos;
             if ($p0 === null) throw self::missing("User", "id", "int");
             $out = [];
+            if (is_int($p0) && is_int($p1)) {
+                try {
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\UserRepo\User($row[$p0] ?? null, $row[$p1] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("User", "id", "int");
+                    $v1 = $p1 === null ? null : ($row[$p1] ?? null);
+                    if (!(is_int($v0))) throw self::mismatch("User", "id", "int", $v0); if (!(is_string($v1) || $v1 === null)) throw self::mismatch("User", "name", "string", $v1); throw $e;
+                }
+                return $out;
+            }
             foreach ($rows as $row) {
                 $v0 = ($row[$p0] ?? null);
                 if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("User", "id", "int");
@@ -90,14 +62,26 @@ namespace {
             return $out;
         }
 
-        private const _bc_read1_fields = ["model" => "Post", "columns" => [["id", "int"], ["author_id", ["nullable" => "int", "optional" => false]], ["title", ["nullable" => "string", "optional" => false]]]];
-        private static ?\Closure $_bc_read1_fn = null;
-        private static function _bc_read1(array $rows, array $pos): array
+        private const _bc_read_UserRepo_Post_fields = ["model" => "Post", "columns" => [["id", "int"], ["author_id", ["nullable" => "int", "optional" => false]], ["title", ["nullable" => "string", "optional" => false]]]];
+        private static ?\Closure $_bc_read_UserRepo_Post_fn = null;
+        private static function _bc_read_UserRepo_Post(array $rows, array $pos): array
         {
             if (!$rows) return [];
             [$p0, $p1, $p2] = $pos;
             if ($p0 === null) throw self::missing("Post", "id", "int");
             $out = [];
+            if (is_int($p0) && is_int($p1) && is_int($p2)) {
+                try {
+                    foreach ($rows as $row) $out[] = new \BehaviorContractsNative\UserRepo\Post($row[$p0] ?? null, $row[$p1] ?? null, $row[$p2] ?? null);
+                } catch (\TypeError $e) {
+                    $v0 = ($row[$p0] ?? null);
+                    if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("Post", "id", "int");
+                    $v1 = $p1 === null ? null : ($row[$p1] ?? null);
+                    $v2 = $p2 === null ? null : ($row[$p2] ?? null);
+                    if (!(is_int($v0))) throw self::mismatch("Post", "id", "int", $v0); if (!(is_int($v1) || $v1 === null)) throw self::mismatch("Post", "author_id", "int", $v1); if (!(is_string($v2) || $v2 === null)) throw self::mismatch("Post", "title", "string", $v2); throw $e;
+                }
+                return $out;
+            }
             foreach ($rows as $row) {
                 $v0 = ($row[$p0] ?? null);
                 if ($v0 === null && !array_key_exists($p0, $row)) throw self::missing("Post", "id", "int");
@@ -112,47 +96,43 @@ namespace {
         public static function withPosts(int $id): ?\BehaviorContractsNative\UserRepo\User
         {
             \assert(self::sameShapes());
-            // const userList → $_bc_v1
             try {
-                $_bc_v1 = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM users WHERE id = ? LIMIT 1", [$id], "User.findOne:id,name", " AND ", 32, 1, null, self::_bc_read0_fields, self::$_bc_read0_fn ??= self::_bc_read0(...));
-            } catch (\Exception $_bc_v2) {
-                if ($_bc_v2 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v2->failureCode, $_bc_v2->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v2;
+                $userList = \LiteDbModel\Runtime\Leaves::queryRows("SELECT * FROM users WHERE id = ? LIMIT 1", [$id], "User.findOne:id,name", " AND ", 32, 1, null, self::_bc_read_UserRepo_User_fields, self::$_bc_read_UserRepo_User_fn ??= self::_bc_read_UserRepo_User(...));
+            } catch (\Exception $_bc_v0) {
+                if ($_bc_v0 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v0->failureCode, $_bc_v0->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v0;
                 }
-                throw self::opFailed($_bc_v2);
+                throw self::opFailed($_bc_v0);
             }
-            // const userRow → $_bc_v4
             try {
-                $_bc_v4 = \LiteDbModel\Runtime\Leaves::first($_bc_v1);
-            } catch (\Exception $_bc_v5) {
-                throw self::opFailed($_bc_v5);
+                $userRow = \LiteDbModel\Runtime\Leaves::first($userList);
+            } catch (\Exception $_bc_v1) {
+                throw self::opFailed($_bc_v1);
             }
-            // const posts → $_bc_v6
-            if (($_bc_v4 === null)) {
-                $_bc_v7 = [];
+            if (($userRow === null)) {
+                $posts = [];
             } else {
                 try {
-                    $_bc_v8 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM posts WHERE author_id = ?", [$_bc_v4->id], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-                } catch (\Exception $_bc_v9) {
-                    if ($_bc_v9 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v9->failureCode, $_bc_v9->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v9->failureCode, $_bc_v9->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                        throw $_bc_v9;
+                    $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM posts WHERE author_id = ?", [$userRow->id], "", "", 0, 0, null, self::_bc_read_UserRepo_Post_fields, self::$_bc_read_UserRepo_Post_fn ??= self::_bc_read_UserRepo_Post(...));
+                } catch (\Exception $_bc_v3) {
+                    if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                        throw $_bc_v3;
                     }
-                    throw self::opFailed($_bc_v9);
+                    throw self::opFailed($_bc_v3);
                 }
-                $_bc_v7 = $_bc_v8;
+                $posts = $_bc_v2;
             }
-            $_bc_v6 = $_bc_v7;
-            if (($_bc_v4 === null)) {
-                $_bc_v11 = null;
+            if (($userRow === null)) {
+                $userRowLoaded = null;
             } else {
                 try {
-                    $_bc_v12 = \LiteDbModel\Runtime\Leaves::loadedOneKeyed($_bc_v4, "posts", $_bc_v6, $_bc_v4->id);
-                } catch (\Exception $_bc_v13) {
-                    throw self::opFailed($_bc_v13);
+                    $_bc_v4 = \LiteDbModel\Runtime\Leaves::loadedOneKeyed($userRow, "posts", $posts, $userRow->id);
+                } catch (\Exception $_bc_v5) {
+                    throw self::opFailed($_bc_v5);
                 }
-                $_bc_v11 = $_bc_v12;
+                $userRowLoaded = $_bc_v4;
             }
-            return $_bc_v11;
+            return $userRowLoaded;
         }
 
         /**
@@ -163,14 +143,14 @@ namespace {
         {
             \assert(self::sameShapes());
             try {
-                $_bc_v2 = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM posts WHERE author_id IN (SELECT +value FROM json_each(?))", [$keys], "", "", 0, 0, null, self::_bc_read1_fields, self::$_bc_read1_fn ??= self::_bc_read1(...));
-            } catch (\Exception $_bc_v3) {
-                if ($_bc_v3 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v3->failureCode, $_bc_v3->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
-                    throw $_bc_v3;
+                $rows = \LiteDbModel\Runtime\Leaves::query("SELECT * FROM posts WHERE author_id IN (SELECT +value FROM json_each(?))", [$keys], "", "", 0, 0, null, self::_bc_read_UserRepo_Post_fields, self::$_bc_read_UserRepo_Post_fn ??= self::_bc_read_UserRepo_Post(...));
+            } catch (\Exception $_bc_v1) {
+                if ($_bc_v1 instanceof \BehaviorContractsNative\BehaviorError && ([$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['TYPE_MISMATCH','typeMismatch'] || [$_bc_v1->failureCode, $_bc_v1->detail['kind'] ?? null] === ['MISSING_PROP','missingField'])) {
+                    throw $_bc_v1;
                 }
-                throw self::opFailed($_bc_v3);
+                throw self::opFailed($_bc_v1);
             }
-            return $_bc_v2;
+            return $rows;
         }
 
         private static function sameShapes(): bool
@@ -188,8 +168,8 @@ namespace {
 
         private static function opFailed(\Throwable $e): \BehaviorContractsNative\BehaviorError
         {
-            $detail = \property_exists($e, 'detail') && \is_array($e->detail) ? $e->detail : null;
-            return new \BehaviorContractsNative\BehaviorError('OP_FAILED', $e->getMessage(), $detail, $e);
+            $detail = \get_object_vars($e)['detail'] ?? null;
+            return new \BehaviorContractsNative\BehaviorError('OP_FAILED', $e->getMessage(), \is_array($detail) ? $detail : null, $e);
         }
 
         private static function wireType(mixed $v): string

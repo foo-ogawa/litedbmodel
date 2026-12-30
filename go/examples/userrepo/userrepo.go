@@ -9,23 +9,52 @@ import (
 	"github.com/foo-ogawa/litedbmodel/go/v2/litedbmodel_runtime/wire"
 )
 
-var ExpectedSpecVersions = map[string]int64{"behavior": 6, "expression": 2, "plan": 1}
+var ExpectedSpecVersions = map[string]int64{
+	"behavior":   6,
+	"expression": 2,
+	"plan":       1,
+}
 
 // 生成したメソッド本体。
 
 type BehaviorError = wire.BehaviorError
 type ErrorDetail = wire.ErrorDetail
 
-func bcJSONMismatch(model, field, expected, actual, raw string, external bool) *BehaviorError {
-	message := field + ": expected " + expected + ", got " + actual
-	if external && expected == "int" && actual == "number" {
-		message = field + ": expected int, got a number outside ±(2^53-1) or with a fraction"
+func bcJSONMissing(model, field, expected string) *BehaviorError {
+	return &BehaviorError{
+		Code:    "MISSING_PROP",
+		Message: model + ": " + field + ": required field is absent",
+		Detail: &ErrorDetail{
+			Kind:         "missingField",
+			Model:        model,
+			Field:        field,
+			ExpectedType: expected,
+		},
 	}
-	return &BehaviorError{Code: "TYPE_MISMATCH", Message: model + ": " + message, Detail: &ErrorDetail{Kind: "typeMismatch", Model: model, Field: field, ExpectedType: expected, ActualWireType: actual, RawValue: raw}}
+}
+
+func bcJSONMismatch(model, field, expected, actual, raw string) *BehaviorError {
+	message := field + ": expected " + expected + ", got " + actual
+	return &BehaviorError{
+		Code:    "TYPE_MISMATCH",
+		Message: model + ": " + message,
+		Detail: &ErrorDetail{
+			Kind:           "typeMismatch",
+			Model:          model,
+			Field:          field,
+			ExpectedType:   expected,
+			ActualWireType: actual,
+			RawValue:       raw,
+		},
+	}
 }
 
 func bcOpFailed(cause error) *BehaviorError {
-	failure := &BehaviorError{Code: "OP_FAILED", Message: cause.Error(), Cause: cause}
+	failure := &BehaviorError{
+		Code:    "OP_FAILED",
+		Message: cause.Error(),
+		Cause:   cause,
+	}
 	var original *BehaviorError
 	if errors.As(cause, &original) {
 		failure.Detail = original.Detail
@@ -43,16 +72,6 @@ var _ = func(v models.User) struct {
 	}{v.Id, v.Name}
 }
 
-type F__ExecOptions = litedbmodel_runtime.F__ExecOptions
-
-type F__CastColumns = litedbmodel_runtime.F__CastColumns
-
-type F__CapGuard = litedbmodel_runtime.F__CapGuard
-
-type F__StatementPart = litedbmodel_runtime.F__StatementPart
-
-type F__PartItem = litedbmodel_runtime.F__PartItem
-
 var _ = func(v models.Post) struct {
 	Author_id *int64
 	Id        int64
@@ -67,23 +86,33 @@ var _ = func(v models.Post) struct {
 
 type bcReadFailure struct{ *BehaviorError }
 
-var bcRead0Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "name", Kind: "string", Nullable: true}}
+var bcRead_models_UserFields = []litedbmodel_runtime.Field{
+	{
+		Name: "id",
+		Kind: "int",
+	},
+	{
+		Name:     "name",
+		Kind:     "string",
+		Nullable: true,
+	},
+}
 
-func bcRead0(r *litedbmodel_runtime.Reader) (models.User, error) {
+func bcRead_models_User(r *litedbmodel_runtime.Reader) (models.User, error) {
 	var out models.User
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "User: id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "User", Field: "id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("User", "id", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("User", "id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("User", "id", "int", actual, raw)}
 	}
 	out.Id = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("User", "name", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("User", "name", "string", actual, raw)}
 	}
 	if s1 == litedbmodel_runtime.Value {
 		x1 := v1
@@ -92,23 +121,38 @@ func bcRead0(r *litedbmodel_runtime.Reader) (models.User, error) {
 	return out, nil
 }
 
-var bcRead1Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "author_id", Kind: "int", Nullable: true}, {Name: "title", Kind: "string", Nullable: true}}
+var bcRead_models_PostFields = []litedbmodel_runtime.Field{
+	{
+		Name: "id",
+		Kind: "int",
+	},
+	{
+		Name:     "author_id",
+		Kind:     "int",
+		Nullable: true,
+	},
+	{
+		Name:     "title",
+		Kind:     "string",
+		Nullable: true,
+	},
+}
 
-func bcRead1(r *litedbmodel_runtime.Reader) (models.Post, error) {
+func bcRead_models_Post(r *litedbmodel_runtime.Reader) (models.Post, error) {
 	var out models.Post
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "Post: id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "Post", Field: "id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("Post", "id", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("Post", "id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Post", "id", "int", actual, raw)}
 	}
 	out.Id = v0
 	v1, s1 := r.Int(1)
 	if s1 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("Post", "author_id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Post", "author_id", "int", actual, raw)}
 	}
 	if s1 == litedbmodel_runtime.Value {
 		x1 := v1
@@ -117,7 +161,7 @@ func bcRead1(r *litedbmodel_runtime.Reader) (models.Post, error) {
 	v2, s2 := r.Text(2)
 	if s2 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("Post", "title", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Post", "title", "string", actual, raw)}
 	}
 	if s2 == litedbmodel_runtime.Value {
 		x2 := v2
@@ -127,58 +171,57 @@ func bcRead1(r *litedbmodel_runtime.Reader) (models.Post, error) {
 }
 
 func WithPosts(ctx context.Context, id int64) (*models.User, error) {
-	// const userList → ex_1
-	ex_1, ex_2 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM users WHERE id = ? LIMIT 1", []any{id}, "User.findOne:id,name", " AND ", int64(32), int64(1), nil, bcRead0Fields, bcRead0)
-	if ex_2 != nil {
-		if original, ok := ex_2.(*bcReadFailure); ok {
+	userList, ex_0 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM users WHERE id = ? LIMIT 1", []any{id}, "User.findOne:id,name", " AND ", int64(32), int64(1), nil, bcRead_models_UserFields, bcRead_models_User)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_2)
+		return nil, bcOpFailed(ex_0)
 	}
-	// const userRow → ex_4
-	ex_4, ex_5 := litedbmodel_runtime.First[models.User](ctx, ex_1)
-	if ex_5 != nil {
-		return nil, bcOpFailed(ex_5)
+	userRow, ex_1 := litedbmodel_runtime.First[models.User](ctx, userList)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	// const posts → ex_6
-	var ex_7 []models.Post
-	if ex_4 == nil {
-		ex_7 = []models.Post{}
+	var posts []models.Post
+	if userRow == nil {
+		posts = []models.Post{}
 	} else {
-		ex_8, ex_9 := litedbmodel_runtime.Query[models.Post](ctx, "SELECT * FROM posts WHERE author_id = ?", []any{(*(ex_4)).Id}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-		if ex_9 != nil {
-			if original, ok := ex_9.(*bcReadFailure); ok {
+		ex_2, ex_3 := litedbmodel_runtime.Query[models.Post](ctx, "SELECT * FROM posts WHERE author_id = ?", []any{(*(userRow)).Id}, "", "", int64(0), int64(0), nil, bcRead_models_PostFields, bcRead_models_Post)
+		if ex_3 != nil {
+			if original, ok := ex_3.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_9)
+			return nil, bcOpFailed(ex_3)
 		}
-		ex_7 = ex_8
+		posts = ex_2
 	}
-	var ex_6 []models.Post = ex_7
-	var ex_11 *models.User
-	if ex_4 == nil {
-		ex_11 = nil
+	var userRowLoaded *models.User
+	if userRow == nil {
+		userRowLoaded = nil
 	} else {
-		ex_12 := (*(ex_4)).Id
-		ex_13, ex_14 := litedbmodel_runtime.LoadedOneKeyed[models.User, models.Post, int64](ctx, (*(ex_4)), "posts", ex_6, &ex_12)
-		if ex_14 != nil {
-			return nil, bcOpFailed(ex_14)
+		ex_4 := (*(userRow)).Id
+		ex_5, ex_6 := litedbmodel_runtime.LoadedOneKeyed[models.User, models.Post, int64](ctx, (*(userRow)), "posts", posts, &ex_4)
+		if ex_6 != nil {
+			return nil, bcOpFailed(ex_6)
 		}
-		ex_15 := ex_13
-		ex_11 = &ex_15
+		ex_7 := ex_5
+		userRowLoaded = &ex_7
 	}
-	return ex_11, nil
+	return userRowLoaded, nil
 }
 
 func F__userPosts(ctx context.Context, keys []int64) ([]models.Post, error) {
-	ex_17, ex_18 := litedbmodel_runtime.Query[models.Post](ctx, "SELECT * FROM posts WHERE author_id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-	if ex_18 != nil {
-		if original, ok := ex_18.(*bcReadFailure); ok {
+	rows, ex_0 := litedbmodel_runtime.Query[models.Post](ctx, "SELECT * FROM posts WHERE author_id IN (SELECT +value FROM json_each(?))", []any{keys}, "", "", int64(0), int64(0), nil, bcRead_models_PostFields, bcRead_models_Post)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_18)
+		return nil, bcOpFailed(ex_0)
 	}
-	return ex_17, nil
+	return rows, nil
 }
 
-var ComponentNamesNativeRaw = []string{"withPosts", "_userPosts"}
+var ComponentNamesNativeRaw = []string{
+	"withPosts",
+	"_userPosts",
+}

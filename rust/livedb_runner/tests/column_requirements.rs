@@ -144,6 +144,7 @@ fn config(kind: ConfigDialect, database: &str) -> DBConfig {
         host: Some(env(&format!("{at}_HOST"), "127.0.0.1")),
         port: Some(env(&format!("{at}_PORT"), port).parse().unwrap()),
         database: database.into(),
+        timeout: env("LITEDBMODEL_ACQUIRE_TIMEOUT_SECS", "").parse().ok(),
         ..user
     };
     let user = |name: (&str, &str), password: &str| DBConfig {

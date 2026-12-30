@@ -3,114 +3,118 @@ import {PlanFailure} from "behavior-contracts/runtime";
 import type * as $bc from "behavior-contracts/runtime";
 export const COMPONENT_NAMES = ["findUnique","findAll","create","createMany"];
 export const EXPECTED_SPEC_VERSIONS = {"behavior":6,"expression":2,"plan":1};
-function run_findUnique(h:Leaves,v0:string): (User | null) {
-  let v1: User[];
+function run_findUnique(h:Leaves,email:string): (User | null) {
+  let rowList: User[];
   try {
-    v1 = h.query<User>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [v0], "UserModel.findOne:id,email,name", " AND ", 45n, 1n, null, read$0Fields, read$0);
+    rowList = h.query<User>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [email], "UserModel.findOne:id,email,name", " AND ", 45n, 1n, null, read$UserFields, read$User);
   } catch (e) { readFailed(e); }
-  let v2: (User | null);
+  let row: (User | null);
   try {
-    v2 = h.first<User>(v1);
+    row = h.first<User>(rowList);
   } catch (e) { failed(e); }
-  return v2;
+  return row;
 }
 function run_findAll(h:Leaves): User[] {
-  let v0: User[];
+  let rows: User[];
   try {
-    v0 = h.query<User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", [], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$0Fields, read$0);
+    rows = h.query<User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", [], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$UserFields, read$User);
   } catch (e) { readFailed(e); }
-  return v0;
+  return rows;
 }
-function run_create(h:Leaves,v0:string,v1:string): null {
+function run_create(h:Leaves,email:string,name:string): null {
   try {
-    h.writeSQL("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [v0,v1], "UserModel.create:id,email,name", "", 0n, 0n, null);
+    h.writeSQL("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [email,name], "UserModel.create:id,email,name", "", 0n, 0n, null);
   } catch (e) { failed(e); }
   return null;
 }
-function run_createMany(h:Leaves,v0:NewUser[]): null {
-  const v3:Array<string> = new Array(v0.length);
-  for(let v4=0;v4<v0.length;v4++){
-    const v2=v0[v4];
-    v3[v4]=(v2)["email"];
+function run_createMany(h:Leaves,rows:NewUser[]): null {
+  const rows_email:Array<string> = new Array(rows.length);
+  for(let v1=0;v1<rows.length;v1++){
+    const r=rows[v1];
+    rows_email[v1]=(r)["email"];
   }
-  const v7:Array<string> = new Array(v0.length);
-  for(let v8=0;v8<v0.length;v8++){
-    const v6=v0[v8];
-    v7[v8]=(v6)["name"];
+  const rows_name:Array<string> = new Array(rows.length);
+  for(let v3=0;v3<rows.length;v3++){
+    const p_r=rows[v3];
+    rows_name[v3]=(p_r)["name"];
   }
   try {
     h.writable("UserModel.createMany:id,email,name", null);
   } catch (e) { failed(e); }
-  if (!((BigInt((v0).length) === 0n))){
+  if (!((BigInt((rows).length) === 0n))){
   try {
-    h.writeSQL("INSERT INTO benchmark_users (email, name) SELECT v.email, v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").email])[1:0]), COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").name])[1:0])) AS v(email, name)", [v3,v7], "UserModel.createMany:id,email,name", "", 0n, 0n, null);
+    h.writeSQL("INSERT INTO benchmark_users (email, name) SELECT v.email, v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").email])[1:0]), COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").name])[1:0])) AS v(email, name)", [rows_email,rows_name], "UserModel.createMany:id,email,name", "", 0n, 0n, null);
   } catch (e) { failed(e); }
   }
   return null;
 }
-export function bind(h:Leaves){return {
-"findUnique": (input:{"email":string})=>run_findUnique(h,input["email"]),
-"findAll": (_input?:$bc.Scope)=>run_findAll(h),
-"create": (input:{"email":string;"name":string})=>run_create(h,input["email"],input["name"]),
-"createMany": (input:{"rows":Array<NewUser>})=>run_createMany(h,input["rows"])
-};}
-async function async_findUnique(h:AsyncLeaves,v0:string): Promise<(User | null)> {
-  let v1: User[];
+export function bind(h: Leaves) {
+  return {
+    "findUnique": (input: { "email": string }) => run_findUnique(h, input["email"]),
+    "findAll": (_input?:$bc.Scope) => run_findAll(h),
+    "create": (input: { "email": string; "name": string }) => run_create(h, input["email"], input["name"]),
+    "createMany": (input: { "rows": Array<NewUser> }) => run_createMany(h, input["rows"])
+  };
+}
+async function async_findUnique(h:AsyncLeaves,email:string): Promise<(User | null)> {
+  let rowList: User[];
   try {
-    const v2 = h.query<User>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [v0], "UserModel.findOne:id,email,name", " AND ", 45n, 1n, null, read$0Fields, read$0);
-    v1 = isThenable$1(v2) ? await v2 : v2;
+    const v0 = h.query<User>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [email], "UserModel.findOne:id,email,name", " AND ", 45n, 1n, null, read$UserFields, read$User);
+    rowList = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
-  let v3: (User | null);
+  let row: (User | null);
   try {
-    const v4 = h.first<User>(v1);
-    v3 = isThenable$1(v4) ? await v4 : v4;
+    const v1 = h.first<User>(rowList);
+    row = isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
-  return v3;
+  return row;
 }
 async function async_findAll(h:AsyncLeaves): Promise<User[]> {
-  let v0: User[];
+  let rows: User[];
   try {
-    const v1 = h.query<User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", [], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$0Fields, read$0);
-    v0 = isThenable$1(v1) ? await v1 : v1;
+    const v0 = h.query<User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", [], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$UserFields, read$User);
+    rows = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
-  return v0;
+  return rows;
 }
-async function async_create(h:AsyncLeaves,v0:string,v1:string): Promise<null> {
+async function async_create(h:AsyncLeaves,email:string,name:string): Promise<null> {
   try {
-    const v3 = h.writeSQL("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [v0,v1], "UserModel.create:id,email,name", "", 0n, 0n, null);
-    isThenable$1(v3) ? await v3 : v3;
+    const v1 = h.writeSQL("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [email,name], "UserModel.create:id,email,name", "", 0n, 0n, null);
+    isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
   return null;
 }
-async function async_createMany(h:AsyncLeaves,v0:NewUser[]): Promise<null> {
-  const v3:Array<string> = new Array(v0.length);
-  for(let v4=0;v4<v0.length;v4++){
-    const v2=v0[v4];
-    v3[v4]=(v2)["email"];
+async function async_createMany(h:AsyncLeaves,rows:NewUser[]): Promise<null> {
+  const rows_email:Array<string> = new Array(rows.length);
+  for(let v1=0;v1<rows.length;v1++){
+    const r=rows[v1];
+    rows_email[v1]=(r)["email"];
   }
-  const v7:Array<string> = new Array(v0.length);
-  for(let v8=0;v8<v0.length;v8++){
-    const v6=v0[v8];
-    v7[v8]=(v6)["name"];
+  const rows_name:Array<string> = new Array(rows.length);
+  for(let v3=0;v3<rows.length;v3++){
+    const p_r=rows[v3];
+    rows_name[v3]=(p_r)["name"];
   }
   try {
-    const v10 = h.writable("UserModel.createMany:id,email,name", null);
-    isThenable$1(v10) ? await v10 : v10;
+    const v5 = h.writable("UserModel.createMany:id,email,name", null);
+    isThenable$Ticpy47(v5) ? await v5 : v5;
   } catch (e) { failed(e); }
-  if (!((BigInt((v0).length) === 0n))){
+  if (!((BigInt((rows).length) === 0n))){
   try {
-    const v12 = h.writeSQL("INSERT INTO benchmark_users (email, name) SELECT v.email, v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").email])[1:0]), COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").name])[1:0])) AS v(email, name)", [v3,v7], "UserModel.createMany:id,email,name", "", 0n, 0n, null);
-    isThenable$1(v12) ? await v12 : v12;
+    const v7 = h.writeSQL("INSERT INTO benchmark_users (email, name) SELECT v.email, v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").email])[1:0]), COALESCE(?, (ARRAY[(NULL::\"benchmark_users\").name])[1:0])) AS v(email, name)", [rows_email,rows_name], "UserModel.createMany:id,email,name", "", 0n, 0n, null);
+    isThenable$Ticpy47(v7) ? await v7 : v7;
   } catch (e) { failed(e); }
   }
   return null;
 }
-export function bindAsync(h:AsyncLeaves){return {
-"findUnique": (input:{"email":string})=>async_findUnique(h,input["email"]),
-"findAll": (_input?:$bc.Scope)=>async_findAll(h),
-"create": (input:{"email":string;"name":string})=>async_create(h,input["email"],input["name"]),
-"createMany": (input:{"rows":Array<NewUser>})=>async_createMany(h,input["rows"])
-};}
+export function bindAsync(h: AsyncLeaves) {
+  return {
+    "findUnique": (input: { "email": string }) => async_findUnique(h, input["email"]),
+    "findAll": (_input?:$bc.Scope) => async_findAll(h),
+    "create": (input: { "email": string; "name": string }) => async_create(h, input["email"], input["name"]),
+    "createMany": (input: { "rows": Array<NewUser> }) => async_createMany(h, input["rows"])
+  };
+}
 export interface Leaves {
   query<T>(arg0: string, arg1: Array<(unknown | null)>, arg2: string, arg3: string, arg4: bigint, arg5: bigint, arg6: ({"cast":{"bool":Array<string> | null;"passthrough":Array<string> | null;"text":Array<string> | null} | null;"db":string | null;"guard":{"limit":bigint;"model":string | null;"relation":string} | null;"parts":Array<{"items":Array<{"params":Array<unknown | null>;"skipped":boolean;"sql":string}>;"join":string;"lead":string;"needed":boolean;"tail":string;"tailParams":Array<unknown | null>}> | null} | null), fields0: ResultFields, read0: ReadRows<T>): Array<T>;
   first<T>(arg0: Array<T>): (T | null);
@@ -135,8 +139,8 @@ function jsonFailure(model:string,field:string,expectedType:string,v:unknown) {
   const message="expected "+expectedType+", got "+actualWireType;
   return new PlanFailure("TYPE_MISMATCH",at+message,{kind:"typeMismatch",model,field,expectedType,actualWireType,rawValue});
 }
-const read$0Fields = {"model":"User","columns":[["id","int"],["email",{"nullable":"string","optional":false}],["name",{"nullable":"string","optional":false}]]} as const;
-const read$0: ReadRows<User> = (rows,pos)=>{
+const read$UserFields = {"model":"User","columns":[["id","int"],["email",{"nullable":"string","optional":false}],["name",{"nullable":"string","optional":false}]]} as const;
+const read$User: ReadRows<User> = (rows,pos)=>{
   if(!rows.length)return [];
   const p0=pos[0];
   if(p0==null) throw jsonFailure("User","id","int",undefined);
@@ -152,7 +156,7 @@ const read$0: ReadRows<User> = (rows,pos)=>{
   }
   return out;
 };
-function isThenable$1(v: unknown): v is globalThis.PromiseLike<unknown> { return typeof (v as {then?: unknown} | null)?.then === 'function'; }
+function isThenable$Ticpy47(v: unknown): v is globalThis.PromiseLike<unknown> { return typeof (v as {then?: unknown} | null)?.then === 'function'; }
 
 export class User {
   ["email"]: (string | null);
@@ -162,69 +166,6 @@ export class User {
     this["email"] = values["email"] ?? null;
     this["id"] = values["id"];
     this["name"] = values["name"] ?? null;
-  }
-}
-
-export class _ExecOptions {
-  ["cast"]: (_CastColumns | null);
-  ["db"]: (string | null);
-  ["guard"]: (_CapGuard | null);
-  ["parts"]: (_StatementPart[] | null);
-  constructor(values: { "cast"?: (_CastColumns | null); "db"?: (string | null); "guard"?: (_CapGuard | null); "parts"?: (_StatementPart[] | null) }) {
-    this["cast"] = values["cast"] ?? null;
-    this["db"] = values["db"] ?? null;
-    this["guard"] = values["guard"] ?? null;
-    this["parts"] = values["parts"] ?? null;
-  }
-}
-
-export class _CastColumns {
-  ["bool"]: (string[] | null);
-  ["passthrough"]: (string[] | null);
-  ["text"]: (string[] | null);
-  constructor(values: { "bool"?: (string[] | null); "passthrough"?: (string[] | null); "text"?: (string[] | null) }) {
-    this["bool"] = values["bool"] ?? null;
-    this["passthrough"] = values["passthrough"] ?? null;
-    this["text"] = values["text"] ?? null;
-  }
-}
-
-export class _CapGuard {
-  ["limit"]: bigint;
-  ["model"]: (string | null);
-  ["relation"]: string;
-  constructor(values: { "limit": bigint; "model"?: (string | null); "relation": string }) {
-    this["limit"] = values["limit"];
-    this["model"] = values["model"] ?? null;
-    this["relation"] = values["relation"];
-  }
-}
-
-export class _StatementPart {
-  ["items"]: _PartItem[];
-  ["join"]: string;
-  ["lead"]: string;
-  ["needed"]: boolean;
-  ["tail"]: string;
-  ["tailParams"]: (unknown | null)[];
-  constructor(values: { "items": _PartItem[]; "join": string; "lead": string; "needed": boolean; "tail": string; "tailParams": (unknown | null)[] }) {
-    this["items"] = values["items"];
-    this["join"] = values["join"];
-    this["lead"] = values["lead"];
-    this["needed"] = values["needed"];
-    this["tail"] = values["tail"];
-    this["tailParams"] = values["tailParams"];
-  }
-}
-
-export class _PartItem {
-  ["params"]: (unknown | null)[];
-  ["skipped"]: boolean;
-  ["sql"]: string;
-  constructor(values: { "params": (unknown | null)[]; "skipped": boolean; "sql": string }) {
-    this["params"] = values["params"];
-    this["skipped"] = values["skipped"];
-    this["sql"] = values["sql"];
   }
 }
 

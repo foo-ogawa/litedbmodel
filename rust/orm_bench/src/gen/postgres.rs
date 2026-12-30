@@ -30,7 +30,7 @@ mod data {
 impl User {
     /// The rows of the relation posts of the User: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[Post], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _userPosts, |c: &Post| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _userPosts, |c: &Post| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -46,13 +46,6 @@ impl WithRelations for User {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for User {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), email: self.email.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -83,12 +76,12 @@ impl std::fmt::Debug for User {
 impl Post {
     /// The row of the relation author of the Post, or none: read for all the rows read with it, when one of them first uses it.
     pub fn author(&self) -> Result<Option<&User>, BehaviorError> {
-        Ok(related(&self._row, "author", "author_id", self.author_id.clone().as_ref(), _postAuthor, |c: &User| Some(c.id.clone()))?.first())
+        Ok(related(&self._row, "author", "author_id", self.author_id.as_ref(), _postAuthor, |c: &User| Some(c.id.clone()))?.first())
     }
 
     /// The rows of the relation comments of the Post: read for all the rows read with it, when one of them first uses it.
     pub fn comments(&self) -> Result<&[Comment], BehaviorError> {
-        related(&self._row, "comments", "id", Some(self.id.clone()).as_ref(), _postComments, |c: &Comment| c.post_id.clone())
+        related(&self._row, "comments", "id", Some(&self.id), _postComments, |c: &Comment| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -105,13 +98,6 @@ impl WithRelations for Post {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, self.author_id);
         keys.int(1, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for Post {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), content: self.content.clone(), published: self.published.clone(), author_id: self.author_id.clone(), created_at: self.created_at.clone(), _row: self._row.clone() }
     }
 }
 
@@ -163,13 +149,6 @@ impl WithRelations for TenantUser {
 }
 
 #[rustfmt::skip]
-impl Clone for TenantUser {
-    fn clone(&self) -> Self {
-        Self { tenant_id: self.tenant_id.clone(), user_id: self.user_id.clone(), name: self.name.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for TenantUser {
     fn default() -> Self {
         Self { tenant_id: Default::default(), user_id: Default::default(), name: Default::default(), _row: Default::default() }
@@ -213,13 +192,6 @@ impl WithRelations for TenantPost {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.tenant_id));
         keys.int(1, Some(self.post_id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for TenantPost {
-    fn clone(&self) -> Self {
-        Self { tenant_id: self.tenant_id.clone(), post_id: self.post_id.clone(), user_id: self.user_id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 

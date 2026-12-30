@@ -19,46 +19,8 @@ class BehaviorError(Exception):
 
 
 # The builtins the entries call, bound once — an entry parameter keeps its authored name without shadowing them.
-_bc_isinstance = isinstance
 _bc_len = len
-_bc_dict = dict
-_bc_list = list
-_bc_enumerate = enumerate
 
-
-@_bc_dataclass(slots=True)
-class _CastColumns:
-    bool: list[str] | None = None
-    passthrough: list[str] | None = None
-    text: list[str] | None = None
-
-@_bc_dataclass(slots=True)
-class _CapGuard:
-    limit: int
-    relation: str
-    model: str | None = None
-
-@_bc_dataclass(slots=True)
-class _PartItem:
-    params: list[object | None]
-    skipped: bool
-    sql: str
-
-@_bc_dataclass(slots=True)
-class _StatementPart:
-    items: list[_PartItem]
-    join: str
-    lead: str
-    needed: bool
-    tail: str
-    tailParams: list[object | None]
-
-@_bc_dataclass(slots=True)
-class _ExecOptions:
-    cast: _CastColumns | None = None
-    db: str | None = None
-    guard: _CapGuard | None = None
-    parts: list[_StatementPart] | None = None
 
 @_bc_dataclass(slots=True)
 class _Pair[A, B]:
@@ -190,100 +152,40 @@ def _bc_read_error(e):
     return _bc_builtins.all(_bc_builtins.isinstance(d.get(k), _bc_builtins.str) for k in keys)
 
 
-def _bc_result0(v):
-    if (not _bc_isinstance(v, _bc_list)):
-        raise _bc_mismatch("", "", "_Pair[]", v)
+def _bc_resultT1fombvv(v):
     d1 = []
-    try:
-        for i7, d2 in _bc_enumerate(v):
-            if (not _bc_isinstance(d2, _bc_dict)):
-                raise _bc_mismatch("", "", "_Pair", d2)
-            if ("a" in d2):
-                d4 = d2["a"]
-                d3 = d4
-            else:
-                raise _bc_missing("_Pair", "a", "string")
-            if ("b" in d2):
-                d6 = d2["b"]
-                d5 = d6
-            else:
-                raise _bc_missing("_Pair", "b", "Item")
-            d1.append(_Pair(d3, d5))
-    except Exception as err:
-        if not _bc_builtins.isinstance(err, BehaviorError): raise
-        detail = err.detail
-        path = "[" + _bc_builtins.str(i7) + "]"
-        tail = detail['field']
-        detail['field'] = path + ('.' if tail and not tail.startswith(('[','.')) else '') + tail
-        raise BehaviorError(err.code, detail['model'] + ': ' + detail['field'] + err.message[_bc_builtins.len(detail['model']) + 2 + _bc_builtins.len(tail):], detail) from err
+    for d2 in v:
+        d1.append(_Pair(d2["a"], d2["b"]))
     return d1
 
 
 
-def _bc_result1(v):
-    if (not _bc_isinstance(v, _bc_list)):
-        raise _bc_mismatch("", "", "_Pair[]", v)
+def _bc_resultT13aeg4k(v):
     d1 = []
-    try:
-        for i7, d2 in _bc_enumerate(v):
-            if (not _bc_isinstance(d2, _bc_dict)):
-                raise _bc_mismatch("", "", "_Pair", d2)
-            if ("a" in d2):
-                d4 = d2["a"]
-                d3 = d4
-            else:
-                raise _bc_missing("_Pair", "a", "_Pair")
-            if ("b" in d2):
-                d6 = d2["b"]
-                d5 = d6
-            else:
-                raise _bc_missing("_Pair", "b", "Item")
-            d1.append(_Pair(d3, d5))
-    except Exception as err:
-        if not _bc_builtins.isinstance(err, BehaviorError): raise
-        detail = err.detail
-        path = "[" + _bc_builtins.str(i7) + "]"
-        tail = detail['field']
-        detail['field'] = path + ('.' if tail and not tail.startswith(('[','.')) else '') + tail
-        raise BehaviorError(err.code, detail['model'] + ': ' + detail['field'] + err.message[_bc_builtins.len(detail['model']) + 2 + _bc_builtins.len(tail):], detail) from err
+    for d2 in v:
+        d1.append(_Pair(d2["a"], d2["b"]))
     return d1
 
 
 
-def _bc_result2(v):
-    if (not _bc_isinstance(v, _bc_list)):
-        raise _bc_mismatch("", "", "_Pair[]", v)
+def _bc_resultT1q4zgit(v):
     d1 = []
-    try:
-        for i7, d2 in _bc_enumerate(v):
-            if (not _bc_isinstance(d2, _bc_dict)):
-                raise _bc_mismatch("", "", "_Pair", d2)
-            if ("a" in d2):
-                d4 = d2["a"]
-                d3 = d4
-            else:
-                raise _bc_missing("_Pair", "a", "_Pair")
-            if ("b" in d2):
-                d6 = d2["b"]
-                d5 = d6
-            else:
-                raise _bc_missing("_Pair", "b", "NewItem")
-            d1.append(_Pair(d3, d5))
-    except Exception as err:
-        if not _bc_builtins.isinstance(err, BehaviorError): raise
-        detail = err.detail
-        path = "[" + _bc_builtins.str(i7) + "]"
-        tail = detail['field']
-        detail['field'] = path + ('.' if tail and not tail.startswith(('[','.')) else '') + tail
-        raise BehaviorError(err.code, detail['model'] + ': ' + detail['field'] + err.message[_bc_builtins.len(detail['model']) + 2 + _bc_builtins.len(tail):], detail) from err
+    for d2 in v:
+        d1.append(_Pair(d2["a"], d2["b"]))
     return d1
 
 
 
-_bc_read0_fields = {"model": "Code", "columns": (("code", "string",), ("kind", {"nullable": "string", "optional": False},), ("name", {"nullable": "string", "optional": False},), ("note", {"nullable": "string", "optional": False},),)}
-def _bc_read0(rows, pos):
+_bc_read__behaviors_text_keys_rows_Code_fields = {"model": "Code", "columns": (("code", "string",), ("kind", {"nullable": "string", "optional": False},), ("name", {"nullable": "string", "optional": False},), ("note", {"nullable": "string", "optional": False},),)}
+def _bc_read__behaviors_text_keys_rows_Code(rows, pos):
     if not rows: return []
     p0, p1, p2, p3, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and p3 == 3 and _bc_len(rows[0]) == 4:
+        out = []
+        for v0, v1, v2, v3 in rows:
+            if v0 is None: raise _bc_mismatch("Code", "code", "string", v0)
+            out.append(_behaviors_text_keys_rows.Code(code=v0, kind=v1, name=v2, note=v3))
+        return out
     if p0 is None: raise _bc_missing("Code", "code", "string")
     out = []
     for row in rows:
@@ -304,10 +206,16 @@ def _bc_read0(rows, pos):
     return out
 
 
-_bc_read1_fields = {"model": "Item", "columns": (("id", "int",), ("code", {"nullable": "string", "optional": False},), ("kind", {"nullable": "string", "optional": False},), ("name", {"nullable": "string", "optional": False},), ("note", {"nullable": "string", "optional": False},),)}
-def _bc_read1(rows, pos):
+_bc_read__behaviors_text_keys_rows_Item_fields = {"model": "Item", "columns": (("id", "int",), ("code", {"nullable": "string", "optional": False},), ("kind", {"nullable": "string", "optional": False},), ("name", {"nullable": "string", "optional": False},), ("note", {"nullable": "string", "optional": False},),)}
+def _bc_read__behaviors_text_keys_rows_Item(rows, pos):
     if not rows: return []
     p0, p1, p2, p3, p4, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and p3 == 3 and p4 == 4 and _bc_len(rows[0]) == 5:
+        out = []
+        for v0, v1, v2, v3, v4 in rows:
+            if v0 is None: raise _bc_mismatch("Item", "id", "int", v0)
+            out.append(_behaviors_text_keys_rows.Item(id=v0, code=v1, kind=v2, name=v3, note=v4))
+        return out
     if p0 is None: raise _bc_missing("Item", "id", "int")
     out = []
     for row in rows:
@@ -330,10 +238,17 @@ def _bc_read1(rows, pos):
     return out
 
 
-_bc_read2_fields = {"model": "ItemKeyCode", "columns": (("_lm_n", "int",), ("code", "string",),)}
-def _bc_read2(rows, pos):
+_bc_readItemKeyCode_fields = {"model": "ItemKeyCode", "columns": (("_lm_n", "int",), ("code", "string",),)}
+def _bc_readItemKeyCode(rows, pos):
     if not rows: return []
     p0, p1, = pos
+    if p0 == 0 and p1 == 1 and _bc_len(rows[0]) == 2:
+        out = []
+        for v0, v1 in rows:
+            if v0 is None: raise _bc_mismatch("ItemKeyCode", "_lm_n", "int", v0)
+            if v1 is None: raise _bc_mismatch("ItemKeyCode", "code", "string", v1)
+            out.append(ItemKeyCode(v0, v1))
+        return out
     if p0 is None: raise _bc_missing("ItemKeyCode", "_lm_n", "int")
     if p1 is None: raise _bc_missing("ItemKeyCode", "code", "string")
     out = []
@@ -353,10 +268,17 @@ def _bc_read2(rows, pos):
     return out
 
 
-_bc_read3_fields = {"model": "ItemKeyKind", "columns": (("_lm_n", "int",), ("kind", "string",),)}
-def _bc_read3(rows, pos):
+_bc_readItemKeyKind_fields = {"model": "ItemKeyKind", "columns": (("_lm_n", "int",), ("kind", "string",),)}
+def _bc_readItemKeyKind(rows, pos):
     if not rows: return []
     p0, p1, = pos
+    if p0 == 0 and p1 == 1 and _bc_len(rows[0]) == 2:
+        out = []
+        for v0, v1 in rows:
+            if v0 is None: raise _bc_mismatch("ItemKeyKind", "_lm_n", "int", v0)
+            if v1 is None: raise _bc_mismatch("ItemKeyKind", "kind", "string", v1)
+            out.append(ItemKeyKind(v0, v1))
+        return out
     if p0 is None: raise _bc_missing("ItemKeyKind", "_lm_n", "int")
     if p1 is None: raise _bc_missing("ItemKeyKind", "kind", "string")
     out = []
@@ -376,10 +298,18 @@ def _bc_read3(rows, pos):
     return out
 
 
-_bc_read4_fields = {"model": "ItemKeyCodeKind", "columns": (("_lm_n", "int",), ("code", "string",), ("kind", "string",),)}
-def _bc_read4(rows, pos):
+_bc_readItemKeyCodeKind_fields = {"model": "ItemKeyCodeKind", "columns": (("_lm_n", "int",), ("code", "string",), ("kind", "string",),)}
+def _bc_readItemKeyCodeKind(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and _bc_len(rows[0]) == 3:
+        out = []
+        for v0, v1, v2 in rows:
+            if v0 is None: raise _bc_mismatch("ItemKeyCodeKind", "_lm_n", "int", v0)
+            if v1 is None: raise _bc_mismatch("ItemKeyCodeKind", "code", "string", v1)
+            if v2 is None: raise _bc_mismatch("ItemKeyCodeKind", "kind", "string", v2)
+            out.append(ItemKeyCodeKind(v0, v1, v2))
+        return out
     if p0 is None: raise _bc_missing("ItemKeyCodeKind", "_lm_n", "int")
     if p1 is None: raise _bc_missing("ItemKeyCodeKind", "code", "string")
     if p2 is None: raise _bc_missing("ItemKeyCodeKind", "kind", "string")
@@ -404,10 +334,18 @@ def _bc_read4(rows, pos):
     return out
 
 
-_bc_read5_fields = {"model": "ItemKeyNameNote", "columns": (("_lm_n", "int",), ("name", "string",), ("note", "string",),)}
-def _bc_read5(rows, pos):
+_bc_readItemKeyNameNote_fields = {"model": "ItemKeyNameNote", "columns": (("_lm_n", "int",), ("name", "string",), ("note", "string",),)}
+def _bc_readItemKeyNameNote(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and _bc_len(rows[0]) == 3:
+        out = []
+        for v0, v1, v2 in rows:
+            if v0 is None: raise _bc_mismatch("ItemKeyNameNote", "_lm_n", "int", v0)
+            if v1 is None: raise _bc_mismatch("ItemKeyNameNote", "name", "string", v1)
+            if v2 is None: raise _bc_mismatch("ItemKeyNameNote", "note", "string", v2)
+            out.append(ItemKeyNameNote(v0, v1, v2))
+        return out
     if p0 is None: raise _bc_missing("ItemKeyNameNote", "_lm_n", "int")
     if p1 is None: raise _bc_missing("ItemKeyNameNote", "name", "string")
     if p2 is None: raise _bc_missing("ItemKeyNameNote", "note", "string")
@@ -432,10 +370,18 @@ def _bc_read5(rows, pos):
     return out
 
 
-_bc_read6_fields = {"model": "ItemKeyKindName", "columns": (("_lm_n", "int",), ("kind", "string",), ("name", "string",),)}
-def _bc_read6(rows, pos):
+_bc_readItemKeyKindName_fields = {"model": "ItemKeyKindName", "columns": (("_lm_n", "int",), ("kind", "string",), ("name", "string",),)}
+def _bc_readItemKeyKindName(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and _bc_len(rows[0]) == 3:
+        out = []
+        for v0, v1, v2 in rows:
+            if v0 is None: raise _bc_mismatch("ItemKeyKindName", "_lm_n", "int", v0)
+            if v1 is None: raise _bc_mismatch("ItemKeyKindName", "kind", "string", v1)
+            if v2 is None: raise _bc_mismatch("ItemKeyKindName", "name", "string", v2)
+            out.append(ItemKeyKindName(v0, v1, v2))
+        return out
     if p0 is None: raise _bc_missing("ItemKeyKindName", "_lm_n", "int")
     if p1 is None: raise _bc_missing("ItemKeyKindName", "kind", "string")
     if p2 is None: raise _bc_missing("ItemKeyKindName", "name", "string")
@@ -460,10 +406,15 @@ def _bc_read6(rows, pos):
     return out
 
 
-_bc_read7_fields = {"model": "NewItem", "columns": (("id", {"nullable": "int", "optional": False},), ("code", {"nullable": "string", "optional": False},), ("kind", {"nullable": "string", "optional": False},),)}
-def _bc_read7(rows, pos):
+_bc_read__behaviors_text_keys_rows_NewItem_fields = {"model": "NewItem", "columns": (("id", {"nullable": "int", "optional": False},), ("code", {"nullable": "string", "optional": False},), ("kind", {"nullable": "string", "optional": False},),)}
+def _bc_read__behaviors_text_keys_rows_NewItem(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and _bc_len(rows[0]) == 3:
+        out = []
+        for v0, v1, v2 in rows:
+            out.append(_behaviors_text_keys_rows.NewItem(id=v0, code=v1, kind=v2))
+        return out
     out = []
     for row in rows:
         try:
@@ -479,10 +430,18 @@ def _bc_read7(rows, pos):
     return out
 
 
-_bc_read8_fields = {"model": "NewItemKeyCodeKind", "columns": (("_lm_n", "int",), ("code", "string",), ("kind", "string",),)}
-def _bc_read8(rows, pos):
+_bc_readNewItemKeyCodeKind_fields = {"model": "NewItemKeyCodeKind", "columns": (("_lm_n", "int",), ("code", "string",), ("kind", "string",),)}
+def _bc_readNewItemKeyCodeKind(rows, pos):
     if not rows: return []
     p0, p1, p2, = pos
+    if p0 == 0 and p1 == 1 and p2 == 2 and _bc_len(rows[0]) == 3:
+        out = []
+        for v0, v1, v2 in rows:
+            if v0 is None: raise _bc_mismatch("NewItemKeyCodeKind", "_lm_n", "int", v0)
+            if v1 is None: raise _bc_mismatch("NewItemKeyCodeKind", "code", "string", v1)
+            if v2 is None: raise _bc_mismatch("NewItemKeyCodeKind", "kind", "string", v2)
+            out.append(NewItemKeyCodeKind(v0, v1, v2))
+        return out
     if p0 is None: raise _bc_missing("NewItemKeyCodeKind", "_lm_n", "int")
     if p1 is None: raise _bc_missing("NewItemKeyCodeKind", "code", "string")
     if p2 is None: raise _bc_missing("NewItemKeyCodeKind", "kind", "string")
@@ -507,10 +466,16 @@ def _bc_read8(rows, pos):
     return out
 
 
-_bc_read9_fields = {"model": "Tagged", "columns": (("id", "int",), ("tags", {"nullable": "string", "optional": False},),)}
-def _bc_read9(rows, pos):
+_bc_read__behaviors_text_keys_rows_Tagged_fields = {"model": "Tagged", "columns": (("id", "int",), ("tags", {"nullable": "string", "optional": False},),)}
+def _bc_read__behaviors_text_keys_rows_Tagged(rows, pos):
     if not rows: return []
     p0, p1, = pos
+    if p0 == 0 and p1 == 1 and _bc_len(rows[0]) == 2:
+        out = []
+        for v0, v1 in rows:
+            if v0 is None: raise _bc_mismatch("Tagged", "id", "int", v0)
+            out.append(_behaviors_text_keys_rows.Tagged(id=v0, tags=v1))
+        return out
     if p0 is None: raise _bc_missing("Tagged", "id", "int")
     out = []
     for row in rows:
@@ -528,808 +493,694 @@ def _bc_read9(rows, pos):
 
 
 def load() -> list[_behaviors_text_keys_rows.Code]:
-    # const codes → _bc_v1
     try:
-        _bc_v1 = _bc_leaf_query_rows("SELECT * FROM tk_codes ORDER BY code ASC", [], "Code.find:code,kind,name,note", " WHERE ", 22, 0, None, _bc_read0_fields, _bc_read0)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        codes = _bc_leaf_query_rows("SELECT * FROM tk_codes ORDER BY code ASC", [], "Code.find:code,kind,name,note", " WHERE ", 22, 0, None, _bc_read__behaviors_text_keys_rows_Code_fields, _bc_read__behaviors_text_keys_rows_Code)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    # const byCodeParentKeys → _bc_v5
-    _bc_v5 = []
-    for _bc_v4 in _bc_v1:
-        _bc_v5.append(_bc_v4.code)
-    # const byCodeKeys → _bc_v7
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    byCodeParentKeys = []
+    for r in codes:
+        byCodeParentKeys.append(r.code)
     try:
-        _bc_v7 = _bc_leaf_distinct(_bc_v5)
-    except Exception as _bc_v8:
-        raise _bc_op_failed(_bc_v8) from _bc_v8
-    # const byCode → _bc_v9
-    _bc_v10 = _bc_len(_bc_v7)
-    if (_bc_v10 == 0):
+        byCodeKeys = _bc_leaf_distinct(byCodeParentKeys)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    _bc_v2 = _bc_len(byCodeKeys)
+    if (_bc_v2 == 0):
+        byCode = []
+    else:
+        try:
+            _bc_v4 = _bc_leaf_query("SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", [byCodeKeys], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_Item_fields, _bc_read__behaviors_text_keys_rows_Item)
+        except Exception as _bc_v5:
+            if _bc_read_error(_bc_v5):
+                if _bc_builtins.isinstance(_bc_v5, BehaviorError):
+                    raise
+                raise BehaviorError(_bc_v5.code, _bc_builtins.str(_bc_v5), _bc_v5.detail) from _bc_v5
+            raise _bc_op_failed(_bc_v5) from _bc_v5
+        byCode = _bc_v4
+    byCodeChildKeys = []
+    for p_r in byCode:
+        byCodeChildKeys.append(p_r.code)
+    try:
+        byCodeAsked = _bc_leaf_keys_to_match(byCodeKeys, byCodeChildKeys, False)
+    except Exception as _bc_v6:
+        raise _bc_op_failed(_bc_v6) from _bc_v6
+    _bc_v7 = _bc_len(byCodeAsked)
+    if (_bc_v7 == 0):
+        byCodeEqual = []
+    else:
+        try:
+            _bc_v9 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [byCodeAsked], "", "", 0, 0, None, _bc_readItemKeyCode_fields, _bc_readItemKeyCode)
+        except Exception as _bc_v10:
+            if _bc_read_error(_bc_v10):
+                if _bc_builtins.isinstance(_bc_v10, BehaviorError):
+                    raise
+                raise BehaviorError(_bc_v10.code, _bc_builtins.str(_bc_v10), _bc_v10.detail) from _bc_v10
+            raise _bc_op_failed(_bc_v10) from _bc_v10
         _bc_v11 = []
+        for p_p_r in _bc_v9:
+            _bc_v11.append(_Pair(p_p_r._lm_n, p_p_r.code))
+        byCodeEqual = _bc_v11
+    _bc_v12 = _bc_len(byCodeEqual)
+    if (_bc_v12 == 0):
+        byCodeKeyed = []
     else:
         try:
-            _bc_v13 = _bc_leaf_query("SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", [_bc_v7], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
+            _bc_v13 = _bc_leaf_with_equal_keys(byCode, byCodeChildKeys, byCodeAsked, byCodeEqual)
         except Exception as _bc_v14:
-            if _bc_read_error(_bc_v14):
-                if _bc_builtins.isinstance(_bc_v14, BehaviorError):
-                    raise
-                raise BehaviorError(_bc_v14.code, _bc_builtins.str(_bc_v14), _bc_v14.detail) from _bc_v14
             raise _bc_op_failed(_bc_v14) from _bc_v14
-        _bc_v11 = _bc_v13
-    _bc_v9 = _bc_v11
-    # const byCodeChildKeys → _bc_v17
-    _bc_v17 = []
-    for _bc_v16 in _bc_v9:
-        _bc_v17.append(_bc_v16.code)
-    # const byCodeAsked → _bc_v19
+        _bc_v13 = _bc_resultT1fombvv(_bc_v13)
+        byCodeKeyed = _bc_v13
+    _bc_v15 = _bc_len(byCodeEqual)
+    if (_bc_v15 == 0):
+        byCodeRows = byCode
+    else:
+        _bc_v16 = []
+        for p_p_p_r in byCodeKeyed:
+            _bc_v16.append(p_p_p_r.b)
+        byCodeRows = _bc_v16
+    _bc_v17 = _bc_len(byCodeEqual)
+    if (_bc_v17 == 0):
+        byCodeRowKeys = byCodeChildKeys
+    else:
+        _bc_v18 = []
+        for p_p_p_p_r in byCodeKeyed:
+            _bc_v18.append(p_p_p_p_r.a)
+        byCodeRowKeys = _bc_v18
+    byKindParentKeys = []
+    for p_p_p_p_p_r in codes:
+        byKindParentKeys.append(p_p_p_p_p_r.kind)
     try:
-        _bc_v19 = _bc_leaf_keys_to_match(_bc_v7, _bc_v17, False)
-    except Exception as _bc_v20:
-        raise _bc_op_failed(_bc_v20) from _bc_v20
-    # const byCodeEqual → _bc_v21
-    _bc_v22 = _bc_len(_bc_v19)
-    if (_bc_v22 == 0):
-        _bc_v23 = []
+        byKindKeys = _bc_leaf_distinct(byKindParentKeys)
+    except Exception as _bc_v19:
+        raise _bc_op_failed(_bc_v19) from _bc_v19
+    _bc_v20 = _bc_len(byKindKeys)
+    if (_bc_v20 == 0):
+        byKind = []
     else:
         try:
-            _bc_v25 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [_bc_v19], "", "", 0, 0, None, _bc_read2_fields, _bc_read2)
-        except Exception as _bc_v26:
-            if _bc_read_error(_bc_v26):
-                if _bc_builtins.isinstance(_bc_v26, BehaviorError):
+            _bc_v22 = _bc_leaf_query("SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", [byKindKeys], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_Item_fields, _bc_read__behaviors_text_keys_rows_Item)
+        except Exception as _bc_v23:
+            if _bc_read_error(_bc_v23):
+                if _bc_builtins.isinstance(_bc_v23, BehaviorError):
                     raise
-                raise BehaviorError(_bc_v26.code, _bc_builtins.str(_bc_v26), _bc_v26.detail) from _bc_v26
-            raise _bc_op_failed(_bc_v26) from _bc_v26
-        _bc_v28 = []
-        for _bc_v27 in _bc_v25:
-            _bc_v28.append(_Pair(_bc_v27._lm_n, _bc_v27.code))
-        _bc_v23 = _bc_v28
-    _bc_v21 = _bc_v23
-    # const byCodeKeyed → _bc_v29
-    _bc_v30 = _bc_len(_bc_v21)
-    if (_bc_v30 == 0):
-        _bc_v31 = []
+                raise BehaviorError(_bc_v23.code, _bc_builtins.str(_bc_v23), _bc_v23.detail) from _bc_v23
+            raise _bc_op_failed(_bc_v23) from _bc_v23
+        byKind = _bc_v22
+    byKindChildKeys = []
+    for p_p_p_p_p_p_r in byKind:
+        byKindChildKeys.append(p_p_p_p_p_p_r.kind)
+    try:
+        byKindAsked = _bc_leaf_keys_to_match(byKindKeys, byKindChildKeys, False)
+    except Exception as _bc_v24:
+        raise _bc_op_failed(_bc_v24) from _bc_v24
+    _bc_v25 = _bc_len(byKindAsked)
+    if (_bc_v25 == 0):
+        byKindEqual = []
     else:
         try:
-            _bc_v32 = _bc_leaf_with_equal_keys(_bc_v9, _bc_v17, _bc_v19, _bc_v21)
-        except Exception as _bc_v33:
-            raise _bc_op_failed(_bc_v33) from _bc_v33
-        _bc_v32 = _bc_result0(_bc_v32)
-        _bc_v31 = _bc_v32
-    _bc_v29 = _bc_v31
-    # const byCodeRows → _bc_v34
-    _bc_v35 = _bc_len(_bc_v21)
+            _bc_v27 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", [byKindAsked], "", "", 0, 0, None, _bc_readItemKeyKind_fields, _bc_readItemKeyKind)
+        except Exception as _bc_v28:
+            if _bc_read_error(_bc_v28):
+                if _bc_builtins.isinstance(_bc_v28, BehaviorError):
+                    raise
+                raise BehaviorError(_bc_v28.code, _bc_builtins.str(_bc_v28), _bc_v28.detail) from _bc_v28
+            raise _bc_op_failed(_bc_v28) from _bc_v28
+        _bc_v29 = []
+        for p_p_p_p_p_p_p_r in _bc_v27:
+            _bc_v29.append(_Pair(p_p_p_p_p_p_p_r._lm_n, p_p_p_p_p_p_p_r.kind))
+        byKindEqual = _bc_v29
+    _bc_v30 = _bc_len(byKindEqual)
+    if (_bc_v30 == 0):
+        byKindKeyed = []
+    else:
+        try:
+            _bc_v31 = _bc_leaf_with_equal_keys(byKind, byKindChildKeys, byKindAsked, byKindEqual)
+        except Exception as _bc_v32:
+            raise _bc_op_failed(_bc_v32) from _bc_v32
+        _bc_v31 = _bc_resultT1fombvv(_bc_v31)
+        byKindKeyed = _bc_v31
+    _bc_v33 = _bc_len(byKindEqual)
+    if (_bc_v33 == 0):
+        byKindRows = byKind
+    else:
+        _bc_v34 = []
+        for p_p_p_p_p_p_p_p_r in byKindKeyed:
+            _bc_v34.append(p_p_p_p_p_p_p_p_r.b)
+        byKindRows = _bc_v34
+    _bc_v35 = _bc_len(byKindEqual)
     if (_bc_v35 == 0):
-        _bc_v36 = _bc_v9
+        byKindRowKeys = byKindChildKeys
     else:
-        _bc_v38 = []
-        for _bc_v37 in _bc_v29:
-            _bc_v38.append(_bc_v37.b)
-        _bc_v36 = _bc_v38
-    _bc_v34 = _bc_v36
-    # const byCodeRowKeys → _bc_v39
-    _bc_v40 = _bc_len(_bc_v21)
-    if (_bc_v40 == 0):
-        _bc_v41 = _bc_v17
-    else:
-        _bc_v43 = []
-        for _bc_v42 in _bc_v29:
-            _bc_v43.append(_bc_v42.a)
-        _bc_v41 = _bc_v43
-    _bc_v39 = _bc_v41
-    # const byKindParentKeys → _bc_v46
-    _bc_v46 = []
-    for _bc_v45 in _bc_v1:
-        _bc_v46.append(_bc_v45.kind)
-    # const byKindKeys → _bc_v48
+        _bc_v36 = []
+        for p_p_p_p_p_p_p_p_p_r in byKindKeyed:
+            _bc_v36.append(p_p_p_p_p_p_p_p_p_r.a)
+        byKindRowKeys = _bc_v36
+    byBothParentKeys = []
+    for p_p_p_p_p_p_p_p_p_p_r in codes:
+        byBothParentKeys.append((None if (p_p_p_p_p_p_p_p_p_p_r.kind is None) else _Pair(p_p_p_p_p_p_p_p_p_p_r.code, p_p_p_p_p_p_p_p_p_p_r.kind)))
     try:
-        _bc_v48 = _bc_leaf_distinct(_bc_v46)
+        byBothKeys = _bc_leaf_distinct(byBothParentKeys)
+    except Exception as _bc_v38:
+        raise _bc_op_failed(_bc_v38) from _bc_v38
+    _bc_v39 = _bc_len(byBothKeys)
+    if (_bc_v39 == 0):
+        byBoth = []
+    else:
+        try:
+            _bc_v40 = _bc_leaf_firsts(byBothKeys)
+        except Exception as _bc_v41:
+            raise _bc_op_failed(_bc_v41) from _bc_v41
+        try:
+            _bc_v43 = _bc_leaf_seconds(byBothKeys)
+        except Exception as _bc_v44:
+            raise _bc_op_failed(_bc_v44) from _bc_v44
+        try:
+            _bc_v46 = _bc_leaf_query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", [_bc_v40, _bc_v43], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_Item_fields, _bc_read__behaviors_text_keys_rows_Item)
+        except Exception as _bc_v47:
+            if _bc_read_error(_bc_v47):
+                if _bc_builtins.isinstance(_bc_v47, BehaviorError):
+                    raise
+                raise BehaviorError(_bc_v47.code, _bc_builtins.str(_bc_v47), _bc_v47.detail) from _bc_v47
+            raise _bc_op_failed(_bc_v47) from _bc_v47
+        byBoth = _bc_v46
+    byBothChildKeys = []
+    for p_p_p_p_p_p_p_p_p_p_p_r in byBoth:
+        byBothChildKeys.append((None if (p_p_p_p_p_p_p_p_p_p_p_r.kind is None) else (None if (p_p_p_p_p_p_p_p_p_p_p_r.code is None) else _Pair(p_p_p_p_p_p_p_p_p_p_p_r.code, p_p_p_p_p_p_p_p_p_p_p_r.kind))))
+    try:
+        byBothAsked = _bc_leaf_keys_to_match(byBothKeys, byBothChildKeys, False)
     except Exception as _bc_v49:
         raise _bc_op_failed(_bc_v49) from _bc_v49
-    # const byKind → _bc_v50
-    _bc_v51 = _bc_len(_bc_v48)
-    if (_bc_v51 == 0):
-        _bc_v52 = []
+    _bc_v50 = _bc_len(byBothAsked)
+    if (_bc_v50 == 0):
+        byBothEqual = []
     else:
         try:
-            _bc_v54 = _bc_leaf_query("SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", [_bc_v48], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
+            _bc_v51 = _bc_leaf_firsts(byBothAsked)
+        except Exception as _bc_v52:
+            raise _bc_op_failed(_bc_v52) from _bc_v52
+        try:
+            _bc_v54 = _bc_leaf_seconds(byBothAsked)
         except Exception as _bc_v55:
-            if _bc_read_error(_bc_v55):
-                if _bc_builtins.isinstance(_bc_v55, BehaviorError):
-                    raise
-                raise BehaviorError(_bc_v55.code, _bc_builtins.str(_bc_v55), _bc_v55.detail) from _bc_v55
             raise _bc_op_failed(_bc_v55) from _bc_v55
-        _bc_v52 = _bc_v54
-    _bc_v50 = _bc_v52
-    # const byKindChildKeys → _bc_v58
-    _bc_v58 = []
-    for _bc_v57 in _bc_v50:
-        _bc_v58.append(_bc_v57.kind)
-    # const byKindAsked → _bc_v60
-    try:
-        _bc_v60 = _bc_leaf_keys_to_match(_bc_v48, _bc_v58, False)
-    except Exception as _bc_v61:
-        raise _bc_op_failed(_bc_v61) from _bc_v61
-    # const byKindEqual → _bc_v62
-    _bc_v63 = _bc_len(_bc_v60)
-    if (_bc_v63 == 0):
-        _bc_v64 = []
-    else:
         try:
-            _bc_v66 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", [_bc_v60], "", "", 0, 0, None, _bc_read3_fields, _bc_read3)
-        except Exception as _bc_v67:
-            if _bc_read_error(_bc_v67):
-                if _bc_builtins.isinstance(_bc_v67, BehaviorError):
+            _bc_v57 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", [_bc_v51, _bc_v54], "", "", 0, 0, None, _bc_readItemKeyCodeKind_fields, _bc_readItemKeyCodeKind)
+        except Exception as _bc_v58:
+            if _bc_read_error(_bc_v58):
+                if _bc_builtins.isinstance(_bc_v58, BehaviorError):
                     raise
-                raise BehaviorError(_bc_v67.code, _bc_builtins.str(_bc_v67), _bc_v67.detail) from _bc_v67
-            raise _bc_op_failed(_bc_v67) from _bc_v67
-        _bc_v69 = []
-        for _bc_v68 in _bc_v66:
-            _bc_v69.append(_Pair(_bc_v68._lm_n, _bc_v68.kind))
-        _bc_v64 = _bc_v69
-    _bc_v62 = _bc_v64
-    # const byKindKeyed → _bc_v70
-    _bc_v71 = _bc_len(_bc_v62)
-    if (_bc_v71 == 0):
-        _bc_v72 = []
+                raise BehaviorError(_bc_v58.code, _bc_builtins.str(_bc_v58), _bc_v58.detail) from _bc_v58
+            raise _bc_op_failed(_bc_v58) from _bc_v58
+        _bc_v59 = []
+        for p_p_p_p_p_p_p_p_p_p_p_p_r in _bc_v57:
+            _bc_v59.append(_Pair(p_p_p_p_p_p_p_p_p_p_p_p_r._lm_n, _Pair(p_p_p_p_p_p_p_p_p_p_p_p_r.code, p_p_p_p_p_p_p_p_p_p_p_p_r.kind)))
+        byBothEqual = _bc_v59
+    _bc_v60 = _bc_len(byBothEqual)
+    if (_bc_v60 == 0):
+        byBothKeyed = []
     else:
         try:
-            _bc_v73 = _bc_leaf_with_equal_keys(_bc_v50, _bc_v58, _bc_v60, _bc_v62)
+            _bc_v61 = _bc_leaf_with_equal_keys(byBoth, byBothChildKeys, byBothAsked, byBothEqual)
+        except Exception as _bc_v62:
+            raise _bc_op_failed(_bc_v62) from _bc_v62
+        _bc_v61 = _bc_resultT13aeg4k(_bc_v61)
+        byBothKeyed = _bc_v61
+    _bc_v63 = _bc_len(byBothEqual)
+    if (_bc_v63 == 0):
+        byBothRows = byBoth
+    else:
+        _bc_v64 = []
+        for p_p_p_p_p_p_p_p_p_p_p_p_p_r in byBothKeyed:
+            _bc_v64.append(p_p_p_p_p_p_p_p_p_p_p_p_p_r.b)
+        byBothRows = _bc_v64
+    _bc_v65 = _bc_len(byBothEqual)
+    if (_bc_v65 == 0):
+        byBothRowKeys = byBothChildKeys
+    else:
+        _bc_v66 = []
+        for p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in byBothKeyed:
+            _bc_v66.append(p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.a)
+        byBothRowKeys = _bc_v66
+    byTextParentKeys = []
+    for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in codes:
+        byTextParentKeys.append((None if (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.note is None) else (None if (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name is None) else _Pair(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.note))))
+    try:
+        byTextKeys = _bc_leaf_distinct(byTextParentKeys)
+    except Exception as _bc_v68:
+        raise _bc_op_failed(_bc_v68) from _bc_v68
+    _bc_v69 = _bc_len(byTextKeys)
+    if (_bc_v69 == 0):
+        byText = []
+    else:
+        try:
+            _bc_v70 = _bc_leaf_firsts(byTextKeys)
+        except Exception as _bc_v71:
+            raise _bc_op_failed(_bc_v71) from _bc_v71
+        try:
+            _bc_v73 = _bc_leaf_seconds(byTextKeys)
         except Exception as _bc_v74:
             raise _bc_op_failed(_bc_v74) from _bc_v74
-        _bc_v73 = _bc_result0(_bc_v73)
-        _bc_v72 = _bc_v73
-    _bc_v70 = _bc_v72
-    # const byKindRows → _bc_v75
-    _bc_v76 = _bc_len(_bc_v62)
-    if (_bc_v76 == 0):
-        _bc_v77 = _bc_v50
-    else:
-        _bc_v79 = []
-        for _bc_v78 in _bc_v70:
-            _bc_v79.append(_bc_v78.b)
-        _bc_v77 = _bc_v79
-    _bc_v75 = _bc_v77
-    # const byKindRowKeys → _bc_v80
-    _bc_v81 = _bc_len(_bc_v62)
-    if (_bc_v81 == 0):
-        _bc_v82 = _bc_v58
-    else:
-        _bc_v84 = []
-        for _bc_v83 in _bc_v70:
-            _bc_v84.append(_bc_v83.a)
-        _bc_v82 = _bc_v84
-    _bc_v80 = _bc_v82
-    # const byBothParentKeys → _bc_v87
-    _bc_v87 = []
-    for _bc_v86 in _bc_v1:
-        _bc_v87.append((None if (_bc_v86.kind is None) else _Pair(_bc_v86.code, _bc_v86.kind)))
-    # const byBothKeys → _bc_v90
+        try:
+            _bc_v76 = _bc_leaf_query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", [_bc_v70, _bc_v73], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_Item_fields, _bc_read__behaviors_text_keys_rows_Item)
+        except Exception as _bc_v77:
+            if _bc_read_error(_bc_v77):
+                if _bc_builtins.isinstance(_bc_v77, BehaviorError):
+                    raise
+                raise BehaviorError(_bc_v77.code, _bc_builtins.str(_bc_v77), _bc_v77.detail) from _bc_v77
+            raise _bc_op_failed(_bc_v77) from _bc_v77
+        byText = _bc_v76
+    byTextChildKeys = []
+    for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in byText:
+        byTextChildKeys.append((None if (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.note is None) else (None if (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name is None) else _Pair(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.note))))
     try:
-        _bc_v90 = _bc_leaf_distinct(_bc_v87)
-    except Exception as _bc_v91:
-        raise _bc_op_failed(_bc_v91) from _bc_v91
-    # const byBoth → _bc_v92
-    _bc_v93 = _bc_len(_bc_v90)
+        byTextAsked = _bc_leaf_keys_to_match(byTextKeys, byTextChildKeys, False)
+    except Exception as _bc_v79:
+        raise _bc_op_failed(_bc_v79) from _bc_v79
+    _bc_v80 = _bc_len(byTextAsked)
+    if (_bc_v80 == 0):
+        byTextEqual = []
+    else:
+        try:
+            _bc_v81 = _bc_leaf_firsts(byTextAsked)
+        except Exception as _bc_v82:
+            raise _bc_op_failed(_bc_v82) from _bc_v82
+        try:
+            _bc_v84 = _bc_leaf_seconds(byTextAsked)
+        except Exception as _bc_v85:
+            raise _bc_op_failed(_bc_v85) from _bc_v85
+        try:
+            _bc_v87 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", [_bc_v81, _bc_v84], "", "", 0, 0, None, _bc_readItemKeyNameNote_fields, _bc_readItemKeyNameNote)
+        except Exception as _bc_v88:
+            if _bc_read_error(_bc_v88):
+                if _bc_builtins.isinstance(_bc_v88, BehaviorError):
+                    raise
+                raise BehaviorError(_bc_v88.code, _bc_builtins.str(_bc_v88), _bc_v88.detail) from _bc_v88
+            raise _bc_op_failed(_bc_v88) from _bc_v88
+        _bc_v89 = []
+        for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in _bc_v87:
+            _bc_v89.append(_Pair(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r._lm_n, _Pair(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.note)))
+        byTextEqual = _bc_v89
+    _bc_v90 = _bc_len(byTextEqual)
+    if (_bc_v90 == 0):
+        byTextKeyed = []
+    else:
+        try:
+            _bc_v91 = _bc_leaf_with_equal_keys(byText, byTextChildKeys, byTextAsked, byTextEqual)
+        except Exception as _bc_v92:
+            raise _bc_op_failed(_bc_v92) from _bc_v92
+        _bc_v91 = _bc_resultT13aeg4k(_bc_v91)
+        byTextKeyed = _bc_v91
+    _bc_v93 = _bc_len(byTextEqual)
     if (_bc_v93 == 0):
+        byTextRows = byText
+    else:
         _bc_v94 = []
+        for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in byTextKeyed:
+            _bc_v94.append(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.b)
+        byTextRows = _bc_v94
+    _bc_v95 = _bc_len(byTextEqual)
+    if (_bc_v95 == 0):
+        byTextRowKeys = byTextChildKeys
+    else:
+        _bc_v96 = []
+        for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in byTextKeyed:
+            _bc_v96.append(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.a)
+        byTextRowKeys = _bc_v96
+    firstParentKeys = []
+    for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in codes:
+        firstParentKeys.append(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.code)
+    try:
+        firstKeys = _bc_leaf_distinct(firstParentKeys)
+    except Exception as _bc_v97:
+        raise _bc_op_failed(_bc_v97) from _bc_v97
+    _bc_v98 = _bc_len(firstKeys)
+    if (_bc_v98 == 0):
+        first = []
     else:
         try:
-            _bc_v95 = _bc_leaf_firsts(_bc_v90)
-        except Exception as _bc_v96:
-            raise _bc_op_failed(_bc_v96) from _bc_v96
-        try:
-            _bc_v98 = _bc_leaf_seconds(_bc_v90)
-        except Exception as _bc_v99:
-            raise _bc_op_failed(_bc_v99) from _bc_v99
-        try:
-            _bc_v101 = _bc_leaf_query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", [_bc_v95, _bc_v98], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-        except Exception as _bc_v102:
-            if _bc_read_error(_bc_v102):
-                if _bc_builtins.isinstance(_bc_v102, BehaviorError):
+            _bc_v100 = _bc_leaf_query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", [firstKeys], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_Item_fields, _bc_read__behaviors_text_keys_rows_Item)
+        except Exception as _bc_v101:
+            if _bc_read_error(_bc_v101):
+                if _bc_builtins.isinstance(_bc_v101, BehaviorError):
                     raise
-                raise BehaviorError(_bc_v102.code, _bc_builtins.str(_bc_v102), _bc_v102.detail) from _bc_v102
-            raise _bc_op_failed(_bc_v102) from _bc_v102
-        _bc_v94 = _bc_v101
-    _bc_v92 = _bc_v94
-    # const byBothChildKeys → _bc_v105
-    _bc_v105 = []
-    for _bc_v104 in _bc_v92:
-        _bc_v105.append((None if (_bc_v104.kind is None) else (None if (_bc_v104.code is None) else _Pair(_bc_v104.code, _bc_v104.kind))))
-    # const byBothAsked → _bc_v108
+                raise BehaviorError(_bc_v101.code, _bc_builtins.str(_bc_v101), _bc_v101.detail) from _bc_v101
+            raise _bc_op_failed(_bc_v101) from _bc_v101
+        first = _bc_v100
+    firstChildKeys = []
+    for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in first:
+        firstChildKeys.append(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.code)
     try:
-        _bc_v108 = _bc_leaf_keys_to_match(_bc_v90, _bc_v105, False)
-    except Exception as _bc_v109:
-        raise _bc_op_failed(_bc_v109) from _bc_v109
-    # const byBothEqual → _bc_v110
-    _bc_v111 = _bc_len(_bc_v108)
+        firstAsked = _bc_leaf_keys_to_match(firstKeys, firstChildKeys, False)
+    except Exception as _bc_v102:
+        raise _bc_op_failed(_bc_v102) from _bc_v102
+    _bc_v103 = _bc_len(firstAsked)
+    if (_bc_v103 == 0):
+        firstEqual = []
+    else:
+        try:
+            _bc_v105 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [firstAsked], "", "", 0, 0, None, _bc_readItemKeyCode_fields, _bc_readItemKeyCode)
+        except Exception as _bc_v106:
+            if _bc_read_error(_bc_v106):
+                if _bc_builtins.isinstance(_bc_v106, BehaviorError):
+                    raise
+                raise BehaviorError(_bc_v106.code, _bc_builtins.str(_bc_v106), _bc_v106.detail) from _bc_v106
+            raise _bc_op_failed(_bc_v106) from _bc_v106
+        _bc_v107 = []
+        for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in _bc_v105:
+            _bc_v107.append(_Pair(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r._lm_n, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.code))
+        firstEqual = _bc_v107
+    _bc_v108 = _bc_len(firstEqual)
+    if (_bc_v108 == 0):
+        firstKeyed = []
+    else:
+        try:
+            _bc_v109 = _bc_leaf_with_equal_keys(first, firstChildKeys, firstAsked, firstEqual)
+        except Exception as _bc_v110:
+            raise _bc_op_failed(_bc_v110) from _bc_v110
+        _bc_v109 = _bc_resultT1fombvv(_bc_v109)
+        firstKeyed = _bc_v109
+    _bc_v111 = _bc_len(firstEqual)
     if (_bc_v111 == 0):
+        firstRows = first
+    else:
         _bc_v112 = []
+        for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in firstKeyed:
+            _bc_v112.append(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.b)
+        firstRows = _bc_v112
+    _bc_v113 = _bc_len(firstEqual)
+    if (_bc_v113 == 0):
+        firstRowKeys = firstChildKeys
+    else:
+        _bc_v114 = []
+        for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in firstKeyed:
+            _bc_v114.append(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.a)
+        firstRowKeys = _bc_v114
+    firstOfBothParentKeys = []
+    for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in codes:
+        firstOfBothParentKeys.append((None if (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name is None) else (None if (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.kind is None) else _Pair(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.kind, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name))))
+    try:
+        firstOfBothKeys = _bc_leaf_distinct(firstOfBothParentKeys)
+    except Exception as _bc_v116:
+        raise _bc_op_failed(_bc_v116) from _bc_v116
+    _bc_v117 = _bc_len(firstOfBothKeys)
+    if (_bc_v117 == 0):
+        firstOfBoth = []
     else:
         try:
-            _bc_v113 = _bc_leaf_firsts(_bc_v108)
-        except Exception as _bc_v114:
-            raise _bc_op_failed(_bc_v114) from _bc_v114
+            _bc_v118 = _bc_leaf_firsts(firstOfBothKeys)
+        except Exception as _bc_v119:
+            raise _bc_op_failed(_bc_v119) from _bc_v119
         try:
-            _bc_v116 = _bc_leaf_seconds(_bc_v108)
-        except Exception as _bc_v117:
-            raise _bc_op_failed(_bc_v117) from _bc_v117
+            _bc_v121 = _bc_leaf_seconds(firstOfBothKeys)
+        except Exception as _bc_v122:
+            raise _bc_op_failed(_bc_v122) from _bc_v122
         try:
-            _bc_v119 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", [_bc_v113, _bc_v116], "", "", 0, 0, None, _bc_read4_fields, _bc_read4)
-        except Exception as _bc_v120:
-            if _bc_read_error(_bc_v120):
-                if _bc_builtins.isinstance(_bc_v120, BehaviorError):
+            _bc_v124 = _bc_leaf_query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", [_bc_v118, _bc_v121], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_Item_fields, _bc_read__behaviors_text_keys_rows_Item)
+        except Exception as _bc_v125:
+            if _bc_read_error(_bc_v125):
+                if _bc_builtins.isinstance(_bc_v125, BehaviorError):
                     raise
-                raise BehaviorError(_bc_v120.code, _bc_builtins.str(_bc_v120), _bc_v120.detail) from _bc_v120
-            raise _bc_op_failed(_bc_v120) from _bc_v120
-        _bc_v122 = []
-        for _bc_v121 in _bc_v119:
-            _bc_v122.append(_Pair(_bc_v121._lm_n, _Pair(_bc_v121.code, _bc_v121.kind)))
-        _bc_v112 = _bc_v122
-    _bc_v110 = _bc_v112
-    # const byBothKeyed → _bc_v123
-    _bc_v124 = _bc_len(_bc_v110)
-    if (_bc_v124 == 0):
-        _bc_v125 = []
+                raise BehaviorError(_bc_v125.code, _bc_builtins.str(_bc_v125), _bc_v125.detail) from _bc_v125
+            raise _bc_op_failed(_bc_v125) from _bc_v125
+        firstOfBoth = _bc_v124
+    firstOfBothChildKeys = []
+    for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in firstOfBoth:
+        firstOfBothChildKeys.append((None if (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name is None) else (None if (p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.kind is None) else _Pair(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.kind, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name))))
+    try:
+        firstOfBothAsked = _bc_leaf_keys_to_match(firstOfBothKeys, firstOfBothChildKeys, False)
+    except Exception as _bc_v127:
+        raise _bc_op_failed(_bc_v127) from _bc_v127
+    _bc_v128 = _bc_len(firstOfBothAsked)
+    if (_bc_v128 == 0):
+        firstOfBothEqual = []
     else:
         try:
-            _bc_v126 = _bc_leaf_with_equal_keys(_bc_v92, _bc_v105, _bc_v108, _bc_v110)
-        except Exception as _bc_v127:
-            raise _bc_op_failed(_bc_v127) from _bc_v127
-        _bc_v126 = _bc_result1(_bc_v126)
-        _bc_v125 = _bc_v126
-    _bc_v123 = _bc_v125
-    # const byBothRows → _bc_v128
-    _bc_v129 = _bc_len(_bc_v110)
-    if (_bc_v129 == 0):
-        _bc_v130 = _bc_v92
-    else:
-        _bc_v132 = []
-        for _bc_v131 in _bc_v123:
-            _bc_v132.append(_bc_v131.b)
-        _bc_v130 = _bc_v132
-    _bc_v128 = _bc_v130
-    # const byBothRowKeys → _bc_v133
-    _bc_v134 = _bc_len(_bc_v110)
-    if (_bc_v134 == 0):
-        _bc_v135 = _bc_v105
-    else:
+            _bc_v129 = _bc_leaf_firsts(firstOfBothAsked)
+        except Exception as _bc_v130:
+            raise _bc_op_failed(_bc_v130) from _bc_v130
+        try:
+            _bc_v132 = _bc_leaf_seconds(firstOfBothAsked)
+        except Exception as _bc_v133:
+            raise _bc_op_failed(_bc_v133) from _bc_v133
+        try:
+            _bc_v135 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", [_bc_v129, _bc_v132], "", "", 0, 0, None, _bc_readItemKeyKindName_fields, _bc_readItemKeyKindName)
+        except Exception as _bc_v136:
+            if _bc_read_error(_bc_v136):
+                if _bc_builtins.isinstance(_bc_v136, BehaviorError):
+                    raise
+                raise BehaviorError(_bc_v136.code, _bc_builtins.str(_bc_v136), _bc_v136.detail) from _bc_v136
+            raise _bc_op_failed(_bc_v136) from _bc_v136
         _bc_v137 = []
-        for _bc_v136 in _bc_v123:
-            _bc_v137.append(_bc_v136.a)
-        _bc_v135 = _bc_v137
-    _bc_v133 = _bc_v135
-    # const byTextParentKeys → _bc_v140
-    _bc_v140 = []
-    for _bc_v139 in _bc_v1:
-        _bc_v140.append((None if (_bc_v139.note is None) else (None if (_bc_v139.name is None) else _Pair(_bc_v139.name, _bc_v139.note))))
-    # const byTextKeys → _bc_v143
+        for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in _bc_v135:
+            _bc_v137.append(_Pair(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r._lm_n, _Pair(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.kind, p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.name)))
+        firstOfBothEqual = _bc_v137
+    _bc_v138 = _bc_len(firstOfBothEqual)
+    if (_bc_v138 == 0):
+        firstOfBothKeyed = []
+    else:
+        try:
+            _bc_v139 = _bc_leaf_with_equal_keys(firstOfBoth, firstOfBothChildKeys, firstOfBothAsked, firstOfBothEqual)
+        except Exception as _bc_v140:
+            raise _bc_op_failed(_bc_v140) from _bc_v140
+        _bc_v139 = _bc_resultT13aeg4k(_bc_v139)
+        firstOfBothKeyed = _bc_v139
+    _bc_v141 = _bc_len(firstOfBothEqual)
+    if (_bc_v141 == 0):
+        firstOfBothRows = firstOfBoth
+    else:
+        _bc_v142 = []
+        for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in firstOfBothKeyed:
+            _bc_v142.append(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.b)
+        firstOfBothRows = _bc_v142
+    _bc_v143 = _bc_len(firstOfBothEqual)
+    if (_bc_v143 == 0):
+        firstOfBothRowKeys = firstOfBothChildKeys
+    else:
+        _bc_v144 = []
+        for p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r in firstOfBothKeyed:
+            _bc_v144.append(p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_p_r.a)
+        firstOfBothRowKeys = _bc_v144
     try:
-        _bc_v143 = _bc_leaf_distinct(_bc_v140)
-    except Exception as _bc_v144:
-        raise _bc_op_failed(_bc_v144) from _bc_v144
-    # const byText → _bc_v145
-    _bc_v146 = _bc_len(_bc_v143)
-    if (_bc_v146 == 0):
-        _bc_v147 = []
-    else:
-        try:
-            _bc_v148 = _bc_leaf_firsts(_bc_v143)
-        except Exception as _bc_v149:
-            raise _bc_op_failed(_bc_v149) from _bc_v149
-        try:
-            _bc_v151 = _bc_leaf_seconds(_bc_v143)
-        except Exception as _bc_v152:
-            raise _bc_op_failed(_bc_v152) from _bc_v152
-        try:
-            _bc_v154 = _bc_leaf_query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", [_bc_v148, _bc_v151], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-        except Exception as _bc_v155:
-            if _bc_read_error(_bc_v155):
-                if _bc_builtins.isinstance(_bc_v155, BehaviorError):
-                    raise
-                raise BehaviorError(_bc_v155.code, _bc_builtins.str(_bc_v155), _bc_v155.detail) from _bc_v155
-            raise _bc_op_failed(_bc_v155) from _bc_v155
-        _bc_v147 = _bc_v154
-    _bc_v145 = _bc_v147
-    # const byTextChildKeys → _bc_v158
-    _bc_v158 = []
-    for _bc_v157 in _bc_v145:
-        _bc_v158.append((None if (_bc_v157.note is None) else (None if (_bc_v157.name is None) else _Pair(_bc_v157.name, _bc_v157.note))))
-    # const byTextAsked → _bc_v161
+        codesWithByCode = _bc_leaf_loaded_many_keyed(codes, "byCode", byCodeRows, byCodeRowKeys, byCodeKeys)
+    except Exception as _bc_v145:
+        raise _bc_op_failed(_bc_v145) from _bc_v145
     try:
-        _bc_v161 = _bc_leaf_keys_to_match(_bc_v143, _bc_v158, False)
-    except Exception as _bc_v162:
-        raise _bc_op_failed(_bc_v162) from _bc_v162
-    # const byTextEqual → _bc_v163
-    _bc_v164 = _bc_len(_bc_v161)
-    if (_bc_v164 == 0):
-        _bc_v165 = []
-    else:
-        try:
-            _bc_v166 = _bc_leaf_firsts(_bc_v161)
-        except Exception as _bc_v167:
-            raise _bc_op_failed(_bc_v167) from _bc_v167
-        try:
-            _bc_v169 = _bc_leaf_seconds(_bc_v161)
-        except Exception as _bc_v170:
-            raise _bc_op_failed(_bc_v170) from _bc_v170
-        try:
-            _bc_v172 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", [_bc_v166, _bc_v169], "", "", 0, 0, None, _bc_read5_fields, _bc_read5)
-        except Exception as _bc_v173:
-            if _bc_read_error(_bc_v173):
-                if _bc_builtins.isinstance(_bc_v173, BehaviorError):
-                    raise
-                raise BehaviorError(_bc_v173.code, _bc_builtins.str(_bc_v173), _bc_v173.detail) from _bc_v173
-            raise _bc_op_failed(_bc_v173) from _bc_v173
-        _bc_v175 = []
-        for _bc_v174 in _bc_v172:
-            _bc_v175.append(_Pair(_bc_v174._lm_n, _Pair(_bc_v174.name, _bc_v174.note)))
-        _bc_v165 = _bc_v175
-    _bc_v163 = _bc_v165
-    # const byTextKeyed → _bc_v176
-    _bc_v177 = _bc_len(_bc_v163)
-    if (_bc_v177 == 0):
-        _bc_v178 = []
-    else:
-        try:
-            _bc_v179 = _bc_leaf_with_equal_keys(_bc_v145, _bc_v158, _bc_v161, _bc_v163)
-        except Exception as _bc_v180:
-            raise _bc_op_failed(_bc_v180) from _bc_v180
-        _bc_v179 = _bc_result1(_bc_v179)
-        _bc_v178 = _bc_v179
-    _bc_v176 = _bc_v178
-    # const byTextRows → _bc_v181
-    _bc_v182 = _bc_len(_bc_v163)
-    if (_bc_v182 == 0):
-        _bc_v183 = _bc_v145
-    else:
-        _bc_v185 = []
-        for _bc_v184 in _bc_v176:
-            _bc_v185.append(_bc_v184.b)
-        _bc_v183 = _bc_v185
-    _bc_v181 = _bc_v183
-    # const byTextRowKeys → _bc_v186
-    _bc_v187 = _bc_len(_bc_v163)
-    if (_bc_v187 == 0):
-        _bc_v188 = _bc_v158
-    else:
-        _bc_v190 = []
-        for _bc_v189 in _bc_v176:
-            _bc_v190.append(_bc_v189.a)
-        _bc_v188 = _bc_v190
-    _bc_v186 = _bc_v188
-    # const firstParentKeys → _bc_v193
-    _bc_v193 = []
-    for _bc_v192 in _bc_v1:
-        _bc_v193.append(_bc_v192.code)
-    # const firstKeys → _bc_v195
+        codesWithByKind = _bc_leaf_loaded_many_keyed(codesWithByCode, "byKind", byKindRows, byKindRowKeys, byKindKeys)
+    except Exception as _bc_v146:
+        raise _bc_op_failed(_bc_v146) from _bc_v146
     try:
-        _bc_v195 = _bc_leaf_distinct(_bc_v193)
-    except Exception as _bc_v196:
-        raise _bc_op_failed(_bc_v196) from _bc_v196
-    # const first → _bc_v197
-    _bc_v198 = _bc_len(_bc_v195)
-    if (_bc_v198 == 0):
-        _bc_v199 = []
-    else:
-        try:
-            _bc_v201 = _bc_leaf_query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", [_bc_v195], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-        except Exception as _bc_v202:
-            if _bc_read_error(_bc_v202):
-                if _bc_builtins.isinstance(_bc_v202, BehaviorError):
-                    raise
-                raise BehaviorError(_bc_v202.code, _bc_builtins.str(_bc_v202), _bc_v202.detail) from _bc_v202
-            raise _bc_op_failed(_bc_v202) from _bc_v202
-        _bc_v199 = _bc_v201
-    _bc_v197 = _bc_v199
-    # const firstChildKeys → _bc_v205
-    _bc_v205 = []
-    for _bc_v204 in _bc_v197:
-        _bc_v205.append(_bc_v204.code)
-    # const firstAsked → _bc_v207
+        codesWithByBoth = _bc_leaf_loaded_many_keyed(codesWithByKind, "byBoth", byBothRows, byBothRowKeys, byBothKeys)
+    except Exception as _bc_v147:
+        raise _bc_op_failed(_bc_v147) from _bc_v147
     try:
-        _bc_v207 = _bc_leaf_keys_to_match(_bc_v195, _bc_v205, False)
-    except Exception as _bc_v208:
-        raise _bc_op_failed(_bc_v208) from _bc_v208
-    # const firstEqual → _bc_v209
-    _bc_v210 = _bc_len(_bc_v207)
-    if (_bc_v210 == 0):
-        _bc_v211 = []
-    else:
-        try:
-            _bc_v213 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [_bc_v207], "", "", 0, 0, None, _bc_read2_fields, _bc_read2)
-        except Exception as _bc_v214:
-            if _bc_read_error(_bc_v214):
-                if _bc_builtins.isinstance(_bc_v214, BehaviorError):
-                    raise
-                raise BehaviorError(_bc_v214.code, _bc_builtins.str(_bc_v214), _bc_v214.detail) from _bc_v214
-            raise _bc_op_failed(_bc_v214) from _bc_v214
-        _bc_v216 = []
-        for _bc_v215 in _bc_v213:
-            _bc_v216.append(_Pair(_bc_v215._lm_n, _bc_v215.code))
-        _bc_v211 = _bc_v216
-    _bc_v209 = _bc_v211
-    # const firstKeyed → _bc_v217
-    _bc_v218 = _bc_len(_bc_v209)
-    if (_bc_v218 == 0):
-        _bc_v219 = []
-    else:
-        try:
-            _bc_v220 = _bc_leaf_with_equal_keys(_bc_v197, _bc_v205, _bc_v207, _bc_v209)
-        except Exception as _bc_v221:
-            raise _bc_op_failed(_bc_v221) from _bc_v221
-        _bc_v220 = _bc_result0(_bc_v220)
-        _bc_v219 = _bc_v220
-    _bc_v217 = _bc_v219
-    # const firstRows → _bc_v222
-    _bc_v223 = _bc_len(_bc_v209)
-    if (_bc_v223 == 0):
-        _bc_v224 = _bc_v197
-    else:
-        _bc_v226 = []
-        for _bc_v225 in _bc_v217:
-            _bc_v226.append(_bc_v225.b)
-        _bc_v224 = _bc_v226
-    _bc_v222 = _bc_v224
-    # const firstRowKeys → _bc_v227
-    _bc_v228 = _bc_len(_bc_v209)
-    if (_bc_v228 == 0):
-        _bc_v229 = _bc_v205
-    else:
-        _bc_v231 = []
-        for _bc_v230 in _bc_v217:
-            _bc_v231.append(_bc_v230.a)
-        _bc_v229 = _bc_v231
-    _bc_v227 = _bc_v229
-    # const firstOfBothParentKeys → _bc_v234
-    _bc_v234 = []
-    for _bc_v233 in _bc_v1:
-        _bc_v234.append((None if (_bc_v233.name is None) else (None if (_bc_v233.kind is None) else _Pair(_bc_v233.kind, _bc_v233.name))))
-    # const firstOfBothKeys → _bc_v237
+        codesWithByText = _bc_leaf_loaded_many_keyed(codesWithByBoth, "byText", byTextRows, byTextRowKeys, byTextKeys)
+    except Exception as _bc_v148:
+        raise _bc_op_failed(_bc_v148) from _bc_v148
     try:
-        _bc_v237 = _bc_leaf_distinct(_bc_v234)
-    except Exception as _bc_v238:
-        raise _bc_op_failed(_bc_v238) from _bc_v238
-    # const firstOfBoth → _bc_v239
-    _bc_v240 = _bc_len(_bc_v237)
-    if (_bc_v240 == 0):
-        _bc_v241 = []
-    else:
-        try:
-            _bc_v242 = _bc_leaf_firsts(_bc_v237)
-        except Exception as _bc_v243:
-            raise _bc_op_failed(_bc_v243) from _bc_v243
-        try:
-            _bc_v245 = _bc_leaf_seconds(_bc_v237)
-        except Exception as _bc_v246:
-            raise _bc_op_failed(_bc_v246) from _bc_v246
-        try:
-            _bc_v248 = _bc_leaf_query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", [_bc_v242, _bc_v245], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-        except Exception as _bc_v249:
-            if _bc_read_error(_bc_v249):
-                if _bc_builtins.isinstance(_bc_v249, BehaviorError):
-                    raise
-                raise BehaviorError(_bc_v249.code, _bc_builtins.str(_bc_v249), _bc_v249.detail) from _bc_v249
-            raise _bc_op_failed(_bc_v249) from _bc_v249
-        _bc_v241 = _bc_v248
-    _bc_v239 = _bc_v241
-    # const firstOfBothChildKeys → _bc_v252
-    _bc_v252 = []
-    for _bc_v251 in _bc_v239:
-        _bc_v252.append((None if (_bc_v251.name is None) else (None if (_bc_v251.kind is None) else _Pair(_bc_v251.kind, _bc_v251.name))))
-    # const firstOfBothAsked → _bc_v255
+        codesWithFirst = _bc_leaf_loaded_many_keyed(codesWithByText, "first", firstRows, firstRowKeys, firstKeys)
+    except Exception as _bc_v149:
+        raise _bc_op_failed(_bc_v149) from _bc_v149
     try:
-        _bc_v255 = _bc_leaf_keys_to_match(_bc_v237, _bc_v252, False)
-    except Exception as _bc_v256:
-        raise _bc_op_failed(_bc_v256) from _bc_v256
-    # const firstOfBothEqual → _bc_v257
-    _bc_v258 = _bc_len(_bc_v255)
-    if (_bc_v258 == 0):
-        _bc_v259 = []
-    else:
-        try:
-            _bc_v260 = _bc_leaf_firsts(_bc_v255)
-        except Exception as _bc_v261:
-            raise _bc_op_failed(_bc_v261) from _bc_v261
-        try:
-            _bc_v263 = _bc_leaf_seconds(_bc_v255)
-        except Exception as _bc_v264:
-            raise _bc_op_failed(_bc_v264) from _bc_v264
-        try:
-            _bc_v266 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", [_bc_v260, _bc_v263], "", "", 0, 0, None, _bc_read6_fields, _bc_read6)
-        except Exception as _bc_v267:
-            if _bc_read_error(_bc_v267):
-                if _bc_builtins.isinstance(_bc_v267, BehaviorError):
-                    raise
-                raise BehaviorError(_bc_v267.code, _bc_builtins.str(_bc_v267), _bc_v267.detail) from _bc_v267
-            raise _bc_op_failed(_bc_v267) from _bc_v267
-        _bc_v269 = []
-        for _bc_v268 in _bc_v266:
-            _bc_v269.append(_Pair(_bc_v268._lm_n, _Pair(_bc_v268.kind, _bc_v268.name)))
-        _bc_v259 = _bc_v269
-    _bc_v257 = _bc_v259
-    # const firstOfBothKeyed → _bc_v270
-    _bc_v271 = _bc_len(_bc_v257)
-    if (_bc_v271 == 0):
-        _bc_v272 = []
-    else:
-        try:
-            _bc_v273 = _bc_leaf_with_equal_keys(_bc_v239, _bc_v252, _bc_v255, _bc_v257)
-        except Exception as _bc_v274:
-            raise _bc_op_failed(_bc_v274) from _bc_v274
-        _bc_v273 = _bc_result1(_bc_v273)
-        _bc_v272 = _bc_v273
-    _bc_v270 = _bc_v272
-    # const firstOfBothRows → _bc_v275
-    _bc_v276 = _bc_len(_bc_v257)
-    if (_bc_v276 == 0):
-        _bc_v277 = _bc_v239
-    else:
-        _bc_v279 = []
-        for _bc_v278 in _bc_v270:
-            _bc_v279.append(_bc_v278.b)
-        _bc_v277 = _bc_v279
-    _bc_v275 = _bc_v277
-    # const firstOfBothRowKeys → _bc_v280
-    _bc_v281 = _bc_len(_bc_v257)
-    if (_bc_v281 == 0):
-        _bc_v282 = _bc_v252
-    else:
-        _bc_v284 = []
-        for _bc_v283 in _bc_v270:
-            _bc_v284.append(_bc_v283.a)
-        _bc_v282 = _bc_v284
-    _bc_v280 = _bc_v282
-    # const codesWithByCode → _bc_v286
-    try:
-        _bc_v286 = _bc_leaf_loaded_many_keyed(_bc_v1, "byCode", _bc_v34, _bc_v39, _bc_v7)
-    except Exception as _bc_v287:
-        raise _bc_op_failed(_bc_v287) from _bc_v287
-    # const codesWithByKind → _bc_v289
-    try:
-        _bc_v289 = _bc_leaf_loaded_many_keyed(_bc_v286, "byKind", _bc_v75, _bc_v80, _bc_v48)
-    except Exception as _bc_v290:
-        raise _bc_op_failed(_bc_v290) from _bc_v290
-    # const codesWithByBoth → _bc_v292
-    try:
-        _bc_v292 = _bc_leaf_loaded_many_keyed(_bc_v289, "byBoth", _bc_v128, _bc_v133, _bc_v90)
-    except Exception as _bc_v293:
-        raise _bc_op_failed(_bc_v293) from _bc_v293
-    # const codesWithByText → _bc_v295
-    try:
-        _bc_v295 = _bc_leaf_loaded_many_keyed(_bc_v292, "byText", _bc_v181, _bc_v186, _bc_v143)
-    except Exception as _bc_v296:
-        raise _bc_op_failed(_bc_v296) from _bc_v296
-    # const codesWithFirst → _bc_v298
-    try:
-        _bc_v298 = _bc_leaf_loaded_many_keyed(_bc_v295, "first", _bc_v222, _bc_v227, _bc_v195)
-    except Exception as _bc_v299:
-        raise _bc_op_failed(_bc_v299) from _bc_v299
-    try:
-        _bc_v301 = _bc_leaf_loaded_many_keyed(_bc_v298, "firstOfBoth", _bc_v275, _bc_v280, _bc_v237)
-    except Exception as _bc_v302:
-        raise _bc_op_failed(_bc_v302) from _bc_v302
-    return _bc_v301
+        codesWithFirstOfBoth = _bc_leaf_loaded_many_keyed(codesWithFirst, "firstOfBoth", firstOfBothRows, firstOfBothRowKeys, firstOfBothKeys)
+    except Exception as _bc_v150:
+        raise _bc_op_failed(_bc_v150) from _bc_v150
+    return codesWithFirstOfBoth
 
 
 def load_new() -> list[_behaviors_text_keys_rows.Code]:
-    # const codes → _bc_v1
     try:
-        _bc_v1 = _bc_leaf_query_rows("SELECT * FROM tk_codes ORDER BY code ASC", [], "Code.find:code,kind,name,note", " WHERE ", 22, 0, None, _bc_read0_fields, _bc_read0)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        codes = _bc_leaf_query_rows("SELECT * FROM tk_codes ORDER BY code ASC", [], "Code.find:code,kind,name,note", " WHERE ", 22, 0, None, _bc_read__behaviors_text_keys_rows_Code_fields, _bc_read__behaviors_text_keys_rows_Code)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    newItemsParentKeys = []
+    for r in codes:
+        newItemsParentKeys.append((None if (r.kind is None) else _Pair(r.code, r.kind)))
+    try:
+        newItemsKeys = _bc_leaf_distinct(newItemsParentKeys)
+    except Exception as _bc_v2:
         raise _bc_op_failed(_bc_v2) from _bc_v2
-    # const newItemsParentKeys → _bc_v5
-    _bc_v5 = []
-    for _bc_v4 in _bc_v1:
-        _bc_v5.append((None if (_bc_v4.kind is None) else _Pair(_bc_v4.code, _bc_v4.kind)))
-    # const newItemsKeys → _bc_v8
-    try:
-        _bc_v8 = _bc_leaf_distinct(_bc_v5)
-    except Exception as _bc_v9:
-        raise _bc_op_failed(_bc_v9) from _bc_v9
-    # const newItems → _bc_v10
-    _bc_v11 = _bc_len(_bc_v8)
-    if (_bc_v11 == 0):
-        _bc_v12 = []
+    _bc_v3 = _bc_len(newItemsKeys)
+    if (_bc_v3 == 0):
+        newItems = []
     else:
         try:
-            _bc_v13 = _bc_leaf_firsts(_bc_v8)
-        except Exception as _bc_v14:
-            raise _bc_op_failed(_bc_v14) from _bc_v14
+            _bc_v4 = _bc_leaf_firsts(newItemsKeys)
+        except Exception as _bc_v5:
+            raise _bc_op_failed(_bc_v5) from _bc_v5
         try:
-            _bc_v16 = _bc_leaf_seconds(_bc_v8)
-        except Exception as _bc_v17:
-            raise _bc_op_failed(_bc_v17) from _bc_v17
+            _bc_v7 = _bc_leaf_seconds(newItemsKeys)
+        except Exception as _bc_v8:
+            raise _bc_op_failed(_bc_v8) from _bc_v8
         try:
-            _bc_v19 = _bc_leaf_query("WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", [_bc_v13, "new", _bc_v16, "new", "new"], "", "", 0, 0, None, _bc_read7_fields, _bc_read7)
-        except Exception as _bc_v20:
-            if _bc_read_error(_bc_v20):
-                if _bc_builtins.isinstance(_bc_v20, BehaviorError):
+            _bc_v10 = _bc_leaf_query("WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", [_bc_v4, "new", _bc_v7, "new", "new"], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_NewItem_fields, _bc_read__behaviors_text_keys_rows_NewItem)
+        except Exception as _bc_v11:
+            if _bc_read_error(_bc_v11):
+                if _bc_builtins.isinstance(_bc_v11, BehaviorError):
                     raise
-                raise BehaviorError(_bc_v20.code, _bc_builtins.str(_bc_v20), _bc_v20.detail) from _bc_v20
-            raise _bc_op_failed(_bc_v20) from _bc_v20
-        _bc_v12 = _bc_v19
-    _bc_v10 = _bc_v12
-    # const newItemsChildKeys → _bc_v23
-    _bc_v23 = []
-    for _bc_v22 in _bc_v10:
-        _bc_v23.append((None if (_bc_v22.kind is None) else (None if (_bc_v22.code is None) else _Pair(_bc_v22.code, _bc_v22.kind))))
-    # const newItemsAsked → _bc_v26
+                raise BehaviorError(_bc_v11.code, _bc_builtins.str(_bc_v11), _bc_v11.detail) from _bc_v11
+            raise _bc_op_failed(_bc_v11) from _bc_v11
+        newItems = _bc_v10
+    newItemsChildKeys = []
+    for p_r in newItems:
+        newItemsChildKeys.append((None if (p_r.kind is None) else (None if (p_r.code is None) else _Pair(p_r.code, p_r.kind))))
     try:
-        _bc_v26 = _bc_leaf_keys_to_match(_bc_v8, _bc_v23, False)
-    except Exception as _bc_v27:
-        raise _bc_op_failed(_bc_v27) from _bc_v27
-    # const newItemsEqual → _bc_v28
-    _bc_v29 = _bc_len(_bc_v26)
+        newItemsAsked = _bc_leaf_keys_to_match(newItemsKeys, newItemsChildKeys, False)
+    except Exception as _bc_v13:
+        raise _bc_op_failed(_bc_v13) from _bc_v13
+    _bc_v14 = _bc_len(newItemsAsked)
+    if (_bc_v14 == 0):
+        newItemsEqual = []
+    else:
+        try:
+            _bc_v15 = _bc_leaf_firsts(newItemsAsked)
+        except Exception as _bc_v16:
+            raise _bc_op_failed(_bc_v16) from _bc_v16
+        try:
+            _bc_v18 = _bc_leaf_seconds(newItemsAsked)
+        except Exception as _bc_v19:
+            raise _bc_op_failed(_bc_v19) from _bc_v19
+        try:
+            _bc_v21 = _bc_leaf_query("WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", ["new", _bc_v15, _bc_v18], "", "", 0, 0, None, _bc_readNewItemKeyCodeKind_fields, _bc_readNewItemKeyCodeKind)
+        except Exception as _bc_v22:
+            if _bc_read_error(_bc_v22):
+                if _bc_builtins.isinstance(_bc_v22, BehaviorError):
+                    raise
+                raise BehaviorError(_bc_v22.code, _bc_builtins.str(_bc_v22), _bc_v22.detail) from _bc_v22
+            raise _bc_op_failed(_bc_v22) from _bc_v22
+        _bc_v23 = []
+        for p_p_r in _bc_v21:
+            _bc_v23.append(_Pair(p_p_r._lm_n, _Pair(p_p_r.code, p_p_r.kind)))
+        newItemsEqual = _bc_v23
+    _bc_v24 = _bc_len(newItemsEqual)
+    if (_bc_v24 == 0):
+        newItemsKeyed = []
+    else:
+        try:
+            _bc_v25 = _bc_leaf_with_equal_keys(newItems, newItemsChildKeys, newItemsAsked, newItemsEqual)
+        except Exception as _bc_v26:
+            raise _bc_op_failed(_bc_v26) from _bc_v26
+        _bc_v25 = _bc_resultT1q4zgit(_bc_v25)
+        newItemsKeyed = _bc_v25
+    _bc_v27 = _bc_len(newItemsEqual)
+    if (_bc_v27 == 0):
+        newItemsRows = newItems
+    else:
+        _bc_v28 = []
+        for p_p_p_r in newItemsKeyed:
+            _bc_v28.append(p_p_p_r.b)
+        newItemsRows = _bc_v28
+    _bc_v29 = _bc_len(newItemsEqual)
     if (_bc_v29 == 0):
+        newItemsRowKeys = newItemsChildKeys
+    else:
         _bc_v30 = []
-    else:
-        try:
-            _bc_v31 = _bc_leaf_firsts(_bc_v26)
-        except Exception as _bc_v32:
-            raise _bc_op_failed(_bc_v32) from _bc_v32
-        try:
-            _bc_v34 = _bc_leaf_seconds(_bc_v26)
-        except Exception as _bc_v35:
-            raise _bc_op_failed(_bc_v35) from _bc_v35
-        try:
-            _bc_v37 = _bc_leaf_query("WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", ["new", _bc_v31, _bc_v34], "", "", 0, 0, None, _bc_read8_fields, _bc_read8)
-        except Exception as _bc_v38:
-            if _bc_read_error(_bc_v38):
-                if _bc_builtins.isinstance(_bc_v38, BehaviorError):
-                    raise
-                raise BehaviorError(_bc_v38.code, _bc_builtins.str(_bc_v38), _bc_v38.detail) from _bc_v38
-            raise _bc_op_failed(_bc_v38) from _bc_v38
-        _bc_v40 = []
-        for _bc_v39 in _bc_v37:
-            _bc_v40.append(_Pair(_bc_v39._lm_n, _Pair(_bc_v39.code, _bc_v39.kind)))
-        _bc_v30 = _bc_v40
-    _bc_v28 = _bc_v30
-    # const newItemsKeyed → _bc_v41
-    _bc_v42 = _bc_len(_bc_v28)
-    if (_bc_v42 == 0):
-        _bc_v43 = []
-    else:
-        try:
-            _bc_v44 = _bc_leaf_with_equal_keys(_bc_v10, _bc_v23, _bc_v26, _bc_v28)
-        except Exception as _bc_v45:
-            raise _bc_op_failed(_bc_v45) from _bc_v45
-        _bc_v44 = _bc_result2(_bc_v44)
-        _bc_v43 = _bc_v44
-    _bc_v41 = _bc_v43
-    # const newItemsRows → _bc_v46
-    _bc_v47 = _bc_len(_bc_v28)
-    if (_bc_v47 == 0):
-        _bc_v48 = _bc_v10
-    else:
-        _bc_v50 = []
-        for _bc_v49 in _bc_v41:
-            _bc_v50.append(_bc_v49.b)
-        _bc_v48 = _bc_v50
-    _bc_v46 = _bc_v48
-    # const newItemsRowKeys → _bc_v51
-    _bc_v52 = _bc_len(_bc_v28)
-    if (_bc_v52 == 0):
-        _bc_v53 = _bc_v23
-    else:
-        _bc_v55 = []
-        for _bc_v54 in _bc_v41:
-            _bc_v55.append(_bc_v54.a)
-        _bc_v53 = _bc_v55
-    _bc_v51 = _bc_v53
+        for p_p_p_p_r in newItemsKeyed:
+            _bc_v30.append(p_p_p_p_r.a)
+        newItemsRowKeys = _bc_v30
     try:
-        _bc_v57 = _bc_leaf_loaded_many_keyed(_bc_v1, "newItems", _bc_v46, _bc_v51, _bc_v8)
-    except Exception as _bc_v58:
-        raise _bc_op_failed(_bc_v58) from _bc_v58
-    return _bc_v57
+        codesWithNewItems = _bc_leaf_loaded_many_keyed(codes, "newItems", newItemsRows, newItemsRowKeys, newItemsKeys)
+    except Exception as _bc_v31:
+        raise _bc_op_failed(_bc_v31) from _bc_v31
+    return codesWithNewItems
 
 
 def by_codes(codes: list[str]) -> list[_behaviors_text_keys_rows.Code]:
     try:
-        _bc_v2 = _bc_leaf_query_rows("SELECT * FROM tk_codes WHERE code = ANY(?) ORDER BY code ASC", [codes], "Code.find:code,kind,name,note", " AND ", 42, 1, None, _bc_read0_fields, _bc_read0)
-    except Exception as _bc_v3:
-        if _bc_read_error(_bc_v3):
-            if _bc_builtins.isinstance(_bc_v3, BehaviorError):
+        rows = _bc_leaf_query_rows("SELECT * FROM tk_codes WHERE code = ANY(?) ORDER BY code ASC", [codes], "Code.find:code,kind,name,note", " AND ", 42, 1, None, _bc_read__behaviors_text_keys_rows_Code_fields, _bc_read__behaviors_text_keys_rows_Code)
+    except Exception as _bc_v1:
+        if _bc_read_error(_bc_v1):
+            if _bc_builtins.isinstance(_bc_v1, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v3.code, _bc_builtins.str(_bc_v3), _bc_v3.detail) from _bc_v3
-        raise _bc_op_failed(_bc_v3) from _bc_v3
-    return _bc_v2
+            raise BehaviorError(_bc_v1.code, _bc_builtins.str(_bc_v1), _bc_v1.detail) from _bc_v1
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    return rows
 
 
 def by_kinds(kinds: list[str]) -> list[_behaviors_text_keys_rows.Code]:
     try:
-        _bc_v2 = _bc_leaf_query_rows("SELECT * FROM tk_codes WHERE kind = ANY(?) ORDER BY code ASC", [kinds], "Code.find:code,kind,name,note", " AND ", 42, 1, None, _bc_read0_fields, _bc_read0)
-    except Exception as _bc_v3:
-        if _bc_read_error(_bc_v3):
-            if _bc_builtins.isinstance(_bc_v3, BehaviorError):
+        rows = _bc_leaf_query_rows("SELECT * FROM tk_codes WHERE kind = ANY(?) ORDER BY code ASC", [kinds], "Code.find:code,kind,name,note", " AND ", 42, 1, None, _bc_read__behaviors_text_keys_rows_Code_fields, _bc_read__behaviors_text_keys_rows_Code)
+    except Exception as _bc_v1:
+        if _bc_read_error(_bc_v1):
+            if _bc_builtins.isinstance(_bc_v1, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v3.code, _bc_builtins.str(_bc_v3), _bc_v3.detail) from _bc_v3
-        raise _bc_op_failed(_bc_v3) from _bc_v3
-    return _bc_v2
+            raise BehaviorError(_bc_v1.code, _bc_builtins.str(_bc_v1), _bc_v1.detail) from _bc_v1
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    return rows
 
 
 def add(rows: list[NewCode]) -> None:
-    # const rows_code → _bc_v2
-    _bc_v2 = []
-    for _bc_v1 in rows:
-        _bc_v2.append(_bc_v1.code)
-    # const rows_kind → _bc_v5
-    _bc_v5 = []
-    for _bc_v4 in rows:
-        _bc_v5.append(_bc_v4.kind)
-    # const rows_name → _bc_v8
-    _bc_v8 = []
-    for _bc_v7 in rows:
-        _bc_v8.append(_bc_v7.name)
-    # const rows_note → _bc_v11
-    _bc_v11 = []
-    for _bc_v10 in rows:
-        _bc_v11.append(_bc_v10.note)
+    rows_code = []
+    for r in rows:
+        rows_code.append(r.code)
+    rows_kind = []
+    for p_r in rows:
+        rows_kind.append(p_r.kind)
+    rows_name = []
+    for p_p_r in rows:
+        rows_name.append(p_p_r.name)
+    rows_note = []
+    for p_p_p_r in rows:
+        rows_note.append(p_p_p_r.note)
     try:
         _bc_leaf_writable("Code.createMany:code,kind,name,note;code=0,kind=1,name=2,note=3", None)
-    except Exception as _bc_v12:
-        raise _bc_op_failed(_bc_v12) from _bc_v12
-    _bc_v18 = _bc_len(rows)
-    if (not (_bc_v18 == 0)):
+    except Exception as _bc_v0:
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    _bc_v6 = _bc_len(rows)
+    if (not (_bc_v6 == 0)):
         try:
-            _bc_leaf_write_sql("INSERT INTO tk_codes (code, kind, name, note) SELECT v.code, v.kind, v.name, v.note FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").note])[1:0])) AS v(code, kind, name, note)", [_bc_v2, _bc_v5, _bc_v8, _bc_v11], "Code.createMany:code,kind,name,note;code=0,kind=1,name=2,note=3", "", 0, 0, None)
-        except Exception as _bc_v17:
-            raise _bc_op_failed(_bc_v17) from _bc_v17
+            _bc_leaf_write_sql("INSERT INTO tk_codes (code, kind, name, note) SELECT v.code, v.kind, v.name, v.note FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").note])[1:0])) AS v(code, kind, name, note)", [rows_code, rows_kind, rows_name, rows_note], "Code.createMany:code,kind,name,note;code=0,kind=1,name=2,note=3", "", 0, 0, None)
+        except Exception as _bc_v5:
+            raise _bc_op_failed(_bc_v5) from _bc_v5
     return None
 
 
 def rename(rows: list[CodeName]) -> None:
-    # const rows_code → _bc_v2
-    _bc_v2 = []
-    for _bc_v1 in rows:
-        _bc_v2.append(_bc_v1.code)
-    # const rows_kind → _bc_v5
-    _bc_v5 = []
-    for _bc_v4 in rows:
-        _bc_v5.append(_bc_v4.kind)
-    # const rows_name → _bc_v8
-    _bc_v8 = []
-    for _bc_v7 in rows:
-        _bc_v8.append(_bc_v7.name)
+    rows_code = []
+    for r in rows:
+        rows_code.append(r.code)
+    rows_kind = []
+    for p_r in rows:
+        rows_kind.append(p_r.kind)
+    rows_name = []
+    for p_p_r in rows:
+        rows_name.append(p_p_r.name)
     try:
         _bc_leaf_writable("Code.updateMany:code,kind,name,note;code!0,kind!1,name=2", None)
-    except Exception as _bc_v9:
-        raise _bc_op_failed(_bc_v9) from _bc_v9
-    _bc_v14 = _bc_len(rows)
-    if (not (_bc_v14 == 0)):
+    except Exception as _bc_v0:
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    _bc_v5 = _bc_len(rows)
+    if (not (_bc_v5 == 0)):
         try:
-            _bc_leaf_write_sql("UPDATE tk_codes AS t SET name = v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0])) AS v(code, kind, name) WHERE t.code = v.code AND t.kind = v.kind", [_bc_v2, _bc_v5, _bc_v8], "Code.updateMany:code,kind,name,note;code!0,kind!1,name=2", " AND ", 271, 3, None)
-        except Exception as _bc_v13:
-            raise _bc_op_failed(_bc_v13) from _bc_v13
+            _bc_leaf_write_sql("UPDATE tk_codes AS t SET name = v.name FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").name])[1:0])) AS v(code, kind, name) WHERE t.code = v.code AND t.kind = v.kind", [rows_code, rows_kind, rows_name], "Code.updateMany:code,kind,name,note;code!0,kind!1,name=2", " AND ", 271, 3, None)
+        except Exception as _bc_v4:
+            raise _bc_op_failed(_bc_v4) from _bc_v4
     return None
 
 
 def set_kinds(rows: list[CodeKind]) -> None:
-    # const rows_code → _bc_v2
-    _bc_v2 = []
-    for _bc_v1 in rows:
-        _bc_v2.append(_bc_v1.code)
-    # const rows_kind → _bc_v5
-    _bc_v5 = []
-    for _bc_v4 in rows:
-        _bc_v5.append(_bc_v4.kind)
+    rows_code = []
+    for r in rows:
+        rows_code.append(r.code)
+    rows_kind = []
+    for p_r in rows:
+        rows_kind.append(p_r.kind)
     try:
         _bc_leaf_writable("Code.updateMany:code,kind,name,note;code!0,kind=1", None)
-    except Exception as _bc_v6:
-        raise _bc_op_failed(_bc_v6) from _bc_v6
-    _bc_v10 = _bc_len(rows)
-    if (not (_bc_v10 == 0)):
+    except Exception as _bc_v0:
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    _bc_v4 = _bc_len(rows)
+    if (not (_bc_v4 == 0)):
         try:
-            _bc_leaf_write_sql("UPDATE tk_codes AS t SET kind = v.kind FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0])) AS v(code, kind) WHERE t.code = v.code", [_bc_v2, _bc_v5], "Code.updateMany:code,kind,name,note;code!0,kind=1", " AND ", 193, 2, None)
-        except Exception as _bc_v9:
-            raise _bc_op_failed(_bc_v9) from _bc_v9
+            _bc_leaf_write_sql("UPDATE tk_codes AS t SET kind = v.kind FROM UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_codes\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_codes\").kind])[1:0])) AS v(code, kind) WHERE t.code = v.code", [rows_code, rows_kind], "Code.updateMany:code,kind,name,note;code!0,kind=1", " AND ", 193, 2, None)
+        except Exception as _bc_v3:
+            raise _bc_op_failed(_bc_v3) from _bc_v3
     return None
 
 
@@ -1338,49 +1189,47 @@ def add_docs(id: int, doc: str, rows: list[NewDoc]) -> None:
         _bc_leaf_write_sql("INSERT INTO tk_docs (doc, id) VALUES (?, ?)", [doc, id], "Doc.create:id,doc;doc=0,id=1", "", 0, 0, None)
     except Exception as _bc_v0:
         raise _bc_op_failed(_bc_v0) from _bc_v0
-    # const rows_id → _bc_v3
-    _bc_v3 = []
-    for _bc_v2 in rows:
-        _bc_v3.append(_bc_v2.id)
-    # const rows_doc → _bc_v6
-    _bc_v6 = []
-    for _bc_v5 in rows:
-        _bc_v6.append(_bc_v5.doc)
+    rows_id = []
+    for r in rows:
+        rows_id.append(r.id)
+    rows_doc = []
+    for p_r in rows:
+        rows_doc.append(p_r.doc)
     try:
         _bc_leaf_writable("Doc.createMany:id,doc;id=1,doc=0", None)
-    except Exception as _bc_v7:
-        raise _bc_op_failed(_bc_v7) from _bc_v7
-    _bc_v11 = _bc_len(rows)
-    if (not (_bc_v11 == 0)):
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    _bc_v5 = _bc_len(rows)
+    if (not (_bc_v5 == 0)):
         try:
-            _bc_leaf_write_sql("INSERT INTO tk_docs (doc, id) SELECT v.doc::jsonb, v.id FROM UNNEST(?::text[], ?::bigint[]) AS v(doc, id)", [_bc_v6, _bc_v3], "Doc.createMany:id,doc;id=1,doc=0", "", 0, 0, None)
-        except Exception as _bc_v10:
-            raise _bc_op_failed(_bc_v10) from _bc_v10
+            _bc_leaf_write_sql("INSERT INTO tk_docs (doc, id) SELECT v.doc::jsonb, v.id FROM UNNEST(?::text[], ?::bigint[]) AS v(doc, id)", [rows_doc, rows_id], "Doc.createMany:id,doc;id=1,doc=0", "", 0, 0, None)
+        except Exception as _bc_v4:
+            raise _bc_op_failed(_bc_v4) from _bc_v4
     return None
 
 
 def tags_as_text() -> list[_behaviors_text_keys_rows.Tagged]:
     try:
-        _bc_v1 = _bc_leaf_query("SELECT id, tags FROM tk_tagged", [], "Tagged.find:id,tags", " WHERE ", 30, 0, None, _bc_read9_fields, _bc_read9)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        rows = _bc_leaf_query("SELECT id, tags FROM tk_tagged", [], "Tagged.find:id,tags", " WHERE ", 30, 0, None, _bc_read__behaviors_text_keys_rows_Tagged_fields, _bc_read__behaviors_text_keys_rows_Tagged)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    return _bc_v1
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    return rows
 
 
 def numbered(name: str, note: str) -> list[_behaviors_text_keys_rows.Code]:
     try:
-        _bc_v1 = _bc_leaf_query_rows("SELECT code, kind, name, note FROM tk_codes WHERE note = $2 AND name = $1 AND name || '$3 ?' = $1 || '$3 ?' /* $4 ? */ ORDER BY code", [name, note], "", "", 0, 0, None, _bc_read0_fields, _bc_read0)
-    except Exception as _bc_v2:
-        if _bc_read_error(_bc_v2):
-            if _bc_builtins.isinstance(_bc_v2, BehaviorError):
+        rows = _bc_leaf_query_rows("SELECT code, kind, name, note FROM tk_codes WHERE note = $2 AND name = $1 AND name || '$3 ?' = $1 || '$3 ?' /* $4 ? */ ORDER BY code", [name, note], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_Code_fields, _bc_read__behaviors_text_keys_rows_Code)
+    except Exception as _bc_v0:
+        if _bc_read_error(_bc_v0):
+            if _bc_builtins.isinstance(_bc_v0, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
-        raise _bc_op_failed(_bc_v2) from _bc_v2
-    return _bc_v1
+            raise BehaviorError(_bc_v0.code, _bc_builtins.str(_bc_v0), _bc_v0.detail) from _bc_v0
+        raise _bc_op_failed(_bc_v0) from _bc_v0
+    return rows
 
 
 def renumber(name: str, note: str) -> None:
@@ -1393,76 +1242,76 @@ def renumber(name: str, note: str) -> None:
 
 def _code_by_code(keys: list[str]) -> list[_behaviors_text_keys_rows.Item]:
     try:
-        _bc_v2 = _bc_leaf_query("SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", [keys], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-    except Exception as _bc_v3:
-        if _bc_read_error(_bc_v3):
-            if _bc_builtins.isinstance(_bc_v3, BehaviorError):
+        rows = _bc_leaf_query("SELECT * FROM tk_items WHERE tk_items.code = ANY(?) ORDER BY id ASC", [keys], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_Item_fields, _bc_read__behaviors_text_keys_rows_Item)
+    except Exception as _bc_v1:
+        if _bc_read_error(_bc_v1):
+            if _bc_builtins.isinstance(_bc_v1, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v3.code, _bc_builtins.str(_bc_v3), _bc_v3.detail) from _bc_v3
-        raise _bc_op_failed(_bc_v3) from _bc_v3
-    return _bc_v2
+            raise BehaviorError(_bc_v1.code, _bc_builtins.str(_bc_v1), _bc_v1.detail) from _bc_v1
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    return rows
 
 
 def _code_by_code_equal(keys: list[str]) -> list[_Pair[int, str]]:
     try:
-        _bc_v1 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [keys], "", "", 0, 0, None, _bc_read2_fields, _bc_read2)
+        _bc_v1 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [keys], "", "", 0, 0, None, _bc_readItemKeyCode_fields, _bc_readItemKeyCode)
     except Exception as _bc_v2:
         if _bc_read_error(_bc_v2):
             if _bc_builtins.isinstance(_bc_v2, BehaviorError):
                 raise
             raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
         raise _bc_op_failed(_bc_v2) from _bc_v2
-    _bc_v4 = []
-    for _bc_v3 in _bc_v1:
-        _bc_v4.append(_Pair(_bc_v3._lm_n, _bc_v3.code))
-    return _bc_v4
+    _bc_v3 = []
+    for r in _bc_v1:
+        _bc_v3.append(_Pair(r._lm_n, r.code))
+    return _bc_v3
 
 
 def _code_by_kind(keys: list[str]) -> list[_behaviors_text_keys_rows.Item]:
     try:
-        _bc_v2 = _bc_leaf_query("SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", [keys], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-    except Exception as _bc_v3:
-        if _bc_read_error(_bc_v3):
-            if _bc_builtins.isinstance(_bc_v3, BehaviorError):
+        rows = _bc_leaf_query("SELECT * FROM tk_items WHERE tk_items.kind = ANY(?) ORDER BY id ASC", [keys], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_Item_fields, _bc_read__behaviors_text_keys_rows_Item)
+    except Exception as _bc_v1:
+        if _bc_read_error(_bc_v1):
+            if _bc_builtins.isinstance(_bc_v1, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v3.code, _bc_builtins.str(_bc_v3), _bc_v3.detail) from _bc_v3
-        raise _bc_op_failed(_bc_v3) from _bc_v3
-    return _bc_v2
+            raise BehaviorError(_bc_v1.code, _bc_builtins.str(_bc_v1), _bc_v1.detail) from _bc_v1
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    return rows
 
 
 def _code_by_kind_equal(keys: list[str]) -> list[_Pair[int, str]]:
     try:
-        _bc_v1 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", [keys], "", "", 0, 0, None, _bc_read3_fields, _bc_read3)
+        _bc_v1 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.kind = _keys.k0 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\"", [keys], "", "", 0, 0, None, _bc_readItemKeyKind_fields, _bc_readItemKeyKind)
     except Exception as _bc_v2:
         if _bc_read_error(_bc_v2):
             if _bc_builtins.isinstance(_bc_v2, BehaviorError):
                 raise
             raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
         raise _bc_op_failed(_bc_v2) from _bc_v2
-    _bc_v4 = []
-    for _bc_v3 in _bc_v1:
-        _bc_v4.append(_Pair(_bc_v3._lm_n, _bc_v3.kind))
-    return _bc_v4
+    _bc_v3 = []
+    for r in _bc_v1:
+        _bc_v3.append(_Pair(r._lm_n, r.kind))
+    return _bc_v3
 
 
 def _code_by_both(keys: list[_Pair[str, str]]) -> list[_behaviors_text_keys_rows.Item]:
     try:
-        _bc_v1 = _bc_leaf_firsts(keys)
-    except Exception as _bc_v2:
-        raise _bc_op_failed(_bc_v2) from _bc_v2
+        _bc_v0 = _bc_leaf_firsts(keys)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
     try:
-        _bc_v4 = _bc_leaf_seconds(keys)
-    except Exception as _bc_v5:
-        raise _bc_op_failed(_bc_v5) from _bc_v5
+        _bc_v3 = _bc_leaf_seconds(keys)
+    except Exception as _bc_v4:
+        raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v7 = _bc_leaf_query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", [_bc_v1, _bc_v4], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-    except Exception as _bc_v8:
-        if _bc_read_error(_bc_v8):
-            if _bc_builtins.isinstance(_bc_v8, BehaviorError):
+        rows = _bc_leaf_query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) AS _unnest_tk_items(_unnest_tk_items_code, _unnest_tk_items_kind) ON tk_items.code = _unnest_tk_items._unnest_tk_items_code AND tk_items.kind = _unnest_tk_items._unnest_tk_items_kind ORDER BY id ASC", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_Item_fields, _bc_read__behaviors_text_keys_rows_Item)
+    except Exception as _bc_v6:
+        if _bc_read_error(_bc_v6):
+            if _bc_builtins.isinstance(_bc_v6, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v8.code, _bc_builtins.str(_bc_v8), _bc_v8.detail) from _bc_v8
-        raise _bc_op_failed(_bc_v8) from _bc_v8
-    return _bc_v7
+            raise BehaviorError(_bc_v6.code, _bc_builtins.str(_bc_v6), _bc_v6.detail) from _bc_v6
+        raise _bc_op_failed(_bc_v6) from _bc_v6
+    return rows
 
 
 def _code_by_both_equal(keys: list[_Pair[str, str]]) -> list[_Pair[int, _Pair[str, str]]]:
@@ -1475,37 +1324,37 @@ def _code_by_both_equal(keys: list[_Pair[str, str]]) -> list[_Pair[int, _Pair[st
     except Exception as _bc_v4:
         raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v6 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read4_fields, _bc_read4)
+        _bc_v6 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code, MIN(tk_items.kind) AS kind FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.code = _keys.k0 AND tk_items.kind = _keys.k1 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\", tk_items.kind::text COLLATE \"C\"", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_readItemKeyCodeKind_fields, _bc_readItemKeyCodeKind)
     except Exception as _bc_v7:
         if _bc_read_error(_bc_v7):
             if _bc_builtins.isinstance(_bc_v7, BehaviorError):
                 raise
             raise BehaviorError(_bc_v7.code, _bc_builtins.str(_bc_v7), _bc_v7.detail) from _bc_v7
         raise _bc_op_failed(_bc_v7) from _bc_v7
-    _bc_v9 = []
-    for _bc_v8 in _bc_v6:
-        _bc_v9.append(_Pair(_bc_v8._lm_n, _Pair(_bc_v8.code, _bc_v8.kind)))
-    return _bc_v9
+    _bc_v8 = []
+    for r in _bc_v6:
+        _bc_v8.append(_Pair(r._lm_n, _Pair(r.code, r.kind)))
+    return _bc_v8
 
 
 def _code_by_text(keys: list[_Pair[str, str]]) -> list[_behaviors_text_keys_rows.Item]:
     try:
-        _bc_v1 = _bc_leaf_firsts(keys)
-    except Exception as _bc_v2:
-        raise _bc_op_failed(_bc_v2) from _bc_v2
+        _bc_v0 = _bc_leaf_firsts(keys)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
     try:
-        _bc_v4 = _bc_leaf_seconds(keys)
-    except Exception as _bc_v5:
-        raise _bc_op_failed(_bc_v5) from _bc_v5
+        _bc_v3 = _bc_leaf_seconds(keys)
+    except Exception as _bc_v4:
+        raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v7 = _bc_leaf_query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", [_bc_v1, _bc_v4], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-    except Exception as _bc_v8:
-        if _bc_read_error(_bc_v8):
-            if _bc_builtins.isinstance(_bc_v8, BehaviorError):
+        rows = _bc_leaf_query("SELECT tk_items.* FROM tk_items JOIN unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) AS _unnest_tk_items(_unnest_tk_items_name, _unnest_tk_items_note) ON tk_items.name = _unnest_tk_items._unnest_tk_items_name AND tk_items.note = _unnest_tk_items._unnest_tk_items_note ORDER BY id ASC", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_Item_fields, _bc_read__behaviors_text_keys_rows_Item)
+    except Exception as _bc_v6:
+        if _bc_read_error(_bc_v6):
+            if _bc_builtins.isinstance(_bc_v6, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v8.code, _bc_builtins.str(_bc_v8), _bc_v8.detail) from _bc_v8
-        raise _bc_op_failed(_bc_v8) from _bc_v8
-    return _bc_v7
+            raise BehaviorError(_bc_v6.code, _bc_builtins.str(_bc_v6), _bc_v6.detail) from _bc_v6
+        raise _bc_op_failed(_bc_v6) from _bc_v6
+    return rows
 
 
 def _code_by_text_equal(keys: list[_Pair[str, str]]) -> list[_Pair[int, _Pair[str, str]]]:
@@ -1518,64 +1367,64 @@ def _code_by_text_equal(keys: list[_Pair[str, str]]) -> list[_Pair[int, _Pair[st
     except Exception as _bc_v4:
         raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v6 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read5_fields, _bc_read5)
+        _bc_v6 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.name) AS name, MIN(tk_items.note) AS note FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").note])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.name = _keys.k0 AND tk_items.note = _keys.k1 GROUP BY _keys.n, tk_items.name::text COLLATE \"C\", tk_items.note::text COLLATE \"C\"", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_readItemKeyNameNote_fields, _bc_readItemKeyNameNote)
     except Exception as _bc_v7:
         if _bc_read_error(_bc_v7):
             if _bc_builtins.isinstance(_bc_v7, BehaviorError):
                 raise
             raise BehaviorError(_bc_v7.code, _bc_builtins.str(_bc_v7), _bc_v7.detail) from _bc_v7
         raise _bc_op_failed(_bc_v7) from _bc_v7
-    _bc_v9 = []
-    for _bc_v8 in _bc_v6:
-        _bc_v9.append(_Pair(_bc_v8._lm_n, _Pair(_bc_v8.name, _bc_v8.note)))
-    return _bc_v9
+    _bc_v8 = []
+    for r in _bc_v6:
+        _bc_v8.append(_Pair(r._lm_n, _Pair(r.name, r.note)))
+    return _bc_v8
 
 
 def _code_first(keys: list[str]) -> list[_behaviors_text_keys_rows.Item]:
     try:
-        _bc_v2 = _bc_leaf_query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", [keys], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-    except Exception as _bc_v3:
-        if _bc_read_error(_bc_v3):
-            if _bc_builtins.isinstance(_bc_v3, BehaviorError):
+        rows = _bc_leaf_query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) AS _keys(key) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.code = _keys.key ORDER BY id ASC LIMIT 1) tk_items", [keys], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_Item_fields, _bc_read__behaviors_text_keys_rows_Item)
+    except Exception as _bc_v1:
+        if _bc_read_error(_bc_v1):
+            if _bc_builtins.isinstance(_bc_v1, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v3.code, _bc_builtins.str(_bc_v3), _bc_v3.detail) from _bc_v3
-        raise _bc_op_failed(_bc_v3) from _bc_v3
-    return _bc_v2
+            raise BehaviorError(_bc_v1.code, _bc_builtins.str(_bc_v1), _bc_v1.detail) from _bc_v1
+        raise _bc_op_failed(_bc_v1) from _bc_v1
+    return rows
 
 
 def _code_first_equal(keys: list[str]) -> list[_Pair[int, str]]:
     try:
-        _bc_v1 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [keys], "", "", 0, 0, None, _bc_read2_fields, _bc_read2)
+        _bc_v1 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.code) AS code FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").code])[1:0])) WITH ORDINALITY AS _keys(k0, n) ON tk_items.code = _keys.k0 GROUP BY _keys.n, tk_items.code::text COLLATE \"C\"", [keys], "", "", 0, 0, None, _bc_readItemKeyCode_fields, _bc_readItemKeyCode)
     except Exception as _bc_v2:
         if _bc_read_error(_bc_v2):
             if _bc_builtins.isinstance(_bc_v2, BehaviorError):
                 raise
             raise BehaviorError(_bc_v2.code, _bc_builtins.str(_bc_v2), _bc_v2.detail) from _bc_v2
         raise _bc_op_failed(_bc_v2) from _bc_v2
-    _bc_v4 = []
-    for _bc_v3 in _bc_v1:
-        _bc_v4.append(_Pair(_bc_v3._lm_n, _bc_v3.code))
-    return _bc_v4
+    _bc_v3 = []
+    for r in _bc_v1:
+        _bc_v3.append(_Pair(r._lm_n, r.code))
+    return _bc_v3
 
 
 def _code_first_of_both(keys: list[_Pair[str, str]]) -> list[_behaviors_text_keys_rows.Item]:
     try:
-        _bc_v1 = _bc_leaf_firsts(keys)
-    except Exception as _bc_v2:
-        raise _bc_op_failed(_bc_v2) from _bc_v2
+        _bc_v0 = _bc_leaf_firsts(keys)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
     try:
-        _bc_v4 = _bc_leaf_seconds(keys)
-    except Exception as _bc_v5:
-        raise _bc_op_failed(_bc_v5) from _bc_v5
+        _bc_v3 = _bc_leaf_seconds(keys)
+    except Exception as _bc_v4:
+        raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v7 = _bc_leaf_query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", [_bc_v1, _bc_v4], "", "", 0, 0, None, _bc_read1_fields, _bc_read1)
-    except Exception as _bc_v8:
-        if _bc_read_error(_bc_v8):
-            if _bc_builtins.isinstance(_bc_v8, BehaviorError):
+        rows = _bc_leaf_query("SELECT tk_items.* FROM unnest(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) AS _keys(key0, key1) CROSS JOIN LATERAL (SELECT * FROM tk_items WHERE tk_items.kind = _keys.key0 AND tk_items.name = _keys.key1 ORDER BY id ASC LIMIT 1) tk_items", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_Item_fields, _bc_read__behaviors_text_keys_rows_Item)
+    except Exception as _bc_v6:
+        if _bc_read_error(_bc_v6):
+            if _bc_builtins.isinstance(_bc_v6, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v8.code, _bc_builtins.str(_bc_v8), _bc_v8.detail) from _bc_v8
-        raise _bc_op_failed(_bc_v8) from _bc_v8
-    return _bc_v7
+            raise BehaviorError(_bc_v6.code, _bc_builtins.str(_bc_v6), _bc_v6.detail) from _bc_v6
+        raise _bc_op_failed(_bc_v6) from _bc_v6
+    return rows
 
 
 def _code_first_of_both_equal(keys: list[_Pair[str, str]]) -> list[_Pair[int, _Pair[str, str]]]:
@@ -1588,37 +1437,37 @@ def _code_first_of_both_equal(keys: list[_Pair[str, str]]) -> list[_Pair[int, _P
     except Exception as _bc_v4:
         raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v6 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read6_fields, _bc_read6)
+        _bc_v6 = _bc_leaf_query("SELECT _keys.n AS _lm_n, MIN(tk_items.kind) AS kind, MIN(tk_items.name) AS name FROM tk_items JOIN UNNEST(COALESCE(?, (ARRAY[(NULL::\"tk_items\").kind])[1:0]), COALESCE(?, (ARRAY[(NULL::\"tk_items\").name])[1:0])) WITH ORDINALITY AS _keys(k0, k1, n) ON tk_items.kind = _keys.k0 AND tk_items.name = _keys.k1 GROUP BY _keys.n, tk_items.kind::text COLLATE \"C\", tk_items.name::text COLLATE \"C\"", [_bc_v0, _bc_v3], "", "", 0, 0, None, _bc_readItemKeyKindName_fields, _bc_readItemKeyKindName)
     except Exception as _bc_v7:
         if _bc_read_error(_bc_v7):
             if _bc_builtins.isinstance(_bc_v7, BehaviorError):
                 raise
             raise BehaviorError(_bc_v7.code, _bc_builtins.str(_bc_v7), _bc_v7.detail) from _bc_v7
         raise _bc_op_failed(_bc_v7) from _bc_v7
-    _bc_v9 = []
-    for _bc_v8 in _bc_v6:
-        _bc_v9.append(_Pair(_bc_v8._lm_n, _Pair(_bc_v8.kind, _bc_v8.name)))
-    return _bc_v9
+    _bc_v8 = []
+    for r in _bc_v6:
+        _bc_v8.append(_Pair(r._lm_n, _Pair(r.kind, r.name)))
+    return _bc_v8
 
 
 def _code_new_items(keys: list[_Pair[str, str]]) -> list[_behaviors_text_keys_rows.NewItem]:
     try:
-        _bc_v1 = _bc_leaf_firsts(keys)
-    except Exception as _bc_v2:
-        raise _bc_op_failed(_bc_v2) from _bc_v2
+        _bc_v0 = _bc_leaf_firsts(keys)
+    except Exception as _bc_v1:
+        raise _bc_op_failed(_bc_v1) from _bc_v1
     try:
-        _bc_v4 = _bc_leaf_seconds(keys)
-    except Exception as _bc_v5:
-        raise _bc_op_failed(_bc_v5) from _bc_v5
+        _bc_v3 = _bc_leaf_seconds(keys)
+    except Exception as _bc_v4:
+        raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v7 = _bc_leaf_query("WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", [_bc_v1, "new", _bc_v4, "new", "new"], "", "", 0, 0, None, _bc_read7_fields, _bc_read7)
-    except Exception as _bc_v8:
-        if _bc_read_error(_bc_v8):
-            if _bc_builtins.isinstance(_bc_v8, BehaviorError):
+        rows = _bc_leaf_query("WITH _unnest_new_items AS (SELECT * FROM unnest(COALESCE(?, (ARRAY[(SELECT code FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0]), COALESCE(?, (ARRAY[(SELECT kind FROM (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) AS _q LIMIT 0)])[1:0])) AS _k(_unnest_new_items_code, _unnest_new_items_kind)), new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT new_items.* FROM new_items JOIN _unnest_new_items ON new_items.code = _unnest_new_items._unnest_new_items_code AND new_items.kind = _unnest_new_items._unnest_new_items_kind ORDER BY id ASC", [_bc_v0, "new", _bc_v3, "new", "new"], "", "", 0, 0, None, _bc_read__behaviors_text_keys_rows_NewItem_fields, _bc_read__behaviors_text_keys_rows_NewItem)
+    except Exception as _bc_v6:
+        if _bc_read_error(_bc_v6):
+            if _bc_builtins.isinstance(_bc_v6, BehaviorError):
                 raise
-            raise BehaviorError(_bc_v8.code, _bc_builtins.str(_bc_v8), _bc_v8.detail) from _bc_v8
-        raise _bc_op_failed(_bc_v8) from _bc_v8
-    return _bc_v7
+            raise BehaviorError(_bc_v6.code, _bc_builtins.str(_bc_v6), _bc_v6.detail) from _bc_v6
+        raise _bc_op_failed(_bc_v6) from _bc_v6
+    return rows
 
 
 def _code_new_items_equal(keys: list[_Pair[str, str]]) -> list[_Pair[int, _Pair[str, str]]]:
@@ -1631,17 +1480,17 @@ def _code_new_items_equal(keys: list[_Pair[str, str]]) -> list[_Pair[int, _Pair[
     except Exception as _bc_v4:
         raise _bc_op_failed(_bc_v4) from _bc_v4
     try:
-        _bc_v6 = _bc_leaf_query("WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", ["new", _bc_v0, _bc_v3], "", "", 0, 0, None, _bc_read8_fields, _bc_read8)
+        _bc_v6 = _bc_leaf_query("WITH new_items AS (SELECT id, concat(code) AS code, kind::text AS kind FROM tk_items WHERE kind = ?) SELECT _keys.n AS _lm_n, MIN(new_items.code) AS code, MIN(new_items.kind) AS kind FROM new_items JOIN UNNEST(?::text[], ?::text[]) WITH ORDINALITY AS _keys(k0, k1, n) ON new_items.code = _keys.k0 AND new_items.kind = _keys.k1 GROUP BY _keys.n, new_items.code::text COLLATE \"C\", new_items.kind::text COLLATE \"C\"", ["new", _bc_v0, _bc_v3], "", "", 0, 0, None, _bc_readNewItemKeyCodeKind_fields, _bc_readNewItemKeyCodeKind)
     except Exception as _bc_v7:
         if _bc_read_error(_bc_v7):
             if _bc_builtins.isinstance(_bc_v7, BehaviorError):
                 raise
             raise BehaviorError(_bc_v7.code, _bc_builtins.str(_bc_v7), _bc_v7.detail) from _bc_v7
         raise _bc_op_failed(_bc_v7) from _bc_v7
-    _bc_v9 = []
-    for _bc_v8 in _bc_v6:
-        _bc_v9.append(_Pair(_bc_v8._lm_n, _Pair(_bc_v8.code, _bc_v8.kind)))
-    return _bc_v9
+    _bc_v8 = []
+    for r in _bc_v6:
+        _bc_v8.append(_Pair(r._lm_n, _Pair(r.code, r.kind)))
+    return _bc_v8
 
 
 # The components on the native path (declaration order) — each a 1:1 entry <name>(<positional params>).

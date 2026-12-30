@@ -18,7 +18,7 @@ class User(RowGroup):
     @property
     def posts(self) -> list[Post]:
         """The rows of the relation posts of the User: read for all the rows read with it, when one of them first uses it."""
-        return related(self, "posts", ("id",), self.id, _Reads.user_posts, lambda c: c.author_id)
+        return related(self, "posts", ("id",), self.id, _Reads.user_posts, _Reads._key_user_posts)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -30,5 +30,9 @@ class Post:
 
 class _Reads:
     """What the relations are read with: the module of UserRepo sets it."""
+
+    @staticmethod
+    def _key_user_posts(c: Post) -> Any:
+        return c.author_id
 
     user_posts: Callable[[list[Any]], list[Post]]

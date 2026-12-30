@@ -249,12 +249,12 @@ mod data {
 impl ConfPost {
     /// The rows of the relation tags of the ConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// The row of the relation author of the ConfPost, or none: read for all the rows read with it, when one of them first uses it.
     pub fn author(&self) -> Result<Option<&ConfUser>, BehaviorError> {
-        Ok(related(&self._row, "author", "author_id", self.author_id.clone().as_ref(), _confPostAuthor, |c: &ConfUser| Some(c.id.clone()))?.first())
+        Ok(related(&self._row, "author", "author_id", self.author_id.as_ref(), _confPostAuthor, |c: &ConfUser| Some(c.id.clone()))?.first())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -271,13 +271,6 @@ impl WithRelations for ConfPost {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
         keys.int(1, self.author_id);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), author_id: self.author_id.clone(), title: self.title.clone(), status: self.status.clone(), created_at: self.created_at.clone(), _row: self._row.clone() }
     }
 }
 
@@ -308,82 +301,82 @@ impl std::fmt::Debug for ConfPost {
 impl ConfUser {
     /// The rows of the relation posts of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the ConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the ConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -399,13 +392,6 @@ impl WithRelations for ConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), post_count: self.post_count.clone(), _row: self._row.clone() }
     }
 }
 
@@ -436,7 +422,7 @@ impl std::fmt::Debug for ConfUser {
 impl PageConfPost {
     /// The rows of the relation tags of the PageConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -452,13 +438,6 @@ impl WithRelations for PageConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PageConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -489,7 +468,7 @@ impl std::fmt::Debug for PageConfPost {
 impl PageGivenConfPost {
     /// The rows of the relation tags of the PageGivenConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -505,13 +484,6 @@ impl WithRelations for PageGivenConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PageGivenConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -542,7 +514,7 @@ impl std::fmt::Debug for PageGivenConfPost {
 impl SelectUpperConfPost {
     /// The rows of the relation tags of the SelectUpperConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -558,13 +530,6 @@ impl WithRelations for SelectUpperConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for SelectUpperConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -595,7 +560,7 @@ impl std::fmt::Debug for SelectUpperConfPost {
 impl SelectRenamedConfPost {
     /// The rows of the relation tags of the SelectRenamedConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -611,13 +576,6 @@ impl WithRelations for SelectRenamedConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for SelectRenamedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -648,7 +606,7 @@ impl std::fmt::Debug for SelectRenamedConfPost {
 impl SelectCoalescedConfPost {
     /// The rows of the relation tags of the SelectCoalescedConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -664,13 +622,6 @@ impl WithRelations for SelectCoalescedConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for SelectCoalescedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -701,7 +652,7 @@ impl std::fmt::Debug for SelectCoalescedConfPost {
 impl SelectSpacedConfPost {
     /// The rows of the relation tags of the SelectSpacedConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -717,13 +668,6 @@ impl WithRelations for SelectSpacedConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for SelectSpacedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -754,7 +698,7 @@ impl std::fmt::Debug for SelectSpacedConfPost {
 impl SelectJoinedConfPost {
     /// The rows of the relation tags of the SelectJoinedConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -770,13 +714,6 @@ impl WithRelations for SelectJoinedConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for SelectJoinedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -807,7 +744,7 @@ impl std::fmt::Debug for SelectJoinedConfPost {
 impl PostsByIdsConfPost {
     /// The rows of the relation tags of the PostsByIdsConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -823,13 +760,6 @@ impl WithRelations for PostsByIdsConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsByIdsConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -860,7 +790,7 @@ impl std::fmt::Debug for PostsByIdsConfPost {
 impl PostsByIdsJoinedConfPost {
     /// The rows of the relation tags of the PostsByIdsJoinedConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -876,13 +806,6 @@ impl WithRelations for PostsByIdsJoinedConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsByIdsJoinedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -913,12 +836,12 @@ impl std::fmt::Debug for PostsByIdsJoinedConfPost {
 impl PageOfAuthorsConfPost {
     /// The rows of the relation tags of the PageOfAuthorsConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// The row of the relation author of the PageOfAuthorsConfPost, or none: read for all the rows read with it, when one of them first uses it.
     pub fn author(&self) -> Result<Option<&ConfUser>, BehaviorError> {
-        Ok(related(&self._row, "author", "author_id", self.author_id.clone().as_ref(), _confPostAuthor, |c: &ConfUser| Some(c.id.clone()))?.first())
+        Ok(related(&self._row, "author", "author_id", self.author_id.as_ref(), _confPostAuthor, |c: &ConfUser| Some(c.id.clone()))?.first())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -935,13 +858,6 @@ impl WithRelations for PageOfAuthorsConfPost {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
         keys.int(1, self.author_id);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PageOfAuthorsConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), author_id: self.author_id.clone(), title: self.title.clone(), status: self.status.clone(), _row: self._row.clone() }
     }
 }
 
@@ -972,12 +888,12 @@ impl std::fmt::Debug for PageOfAuthorsConfPost {
 impl FeedConfPost {
     /// The rows of the relation tags of the FeedConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// The row of the relation author of the FeedConfPost, or none: read for all the rows read with it, when one of them first uses it.
     pub fn author(&self) -> Result<Option<&ConfUser>, BehaviorError> {
-        Ok(related(&self._row, "author", "author_id", self.author_id.clone().as_ref(), _confPostAuthor, |c: &ConfUser| Some(c.id.clone()))?.first())
+        Ok(related(&self._row, "author", "author_id", self.author_id.as_ref(), _confPostAuthor, |c: &ConfUser| Some(c.id.clone()))?.first())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -994,13 +910,6 @@ impl WithRelations for FeedConfPost {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
         keys.int(1, self.author_id);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for FeedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), author_id: self.author_id.clone(), title: self.title.clone(), status: self.status.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1031,12 +940,12 @@ impl std::fmt::Debug for FeedConfPost {
 impl PagedFeedConfPost {
     /// The rows of the relation tags of the PagedFeedConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// The row of the relation author of the PagedFeedConfPost, or none: read for all the rows read with it, when one of them first uses it.
     pub fn author(&self) -> Result<Option<&ConfUser>, BehaviorError> {
-        Ok(related(&self._row, "author", "author_id", self.author_id.clone().as_ref(), _confPostAuthor, |c: &ConfUser| Some(c.id.clone()))?.first())
+        Ok(related(&self._row, "author", "author_id", self.author_id.as_ref(), _confPostAuthor, |c: &ConfUser| Some(c.id.clone()))?.first())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -1053,13 +962,6 @@ impl WithRelations for PagedFeedConfPost {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
         keys.int(1, self.author_id);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PagedFeedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), author_id: self.author_id.clone(), title: self.title.clone(), status: self.status.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1090,12 +992,12 @@ impl std::fmt::Debug for PagedFeedConfPost {
 impl OptionalOnlyFeedConfPost {
     /// The rows of the relation tags of the OptionalOnlyFeedConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// The row of the relation author of the OptionalOnlyFeedConfPost, or none: read for all the rows read with it, when one of them first uses it.
     pub fn author(&self) -> Result<Option<&ConfUser>, BehaviorError> {
-        Ok(related(&self._row, "author", "author_id", self.author_id.clone().as_ref(), _confPostAuthor, |c: &ConfUser| Some(c.id.clone()))?.first())
+        Ok(related(&self._row, "author", "author_id", self.author_id.as_ref(), _confPostAuthor, |c: &ConfUser| Some(c.id.clone()))?.first())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -1112,13 +1014,6 @@ impl WithRelations for OptionalOnlyFeedConfPost {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
         keys.int(1, self.author_id);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for OptionalOnlyFeedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), author_id: self.author_id.clone(), status: self.status.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1149,12 +1044,12 @@ impl std::fmt::Debug for OptionalOnlyFeedConfPost {
 impl EitherFeedConfPost {
     /// The rows of the relation tags of the EitherFeedConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// The row of the relation author of the EitherFeedConfPost, or none: read for all the rows read with it, when one of them first uses it.
     pub fn author(&self) -> Result<Option<&ConfUser>, BehaviorError> {
-        Ok(related(&self._row, "author", "author_id", self.author_id.clone().as_ref(), _confPostAuthor, |c: &ConfUser| Some(c.id.clone()))?.first())
+        Ok(related(&self._row, "author", "author_id", self.author_id.as_ref(), _confPostAuthor, |c: &ConfUser| Some(c.id.clone()))?.first())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -1171,13 +1066,6 @@ impl WithRelations for EitherFeedConfPost {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
         keys.int(1, self.author_id);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for EitherFeedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), author_id: self.author_id.clone(), status: self.status.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1208,12 +1096,12 @@ impl std::fmt::Debug for EitherFeedConfPost {
 impl QuotedOrderFeedConfPost {
     /// The rows of the relation tags of the QuotedOrderFeedConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// The row of the relation author of the QuotedOrderFeedConfPost, or none: read for all the rows read with it, when one of them first uses it.
     pub fn author(&self) -> Result<Option<&ConfUser>, BehaviorError> {
-        Ok(related(&self._row, "author", "author_id", self.author_id.clone().as_ref(), _confPostAuthor, |c: &ConfUser| Some(c.id.clone()))?.first())
+        Ok(related(&self._row, "author", "author_id", self.author_id.as_ref(), _confPostAuthor, |c: &ConfUser| Some(c.id.clone()))?.first())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -1230,13 +1118,6 @@ impl WithRelations for QuotedOrderFeedConfPost {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
         keys.int(1, self.author_id);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for QuotedOrderFeedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), author_id: self.author_id.clone(), status: self.status.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1267,7 +1148,7 @@ impl std::fmt::Debug for QuotedOrderFeedConfPost {
 impl QuotedWhereOrderFeedConfPost {
     /// The rows of the relation tags of the QuotedWhereOrderFeedConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -1283,13 +1164,6 @@ impl WithRelations for QuotedWhereOrderFeedConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for QuotedWhereOrderFeedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), status: self.status.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1320,82 +1194,82 @@ impl std::fmt::Debug for QuotedWhereOrderFeedConfPost {
 impl UsersPostedConfUser {
     /// The rows of the relation posts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersPostedConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -1411,13 +1285,6 @@ impl WithRelations for UsersPostedConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersPostedConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1448,82 +1315,82 @@ impl std::fmt::Debug for UsersPostedConfUser {
 impl UsersNotPostedConfUser {
     /// The rows of the relation posts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersNotPostedConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersNotPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -1539,13 +1406,6 @@ impl WithRelations for UsersNotPostedConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersNotPostedConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1576,82 +1436,82 @@ impl std::fmt::Debug for UsersNotPostedConfUser {
 impl UsersWithPostConfUser {
     /// The rows of the relation posts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersWithPostConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersWithPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -1667,13 +1527,6 @@ impl WithRelations for UsersWithPostConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithPostConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1704,82 +1557,82 @@ impl std::fmt::Debug for UsersWithPostConfUser {
 impl UsersWithoutPostConfUser {
     /// The rows of the relation posts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersWithoutPostConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersWithoutPostConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -1795,13 +1648,6 @@ impl WithRelations for UsersWithoutPostConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithoutPostConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1832,82 +1678,82 @@ impl std::fmt::Debug for UsersWithoutPostConfUser {
 impl SomeUsersPostedConfUser {
     /// The rows of the relation posts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the SomeUsersPostedConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the SomeUsersPostedConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -1923,13 +1769,6 @@ impl WithRelations for SomeUsersPostedConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for SomeUsersPostedConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -1960,82 +1799,82 @@ impl std::fmt::Debug for SomeUsersPostedConfUser {
 impl UsersOfPartsConfUser {
     /// The rows of the relation posts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersOfPartsConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersOfPartsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -2051,13 +1890,6 @@ impl WithRelations for UsersOfPartsConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersOfPartsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -2088,82 +1920,82 @@ impl std::fmt::Debug for UsersOfPartsConfUser {
 impl UsersOfPostsConfUser {
     /// The rows of the relation posts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersOfPostsConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersOfPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -2179,13 +2011,6 @@ impl WithRelations for UsersOfPostsConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersOfPostsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -2216,82 +2041,82 @@ impl std::fmt::Debug for UsersOfPostsConfUser {
 impl UsersWithPostsConfUser {
     /// The rows of the relation posts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersWithPostsConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -2307,13 +2132,6 @@ impl WithRelations for UsersWithPostsConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithPostsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -2349,7 +2167,7 @@ impl ConfMember {
 
     /// The row of the relation profile of the ConfMember, or none: read for all the rows read with it, when one of them first uses it.
     pub fn profile(&self) -> Result<Option<&ConfProfile>, BehaviorError> {
-        Ok(related(&self._row, "profile", "id", Some(self.id.clone()).as_ref(), _confMemberProfile, |c: &ConfProfile| c.member_id.clone())?.first())
+        Ok(related(&self._row, "profile", "id", Some(&self.id), _confMemberProfile, |c: &ConfProfile| c.member_id.clone())?.first())
     }
 
     /// The row of the relation item of the ConfMember, or none: read for all the rows read with it, when one of them first uses it.
@@ -2364,12 +2182,12 @@ impl ConfMember {
 
     /// The rows of the relation badges of the ConfMember: read for all the rows read with it, when one of them first uses it.
     pub fn badges(&self) -> Result<&[ConfBadge], BehaviorError> {
-        related(&self._row, "badges", "id", Some(self.id.clone()).as_ref(), _confMemberBadges, |c: &ConfBadge| c.member_id.clone())
+        related(&self._row, "badges", "id", Some(&self.id), _confMemberBadges, |c: &ConfBadge| c.member_id.clone())
     }
 
     /// The rows of the relation otherItems of the ConfMember: read for all the rows read with it, when one of them first uses it.
     pub fn otherItems(&self) -> Result<&[ConfOtherItem], BehaviorError> {
-        related(&self._row, "otherItems", "id", Some(self.id.clone()).as_ref(), _confMemberOtherItems, |c: &ConfOtherItem| c.member_id.clone())
+        related(&self._row, "otherItems", "id", Some(&self.id), _confMemberOtherItems, |c: &ConfOtherItem| c.member_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -2386,13 +2204,6 @@ impl WithRelations for ConfMember {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, self.group_id);
         keys.int(1, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfMember {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), group_id: self.group_id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -2444,13 +2255,6 @@ impl WithRelations for ConfItem {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfItem {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), member_id: self.member_id.clone(), group_id: self.group_id.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfItem {
     fn default() -> Self {
         Self { id: Default::default(), member_id: Default::default(), group_id: Default::default(), _row: Default::default() }
@@ -2477,7 +2281,7 @@ impl std::fmt::Debug for ConfItem {
 impl ConfProfile {
     /// The row of the relation mentor of the ConfProfile, or none: read for all the rows read with it, when one of them first uses it.
     pub fn mentor(&self) -> Result<Option<&ConfMember>, BehaviorError> {
-        Ok(related(&self._row, "mentor", "mentor_id", self.mentor_id.clone().as_ref(), _confProfileMentor, |c: &ConfMember| Some(c.id.clone()))?.first())
+        Ok(related(&self._row, "mentor", "mentor_id", self.mentor_id.as_ref(), _confProfileMentor, |c: &ConfMember| Some(c.id.clone()))?.first())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -2493,13 +2297,6 @@ impl WithRelations for ConfProfile {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, self.mentor_id);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfProfile {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), member_id: self.member_id.clone(), bio: self.bio.clone(), mentor_id: self.mentor_id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -2545,7 +2342,7 @@ impl ConfSlot {
 
     /// The rows of the relation queriedById of the ConfSlot: read for all the rows read with it, when one of them first uses it.
     pub fn queriedById(&self) -> Result<&[ConfQueriedBooking], BehaviorError> {
-        related(&self._row, "queriedById", "id", Some(self.id.clone()).as_ref(), _confSlotQueriedById, |c: &ConfQueriedBooking| c.slot_id.clone())
+        related(&self._row, "queriedById", "id", Some(&self.id), _confSlotQueriedById, |c: &ConfQueriedBooking| c.slot_id.clone())
     }
 
     /// The rows of the relation queriedByAt of the ConfSlot: read for all the rows read with it, when one of them first uses it.
@@ -2587,13 +2384,6 @@ impl WithRelations for ConfSlot {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfSlot {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), at: self.at.clone(), room: self.room.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfSlot {
     fn default() -> Self {
         Self { id: Default::default(), at: Default::default(), room: Default::default(), _row: Default::default() }
@@ -2620,12 +2410,12 @@ impl std::fmt::Debug for ConfSlot {
 impl ConfSwitch {
     /// The rows of the relation lampsByLit of the ConfSwitch: read for all the rows read with it, when one of them first uses it.
     pub fn lampsByLit(&self) -> Result<&[ConfLamp], BehaviorError> {
-        related(&self._row, "lampsByLit", "lit", self.lit.clone().as_ref(), _confSwitchLampsByLit, |c: &ConfLamp| c.lit.clone())
+        related(&self._row, "lampsByLit", "lit", self.lit.as_ref(), _confSwitchLampsByLit, |c: &ConfLamp| c.lit.clone())
     }
 
     /// The rows of the relation lampsByLevel of the ConfSwitch: read for all the rows read with it, when one of them first uses it.
     pub fn lampsByLevel(&self) -> Result<&[ConfLamp], BehaviorError> {
-        related(&self._row, "lampsByLevel", "level", self.level.clone().as_ref(), _confSwitchLampsByLevel, |c: &ConfLamp| c.level.clone())
+        related(&self._row, "lampsByLevel", "level", self.level.as_ref(), _confSwitchLampsByLevel, |c: &ConfLamp| c.level.clone())
     }
 
     /// The rows of the relation lampsByBoth of the ConfSwitch: read for all the rows read with it, when one of them first uses it.
@@ -2656,13 +2446,6 @@ impl WithRelations for ConfSwitch {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfSwitch {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), lit: self.lit.clone(), level: self.level.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfSwitch {
     fn default() -> Self {
         Self { id: Default::default(), lit: Default::default(), level: Default::default(), _row: Default::default() }
@@ -2689,7 +2472,7 @@ impl std::fmt::Debug for ConfSwitch {
 impl p_Option {
     /// The rows of the relation return of the p_Option: read for all the rows read with it, when one of them first uses it.
     pub fn r#return(&self) -> Result<&[p_Result], BehaviorError> {
-        related(&self._row, "return", "id", Some(self.id.clone()).as_ref(), _optionReturn, |c: &p_Result| c.r#fn.clone())
+        related(&self._row, "return", "id", Some(&self.id), _optionReturn, |c: &p_Result| c.r#fn.clone())
     }
 
     /// The rows of the relation match of the p_Option: read for all the rows read with it, when one of them first uses it.
@@ -2699,7 +2482,7 @@ impl p_Option {
 
     /// The row of the relation async of the p_Option, or none: read for all the rows read with it, when one of them first uses it.
     pub fn r#async(&self) -> Result<Option<&p_Result>, BehaviorError> {
-        Ok(related(&self._row, "async", "fn", self.r#fn.clone().as_ref(), _optionAsync, |c: &p_Result| Some(c.id.clone()))?.first())
+        Ok(related(&self._row, "async", "fn", self.r#fn.as_ref(), _optionAsync, |c: &p_Result| Some(c.id.clone()))?.first())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -2717,13 +2500,6 @@ impl WithRelations for p_Option {
         keys.int(0, Some(self.id));
         keys.text(1, self.r#type.as_deref());
         keys.int(2, self.r#fn);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for p_Option {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), r#type: self.r#type.clone(), r#fn: self.r#fn.clone(), self_: self.self_.clone(), class: self.class.clone(), def: self.def.clone(), lambda: self.lambda.clone(), echo: self.echo.clone(), err: self.err.clone(), ctx: self.ctx.clone(), _row: self._row.clone() }
     }
 }
 
@@ -2754,7 +2530,7 @@ impl std::fmt::Debug for p_Option {
 impl p_Result {
     /// The row of the relation yield of the p_Result, or none: read for all the rows read with it, when one of them first uses it.
     pub fn r#yield(&self) -> Result<Option<&p_Option>, BehaviorError> {
-        Ok(related(&self._row, "yield", "fn", self.r#fn.clone().as_ref(), _resultYield, |c: &p_Option| Some(c.id.clone()))?.first())
+        Ok(related(&self._row, "yield", "fn", self.r#fn.as_ref(), _resultYield, |c: &p_Option| Some(c.id.clone()))?.first())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -2770,13 +2546,6 @@ impl WithRelations for p_Result {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, self.r#fn);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for p_Result {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), r#fn: self.r#fn.clone(), nil: self.nil.clone(), super_: self.super_.clone(), this: self.this.clone(), params: self.params.clone(), _row: self._row.clone() }
     }
 }
 
@@ -2807,7 +2576,7 @@ impl std::fmt::Debug for p_Result {
 impl p_Vec {
     /// The rows of the relation import of the p_Vec: read for all the rows read with it, when one of them first uses it.
     pub fn import(&self) -> Result<&[List], BehaviorError> {
-        related_by_text(&self._row, "import", "class", Some(self.class.clone()).as_ref(), _vecImport, |c: &List| c.class.clone(), _vecImportEqual, false)
+        related_by_text(&self._row, "import", "class", Some(&self.class), _vecImport, |c: &List| c.class.clone(), _vecImportEqual, false)
     }
 
     /// The rows of the relation from of the p_Vec: read for all the rows read with it, when one of them first uses it.
@@ -2829,13 +2598,6 @@ impl WithRelations for p_Vec {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, Some(&self.class));
         keys.text(1, self.class_.as_deref());
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for p_Vec {
-    fn clone(&self) -> Self {
-        Self { class: self.class.clone(), class_: self.class_.clone(), class__: self.class__.clone(), input: self.input.clone(), handlers: self.handlers.clone(), global: self.global.clone(), property: self.property.clone(), _row: self._row.clone() }
     }
 }
 
@@ -2866,7 +2628,7 @@ impl std::fmt::Debug for p_Vec {
 impl List {
     /// The row of the relation is of the List, or none: read for all the rows read with it, when one of them first uses it.
     pub fn is(&self) -> Result<Option<&p_Vec>, BehaviorError> {
-        Ok(related_by_text(&self._row, "is", "class", self.class.clone().as_ref(), _listIs, |c: &p_Vec| Some(c.class.clone()), _listIsEqual, true)?.first())
+        Ok(related_by_text(&self._row, "is", "class", self.class.as_ref(), _listIs, |c: &p_Vec| Some(c.class.clone()), _listIsEqual, true)?.first())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -2882,13 +2644,6 @@ impl WithRelations for List {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, self.class.as_deref());
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for List {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), class: self.class.clone(), this: self.this.clone(), _row: self._row.clone() }
     }
 }
 
@@ -2919,7 +2674,7 @@ impl std::fmt::Debug for List {
 impl DelVec {
     /// The rows of the relation import of the DelVec: read for all the rows read with it, when one of them first uses it.
     pub fn import(&self) -> Result<&[List], BehaviorError> {
-        related_by_text(&self._row, "import", "class", Some(self.class.clone()).as_ref(), _vecImport, |c: &List| c.class.clone(), _vecImportEqual, false)
+        related_by_text(&self._row, "import", "class", Some(&self.class), _vecImport, |c: &List| c.class.clone(), _vecImportEqual, false)
     }
 
     /// The rows of the relation from of the DelVec: read for all the rows read with it, when one of them first uses it.
@@ -2941,13 +2696,6 @@ impl WithRelations for DelVec {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, Some(&self.class));
         keys.text(1, self.class_.as_deref());
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for DelVec {
-    fn clone(&self) -> Self {
-        Self { class: self.class.clone(), class_: self.class_.clone(), _row: self._row.clone() }
     }
 }
 
@@ -2978,32 +2726,32 @@ impl std::fmt::Debug for DelVec {
 impl ConfWriter {
     /// The rows of the relation newPosts of the ConfWriter: read for all the rows read with it, when one of them first uses it.
     pub fn newPosts(&self) -> Result<&[ConfWriterNewPostsConfNewPost], BehaviorError> {
-        related(&self._row, "newPosts", "id", Some(self.id.clone()).as_ref(), _confWriterNewPosts, |c: &ConfWriterNewPostsConfNewPost| c.author_id.clone())
+        related(&self._row, "newPosts", "id", Some(&self.id), _confWriterNewPosts, |c: &ConfWriterNewPostsConfNewPost| c.author_id.clone())
     }
 
     /// The rows of the relation oldPosts of the ConfWriter: read for all the rows read with it, when one of them first uses it.
     pub fn oldPosts(&self) -> Result<&[ConfWriterOldPostsConfNewPost], BehaviorError> {
-        related(&self._row, "oldPosts", "id", Some(self.id.clone()).as_ref(), _confWriterOldPosts, |c: &ConfWriterOldPostsConfNewPost| c.author_id.clone())
+        related(&self._row, "oldPosts", "id", Some(&self.id), _confWriterOldPosts, |c: &ConfWriterOldPostsConfNewPost| c.author_id.clone())
     }
 
     /// The rows of the relation firstPost of the ConfWriter: read for all the rows read with it, when one of them first uses it.
     pub fn firstPost(&self) -> Result<&[ConfWriterFirstPostConfNewPost], BehaviorError> {
-        related(&self._row, "firstPost", "id", Some(self.id.clone()).as_ref(), _confWriterFirstPost, |c: &ConfWriterFirstPostConfNewPost| c.author_id.clone())
+        related(&self._row, "firstPost", "id", Some(&self.id), _confWriterFirstPost, |c: &ConfWriterFirstPostConfNewPost| c.author_id.clone())
     }
 
     /// The row of the relation newPost of the ConfWriter, or none: read for all the rows read with it, when one of them first uses it.
     pub fn newPost(&self) -> Result<Option<&ConfWriterNewPostConfNewPost>, BehaviorError> {
-        Ok(related(&self._row, "newPost", "id", Some(self.id.clone()).as_ref(), _confWriterNewPost, |c: &ConfWriterNewPostConfNewPost| c.author_id.clone())?.first())
+        Ok(related(&self._row, "newPost", "id", Some(&self.id), _confWriterNewPost, |c: &ConfWriterNewPostConfNewPost| c.author_id.clone())?.first())
     }
 
     /// The rows of the relation asAuthor of the ConfWriter: read for all the rows read with it, when one of them first uses it.
     pub fn asAuthor(&self) -> Result<&[ConfPostAuthor], BehaviorError> {
-        related(&self._row, "asAuthor", "id", Some(self.id.clone()).as_ref(), _confWriterAsAuthor, |c: &ConfPostAuthor| c.author_id.clone())
+        related(&self._row, "asAuthor", "id", Some(&self.id), _confWriterAsAuthor, |c: &ConfPostAuthor| c.author_id.clone())
     }
 
     /// The rows of the relation asLastAuthor of the ConfWriter: read for all the rows read with it, when one of them first uses it.
     pub fn asLastAuthor(&self) -> Result<&[ConfPostAuthor], BehaviorError> {
-        related(&self._row, "asLastAuthor", "id", Some(self.id.clone()).as_ref(), _confWriterAsLastAuthor, |c: &ConfPostAuthor| c.author_id.clone())
+        related(&self._row, "asLastAuthor", "id", Some(&self.id), _confWriterAsLastAuthor, |c: &ConfPostAuthor| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -3019,13 +2767,6 @@ impl WithRelations for ConfWriter {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfWriter {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3056,7 +2797,7 @@ impl std::fmt::Debug for ConfWriter {
 impl ConfShelf {
     /// The rows of the relation labels of the ConfShelf: read for all the rows read with it, when one of them first uses it.
     pub fn labels(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "labels", "id", self.id.clone().as_ref(), _confShelfLabels, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "labels", "id", self.id.as_ref(), _confShelfLabels, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -3072,13 +2813,6 @@ impl WithRelations for ConfShelf {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, self.id);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfShelf {
-    fn clone(&self) -> Self {
-        Self { zone: self.zone.clone(), Body: self.Body.clone(), id: self.id.clone(), class: self.class.clone(), area: self.area.clone(), code: self.code.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3109,7 +2843,7 @@ impl std::fmt::Debug for ConfShelf {
 impl ConfMate {
     /// The rows of the relation pals of the ConfMate: read for all the rows read with it, when one of them first uses it.
     pub fn pals(&self) -> Result<&[ConfMate], BehaviorError> {
-        related(&self._row, "pals", "team", self.team.clone().as_ref(), _confMatePals, |c: &ConfMate| c.team.clone())
+        related(&self._row, "pals", "team", self.team.as_ref(), _confMatePals, |c: &ConfMate| c.team.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -3125,13 +2859,6 @@ impl WithRelations for ConfMate {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, self.team);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfMate {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), team: self.team.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3162,7 +2889,7 @@ impl std::fmt::Debug for ConfMate {
 impl ConfOldMate {
     /// The rows of the relation pals of the ConfOldMate: read for all the rows read with it, when one of them first uses it.
     pub fn pals(&self) -> Result<&[ConfOldMate], BehaviorError> {
-        related(&self._row, "pals", "team", self.team.clone().as_ref(), _confOldMatePals, |c: &ConfOldMate| c.team.clone())
+        related(&self._row, "pals", "team", self.team.as_ref(), _confOldMatePals, |c: &ConfOldMate| c.team.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -3178,13 +2905,6 @@ impl WithRelations for ConfOldMate {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, self.team);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfOldMate {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), team: self.team.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3215,12 +2935,12 @@ impl std::fmt::Debug for ConfOldMate {
 impl ConfToken {
     /// The rows of the relation tokenUses of the ConfToken: read for all the rows read with it, when one of them first uses it.
     pub fn tokenUses(&self) -> Result<&[ConfTokenUse], BehaviorError> {
-        related(&self._row, "tokenUses", "token", self.token.clone().as_ref(), _confTokenTokenUses, |c: &ConfTokenUse| c.token.clone())
+        related(&self._row, "tokenUses", "token", self.token.as_ref(), _confTokenTokenUses, |c: &ConfTokenUse| c.token.clone())
     }
 
     /// The rows of the relation lastTokenUse of the ConfToken: read for all the rows read with it, when one of them first uses it.
     pub fn lastTokenUse(&self) -> Result<&[ConfTokenUse], BehaviorError> {
-        related(&self._row, "lastTokenUse", "token", self.token.clone().as_ref(), _confTokenLastTokenUse, |c: &ConfTokenUse| c.token.clone())
+        related(&self._row, "lastTokenUse", "token", self.token.as_ref(), _confTokenLastTokenUse, |c: &ConfTokenUse| c.token.clone())
     }
 
     /// The rows of the relation partUses of the ConfToken: read for all the rows read with it, when one of them first uses it.
@@ -3251,13 +2971,6 @@ impl WithRelations for ConfToken {
 }
 
 #[rustfmt::skip]
-impl Clone for ConfToken {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), token: self.token.clone(), part: self.part.clone(), _row: self._row.clone() }
-    }
-}
-
-#[rustfmt::skip]
 impl Default for ConfToken {
     fn default() -> Self {
         Self { id: Default::default(), token: Default::default(), part: Default::default(), _row: Default::default() }
@@ -3284,7 +2997,7 @@ impl std::fmt::Debug for ConfToken {
 impl ConfTokenUse {
     /// The row of the relation tokenOf of the ConfTokenUse, or none: read for all the rows read with it, when one of them first uses it.
     pub fn tokenOf(&self) -> Result<Option<&ConfToken>, BehaviorError> {
-        Ok(related(&self._row, "tokenOf", "token", self.token.clone().as_ref(), _confTokenUseTokenOf, |c: &ConfToken| c.token.clone())?.first())
+        Ok(related(&self._row, "tokenOf", "token", self.token.as_ref(), _confTokenUseTokenOf, |c: &ConfToken| c.token.clone())?.first())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -3300,13 +3013,6 @@ impl WithRelations for ConfTokenUse {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, self.token.as_deref());
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfTokenUse {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), token: self.token.clone(), part: self.part.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3347,22 +3053,22 @@ impl ConfPayer {
 
     /// The rows of the relation paidByCode of the ConfPayer: read for all the rows read with it, when one of them first uses it.
     pub fn paidByCode(&self) -> Result<&[ConfPayment], BehaviorError> {
-        related_by_text(&self._row, "paidByCode", "code", self.code.clone().as_ref(), _confPayerPaidByCode, |c: &ConfPayment| c.code.clone(), _confPayerPaidByCodeEqual, false)
+        related_by_text(&self._row, "paidByCode", "code", self.code.as_ref(), _confPayerPaidByCode, |c: &ConfPayment| c.code.clone(), _confPayerPaidByCodeEqual, false)
     }
 
     /// The rows of the relation paidByUid of the ConfPayer: read for all the rows read with it, when one of them first uses it.
     pub fn paidByUid(&self) -> Result<&[ConfPayment], BehaviorError> {
-        related_by_text(&self._row, "paidByUid", "uid", self.uid.clone().as_ref(), _confPayerPaidByUid, |c: &ConfPayment| c.uid.clone(), _confPayerPaidByUidEqual, false)
+        related_by_text(&self._row, "paidByUid", "uid", self.uid.as_ref(), _confPayerPaidByUid, |c: &ConfPayment| c.uid.clone(), _confPayerPaidByUidEqual, false)
     }
 
     /// The rows of the relation paidByWord of the ConfPayer: read for all the rows read with it, when one of them first uses it.
     pub fn paidByWord(&self) -> Result<&[ConfPayment], BehaviorError> {
-        related_by_text(&self._row, "paidByWord", "word", self.word.clone().as_ref(), _confPayerPaidByWord, |c: &ConfPayment| c.word.clone(), _confPayerPaidByWordEqual, false)
+        related_by_text(&self._row, "paidByWord", "word", self.word.as_ref(), _confPayerPaidByWord, |c: &ConfPayment| c.word.clone(), _confPayerPaidByWordEqual, false)
     }
 
     /// The rows of the relation paidByExact of the ConfPayer: read for all the rows read with it, when one of them first uses it.
     pub fn paidByExact(&self) -> Result<&[ConfPayment], BehaviorError> {
-        related_by_text(&self._row, "paidByExact", "exact", self.exact.clone().as_ref(), _confPayerPaidByExact, |c: &ConfPayment| c.exact.clone(), _confPayerPaidByExactEqual, false)
+        related_by_text(&self._row, "paidByExact", "exact", self.exact.as_ref(), _confPayerPaidByExact, |c: &ConfPayment| c.exact.clone(), _confPayerPaidByExactEqual, false)
     }
 
     /// The rows of the relation paidByAmountAndAt of the ConfPayer: read for all the rows read with it, when one of them first uses it.
@@ -3377,7 +3083,7 @@ impl ConfPayer {
 
     /// The rows of the relation lastPaidByWord of the ConfPayer: read for all the rows read with it, when one of them first uses it.
     pub fn lastPaidByWord(&self) -> Result<&[ConfPayment], BehaviorError> {
-        related_by_text(&self._row, "lastPaidByWord", "word", self.word.clone().as_ref(), _confPayerLastPaidByWord, |c: &ConfPayment| c.word.clone(), _confPayerLastPaidByWordEqual, false)
+        related_by_text(&self._row, "lastPaidByWord", "word", self.word.as_ref(), _confPayerLastPaidByWord, |c: &ConfPayment| c.word.clone(), _confPayerLastPaidByWordEqual, false)
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -3399,13 +3105,6 @@ impl WithRelations for ConfPayer {
         keys.text(4, self.word.as_deref());
         keys.text(5, self.exact.as_deref());
         keys.int(6, self.part);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfPayer {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), amount: self.amount.clone(), at: self.at.clone(), code: self.code.clone(), uid: self.uid.clone(), word: self.word.clone(), exact: self.exact.clone(), part: self.part.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3436,7 +3135,7 @@ impl std::fmt::Debug for ConfPayer {
 impl ConfPayment {
     /// The row of the relation payerByWord of the ConfPayment, or none: read for all the rows read with it, when one of them first uses it.
     pub fn payerByWord(&self) -> Result<Option<&ConfPayer>, BehaviorError> {
-        Ok(related_by_text(&self._row, "payerByWord", "word", self.word.clone().as_ref(), _confPaymentPayerByWord, |c: &ConfPayer| c.word.clone(), _confPaymentPayerByWordEqual, true)?.first())
+        Ok(related_by_text(&self._row, "payerByWord", "word", self.word.as_ref(), _confPaymentPayerByWord, |c: &ConfPayer| c.word.clone(), _confPaymentPayerByWordEqual, true)?.first())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -3452,13 +3151,6 @@ impl WithRelations for ConfPayment {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, self.word.as_deref());
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfPayment {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), amount: self.amount.clone(), at: self.at.clone(), code: self.code.clone(), uid: self.uid.clone(), word: self.word.clone(), exact: self.exact.clone(), part: self.part.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3489,82 +3181,82 @@ impl std::fmt::Debug for ConfPayment {
 impl UserWithPostsConfUser {
     /// The rows of the relation posts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UserWithPostsConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UserWithPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -3580,13 +3272,6 @@ impl WithRelations for UserWithPostsConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UserWithPostsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3617,82 +3302,82 @@ impl std::fmt::Debug for UserWithPostsConfUser {
 impl UsersWithFilteredRelationsConfUser {
     /// The rows of the relation posts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersWithFilteredRelationsConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersWithFilteredRelationsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -3708,13 +3393,6 @@ impl WithRelations for UsersWithFilteredRelationsConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithFilteredRelationsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3745,82 +3423,82 @@ impl std::fmt::Debug for UsersWithFilteredRelationsConfUser {
 impl UsersWithCappedPostsConfUser {
     /// The rows of the relation posts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersWithCappedPostsConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersWithCappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -3836,13 +3514,6 @@ impl WithRelations for UsersWithCappedPostsConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithCappedPostsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -3873,82 +3544,82 @@ impl std::fmt::Debug for UsersWithCappedPostsConfUser {
 impl UsersWithUncappedPostsConfUser {
     /// The rows of the relation posts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersWithUncappedPostsConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersWithUncappedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -3964,13 +3635,6 @@ impl WithRelations for UsersWithUncappedPostsConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithUncappedPostsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4001,82 +3665,82 @@ impl std::fmt::Debug for UsersWithUncappedPostsConfUser {
 impl UsersWithTopPostsConfUser {
     /// The rows of the relation posts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersWithTopPostsConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersWithTopPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -4092,13 +3756,6 @@ impl WithRelations for UsersWithTopPostsConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithTopPostsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4129,7 +3786,7 @@ impl std::fmt::Debug for UsersWithTopPostsConfUser {
 impl PostsTaggedConfPost {
     /// The rows of the relation tags of the PostsTaggedConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -4145,13 +3802,6 @@ impl WithRelations for PostsTaggedConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsTaggedConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4182,7 +3832,7 @@ impl std::fmt::Debug for PostsTaggedConfPost {
 impl EitherPageConfPost {
     /// The rows of the relation tags of the EitherPageConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -4198,13 +3848,6 @@ impl WithRelations for EitherPageConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for EitherPageConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4235,7 +3878,7 @@ impl std::fmt::Debug for EitherPageConfPost {
 impl NewestPostOfConfPost {
     /// The rows of the relation tags of the NewestPostOfConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -4251,13 +3894,6 @@ impl WithRelations for NewestPostOfConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for NewestPostOfConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4288,7 +3924,7 @@ impl std::fmt::Debug for NewestPostOfConfPost {
 impl PostsOfIdsConfPost {
     /// The rows of the relation tags of the PostsOfIdsConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -4304,13 +3940,6 @@ impl WithRelations for PostsOfIdsConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsOfIdsConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4341,7 +3970,7 @@ impl std::fmt::Debug for PostsOfIdsConfPost {
 impl PostsOfIdOrSqlConfPost {
     /// The rows of the relation tags of the PostsOfIdOrSqlConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -4357,13 +3986,6 @@ impl WithRelations for PostsOfIdOrSqlConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsOfIdOrSqlConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4394,7 +4016,7 @@ impl std::fmt::Debug for PostsOfIdOrSqlConfPost {
 impl PostsOfTitleOrSqlConfPost {
     /// The rows of the relation tags of the PostsOfTitleOrSqlConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -4410,13 +4032,6 @@ impl WithRelations for PostsOfTitleOrSqlConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsOfTitleOrSqlConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4447,7 +4062,7 @@ impl std::fmt::Debug for PostsOfTitleOrSqlConfPost {
 impl PostsOfNeitherTitleConfPost {
     /// The rows of the relation tags of the PostsOfNeitherTitleConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -4463,13 +4078,6 @@ impl WithRelations for PostsOfNeitherTitleConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsOfNeitherTitleConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4500,7 +4108,7 @@ impl std::fmt::Debug for PostsOfNeitherTitleConfPost {
 impl PostsInSqlConfPost {
     /// The rows of the relation tags of the PostsInSqlConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -4516,13 +4124,6 @@ impl WithRelations for PostsInSqlConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsInSqlConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4553,7 +4154,7 @@ impl std::fmt::Debug for PostsInSqlConfPost {
 impl PostsNotInSqlConfPost {
     /// The rows of the relation tags of the PostsNotInSqlConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -4569,13 +4170,6 @@ impl WithRelations for PostsNotInSqlConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsNotInSqlConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4606,82 +4200,82 @@ impl std::fmt::Debug for PostsNotInSqlConfPost {
 impl UsersBySubqueriesConfUser {
     /// The rows of the relation posts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersBySubqueriesConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersBySubqueriesConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -4697,13 +4291,6 @@ impl WithRelations for UsersBySubqueriesConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersBySubqueriesConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4734,82 +4321,82 @@ impl std::fmt::Debug for UsersBySubqueriesConfUser {
 impl UsersWithoutNoteConfUser {
     /// The rows of the relation posts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersWithoutNoteConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersWithoutNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -4825,13 +4412,6 @@ impl WithRelations for UsersWithoutNoteConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithoutNoteConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4862,82 +4442,82 @@ impl std::fmt::Debug for UsersWithoutNoteConfUser {
 impl UsersWithPostOfStatusPageConfUser {
     /// The rows of the relation posts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersWithPostOfStatusPageConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersWithPostOfStatusPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -4953,13 +4533,6 @@ impl WithRelations for UsersWithPostOfStatusPageConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithPostOfStatusPageConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -4990,82 +4563,82 @@ impl std::fmt::Debug for UsersWithPostOfStatusPageConfUser {
 impl UsersWithAnyNoteConfUser {
     /// The rows of the relation posts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersWithAnyNoteConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersWithAnyNoteConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -5081,13 +4654,6 @@ impl WithRelations for UsersWithAnyNoteConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithAnyNoteConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5118,7 +4684,7 @@ impl std::fmt::Debug for UsersWithAnyNoteConfUser {
 impl CreateTagsAndRemoveConfPost {
     /// The rows of the relation tags of the CreateTagsAndRemoveConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -5134,13 +4700,6 @@ impl WithRelations for CreateTagsAndRemoveConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for CreateTagsAndRemoveConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), title: self.title.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5171,7 +4730,7 @@ impl std::fmt::Debug for CreateTagsAndRemoveConfPost {
 impl PostsOfStatusesConfPost {
     /// The rows of the relation tags of the PostsOfStatusesConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -5187,13 +4746,6 @@ impl WithRelations for PostsOfStatusesConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsOfStatusesConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), status: self.status.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5224,82 +4776,82 @@ impl std::fmt::Debug for PostsOfStatusesConfPost {
 impl UsersWithLimitedPostsConfUser {
     /// The rows of the relation posts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersWithLimitedPostsConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersWithLimitedPostsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -5315,13 +4867,6 @@ impl WithRelations for UsersWithLimitedPostsConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithLimitedPostsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5352,82 +4897,82 @@ impl std::fmt::Debug for UsersWithLimitedPostsConfUser {
 impl UsersWithRelationLimitsConfUser {
     /// The rows of the relation posts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersWithRelationLimitsConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersWithRelationLimitsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -5443,13 +4988,6 @@ impl WithRelations for UsersWithRelationLimitsConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithRelationLimitsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5480,7 +5018,7 @@ impl std::fmt::Debug for UsersWithRelationLimitsConfUser {
 impl ConfBox {
     /// The row of the relation owner of the ConfBox, or none: read for all the rows read with it, when one of them first uses it.
     pub fn owner(&self) -> Result<Option<&ConfOwner>, BehaviorError> {
-        Ok(related(&self._row, "owner", "owner_id", self.owner_id.clone().as_ref(), _confBoxOwner, |c: &ConfOwner| Some(c.id.clone()))?.first())
+        Ok(related(&self._row, "owner", "owner_id", self.owner_id.as_ref(), _confBoxOwner, |c: &ConfOwner| Some(c.id.clone()))?.first())
     }
 
     /// The row of the relation place of the ConfBox, or none: read for all the rows read with it, when one of them first uses it.
@@ -5490,7 +5028,7 @@ impl ConfBox {
 
     /// The row of the relation ownerSeal of the ConfBox, or none: read for all the rows read with it, when one of them first uses it.
     pub fn ownerSeal(&self) -> Result<Option<&ConfSeal>, BehaviorError> {
-        Ok(related(&self._row, "ownerSeal", "owner_id", self.owner_id.clone().as_ref(), _confBoxOwnerSeal, |c: &ConfSeal| c.owner_id.clone())?.first())
+        Ok(related(&self._row, "ownerSeal", "owner_id", self.owner_id.as_ref(), _confBoxOwnerSeal, |c: &ConfSeal| c.owner_id.clone())?.first())
     }
 
     /// The row of the relation placeSeal of the ConfBox, or none: read for all the rows read with it, when one of them first uses it.
@@ -5500,7 +5038,7 @@ impl ConfBox {
 
     /// The rows of the relation ownerNotes of the ConfBox: read for all the rows read with it, when one of them first uses it.
     pub fn ownerNotes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "ownerNotes", "owner_id", self.owner_id.clone().as_ref(), _confBoxOwnerNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "ownerNotes", "owner_id", self.owner_id.as_ref(), _confBoxOwnerNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation placeLines of the ConfBox: read for all the rows read with it, when one of them first uses it.
@@ -5523,13 +5061,6 @@ impl WithRelations for ConfBox {
         keys.int(0, self.owner_id);
         keys.int(1, self.room);
         keys.int(2, self.spot);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfBox {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), owner_id: self.owner_id.clone(), room: self.room.clone(), spot: self.spot.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5560,7 +5091,7 @@ impl std::fmt::Debug for ConfBox {
 impl ConfWord {
     /// The rows of the relation uses of the ConfWord: read for all the rows read with it, when one of them first uses it.
     pub fn uses(&self) -> Result<&[ConfWordUse], BehaviorError> {
-        related_by_text(&self._row, "uses", "word", Some(self.word.clone()).as_ref(), _confWordUses, |c: &ConfWordUse| c.word.clone(), _confWordUsesEqual, false)
+        related_by_text(&self._row, "uses", "word", Some(&self.word), _confWordUses, |c: &ConfWordUse| c.word.clone(), _confWordUsesEqual, false)
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -5576,13 +5107,6 @@ impl WithRelations for ConfWord {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, Some(&self.word));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfWord {
-    fn clone(&self) -> Self {
-        Self { word: self.word.clone(), id: self.id.clone(), note: self.note.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5613,7 +5137,7 @@ impl std::fmt::Debug for ConfWord {
 impl PostsByCastsConfPost {
     /// The rows of the relation tags of the PostsByCastsConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -5629,13 +5153,6 @@ impl WithRelations for PostsByCastsConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsByCastsConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), status: self.status.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5666,7 +5183,7 @@ impl std::fmt::Debug for PostsByCastsConfPost {
 impl ConfLink {
     /// The row of the relation user of the ConfLink, or none: read for all the rows read with it, when one of them first uses it.
     pub fn user(&self) -> Result<Option<&ConfUser>, BehaviorError> {
-        Ok(related_by_text(&self._row, "user", "name", self.name.clone().as_ref(), _confLinkUser, |c: &ConfUser| c.name.clone(), _confLinkUserEqual, true)?.first())
+        Ok(related_by_text(&self._row, "user", "name", self.name.as_ref(), _confLinkUser, |c: &ConfUser| c.name.clone(), _confLinkUserEqual, true)?.first())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -5682,13 +5199,6 @@ impl WithRelations for ConfLink {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, self.name.as_deref());
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfLink {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5719,82 +5229,82 @@ impl std::fmt::Debug for ConfLink {
 impl UsersWithPostsByIdsConfUser {
     /// The rows of the relation posts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersWithPostsByIdsConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersWithPostsByIdsConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -5810,13 +5320,6 @@ impl WithRelations for UsersWithPostsByIdsConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersWithPostsByIdsConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5847,7 +5350,7 @@ impl std::fmt::Debug for UsersWithPostsByIdsConfUser {
 impl PostsByTuplesConfPost {
     /// The rows of the relation tags of the PostsByTuplesConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -5863,13 +5366,6 @@ impl WithRelations for PostsByTuplesConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsByTuplesConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5900,7 +5396,7 @@ impl std::fmt::Debug for PostsByTuplesConfPost {
 impl PostsByMixedBoundsConfPost {
     /// The rows of the relation tags of the PostsByMixedBoundsConfPost: read for all the rows read with it, when one of them first uses it.
     pub fn tags(&self) -> Result<&[ConfTag], BehaviorError> {
-        related(&self._row, "tags", "id", Some(self.id.clone()).as_ref(), _confPostTags, |c: &ConfTag| c.post_id.clone())
+        related(&self._row, "tags", "id", Some(&self.id), _confPostTags, |c: &ConfTag| c.post_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -5916,13 +5412,6 @@ impl WithRelations for PostsByMixedBoundsConfPost {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for PostsByMixedBoundsConfPost {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -5953,82 +5442,82 @@ impl std::fmt::Debug for PostsByMixedBoundsConfPost {
 impl UsersBySubqueriesPageConfUser {
     /// The rows of the relation posts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _confUserPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _confUserPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation cappedPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn cappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "cappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "cappedPosts", "id", Some(&self.id), _confUserCappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation uncappedPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn uncappedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "uncappedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "uncappedPosts", "id", Some(&self.id), _confUserUncappedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation topPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn topPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "topPosts", "id", Some(self.id.clone()).as_ref(), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "topPosts", "id", Some(&self.id), _confUserTopPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation livePosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn livePosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "livePosts", "id", Some(self.id.clone()).as_ref(), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "livePosts", "id", Some(&self.id), _confUserLivePosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation notes of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn notes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "notes", "id", Some(self.id.clone()).as_ref(), _confUserNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "notes", "id", Some(&self.id), _confUserNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation latestNote of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn latestNote(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "latestNote", "id", Some(self.id.clone()).as_ref(), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "latestNote", "id", Some(&self.id), _confUserLatestNote, |c: &ConfNote| c.author_id.clone())
     }
 
     /// The rows of the relation limitedPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn limitedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "limitedPosts", "id", Some(self.id.clone()).as_ref(), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "limitedPosts", "id", Some(&self.id), _confUserLimitedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation freedPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn freedPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "freedPosts", "id", Some(self.id.clone()).as_ref(), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "freedPosts", "id", Some(&self.id), _confUserFreedPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation fittingPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn fittingPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "fittingPosts", "id", Some(self.id.clone()).as_ref(), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "fittingPosts", "id", Some(&self.id), _confUserFittingPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation perParentPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn perParentPosts(&self) -> Result<&[ConfCappedPost], BehaviorError> {
-        related(&self._row, "perParentPosts", "id", Some(self.id.clone()).as_ref(), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
+        related(&self._row, "perParentPosts", "id", Some(&self.id), _confUserPerParentPosts, |c: &ConfCappedPost| c.author_id.clone())
     }
 
     /// The rows of the relation unnarrowedPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn unnarrowedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "unnarrowedPosts", "id", Some(self.id.clone()).as_ref(), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "unnarrowedPosts", "id", Some(&self.id), _confUserUnnarrowedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The rows of the relation namedPosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn namedPosts(&self) -> Result<&[ConfPost], BehaviorError> {
-        related(&self._row, "namedPosts", "id", Some(self.id.clone()).as_ref(), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
+        related(&self._row, "namedPosts", "id", Some(&self.id), _confUserNamedPosts, |c: &ConfPost| c.author_id.clone())
     }
 
     /// The row of the relation postCount of the UsersBySubqueriesPageConfUser, or none: read for all the rows read with it, when one of them first uses it.
     pub fn postCount(&self) -> Result<Option<&ConfPostCount>, BehaviorError> {
-        Ok(related(&self._row, "postCount", "id", Some(self.id.clone()).as_ref(), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
+        Ok(related(&self._row, "postCount", "id", Some(&self.id), _confUserPostCount, |c: &ConfPostCount| Some(c.author_id.clone()))?.first())
     }
 
     /// The rows of the relation tableTitlePosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn tableTitlePosts(&self) -> Result<&[ConfTableTitle], BehaviorError> {
-        related(&self._row, "tableTitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
+        related(&self._row, "tableTitlePosts", "id", Some(&self.id), _confUserTableTitlePosts, |c: &ConfTableTitle| c.author_id.clone())
     }
 
     /// The rows of the relation modelSubtitlePosts of the UsersBySubqueriesPageConfUser: read for all the rows read with it, when one of them first uses it.
     pub fn modelSubtitlePosts(&self) -> Result<&[ConfModelSubtitle], BehaviorError> {
-        related(&self._row, "modelSubtitlePosts", "id", Some(self.id.clone()).as_ref(), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
+        related(&self._row, "modelSubtitlePosts", "id", Some(&self.id), _confUserModelSubtitlePosts, |c: &ConfModelSubtitle| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -6044,13 +5533,6 @@ impl WithRelations for UsersBySubqueriesPageConfUser {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for UsersBySubqueriesPageConfUser {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), _row: self._row.clone() }
     }
 }
 
@@ -6081,17 +5563,17 @@ impl std::fmt::Debug for UsersBySubqueriesPageConfUser {
 impl ConfReader {
     /// The row of the relation sameNote of the ConfReader, or none: read for all the rows read with it, when one of them first uses it.
     pub fn sameNote(&self) -> Result<Option<&ConfNote>, BehaviorError> {
-        Ok(related(&self._row, "sameNote", "id", Some(self.id.clone()).as_ref(), _confReaderSameNote, |c: &ConfNote| Some(c.id.clone()))?.first())
+        Ok(related(&self._row, "sameNote", "id", Some(&self.id), _confReaderSameNote, |c: &ConfNote| Some(c.id.clone()))?.first())
     }
 
     /// The row of the relation ownNote of the ConfReader, or none: read for all the rows read with it, when one of them first uses it.
     pub fn ownNote(&self) -> Result<Option<&ConfNote>, BehaviorError> {
-        Ok(related(&self._row, "ownNote", "id", Some(self.id.clone()).as_ref(), _confReaderOwnNote, |c: &ConfNote| c.author_id.clone())?.first())
+        Ok(related(&self._row, "ownNote", "id", Some(&self.id), _confReaderOwnNote, |c: &ConfNote| c.author_id.clone())?.first())
     }
 
     /// The rows of the relation ownNotes of the ConfReader: read for all the rows read with it, when one of them first uses it.
     pub fn ownNotes(&self) -> Result<&[ConfNote], BehaviorError> {
-        related(&self._row, "ownNotes", "id", Some(self.id.clone()).as_ref(), _confReaderOwnNotes, |c: &ConfNote| c.author_id.clone())
+        related(&self._row, "ownNotes", "id", Some(&self.id), _confReaderOwnNotes, |c: &ConfNote| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -6107,13 +5589,6 @@ impl WithRelations for ConfReader {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfReader {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 
@@ -6171,13 +5646,6 @@ impl WithRelations for ConfRate {
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.text(0, Some(fraction_key_of(&self.k)).as_deref());
         keys.int(1, self.g);
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for ConfRate {
-    fn clone(&self) -> Self {
-        Self { k: self.k.clone(), g: self.g.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 

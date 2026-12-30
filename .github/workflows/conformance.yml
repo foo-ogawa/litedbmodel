@@ -14,10 +14,15 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
 jobs:
   # ── Release discipline: version SSoT + no escaping local deps ───────────────
   release-discipline:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -62,82 +67,10 @@ jobs:
       - name: The published package actually loads (CJS + ESM, clean install)
         run: npm run pkg:check
 
-  # ── TS conformance: the corpus is byte-true to the pipeline and every vector passes ──
-  # `test/scp/conformance-vectors.test.ts` regenerates the corpus and diffs it (drift gate), then
-  # runs EVERY vector through the TS reference. The cross-LANGUAGE legs live in conformance-livedb
-  # below, which executes the same declarations on real PG + MySQL.
-  conformance-ts:
-    runs-on: ubuntu-latest
-    # The TS reference runner executes every vector on SQLite AND live PostgreSQL + MySQL (the harness
-    # connects to TEST_DB_*/TEST_MYSQL_* with no skip), so provision the same DB stack conformance-livedb
-    # uses — otherwise the live-DB exec vectors fail to connect instead of running.
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: testuser
-          POSTGRES_PASSWORD: testpass
-          POSTGRES_DB: testdb
-        ports:
-          - 5433:5432
-        options: >-
-          --health-cmd "pg_isready -U testuser -d testdb"
-          --health-interval 2s --health-timeout 5s --health-retries 15
-      mysql:
-        image: mysql:8.0
-        env:
-          MYSQL_ROOT_PASSWORD: rootpass
-          MYSQL_USER: testuser
-          MYSQL_PASSWORD: testpass
-          MYSQL_DATABASE: testdb
-        ports:
-          - 3307:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h localhost -u root -prootpass"
-          --health-interval 2s --health-timeout 5s --health-retries 15
-    env:
-      TEST_DB_HOST: localhost
-      TEST_DB_PORT: "5433"
-      TEST_MYSQL_HOST: "127.0.0.1"
-      TEST_MYSQL_PORT: "3307"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.25'
-          cache-dependency-path: go/go.sum
-      - run: npm ci --ignore-scripts
-      # The python legs import litedbmodel_runtime (the leaf transport the generated
-      # `python-native` modules call) — install the local runtime package so they run instead of
-      # exiting 1 with an ImportError.
-      - name: Install the Python runtime (for the py legs)
-        run: python3 -m pip install ./python
-      # The repo `.npmrc` sets `ignore-scripts=true`, so `npm ci` skips
-      # better-sqlite3's native `install` script and its `better_sqlite3.node`
-      # addon is never built. The conformance harness opens an in-memory SQLite
-      # (`new Database(':memory:')`) to execute vectors. NOTE: a bare
-      # `npm rebuild better-sqlite3` ALSO honours ignore-scripts and prints
-      # "rebuilt dependencies successfully" WITHOUT building the addon — the
-      # per-command `ignore-scripts=false` override is required to run the
-      # install script (prebuild-install fast path) and actually produce the
-      # `.node`. Fall back to a from-source node-gyp build if no prebuild exists.
-      - name: Build the better-sqlite3 native addon (skipped by ignore-scripts)
-        run: npm_config_ignore_scripts=false npm rebuild better-sqlite3 --build-from-source=false || (cd node_modules/better-sqlite3 && npx node-gyp rebuild --release)
-      - name: Build the SCP dist artifact (consumed by the vectors runner)
-        run: npm run build:scp
-      - name: Corpus drift gate + TS reference runner (part of the suite)
-        run: npx vitest run test/scp/conformance-vectors.test.ts
-
   # ── Language scaffolds stay buildable (WS7b-e fill in the runtime bodies) ───
   scaffold-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -240,15 +173,43 @@ jobs:
           php -l php/src/Runtime.php
           php -l php/conformance/livedb_runner.php
 
-  # ── WS7g (#36): coordinated cross-language LIVE-DB validation (real PG + MySQL) ──
-  # Each of Python/Go/PHP/Rust runs the exec/tx bundles compiled for postgres + mysql against a
-  # REAL dockerized Postgres 16 + MySQL 8 (GitHub `services:`, host-published ports), asserting the
-  # assembled result equals the frozen SQLite reference (§10). NO mock, NO silent skip — a leg that
-  # can't reach the DB exits 3 and fails the job. Each language isolates its tables in its own
-  # namespace (scp_py / scp_go / scp_php / scp_rust) so the one stack has no cross-contamination.
+  # The committed modules and corpus are the common input. Check them once without
+  # overwriting the very files the parallel suites exercise.
   conformance-livedb:
     runs-on: ubuntu-latest
-    services:
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - &node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - &go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.25'
+          cache-dependency-path: go/go.sum
+      - &rust
+        name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal
+      - run: npm ci --ignore-scripts
+      - &sqlite
+        run: npm_config_ignore_scripts=false npm rebuild better-sqlite3 --build-from-source=false || (cd node_modules/better-sqlite3 && npx node-gyp rebuild --release)
+      - run: npm run build
+      - name: Check the live-DB corpus and generated modules
+        env:
+          LIVEDB_GEN_MODE: check
+        run: npm run conformance:gen:livedb
+
+  conformance-ts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    services: &databases
       postgres:
         image: postgres:16-alpine
         env:
@@ -258,6 +219,7 @@ jobs:
         ports:
           - 5433:5432
         options: >-
+          --tmpfs /var/lib/postgresql/data
           --health-cmd "pg_isready -U testuser -d testdb"
           --health-interval 2s --health-timeout 5s --health-retries 15
       mysql:
@@ -270,9 +232,10 @@ jobs:
         ports:
           - 3307:3306
         options: >-
+          --tmpfs /var/lib/mysql
           --health-cmd "mysqladmin ping -h localhost -u root -prootpass"
           --health-interval 2s --health-timeout 5s --health-retries 15
-    env:
+    env: &connections
       # Host-published service ports (match docker-compose.livedb.yml + the runners' defaults).
       TEST_DB_HOST: localhost
       TEST_DB_PORT: "5433"
@@ -282,202 +245,193 @@ jobs:
       TEST_MYSQL_ROOT_PASSWORD: rootpass
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.25'
-          cache-dependency-path: go/go.sum
-      - uses: actions/setup-python@v5
+      - *node
+      - *go
+      - &python
+        uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - uses: shivammathur/setup-php@v2
+      - &php
+        uses: shivammathur/setup-php@v2
         with:
           php-version: '8.2'
           # pcntl (#220): TxBoundaryLiveTest's `setUp` calls `markTestSkipped` without `pcntl_fork`,
           # which drops all fourteen of that class's live-DB tests. The php run gate holds the suite to
           # a skip budget of 0, so the extension is required rather than budgeted for.
           extensions: pdo, pdo_pgsql, pdo_mysql, mbstring, pcntl
-      - name: Rust toolchain
-        run: rustup toolchain install stable --profile minimal
-      # The ORM-bench safety step at the bottom builds `rust/orm_bench`, which is a STANDALONE
-      # workspace (its own `[workspace]`) and so is not covered by anything the `rust` workspace
-      # compiles here. Cold, its dependency graph — the postgres + mysql crates behind
-      # `litedbmodel_runtime/livedb` — costs 1m37s, more than that step's DB work put together;
-      # restored, the same build is 12.6s (measured, both). Cache it the way publish-crates.yml
-      # already caches this repository's rust build. Must sit AFTER the toolchain install (the cache
-      # key carries the rustc version) and BEFORE the first cargo command below.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust/orm_bench
-      # `npm test` runs test/scp/native-closure.test.ts, which compiles a probe crate against
-      # rust/litedbmodel_runtime under `--offline`. That resolves its dependencies from the cargo
-      # registry cache, which nothing in this job populates — so pre-fetch the rust workspace's deps
-      # ONLINE here, before the offline probe (#183).
-      # `--locked` because this is the FIRST cargo command in the job: a fetch that re-resolves would
-      # rewrite a stale lock in place and every later `--locked` command would then agree with it (#197).
+      - *rust
       - name: Warm the cargo registry cache for the offline native-closure probe (#183)
         run: cargo fetch --locked --manifest-path rust/Cargo.toml
-      # Create + grant the per-language `scp_%` MySQL databases from the SSoT the docker stack mounts
-      # (test/fixtures/livedb-grants.sql) — the inline `services:` don't mount it, and the rust/go/py/php
-      # livedb suites connect straight to scp_<lang> (which must already exist) instead of CREATE-ing it.
-      - name: Create + grant the per-language `scp_%` MySQL databases
+      - &grants
+        name: Create + grant the per-language `scp_%` MySQL databases
         run: mysql -h 127.0.0.1 -P 3307 -u root -prootpass < test/fixtures/livedb-grants.sql
-      # The docker-compose stack mounts test/fixtures/init*.sql via docker-entrypoint-initdb.d, but the
-      # inline CI `services:` do NOT — so testdb had none of the integration-test schema
-      # (users/posts/tags/post_tags/all_types_test) and every `npm test` integration test failed with
-      # "relation/table does not exist". Load it here, after checkout, before npm test (#184).
-      - name: Load the integration-test schema into the live DBs (#184)
+      - &fixtures
+        name: Load the integration-test schema into the live DBs (#184)
         run: |
           PGPASSWORD=testpass psql -h localhost -p 5433 -U testuser -d testdb -v ON_ERROR_STOP=1 -f test/fixtures/init.sql
           mysql -h 127.0.0.1 -P 3307 -u testuser -ptestpass testdb < test/fixtures/init-mysql.sql
-      - name: Install Node deps + Python DB drivers + PHP deps
-        run: |
-          npm ci --ignore-scripts
-          # `ignore-scripts=false` override is required: a bare `npm rebuild`
-          # honours the repo `.npmrc` ignore-scripts and reports success WITHOUT
-          # building the addon (see conformance-ts). Force the install script to
-          # run so `better_sqlite3.node` is actually produced.
-          npm_config_ignore_scripts=false npm rebuild better-sqlite3 --build-from-source=false || (cd node_modules/better-sqlite3 && npx node-gyp rebuild --release)
-          # `[livedb]` adds the psycopg/PyMySQL drivers the live legs need.
-          python3 -m pip install './python[livedb,test]'
-          composer -d php install
-      # Open every live-DB test gate from the ONE declaration (#168). Without this the per-language
-      # suites below either skip themselves or run only their offline half, and report green.
+      - run: npm ci --ignore-scripts
+      - *sqlite
+      - &drivers
+        run: python3 -m pip install './python[livedb,test]'
+      - &composer
+        run: composer -d php install
       - name: Open the live-DB test gates
         # Declaration lines only — `$GITHUB_ENV` rejects anything that is not KEY=VALUE, so the
         # comments in livedb-gates.env cannot be piped through.
         run: grep -E '^[A-Z][A-Z0-9_]*=' livedb-gates.env >> "$GITHUB_ENV"
-      - name: Build dist (consumed by the corpus generator and the README examples)
-        run: npm run build
-      - name: Generate the live-DB corpus (pg+mysql bundles; cross-checked vs frozen)
-        run: npm run conformance:gen:livedb
-      - name: Run all 4 language live-DB legs against a SQLite file and real PG + MySQL
-        run: npm run conformance:livedb
-      # ── The per-language test suites (#168) ────────────────────────────────
-      # `conformance:livedb` above replays the frozen corpus; these are the suites that prove the
-      # runtime BEHAVIOURS around it — tx isolation levels, tx boundaries, reader/writer routing and
-      # the middleware seam — against the same real PG + MySQL. They never ran in any workflow, so
-      # four languages' worth of them had been green-by-default since they were written.
-      # The python/php *_native suites import the ORM-bench cell, which reads benchmark/crosslang/.setup/
-      # <dialect>.json at import — a GENERATED (gitignored) seed fixture. Emit it once here, or pytest
-      # collection dies with FileNotFoundError (#185).
-      #
-      # At `scale 0.2`, NOT the measurement fixture's `scale 1` (#249). Everything downstream of this
-      # step is a PROOF — the native suites assert shapes and the #241 step asserts per-op STATEMENT
-      # counts — and nothing here is a measurement, so it pays for rows it does not read: 127,510 of
-      # them, re-seeded per op across three legs, which was ~1m35s of a ~9m35s job against this
-      # repository's own "fix a CI over 5 minutes" rule.
-      #
-      # 0.2 rather than lower because of what `scaleSeed` does and does not scale:
-      #   - The PARENT counts are fixed at every scale by design (`orm-domain.ts` — every op reads a
-      #     LIMIT-100 parent window). So N+1 still shows as ~100 statements against a batch's 1, and
-      #     `expectedStatements` (go `lm_orm_native`) keeps its full detection at any scale.
-      #   - The child FAN-OUTS scale, each floored at 1 — and at 0.1 or below every floor is hit, so a
-      #     parent holds exactly ONE child. That would let a grouping bug that keeps only the first
-      #     child pass the shape assertions (the #150 class). 0.2 keeps 2 posts/user and 2
-      #     comments/post, so both nesting levels still group more than one row.
-      # 127,510 rows → 9,510. The suites need no change: they were already written scale-independent
-      # (`python/tests/test_orm_bench_native.py`, `php/tests/OrmBenchNativeTest.php` — "the scale knob
-      # varies (#170), so the assertion pins the SHAPE"), asserting only the unscaled LIMIT-100 window
-      # absolutely and the children by shape.
-      - name: Emit the cross-lang ORM-bench seed fixture (.setup/*.json) for the native conformance suites
-        run: npx tsx benchmark/crosslang/emit-setup.ts 0.2
-      # The TLS connection tests of python, php, go and rust connect to servers of their own, beside the services above;
-      # one start serves them all. The certificates and keys are made here for this run. The tests fail, not
-      # skip, when the servers are not there.
-      - name: Start the TLS DB servers
+      - run: npm run build
+      - &tls
+        name: Start the TLS DB servers
         run: |
           bash test/fixtures/tls/gen-certs.sh
           docker compose -f docker-compose.tls.yml up -d --wait
-      # Each of these is a RUN GATE, not the bare runner (#220). Every runner in this repository
-      # reports a suite that did not run as a success — `pytest` 153 passed / 25 SKIPPED, `phpunit`
-      # `OK, but some tests were skipped!` with 45, `vitest` `success: true` with tests pending,
-      # `cargo test` three binaries of `0 tests` when `--features livedb` is dropped — so each gate
-      # asserts the live-DB gates are open in its own environment BEFORE starting the runner, owns the
-      # runner's argv (nothing here can narrow it), and checks the machine-readable report against
-      # what the tree declares: every test accounted for, skip budget 0, the live-DB legs still there.
-      - name: TypeScript — full suite (unit + scp + parity + integration), skip budget 0
-        run: npm run ts:test
-      - name: Python — pytest (every declared test RUNS; skip budget 0)
-        run: npm run py:test
-      - name: PHP — phpunit (every declared test RUNS; skip budget 0)
-        run: npm run php:test
-      # A bare `go test ./...` cannot report that its suite ran. It calls a SKIPPED test a success, it
-      # replays a whole CACHED run without starting the binary (cache keyed on source and env, never
-      # on whether the DB is still up), it says nothing when the set of tests SHRANK, and it prints a
-      # package that failed to BUILD only into the -json stream, not stderr. Each of those was green
-      # here while the sixteen live-DB legs executed nothing, which is how a named-DB transaction
-      # regression reached a commit (#219). `npm run go:test` runs the same `./...` suite with
-      # `-count=1` and checks the stream against the source tree: every top-level `func Test*` under
-      # go/ reported a verdict, zero skips, zero unbuilt packages, the live legs still present, and
-      # go's own exit code (it owns the process, so nothing here depends on the step's shell being
-      # one with `pipefail`).
-      - name: Go — go test (uncached; every declared test RUNS, every package BUILDS; skip budget 0)
-        run: npm run go:test
-      # `cargo test -p litedbmodel_runtime --features livedb` is what this used to be, and dropping the
-      # feature is invisible: both live files open with `#![cfg(feature = "livedb")]`, so without it the
-      # two test binaries compile to NOTHING and cargo prints `running 0 tests` and exits 0 — six live
-      # tests, no skip, no failure. `-p` was the other half: a package narrowing that no static check of
-      # this file could call complete. The gate takes the package AND target set from `cargo metadata`,
-      # runs each target separately (libtest's report never says which binary a count belongs to), and
-      # calls a target that ran 0 tests red unless it is named as legitimately empty (#220).
-      - name: Rust — cargo test (every workspace target RUNS, with the livedb feature; 0 ignored)
-        run: npm run rust:test
-      # Everything under docs/ and the language READMEs that a generator owns is regenerated from its
-      # source and compared: benchmark figures, the API references of the five languages and the code
-      # examples (the test files they are cut from). It runs in this job because the references need every
-      # toolchain (scripts/check-docs.mjs). rustdoc's JSON output is tied to the toolchain: the reader
-      # takes format version 61 (Rust 1.100).
-      - name: Fail if the generated documentation drifted from its sources
+      - name: TypeScript — partition both the full suite and its unreachable-DB control
         env:
-          RUSTUP_TOOLCHAIN: 1.100.1
-          CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          npm run docs:check
-      # ── The ORM-bench NATIVE cells' `safety` proof, on BOTH live dialects (#241) ────────────────
-      # `safety` runs each of the 19 covered ops ONCE and asserts the statements it is allowed to
-      # issue at the runtime seam: a relation is 1 parent + 1 batched child PER LEVEL (N+1-free), a
-      # batch write is ONE statement for N records, a RETURNING-chained transaction is BEGIN + 2 body
-      # + COMMIT. NOTHING started it. No workflow named `orm_bench`, `run-cells` or `safety`, no npm
-      # script bound one, and its only caller — `benchmark/crosslang/run-cells.sh`, added in #172 —
-      # is an arm64-macOS MEASUREMENT harness that refuses a non-arm64 toolchain. So the path had
-      # never executed on a live dialect, and when #172 first required it, it was broken: the rust
-      # cell wrapped the POOLED live driver in a single-connection forwarding tx handle, leaving an
-      # uncommitted transaction on a connection it returned to the pool (#238). That is a MySQL
-      # `1205 Lock wait timeout` and nothing at all on SQLite — the only dialect the python/php
-      # cells' own safety tests cover (python/tests/test_orm_bench_native.py,
-      # php/tests/OrmBenchNativeTest.php).
-      #
-      # It rides THIS job because this is the one that already has real PG + MySQL, a rust toolchain
-      # and the warmed private go module graph; a job of its own would pay for all three again.
-      #
-      # This job is the CRITICAL PATH, so the cell set is the smallest one that still catches the
-      # #238 class, not every cell run-cells.sh compares:
-      #   go     BOTH dialects. `lm_orm_native sql` IS the proof pass — the same seed → op → count →
-      #          assert loop, exiting 1 on a mismatch — with the per-op SQL capture on top, and the
-      #          mysql capture is a PREREQUISITE anyway (`orm_bench_common::load_setup` panics
-      #          without `ops`).
-      #   rust   MySQL ONLY, and the asymmetry is deliberate. It is the cell #238 was found in, and
-      #          the other one whose transaction owns a POOLED connection — but the defect is
-      #          MySQL-shaped: measured with the #238 decorator restored, the postgres leg ran all 19
-      #          ops GREEN while mysql died on `1205 Lock wait timeout` — #238 reports the same
-      #          ("sqlite / postgres unaffected"). A postgres leg here therefore costs 55s and
-      #          detects nothing the go postgres leg above does not, on a job already at ~8 minutes.
-      #          `--release` is deliberately absent: `orm_bench` is a standalone workspace (its own
-      #          `[workspace]`) with `lto = true`, which is link time for no signal here.
-      # python / php / ts are left out: each drives its cell through the same runtime seam its own
-      # SQLite suite already asserts, and three more cells × two dialects is minutes more re-seeding.
-      #
-      # The fixture is the one the emit-setup step above wrote. `derive-ops.ts` is NOT needed here —
-      # `recover`/`batchColumns` are read by the SDK cells only, and no SDK cell runs.
-      #
-      # Spelled out per dialect rather than looped: `check-reachable-test-gates.mjs` treats a command
-      # in the body of a `for` or of a `( … )` group as one whose failure it cannot see reaching the
-      # job, and a gate nobody can read as gating is what this step exists to stop shipping.
+          TS_SHARD: ${{ strategy.job-index }}
+          TS_SHARDS: ${{ strategy.job-total }}
+        run: npm run ts:test
+
+  conformance-py:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services: *databases
+    env: *connections
+    steps:
+      - uses: actions/checkout@v4
+      - *node
+      - *python
+      - *grants
+      - *fixtures
+      - run: npm ci --ignore-scripts
+      - *drivers
+      - name: Open the live-DB test gates
+        # Declaration lines only — `$GITHUB_ENV` rejects anything that is not KEY=VALUE, so the
+        # comments in livedb-gates.env cannot be piped through.
+        run: grep -E '^[A-Z][A-Z0-9_]*=' livedb-gates.env >> "$GITHUB_ENV"
+      - &seed
+        name: Emit the cross-lang ORM-bench seed fixture (.setup/*.json) for the native conformance suites
+        run: npx tsx benchmark/crosslang/emit-setup.ts 0.2
+      - *tls
+      - run: npm run conformance:livedb -- --leg python
+      - run: npm run py:test
+
+  conformance-php:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services: *databases
+    env: *connections
+    steps:
+      - uses: actions/checkout@v4
+      - *node
+      - *php
+      - *grants
+      - *fixtures
+      - run: npm ci --ignore-scripts
+      - *composer
+      - name: Open the live-DB test gates
+        # Declaration lines only — `$GITHUB_ENV` rejects anything that is not KEY=VALUE, so the
+        # comments in livedb-gates.env cannot be piped through.
+        run: grep -E '^[A-Z][A-Z0-9_]*=' livedb-gates.env >> "$GITHUB_ENV"
+      - *seed
+      - *tls
+      - run: npm run conformance:livedb -- --leg php
+      - run: npm run php:test
+
+  conformance-go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services: *databases
+    env: *connections
+    steps:
+      - uses: actions/checkout@v4
+      - *node
+      - *go
+      - *grants
+      - *fixtures
+      - run: npm ci --ignore-scripts
+      - name: Open the live-DB test gates
+        # Declaration lines only — `$GITHUB_ENV` rejects anything that is not KEY=VALUE, so the
+        # comments in livedb-gates.env cannot be piped through.
+        run: grep -E '^[A-Z][A-Z0-9_]*=' livedb-gates.env >> "$GITHUB_ENV"
+      - *seed
+      - *tls
+      - run: npm run go:test
+
+  conformance-rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services: *databases
+    env: *connections
+    steps:
+      - uses: actions/checkout@v4
+      - *node
+      - *rust
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - *grants
+      - *fixtures
+      - run: npm ci --ignore-scripts
+      - name: Open the live-DB test gates
+        # Declaration lines only — `$GITHUB_ENV` rejects anything that is not KEY=VALUE, so the
+        # comments in livedb-gates.env cannot be piped through.
+        run: grep -E '^[A-Z][A-Z0-9_]*=' livedb-gates.env >> "$GITHUB_ENV"
+      - *seed
+      - *tls
+      - run: npm run rust:test
+
+  conformance-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services: *databases
+    env: *connections
+    steps:
+      - uses: actions/checkout@v4
+      - *node
+      - *go
+      - *python
+      - *php
+      - *rust
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - *grants
+      - *fixtures
+      - run: npm ci --ignore-scripts
+      - *sqlite
+      - *drivers
+      - *composer
+      - name: Open the live-DB test gates
+        # Declaration lines only — `$GITHUB_ENV` rejects anything that is not KEY=VALUE, so the
+        # comments in livedb-gates.env cannot be piped through.
+        run: grep -E '^[A-Z][A-Z0-9_]*=' livedb-gates.env >> "$GITHUB_ENV"
+      - run: npm run build
+      - run: npx tsx conformance/matrix/run.ts
+
+  conformance-bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services: *databases
+    env: *connections
+    steps:
+      - uses: actions/checkout@v4
+      - *node
+      - *go
+      - *rust
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - *grants
+      - *fixtures
+      - run: npm ci --ignore-scripts
+      - *sqlite
+      - name: Open the live-DB test gates
+        # Declaration lines only — `$GITHUB_ENV` rejects anything that is not KEY=VALUE, so the
+        # comments in livedb-gates.env cannot be piped through.
+        run: grep -E '^[A-Z][A-Z0-9_]*=' livedb-gates.env >> "$GITHUB_ENV"
+      - run: npm run build
+      - *seed
       - name: ORM-bench native cells — the safety proof on live PG + MySQL (#241)
         run: |
           cd go
@@ -485,3 +439,28 @@ jobs:
           go run -tags bench_mysql ./lm_bench/lm_orm_native/ sql
           cd ../rust
           cargo run --quiet --locked --manifest-path orm_bench/Cargo.toml --features livedb,target_mysql -- safety
+
+  conformance-docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - *node
+      - *go
+      - *python
+      - *php
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - run: npm ci --ignore-scripts
+      - *sqlite
+      - *drivers
+      - *composer
+      - run: npm run build
+      - name: Fail if the generated documentation drifted from its sources
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+          CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          npm run docs:check
