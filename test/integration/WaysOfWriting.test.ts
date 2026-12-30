@@ -14,7 +14,7 @@ import { CastsRepo, Item, TuplesRepo, TwiceRepo, WritingRepo } from './authored/
 
 const U = [1, 2, 3, 4].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
 const table = (dialect: Dialect): string => {
-  const [uuid, time] = { postgres: ['UUID', 'TIMESTAMP(3)'], mysql: ['CHAR(36)', 'DATETIME(3)'], sqlite: ['TEXT', 'TEXT'] }[dialect];
+  const [uuid, time] = { postgres: ['UUID', 'TIMESTAMP(3)'], sqlite: ['TEXT', 'TEXT'] }[dialect];
   return `CREATE TABLE wr_items (id BIGINT PRIMARY KEY, n BIGINT, t VARCHAR(20), u ${uuid}, b BOOLEAN, at ${time})`;
 };
 const schema = (dialect: Dialect): string[] => [
@@ -156,7 +156,7 @@ describe.each(DIALECTS)('the ways of writing (%s)', (dialect) => {
 
 // @verifies CRUD-2-01, GEN-5-01
 describe.each(DIALECTS)('the keys a write gives back (%s)', (dialect) => {
-  const [time, uuid] = { postgres: ['TIMESTAMP(3)', 'UUID'], mysql: ['DATETIME(3)', 'CHAR(36)'], sqlite: ['TEXT', 'TEXT'] }[dialect];
+  const [time, uuid] = { postgres: ['TIMESTAMP(3)', 'UUID'], sqlite: ['TEXT', 'TEXT'] }[dialect];
   const big = 9_007_199_254_740_993n;
   const [at, u, d] = ['2024-01-02 03:04:05.678', U[0], '2024-01-02'];
   const { methods, own, seed } = boundAndDirect({
@@ -215,7 +215,7 @@ describe.each(DIALECTS)('the keys a write gives back (%s)', (dialect) => {
 
 // @verifies CRUD-4-1
 describe.each(DIALECTS)('the keys of the rows a write creates (%s)', (dialect) => {
-  const id = { postgres: 'BIGSERIAL', mysql: 'BIGINT AUTO_INCREMENT', sqlite: 'INTEGER' }[dialect];
+  const id = { postgres: 'BIGSERIAL', sqlite: 'INTEGER' }[dialect];
   const big = 9_007_199_254_740_993n;
   boundAndDirect({
     source: 'test/integration/authored/keys-repo.ts',
@@ -223,7 +223,7 @@ describe.each(DIALECTS)('the keys of the rows a write creates (%s)', (dialect) =
     target: MadeRepo,
     tables: ['wk_notes', 'wk_codes'],
     // MySQL numbers the rows of `INSERT ... SELECT` in the generated code with other gaps than those of the `VALUES` of DBModel.
-    gapped: dialect === 'mysql' ? ['madeOrIgnore'] : [],
+    gapped: [],
     schema: () => [
       'DROP TABLE IF EXISTS wk_notes', 'DROP TABLE IF EXISTS wk_codes',
       `CREATE TABLE wk_notes (id ${id} PRIMARY KEY, code VARCHAR(9) UNIQUE, t VARCHAR(9))`,
@@ -245,7 +245,7 @@ describe.each(DIALECTS)('the keys of the rows a write creates (%s)', (dialect) =
       madeOrIgnore: [[['a', 'b', 'c'].map((code) => ({ code }))], [['a', 'there', 'b', 'b', 'c'].map((code) => ({ code }))], [['there', 'there'].map((code) => ({ code }))], [[{ code: 'a', t: 'x' }, { code: 'there', t: 'x' }, { code: 'b' }]], [[]]],
       givenManyOrIgnore: [[[{ code: 'there', n: 1n }, { code: 'there', n: 2n }, { code: 'b', n: big }, { code: 'b', n: big }]], [[]]],
       idOrMade: [[[{ id: 5n, code: 'a' }, { id: 7n, code: 'b' }]], ...(dialect === 'postgres' ? [] : [[[{ id: null, code: 'a' }, { id: null, code: 'b' }]]]), [[]], // PostgreSQL makes none for a NULL
-        ...(dialect === 'mysql' ? [[0n, 0n], [0n, 5n, 0n], [null, 5n, 0n], [5n, 0n, 0n], [null, 0n, null]].map((ids) => [ids.map((id, i) => ({ id, code: `c${i}` }))] as [unknown]) : [])],
+        ...([])],
       idOrLeftOut: [[[{ id: 5n, code: 'a' }, { id: 7n, code: 'b' }]], [[{ code: 'a' }, { code: 'b' }]], [[]]],
       given: [['a', 1n], ['a', big]],
       givenThenRead: [['a', big]],

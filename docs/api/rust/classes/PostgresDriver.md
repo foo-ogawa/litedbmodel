@@ -55,7 +55,7 @@ params (host/port/database/user/password) flow from the config.
 ## Honest per-driver deviations (documented, not silently dropped)
   - **`min_pool`**: `deadpool-postgres` has no idle-floor / minimum-warm-connections knob (unlike
     `pg.Pool`'s `min`). It is a NO-OP here — the SIZING CAP that matters (`max_pool` →
-    `PoolConfig::new(max)`) is honored. (The TS mysql2 factory documents the same for its own
+    `PoolConfig::new(max)`) is honored.
     `minPool`.)
   - **`keep_alive` / `keep_alive_initial_delay_millis`**: `tokio-postgres`'s `Config` exposes TCP
     keepalive via `keepalives(bool)` + `keepalives_idle(Duration)`. These ARE applied here at

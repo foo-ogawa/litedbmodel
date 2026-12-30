@@ -28,7 +28,7 @@ Defined in: [DBHandler.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/sr
 ### getDriverType()
 
 ```ts
-getDriverType(): 'postgres' | 'sqlite' | 'mysql';
+getDriverType(): 'postgres' | 'sqlite';
 ```
 
 Defined in: [DBHandler.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBHandler.ts)
@@ -37,7 +37,7 @@ Get the driver type
 
 #### Returns
 
-`'postgres' | 'sqlite' | 'mysql'`
+`'postgres' | 'sqlite'`
 
 ***
 

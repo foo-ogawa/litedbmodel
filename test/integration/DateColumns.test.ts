@@ -22,7 +22,7 @@ describe.each(Object.keys(ZONES) as (keyof typeof ZONES)[])('a day and a Date in
   afterAll(() => { process.env.TZ = before; });
 
   describe.each(DIALECTS)('%s', (dialect) => {
-    const time = { postgres: 'TIMESTAMP(3)', mysql: 'DATETIME(3)', sqlite: 'TEXT' }[dialect];
+    const time = { postgres: 'TIMESTAMP(3)', sqlite: 'TEXT' }[dialect];
     const [day, next] = ZONES[zone];
     const { methods, own, seed } = boundAndDirect({
       source: 'test/integration/authored/dates-repo.ts',

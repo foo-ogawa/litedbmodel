@@ -4,9 +4,9 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DBModel, closeAllPools, column, model } from '../../src';
-import { mysqlConfig, pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
+import {  pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
 
-const DIALECTS = { mysql: [mysqlConfig, 'BLOB'], postgres: [pgConfig, 'BYTEA'], sqlite: [sqliteConfig, 'BLOB'] } as const;
+const DIALECTS = {  postgres: [pgConfig, 'BYTEA'], sqlite: [sqliteConfig, 'BLOB'] } as const;
 const EVERY = Uint8Array.from({ length: 256 }, (_, n) => n);
 const BYTES = [Buffer.from([12]), Buffer.from(EVERY), EVERY.subarray(100, 110), new Uint8Array(0), Buffer.from('{"type":"Buffer","data":[1]}'), null];
 

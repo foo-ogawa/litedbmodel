@@ -1,13 +1,12 @@
 /**
  * The table the cells read, in the database of the TEST_* variables:
  *
- *   tsx benchmark/many/setup.ts <postgres|mysql> [rows]    # default 100000
- *   tsx benchmark/many/setup.ts <postgres|mysql> drop
+ *   tsx benchmark/many/setup.ts <postgres> [rows]    # default 100000
+ *   tsx benchmark/many/setup.ts <postgres> drop
  */
 
-import mysql from 'mysql2/promise';
 import pg from 'pg';
-import { MYSQL_CONFIG, PG_CONFIG } from '../crosslang/ts-cell/cell.js';
+import { PG_CONFIG } from '../crosslang/ts-cell/cell.js';
 
 // @implements BENCH-1
 const [dialect, count = '100000'] = process.argv.slice(2);
@@ -31,15 +30,4 @@ if (dialect === 'postgres') {
     await client.query('ANALYZE rows_bench');
   }
   await client.end();
-} else if (dialect === 'mysql') {
-  const { host, port, database, user, password, allowPublicKeyRetrieval } = MYSQL_CONFIG;
-  const connection = await mysql.createConnection({ host, port, database, user, password, allowPublicKeyRetrieval } as mysql.ConnectionOptions);
-  await connection.query(drop);
-  if (count !== 'drop') {
-    await connection.query(`CREATE TABLE rows_bench (${columns('BIGINT', 'DOUBLE', 'TINYINT(1)', 'DATETIME')})`);
-    await connection.query('SET SESSION cte_max_recursion_depth = 1000000');
-    await connection.query(`INSERT INTO rows_bench WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < ${Number(count)}) SELECT ${row((s) => `CONCAT('${s}', i)`, "TIMESTAMP '2026-01-01 00:00:00' + INTERVAL i SECOND")} FROM n`);
-    await connection.query('ANALYZE TABLE rows_bench');
-  }
-  await connection.end();
-} else throw new Error('usage: setup.ts <postgres|mysql> [rows|drop]');
+} else throw new Error('usage: setup.ts <postgres> [rows|drop]');

@@ -22,7 +22,7 @@ func settingsConfig(t *testing.T, kind string) DBConfig {
 		return DBConfig{Driver: "sqlite", Database: filepath.Join(t.TempDir(), "db.sqlite")}
 	}
 	if os.Getenv("LITEDBMODEL_TX_ISOLATION") != "1" {
-		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433, MySQL:3307)")
+		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433)")
 	}
 	return pgConfOf(t)
 }

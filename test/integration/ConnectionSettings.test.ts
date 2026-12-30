@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { closeAllPools, DBModel, Middleware, type DBConfig } from '../../src';
 import { request } from '../helpers/requests';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 const TABLE = 'connection_settings_ts';
 
@@ -23,12 +23,12 @@ const under = async (middleware: boolean, body: () => Promise<void>): Promise<vo
 };
 
 // @verifies CONF-3-01, FR-041-04
-describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as const)('the logger on %s', (kind) => {
+describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('the logger on %s', (kind) => {
   let dir: string;
   let config: DBConfig;
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'lm-settings-'));
-    config = { sqlite: { driver: 'sqlite' as const, database: join(dir, 'db.sqlite') }, postgres: pgConfig, mysql: mysqlConfig }[kind];
+    config = { sqlite: { driver: 'sqlite' as const, database: join(dir, 'db.sqlite') }, postgres: pgConfig }[kind];
     DBModel.setConfig(config);
     await Middleware.run(async () => {
       await DBModel.execute(`DROP TABLE IF EXISTS ${TABLE}`);
@@ -111,8 +111,8 @@ describe('the connections on sqlite', () => {
 });
 
 // @verifies CONF-8, FR-041-01, FR-041-03, FR-041-05, FR-041-06
-describe.skipIf(skipIntegrationTests).each(['postgres', 'mysql'] as const)('the connections on %s', (kind) => {
-  const config: DBConfig = kind === 'postgres' ? pgConfig : mysqlConfig;
+describe.skipIf(skipIntegrationTests).each(['postgres'] as const)('the connections on %s', (kind) => {
+  const config: DBConfig = pgConfig;
   /** A request of its own that keeps its connection for `seconds`; gives the number the server has for the connection. */
   const hold = (seconds: number) => request(async () => {
     const { rows } = await DBModel.execute(kind === 'postgres' ? `SELECT pg_backend_pid() AS id, pg_sleep(${seconds})` : `SELECT CONNECTION_ID() AS id, SLEEP(${seconds})`);
@@ -125,7 +125,7 @@ describe.skipIf(skipIntegrationTests).each(['postgres', 'mysql'] as const)('the 
     // The writer is on a database every server has; a session of it says what its settings are.
     const [database, settings, queryTime] = {
       postgres: ['postgres', "SELECT current_database()::text AS db, current_user::text AS usr, current_setting('statement_timeout') AS time", '7s'],
-      mysql: ['information_schema', "SELECT DATABASE() AS db, SUBSTRING_INDEX(CURRENT_USER(), '@', 1) AS usr, CAST(@@SESSION.max_execution_time AS CHAR) AS time", '7000'],
+
     }[kind];
     DBModel.setConfig({ ...config, max: 1, timeout: 1, queryTimeout: 7 }, { writerConfig: { database } });
     const onWriter = (then?: () => Promise<void>) => request(() => DBModel.transaction(async () => {

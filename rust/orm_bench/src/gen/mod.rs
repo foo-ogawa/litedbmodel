@@ -5,15 +5,12 @@
 // call in `main.rs` resolves statically — no lookup at run time.
 //
 // sqlite is the DEFAULT (no feature), which keeps `cargo build` with no flags green.
-pub mod mysql;
 pub mod postgres;
 pub mod sqlite;
 
-#[cfg(all(feature = "target_mysql", not(feature = "target_postgres")))]
-pub use mysql as active;
 #[cfg(feature = "target_postgres")]
 pub use postgres as active;
-#[cfg(all(not(feature = "target_postgres"), not(feature = "target_mysql")))]
+#[cfg(not(feature = "target_postgres"))]
 pub use sqlite as active;
 
 /// The target this binary was built for — the cell reports it in the CSV `dialect` column and opens
@@ -21,8 +18,6 @@ pub use sqlite as active;
 // @implements BENCH-1
 pub const TARGET: &str = if cfg!(feature = "target_postgres") {
     "postgres"
-} else if cfg!(feature = "target_mysql") {
-    "mysql"
 } else {
     "sqlite"
 };

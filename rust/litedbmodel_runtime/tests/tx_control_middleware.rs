@@ -6,7 +6,7 @@ mod common;
 
 use common::tx_control::{Act, Databases, TBL};
 use litedbmodel_runtime::internal::TxDialect;
-use litedbmodel_runtime::{Driver, MysqlDriver, PostgresDriver};
+use litedbmodel_runtime::{Driver, PostgresDriver};
 
 /// The gate this suite runs behind (declared in `livedb-gates.env`).
 // @implements TX-13
@@ -46,16 +46,5 @@ fn what_a_middleware_does_with_a_statement_of_the_transaction_postgres() {
         let given = db.attempt("COMMIT", Act::HidesFailure, false, false, 2);
         assert!(given.gives.contains("23505"), "{}", given.gives);
         assert!(given.saved.is_empty());
-    });
-}
-
-// @verifies MW-1-1, MW-1-01, TX-4, TX-10
-#[test]
-fn what_a_middleware_does_with_a_statement_of_the_transaction_mysql() {
-    common::require_live_db(GATE);
-    let [own, outside] =
-        [(); 2].map(|()| MysqlDriver::connect(&common::mysql_url()).expect("mysql connect"));
-    with_table(TxDialect::Mysql, &own, &outside, |db| {
-        db.every_act_on_every_statement()
     });
 }

@@ -147,17 +147,17 @@ Get database config
 ### getDriverType()
 
 ```ts
-static getDriverType(): 'postgres' | 'mysql' | 'sqlite';
+static getDriverType(): 'postgres' | 'sqlite';
 ```
 
 Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Get the database driver type.
-Returns 'postgres', 'mysql', or 'sqlite'.
+Returns 'postgres' or 'sqlite'.
 
 #### Returns
 
-`'postgres' | 'mysql' | 'sqlite'`
+`'postgres' | 'sqlite'`
 
 ***
 
@@ -1378,7 +1378,7 @@ static updateMany<T extends typeof DBModel, R extends readonly (readonly (readon
 Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Update multiple records with different values per row.
-Uses efficient bulk update strategies (UNNEST for PostgreSQL, VALUES for MySQL/SQLite).
+Uses efficient bulk update strategies (UNNEST for PostgreSQL, VALUES for SQLite).
 
 `keyColumns` must identify each row (the primary key or a unique constraint) and every row must give them;
 the other columns are set. The rows are not split into batches: split a very large list yourself.
@@ -1415,7 +1415,7 @@ static updateMany<T extends typeof DBModel, R extends readonly (readonly (readon
 Defined in: [DBModel.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/DBModel.ts)
 
 Update multiple records with different values per row.
-Uses efficient bulk update strategies (UNNEST for PostgreSQL, VALUES for MySQL/SQLite).
+Uses efficient bulk update strategies (UNNEST for PostgreSQL, VALUES for SQLite).
 
 `keyColumns` must identify each row (the primary key or a unique constraint) and every row must give them;
 the other columns are set. The rows are not split into batches: split a very large list yourself.

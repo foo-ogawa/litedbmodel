@@ -628,7 +628,7 @@ pub(crate) mod tests {
         assert!(!vectors.is_empty());
         for (text, rendered) in &vectors {
             assert_eq!(&render_placeholders(text, "postgres"), rendered);
-            assert_eq!(&render_placeholders(text, "mysql"), text);
+            assert_eq!(&render_placeholders(text, "sqlite"), text);
         }
     }
 

@@ -7,17 +7,17 @@ import { leafHandlersAsync } from '../../../dist/scp/index.mjs';
 import type { ReadRows, ResultFields } from '../../../src/scp/leaves.js';
 import { Bench } from '../../crosslang/behaviors.js';
 import { bindAsync } from './flat/behaviors.js';
-import { input, MYSQL, rowsOf, write } from './replay.js';
+import { input, rowsOf, write } from './replay.js';
 
 // @implements BENCH-2
-await (MYSQL ? import('../../crosslang/ts-cell/bench_mysql.js') : import('../../crosslang/ts-cell/bench_postgres.js'));
+await import('../../crosslang/ts-cell/bench_postgres.js');
 
 // @implements BENCH-2
-const { email } = (MYSQL ? {} : input('findUnique')) as { email: string };
+const { email } = (input('findUnique')) as { email: string };
 // @implements BENCH-2
-const created = (MYSQL ? input('nestedCreate') : input('create')) as { email: string; name: string; title: string };
+const created = (input('create')) as { email: string; name: string; title: string };
 // @implements BENCH-2
-const { rows } = (MYSQL ? {} : input('createMany')) as { rows: { email: string; name: string }[] };
+const { rows } = (input('createMany')) as { rows: { email: string; name: string }[] };
 
 // The statement leaves answer from memory; the others are the library's.
 // @implements BENCH-2
@@ -36,7 +36,7 @@ export const layer1: Record<string, () => Promise<unknown>> = {
 };
 
 // @implements BENCH-2
-DBModel.setConfig({ driver: MYSQL ? 'mysql' : 'postgres', database: 'replay' });
+DBModel.setConfig({ driver: 'postgres', database: 'replay' });
 
 // @implements BENCH-2
 export const layer2: Record<string, () => Promise<unknown>> = {
@@ -46,7 +46,6 @@ export const layer2: Record<string, () => Promise<unknown>> = {
   compositeRelations: () => Middleware.run(() => Bench.compositeRelations(100)),
   create: () => Middleware.run(() => DBModel.transaction(() => Bench.create(created.email, created.name))),
   createMany: () => Middleware.run(() => DBModel.transaction(() => Bench.createMany(rows))),
-  nestedCreate: () => Middleware.run(() => DBModel.transaction(() => Bench.nestedCreate(created.email, created.name, created.title))),
 };
 
 /** What an operation gave, as plain values: the row of a layer 1 result, the columns and relations of a model. */

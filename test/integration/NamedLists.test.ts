@@ -17,8 +17,8 @@ const WHOLES = [[[9007199254740993n, 1n]], [[9007199254740993n]], [[]]];
 const TIMES = [[[new Date(2026, 5, 1, 12), new Date(2026, 5, 2, 12)]], [[new Date(2026, 5, 1, 12)]], [[]]];
 
 // @verifies SQL-2, COL-3, COND-3, COND-10
-describe.each(['postgres', 'mysql'] as const)('a list of a text that names more than its column (%s)', (dialect) => {
-  const at = dialect === 'mysql' ? 'DATETIME(3)' : 'TIMESTAMPTZ';
+describe.each(['postgres'] as const)('a list of a text that names more than its column (%s)', (dialect) => {
+  const at = 'TIMESTAMPTZ';
   const { methods, seed } = boundAndDirect({
     source: 'test/integration/authored/named-lists-repo.ts',
     behavior: 'NamedListsRepo',
@@ -29,7 +29,7 @@ describe.each(['postgres', 'mysql'] as const)('a list of a text that names more 
       `CREATE TABLE nl_rows (id BIGINT PRIMARY KEY, code VARCHAR(20), price DECIMAL(40,10), n BIGINT, at ${at})`,
       `INSERT INTO nl_rows VALUES (1, 'a', 0, 0, NULL), (2, 'b', 1, 1, '2026-06-01 12:00:00'), (3, 'c', NULL, NULL, '2026-06-02 12:00:00'), (4, 'd', ${NEAR}.0000000001, 9007199254740993, '2026-06-01 12:00:00.4'), (5, 'e', ${NEAR}.0000000002, 9007199254740992, NULL), (6, 'f', ${NEAR}, 9007199254740994, NULL)`,
       'DROP TABLE IF EXISTS nl_others',
-      `CREATE TABLE nl_others AS SELECT id, CAST(1 AS ${dialect === 'mysql' ? 'SIGNED' : 'BIGINT'}) AS row_id, price FROM nl_rows`,
+      `CREATE TABLE nl_others AS SELECT id, CAST(1 AS ${'BIGINT'}) AS row_id, price FROM nl_rows`,
     ],
     calls: {
       findAfter: PRICES,

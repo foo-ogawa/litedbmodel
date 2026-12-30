@@ -28,13 +28,11 @@ use std::panic::AssertUnwindSafe;
 use litedbmodel_runtime::internal::with_transaction;
 use litedbmodel_runtime::internal::ExecDdl;
 use litedbmodel_runtime::internal::{seam_execute, seam_run, StatementIntent};
-use litedbmodel_runtime::{for_driver, ExecutionContext, MysqlDriver, PostgresDriver, SqlFailure};
+use litedbmodel_runtime::{for_driver, ExecutionContext, PostgresDriver, SqlFailure};
 
 mod common;
 
-use common::{
-    first_i64, mysql_probe_url, mysql_url, open_tx_count, pg_conn_string, MYSQL_OPEN_TX, PG_OPEN_TX,
-};
+use common::{first_i64, open_tx_count, pg_conn_string, PG_OPEN_TX};
 
 /// The gate this suite runs behind (declared in `livedb-gates.env`).
 // @implements TX-15
@@ -109,46 +107,6 @@ fn tx_body_panic_leaves_no_open_transaction_pg() {
             open_tx_count(&probe, PG_OPEN_TX),
             0,
             "a panicking tx body must not leave a connection idle in transaction (#239)"
-        );
-    });
-}
-
-// @verifies TX-15
-#[test]
-fn tx_body_panic_leaves_no_open_transaction_mysql() {
-    common::scoped(|| {
-        common::require_live_db(GATE);
-
-        let setup = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-        setup
-            .exec_ddl(&[
-                format!("DROP TABLE IF EXISTS {TBL}"),
-                format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val TEXT NOT NULL)"),
-            ])
-            .expect("mysql reset");
-
-        let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-        let ctx = for_driver(&driver);
-        let probe_driver = MysqlDriver::connect(&mysql_probe_url()).expect("mysql connect");
-        let probe = for_driver(&probe_driver);
-
-        assert_eq!(
-            first_i64(
-                &seam_execute(&probe, MYSQL_OPEN_TX, &[], &StatementIntent::read()).expect("probe")
-            ),
-            0,
-            "precondition: no transaction may already be open on the server"
-        );
-
-        panic_inside_transaction(
-            &ctx,
-            &format!("INSERT INTO {TBL} (id, val) VALUES (1, 'panic')"),
-        );
-
-        assert_eq!(
-            open_tx_count(&probe, MYSQL_OPEN_TX),
-            0,
-            "a panicking tx body must not leave an open transaction on a pooled connection (#239)"
         );
     });
 }

@@ -9,13 +9,13 @@
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { closeAllPools, column, DBModel, dbCast, dbDynamic, dbIn, hasMany, model, parentRef, SKIP, sql, type ColumnsOf, type DBConfig } from '../../src';
-import { mysqlConfig, pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
 
 const SKIPPED = SKIP as unknown as bigint;
 
 const DIALECTS: [name: string, config: DBConfig, tags: string, live: boolean][] = [
   ['postgres', { ...pgConfig, driver: 'postgres' }, 'INT[]', true],
-  ['mysql', mysqlConfig, 'JSON', true],
+
   ['sqlite', sqliteConfig, 'TEXT', false],
 ];
 

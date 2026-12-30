@@ -41,7 +41,7 @@ func onEachGivenDatabase(t *testing.T, run func(t *testing.T, ctx context.Contex
 	for _, d := range givenDatabases() {
 		t.Run(d.name, func(t *testing.T) {
 			if d.name != "sqlite" && os.Getenv("LITEDBMODEL_TX_ISOLATION") != "1" {
-				t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433, MySQL:3307)")
+				t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433)")
 			}
 			resetDBModel(t)
 			config := d.config(t)

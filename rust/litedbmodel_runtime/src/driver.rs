@@ -92,7 +92,7 @@ pub trait Driver {
     fn prepare(&self, sql: &str) -> Box<dyn PreparedStatement + '_>;
 
     /// An owned connection a request scope can keep for its statements and move between threads: a
-    /// pooled driver (PG/MySQL) hands one out (no `BEGIN`, like [`Driver::acquire_tx`]), `Ok(None)` for a
+    /// pooled driver (PostgreSQL) hands one out (no `BEGIN`, like [`Driver::acquire_tx`]), `Ok(None)` for a
     /// driver whose only connection is the driver itself (the in-proc sqlite seam), which a scope serves
     /// through [`Driver::prepare`]. Default `Ok(None)`.
     // @implements REQ-2
@@ -108,12 +108,12 @@ pub trait Driver {
     fn scope_key(&self, _: sealed::Seal) -> Option<usize> {
         None
     }
-    /// The connection's SQL dialect (`"sqlite"` / `"postgres"` / `"mysql"`) — a CONNECTION property,
+    /// The connection's SQL dialect (`"sqlite"` / `"postgres"`) — a CONNECTION property,
     /// not a per-op flag. The native-codegen exec seam reads it (via the ctx's driver) to resolve the
     /// dialect placeholder style (`?`→`$N` for postgres, via [`crate::sql_render::render_placeholders`])
     /// AT RUNTIME, after the final SQL is assembled — so the generated modules bake dialect-NEUTRAL `?`
     /// and the ONE runtime exec point does the renumber (no per-op / generation-time split). Defaults to
-    /// `"sqlite"` (the in-proc conformance driver); the live PG/MySQL drivers + wrappers override.
+    /// `"sqlite"` (the in-proc conformance driver); the live PostgreSQL drivers + wrappers override.
     // @implements SQL-1
     fn dialect(&self) -> &'static str {
         "sqlite"
@@ -131,25 +131,13 @@ pub trait Driver {
     /// ownership — the rust analogue of v1 `PoolTransaction`). BEGIN is issued when the handle is
     /// built. A single-connection driver (the in-proc `rusqlite` seam) forwards every tx statement +
     /// the final COMMIT/ROLLBACK to its one connection (`forwarding_tx`). A POOLED live driver
-    /// (PG/MySQL) checks out ONE pooled connection and pins it in the handle, so concurrent
+    /// (PostgreSQL) checks out ONE pooled connection and pins it in the handle, so concurrent
     /// transactions each own a DISTINCT connection ⇒ isolated (the old driver-global `writer` slot is
     /// gone). Every implementor MUST issue BEGIN in this method so the returned handle is live.
     // @implements TX-10
     fn begin_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure>;
 
-    /// Begin a transaction with an isolation-level prelude (Phase B / #82). `before_begin` statements
-    /// run on the newly-acquired OWNED connection BEFORE its `BEGIN` (MySQL `SET TRANSACTION
-    /// ISOLATION LEVEL …`, which scopes the very next tx); `after_begin` statements run as the FIRST
-    /// statements inside the just-opened tx (Postgres `SET TRANSACTION ISOLATION LEVEL …`, valid as
-    /// the leading statement). Both empty ⇒ identical to [`Driver::begin_tx`] (the Phase A path).
-    ///
-    /// The default implementation composes it from the primitives already every driver has: the
-    /// `before_begin` statements ride the (soon-to-own) connection via a throwaway prepared run — but
-    /// since a pooled driver has no way to run a statement on a specific not-yet-owned connection, the
-    /// robust default acquires the tx first (plain BEGIN), then runs BOTH slots on the OWNED handle.
-    /// For MySQL this is WRONG (its SET must precede BEGIN), so [`crate::livedb::MysqlDriver`]
-    /// OVERRIDES this to acquire → SET → BEGIN in the right order. The single-connection
-    /// `forwarding_tx` and Postgres use the default (PG's isolation SET is valid post-BEGIN).
+    /// Begin a transaction and run the isolation statements on its connection. PostgreSQL sets the isolation level immediately after BEGIN.
     // @implements TX-10-1
     fn begin_tx_isolated(
         &self,
@@ -178,7 +166,7 @@ pub trait Driver {
     /// The default acquires the SAME owned connection [`Driver::begin_tx`] does, but SUPPRESSES the
     /// BEGIN: it wraps a freshly-acquired connection in a handle that runs no BEGIN. A single-connection
     /// driver (sqlite) has nothing to acquire — it returns a bare forwarding handle (no BEGIN). Pooled
-    /// live drivers (PG/MySQL) OVERRIDE this to check out one pooled connection with NO BEGIN.
+    /// live drivers (PostgreSQL) OVERRIDE this to check out one pooled connection with NO BEGIN.
     // @implements TX-10
     fn acquire_tx(&self) -> Result<Box<dyn TxConnection + '_>, SqlFailure>;
 }
@@ -193,8 +181,8 @@ pub trait Driver {
 /// connection, so each forwarded statement re-enters `Driver::prepare` and checks out a DIFFERENT
 /// pooled connection — BEGIN lands on one that then goes back to the pool holding an open transaction
 /// (blocking every later statement) while COMMIT lands on another. A pooled driver must pin ONE
-/// connection in its own `begin_tx`/`acquire_tx` instead ([`crate::livedb::MysqlDriver`] /
-/// [`crate::livedb::PostgresDriver`] do). Keeping this out of the public surface makes the mistake a
+/// connection in its own `begin_tx`/`acquire_tx` instead, as
+/// [`crate::livedb::PostgresDriver`] does. Keeping this out of the public surface makes the mistake a
 /// compile error rather than a lock-wait timeout.
 // @implements TX-10
 pub(crate) fn forwarding_tx(driver: &dyn Driver) -> Result<Box<dyn TxConnection + '_>, SqlFailure> {
@@ -279,7 +267,7 @@ impl rusqlite::ToSql for Bound<'_> {
             // SQLite's `json_each` coerces JSON booleans natively, so keep `true`/`false`. The render sites
             // pass the raw `Value::Arr` and never branch on dialect.
             Value::Arr(elems) => ToSqlOutput::Owned(SqlValue::Text(
-                crate::value_codec::array_param_json(elems, false),
+                crate::value_codec::array_param_json(elems),
             )),
         })
     }
@@ -344,7 +332,7 @@ pub(crate) fn intern_wire_keys<'a>(names: impl Iterator<Item = &'a str>) -> Vec<
 /// This is the runnable conformance seam: it binds `?` placeholders positionally, so a
 /// Postgres-tagged bundle's `$N` text is NOT what runs here — the exec/tx vectors run only the
 /// SQLite-tagged bundles (the §10 promise: same IR + input → same RESULT regardless of dialect
-/// text). PG/MySQL SQL-text conformance is proven on the render axis; live PG/MySQL execution is
+/// text). PostgreSQL SQL-text conformance is proven on the render axis; live PostgreSQL execution is
 /// the coordinated docker pass.
 // @implements CONF-1
 pub struct SqliteDriver {

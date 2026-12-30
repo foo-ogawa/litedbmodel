@@ -10,10 +10,10 @@ import { dirname, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeAllPools, DBModel, generateBehaviors, Middleware, type DBConfig } from '../../src';
 import { Conformance } from '../../conformance/declarations';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 const ROOT = resolve(__dirname, '../..');
-const CONFIG: Record<'postgres' | 'mysql' | 'sqlite', DBConfig> = { postgres: pgConfig, mysql: mysqlConfig, sqlite: { driver: 'sqlite', database: ':memory:' } };
+const CONFIG: Record<'postgres' | 'sqlite', DBConfig> = { postgres: pgConfig, sqlite: { driver: 'sqlite', database: ':memory:' } };
 const LIST = 20_000;
 
 const SCHEMA = readFileSync(resolve(ROOT, 'test/fixtures/large-volume.sql'), 'utf8').split('\n').filter((line) => line !== '' && !line.startsWith('--'));
@@ -23,7 +23,7 @@ const run = (statements: string[]): Promise<void> => Middleware.run(async () => 
 const upTo = (n: number, from = 1): bigint[] => Array.from({ length: n }, (_, i) => BigInt(from + i));
 
 // @verifies CRUD-1, SQL-2, REL-1, CRUD-5, CRUD-6, GEN-2
-describe.skipIf(skipIntegrationTests).each(['postgres', 'mysql', 'sqlite'] as const)('a large number of rows and of values (%s)', (dialect) => {
+describe.skipIf(skipIntegrationTests).each(['postgres',  'sqlite'] as const)('a large number of rows and of values (%s)', (dialect) => {
   beforeAll(async () => {
     DBModel.setConfig(CONFIG[dialect]);
     await run(SCHEMA);

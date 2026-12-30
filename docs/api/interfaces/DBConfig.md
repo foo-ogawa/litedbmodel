@@ -11,7 +11,7 @@ Passed to `DBModel.setConfig` / `DBModel.createDBBase`, and used as `DBConfigOpt
 
 | Property | Type | Description | Defined in |
 | ------ | ------ | ------ | ------ |
-| <a id="driver"></a> `driver?` | `'postgres' \| 'sqlite' \| 'mysql'` | Database driver: 'postgres' (default), 'sqlite', or 'mysql' | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
+| <a id="driver"></a> `driver?` | `'postgres' \| 'sqlite'` | Database driver: 'postgres' (default) or 'sqlite' | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
 | <a id="host"></a> `host?` | `string` | Database host (for server-based DBs like PostgreSQL) | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
 | <a id="port"></a> `port?` | `number` | Database port | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
 | <a id="database"></a> `database` | `string` | Database name or file path (for SQLite) | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
@@ -26,7 +26,6 @@ Passed to `DBModel.setConfig` / `DBModel.createDBBase`, and used as `DBConfigOpt
 | <a id="keepalive"></a> `keepAlive?` | `boolean` | Enable TCP keepalive on connections (recommended for serverless/Lambda) | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
 | <a id="keepaliveinitialdelaymillis"></a> `keepAliveInitialDelayMillis?` | `number` | Delay in milliseconds before first keepalive probe (default: 10000) | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
 | <a id="preparedstatements"></a> `preparedStatements?` | `boolean` | PostgreSQL: whether a statement that repeats is a prepared statement of the connection, which the server parses once. `false` where a pooler gives each transaction another connection.<br><br>**Default** `true` | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
-| <a id="mysql2"></a> `mysql2?` | [`Mysql2ConnectionOptions`](../interfaces/Mysql2ConnectionOptions.md) | TLS and public key options of the `mysql2` driver (`driver: 'mysql'`; on another driver the configuration fails) | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
 | <a id="postgres"></a> `postgres?` | [`PostgresConnectionOptions`](../interfaces/PostgresConnectionOptions.md) | TLS of a PostgreSQL connection (`driver: 'postgres'`; `postgres.ssl` on another driver fails the configuration) | [types.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/types.ts) |
 
 

@@ -12,10 +12,10 @@ import { Event, Post, Repo, User } from '../scp/lower-repo';
 
 const TABLES = ['comments', 'posts', 'users', 'events', 'members', 'invites'].map((t) => `repo_${t}`);
 const schema = (dialect: Dialect): string[] => {
-  const id = { postgres: 'SERIAL PRIMARY KEY', mysql: 'INT AUTO_INCREMENT PRIMARY KEY', sqlite: 'INTEGER PRIMARY KEY AUTOINCREMENT' }[dialect];
+  const id = { postgres: 'SERIAL PRIMARY KEY', sqlite: 'INTEGER PRIMARY KEY AUTOINCREMENT' }[dialect];
   return [
     ...TABLES.map((t) => `DROP TABLE IF EXISTS ${t}`),
-    `CREATE TABLE repo_users (id ${id}, name VARCHAR(50), email VARCHAR(50) UNIQUE, status VARCHAR(20), birth_date DATE, updated_at ${dialect === 'mysql' ? 'DATETIME' : 'TIMESTAMP'} NULL)`,
+    `CREATE TABLE repo_users (id ${id}, name VARCHAR(50), email VARCHAR(50) UNIQUE, status VARCHAR(20), birth_date DATE, updated_at ${'TIMESTAMP'} NULL)`,
     `CREATE TABLE repo_posts (id ${id}, author_id INT, title VARCHAR(50))`,
     `CREATE TABLE repo_comments (id ${id}, post_id INT, body VARCHAR(50))`,
     'CREATE TABLE repo_events (id INT PRIMARY KEY, kind VARCHAR(20))',

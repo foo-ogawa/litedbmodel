@@ -13,7 +13,7 @@
 //
 // GO-SPECIFIC NAMESPACING (parallel-port isolation): all tables live in a go-only PG SCHEMA
 // `phase_c_routing_go` and a go-only MySQL table name prefix `phase_c_routing_go_*`, so this leg does
-// not collide with the rust/py/php ports running against the SAME docker PG:5433 + MySQL:3307.
+// not collide with the rust/py/php ports running against the SAME docker PG:5433.
 //
 // Gated behind LITEDBMODEL_TX_ISOLATION=1 (the same gate as the other live tests). Requires:
 //
@@ -46,7 +46,7 @@ const (
 func phaseCGated(t *testing.T) {
 	t.Helper()
 	if os.Getenv("LITEDBMODEL_TX_ISOLATION") != "1" {
-		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433 + MySQL:3307)")
+		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433)")
 	}
 }
 

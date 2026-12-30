@@ -70,12 +70,12 @@ use litedbmodel_runtime::internal::{seam_execute, seam_run, StatementIntent};
 use litedbmodel_runtime::internal::{transaction, TxDialect};
 use litedbmodel_runtime::{
     create_middleware, for_driver, use_middleware, with_middleware_scope, Driver, ExecutionContext,
-    IsolationLevel, MysqlDriver, PostgresDriver, TransactionOptions,
+    IsolationLevel, PostgresDriver, TransactionOptions,
 };
 
 mod common;
 
-use common::{first_i64, mysql_url, observer, pg_conn_string, run_guarded};
+use common::{first_i64, observer, pg_conn_string, run_guarded};
 
 /// The gate this suite runs behind (declared in `livedb-gates.env`).
 // @implements TX-10-1, TX-10, TX-9
@@ -102,11 +102,6 @@ type Connect = fn() -> Box<dyn Driver>;
 // @implements TX-10-1, TX-10
 fn pg_driver() -> Box<dyn Driver> {
     Box::new(PostgresDriver::connect(&pg_conn_string()).expect("pg connect"))
-}
-
-// @implements TX-10-1, TX-10
-fn mysql_driver() -> Box<dyn Driver> {
-    Box::new(MysqlDriver::connect(&mysql_url()).expect("mysql connect"))
 }
 
 // ── reading and writing AROUND the boundary ────────────────────────────────────
@@ -523,24 +518,4 @@ fn isolation_retry_guard_and_nesting_pg() {
     a_real_lock_cycle_is_retried(pg_driver, &driver, TxDialect::Postgres, &tbl);
     a_write_needs_the_boundary(&driver, TxDialect::Postgres, &tbl);
     a_nested_boundary_joins_the_outer(&driver, TxDialect::Postgres, &tbl);
-}
-
-// @verifies TX-10-1, TX-10, TX-9, TX-10-2, RW-3
-#[test]
-fn isolation_retry_guard_and_nesting_mysql() {
-    common::require_live_db(GATE);
-
-    let setup = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-    setup
-        .exec_ddl(&[
-            format!("DROP TABLE IF EXISTS {TBL}"),
-            format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val INT NOT NULL)"),
-        ])
-        .expect("mysql reset");
-
-    let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-    the_level_reaches_the_server(&driver, TxDialect::Mysql, TBL);
-    a_real_lock_cycle_is_retried(mysql_driver, &driver, TxDialect::Mysql, TBL);
-    a_write_needs_the_boundary(&driver, TxDialect::Mysql, TBL);
-    a_nested_boundary_joins_the_outer(&driver, TxDialect::Mysql, TBL);
 }

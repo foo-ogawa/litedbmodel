@@ -69,8 +69,7 @@ impl Dialect {
 /// The isolation prelude split into (before-BEGIN, after-BEGIN) statements the driver runs around
 /// its own `BEGIN` (Phase B / #82): because
 /// each driver's [`crate::driver::Driver::begin_tx`] issues the plain `BEGIN` itself, the isolation
-/// SET is delivered as prelude statements it runs BEFORE (MySQL — the SET scopes the next tx) or
-/// AFTER (Postgres — the SET is valid as the first in-tx statement) that `BEGIN`.
+/// SET follows BEGIN on PostgreSQL.
 ///
 ///   - **postgres**: `([], ["SET TRANSACTION ISOLATION LEVEL <phrase>"])` — runs post-BEGIN.
 ///   - **sqlite** with isolation: a HARD ERROR (no per-tx level); no isolation ⇒ both empty.
@@ -106,7 +105,7 @@ pub fn isolation_prelude(
 #[derive(Debug, Clone)]
 pub struct TransactionOptions {
     /// Per-transaction isolation level. Issued via [`isolation_prelude`] on the tx-owned connection
-    /// (PG: on BEGIN; MySQL: a preceding SET). `None` ⇒ the engine default. SQLite has no per-tx
+    /// (PG: on BEGIN). `None` ⇒ the engine default. SQLite has no per-tx
     /// level ⇒ passing this on SQLite is an error.
     pub isolation: Option<IsolationLevel>,
     /// Retry the whole tx on a retryable error (deadlock / serialization / connection). Default true.
@@ -148,7 +147,7 @@ impl Default for TransactionOptions {
 
 /// Is `error` a RETRYABLE transaction failure — a deadlock, a serialization failure, or a broken
 /// connection — for which re-running the whole transaction can succeed? A failure the database gave a
-/// number ([`SqlFailure::db_code`]: PG `SQLSTATE`, MySQL `errno`) is decided by that number only; the v1
+/// number ([`SqlFailure::db_code`]: PG `SQLSTATE`) is decided by that number only; the v1
 /// message substrings decide only a failure without one (mirrors TS `isRetryableTxError`). A data
 /// conflict (unique/FK/check) is NOT retryable — re-running would fail identically.
 ///

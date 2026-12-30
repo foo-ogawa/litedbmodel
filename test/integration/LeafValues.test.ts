@@ -2,18 +2,18 @@
 import 'reflect-metadata';
 import { afterAll, describe, expect, it } from 'vitest';
 import * as pg from 'pg';
-import * as mysql from 'mysql2/promise';
+
 import { DBModel, closeAllPools } from '../../src';
-import { PooledAsyncContext, configurePgDeboxTypeParsers, mysqlConnectionPool, mysqlDeboxPoolOptions, pgConnectionPool } from '../../src/scp';
+import { PooledAsyncContext, configurePgDeboxTypeParsers, pgConnectionPool } from '../../src/scp';
 import { leafHandlersAsync } from '../../src/scp/leaves';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 import { request } from '../helpers/requests';
 import { AS_GIVEN } from '../helpers/leaf-rows';
 
 configurePgDeboxTypeParsers(pg.types as never);
 const pgPool = new pg.Pool(pgConfig);
-const mysqlPool = mysql.createPool({ ...mysqlConfig, ...mysqlDeboxPoolOptions } as never);
-afterAll(async () => { await Promise.all([pgPool.end(), mysqlPool.end(), closeAllPools()]); });
+
+afterAll(async () => { await Promise.all([pgPool.end(), closeAllPools()]); });
 
 const DOCUMENT = '{"a": 1.5, "b": [true, null]}';
 
@@ -21,7 +21,7 @@ const DOCUMENT = '{"a": 1.5, "b": [true, null]}';
 describe.skipIf(skipIntegrationTests)('a JSON column', () => {
   it.each([
     ['postgres', pgConnectionPool(pgPool as never), `'${DOCUMENT}'::jsonb`, pgConfig],
-    ['mysql', mysqlConnectionPool(mysqlPool as never), `CAST('${DOCUMENT}' AS JSON)`, mysqlConfig],
+
   ] as const)('%s', async (dialect, pool, json, config) => {
     const sql = `SELECT ${json} AS doc, 1 AS n`;
     const read = (): Promise<unknown> => leafHandlersAsync({ execAsync: new PooledAsyncContext(pool), dialect }).query(sql, [], '', '', 0n, 0n, null, ...AS_GIVEN);

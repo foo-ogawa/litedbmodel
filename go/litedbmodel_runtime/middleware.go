@@ -479,9 +479,7 @@ func currentRegistry(goCtx context.Context) *middlewareRegistry {
 // never see each other's middleware. `fn` receives the SCOPED context; thread it into your
 // [ContextForDBCtx] / [ContextForRoutingCtx] so the seam resolves THIS scope's registry.
 //
-// This is the go analogue of the TS `withMiddlewareScope` (ALS): rust = task_local, py = contextvars,
-// php = an explicit registry arg. `parent` may be a request context (deadline/cancellation flow
-// through); nil ⇒ a background context.
+// The scope inherits deadlines and cancellation from parent. A nil parent selects a background context.
 // @implements GEN-13, MW-2
 func WithMiddlewareScope[R any](parent context.Context, fn func(scopeCtx context.Context) (R, error)) (R, error) {
 	return withMiddlewares(parent, true, fn)

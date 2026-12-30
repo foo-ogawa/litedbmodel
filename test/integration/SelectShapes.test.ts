@@ -12,12 +12,12 @@ import { boundAndDirect, DIALECTS, type Dialect } from '../helpers/bound';
 import { ExpressionRepo, SelectRepo, User } from './authored/select-repo';
 
 /** The columns in another order than the declaration's, with columns it does not have before, between and after them. */
-const JSON_TYPE: Readonly<Record<Dialect, string>> = { sqlite: 'TEXT', postgres: 'JSONB', mysql: 'JSON' };
+const JSON_TYPE: Readonly<Record<Dialect, string>> = { sqlite: 'TEXT', postgres: 'JSONB' };
 const SCHEMA = (dialect: Dialect): string[] => [
   'DROP TABLE IF EXISTS sx_users',
   'DROP TABLE IF EXISTS sx_posts',
   'DROP TABLE IF EXISTS sx_notes',
-  `CREATE TABLE sx_notes (other ${JSON_TYPE[dialect]}, doc ${JSON_TYPE[dialect]}, at ${dialect === 'mysql' ? 'DATETIME' : 'TIMESTAMP'}, id BIGINT PRIMARY KEY)`,
+  `CREATE TABLE sx_notes (other ${JSON_TYPE[dialect]}, doc ${JSON_TYPE[dialect]}, at ${'TIMESTAMP'}, id BIGINT PRIMARY KEY)`,
   `INSERT INTO sx_notes (id, at, doc, other) VALUES (1, '2026-01-02 03:04:05', '{"a": 1}', '{"b": [1, "x"]}'), (2, '2026-01-02 03:04:05', NULL, '"text"'), (3, NULL, '{"a": 3}', NULL)`,
   'CREATE TABLE sx_users (note VARCHAR(20), email VARCHAR(20), middle VARCHAR(20), name VARCHAR(20), id BIGINT PRIMARY KEY, tail VARCHAR(20))',
   'CREATE TABLE sx_posts (created_at VARCHAR(20), title VARCHAR(20), user_id BIGINT, note VARCHAR(20), id BIGINT PRIMARY KEY)',
@@ -90,7 +90,7 @@ describe.each(DIALECTS)('columns added and dropped while the connections stay, o
     await Middleware.run(async () => {
       await bound.seed();
       const changes = [
-        dialect === 'mysql' ? 'ALTER TABLE sx_users ADD COLUMN early VARCHAR(20) FIRST' : 'ALTER TABLE sx_users ADD COLUMN early VARCHAR(20)',
+        'ALTER TABLE sx_users ADD COLUMN early VARCHAR(20)',
         'ALTER TABLE sx_users ADD COLUMN later VARCHAR(20)',
         'ALTER TABLE sx_users DROP COLUMN middle',
       ];

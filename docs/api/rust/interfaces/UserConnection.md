@@ -34,8 +34,8 @@ fn query(&self, sql: &str, params: &[Value]) -> Result<Vec<Row>, SqlFailure>
 
 Defined in: [src/user_connection.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/user_connection.rs)
 
-The rows of a statement. Its params are written `$1`, `$2`, … on PostgreSQL and `?` on MySQL and SQLite; a list is a
-[`Value::Arr`] on PostgreSQL, and its JSON text on the others. An integer is a [`Value::Int`], a `float` or a
+The rows of a statement. Its params are written `$1`, `$2`, … on PostgreSQL and `?` on SQLite; a list is a
+[`Value::Arr`] on PostgreSQL, and its JSON text on SQLite. An integer is a [`Value::Int`], a `float` or a
 `double` a [`Value::Float`], a boolean a [`Value::Bool`], bytes the base64 text of them, and any other value the text the
 database writes for it (a date, a time, a `decimal`, a JSON document).
 
@@ -60,7 +60,7 @@ fn execute(&self, sql: &str, params: &[Value]) -> Result<RunInfo, SqlFailure>
 
 Defined in: [src/user_connection.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/user_connection.rs)
 
-Run a statement of no rows, `BEGIN` and `COMMIT` included: the rows it wrote, and on MySQL and SQLite the insert id.
+Run a statement of no rows, `BEGIN` and `COMMIT` included: the rows it wrote, and on SQLite the insert id.
 
 #### Parameters
 

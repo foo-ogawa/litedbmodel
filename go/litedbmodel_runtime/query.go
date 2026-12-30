@@ -294,8 +294,7 @@ func (r *Reader) castOf(i int) castKind {
 	return r.as[i]
 }
 
-// Int reads an integer. A whole number the driver has as a float is one, and so are the digits of one: a sum of PostgreSQL
-// and MySQL is a decimal.
+// Int accepts integers, integral floating point values and their decimal digits.
 func (r *Reader) Int(i int) (int64, int) {
 	v, state := r.at(i)
 	if state != Value {
@@ -393,7 +392,7 @@ func isNumeric(text string) bool {
 	return strings.Trim(text, "-.0123456789") == "" || text == "NaN" || strings.TrimPrefix(text, "-") == "Infinity"
 }
 
-// Bool reads a boolean, which MySQL and SQLite have as 0 / 1.
+// Bool reads a boolean, which SQLite has as 0 / 1.
 func (r *Reader) Bool(i int) (bool, int) {
 	v, state := r.at(i)
 	if state != Value {
@@ -491,7 +490,7 @@ func jsonList(v any) ([]any, bool) {
 	return items, true
 }
 
-// List reads a PostgreSQL array, or on SQLite and MySQL, which have none, the text of a JSON list: its length. [Reader.At]
+// List reads a PostgreSQL array, or on SQLite, which has none, the text of a JSON list: its length. [Reader.At]
 // reads its elements.
 func (r *Reader) List(i int) (int, int) {
 	v, state := r.at(i)

@@ -82,21 +82,19 @@ type ConnectionConfig struct {
 	User     string
 	Password string
 	// QueryTimeout is the per-statement timeout in MILLISECONDS, given to each connection when it is made as a
-	// statement_timeout (PG) / max_execution_time (MySQL) so a runaway query is aborted by the SERVER. nil / 0 ⇒
+	// statement_timeout on PostgreSQL so a runaway query is aborted by the SERVER. nil / 0 ⇒
 	// no statement timeout (the engine default). Default 0.
 	QueryTimeout *int
 	// KeepAlive enables TCP keepalive on the pooled connections' sockets (the drivers' dialer). nil /
-	// false ⇒ the dialer opens the sockets without keepalive; go-sql-driver/mysql then switches
-	// SO_KEEPALIVE on for every TCP connection it opens (at the OS's default probe timing), so a MySQL
-	// socket carries keepalive either way. Default false.
+	// false disables TCP keepalive. Default false.
 	KeepAlive *bool
 	// KeepAliveInitialDelayMillis is the ms of idleness before the first keepalive probe (the dialer's
 	// net.Dialer.KeepAlive). nil ⇒ 10000 (when KeepAlive). Default 10000.
 	KeepAliveInitialDelayMillis *int
 	// MinPool is the minimum pooled connections kept warm. database/sql has no idle FLOOR (its idle
 	// knob, SetMaxIdleConns, is a ceiling on retained idle connections, and nothing pre-opens or keeps
-	// connections below a minimum), so go accepts MinPool for cross-lang parity and does not apply it —
-	// as the TS mysql2 factory and the rust deadpool-postgres factory do not. nil / 0 ⇒ 0. Default 0.
+	// connections below a minimum), so go accepts MinPool for cross-lang parity and does not apply it.
+	// nil or zero uses the default of zero.
 	MinPool *int
 	// MaxPool is the maximum pooled connections (SetMaxOpenConns — the SOLE cap source — and the ceiling
 	// on retained idle connections, SetMaxIdleConns). nil ⇒ 10. Default 10.
@@ -112,8 +110,7 @@ type ConnectionConfig struct {
 	// SearchPath is the PG search_path, given to each pooled connection when it is made (schema routing).
 	// "" ⇒ unset.
 	SearchPath string
-	// Charset is the MySQL connection character set (sent when the connection is made). On PostgreSQL only
-	// UTF8 is accepted. "" ⇒ unset.
+	// Charset accepts UTF8 on PostgreSQL. An empty string leaves the encoding unset.
 	Charset string
 	// Postgres holds the TLS settings of a PostgreSQL connection. On another driver, Postgres.SSL makes
 	// BuildRoutingConfig fail.

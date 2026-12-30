@@ -12,15 +12,13 @@ import { CONFIG, DIALECTS } from '../helpers/bound';
 import { EveryRow } from '../scp/every-row-repo';
 
 const ROOT = resolve(__dirname, '../..');
-const LANGUAGES = ['typescript', 'go', 'rust', 'python', 'php'] as const;
+const LANGUAGES = ['typescript', 'go', 'rust'] as const;
 const METHODS = { deleteBy: 'DELETE', updateBy: 'UPDATE', deleteByOr: 'DELETE', updateByOr: 'UPDATE', deleteOwned: 'DELETE', updateOwned: 'UPDATE' } as const;
 const NAMES = Object.keys(METHODS) as (keyof typeof METHODS)[];
 
 // @verifies(ts) FR-025-04
 // @verifies(go) FR-025-04
 // @verifies(rust) FR-025-04
-// @verifies(python) FR-025-04
-// @verifies(php) FR-025-04
 describe.each(DIALECTS)('every row of a table on %s', (dialect) => {
   const rows = async () => (await DBModel.execute('SELECT id, title FROM every_row_posts ORDER BY id')).rows.map((r) => `${r.id} ${r.title}`);
 

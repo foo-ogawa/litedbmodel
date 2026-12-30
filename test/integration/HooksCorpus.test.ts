@@ -9,7 +9,7 @@ import { closeAllPools, createMiddleware, DBModel, Middleware, sql, type Conds, 
 import { getColumnMeta } from '../../src/decorators';
 import { Conformance } from '../../conformance/declarations';
 import { SCHEMA } from '../../conformance/harness';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 interface Relations { readonly [name: string]: Relations }
 interface Hook {
@@ -47,7 +47,7 @@ const corpus: { vectors: { name: string; entry: string; input: Record<string, un
 
 const DATABASES: readonly (readonly [string, DBConfig])[] = [
   ['sqlite', { driver: 'sqlite', database: ':memory:' }],
-  ...(skipIntegrationTests ? [] : [['postgres', pgConfig], ['mysql', mysqlConfig]] as const),
+  ...(skipIntegrationTests ? [] : [['postgres', pgConfig]] as const),
 ];
 
 type Next = (...args: unknown[]) => Promise<unknown>;

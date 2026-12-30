@@ -11,7 +11,7 @@
 //!
 //! The TS reference's pool abstraction is `AsyncConnectionPool` (`acquire`/`release`). In the rust
 //! runtime the [`Driver`] trait IS the pool: each live [`Driver`](crate::driver::Driver)
-//! ([`PostgresDriver`](crate::livedb::PostgresDriver) / [`MysqlDriver`](crate::livedb::MysqlDriver))
+//! ([`PostgresDriver`](crate::livedb::PostgresDriver))
 //! owns its OWN internal async connection pool (`deadpool-postgres` / `deadpool` of `sqlx`
 //! connections), and the synchronous `prepare(sql).all()/run()` facade checks out one pooled
 //! connection per call. So a
@@ -63,7 +63,7 @@ pub enum ConfigDialect {
 }
 
 /// The default bound on getting a connection ([`ConnectionConfig::connect_timeout_millis`]): the v1
-/// pg/mysql drivers' `config.timeout || 30` seconds.
+/// PostgreSQL drivers' `config.timeout || 30` seconds.
 // @implements CONF-8
 pub(crate) const DEFAULT_CONNECT_TIMEOUT_MILLIS: u64 = 30_000;
 /// The default time an unused pooled connection stays open ([`ConnectionConfig::idle_timeout_millis`]).
@@ -91,8 +91,8 @@ pub struct ConnectionConfig {
     pub user: Option<String>,
     /// Password.
     pub password: Option<String>,
-    /// Per-statement timeout in MILLISECONDS, applied as a session `statement_timeout` (PG) /
-    /// `max_execution_time` (MySQL) so a runaway query is aborted by the SERVER. `0`/absent ⇒ no
+    /// Per-statement timeout in MILLISECONDS, applied as a session `statement_timeout`.
+    /// Zero or absent disables the statement
     /// timeout. Default 0.
     pub query_timeout: Option<u64>,
     /// Enable TCP keepalive on pooled connections. Default false.
@@ -110,7 +110,7 @@ pub struct ConnectionConfig {
     pub idle_timeout_millis: Option<u64>,
     /// PG `search_path` set on each pooled connection at checkout (schema routing).
     pub search_path: Option<String>,
-    /// MySQL connection charset / PG `client_encoding` set on each pooled connection.
+    /// PostgreSQL `client_encoding` set on each pooled connection.
     pub charset: Option<String>,
     /// TLS settings of a PostgreSQL connection. On another driver, `postgres.ssl` makes `build_routing_config` fail.
     pub postgres: Option<PostgresOptions>,
@@ -1004,7 +1004,7 @@ pub enum PoolRole {
 /// A driver's pool FACTORY (Phase C / #88 — the rust analogue of the TS `PoolFactory`): BUILD a pool
 /// from a [`ResolvedConnectionConfig`] + a [`PoolRole`], returning the constructed [`Driver`]. This is
 /// where the CONSTRUCTION knobs — pool sizing (`min_pool`/`max_pool`) + `keep_alive` — reach the real
-/// driver (`PostgresDriver::connect_with_config` / `MysqlDriver::connect_with_config`), because those
+/// driver (`PostgresDriver::connect_with_config`), because those
 /// are pool-CONSTRUCTION options a pre-built pool can no longer accept. [`build_routing_config`] OWNS
 /// the call to this factory with the RESOLVED config, so the configured sizing is the SOLE source of
 /// the pool's cap — there is no second raw pool-construction path. `role` lets a factory build a
@@ -1012,7 +1012,7 @@ pub enum PoolRole {
 /// config; a factory that returns the SAME driver for both roles collapses to single-pool.
 ///
 /// The module stays driver-AGNOSTIC: the factory is supplied by the caller (this module constructs no
-/// live driver — `pg_pool_factory` / `mysql_pool_factory` live behind the `livedb` feature). `Fn` (not
+/// live driver — `pg_pool_factory` lives behind the `livedb` feature). `Fn` (not
 /// `FnMut`) + `Send + Sync` so a builder can call it once per role.
 // @implements CONF-1, CONF-8
 pub type PoolFactory<'f> =

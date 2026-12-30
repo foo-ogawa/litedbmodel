@@ -17,27 +17,15 @@ import 'reflect-metadata';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { DBModel, model, column, closeAllPools } from '../../src';
 import type { ColumnsOf } from '../../src';
-import { skipIntegrationTests, pgConfig, mysqlConfig, sqliteConfig } from '../helpers/setup';
+import { skipIntegrationTests, pgConfig, sqliteConfig } from '../helpers/setup';
 
 // The declared types are the CONTRACT: `@column.datetime()` / `.date()` / `.bigint()` read back a
 // string (issue #9's read realignment), so a model declares a string for them.
 const PgBase = DBModel.createDBBase(pgConfig);
-const MyBase = DBModel.createDBBase(mysqlConfig);
 const LiteBase = DBModel.createDBBase(sqliteConfig);
 
 @model('dtc_types')
 class TypesPgModel extends PgBase {
-  @column.bigint({ primaryKey: true, autoIncrement: true }) id?: bigint;
-  @column.text() t_text?: string;
-  @column.bigint() n_int?: bigint;
-  @column.text() n_num?: string;
-  @column.bigint() n_big?: bigint;
-  @column.datetime() t_stamp?: string;
-  @column.date() d_date?: string;
-  @column.boolean() b_flag?: boolean;
-}
-@model('dtc_types')
-class TypesMyModel extends MyBase {
   @column.bigint({ primaryKey: true, autoIncrement: true }) id?: bigint;
   @column.text() t_text?: string;
   @column.bigint() n_int?: bigint;
@@ -73,14 +61,6 @@ const DIALECTS = [
     ddl: `CREATE TABLE dtc_types (
       id serial PRIMARY KEY, t_text text NOT NULL, n_int integer NOT NULL, n_num numeric(10,2) NOT NULL,
       n_big bigint NOT NULL, t_stamp timestamptz NOT NULL, d_date date NOT NULL, b_flag boolean NOT NULL)`,
-  },
-  {
-    name: 'mysql',
-    Base: MyBase,
-    Model: TypesMyModel as typeof TypesMyModel & ColumnsOf<TypesMyModel>,
-    ddl: `CREATE TABLE dtc_types (
-      id int AUTO_INCREMENT PRIMARY KEY, t_text text NOT NULL, n_int int NOT NULL, n_num decimal(10,2) NOT NULL,
-      n_big bigint NOT NULL, t_stamp timestamp NOT NULL, d_date date NOT NULL, b_flag boolean NOT NULL)`,
   },
   {
     name: 'sqlite',

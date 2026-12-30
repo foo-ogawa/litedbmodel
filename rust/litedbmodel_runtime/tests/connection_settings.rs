@@ -26,13 +26,6 @@ fn config(kind: ConfigDialect) -> DBConfig {
             "TEST_DB_PASSWORD",
             common::env("TEST_DB_NAME", "testdb"),
         ),
-        ConfigDialect::Mysql => (
-            "TEST_MYSQL_HOST",
-            ("TEST_MYSQL_PORT", "3307"),
-            "TEST_MYSQL_USER",
-            "TEST_MYSQL_PASSWORD",
-            common::MYSQL_DB.to_string(),
-        ),
     };
     common::require_live_db(GATE);
     DBConfig {
@@ -50,12 +43,6 @@ fn config(kind: ConfigDialect) -> DBConfig {
 #[test]
 fn the_logger_gets_each_statement_and_each_failure_postgres() {
     the_logger_gets_each_statement_and_each_failure(config(ConfigDialect::Postgres));
-}
-
-// @verifies FR-041-04, CONF-3-01
-#[test]
-fn the_logger_gets_each_statement_and_each_failure_mysql() {
-    the_logger_gets_each_statement_and_each_failure(config(ConfigDialect::Mysql));
 }
 
 /// The writer is on `database` (one every server has); `settings` is what a session of it says of its settings.
@@ -128,16 +115,5 @@ fn a_setting_the_writer_leaves_out_is_that_of_the_main_configuration_postgres() 
         "postgres",
         "SELECT current_database()::text AS db, current_user::text AS usr, current_setting('statement_timeout') AS time",
         "7s",
-    );
-}
-
-// @verifies FR-041-03, CONF-8
-#[test]
-fn a_setting_the_writer_leaves_out_is_that_of_the_main_configuration_mysql() {
-    a_setting_the_writer_leaves_out_is_that_of_the_main_configuration(
-        ConfigDialect::Mysql,
-        "information_schema",
-        "SELECT DATABASE() AS db, SUBSTRING_INDEX(CURRENT_USER(), '@', 1) AS usr, CAST(@@SESSION.max_execution_time AS CHAR) AS time",
-        "7000",
     );
 }

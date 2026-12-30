@@ -23,7 +23,7 @@ describe('a ? inside quotes', () => {
   it.each<[string, unknown, string, unknown[]]>([
     ['text without a value', [`name LIKE '%?%'`], "name LIKE '%?%'", []],
     ['sql tag without a value', sql`${Item.name} LIKE '%?%'`, "name LIKE '%?%'", []],
-    ['a quote escaped by a backslash (MySQL)', [String.raw`name = '\'?'`], String.raw`name = '\'?'`, []],
+    ['a quote escaped by a backslash', [String.raw`name = '\'?'`], String.raw`name = '\'?'`, []],
     ['a value beside it', [`name LIKE '%?%' AND age = ?`, 10], "name LIKE '%?%' AND age = ?", [10]],
     ['a list beside it', [`name <> '?' AND age IN (?)`, [10, 20]], "name <> '?' AND age IN (?, ?)", [10, 20]],
     ['a quoted name', [`"a?" = ?`, 10], '"a?" = ?', [10]],
@@ -51,7 +51,7 @@ describe('the PostgreSQL placeholders', () => {
     ["a = '-- ?' AND b = '/*' AND c = ? AND d = '*/'", "a = '-- ?' AND b = '/*' AND c = $1 AND d = '*/'"],
   ])('%s', (text, rendered) => {
     expect(renderPlaceholders(text, 'postgres')).toBe(rendered);
-    expect(renderPlaceholders(text, 'mysql')).toBe(text);
+    expect(renderPlaceholders(text, 'sqlite')).toBe(text);
   });
 
   it('are the ones a condition binds', () => {

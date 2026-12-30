@@ -11,7 +11,7 @@ const nameOf = (sql: string): string => { let n = names.get(sql); if (n === unde
 /** `named`: its statements stay prepared. */
 // @implements BENCH-3
 export async function open(d: Dialect, pool?: any, named = false): Promise<Library> {
-  // The clients of the three databases have the same methods for the same models.
+  // The clients of the two databases have the same methods for the same models.
   const provider: string = d === 'postgres' ? 'postgresql' : d;
   const { PrismaClient: Client } = await import(`./generated/${provider}/client.js`);
   const prisma: PrismaClient = new Client({

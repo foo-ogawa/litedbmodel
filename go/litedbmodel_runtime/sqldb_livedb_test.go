@@ -52,7 +52,7 @@ func TestTimeCellTextRoundTripsLivePg(t *testing.T) {
 // @verifies GEN-12
 func TestATimeColumnReadsAsTheDatabasesTextLive(t *testing.T) {
 	if !txIsoEnabled() {
-		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433 + MySQL:3307)")
+		t.Skip("skipped (set LITEDBMODEL_TX_ISOLATION=1 + docker up: PG:5433)")
 	}
 	const tbl = "scp_go_time_of_day"
 	for _, c := range []struct {

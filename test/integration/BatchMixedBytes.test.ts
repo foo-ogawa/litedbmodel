@@ -22,13 +22,13 @@ describe.each(DIALECTS)('bytes and other values of one column on %s', (dialect) 
   const given = [BYTES, 'abc', '0a0b', '7', null];
   const want = {
     sqlite: [['blob', '0102'], ['text', 'abc'], ['text', '0a0b'], ['text', '7'], ['null', null]],
-    mysql: [['0102'], ['616263'], ['30613062'], ['37'], [null]],
+
     postgres: [['0102'], ['616263'], ['30613062'], ['37'], [null]],
   }[dialect];
   const stored = async () => {
     const sql = {
       sqlite: "SELECT typeof(raw) AS t, CASE WHEN typeof(raw) = 'blob' THEN lower(hex(raw)) ELSE CAST(raw AS TEXT) END AS v FROM mixed_bytes_rows ORDER BY id",
-      mysql: 'SELECT LOWER(HEX(raw)) AS v FROM mixed_bytes_rows ORDER BY id',
+
       postgres: "SELECT encode(raw, 'hex') AS v FROM mixed_bytes_rows ORDER BY id",
     }[dialect];
     return (await DBModel.execute(sql)).rows.map((r) => (dialect === 'sqlite' ? [r.t, r.v] : [r.v]));
@@ -37,7 +37,7 @@ describe.each(DIALECTS)('bytes and other values of one column on %s', (dialect) 
   beforeAll(async () => {
     DBModel.setConfig(CONFIG[dialect]);
     await DBModel.execute('DROP TABLE IF EXISTS mixed_bytes_rows');
-    await DBModel.execute(`CREATE TABLE mixed_bytes_rows (id INT PRIMARY KEY, raw ${{ sqlite: 'BLOB', mysql: 'VARBINARY(200)', postgres: 'BYTEA' }[dialect]})`);
+    await DBModel.execute(`CREATE TABLE mixed_bytes_rows (id INT PRIMARY KEY, raw ${{ sqlite: 'BLOB', postgres: 'BYTEA' }[dialect]})`);
   });
   beforeEach(async () => {
     await DBModel.execute('DELETE FROM mixed_bytes_rows');

@@ -11,10 +11,8 @@ import { Row, Values } from '../scp/values-repo';
 
 const TABLES = ['val_rows', 'val_owners'];
 const schema = (dialect: Dialect): string[] => {
-  const at = { postgres: 'TIMESTAMPTZ(3)', mysql: 'DATETIME(3)', sqlite: 'TEXT' }[dialect];
-  // MySQL keeps a time without its zone: the driver writes it as the one of the process.
-  const local = new Date('2026-01-02T03:04:05.678Z').toLocaleString('sv');
-  const T = { postgres: "'2026-01-02T03:04:05.678Z'", mysql: `'${local}.678'`, sqlite: "'2026-01-02T03:04:05.678Z'" }[dialect];
+  const at = { postgres: 'TIMESTAMPTZ(3)', sqlite: 'TEXT' }[dialect];
+  const T = { postgres: "'2026-01-02T03:04:05.678Z'", sqlite: "'2026-01-02T03:04:05.678Z'" }[dialect];
   return [
     ...TABLES.map((t) => `DROP TABLE IF EXISTS ${t}`),
     `CREATE TABLE val_rows (id INT PRIMARY KEY, kind VARCHAR(9), n BIGINT, score DOUBLE PRECISION, flag BOOLEAN, at ${at}, day DATE, note TEXT, __rev BIGINT, _mark VARCHAR(9))`,

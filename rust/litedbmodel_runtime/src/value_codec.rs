@@ -135,22 +135,6 @@ fn write_compact(v: &Value, out: &mut String) {
     }
 }
 
-/// A value of a list param as MySQL takes it out of JSON: it rounds a fraction it reads as a number, so a float goes
-/// as its text. `depth` is how many lists and records are still looked into — the fields or cells of an element: one
-/// deeper is part of a document. NaN and the infinities, which MySQL cannot store, stay numbers, which no JSON text
-/// holds, and the statement fails.
-// @implements SQL-2, COL-3
-pub(crate) fn mysql_value(v: &mut Value, depth: u8) {
-    match v {
-        Value::Float(f) if f.is_finite() => *v = Value::Str(f.to_string()),
-        Value::Arr(items) if depth > 0 => items.iter_mut().for_each(|e| mysql_value(e, depth - 1)),
-        Value::Obj(pairs) if depth > 0 => pairs
-            .iter_mut()
-            .for_each(|(_, e)| mysql_value(e, depth - 1)),
-        _ => {}
-    }
-}
-
 /// `v` as the text of a JSON document.
 // @implements GEN-12-4
 pub(crate) fn json_document(v: &Value) -> String {
@@ -159,18 +143,15 @@ pub(crate) fn json_document(v: &Value) -> String {
     out
 }
 
-/// A list param as ONE JSON array. `mysql_bool` writes a list of booleans as `1`/`0` (the TINYINT(1) form).
+/// A list param as ONE JSON array.
 // @implements SQL-2, REL-1-1
-pub fn array_param_json(elems: &[Value], mysql_bool: bool) -> String {
+pub fn array_param_json(elems: &[Value]) -> String {
     let mut out = String::from("[");
     for (i, e) in elems.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
-        match e {
-            Value::Bool(b) if mysql_bool => out.push(if *b { '1' } else { '0' }),
-            e => write_compact(e, &mut out),
-        }
+        write_compact(e, &mut out);
     }
     out.push(']');
     out
@@ -183,7 +164,7 @@ pub(crate) fn sent_params<'p>(params: &'p [Value], dialect: &str) -> Cow<'p, [Va
         return Cow::Borrowed(params);
     }
     let sent = |param: &Value| match param {
-        Value::Arr(list) => Value::Str(array_param_json(list, dialect == "mysql")),
+        Value::Arr(list) => Value::Str(array_param_json(list)),
         other => other.clone(),
     };
     Cow::Owned(params.iter().map(sent).collect())
@@ -227,7 +208,7 @@ mod tests {
         ]
         .map(Value::Float);
         assert_eq!(
-            array_param_json(&floats, false),
+            array_param_json(&floats),
             "[9.223372036854776e18,-9.223372036854778e18,1e30,-9223372036854775808,-9007199254740992,1.5]"
         );
     }

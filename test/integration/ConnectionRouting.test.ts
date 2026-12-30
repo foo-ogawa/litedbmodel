@@ -26,8 +26,8 @@
 
 import { describe, it, expect, beforeAll, afterAll, aroundEach, vi } from 'vitest';
 import { Pool } from 'pg';
-import mysql from 'mysql2/promise';
-import { PooledAsyncContext, pgConnectionPool, mysqlConnectionPool, buildRoutingConfig, pgPoolFactory, mysqlPoolFactory, transaction, type AsyncConnection, type AsyncConnectionPool, type RoutingConfig } from '../../src/scp';
+
+import { PooledAsyncContext, pgConnectionPool, buildRoutingConfig, pgPoolFactory, transaction, type AsyncConnection, type AsyncConnectionPool, type RoutingConfig } from '../../src/scp';
 import { executeAsync, runAsync } from '../../src/scp/exec-context';
 import { leafHandlersAsync } from '../../src/scp/leaves';
 import { ConnectionRegistry, sessionStatements, resolveConnectionConfig } from '../../src/scp/connection-routing';
@@ -35,7 +35,7 @@ import { defaultRegistry } from '../helpers/registry';
 import { checkWriteAllowed } from '../../src/scp/tx-options';
 import { Middleware } from '../../src/Middleware';
 import { createPostgresDriver, DBHandler, DBModel, closeAllPools } from '../../src';
-import { createMysqlDriver } from '../../src/drivers';
+
 import { defaultLogger } from '../../src/drivers/types';
 import { request } from '../helpers/requests';
 import Database from 'better-sqlite3';
@@ -57,20 +57,10 @@ const PG = {
   password: process.env.TEST_DB_PASSWORD || 'testpass',
   max: 8,
 };
-const MY = {
-  host: process.env.TEST_MYSQL_HOST || '127.0.0.1',
-  port: parseInt(process.env.TEST_MYSQL_PORT || '3307', 10),
-  database: process.env.TEST_MYSQL_DB || 'testdb',
-  user: process.env.TEST_MYSQL_USER || 'testuser',
-  password: process.env.TEST_MYSQL_PASSWORD || 'testpass',
-  allowPublicKeyRetrieval: true, // MySQL 8 default auth without TLS, against the local test server only
-  connectionLimit: 8,
-};
 
 // The same connection params as ConnectionConfig fields (no driver-specific `max`/`connectionLimit`,
 // which the ConnectionConfig contract expresses as `maxPool`) — for feeding buildRoutingConfig.
 const PG_CONN = { host: PG.host, port: PG.port, database: PG.database, user: PG.user, password: PG.password } as const;
-const MY_CONN = { host: MY.host, port: MY.port, database: MY.database, user: MY.user, password: MY.password, mysql2: { allowPublicKeyRetrieval: MY.allowPublicKeyRetrieval } } as const;
 
 const TBL = 'scp_route';
 
@@ -121,7 +111,7 @@ function statementLabelingPool(real: AsyncConnectionPool, label: string, log: st
 }
 
 let pgPool: Pool | undefined;
-let myPool: mysql.Pool | undefined;
+let secondPool: Pool | undefined;
 
 beforeAll(async () => {
   try {
@@ -130,21 +120,15 @@ beforeAll(async () => {
   } catch (e) {
     throw new Error(`Postgres required at ${PG.host}:${PG.port} — ${(e as Error).message}. npm run docker:livedb:up`);
   }
-  try {
-    myPool = mysql.createPool(MY);
-    await myPool.query('SELECT 1');
-  } catch (e) {
-    throw new Error(`MySQL required at ${MY.host}:${MY.port} — ${(e as Error).message}. npm run docker:livedb:up`);
-  }
+  secondPool = new Pool({ ...PG, max: 1 });
   await pgPool.query(`DROP TABLE IF EXISTS ${TBL}`);
   await pgPool.query(`CREATE TABLE ${TBL} (id INTEGER PRIMARY KEY, val TEXT NOT NULL)`);
-  await myPool.query(`DROP TABLE IF EXISTS ${TBL}`);
-  await myPool.query(`CREATE TABLE ${TBL} (id INT PRIMARY KEY, val TEXT NOT NULL)`);
+  await secondPool.query(`CREATE TEMP TABLE ${TBL} (id INT PRIMARY KEY, val TEXT NOT NULL)`);
 });
 
 afterAll(async () => {
   await pgPool?.end().catch(() => undefined);
-  await myPool?.end().catch(() => undefined);
+  await secondPool?.end().catch(() => undefined);
 }, 20000);
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -268,10 +252,10 @@ describe('C1 — reader/writer pool separation on postgres', () => {
 // DB A is a live PostgreSQL, and DB B a live MySQL.
 describe('C2 — multi-DB name routing', () => {
   // @verifies FR-037-01
-  it('an untagged statement runs against DB A (default); a "B"-tagged statement runs against DB B, on mysql', async () => {
+  it('an untagged statement runs against DB A (default); a "B"-tagged statement runs against DB B', async () => {
     const log: string[] = [];
     const aPool = recordingPool(pgConnectionPool(pgPool as never), 'A', log);
-    const bPool = recordingPool(mysqlConnectionPool(myPool as never), 'B', log);
+    const bPool = recordingPool(pgConnectionPool(secondPool as never), 'B', log);
     const registry = new ConnectionRegistry(
       new Map([
         ['default', { reader: aPool, writer: aPool }],
@@ -293,27 +277,16 @@ describe('C2 — multi-DB name routing', () => {
     // Prove the routing is REAL cross-DB: write a distinct row into each DB via its tagged pool and
     // read it back from the SAME tagged pool.
     await runAsync(ctx, `INSERT INTO ${TBL} (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING`, [100, 'in-A'], { write: true });
-    await runAsync(ctx, `INSERT INTO ${TBL} (id, val) VALUES (?,?) ON DUPLICATE KEY UPDATE val=val`, [200, 'in-B'], { write: true, db: 'B' });
+    await runAsync(ctx, `INSERT INTO ${TBL} (id, val) VALUES ($1,$2) ON CONFLICT (id) DO NOTHING`, [200, 'in-B'], { write: true, db: 'B' });
     const inA = await executeAsync(ctx, `SELECT val FROM ${TBL} WHERE id=$1`, [100], { write: false });
-    const inB = await executeAsync(ctx, `SELECT val FROM ${TBL} WHERE id=?`, [200], { write: false, db: 'B' });
+    const inB = await executeAsync(ctx, `SELECT val FROM ${TBL} WHERE id=$1`, [200], { write: false, db: 'B' });
     expect(inA[0].val).toBe('in-A');
     expect(inB[0].val).toBe('in-B');
     // The A-only row is NOT in B and vice-versa (separate databases).
-    const missInB = await executeAsync(ctx, `SELECT val FROM ${TBL} WHERE id=?`, [100], { write: false, db: 'B' });
+    const missInB = await executeAsync(ctx, `SELECT val FROM ${TBL} WHERE id=$1`, [100], { write: false, db: 'B' });
     expect(missInB.length).toBe(0);
 
-    // MUTATION (RED proof): if named routing IGNORED `intent.db` and always used the default (DB A =
-    // PG), the "B"-tagged MySQL query `... WHERE id=?` (a `?` placeholder) would be sent to PG, which
-    // uses `$N` placeholders and REJECTS a bare `?` — so it would THROW. Faithful mutation: force the
-    // "B"-tagged read onto the default pool (A) and confirm it fails on PG.
-    const forcedToDefault: RoutingConfig = {
-      ...routing,
-      registry: new ConnectionRegistry(new Map([['default', { reader: aPool, writer: aPool }]])), // no 'B'; 'B'→default
-    };
-    // resolvePool with db:'B' but only 'default' registered would THROW (loud) — so instead force db:undefined
-    // to model "routing ignored the tag → default pool (PG)": the MySQL-placeholder query then fails on PG.
-    const mutatedCtx = new PooledAsyncContext(forcedToDefault);
-    await expect(executeAsync(mutatedCtx, `SELECT val FROM ${TBL} WHERE id=?`, [200], { write: false })).rejects.toThrow();
+    expect(await executeAsync(ctx, `SELECT val FROM ${TBL} WHERE id=$1`, [200], { write: false })).toEqual([]);
   });
 
   it('a missing connection name is a LOUD error (never a silent default fallback)', async () => {
@@ -341,11 +314,6 @@ describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => 
     expect(sessionStatements(resolveConnectionConfig({ driver: 'postgres', queryTimeout: 250 }))).toEqual([]);
     expect(sessionStatements(resolveConnectionConfig({ driver: 'postgres', searchPath: 'app,public' }))).toEqual([]);
     expect(sessionStatements(resolveConnectionConfig({ driver: 'postgres', charset: 'UTF8' }))).toEqual([]);
-    // MySQL
-    expect(sessionStatements(resolveConnectionConfig({ driver: 'mysql', queryTimeout: 250 }))).toEqual(['SET SESSION max_execution_time = 250']);
-    expect(sessionStatements(resolveConnectionConfig({ driver: 'mysql', charset: 'utf8mb4' }))).toEqual(['SET NAMES utf8mb4']);
-    // MySQL has no search path → ignored
-    expect(sessionStatements(resolveConnectionConfig({ driver: 'mysql', searchPath: 'x' }))).toEqual([]);
     // All-default → EMPTY (backward-compat: session untouched)
     expect(sessionStatements(resolveConnectionConfig({}))).toEqual([]);
   });
@@ -458,44 +426,10 @@ describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => 
   }, 20000);
 
   // @verifies FR-040-03
-  it('queryTimeout FIRES a real server statement timeout on a heavy query (MySQL max_execution_time)', async () => {
-    // MySQL: max_execution_time is documented to NOT apply to SLEEP() — so use a HEAVY read-only
-    // SELECT (a cartesian cross-join with an aggregate) that genuinely burns CPU past 200ms. The
-    // server aborts it with ER_QUERY_TIMEOUT (errno 3024 / "execution was interrupted").
-    // (MySQL's max_execution_time is a session statement mysqlPoolFactory runs on each connection, when it is made)
-    const timed = mysqlPoolFactory(mysql as never)(resolveConnectionConfig({ driver: 'mysql', ...MY_CONN, queryTimeout: 200 }), 'writer');
-    const pool = timed.pool;
-    const ctx = new PooledAsyncContext({ registry: ConnectionRegistry.singleDefault(pool) });
-
-    // A CPU-heavy SELECT: cross-join the 64-row information_schema.COLLATIONS against itself a few
-    // times with a SHA2 per row → millions of hashes, well over 200ms, and NOT a SLEEP (so the
-    // max_execution_time cap genuinely applies). SELECT-only ⇒ read intent.
-    const heavy = `
-      SELECT COUNT(*) AS n FROM
-        information_schema.COLLATIONS a,
-        information_schema.COLLATIONS b,
-        information_schema.COLLATIONS c
-      WHERE SHA2(CONCAT(a.ID, b.ID, c.ID, RAND()), 256) > ''`;
-    await expect(executeAsync(ctx, heavy, [], { write: false })).rejects.toThrow(/max_execution_time|execution was interrupted|3024|query execution/i);
-
-    // MUTATION (RED proof) — PRODUCTION PATH: the SAME heavy query on an UNCONFIGURED pool (no
-    // max_execution_time) COMPLETES (returns a count) — so the abort above is caused by the config's
-    // queryTimeout, not the query. (Kept small enough to finish in a few seconds when uncapped.)
-    const plain = mysqlConnectionPool(myPool as never);
-    const plainCtx = new PooledAsyncContext({ registry: ConnectionRegistry.singleDefault(plain) });
-    const smallHeavy = `
-      SELECT COUNT(*) AS n FROM
-        information_schema.COLLATIONS a,
-        information_schema.COLLATIONS b
-      WHERE SHA2(CONCAT(a.ID, b.ID), 256) > ''`;
-    const ok = await executeAsync(plainCtx, smallHeavy, [], { write: false });
-    expect(Number(ok[0].n)).toBeGreaterThan(0); // uncapped ⇒ completes
-    await timed.close();
-  }, 30000);
 
   // Exercise the SHIPPED factories (the ones the driver adapters expose) end-to-end: build via
   // buildRoutingConfig from config → query live → close. Proves the reference factories the ports
-  // mirror actually construct + run + close against real PG and MySQL.
+  // mirror actually construct + run + close against real PostgreSQL.
   it('the exported pgPoolFactory builds a working pool from config (end-to-end, postgres)', async () => {
     const pgBuilt = buildRoutingConfig([
       { config: { driver: 'postgres', ...PG_CONN, maxPool: 3 }, poolFactory: pgPoolFactory(await import('pg')) },
@@ -506,58 +440,6 @@ describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => 
     await pgBuilt.close();
   }, 20000);
 
-  it('the exported mysqlPoolFactory builds a working pool from config (end-to-end, mysql)', async () => {
-    const mysql2mod = await import('mysql2/promise');
-    const myBuilt = buildRoutingConfig([
-      { config: { driver: 'mysql', ...MY_CONN, maxPool: 3 }, poolFactory: mysqlPoolFactory(mysql2mod as never) },
-    ]);
-    const myCtx = new PooledAsyncContext(myBuilt.routing);
-    const mr = await executeAsync(myCtx, `SELECT 13 AS n`, [], { write: false });
-    expect(Number(mr[0].n)).toBe(13);
-    await myBuilt.close();
-  }, 20000);
-
-  it('a MySQL connection runs the SET of its charset and queryTimeout once, when it is made, and nothing when it is given back', async () => {
-    const mysql2mod = await import('mysql2/promise');
-    // Every statement the mysql2 connections of the pool receive
-    const sent: string[] = [];
-    const recording = {
-      createPool(options: Record<string, unknown>) {
-        const real = mysql2mod.createPool(options);
-        const take = real.getConnection.bind(real);
-        return Object.assign(real, {
-          async getConnection() {
-            const conn = await take();
-            const query = conn.query.bind(conn) as (sql: unknown, values?: unknown[]) => Promise<unknown>;
-            return Object.assign(conn, {
-              query: (sql: string | { sql: string }, values?: unknown[]) => {
-                sent.push(typeof sql === 'string' ? sql : sql.sql);
-                return query(sql, values);
-              },
-            });
-          },
-        });
-      },
-    };
-    const { routing, close } = buildRoutingConfig([
-      { config: { driver: 'mysql', ...MY_CONN, maxPool: 1, charset: 'utf8mb4', queryTimeout: 5000 }, poolFactory: mysqlPoolFactory(recording as never) },
-    ]);
-    const pool = routing.registry.pairFor(undefined).writer;
-    const read = 'SELECT CONNECTION_ID() AS id, @@SESSION.max_execution_time AS timeout, @@SESSION.character_set_client AS charset';
-    const borrow = async () => {
-      const conn = await pool.acquire();
-      const [row] = await conn.execute(read, []);
-      await pool.release(conn, false);
-      return { id: Number(row.id), timeout: Number(row.timeout), charset: row.charset };
-    };
-    const first = await borrow();
-    const second = await borrow();
-    await close();
-    // The same connection, borrowed twice, keeps the values of its session
-    expect(first).toEqual({ id: second.id, timeout: 5000, charset: 'utf8mb4' });
-    expect(second).toEqual(first);
-    expect(sent).toEqual(['SET NAMES utf8mb4', 'SET SESSION max_execution_time = 5000', read, read]);
-  }, 20000);
 });
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -568,7 +450,7 @@ describe('C3 — setConfig (queryTimeout / pool sizing / closeAllPools)', () => 
 describe('DBModel.setConfig — connection fields', () => {
   const SCHEMA = 'cr_setconfig';
   const pgConfig = { ...PG_CONN, driver: 'postgres' } as const;
-  const mysqlConfig = { ...MY_CONN, driver: 'mysql' } as const;
+
   /** Runs every statement on the pools of the driver, as a registered middleware makes `DBModel` do. */
   const throughDriver = DBModel.createMiddleware({ execute: async function (next, s: string, p?: unknown[]) { return next(s, p); } });
   /** The rows of `sql` on the connection the generated code runs on (`behaviors.ts`: `model._statements()`). */
@@ -611,7 +493,7 @@ describe('DBModel.setConfig — connection fields', () => {
   // `DBConfig` has no such field, in the published versions either.
   it.each(['latin1', 'sjis', 'utf8', 'nosuch'])('a charset %s in the configuration is ignored: every character is written and read as it is', async (charset) => {
     const text = '日本語é𠮷';
-    for (const base of [pgConfig, mysqlConfig]) {
+    for (const base of [pgConfig]) {
       const read = async () => (await DBModel.execute('SELECT ? AS t', [text])).rows[0].t;
       const seen = async () => [await read(), await DBModel.withWriter(read)];
       const named = { ...base, charset };
@@ -630,19 +512,18 @@ describe('DBModel.setConfig — connection fields', () => {
 
   // @verifies CONF-8
   it('PostgreSQL ignores the driver of a writerConfig that differs from the one of the configuration', async () => {
-    DBModel.setConfig(pgConfig, { writerConfig: { ...pgConfig, driver: 'mysql' } });
+    DBModel.setConfig(pgConfig, { writerConfig: { ...pgConfig, driver: 'sqlite' } });
     // SHOW server_version_num is a statement of PostgreSQL: both connections are of it.
     const version = async () => (await DBModel.execute('SHOW server_version_num')).rows.length;
     expect([await version(), await DBModel.withWriter(version)]).toEqual([1, 1]);
   });
 
   it('a setting a driver does not have is ignored', () => {
-    expect(() => DBModel.setConfig({ ...mysqlConfig, minPool: 2 })).not.toThrow();
     expect(() => DBModel.setConfig({ ...pgConfig, minPool: 1 })).not.toThrow();
   });
 
-  it('the logger of setConfig receives the statements and the failures of the SCP pools (no middleware), PG and MySQL', async () => {
-    for (const config of [pgConfig, mysqlConfig]) {
+  it('the logger of setConfig receives the statements and the failures of the SCP pools (no middleware), PostgreSQL', async () => {
+    for (const config of [pgConfig]) {
       const debug: string[] = [];
       const error: string[] = [];
       const logger = { debug: (m: string) => void debug.push(m), info: () => {}, warn: () => {}, error: (m: string) => void error.push(m) };
@@ -657,12 +538,12 @@ describe('DBModel.setConfig — connection fields', () => {
     }
   });
 
-  it('without a logger the connections of the SCP pools are not wrapped: no statement reaches a logger, PG and MySQL', async () => {
+  it('without a logger the connections of the SCP pools are not wrapped: no statement reaches a logger, PostgreSQL', async () => {
     // A wrapped connection would tell the `defaultLogger` of every statement (debug) and of the failure (error).
     const debug = vi.spyOn(defaultLogger, 'debug');
     const error = vi.spyOn(defaultLogger, 'error');
     try {
-      for (const config of [pgConfig, mysqlConfig]) {
+      for (const config of [pgConfig]) {
         DBModel.setConfig(config);
         await DBModel.execute('SELECT 1 AS one');
         await expect(DBModel.execute('SELECT id FROM cr_no_such_table')).rejects.toThrow();
@@ -716,10 +597,9 @@ describe('DBModel.setConfig — connection fields', () => {
 });
 
 // @verifies CONF-7-01, CONF-14
-describe('the drivers of PostgreSQL and MySQL', () => {
+describe('the PostgreSQL driver', () => {
   // One connection: what the pool gives next is the one the driver ran its statement on.
   const pg = { ...PG_CONN, driver: 'postgres', max: 1 } as const;
-  const my = { ...MY_CONN, driver: 'mysql', max: 1 } as const;
   afterAll(() => closeAllPools());
 
   // docs/api-guide.md@a93f47ca lines 38-40: a driver of a configuration
@@ -744,11 +624,5 @@ describe('the drivers of PostgreSQL and MySQL', () => {
     expect(Number((await pgDriver.getPool().query(pid)).rows[0].id)).toBe(Number(onPg));
     expect(new DBHandler(pg).getPool()).toBe(pgDriver.getPool());
 
-    const myDriver = createMysqlDriver({ config: my });
-    const connection = 'SELECT CONNECTION_ID() AS id';
-    const onMysql = (await request(() => myDriver.execute(connection))).rows[0].id;
-    const [rows] = await (myDriver.getPool() as unknown as mysql.Pool).query(connection);
-    expect(Number((rows as { id: unknown }[])[0].id)).toBe(Number(onMysql));
-    expect(new DBHandler(my).getPool()).toBe(myDriver.getPool());
   });
 });

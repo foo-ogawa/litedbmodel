@@ -7,9 +7,9 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeAllPools, column, DBModel, model, type ColumnsOf, type DBConfig } from '../../src';
-import { mysqlConfig, pgConfig } from '../helpers/setup';
+import { pgConfig } from '../helpers/setup';
 
-const CONFIG: Record<string, DBConfig> = { postgres: pgConfig, mysql: mysqlConfig, sqlite: { driver: 'sqlite', database: ':memory:' } };
+const CONFIG: Record<string, DBConfig> = { postgres: pgConfig, sqlite: { driver: 'sqlite', database: ':memory:' } };
 const UUID = [1, 2, 3, 4].map((n) => `00000000-0000-4000-8000-00000000000${n}`);
 const ROWS = [
   { id: 1n, n: 10n, u: UUID[0], d: '2000-01-01', b: false, t: 'a' },

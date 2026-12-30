@@ -45,7 +45,6 @@ rustls = { version = "0.23.46", optional = true, default-features = false }
 rustls-webpki = { version = "0.103.16", optional = true, default-features = false }
 ring = { version = "0.17.12", optional = true, default-features = false }
 # Lower bound for the URL parser (RUSTSEC-2026-0592, fixed in 2.5.9).
-url = { version = "2.5.9", optional = true }
 # Lower bound: 1.54.0 is affected by RUSTSEC-2026-0384 (fixed in 1.54.1).
 tokio = { version = "1.54.1", optional = true, features = ["rt-multi-thread", "sync", "macros"] }
 # Lower bound: 0.3.0–0.3.6 are affected by RUSTSEC-2020-0062 (fixed in 0.3.2) and RUSTSEC-2020-0059 (fixed in 0.3.7).
@@ -58,7 +57,7 @@ tower-service = { version = "0.3.3", optional = true }
 [features]
 default = []
 web = ["dep:tokio", "dep:tower-layer", "dep:tower-service"]
-livedb = ["dep:tokio-postgres", "dep:deadpool-postgres", "dep:deadpool", "dep:rustls-pki-types", "dep:tokio-rustls", "dep:rustls-native-certs", "dep:rustls", "dep:rustls-webpki", "dep:ring", "dep:url", "dep:tokio", "dep:futures-util", "dep:rust_decimal"]
+livedb = ["dep:tokio-postgres", "dep:deadpool-postgres", "dep:deadpool", "dep:rustls-pki-types", "dep:tokio-rustls", "dep:rustls-native-certs", "dep:rustls", "dep:rustls-webpki", "dep:ring", "dep:tokio", "dep:futures-util", "dep:rust_decimal"]
 
 [dev-dependencies]
 # Tests of the web server's request scope drive a real axum server over a TCP socket.

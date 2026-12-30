@@ -111,7 +111,7 @@ func (c *MethodCall) set(column string, values []any) error {
 func (c *MethodCall) Rows() Rows { return Rows{c.rows} }
 
 // SetRows gives the caller rows ([NewRows]) in place of the statement's own, after next or without it. The operation fails when
-// its caller gets no rows of the statement: a write without returning, and a create on MySQL that gives back a key it was given.
+// its caller gets no rows of the statement: a write without returning.
 // @implements GEN-13
 func (c *MethodCall) SetRows(rows Rows) {
 	if (c.rowless || strings.HasSuffix(c.places, "!")) && c.err == nil {

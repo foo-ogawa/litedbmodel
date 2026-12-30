@@ -7,14 +7,14 @@ import 'reflect-metadata';
 import { afterAll, describe, expect, it } from 'vitest';
 import { DBModel, Middleware, closeAllPools, column, hasMany, model } from '../../src';
 import type { SelectOptions } from '../../src/types';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 /** Four bytes hold the last two exactly. */
 const VALUES = ['0.1', '-0.3', '1.5', '7'];
 
 /** The ids of the children of each parent, whose keys are of the types `from` (the parents) and `to` (the children). */
-async function childrenOf(db: 'postgres' | 'mysql', from: string, to: string): Promise<number[][]> {
-  const Base = DBModel.createDBBase(db === 'postgres' ? pgConfig : mysqlConfig);
+async function childrenOf(_db: 'postgres', from: string, to: string): Promise<number[][]> {
+  const Base = DBModel.createDBBase(pgConfig);
   const [parents, children] = ['p', 'c'].map((name) => `ts_four_bytes_${name}_${from}_${to}_${process.pid}`.replace(/ /g, '_').toLowerCase());
   @model(children)
   class ChildModel extends Base {
@@ -51,28 +51,28 @@ describe.skipIf(skipIntegrationTests)('a relation by floating-point columns', ()
   afterAll(() => closeAllPools());
 
   // @verifies REL-1
-  it.each([['postgres', 'DOUBLE PRECISION'], ['mysql', 'DOUBLE']] as const)('%s, %s: a row has the children of its key', (db, type) =>
+  it.each([['postgres', 'DOUBLE PRECISION']] as const)('%s, %s: a row has the children of its key', (db, type) =>
     Middleware.run(async () => {
       expect(await childrenOf(db, type, type)).toEqual([[0], [1], [2], [3]]);
     })
   );
 
   // @verifies REL-1-02
-  it.each([['postgres', 'REAL'], ['mysql', 'FLOAT']] as const)('%s, %s: a key that four bytes do not hold exactly has no children', (db, type) =>
+  it.each([['postgres', 'REAL']] as const)('%s, %s: a key that four bytes do not hold exactly has no children', (db, type) =>
     Middleware.run(async () => {
       expect(await childrenOf(db, type, type)).toEqual([[], [], [2], [3]]);
     })
   );
 
   // @verifies REL-1-03
-  it.each([['postgres', 'DOUBLE PRECISION', 'REAL'], ['mysql', 'DOUBLE', 'FLOAT']] as const)('%s, from %s to %s: a key that four bytes do not hold exactly has no children', (db, from, to) =>
+  it.each([['postgres', 'DOUBLE PRECISION', 'REAL']] as const)('%s, from %s to %s: a key that four bytes do not hold exactly has no children', (db, from, to) =>
     Middleware.run(async () => {
       expect(await childrenOf(db, from, to)).toEqual([[], [], [2], [3]]);
     })
   );
 
   // @verifies REL-1-03
-  it.each([['postgres', 'REAL', 'DOUBLE PRECISION'], ['mysql', 'FLOAT', 'DOUBLE']] as const)('%s, from %s to %s: a row has the children of the number that its key is read as', (db, from, to) =>
+  it.each([['postgres', 'REAL', 'DOUBLE PRECISION']] as const)('%s, from %s to %s: a row has the children of the number that its key is read as', (db, from, to) =>
     Middleware.run(async () => {
       expect(await childrenOf(db, from, to)).toEqual([[0], [1], [2], [3]]);
     })

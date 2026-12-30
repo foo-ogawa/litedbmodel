@@ -48,7 +48,7 @@ impl SqlFailure {
     }
 
     /// The failure of a statement on a connection the application opened ([`UserConnection`](crate::UserConnection)), by the
-    /// code the database gave it: the SQLSTATE on PostgreSQL (`"40P01"`), the error number on MySQL (`"1213"`), the name of
+    /// code the database gave it: the SQLSTATE on PostgreSQL (`"40P01"`), the name of
     /// the extended result code on SQLite (`"SQLITE_CONSTRAINT_UNIQUE"`). It has the kind that a failure of a connection of
     /// this crate has. `None`: the database gave none.
     // @implements TX-14, CONF-13

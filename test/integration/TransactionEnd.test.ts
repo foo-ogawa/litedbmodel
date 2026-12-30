@@ -11,16 +11,15 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { closeAllPools, DBModel, TransactionClosedError, type DBConfig } from '../../src';
 import { request } from '../helpers/requests';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 const DATABASE = 'scp_transaction_end_ts';
-const MYSQL: DBConfig = { ...mysqlConfig, user: process.env.TEST_MYSQL_ROOT_USER || 'root', password: process.env.TEST_MYSQL_ROOT_PASSWORD || 'testpass' };
 
 // @verifies FR-039-01, FR-039-02, FR-039-03
-describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as const)('the end of a transaction on %s', (kind) => {
+describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('the end of a transaction on %s', (kind) => {
   let dir: string;
   const config = (database: string): DBConfig =>
-    ({ sqlite: { driver: 'sqlite' as const, database: join(dir, `${database}.db`) }, postgres: { ...pgConfig, database }, mysql: { ...MYSQL, database } })[kind];
+    ({ sqlite: { driver: 'sqlite' as const, database: join(dir, `${database}.db`) }, postgres: { ...pgConfig, database } })[kind];
 
   /** The application's own connections, which are no part of the request of `DBModel`: a pool is that of its settings. */
   let Outside: typeof DBModel;
@@ -30,7 +29,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'lm-transaction-end-'));
     if (kind !== 'sqlite') {
-      const Admin = DBModel.createDBBase(config(kind === 'postgres' ? pgConfig.database : 'mysql'));
+      const Admin = DBModel.createDBBase(config(pgConfig.database));
       await request(async () => {
         await Admin.execute(`DROP DATABASE IF EXISTS ${DATABASE}${kind === 'postgres' ? ' WITH (FORCE)' : ''}`);
         await Admin.execute(`CREATE DATABASE ${DATABASE}`);

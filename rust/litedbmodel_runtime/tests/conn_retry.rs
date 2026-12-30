@@ -18,13 +18,13 @@ use litedbmodel_runtime::internal::ExecDdl;
 use litedbmodel_runtime::internal::{seam_execute, seam_run, StatementIntent};
 use litedbmodel_runtime::internal::{transaction, TxDialect};
 use litedbmodel_runtime::{
-    for_driver, with_ambient_context, ConfigDialect, ConnectionConfig, Driver, MysqlDriver,
-    PostgresDriver, TransactionOptions, Value,
+    for_driver, with_ambient_context, ConfigDialect, ConnectionConfig, Driver, PostgresDriver,
+    TransactionOptions, Value,
 };
 
 mod common;
 
-use common::{env, first_i64, MYSQL_DB};
+use common::{env, first_i64};
 
 // @implements TX-11
 const GATE: &str = "LITEDBMODEL_TX_BOUNDARY";
@@ -258,54 +258,6 @@ fn tx_retry_after_killed_pool_pg() {
         admin
             .exec_ddl(&[format!("DROP TABLE IF EXISTS {tbl}")])
             .expect("pg drop");
-    });
-}
-
-// @verifies TX-11, TX-11-01, FR-032-02
-#[test]
-fn tx_retry_after_killed_pool_mysql() {
-    common::scoped(|| {
-        common::require_live_db(GATE);
-        let (host, port) = (
-            env("TEST_MYSQL_HOST", "127.0.0.1"),
-            env("TEST_MYSQL_PORT", "3307"),
-        );
-        let cfg = |h: &str, p: u16| {
-            config(
-                ConfigDialect::Mysql,
-                h,
-                p,
-                MYSQL_DB.to_string(),
-                env("TEST_MYSQL_USER", "testuser"),
-                env("TEST_MYSQL_PASSWORD", "testpass"),
-            )
-            .resolve()
-        };
-        let admin = MysqlDriver::connect_with_config(&cfg(&host, port.parse().unwrap()))
-            .expect("mysql admin");
-        let tbl = "conn_retry_rust";
-        admin
-        .exec_ddl(&[
-            format!("DROP TABLE IF EXISTS {tbl}"),
-            format!("CREATE TABLE {tbl} (id int AUTO_INCREMENT PRIMARY KEY, label varchar(32) NOT NULL)"),
-        ])
-        .expect("mysql reset");
-        let proxy = StaleProxy::start(format!("{host}:{port}"));
-        let driver =
-            MysqlDriver::connect_with_config(&cfg("127.0.0.1", proxy.port)).expect("mysql connect");
-        tx_retry_after_killed_pool(
-            &driver,
-            &admin,
-            &proxy,
-            TxDialect::Mysql,
-            tbl,
-            "SELECT CONNECTION_ID() AS id",
-            &|id| format!("KILL {id}"),
-            &format!("INSERT INTO {tbl} (label) VALUES (?)"),
-        );
-        admin
-            .exec_ddl(&[format!("DROP TABLE IF EXISTS {tbl}")])
-            .expect("mysql drop");
     });
 }
 

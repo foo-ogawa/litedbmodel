@@ -1,9 +1,9 @@
 /**
  * The TypeScript cell of the bench of many rows. A process runs one side: what the compiler learnt of one would tell on another.
  *
- *   many.js check <postgres|mysql> <rows>                          # do the sides give the same rows
- *   many.js time <postgres|mysql> <side> <op> <rows> <set> <reps>  # typescript,<side>,<op>,<rows>,<set>,<us>,<bytes>,,<gcs>
- *   many.js peak <postgres|mysql> <side> <op> <rows>               # typescript,<side>,<op>,<rows>,<the most memory of the process, kB>
+ *   many.js check <postgres> <rows>                          # do the sides give the same rows
+ *   many.js time <postgres> <side> <op> <rows> <set> <reps>  # typescript,<side>,<op>,<rows>,<set>,<us>,<bytes>,,<gcs>
+ *   many.js peak <postgres> <side> <op> <rows>               # typescript,<side>,<op>,<rows>,<the most memory of the process, kB>
  *
  * The bytes are the growth of the heap over a call, which a collection in it makes smaller. Sides: hand, generated, dbmodel.
  */
@@ -11,10 +11,9 @@
 import { deepStrictEqual } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { PerformanceObserver } from 'node:perf_hooks';
-import mysql from 'mysql2/promise';
 import pg from 'pg';
 import { closeAllPools, DBModel, Middleware } from '../../dist/index.cjs';
-import { MYSQL_CONFIG, PG_CONFIG } from '../crosslang/ts-cell/cell.js';
+import { PG_CONFIG } from '../crosslang/ts-cell/cell.js';
 import { Rows } from './rows.js';
 
 // @implements BENCH-1
@@ -53,25 +52,18 @@ let close = (): Promise<unknown> => closeAllPools();
 
 // @implements BENCH-1
 function hand(op: 'narrow' | 'wide'): Read {
-  if (dialect === 'postgres') {
     // An int8 and a timestamp are taken as the text the server sends.
     const types = { getTypeParser: (oid: number, format?: string) => (oid === 20 || oid === 1114 ? (v: string) => v : pg.types.getTypeParser(oid as never, format as never)) };
     const pool = new pg.Pool({ ...PG_CONFIG, max: 1, types } as never);
     close = () => pool.end();
     return async (n) => (await pool.query({ name: op, text: statement(op, '$1'), values: [n] })).rows.map(OF[op]);
-  }
-  const { host, port, database, user, password } = MYSQL_CONFIG;
-  const pool = mysql.createPool({ host, port, database, user, password, connectionLimit: 1, supportBigNumbers: true, dateStrings: true });
-  close = () => pool.end();
-  return async (n) => ((await pool.execute(statement(op, '?'), [String(n)]))[0] as never[]).map(OF[op]);
 }
 
 // @implements BENCH-1
 async function side(name: string, op: 'narrow' | 'wide'): Promise<Read> {
   if (name === 'hand') return hand(op);
   if (name === 'generated') await import(`./gen/rows_${dialect}.js`);
-  const { allowPublicKeyRetrieval, ...mysqlConfig } = MYSQL_CONFIG;
-  DBModel.setConfig(dialect === 'postgres' ? PG_CONFIG : { ...mysqlConfig, mysql2: { allowPublicKeyRetrieval } });
+  DBModel.setConfig(PG_CONFIG);
   return (n) => Middleware.run(() => Rows[op](n));
 }
 

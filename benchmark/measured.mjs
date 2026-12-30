@@ -50,12 +50,6 @@ const postgres = await serverVersion(async () => {
   await client.end();
   return rows[0].server_version;
 });
-const mysql = await serverVersion(async () => {
-  const connection = await require('mysql2/promise').createConnection({ host: env.TEST_MYSQL_HOST ?? '127.0.0.1', port: Number(env.TEST_MYSQL_PORT ?? 3307), user: env.TEST_MYSQL_USER ?? 'testuser', password: env.TEST_MYSQL_PASSWORD ?? 'testpass' });
-  const [[row]] = await connection.query('SELECT VERSION() AS version');
-  await connection.end();
-  return row.version;
-});
 const sqlite = new (require('better-sqlite3'))(':memory:').prepare('SELECT sqlite_version() AS version').get().version;
 
 const before = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {};
@@ -68,13 +62,11 @@ writeFileSync(file, `${JSON.stringify({
   date: new Date().toISOString().slice(0, 10),
   sets: Number(sets),
   machine: { cpu: cpus()[0].model, cores: cpus().length, memoryGiB: Math.round(totalmem() / 2 ** 30), os: `${type()} ${release()} ${arch()}` },
-  databases: or({ postgres, mysql, sqlite }, kept.databases),
+  databases: or({ postgres, sqlite }, kept.databases),
   runtimes: or({
     node: process.versions.node,
     go: versionOf('go', ['version'], /go(\d\S*)/),
     rust: versionOf('rustc', ['--version'], /rustc (\S+)/),
-    python: versionOf('python3', ['--version'], /Python (\S+)/),
-    php: versionOf('php', ['--version'], /PHP (\S+)/),
   }, kept.runtimes),
-  libraries: Object.fromEntries(['pg', 'mysql2', 'better-sqlite3', 'kysely', 'drizzle-orm', '@prisma/client', 'typeorm'].map((name) => [name, packageVersion(name)])),
+  libraries: Object.fromEntries(['pg', 'better-sqlite3', 'kysely', 'drizzle-orm', '@prisma/client', 'typeorm'].map((name) => [name, packageVersion(name)])),
 }, null, 2)}\n`);

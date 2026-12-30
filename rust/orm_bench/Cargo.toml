@@ -35,7 +35,6 @@ default = []
 # selected at COMPILE time in `src/gen/mod.rs`, so a `--features target_postgres` binary can only ever
 # run postgres.
 target_postgres = ["livedb"]
-target_mysql = ["livedb"]
 livedb = ["litedbmodel_runtime/livedb"]
 # The bench of many rows (benchmark/many/), whose generated file is made for a run.
 many = ["livedb"]
@@ -63,7 +62,6 @@ rust_decimal = { version = "1.10.0", default-features = false, features = ["db-p
 postgres = { version = "0.19", features = ["with-serde_json-1", "with-chrono-0_4"] }
 chrono = { version = "0.4", default-features = false }
 libc = "0.2"
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "mysql"] }
 tokio = { version = "1.54.1", features = ["rt"] }
 
 [profile.release]

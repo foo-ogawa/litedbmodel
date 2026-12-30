@@ -4,7 +4,7 @@
 
 Defined in: [src/connection_routing.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/connection_routing.rs)
 
-The TLS of a PostgreSQL connection, with the fields of [`MysqlSsl`]. `ca`, `cert` and `key` are PEM.
+The TLS of a PostgreSQL connection. `ca`, `cert` and `key` are PEM.
 
 ## Implements
 

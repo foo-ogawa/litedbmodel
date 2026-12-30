@@ -1,7 +1,7 @@
 // The `#region <symbol>` blocks are shown on the API page of that symbol (`npm run docs:check`).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DBModel, closeAllPools, model, column, Values, SKIP } from 'litedbmodel';
-import { mysqlConfig, pgConfig, sqliteConfig } from '../helpers/setup';
+import {  pgConfig, sqliteConfig } from '../helpers/setup';
 
 @model('example_accounts')
 class UserModel extends DBModel {
@@ -17,7 +17,7 @@ const rows = async () => (await User.find([], { order: User.id.asc() })).map((u)
 const dialects = [
   ['sqlite', sqliteConfig, 'id INTEGER PRIMARY KEY, name TEXT, email TEXT UNIQUE, age INTEGER'],
   ['postgres', pgConfig, 'id SERIAL PRIMARY KEY, name TEXT, email TEXT UNIQUE, age INTEGER'],
-  ['mysql', mysqlConfig, 'id INT AUTO_INCREMENT PRIMARY KEY, name TEXT, email VARCHAR(255) UNIQUE, age INTEGER'],
+
 ] as const;
 
 // @verifies CRUD-1-01, CRUD-2-01, CRUD-5-01, CRUD-6-01, COND-9-01, CRUD-8-01

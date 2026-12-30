@@ -10,14 +10,14 @@ import { dirname, resolve } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { closeAllPools, DBModel, generateBehaviors, Middleware, type DBConfig } from '../../src';
 import { Code, TextKeys } from '../../conformance/text-keys';
-import { mysqlConfig, pgConfig } from '../helpers/setup';
+import { pgConfig } from '../helpers/setup';
 
 const ROOT = resolve(__dirname, '../..');
-type Dialect = 'postgres' | 'mysql' | 'sqlite';
-const CONFIG: Record<Dialect, DBConfig> = { postgres: pgConfig, mysql: mysqlConfig, sqlite: { driver: 'sqlite', database: ':memory:' } };
+type Dialect = 'postgres' | 'sqlite';
+const CONFIG: Record<Dialect, DBConfig> = { postgres: pgConfig, sqlite: { driver: 'sqlite', database: ':memory:' } };
 
 const schema = (dialect: Dialect): string[] => {
-  const kind = { postgres: 'tk_kind', mysql: "ENUM('new', 'old')", sqlite: 'TEXT' }[dialect];
+  const kind = { postgres: 'tk_kind', sqlite: 'TEXT' }[dialect];
   const columns = `code CHAR(6), kind ${kind}, name VARCHAR(20), note TEXT`;
   return [
     'DROP TABLE IF EXISTS tk_items',
@@ -40,7 +40,7 @@ const trimmed = (v: unknown): unknown => (typeof v === 'string' ? v.trimEnd() : 
 type Loaded = Record<'byCode' | 'byKind' | 'byBoth' | 'byText' | 'first' | 'firstOfBoth' | 'newItems', Promise<{ id?: bigint }[]>> & { code?: string };
 
 // @verifies REL-1-1, SQL-2, CRUD-6-01, GEN-2, RAW-2-02, FR-028-01
-describe.each(['postgres', 'mysql', 'sqlite'] as const)('text() columns (%s)', (dialect) => {
+describe.each(['postgres',  'sqlite'] as const)('text() columns (%s)', (dialect) => {
   const run = async (statements: string[]): Promise<void> => Middleware.run(async () => { for (const s of statements) await DBModel.execute(s); });
   beforeAll(async () => {
     DBModel.setConfig(CONFIG[dialect]);

@@ -20,10 +20,7 @@ const CASES: Record<Dialect, readonly (readonly [type: string, values: readonly 
     ['JSON', [`'${JSON.stringify(TEXT)}'`, `'${TEXT}'`], [TEXT, { a: 1 }]],
     ['TEXT', [`'${TEXT}'`, "'abc'"], [TEXT, 'abc']],
   ],
-  mysql: [
-    ['JSON', [`JSON_QUOTE('${TEXT}')`, `'${TEXT}'`, `'"abc"'`, "'5'"], [TEXT, { a: 1 }, 'abc', 5]],
-    ['TEXT', [`'${TEXT}'`, "'abc'"], [TEXT, 'abc']],
-  ],
+
   sqlite: [['JSON', [`'${JSON.stringify(TEXT)}'`, `'${TEXT}'`, `'"abc"'`, "'5'", "'abc'"], [TEXT, { a: 1 }, 'abc', 5, null]]],
 };
 const AT = '2026-01-02 03:04:05';

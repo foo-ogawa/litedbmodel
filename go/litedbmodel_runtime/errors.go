@@ -144,7 +144,7 @@ func checkHardLimit(limit, count int, context LimitExceededContext, model, relat
 }
 
 // Unwrap re-exposes the original wrapped driver error (Phase B / #83) so errors.As can reach a
-// concrete live-DB error type (*pgconn.PgError / *mysql.MySQLError) through the mapped SqlFailure —
+// concrete live-DB error type (*pgconn.PgError) through the mapped SqlFailure —
 // keeping isRetryableTxError's typed SQLSTATE/errno classifier LOAD-BEARING (not dead code behind the
 // string fallback). Returns nil when no driver error was wrapped.
 // @implements TX-14

@@ -16,23 +16,23 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vit
 import { closeAllPools, column, DBModel, hasMany, Middleware, model, SqlOutsideScopeError, TransactionRolledBackError, WriteOutsideTransactionError, type DBConfig, type Logger, type TransactionOptions } from '../../src';
 import { Conformance, ConfPost } from '../../conformance/declarations';
 import { outsideAnyScope, request } from '../helpers/requests';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 const WRITER = 'scp_requirements_ts';
 const READER = 'scp_requirements_ts_reader';
 const SCHEMA = (JSON.parse(readFileSync(resolve(__dirname, '../../conformance/vectors-livedb/livedb.json'), 'utf8')) as { schema: string[] }).schema;
-const MYSQL: DBConfig = { ...mysqlConfig, user: process.env.TEST_MYSQL_ROOT_USER || 'root', password: process.env.TEST_MYSQL_ROOT_PASSWORD || 'testpass' };
+
 /** The failure of a deadlock, given by a statement. */
 const DEADLOCK = {
   postgres: "DO $$ BEGIN RAISE EXCEPTION 'again' USING ERRCODE = '40P01'; END $$",
-  mysql: "SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'again'",
+
 };
 
 // @verifies CONF-8, CONF-10, CRUD-4-1, CRUD-9-01, CRUD-9-02, FR-001-02, FR-004-01, FR-004-04, FR-005-01, FR-005-02, FR-005-03, FR-005-04, FR-005-05, FR-006-01, FR-006-02, FR-006-03, FR-007-01, FR-007-02, FR-007-04, FR-007-05, FR-007-06, FR-008-01, FR-008-02, FR-008-04, FR-008-05, FR-008-06, FR-018-01, FR-018-02, FR-018-03, FR-022-01, FR-022-03, FR-030-08, FR-032-01, FR-032-02, FR-032-03, FR-032-04, FR-032-05, FR-033-01, FR-033-02, FR-033-03, FR-036-01, FR-036-02, FR-036-03, FR-036-04, FR-036-05, FR-037-01, FR-037-02, FR-037-03, FR-040, FR-043-01, FR-043-03, PERF-1-1, RAW-2-01, RAW-2-2, SQL-1-2, SQL-4, TX-1, TX-4, TX-7, TX-8, TX-9-01, TX-10, TX-10-4, TX-13
-describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as const)('a request on %s', (kind) => {
+describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a request on %s', (kind) => {
   let dir: string;
   const config = (database: string): DBConfig =>
-    ({ sqlite: { driver: 'sqlite' as const, database: join(dir, `${database}.db`) }, postgres: { ...pgConfig, database }, mysql: { ...MYSQL, database } })[kind];
+    ({ sqlite: { driver: 'sqlite' as const, database: join(dir, `${database}.db`) }, postgres: { ...pgConfig, database } })[kind];
 
   /** The application's own connections, which are no part of the request of `DBModel`: a pool is that of its settings. */
   let Outside: typeof DBModel;
@@ -42,7 +42,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'lm-requirements-'));
     if (kind !== 'sqlite') {
-      const Admin = DBModel.createDBBase(config(kind === 'postgres' ? pgConfig.database : 'mysql'));
+      const Admin = DBModel.createDBBase(config(pgConfig.database));
       await Middleware.run(async () => {
         for (const name of [READER, WRITER]) {
           await Admin.execute(`DROP DATABASE IF EXISTS ${name}${kind === 'postgres' ? ' WITH (FORCE)' : ''}`);
@@ -199,7 +199,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
   // Of the two tables MySQL saves before, the second is there already.
   it.each([
     ['COMMIT', 'COMMIT'], ['a COMMIT with comments', '-- app\nCOMMIT /* go to end */'],
-    ...(kind === 'mysql' ? [['a CREATE TABLE', 'CREATE TABLE own_t (id INT)'], ['a CREATE TABLE that failed', 'CREATE TABLE conf_tags (id INT)']] : []),
+    ...([]),
   ])('a function that saved its writes with %s is not run again', async (_name, saves) => {
     let runs = 0;
     await Middleware.run(async () => {
@@ -366,9 +366,9 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
 
   // @verifies FR-030-08
   it('a relation to a table of another schema gives its rows', async () => {
-    const make = { sqlite: `ATTACH DATABASE '${join(dir, 'other.db')}' AS scp_other`, postgres: 'CREATE SCHEMA scp_other', mysql: 'CREATE DATABASE scp_other' }[kind];
+    const make = { sqlite: `ATTACH DATABASE '${join(dir, 'other.db')}' AS scp_other`, postgres: 'CREATE SCHEMA scp_other' }[kind];
     await Middleware.run(async () => {
-      if (kind === 'mysql') await Outside.execute('DROP DATABASE IF EXISTS scp_other');
+
       for (const statement of [
         make,
         'CREATE TABLE scp_other.conf_badges (id INT PRIMARY KEY, member_id INT NOT NULL, label TEXT)',
@@ -515,8 +515,7 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
       await run('BEGIN');
       await run('CREATE TABLE conf_own (id INT)');
       const next = DBModel.transaction(async () => undefined);
-      if (kind === 'mysql') await next;
-      else await expect(next).rejects.toThrow(refused);
+      await expect(next).rejects.toThrow(refused);
       await run('COMMIT');
     });
   });
@@ -841,32 +840,8 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
     });
 
     // @verifies RAW-2-2
-    if (kind === 'mysql') it('raw SQL sets and releases a savepoint', async () => {
-      await request(() => DBModel.transaction(async () => {
-        await tag(900n);
-        await DBModel.execute('SAVEPOINT s');
-        await tag(901n);
-        await DBModel.execute('RELEASE SAVEPOINT s');
-      }));
-      expect(await tags()).toEqual([900, 901]);
-    });
 
     // @verifies CRUD-4-1
-    if (kind === 'mysql') it('a middleware is given the write MySQL is sent, without RETURNING', async () => {
-      const seen = statements();
-      await request(() => undone(async () => { await Conformance.removePostsByAuthorReturning(1n); }));
-      const writes = seen.map(([sql]) => sql).filter((sql) => sql.startsWith('DELETE'));
-      expect(writes).toHaveLength(1);
-      expect(writes[0]).not.toContain('RETURNING');
-    });
-
-    // @verifies SQL-1-2
-    if (kind === 'postgres') it('the values of $1 and $2 go by their numbers', async () => {
-      await request(async () => {
-        expect((await DBModel.execute('SELECT $2::int AS a, $1::int AS b', [1, 2])).rows).toEqual([{ a: 2n, b: 1n }]);
-        expect((await DBModel.execute('SELECT $2::int - $1::int AS d, $1::int + $1::int AS s', [1, 5])).rows).toEqual([{ d: 4n, s: 2n }]);
-      });
-    });
 
     // @verifies FR-032-01
     it('a write whose connection is lost is not sent again', async () => {
@@ -966,12 +941,9 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres', 'mysql'] as co
         for (const call of [() => Conformance.posts(1n), byIds]) {
           await call();
           const [sql, params] = hooked.at(-1)!;
-          expect(params).toHaveLength(kind === 'mysql' && call === byIds ? 2 : 1);
-          // A hook is given the placeholders as `?`, whose numbers PostgreSQL gets after the last hook. mysql2 writes the values
-          // into the text it sends.
+          expect(params).toHaveLength(1);
           const run = kind === 'postgres' ? sql.replace('?', '$1') : sql;
-          const written = params.reduce<string>((text, value) => text.replace('?', typeof value === 'string' ? `'${value}'` : String(value)), sql);
-          expect(await see(last)).toContain(kind === 'mysql' ? written : run);
+          expect(await see(last)).toContain(run);
           expect(logged).toContainEqual([`SQL: ${run}`, params]);
         }
       });

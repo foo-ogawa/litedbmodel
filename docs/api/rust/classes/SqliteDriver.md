@@ -9,7 +9,7 @@ An in-process `rusqlite` driver implementing the [`Driver`] seam.
 This is the runnable conformance seam: it binds `?` placeholders positionally, so a
 Postgres-tagged bundle's `$N` text is NOT what runs here — the exec/tx vectors run only the
 SQLite-tagged bundles (the §10 promise: same IR + input → same RESULT regardless of dialect
-text). PG/MySQL SQL-text conformance is proven on the render axis; live PG/MySQL execution is
+text). PostgreSQL SQL-text conformance is proven on the render axis; live PostgreSQL execution is
 the coordinated docker pass.
 
 ## Implements

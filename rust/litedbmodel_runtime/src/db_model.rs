@@ -56,7 +56,7 @@ pub struct DBConfig {
     pub keep_alive_initial_delay_millis: Option<u64>,
     /// TLS settings of a PostgreSQL connection. On another database, `postgres.ssl` fails `set_config`.
     pub postgres: Option<PostgresOptions>,
-    /// Connections kept open at least (MySQL; the PostgreSQL pool has no such floor).
+    /// Minimum pool size. The PostgreSQL pool does not apply this option.
     pub min_pool: Option<u32>,
     /// PostgreSQL `search_path` of every connection (ignored by the other drivers).
     pub search_path: Option<String>,

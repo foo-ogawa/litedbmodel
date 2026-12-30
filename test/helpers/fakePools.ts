@@ -6,7 +6,7 @@
  */
 
 import { EventEmitter } from 'node:events';
-import { vi, type Mock } from 'vitest';
+import { type Mock } from 'vitest';
 
 type QueryMock = Mock<(...args: never[]) => unknown>;
 
@@ -24,18 +24,6 @@ export function fakePgPool(query: QueryMock): { query: QueryMock; connect: () =>
 }
 
 /** A mysql2 `Pool` stand-in: `query(sql, values)` and `getConnection()` → a connection on the same mock. */
-export function fakeMysqlPool(query: QueryMock): { query: QueryMock; getConnection: () => Promise<unknown>; destroyed: () => number } {
-  let destroyed = 0;
-  return {
-    query,
-    getConnection: async () => ({
-      query,
-      release: vi.fn(),
-      destroy: () => { destroyed++; },
-    }),
-    destroyed: () => destroyed,
-  };
-}
 
 /** The SQL text of each call of a pg / mysql2 `query` mock (pg passes `{ text }` for a prepared statement, mysql2 `{ sql }` for a read). */
 export function sentSql(query: QueryMock): string[] {

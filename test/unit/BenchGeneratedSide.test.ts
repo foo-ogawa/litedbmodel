@@ -60,24 +60,6 @@ const SIDES: Readonly<Record<string, Side>> = {
     loads: /^\s*(?:pub )?(?:use|mod|extern crate) ([^;]+);/gm,
     generated: /crate::behaviors|^gen/,
   },
-  python: {
-    files: ['python/orm_bench/main.py', 'python/orm_bench/behaviors_postgres.py', 'python/orm_bench_layers/gen.py', 'python/orm_bench_layers/flat.py', 'python/orm_bench_layers/replay.py'],
-    loads: /^\s*((?:from|import) .+)$/gm,
-    generated: /behaviors_postgres/,
-  },
-  php: {
-    files: [
-      'php/orm_bench/main.php',
-      'php/orm_bench/OrmBench.php',
-      'php/orm_bench/behaviors_postgres.php',
-      'php/orm_bench_layers/gen.php',
-      'php/orm_bench_layers/flat.php',
-      'php/orm_bench_layers/leaves.php',
-      'php/orm_bench_layers/replay.php',
-    ],
-    loads: /(?:^use|\brequire(?:_once)?|\binclude(?:_once)?)\s+([^;]+);/gm,
-    generated: /behaviors_/,
-  },
 };
 
 /** The hand-written cells: `mode-sdk`, `orm_bench_sdk`, `lm_orm`, and the `hand` files of the layered bench. */

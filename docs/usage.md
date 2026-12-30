@@ -469,7 +469,7 @@ async function search(text: string, minAge: bigint, statuses: string[]) {
     alive: names(await Member.find([sql`${Member.deleted_at} IS NULL`])),
     // Values written in the template become parameters
     older: names(await Member.find([sql`${Member.age} > ${minAge}`])),
-    // LIKE on text that may contain % or _ (the escape character as a value works on all three databases)
+    // LIKE on text that may contain % or _ (the escape character as a value works on both databases)
     contains: names(await Member.find([[sql`${Member.name} LIKE ? ESCAPE ?`, [Member.makeLikeString(text), '\\']]])),
   };
 }

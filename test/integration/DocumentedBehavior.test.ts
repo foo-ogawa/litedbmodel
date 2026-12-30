@@ -11,13 +11,12 @@ import { Client } from 'pg';
 import { DBModel, model, column, sql } from '../../src';
 import { closeAllPools } from '../../src/DBHandler';
 import type { PostgresDriver } from '../../src/drivers/postgres';
-import { pgConfig, mysqlConfig, sqliteConfig } from '../helpers/setup';
+import { pgConfig, sqliteConfig } from '../helpers/setup';
 import { request } from '../helpers/requests';
 
 const DIALECTS = [
   { name: 'sqlite', config: sqliteConfig, serial: 'INTEGER PRIMARY KEY', double: 'DOUBLE', toBigint: 'INTEGER' },
   { name: 'postgres', config: pgConfig, serial: 'SERIAL PRIMARY KEY', double: 'DOUBLE PRECISION', toBigint: 'BIGINT' },
-  { name: 'mysql', config: mysqlConfig, serial: 'INT AUTO_INCREMENT PRIMARY KEY', double: 'DOUBLE', toBigint: 'SIGNED' },
 ] as const;
 
 const ITEMS = 'docb_items';
@@ -175,7 +174,7 @@ describe.each(DIALECTS)('documented behavior ($name)', ({ name, config, serial, 
     // @verifies GEN-12
     it('reads a TIME column as a string in the form of the database', async () => {
       // A TIME of MySQL is a span, which may be negative and pass a day.
-      const second = name === 'mysql' ? '-26:00:01' : '23:59:59';
+      const second = '23:59:59';
       await Base.execute(`DROP TABLE IF EXISTS ${SHIFTS}`);
       await Base.execute(`CREATE TABLE ${SHIFTS} (id INTEGER PRIMARY KEY, part TIME(2), whole TIME)`);
       try {

@@ -6,7 +6,7 @@
 import 'reflect-metadata';
 import { describe, it, expect } from 'vitest';
 import { DBModel } from '../../src';
-import { getMysqlBase, getPgBase } from '../helpers/setup';
+import { getPgBase } from '../helpers/setup';
 
 /** Wait until `done` holds, at most `ms` milliseconds. */
 async function eventually(done: () => Promise<boolean>, ms = 5000): Promise<boolean> {
@@ -21,7 +21,6 @@ async function eventually(done: () => Promise<boolean>, ms = 5000): Promise<bool
 // @verifies TX-7-2
 describe.each([
   { db: 'PostgreSQL', base: getPgBase, id: 'SELECT pg_backend_pid() AS id', alive: 'SELECT 1 FROM pg_stat_activity WHERE pid = ?' },
-  { db: 'MySQL', base: getMysqlBase, id: 'SELECT CONNECTION_ID() AS id', alive: 'SELECT 1 FROM information_schema.PROCESSLIST WHERE ID = ?' },
 ])('release(error) of an acquired connection inside a request scope ($db)', ({ base, id, alive }) => {
   // @verifies TX-7-2
   it('destroys the connection: the request\'s next statement runs on a new connection, and the old one is not pooled', async () => {

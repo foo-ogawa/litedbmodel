@@ -94,8 +94,8 @@ OWN named connection ([`ExecutionContext::with_connection_name`]), or the defaul
 none. WITHOUT a routing config (base ctx) ⇒ the single primary driver (byte-identical Phase A/B).
 Loud on an unregistered connection name.
 
-The name comes off the CTX and nowhere else — the same single channel go's `acquireTxConnection`
-and python's `begin_tx` read. It used to be a parameter, which the covered plane's boundary
+The name comes off the CTX and nowhere else — the same single channel go's `acquireTxConnection` reads.
+It used to be a parameter, which the covered plane's boundary
 ([`crate::leaves::with_ambient_transaction`]) had no way to supply: `with_transaction_decided`
 passed `None` and every covered transaction opened on the DEFAULT connection's writer (#217, the
 rust half of go's #215).
@@ -124,7 +124,7 @@ writer/read-only markers.
 This is the channel a transaction's target rides on, because a transaction has no statement to
 carry it: a STATEMENT names its DB in its own [`StatementIntent`], and the covered plane's
 boundary [`crate::leaves::with_ambient_transaction`] takes only a body. The go analogue is
-`WithConnectionName`, the python one `with_connection_name`.
+`WithConnectionName`.
 
 Inside a transaction it is a ctx of the transaction already open on that database, or, when there is none, one
 outside any, whose transaction is its own.

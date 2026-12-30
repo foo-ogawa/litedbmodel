@@ -7,10 +7,10 @@
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DBModel, dbIn, model, column, parentRef, sql } from '../../src';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 /** A statement is built another way while a middleware is registered. */
-const WAYS = [['postgres', false], ['postgres', true], ['mysql', false], ['mysql', true]] as const;
+const WAYS = [['postgres', false], ['postgres', true]] as const;
 let statements = 0;
 const Count = DBModel.createMiddleware({
   execute: async function (next, sql, params) {
@@ -24,7 +24,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('a list for one value on %s, wi
   beforeAll(() => { if (middleware) remove = DBModel.use(Count); });
   afterAll(() => remove());
 
-  const Base = DBModel.createDBBase(kind === 'postgres' ? pgConfig : mysqlConfig);
+  const Base = DBModel.createDBBase(pgConfig);
   const [ITEMS, SEATS] = [`list_items_${process.pid}`, `list_seats_${process.pid}`];
 
   @model(ITEMS)
@@ -116,7 +116,6 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('a list for one value on %s, wi
     await Base.transaction(() => Item.createMany([[[Item.id, 11n], [Item.marks, [1, 7]]], [[Item.id, 12n], [Item.marks, [2, 7]]], [[Item.id, 13n], [Item.marks, [3, 7]]]]));
     const found = async (condition: unknown) => (await Item.find([condition] as never, { order: Item.id.asc() })).map((row) => Number(row.id));
     if (kind === 'postgres') expect([await found([Item.marks, [[1, 7], [3, 7]]]), await found([sql`${Item.marks} = ?`, [[2, 7]]])]).toEqual([[11, 13], [12]]);
-    else await expect(found([Item.marks, [[1, 7], [3, 7]]])).rejects.toThrow("on mysql (in 'marks')");
     for (const one of [[Item.marks, [1, 7]], [sql`${Item.marks} = ?`, [1, 7]]]) await expect(found(one)).rejects.toThrow("(in 'marks')");
   });
 

@@ -47,17 +47,13 @@ use litedbmodel_runtime::internal::WireValue;
 use litedbmodel_runtime::internal::{seam_execute, seam_run, StatementIntent};
 use litedbmodel_runtime::internal::{transaction, TxDialect};
 use litedbmodel_runtime::{
-    create_middleware, for_driver, raw_execute, use_middleware, with_ambient_context,
-    with_middleware_scope, Driver, ExecutionContext, MysqlDriver, PostgresDriver,
-    TransactionOptions,
+    create_middleware, for_driver, use_middleware, with_ambient_context, with_middleware_scope,
+    Driver, ExecutionContext, PostgresDriver, TransactionOptions,
 };
 
 mod common;
 
-use common::{
-    first_i64, mysql_probe_url, mysql_url, observer, open_tx_count, pg_conn_string, MYSQL_OPEN_TX,
-    PG_OPEN_TX,
-};
+use common::{first_i64, observer, open_tx_count, pg_conn_string, PG_OPEN_TX};
 
 /// The gate this suite runs behind (declared in `livedb-gates.env`).
 // @implements TX-10
@@ -224,75 +220,6 @@ fn one_transaction_owns_one_connection_pg() {
             &probe,
             PG_OPEN_TX,
         );
-    });
-}
-
-// @verifies TX-10, FR-007-01
-#[test]
-fn one_transaction_owns_one_connection_mysql() {
-    common::scoped(|| {
-        common::require_live_db(GATE);
-
-        let setup = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-        setup
-            .exec_ddl(&[
-                format!("DROP TABLE IF EXISTS {TBL}"),
-                format!("CREATE TABLE {TBL} (id INT PRIMARY KEY, val INT NOT NULL)"),
-            ])
-            .expect("mysql reset");
-
-        let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-        let probe_driver = MysqlDriver::connect(&mysql_probe_url()).expect("mysql connect");
-        let probe = for_driver(&probe_driver);
-
-        one_transaction_owns_one_connection(
-            &driver,
-            &|| driver.total_connections(),
-            TxDialect::Mysql,
-            TBL,
-            &probe,
-            MYSQL_OPEN_TX,
-        );
-    });
-}
-
-/// What follows a savepoint can be undone alone, and the rest of the transaction is saved.
-// @verifies RAW-2-2
-#[test]
-fn raw_execute_takes_savepoints_mysql() {
-    common::scoped(|| {
-        common::require_live_db(GATE);
-
-        let driver = MysqlDriver::connect(&mysql_url()).expect("mysql connect");
-        driver
-            .exec_ddl(&[
-                "DROP TABLE IF EXISTS savepoints_rust".to_string(),
-                "CREATE TABLE savepoints_rust (id INT PRIMARY KEY)".to_string(),
-            ])
-            .expect("mysql reset");
-        let ctx = for_driver(&driver);
-        let insert = |id: u32| format!("INSERT INTO savepoints_rust (id) VALUES ({id})");
-        transaction(
-            &ctx,
-            TxDialect::Mysql,
-            &TransactionOptions::default(),
-            |tx| {
-                raw_execute(tx, &insert(1), &[], true)?;
-                raw_execute(tx, "SAVEPOINT s", &[], true)?;
-                raw_execute(tx, &insert(2), &[], true)?;
-                raw_execute(tx, "ROLLBACK TO SAVEPOINT s", &[], true)?;
-                raw_execute(tx, "RELEASE SAVEPOINT s", &[], true)?;
-                // It is one statement: a text of two runs neither.
-                let two = "SAVEPOINT t; DELETE FROM savepoints_rust";
-                assert!(raw_execute(tx, two, &[], true).is_err());
-                raw_execute(tx, &insert(3), &[], true).map(|_| ())
-            },
-        )
-        .expect("the transaction commits");
-
-        let sum = "SELECT CAST(COUNT(*) * 100 + SUM(id) AS SIGNED) AS n FROM savepoints_rust";
-        let rows = driver.prepare(sum).all(&[]).expect("rows");
-        assert_eq!(first_i64(&rows), 204, "the rows 1 and 3");
     });
 }
 

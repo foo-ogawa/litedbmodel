@@ -1,7 +1,7 @@
 // The `#region <symbol>` blocks are shown on the API page of that symbol (`npm run docs:check`).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DBModel, closeAllPools, formatLocalDate, model, column } from 'litedbmodel';
-import { mysqlConfig, pgConfig, sqliteConfig } from '../helpers/setup';
+import {  pgConfig, sqliteConfig } from '../helpers/setup';
 
 // #region model date-columns
 // Declare a date-only column with date(), which takes the text of a day, and a point in time with datetime(); both read back as strings
@@ -23,7 +23,7 @@ async function save(createdAt: Date, heldOn: Date) {
 const dialects = [
   ['sqlite', sqliteConfig, 'id INTEGER PRIMARY KEY, created_at TEXT, held_on TEXT'],
   ['postgres', pgConfig, 'id BIGINT PRIMARY KEY, created_at TIMESTAMPTZ, held_on DATE'],
-  ['mysql', mysqlConfig, 'id BIGINT PRIMARY KEY, created_at DATETIME, held_on DATE'],
+
 ] as const;
 
 // @verifies COL-3-02, COL-2-01

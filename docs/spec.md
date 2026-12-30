@@ -155,7 +155,6 @@ Verified by:
 - `test/integration/DatetimeArrays.test.ts`
 - `test/integration/DeclaredTypeContract.test.ts`
 - `test/integration/LeafValues.test.ts`
-- `test/integration/Mysql.test.ts`
 - `test/integration/PgValues.test.ts`
 - `test/integration/PhaseF2ReadContract.test.ts`
 - `test/integration/Postgres.test.ts`
@@ -189,16 +188,10 @@ Verified by:
 - `rust/litedbmodel_runtime/tests/large_floats_sqlite.rs`
 - `test/integration/BatchSameAsAlone.test.ts`
 - `test/integration/BoundColumns.test.ts`
-- `test/integration/DecimalKeys.test.ts`
 - `test/integration/ListsInOr.test.ts`
 - `test/integration/LostValues.test.ts`
-- `test/integration/MysqlListsAsOne.test.ts`
-- `test/integration/MysqlNumbers.test.ts`
-- `test/integration/MysqlTupleList.test.ts`
-- `test/integration/MysqlUnknownColumn.test.ts`
 - `test/integration/NamedLists.test.ts`
 - `test/unit/SqliteStatements.test.ts`
-- `test/unit/ValueLists.test.ts`
 - `test/integration/DeclaredTypeContract.test.ts`
 - `test/integration/PgValues.test.ts`
 - `test/scp/coverage-outtype.test.ts`
@@ -281,21 +274,18 @@ Applies to: ts, go, rust · postgresql, sqlite
 Verified by:
 
 - `go/litedbmodel_runtime/leaf_transport_db_test.go`
-- `go/litedbmodel_runtime/mysql_bit_livedb_test.go`
 - `go/litedbmodel_runtime/pg_bit_livedb_test.go`
 - `go/litedbmodel_runtime/query_test.go`
 - `go/litedbmodel_runtime/sqldb_livedb_test.go`
 - `go/litedbmodel_runtime/sqldb_test.go`
 - `rust/litedbmodel_runtime/src/livedb.rs`
 - `rust/litedbmodel_runtime/tests/cell_values.rs`
-- `rust/litedbmodel_runtime/tests/mysql_bit.rs`
 - `rust/litedbmodel_runtime/tests/pg_bit.rs`
 - `rust/litedbmodel_runtime/tests/read_leaves.rs`
 - `rust/litedbmodel_runtime/tests/temporal_text.rs`
 - `test/integration/BoundJson.test.ts`
 - `test/integration/DatetimeArrays.test.ts`
 - `test/integration/DatetimeTimezone.test.ts`
-- `test/integration/MysqlBit.test.ts`
 - `test/integration/PostgresBit.test.ts`
 - `test/integration/SkipPattern.test.ts`
 - `test/integration/ValueKeys.test.ts`
@@ -318,7 +308,6 @@ Applies to: ts, go, rust · postgresql, sqlite
 Verified by:
 
 - `go/conformance/gen/sqlite/nullable_write_test.go`
-- `rust/litedbmodel_runtime/tests/mysql_decode.rs`
 - `rust/litedbmodel_runtime/tests/select_star.rs`
 - `test/integration/ArrayColumns.test.ts`
 - `test/integration/BoundLists.test.ts`
@@ -420,7 +409,6 @@ Verified by:
 - `test/unit/OperandGrouping.test.ts`
 - `test/unit/PageCountInjection.test.ts`
 - `test/unit/SqlFragment.test.ts`
-- `test/integration/Mysql.test.ts`
 - `test/integration/Postgres.test.ts`
 - `test/integration/Sqlite.test.ts`
 - `test/scp/conformance-documented.test.ts`
@@ -565,7 +553,6 @@ Applies to: ts, go, rust · postgresql, sqlite
 
 Verified by:
 
-- `go/litedbmodel_runtime/value_lists_test.go`
 - `rust/litedbmodel_runtime/src/sql_render.rs`
 - `test/integration/ColumnConditions.test.ts`
 - `test/integration/JoinedColumns.test.ts`
@@ -575,7 +562,6 @@ Verified by:
 - `test/scp/conformance-documented.test.ts`
 - `test/scp/makesql-golden.test.ts`
 - `test/unit/Column.test.ts`
-- `test/unit/ValueLists.test.ts`
 - `conformance/livedb-run.ts`
 - `test/scp/conformance-vectors.test.ts`
 
@@ -653,12 +639,9 @@ Verified by:
 - `conformance/livedb-run.ts`
 - `test/integration/DateColumns.test.ts`
 - `test/integration/JoinedColumns.test.ts`
-- `test/integration/MysqlListOfTimes.test.ts`
-- `test/integration/MysqlUnknownColumn.test.ts`
 - `test/integration/ValuesOneByOne.test.ts`
 - `test/scp/conformance-documented.test.ts`
 - `test/scp/conformance-vectors.test.ts`
-- `test/unit/ValueLists.test.ts`
 
 ## CONF-1 — Selecting the database
 
@@ -813,15 +796,12 @@ Verified by:
 - `go/litedbmodel_runtime/connection_routing_livedb_test.go`
 - `go/litedbmodel_runtime/connection_routing_test.go`
 - `go/litedbmodel_runtime/connection_settings_livedb_test.go`
-- `go/litedbmodel_runtime/mysql_tls_livedb_test.go`
 - `rust/litedbmodel_runtime/src/connection_routing.rs`
 - `rust/litedbmodel_runtime/src/db_model.rs`
 - `rust/litedbmodel_runtime/src/livedb.rs`
 - `rust/litedbmodel_runtime/tests/connection_routing.rs`
 - `rust/litedbmodel_runtime/tests/connection_settings.rs`
-- `rust/litedbmodel_runtime/tests/mysql_tls.rs`
 - `rust/litedbmodel_runtime/tests/sqlite_overlap.rs`
-- `rust/livedb_runner/tests/broken_connections.rs`
 - `rust/livedb_runner/tests/request_requirements.rs`
 - `test/integration/ConcurrentRequests.test.ts`
 - `test/integration/ConnectionRouting.test.ts`
@@ -855,7 +835,6 @@ Applies to: ts, go, rust · postgresql, sqlite
 Verified by:
 
 - `go/conformance/livedb/requirements_test.go`
-- `go/litedbmodel_runtime/connection_routing_livedb_test.go`
 - `go/litedbmodel_runtime/sqlite_open_test.go`
 - `rust/livedb_runner/tests/request_requirements.rs`
 - `test/integration/ReadmeConformance.test.ts`
@@ -882,10 +861,6 @@ Verified by:
 The environment variable `LITEDBMODEL_ACQUIRE_TIMEOUT_SECS` overrides the wait for a connection of the Rust runtime for the test runner; it is not a setting of the application and is not documented for it.
 
 Applies to: rust · postgresql
-
-Verified by:
-
-- `rust/litedbmodel_runtime/tests/acquire_timeout.rs`
 
 ## CONF-13 — A connection opened by the application
 
@@ -927,7 +902,6 @@ Verified by:
 - `test/scp/makesql-golden.test.ts`
 - `test/examples/api-crud.test.ts`
 - `test/examples/api-quickstart.test.ts`
-- `test/integration/Mysql.test.ts`
 - `test/integration/PhaseF2ReadContract.test.ts`
 - `test/integration/PkeyResult.test.ts`
 - `test/integration/Postgres.test.ts`
@@ -935,7 +909,6 @@ Verified by:
 - `test/integration/Sqlite.test.ts`
 - `test/scp/conformance-documented.test.ts`
 - `test/integration/FindByIdOptions.test.ts`
-- `test/integration/RowLocks.test.ts`
 
 ## CRUD-2 — What a write returns
 
@@ -965,13 +938,9 @@ Applies to: ts, go, rust · postgresql, sqlite
 Verified by:
 
 - `conformance/livedb-run.ts`
-- `go/litedbmodel_runtime/mysql_returning_livedb_test.go`
-- `test/integration/Mysql.test.ts`
 - `test/integration/PkeyResult.test.ts`
 - `test/integration/ScpDialect.test.ts`
 - `test/scp/conformance-vectors.test.ts`
-- `rust/litedbmodel_runtime/tests/mysql_returning.rs`
-- `test/integration/MysqlReturning.test.ts`
 
 ## CRUD-5 — Insert or ignore, insert or update
 
@@ -986,17 +955,14 @@ Verified by:
 - `go/conformance/livedb/large_volume_test.go`
 - `rust/litedbmodel_runtime/tests/large_volume.rs`
 - `rust/litedbmodel_runtime/tests/large_volume_sqlite.rs`
-- `rust/litedbmodel_runtime/tests/mysql_returning.rs`
 - `test/integration/BatchValues.test.ts`
 - `test/integration/DocumentedBehavior.test.ts`
 - `test/integration/LargeVolume.test.ts`
-- `test/integration/MysqlReturning.test.ts`
 - `test/integration/ValuesOneByOne.test.ts`
 - `test/scp/decorator-adapter.test.ts`
 - `test/scp/makesql-golden.test.ts`
 - `conformance/livedb-run.ts`
 - `test/examples/api-crud.test.ts`
-- `test/integration/Mysql.test.ts`
 - `test/integration/Postgres.test.ts`
 - `test/integration/Sqlite.test.ts`
 - `test/scp/conformance-documented.test.ts`
@@ -1020,7 +986,6 @@ Verified by:
 - `test/integration/BatchValues.test.ts`
 - `test/integration/LargeVolume.test.ts`
 - `test/integration/LostValues.test.ts`
-- `test/integration/MysqlNumbers.test.ts`
 - `test/integration/UndefinedValues.test.ts`
 - `test/integration/ValuesOneByOne.test.ts`
 - `test/scp/decorator-adapter.test.ts`
@@ -1415,7 +1380,6 @@ Verified by:
 - `go/litedbmodel_runtime/sqldb_test.go`
 - `rust/litedbmodel_runtime/src/cast.rs`
 - `rust/litedbmodel_runtime/tests/cell_values.rs`
-- `rust/litedbmodel_runtime/tests/mysql_decode.rs`
 - `rust/litedbmodel_runtime/tests/passthrough.rs`
 - `rust/litedbmodel_runtime/tests/passthrough_sqlite.rs`
 - `rust/litedbmodel_runtime/tests/temporal_text.rs`
@@ -1494,14 +1458,12 @@ Verified by:
 - `go/litedbmodel_runtime/method_values_test.go`
 - `go/litedbmodel_runtime/middleware_livedb_test.go`
 - `go/litedbmodel_runtime/middleware_test.go`
-- `go/litedbmodel_runtime/mysql_returning_livedb_test.go`
 - `rust/litedbmodel_runtime/src/exec_context.rs`
 - `rust/litedbmodel_runtime/src/middleware.rs`
 - `rust/litedbmodel_runtime/tests/generated_hooks.rs`
 - `rust/litedbmodel_runtime/tests/livedb_middleware.rs`
 - `rust/litedbmodel_runtime/tests/method_values.rs`
 - `rust/litedbmodel_runtime/tests/middleware_off.rs`
-- `rust/litedbmodel_runtime/tests/mysql_returning.rs`
 - `rust/livedb_runner/src/imp/hooks.rs`
 - `test/scp/hooked.test.ts`
 - `test/scp/value-places.test.ts`
@@ -1690,7 +1652,6 @@ Verified by:
 - `test/unit/WithWriterScpRoute.test.ts`
 - `go/conformance/livedb/requirements_test.go`
 - `go/litedbmodel_runtime/in_transaction_test.go`
-- `go/litedbmodel_runtime/named_db_dialect_livedb_test.go`
 - `go/litedbmodel_runtime/nested_databases_test.go`
 - `rust/litedbmodel_runtime/tests/connection_routing.rs`
 - `rust/litedbmodel_runtime/tests/in_transaction.rs`
@@ -1892,7 +1853,6 @@ Applies to: go · postgresql, sqlite
 Verified by:
 
 - `go/litedbmodel_runtime/leaf_transport_db_test.go`
-- `go/litedbmodel_runtime/mysql_stmts_livedb_test.go`
 - `go/litedbmodel_runtime/sqlite_conn_test.go`
 - `go/litedbmodel_runtime/sqlite_open_test.go`
 - `go/litedbmodel_runtime/tx_boundary_test.go`
@@ -2021,13 +1981,10 @@ Applies to: ts, go, rust · postgresql, sqlite
 Verified by:
 
 - `go/litedbmodel_runtime/method_values_test.go`
-- `go/litedbmodel_runtime/mysql_stmts_livedb_test.go`
 - `rust/litedbmodel_runtime/src/middleware.rs`
 - `rust/litedbmodel_runtime/tests/read_leaves.rs`
-- `test/integration/Mysql.test.ts`
 - `test/unit/SqlFragment.test.ts`
 - `go/conformance/livedb/requirements_test.go`
-- `go/litedbmodel_runtime/connection_routing_livedb_test.go`
 - `go/litedbmodel_runtime/middleware_test.go`
 - `rust/livedb_runner/tests/request_requirements.rs`
 - `test/examples/api-values.test.ts`
@@ -2090,7 +2047,6 @@ Verified by:
 - `test/scp/lower.test.ts`
 - `test/unit/DateRelationKey.test.ts`
 - `test/unit/KeyForms.test.ts`
-- `test/unit/ValueLists.test.ts`
 - `conformance/livedb-run.ts`
 - `test/integration/EmitterEndToEnd.test.ts`
 - `test/integration/LazyRelation.test.ts`
@@ -2309,7 +2265,6 @@ Verified by:
 - `go/litedbmodel_runtime/connection_routing_livedb_test.go`
 - `go/litedbmodel_runtime/connection_routing_test.go`
 - `go/litedbmodel_runtime/leaf_transport_db_test.go`
-- `go/litedbmodel_runtime/mysql_stmts_livedb_test.go`
 - `go/litedbmodel_runtime/tx_boundary_test.go`
 - `rust/litedbmodel_runtime/src/leaves.rs`
 - `rust/litedbmodel_runtime/src/livedb.rs`
@@ -2604,13 +2559,10 @@ Verified by:
 - `conformance/livedb-run.ts`
 - `go/conformance/gen/text_keys/text_keys_test.go`
 - `go/conformance/livedb/large_volume_test.go`
-- `go/litedbmodel_runtime/decimal_list_test.go`
 - `go/litedbmodel_runtime/empty_list_livedb_test.go`
 - `go/litedbmodel_runtime/leaf_transport_test.go`
 - `go/litedbmodel_runtime/list_floats_test.go`
-- `go/litedbmodel_runtime/mysql_numbers_livedb_test.go`
 - `go/litedbmodel_runtime/sqldb_test.go`
-- `go/litedbmodel_runtime/value_lists_test.go`
 - `rust/litedbmodel_runtime/src/livedb.rs`
 - `rust/litedbmodel_runtime/src/sql_render.rs`
 - `rust/litedbmodel_runtime/src/value_codec.rs`
@@ -2619,7 +2571,6 @@ Verified by:
 - `rust/litedbmodel_runtime/tests/large_floats_sqlite.rs`
 - `rust/litedbmodel_runtime/tests/large_volume.rs`
 - `rust/litedbmodel_runtime/tests/large_volume_sqlite.rs`
-- `rust/litedbmodel_runtime/tests/mysql_numbers.rs`
 - `rust/litedbmodel_runtime/tests/text_keys.rs`
 - `test/integration/ArrayColumns.test.ts`
 - `test/integration/BatchSameAsAlone.test.ts`
@@ -2627,7 +2578,6 @@ Verified by:
 - `test/integration/BytesRelation.test.ts`
 - `test/integration/BytesWritten.test.ts`
 - `test/integration/DatetimeTimezone.test.ts`
-- `test/integration/DecimalKeys.test.ts`
 - `test/integration/EmitterEndToEnd.test.ts`
 - `test/integration/EmptyLists.test.ts`
 - `test/integration/InnerNames.test.ts`
@@ -2637,12 +2587,6 @@ Verified by:
 - `test/integration/Lists.test.ts`
 - `test/integration/ListsInOr.test.ts`
 - `test/integration/LostValues.test.ts`
-- `test/integration/MysqlBatchNumbers.test.ts`
-- `test/integration/MysqlListOfTimes.test.ts`
-- `test/integration/MysqlListsAsOne.test.ts`
-- `test/integration/MysqlNumbers.test.ts`
-- `test/integration/MysqlTupleList.test.ts`
-- `test/integration/MysqlUnknownColumn.test.ts`
 - `test/integration/NamedLists.test.ts`
 - `test/integration/PgValues.test.ts`
 - `test/integration/QueryModelKeys.test.ts`
@@ -2662,7 +2606,6 @@ Verified by:
 - `test/scp/makesql-golden.test.ts`
 - `test/unit/LiteralHelperEncoding.test.ts`
 - `test/unit/UuidCast.test.ts`
-- `test/unit/ValueLists.test.ts`
 
 From `test/scp/json-array-parity.test.ts`:
 
@@ -2918,7 +2861,6 @@ Applies to: ts, go, rust · postgresql, sqlite
 Verified by:
 
 - `go/conformance/livedb/requirements_test.go`
-- `go/litedbmodel_runtime/mysql_delete_returning_connection_test.go`
 - `go/litedbmodel_runtime/tx_boundary_test.go`
 - `go/litedbmodel_runtime/tx_control_middleware_test.go`
 - `rust/litedbmodel_runtime/src/leaves.rs`
@@ -2927,7 +2869,6 @@ Verified by:
 - `rust/livedb_runner/tests/request_requirements.rs`
 - `test/integration/RequestRequirements.test.ts`
 - `test/integration/TransactionControlHooks.test.ts`
-- `test/unit/MysqlDeleteReturningConnection.test.ts`
 - `test/unit/RequestConnections.test.ts` — drops the request\'s connection after a failed BEGIN; the next statement takes a new one
 - `test/unit/ScpTransactionSafety.test.ts` — releases (destroys) the connection when BEGIN fails
 - `go/litedbmodel_runtime/connection_routing_test.go`
@@ -2958,7 +2899,6 @@ Applies to: ts, go, rust · postgresql
 Verified by:
 
 - `go/litedbmodel_runtime/conn_retry_livedb_test.go`
-- `go/litedbmodel_runtime/mysql_delete_returning_connection_test.go`
 - `rust/litedbmodel_runtime/tests/conn_retry.rs`
 - `test/unit/ScpTransactionSafety.test.ts`
 - `test/unit/ScpTransactionSafety.test.ts` — does not crash on client "error" while leased and destroys the connection on release
@@ -3004,7 +2944,6 @@ Verified by:
 - `rust/litedbmodel_runtime/tests/connection_routing.rs`
 - `test/unit/ScpTransactionSafety.test.ts` — pg: DBConfig.queryTimeout (seconds) reaches the pg Pool as statement_timeout (ms); no per-statement SET/RESET
 - `test/unit/ScpTransactionSafety.test.ts` — pg: unspecified (and 0) queryTimeout is 30 seconds like the v1 driver
-- `test/unit/ScpTransactionSafety.test.ts` — mysql via DBModel: unspecified/0 queryTimeout sends no max_execution_time; an explicit value is applied
 - `test/unit/TransactionSafety.test.ts` — passes the query timeout as statement_timeout to the pg Pool
 - `test/integration/ConnectionRouting.test.ts`
 - `test/unit/ScpTransactionSafety.test.ts`
@@ -3024,11 +2963,6 @@ it('[TX-6] pg: unspecified (and 0) queryTimeout is 30 seconds like the v1 driver
   expect((await viaDbModelPg({ queryTimeout: 0 })).poolStatementTimeout).toBe(30000);
 });
 
-it('[TX-6] mysql via DBModel: unspecified/0 queryTimeout sends no max_execution_time; an explicit value is applied', async () => {
-  expect(await viaDbModelMysql({})).toEqual([]);
-  expect(await viaDbModelMysql({ queryTimeout: 0 })).toEqual([]);
-  expect(await viaDbModelMysql({ queryTimeout: 7 })).toEqual(['SET SESSION max_execution_time = 7000']);
-});
 ```
 
 ## TX-6-1 — The statement timeout on SQLite
@@ -3131,7 +3065,6 @@ Verified by:
 - `go/litedbmodel_runtime/middleware_test.go`
 - `go/litedbmodel_runtime/tx_boundary_test.go`
 - `rust/litedbmodel_runtime/tests/lost_connection.rs`
-- `rust/livedb_runner/tests/broken_connections.rs`
 - `rust/livedb_runner/tests/request_requirements.rs`
 - `test/integration/ConnectionErrorRetry.test.ts`
 - `test/integration/RequestRequirements.test.ts`
@@ -3425,10 +3358,6 @@ Verified by:
 A pooled connection on which a statement outside a transaction failed with a connection error or was interrupted is discarded, not returned to the pool; after a SQL error (a constraint violation, a syntax error, a statement timeout) the connection is returned to the pool and used again. A connection that broke while nobody used it is not the one a request runs on: another one takes its place. TypeScript, Go and Rust on PostgreSQL find it before they use it, and send nothing for that.
 
 Applies to: ts, go, rust · postgresql
-
-Verified by:
-
-- `rust/livedb_runner/tests/broken_connections.rs`
 
 ## TYPE-1 — Generated types come from the SQL type
 

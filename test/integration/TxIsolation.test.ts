@@ -18,12 +18,11 @@
 import 'reflect-metadata';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { Pool } from 'pg';
-import mysql from 'mysql2/promise';
-import { leafHandlersAsync, transaction, PooledAsyncContext, pgConnectionPool, mysqlConnectionPool } from '../../src/scp';
-import { DBModel, closeAllPools, column, model, type ColumnsOf, type DBConfig } from '../../src';
-import { mysqlConfig, pgConfig } from '../helpers/setup';
-import { request } from '../helpers/requests';
 
+import { leafHandlersAsync, transaction, PooledAsyncContext, pgConnectionPool } from '../../src/scp';
+import { DBModel, closeAllPools, column, model, type ColumnsOf, type DBConfig } from '../../src';
+import { pgConfig } from '../helpers/setup';
+import { request } from '../helpers/requests';
 
 // ── Connection config (host-published docker ports; matches docker-compose.livedb.yml) ──
 const PG = {
@@ -34,26 +33,16 @@ const PG = {
   password: process.env.TEST_DB_PASSWORD || 'testpass',
   max: 16,
 };
-const MY = {
-  host: process.env.TEST_MYSQL_HOST || '127.0.0.1',
-  port: parseInt(process.env.TEST_MYSQL_PORT || '3307', 10),
-  database: process.env.TEST_MYSQL_DB || 'testdb',
-  user: process.env.TEST_MYSQL_USER || 'testuser',
-  password: process.env.TEST_MYSQL_PASSWORD || 'testpass',
-  allowPublicKeyRetrieval: true, // MySQL 8 default auth without TLS, against the local test server only
-  connectionLimit: 16,
-};
 
 const ISO_TBL = 'scp_tx_iso';
 
 /** `INSERT` one row in a transaction of its own, through the write leaf a generated module binds. */
-function insertInTx(ctx: PooledAsyncContext, dialect: 'postgres' | 'mysql', id: number, worker: number, seq: number): Promise<bigint> {
+function insertInTx(ctx: PooledAsyncContext, dialect: 'postgres', id: number, worker: number, seq: number): Promise<bigint> {
   const { writeSQL } = leafHandlersAsync({ execAsync: ctx, dialect });
   return transaction(ctx, () => writeSQL(`INSERT INTO ${ISO_TBL} (id, worker, seq) VALUES (?, ?, ?)`, [id, worker, seq], 'T.create', '', 0, 0, null), {}, dialect);
 }
 
 let pgPool: Pool | undefined;
-let myPool: mysql.Pool | undefined;
 
 beforeAll(async () => {
   try {
@@ -62,37 +51,22 @@ beforeAll(async () => {
   } catch (e) {
     throw new Error(`Postgres is required for the tx-isolation AC but is unreachable at ${PG.host}:${PG.port} — ${(e as Error).message}. Bring it up: npm run docker:livedb:up`);
   }
-  try {
-    myPool = mysql.createPool(MY);
-    await myPool.query('SELECT 1');
-  } catch (e) {
-    throw new Error(`MySQL is required for the tx-isolation AC but is unreachable at ${MY.host}:${MY.port} — ${(e as Error).message}. Bring it up: npm run docker:livedb:up`);
-  }
 });
 
 afterAll(async () => {
   await closeAllPools();
   await pgPool?.end().catch(() => undefined);
-  await myPool?.end().catch(() => undefined);
 }, 20000);
 
 async function resetPg(): Promise<void> {
   await pgPool!.query(`DROP TABLE IF EXISTS ${ISO_TBL}`);
   await pgPool!.query(`CREATE TABLE ${ISO_TBL} (id INTEGER PRIMARY KEY, worker INTEGER NOT NULL, seq INTEGER NOT NULL)`);
 }
-async function resetMy(): Promise<void> {
-  await myPool!.query(`DROP TABLE IF EXISTS ${ISO_TBL}`);
-  await myPool!.query(`CREATE TABLE ${ISO_TBL} (id INT PRIMARY KEY, worker INT NOT NULL, seq INT NOT NULL)`);
-}
 // A `seq DEFAULT 0` variant so a heterogeneous createMany (group 1 = {id,worker,seq}, group 2 =
 // {id,worker}) produces TWO valid INSERT statements — the multi-statement atomicity scenario.
 async function resetPgDefault(): Promise<void> {
   await pgPool!.query(`DROP TABLE IF EXISTS ${ISO_TBL}`);
   await pgPool!.query(`CREATE TABLE ${ISO_TBL} (id INTEGER PRIMARY KEY, worker INTEGER NOT NULL, seq INTEGER NOT NULL DEFAULT 0)`);
-}
-async function resetMyDefault(): Promise<void> {
-  await myPool!.query(`DROP TABLE IF EXISTS ${ISO_TBL}`);
-  await myPool!.query(`CREATE TABLE ${ISO_TBL} (id INT PRIMARY KEY, worker INT NOT NULL, seq INT NOT NULL DEFAULT 0)`);
 }
 
 /**
@@ -102,7 +76,7 @@ async function resetMyDefault(): Promise<void> {
  */
 async function runConcurrentTxs(
   ctx: PooledAsyncContext,
-  dialect: 'postgres' | 'mysql',
+  dialect: 'postgres',
   n: number,
   readAll: () => Promise<{ id: number; worker: number; seq: number }[]>,
 ): Promise<{ id: number; worker: number; seq: number }[]> {
@@ -139,16 +113,6 @@ describe('Phase A #75 — concurrent-transaction isolation (per-execution connec
     const rows = await runConcurrentTxs(ctx, 'postgres', N, async () => {
       const r = await pgPool!.query(`SELECT id, worker, seq FROM ${ISO_TBL}`);
       return r.rows.map((x) => ({ id: Number(x.id), worker: Number(x.worker), seq: Number(x.seq) }));
-    });
-    expect(rows).toEqual(expectedRows(N));
-  });
-
-  it('MySQL: N concurrent transactions each land ONLY their own rows (no cross-talk)', async () => {
-    await resetMy();
-    const ctx = new PooledAsyncContext(mysqlConnectionPool(myPool as never));
-    const rows = await runConcurrentTxs(ctx, 'mysql', N, async () => {
-      const [r] = await myPool!.query(`SELECT id, worker, seq FROM ${ISO_TBL}`);
-      return (r as Record<string, unknown>[]).map((x) => ({ id: Number(x.id), worker: Number(x.worker), seq: Number(x.seq) }));
     });
     expect(rows).toEqual(expectedRows(N));
   });
@@ -233,15 +197,4 @@ describe('Phase A #75 — concurrent-transaction isolation (per-execution connec
     );
   });
 
-  it('MySQL: a 2-statement tx whose 2nd statement fails rolls back the 1st (production-path atomicity); concurrent commit unaffected', async () => {
-    await multiStatementAtomicity(
-      resetMyDefault,
-      mysqlConfig,
-      async (id, worker) => void (await myPool!.query(`INSERT INTO ${ISO_TBL} (id, worker, seq) VALUES (?, ?, 0)`, [id, worker])),
-      async () => {
-        const [r] = await myPool!.query(`SELECT id, worker FROM ${ISO_TBL}`);
-        return (r as Record<string, unknown>[]).map((x) => ({ id: Number(x.id), worker: Number(x.worker) }));
-      },
-    );
-  });
 });

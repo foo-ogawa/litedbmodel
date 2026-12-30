@@ -6,10 +6,10 @@
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DBModel, model, column, dbRaw } from '../../src';
-import { mysqlConfig, pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
 
 /** A statement is built another way while a middleware is registered. */
-const WAYS = [['sqlite', false], ['sqlite', true], ['postgres', false], ['postgres', true], ['mysql', false], ['mysql', true]] as const;
+const WAYS = [['sqlite', false], ['sqlite', true], ['postgres', false], ['postgres', true]] as const;
 let statements = 0;
 const Count = DBModel.createMiddleware({ execute: async function (next, sql, params) { if (!/^\s*(BEGIN|START|SET|SAVEPOINT|RELEASE|COMMIT|ROLLBACK)\b/i.test(sql)) statements++; return next(sql, params); } });
 
@@ -18,7 +18,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value written on %s, wi
   beforeAll(() => { if (middleware) remove = DBModel.use(Count); });
   afterAll(() => remove());
 
-  const Base = DBModel.createDBBase({ sqlite: sqliteConfig, postgres: pgConfig, mysql: mysqlConfig }[kind]);
+  const Base = DBModel.createDBBase({ sqlite: sqliteConfig, postgres: pgConfig }[kind]);
   const WORDS = `sql_words_${process.pid}`;
 
   @model(WORDS)
@@ -32,7 +32,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value written on %s, wi
   const drop = () => Base.execute(`DROP TABLE IF EXISTS ${WORDS}`);
   beforeAll(() => Base.transaction(async () => {
     await drop();
-    await Base.execute(`CREATE TABLE ${WORDS} (id VARCHAR(20) PRIMARY KEY, name VARCHAR(90), doc ${{ sqlite: 'TEXT', postgres: 'JSONB', mysql: 'JSON' }[kind]})`);
+    await Base.execute(`CREATE TABLE ${WORDS} (id VARCHAR(20) PRIMARY KEY, name VARCHAR(90), doc ${{ sqlite: 'TEXT', postgres: 'JSONB' }[kind]})`);
   }));
   beforeEach(() => Base.transaction(async () => {
     await Base.execute(`DELETE FROM ${WORDS}`);
@@ -61,14 +61,14 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value written on %s, wi
   });
 
   it('as a key of updateMany that gives the keys is among them, or fails', async () => {
-    if (kind !== 'mysql') return refused(byKey(true), 'id');
+    return refused(byKey(true), 'id');
     const keys = await Base.transaction(byKey(true));
     expect(await names()).toEqual(['a k', 'b q']);
     expect(keys?.values.map(([id]) => id).sort()).toEqual(['a', 'b']);
   });
 
   it('as a key of updateMany names its row, or fails', async () => {
-    if (kind !== 'mysql') return refused(byKey(false), 'id');
+    return refused(byKey(false), 'id');
     await Base.transaction(byKey(false));
     expect(await names()).toEqual(['a k', 'b q']);
   });

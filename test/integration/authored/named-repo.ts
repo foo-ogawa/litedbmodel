@@ -5,7 +5,6 @@
 import 'reflect-metadata';
 import { behavior } from 'behavior-contracts';
 import { column, DBModel, hasMany, hasOne, model, type ColumnsOf } from '../../../src';
-import { mysqlConfig } from '../../helpers/setup';
 
 /** Unique per run: other sessions share the databases. */
 export const T = `ts_named_${process.pid}`;
@@ -29,10 +28,6 @@ const InMain = InMainModel as typeof InMainModel & ColumnsOf<InMainModel>;
 @model(`public.${T}_child`)
 class InPublicModel extends ChildColumns {}
 const InPublic = InPublicModel as typeof InPublicModel & ColumnsOf<InPublicModel>;
-
-@model(`${mysqlConfig.database}.${T}_child`)
-class InDatabaseModel extends ChildColumns {}
-const InDatabase = InDatabaseModel as typeof InDatabaseModel & ColumnsOf<InDatabaseModel>;
 
 // A parent of each name: one key or two, all of its children or two of them
 
@@ -81,20 +76,6 @@ class PublicParentModel extends DBModel {
 }
 const PublicParent = PublicParentModel as typeof PublicParentModel & ColumnsOf<PublicParentModel>;
 
-@model(`${T}_parent`)
-class DatabaseParentModel extends DBModel {
-  @column.bigint({ primaryKey: true }) tenant_id?: bigint;
-  @column.bigint({ primaryKey: true }) id?: bigint;
-  @hasMany(() => [DatabaseParent.id, InDatabase.parent_id], { order: () => [InDatabase.tenant_id.asc(), InDatabase.id.asc()] })
-  declare one: Promise<InDatabaseModel[]>;
-  @hasMany(() => [[DatabaseParent.tenant_id, InDatabase.tenant_id], [DatabaseParent.id, InDatabase.parent_id]], { order: () => [InDatabase.tenant_id.asc(), InDatabase.id.asc()] })
-  declare two: Promise<InDatabaseModel[]>;
-  @hasMany(() => [DatabaseParent.id, InDatabase.parent_id], { order: () => [InDatabase.tenant_id.asc(), InDatabase.id.asc()], limit: 2 })
-  declare oneLimited: Promise<InDatabaseModel[]>;
-  @hasMany(() => [[DatabaseParent.tenant_id, InDatabase.tenant_id], [DatabaseParent.id, InDatabase.parent_id]], { order: () => [InDatabase.tenant_id.asc(), InDatabase.id.asc()], limit: 2 })
-  declare twoLimited: Promise<InDatabaseModel[]>;
-}
-const DatabaseParent = DatabaseParentModel as typeof DatabaseParentModel & ColumnsOf<DatabaseParentModel>;
 
 // Keys of the types a PostgreSQL array parameter has to name
 
@@ -156,16 +137,6 @@ export class Named {
     return parents;
   }
 
-  @behavior static async inDatabase() {
-    const parents = await DatabaseParent.find([], { order: 'tenant_id, id' });
-    for (const parent of parents) {
-      await parent.one;
-      await parent.two;
-      await parent.oneLimited;
-      await parent.twoLimited;
-    }
-    return parents;
-  }
 
   @behavior static async owners() {
     const owners = await Owner.find([], { order: Owner.id.asc() });

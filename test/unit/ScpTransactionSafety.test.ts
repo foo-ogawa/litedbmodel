@@ -17,7 +17,7 @@ import { PooledAsyncContext, type AsyncExecutionContext, type AsyncConnection, t
 import { withTransactionAsync, executeAsync } from '../../src/scp/exec-context';
 import { resolveConnectionConfig, sessionStatements } from '../../src/scp/connection-routing';
 import { isRetryableTxError } from '../../src/scp/tx-options';
-import { mysqlConnectionPool, pgConnectionPool, pgPoolFactory } from '../../src/scp/makesql/pool-executor';
+import { pgConnectionPool, pgPoolFactory } from '../../src/scp/makesql/pool-executor';
 import { DBModel } from '../../src/DBModel';
 import { defaultLogger } from '../../src/drivers/types';
 import { TransactionClosedError } from '../../src/types';
@@ -112,46 +112,6 @@ describe('pgConnectionPool leased client error handling', () => {
 });
 
 // @verifies REQ-2
-describe('mysqlConnectionPool connections of a server connection', () => {
-  /** A server connection, and the pool of mysql2/promise over it: a new wrapper each time it is taken. */
-  function servers(names: string[]) {
-    const cores = names.map((name) => ({ name, query: vi.fn(async () => [[{ name }], []] as [unknown, unknown]), release: vi.fn(), destroy: vi.fn() }));
-    let next = 0;
-    const wrappers: unknown[] = [];
-    const pool = mysqlConnectionPool({
-      getConnection: async () => {
-        const core = cores[next++ % cores.length];
-        const wrapper = { connection: core, query: core.query, release: () => core.release(wrapper), destroy: () => core.destroy(wrapper) };
-        wrappers.push(wrapper);
-        return wrapper;
-      },
-    });
-    return { cores, wrappers, pool };
-  }
-
-  it('gives each lease of a server connection back by the wrapper of that lease, and destroys only the lease it is told to', async () => {
-    const { cores: [core], wrappers, pool } = servers(['a']);
-    const first = await pool.acquire();
-    await pool.release(first, false);
-    const second = await pool.acquire();
-    await pool.release(second, true);
-    expect(core.release.mock.calls).toEqual([[wrappers[0]]]);
-    expect(core.destroy.mock.calls).toEqual([[wrappers[1]]]);
-  });
-
-  it('gives each server connection its own connection, and a statement reaches the server connection it was leased from', async () => {
-    const { cores, pool } = servers(['a', 'b']);
-    const [a, b] = [await pool.acquire(), await pool.acquire()];
-    expect(a).not.toBe(b);
-    expect(await b.execute('SELECT 1', [])).toEqual([{ name: 'b' }]);
-    expect(await a.execute('SELECT 1', [])).toEqual([{ name: 'a' }]);
-    await pool.release(b, true);
-    expect(cores[1].destroy).toHaveBeenCalledTimes(1);
-    expect(cores[0].destroy).not.toHaveBeenCalled();
-    await pool.release(a, false);
-    expect(cores[0].release).toHaveBeenCalledTimes(1);
-  });
-});
 
 // @verifies TX-5-1
 describe('pgPoolFactory idle pool error handling', () => {
@@ -435,12 +395,10 @@ describe('withTransactionAsync pinned connection lifetime', () => {
 // @verifies TX-6-01
 describe('queryTimeout reaches the scp connection (DBModel → pg Pool statement_timeout)', () => {
   const pgModule = createRequire(import.meta.url)('pg') as { Pool: { prototype: { connect: unknown } } };
-  const mysqlModule = createRequire(import.meta.url)('mysql2/promise') as { createPool: unknown };
+
   const originalConnect = pgModule.Pool.prototype.connect;
-  const originalCreatePool = mysqlModule.createPool;
   afterEach(() => {
     pgModule.Pool.prototype.connect = originalConnect;
-    mysqlModule.createPool = originalCreatePool;
   });
 
   /** Build the DBModel's scp runtime on a stubbed pg Pool; acquire+release once; return what pg saw. */
@@ -467,25 +425,6 @@ describe('queryTimeout reaches the scp connection (DBModel → pg Pool statement
   }
 
   /** The same for MySQL: the statements the stubbed mysql2 connection received. */
-  async function viaDbModelMysql(config: Record<string, unknown>): Promise<string[]> {
-    const sent: string[] = [];
-    mysqlModule.createPool = () => ({
-      getConnection: async () => ({
-        query: async (text: string) => { sent.push(text); return [{ affectedRows: 0, insertId: 0 }, []]; },
-        release: () => undefined,
-        destroy: () => undefined,
-      }),
-      end: async () => undefined,
-    });
-    const Base = DBModel.createDBBase({ driver: 'mysql', host: 'tx-safety-timeout-host', port: 3306, database: 'tx_safety_db', user: 'u', password: 'p', ...config } as never);
-    const rt = (Base as unknown as { _getScpRuntime(): { ctx: PooledAsyncContext; close(): Promise<void> } | null })._getScpRuntime();
-    expect(rt).not.toBeNull();
-    const pool = rt!.ctx.connectionPoolFor();
-    const conn = await pool.acquire();
-    await pool.release(conn);
-    await rt!.close();
-    return sent;
-  }
 
   // #region spec-TX-6
   it('[TX-6] pg: DBConfig.queryTimeout (seconds) reaches the pg Pool as statement_timeout (ms); no per-statement SET/RESET', async () => {
@@ -499,17 +438,10 @@ describe('queryTimeout reaches the scp connection (DBModel → pg Pool statement
     expect((await viaDbModelPg({ queryTimeout: 0 })).poolStatementTimeout).toBe(30000);
   });
 
-  it('[TX-6] mysql via DBModel: unspecified/0 queryTimeout sends no max_execution_time; an explicit value is applied', async () => {
-    expect(await viaDbModelMysql({})).toEqual([]);
-    expect(await viaDbModelMysql({ queryTimeout: 0 })).toEqual([]);
-    expect(await viaDbModelMysql({ queryTimeout: 7 })).toEqual(['SET SESSION max_execution_time = 7000']);
-  });
   // #endregion
 
   it('direct scp use: the default queryTimeout is 0 (no timeout) for every driver', () => {
     expect(resolveConnectionConfig({}).queryTimeout).toBe(0);
-    expect(resolveConnectionConfig({ driver: 'mysql' }).queryTimeout).toBe(0);
-    expect(sessionStatements(resolveConnectionConfig({ driver: 'mysql' }))).toEqual([]);
     expect(sessionStatements(resolveConnectionConfig({ driver: 'postgres' }))).toEqual([]);
   });
 });

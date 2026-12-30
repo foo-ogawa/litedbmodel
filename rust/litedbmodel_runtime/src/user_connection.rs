@@ -6,8 +6,8 @@ use crate::cell::WireValue;
 use crate::connection_routing::ConfigDialect;
 use crate::driver::{forwarding_tx, forwarding_tx_no_begin, Driver, PreparedStatement, RunInfo};
 use crate::errors::SqlFailure;
-use crate::tx_options::tx_effect;
 use crate::seam::{for_driver, TxConnection};
+use crate::tx_options::tx_effect;
 use crate::value::{Row, Value};
 use crate::value_codec::sent_params;
 
@@ -19,13 +19,13 @@ pub trait UserConnection {
     /// The database it is a connection to.
     fn dialect(&self) -> ConfigDialect;
 
-    /// The rows of a statement. Its params are written `$1`, `$2`, … on PostgreSQL and `?` on MySQL and SQLite; a list is a
-    /// [`Value::Arr`] on PostgreSQL, and its JSON text on the others. An integer is a [`Value::Int`], a `float` or a
+    /// The rows of a statement. Its params are written `$1`, `$2`, … on PostgreSQL and `?` on SQLite; a list is a
+    /// [`Value::Arr`] on PostgreSQL, and its JSON text on SQLite. An integer is a [`Value::Int`], a `float` or a
     /// `double` a [`Value::Float`], a boolean a [`Value::Bool`], bytes the base64 text of them, and any other value the text the
     /// database writes for it (a date, a time, a `decimal`, a JSON document).
     fn query(&self, sql: &str, params: &[Value]) -> Result<Vec<Row>, SqlFailure>;
 
-    /// Run a statement of no rows, `BEGIN` and `COMMIT` included: the rows it wrote, and on MySQL and SQLite the insert id.
+    /// Run a statement of no rows, `BEGIN` and `COMMIT` included: the rows it wrote, and on SQLite the insert id.
     fn execute(&self, sql: &str, params: &[Value]) -> Result<RunInfo, SqlFailure>;
 
     /// Has the application a transaction open on it? A write is then part of that transaction, and

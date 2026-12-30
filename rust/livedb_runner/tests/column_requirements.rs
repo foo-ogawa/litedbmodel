@@ -14,10 +14,6 @@ use litedbmodel_runtime::{
 
 use serde_json::json;
 
-#[path = "../src/gen/mysql.rs"]
-#[allow(non_camel_case_types, dead_code, clippy::all)] // generated; linted as in livedb_runner (src/main.rs)
-#[rustfmt::skip]
-mod mysql;
 #[path = "../src/gen/postgres.rs"]
 #[allow(non_camel_case_types, dead_code, clippy::all)]
 #[rustfmt::skip]
@@ -158,11 +154,6 @@ fn config(kind: ConfigDialect, database: &str) -> DBConfig {
             "5433",
             user(("TEST_DB_USER", "testuser"), "TEST_DB_PASSWORD"),
         ),
-        ConfigDialect::Mysql => server(
-            "TEST_MYSQL",
-            "3307",
-            user(("TEST_MYSQL_ROOT_USER", "root"), "TEST_MYSQL_ROOT_PASSWORD"),
-        ),
         ConfigDialect::Sqlite => {
             let file = format!("{database}-{}.db", std::process::id());
             DBConfig {
@@ -205,10 +196,7 @@ fn open(kind: ConfigDialect) -> (Module, MutexGuard<'static, ()>) {
             "1",
             "set LITEDBMODEL_LIVEDB=1 (see livedb-gates.env)"
         );
-        let (admin, force) = match kind {
-            ConfigDialect::Postgres => (env("TEST_DB_NAME", "testdb"), " WITH (FORCE)"),
-            _ => ("mysql".into(), ""),
-        };
+        let (admin, force) = (env("TEST_DB_NAME", "testdb"), " WITH (FORCE)");
         DBModel::set_config(config(kind, &admin), DBConfigOptions::default()).unwrap();
         run(&[format!("DROP DATABASE IF EXISTS {NAME}{force}")]);
         run(&[format!("CREATE DATABASE {NAME}")]);
@@ -227,7 +215,6 @@ fn open(kind: ConfigDialect) -> (Module, MutexGuard<'static, ()>) {
     let m = match kind {
         ConfigDialect::Sqlite => module!(sqlite),
         ConfigDialect::Postgres => module!(postgres),
-        ConfigDialect::Mysql => module!(mysql),
     };
     (m, turn)
 }
@@ -272,12 +259,6 @@ fn a_read_with_every_condition_left_out_has_no_where_and_gives_all_the_rows_post
     );
 }
 
-// @verifies FR-013-02
-#[test]
-fn a_read_with_every_condition_left_out_has_no_where_and_gives_all_the_rows_mysql() {
-    a_read_with_every_condition_left_out_has_no_where_and_gives_all_the_rows(ConfigDialect::Mysql);
-}
-
 fn the_failure_of_a_null_in_a_column_that_holds_none_names_the_column(kind: ConfigDialect) {
     let (m, _turn) = open(kind);
     let sql = "SELECT id AS v FROM conf_names WHERE id = 2 AND name IS NULL";
@@ -297,12 +278,6 @@ fn the_failure_of_a_null_in_a_column_that_holds_none_names_the_column_sqlite() {
 #[test]
 fn the_failure_of_a_null_in_a_column_that_holds_none_names_the_column_postgres() {
     the_failure_of_a_null_in_a_column_that_holds_none_names_the_column(ConfigDialect::Postgres);
-}
-
-// @verifies FR-019-02
-#[test]
-fn the_failure_of_a_null_in_a_column_that_holds_none_names_the_column_mysql() {
-    the_failure_of_a_null_in_a_column_that_holds_none_names_the_column(ConfigDialect::Mysql);
 }
 
 fn a_null_in_a_column_that_can_hold_one_is_none(kind: ConfigDialect) {
@@ -328,12 +303,6 @@ fn a_null_in_a_column_that_can_hold_one_is_none_sqlite() {
 #[test]
 fn a_null_in_a_column_that_can_hold_one_is_none_postgres() {
     a_null_in_a_column_that_can_hold_one_is_none(ConfigDialect::Postgres);
-}
-
-// @verifies FR-019-03
-#[test]
-fn a_null_in_a_column_that_can_hold_one_is_none_mysql() {
-    a_null_in_a_column_that_can_hold_one_is_none(ConfigDialect::Mysql);
 }
 
 fn a_document_is_read_as_it_was_written_and_a_null_in_one_is_no_null_of_the_column(
@@ -396,14 +365,6 @@ fn a_document_is_read_as_it_was_written_and_a_null_in_one_is_no_null_of_the_colu
     );
 }
 
-// @verifies FR-011-02
-#[test]
-fn a_document_is_read_as_it_was_written_and_a_null_in_one_is_no_null_of_the_column_mysql() {
-    a_document_is_read_as_it_was_written_and_a_null_in_one_is_no_null_of_the_column(
-        ConfigDialect::Mysql,
-    );
-}
-
 fn a_column_the_table_does_not_have_is_none_in_a_row_of_a_relation(kind: ConfigDialect) {
     let (m, _turn) = open(kind);
     let rows = Middleware::run(|| ok((m.subtitles)()));
@@ -422,10 +383,4 @@ fn a_column_the_table_does_not_have_is_none_in_a_row_of_a_relation_sqlite() {
 #[test]
 fn a_column_the_table_does_not_have_is_none_in_a_row_of_a_relation_postgres() {
     a_column_the_table_does_not_have_is_none_in_a_row_of_a_relation(ConfigDialect::Postgres);
-}
-
-// @verifies GEN-14-02
-#[test]
-fn a_column_the_table_does_not_have_is_none_in_a_row_of_a_relation_mysql() {
-    a_column_the_table_does_not_have_is_none_in_a_row_of_a_relation(ConfigDialect::Mysql);
 }

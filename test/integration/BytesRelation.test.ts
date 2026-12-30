@@ -4,9 +4,9 @@
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DBModel, belongsTo, closeAllPools, column, hasMany, hasOne, model } from '../../src';
-import { mysqlConfig, pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
+import {  pgConfig, skipIntegrationTests, sqliteConfig } from '../helpers/setup';
 
-const DIALECTS = { mysql: [mysqlConfig, 'VARBINARY(40)'], postgres: [pgConfig, 'BYTEA'], sqlite: [sqliteConfig, 'BLOB'] } as const;
+const DIALECTS = {  postgres: [pgConfig, 'BYTEA'], sqlite: [sqliteConfig, 'BLOB'] } as const;
 /** 0xff and 0xfe are no UTF-8, and so are the same text; the third is the text of a JSON object. */
 const KEYS = [Buffer.from([255]), Buffer.from([254]), Buffer.from('{"0":1}'), Buffer.from([1]), Buffer.from([1, 0])];
 

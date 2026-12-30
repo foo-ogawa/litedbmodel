@@ -15,12 +15,10 @@
 //! `<dialect>` is sqlite | postgres | mysql; postgres/mysql need `--features livedb` and take their
 //! connection from the TEST_* environment (orm_bench_common), never from a second argv knob.
 
-use orm_bench_common::{
-    digest, load_setup as load_setup_at, rows, written_digest, Recovery, Setup,
-};
+use orm_bench_common::{digest, load_setup as load_setup_at, rows, written_digest, Setup};
 // @implements BENCH-1
 #[cfg(feature = "livedb")]
-use orm_bench_common::{mysql_url, postgres_conn};
+use orm_bench_common::postgres_conn;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -47,8 +45,6 @@ enum Dialect {
     // Pg/Mysql are only constructed by the `livedb`-gated drivers; live there, not dead.
     #[cfg_attr(not(feature = "livedb"), allow(dead_code))]
     Pg,
-    #[cfg_attr(not(feature = "livedb"), allow(dead_code))]
-    Mysql,
 }
 
 /// A bind parameter, dialect-agnostic; each driver lowers it to its own param type in the exec seam.
@@ -150,29 +146,9 @@ trait Db {
     /// declares for every id-chaining write (`benchmark/crosslang/behaviors.ts`). The baseline issues the
     /// SAME statement and reads the SAME row back, so the two surfaces do equal work.
     ///
-    /// `recovery` is the artifact's entry for this statement: None wherever the database executes the
-    /// RETURNING itself, and on MySQL — which cannot parse it — the write with the clause stripped plus the
-    /// keyed SELECT that recovers the written rows, both from the library's own `buildMysqlReselect`
-    /// (`benchmark/crosslang/derive-ops.ts`). It belongs to the SAME logical statement — the runtime's seam
-    /// counts a MySQL RETURNING write as one (its recovery runs below the seam) while counting the row it
-    /// recovers — so the rows are tallied and the statement count is not bumped a second time.
     // @implements BENCH-1
-    fn write_returning_id(
-        &mut self,
-        sql: &str,
-        params: &[P],
-        recovery: Option<&Recovery>,
-    ) -> Outcome<i64> {
-        let Some(rec) = recovery else {
-            return one(self.query::<Id>(sql, params)?);
-        };
-        let insert_id = self.exec(&rec.write_sql, params)?;
-        if !rec.id_column.is_empty() {
-            ROW_COUNT.fetch_add(1, Ordering::Relaxed);
-            return insert_id.ok_or_else(|| "the write gave no insert id".into());
-        }
-        let bound: Vec<P> = rec.binds.iter().map(|i| params[*i].clone()).collect();
-        one(self.recover_rows::<Id>(&rec.select_sql, &bound)?)
+    fn write_returning_id(&mut self, sql: &str, params: &[P]) -> Outcome<i64> {
+        one(self.query::<Id>(sql, params)?)
     }
 
     /// Fetch belonging to the logical statement just issued: rows tallied, statement count not bumped.
@@ -435,77 +411,6 @@ impl Db for PgDb {
     }
 }
 
-// ── mysql ────────────────────────────────────────────────────────────────────────────────────────────
-// @implements BENCH-1
-#[cfg(feature = "livedb")]
-fn my_params(params: &[P]) -> Vec<mysql::Value> {
-    params
-        .iter()
-        .map(|p| match p {
-            P::I(n) => mysql::Value::Int(*n),
-            P::S(s) => mysql::Value::Bytes(s.clone().into_bytes()),
-            P::Ints(_) | P::Strs(_) => unreachable!("mysql takes no array param"),
-        })
-        .collect()
-}
-// @implements BENCH-1
-#[cfg(feature = "livedb")]
-struct MyRow(mysql::Row);
-// @implements BENCH-1
-#[cfg(feature = "livedb")]
-impl Row for MyRow {
-    // @implements BENCH-1
-    fn int(&mut self, i: usize) -> Outcome<Option<i64>> {
-        Ok(self.0.take_opt(i).ok_or("no such column")??)
-    }
-    // @implements BENCH-1
-    fn text(&mut self, i: usize) -> Outcome<Option<String>> {
-        Ok(self.0.take_opt(i).ok_or("no such column")??)
-    }
-    // @implements BENCH-1
-    fn time(&mut self, i: usize) -> Outcome<Option<String>> {
-        Ok(match self.0.as_ref(i).ok_or("no such column")? {
-            mysql::Value::NULL => None,
-            mysql::Value::Date(y, m, d, h, min, s, _) => {
-                Some(format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}:{s:02}"))
-            }
-            other => return Err(format!("a time as {other:?}").into()),
-        })
-    }
-}
-// @implements BENCH-1
-#[cfg(feature = "livedb")]
-struct MyDb {
-    conn: mysql::Conn,
-}
-// @implements BENCH-1
-#[cfg(feature = "livedb")]
-impl Db for MyDb {
-    // @implements BENCH-1
-    fn dialect(&self) -> Dialect {
-        Dialect::Mysql
-    }
-    // @implements BENCH-1
-    fn fetch<T: FromRow>(&mut self, sql: &str, params: &[P]) -> Outcome<Vec<T>> {
-        use mysql::prelude::Queryable;
-        let mut out = Vec::new();
-        for row in self.conn.exec_iter(sql, my_params(params))? {
-            out.push(T::of(&mut MyRow(row?))?);
-        }
-        Ok(out)
-    }
-    // @implements BENCH-1
-    fn run(&mut self, sql: &str, params: &[P]) -> Outcome<Option<i64>> {
-        use mysql::prelude::Queryable;
-        if params.is_empty() {
-            self.conn.query_drop(sql)?;
-        } else {
-            self.conn.exec_drop(sql, my_params(params))?;
-        }
-        Ok(Some(self.conn.last_insert_id() as i64))
-    }
-}
-
 // @implements BENCH-1
 fn load_setup(dialect: &str) -> Setup {
     load_setup_at(dialect, env!("CARGO_MANIFEST_DIR"))
@@ -518,15 +423,6 @@ fn open_pg() -> PgDb {
         client: postgres::Client::connect(&postgres_conn(), postgres::NoTls)
             .expect("connect postgres"),
         stmts: std::collections::HashMap::new(),
-    }
-}
-
-// @implements BENCH-1
-#[cfg(feature = "livedb")]
-fn open_mysql() -> MyDb {
-    let opts = mysql::Opts::from_url(&mysql_url()).expect("parse mysql url");
-    MyDb {
-        conn: mysql::Conn::new(opts).expect("connect mysql"),
     }
 }
 
@@ -739,7 +635,6 @@ fn run_statements(op: &str, input: Input, db: &mut impl Db, setup: &Setup) -> Ou
             .as_i64()
             .unwrap_or_else(|| panic!("input {op}.{k} is not a number"))
     };
-    let rec = |i: usize| setup.recovery(op, i);
     match op {
         "findAll" => return Ok(Read::Users(db.query(&sql[0], &[])?)),
         "filterPaginateSort" => {
@@ -782,11 +677,7 @@ fn run_statements(op: &str, input: Input, db: &mut impl Db, setup: &Setup) -> Ou
         }
         "upsert" => {
             // The captured statement declares ` RETURNING id`, so the baseline reads the id back too.
-            let _ = db.write_returning_id(
-                &sql[0],
-                &[P::S(text("email")), P::S(text("name"))],
-                rec(0).as_ref(),
-            )?;
+            let _ = db.write_returning_id(&sql[0], &[P::S(text("email")), P::S(text("name"))])?;
         }
         "createMany" | "upsertMany" | "updateMany" => {
             // The SAME 10 records the native module writes, bound the way the statement asks for them.
@@ -794,11 +685,7 @@ fn run_statements(op: &str, input: Input, db: &mut impl Db, setup: &Setup) -> Ou
             db.exec(&sql[0], &batch_params(dialect, &sql[0], records, &cols))?;
         }
         "nestedCreate" | "nestedUpsert" => {
-            let uid = db.write_returning_id(
-                &sql[0],
-                &[P::S(text("email")), P::S(text("name"))],
-                rec(0).as_ref(),
-            )?;
+            let uid = db.write_returning_id(&sql[0], &[P::S(text("email")), P::S(text("name"))])?;
             db.exec(&sql[1], &[P::I(uid), P::S(text("title"))])?;
         }
         "nestedUpdate" => {
@@ -806,11 +693,7 @@ fn run_statements(op: &str, input: Input, db: &mut impl Db, setup: &Setup) -> Ou
             db.exec(&sql[1], &[P::S(text("title")), P::I(int("id"))])?;
         }
         "delete" => {
-            let uid = db.write_returning_id(
-                &sql[0],
-                &[P::S(text("email")), P::S(text("name"))],
-                rec(0).as_ref(),
-            )?;
+            let uid = db.write_returning_id(&sql[0], &[P::S(text("email")), P::S(text("name"))])?;
             db.exec(&sql[1], &[P::I(uid)])?;
         }
         other => panic!("unknown op {other:?}"),
@@ -1152,13 +1035,8 @@ macro_rules! on_driver {
                 let $db = open_pg();
                 $run
             }
-            #[cfg(feature = "livedb")]
-            "mysql" => {
-                let $db = open_mysql();
-                $run
-            }
             other => panic!(
-                "orm_bench_sdk: unknown or unbuilt target {other:?} (sqlite|postgres|mysql; the live \
+                "orm_bench_sdk: unknown or unbuilt target {other:?} (sqlite|postgres; the live \
                  targets need --features livedb)"
             ),
         }

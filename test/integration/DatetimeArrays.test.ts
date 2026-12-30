@@ -3,18 +3,18 @@ import 'reflect-metadata';
 import { afterAll, expect, it } from 'vitest';
 import { DBModel, closeAllPools, column, model } from '../../src';
 import type { ColumnsOf } from '../../src';
-import { mysqlConfig, pgConfig, sqliteConfig } from '../helpers/setup';
+import {  pgConfig, sqliteConfig } from '../helpers/setup';
 
 const databases = {
   sqlite: [sqliteConfig, 'TEXT'],
   postgres: [{ ...pgConfig, driver: 'postgres' as const }, 'timestamptz[]'],
-  mysql: [mysqlConfig, 'JSON'],
+
 } as const;
 
 afterAll(() => closeAllPools());
 
 // @verifies COL-2-01, COL-8
-it.each(['sqlite', 'postgres', 'mysql'] as const)('%s', async (db) => {
+it.each(['sqlite', 'postgres', ] as const)('%s', async (db) => {
   const [config, type] = databases[db];
   const Base = DBModel.createDBBase(config);
   @model('dta_row')

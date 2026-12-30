@@ -50,7 +50,7 @@ describe.each(DIALECTS)('a list in place of one value of a key or a write on %s'
     await DBModel.execute('DROP TABLE IF EXISTS list_pair_rows');
     await DBModel.execute('DROP TABLE IF EXISTS list_kept_rows');
     await DBModel.execute('CREATE TABLE list_pair_rows (a INT, b INT, name VARCHAR(20), n INT, PRIMARY KEY (a, b))');
-    const [tags, doc] = { sqlite: ['TEXT', 'TEXT'], postgres: ['TEXT[]', 'JSONB'], mysql: ['JSON', 'JSON'] }[dialect];
+    const [tags, doc] = { sqlite: ['TEXT', 'TEXT'], postgres: ['TEXT[]', 'JSONB'] }[dialect];
     await DBModel.execute(`CREATE TABLE list_kept_rows (id INT PRIMARY KEY, tags ${tags}, doc ${doc})`);
   });
   beforeEach(async () => {

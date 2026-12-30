@@ -11,7 +11,7 @@ import { dirname, resolve } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { closeAllPools, column, DBModel, generateBehaviors, model, sql, type ColumnsOf } from '../../src';
 import { CONFIG, DIALECTS } from '../helpers/bound';
-import { ArrayBatch, Batch } from '../scp/batch-list-repo';
+import { Batch } from '../scp/batch-list-repo';
 
 const ROOT = resolve(__dirname, '../..');
 
@@ -80,28 +80,6 @@ describe.each(DIALECTS)('a list for a column of a batch write on %s', (dialect) 
     }
   });
 
-  if (dialect === 'mysql') {
-    it('the generated code writes the list of an array column as its value', async () => {
-      const out = resolve(ROOT, `conformance/.generated/batch-array-${dialect}/bound.ts`);
-      mkdirSync(dirname(out), { recursive: true });
-      const own = { createTagged: ArrayBatch.createTagged, retag: ArrayBatch.retag };
-      await generateBehaviors({ source: resolve(ROOT, 'test/scp/batch-list-repo.ts'), behavior: 'ArrayBatch', dialect, lang: 'typescript', out, leafImport: resolve(ROOT, 'src/scp/leaf-transport.js'), runtimeImport: resolve(ROOT, 'src/index.js') });
-      await import(out);
-      await DBModel.execute('DROP TABLE IF EXISTS batch_array_rows');
-      await DBModel.execute(`CREATE TABLE batch_array_rows (id INT PRIMARY KEY, tags JSON)`);
-      const tags = async () => (await DBModel.execute('SELECT tags FROM batch_array_rows ORDER BY id')).rows.map((r) => (typeof r.tags === 'string' ? JSON.parse(r.tags) : r.tags));
-      try {
-        await DBModel.transaction(() => ArrayBatch.createTagged([{ id: 1n, tags: ['x', 'y'] }, { id: 2n, tags: [] }]));
-        expect(await tags()).toEqual([['x', 'y'], []]);
-        await DBModel.transaction(() => ArrayBatch.retag([{ id: 1n, tags: ['z'] }, { id: 2n, tags: ['w'] }]));
-        expect(await tags()).toEqual([['z'], ['w']]);
-      } finally {
-        Object.assign(ArrayBatch, own);
-        await DBModel.execute('DROP TABLE IF EXISTS batch_array_rows');
-      }
-    });
-  }
-
   // PostgreSQL spreads a list into the values of the other rows, so the generated code refuses one there.
   it('the generated code changes no row by a list in place of one value', async () => {
     const out = resolve(ROOT, `conformance/.generated/batch-list-${dialect}/bound.ts`);
@@ -139,7 +117,7 @@ describe.each(DIALECTS)('a list for a column of a batch write on %s', (dialect) 
     }
     const Tag = TagModel as typeof TagModel & ColumnsOf<TagModel>;
     await DBModel.execute('DROP TABLE IF EXISTS batch_list_tags');
-    await DBModel.execute(`CREATE TABLE batch_list_tags (id INT PRIMARY KEY, tags ${dialect === 'postgres' ? 'TEXT[]' : dialect === 'mysql' ? 'JSON' : 'TEXT'})`);
+    await DBModel.execute(`CREATE TABLE batch_list_tags (id INT PRIMARY KEY, tags ${dialect === 'postgres' ? 'TEXT[]' : 'TEXT'})`);
     await DBModel.transaction(() => Tag.createMany([[[Tag.id, 1n], [Tag.tags, ['a', 'b']]], [[Tag.id, 2n], [Tag.tags, ['c']]]]));
     await DBModel.transaction(() => Tag.updateMany([[[Tag.id, 1n], [Tag.tags, ['d']]], [[Tag.id, 2n], [Tag.tags, ['e', 'f']]]], { keyColumns: Tag.id }));
     expect((await Tag.find([], { order: Tag.id.asc() })).map((t) => t.tags)).toEqual([['d'], ['e', 'f']]);

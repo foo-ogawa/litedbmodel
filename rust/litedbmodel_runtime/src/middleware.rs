@@ -249,7 +249,7 @@ impl MethodCall {
     /// Give `column` other values, before `next`: one for every record, or as many as there are records. A value is what
     /// [`MethodCall::where_`] binds: a time and a JSON document are text, and bytes are base64. The operation fails, with nothing sent, when the
     /// statement does not write the column or the value cannot be another one: SQL, a key of an update_many, a column some
-    /// records leave out, or a value MySQL gives the primary keys back by.
+    /// records leave out.
     // @implements GEN-13
     pub fn set(&self, column: &str, values: Vec<Value>) {
         let values = values.into_iter().map(WireValue::from).collect();
@@ -265,7 +265,7 @@ impl MethodCall {
     }
 
     /// Give the caller `rows` in place of the statement's own, after `next` or without it. The operation fails when its caller
-    /// gets no rows of the statement: a write without `returning`, and a create on MySQL that gives back a key it was given.
+    /// gets no rows of the statement: a write without `returning`.
     // @implements GEN-13
     pub fn set_rows(&self, rows: Vec<Row>) {
         let set = self.values.borrow_mut().set_rows(Row::into_wire(rows));

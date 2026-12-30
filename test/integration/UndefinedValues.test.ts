@@ -3,15 +3,15 @@ import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DBModel, SKIP, closeAllPools, column, model } from '../../src';
 import type { ColumnsOf } from '../../src';
-import { mysqlConfig, pgConfig, sqliteConfig } from '../helpers/setup';
+import {  pgConfig, sqliteConfig } from '../helpers/setup';
 
-const configs = { sqlite: sqliteConfig, postgres: { ...pgConfig, driver: 'postgres' as const }, mysql: mysqlConfig };
+const configs = { sqlite: sqliteConfig, postgres: { ...pgConfig, driver: 'postgres' as const },  };
 
 // Every column has a default, so a column left out reads as it and one written as NULL does not
 const DDL = {
   sqlite: `t TEXT DEFAULT 'd', n INTEGER DEFAULT 7, b INTEGER DEFAULT 1, at TEXT DEFAULT '2024-01-01 00:00:00', m TEXT DEFAULT '1.50', j TEXT DEFAULT '{"k":1}', c TEXT DEFAULT '["c"]'`,
   postgres: `t text DEFAULT 'd', n int DEFAULT 7, b boolean DEFAULT true, at timestamp DEFAULT '2024-01-01', m numeric(9,2) DEFAULT 1.50, j jsonb DEFAULT '{"k":1}', c text[] DEFAULT '{c}'`,
-  mysql: `t VARCHAR(20) DEFAULT 'd', n INT DEFAULT 7, b TINYINT(1) DEFAULT 1, at DATETIME DEFAULT '2024-01-01', m DECIMAL(9,2) DEFAULT 1.50, j JSON DEFAULT (JSON_OBJECT('k', 1)), c JSON DEFAULT (JSON_ARRAY('c'))`,
+
 };
 const NAMES = ['t', 'n', 'b', 'at', 'm', 'j', 'c'] as const;
 
@@ -34,7 +34,7 @@ function defineModel(db: keyof typeof configs) {
 afterAll(() => closeAllPools());
 
 // @verifies COND-6-01, CRUD-6, FR-025-01, FR-025-02, FR-025-07
-describe.each(['sqlite', 'postgres', 'mysql'] as const)('%s', (db) => {
+describe.each(['sqlite', 'postgres', ] as const)('%s', (db) => {
   let m: ReturnType<typeof defineModel>;
   const drop = () => m.Base.execute('DROP TABLE IF EXISTS uv_row');
   beforeAll(async () => {

@@ -23,27 +23,9 @@ pub struct Setup {
     pub inputs: serde_json::Value,
     /// See [`Setup::compared`].
     pub compared: serde_json::Value,
-    /// Per op, one entry per statement in [`Setup::ops`]: the MySQL RETURNING recovery, or null where
-    /// the statement needs none. Absent for PostgreSQL and SQLite, which execute the declared
-    /// `RETURNING id` as written. Derived from the captured write by the library's own
-    /// `buildMysqlReselect` (benchmark/crosslang/derive-ops.ts), never hand-copied.
-    pub recover: serde_json::Value,
     /// Per batch-write op, the columns its statement reads. PostgreSQL's `UNNEST` binds one array PER
-    /// COLUMN, so the order is the statement's; MySQL and SQLite read one JSON payload by name.
+    /// COLUMN, so the order is the statement's; SQLite reads one JSON payload by name.
     pub batch_columns: serde_json::Value,
-}
-
-/// How the key of the row a MySQL write wrote is got: run `write_sql`, then `select_sql` with the params of the write at
-/// `binds`. All of it is ONE logical statement — what the runtime's seam counts — the `OpRecovery` of
-/// `benchmark/crosslang/derive-ops.ts`.
-// @implements BENCH-1
-#[derive(Clone, Debug)]
-pub struct Recovery {
-    pub write_sql: String,
-    pub select_sql: String,
-    pub binds: Vec<usize>,
-    /// Non-empty: the insert id is the returned row, and nothing is read after the write.
-    pub id_column: String,
 }
 
 // @implements BENCH-1
@@ -69,27 +51,6 @@ impl Setup {
             .get(op)
             .unwrap_or_else(|| panic!("no declared inputs for op {op}"));
         resolve_it(declared, &it.to_string())
-    }
-
-    /// The recovery for statement `index` of `op`, or None where the database executes the declared
-    /// RETURNING itself (every PostgreSQL and SQLite statement, and most MySQL ones).
-    // @implements BENCH-1
-    pub fn recovery(&self, op: &str, index: usize) -> Option<Recovery> {
-        let entry = self.recover.get(op)?.get(index)?;
-        if entry.is_null() {
-            return None;
-        }
-        Some(Recovery {
-            write_sql: entry["writeSql"].as_str().expect("writeSql").to_string(),
-            select_sql: entry["selectSql"].as_str().expect("selectSql").to_string(),
-            binds: entry["binds"]
-                .as_array()
-                .unwrap_or_else(|| panic!("recovery {op}[{index}]: `binds` not an array"))
-                .iter()
-                .map(|i| i.as_u64().expect("bind index") as usize)
-                .collect(),
-            id_column: entry["idColumn"].as_str().expect("idColumn").to_string(),
-        })
     }
 
     /// The columns `op`'s batch statement reads, in its own order — a HARD failure when absent, since
@@ -173,8 +134,6 @@ pub fn load_setup(dialect: &str, manifest_dir: &str) -> Setup {
             .get("inputs")
             .cloned()
             .unwrap_or_else(|| panic!("{path}: no `inputs` — run `emit-setup.ts` for this scale")),
-        // Absent on PostgreSQL and SQLite, which need no recovery; `recovery()` then reports None.
-        recover: field("recover"),
         compared: field("compared"),
         batch_columns: field("batchColumns"),
     }
@@ -200,19 +159,6 @@ pub fn postgres_conn() -> String {
         env_or("TEST_DB_USER", "testuser"),
         env_or("TEST_DB_PASSWORD", "testpass"),
         env_or("TEST_DB_NAME", "testdb")
-    )
-}
-
-/// The URL for the bench MySQL, from the same `TEST_MYSQL_*` environment.
-// @implements BENCH-1
-pub fn mysql_url() -> String {
-    format!(
-        "mysql://{}:{}@{}:{}/{}",
-        env_or("TEST_MYSQL_USER", "testuser"),
-        env_or("TEST_MYSQL_PASSWORD", "testpass"),
-        env_or("TEST_MYSQL_HOST", "127.0.0.1"),
-        env_or("TEST_MYSQL_PORT", "3307"),
-        env_or("TEST_MYSQL_DB", "testdb")
     )
 }
 

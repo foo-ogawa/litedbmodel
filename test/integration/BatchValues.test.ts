@@ -14,7 +14,7 @@ const schema = (dialect: Dialect): string[] => {
   const [id, at, doc] = {
     sqlite: ['INTEGER PRIMARY KEY AUTOINCREMENT', 'TEXT', 'TEXT'],
     postgres: ['BIGSERIAL PRIMARY KEY', 'TIMESTAMP(3)', 'JSON'],
-    mysql: ['BIGINT PRIMARY KEY AUTO_INCREMENT', 'DATETIME(3)', 'JSON'],
+
   }[dialect];
   return [
     'DROP TABLE IF EXISTS batch_values',

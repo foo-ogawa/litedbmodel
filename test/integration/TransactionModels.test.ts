@@ -4,13 +4,13 @@
 import 'reflect-metadata';
 import { afterEach, describe, expect, it } from 'vitest';
 import { closeAllPools, column, DBModel, Middleware, model } from '../../src';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 
 // @verifies FR-007-01
 describe.skipIf(skipIntegrationTests)('one transaction, several models', () => {
   afterEach(() => closeAllPools());
 
-  for (const [name, config] of [['PostgreSQL', pgConfig], ['MySQL', mysqlConfig]] as const) {
+  for (const [name, config] of [['PostgreSQL', pgConfig]] as const) {
     it(name, () =>
       Middleware.run(async () => {
         @model('tx_models')

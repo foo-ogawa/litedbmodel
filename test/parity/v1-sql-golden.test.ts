@@ -392,7 +392,7 @@ function buildOps(): OpDef[] {
 // Per-dialect schema + seed (minimal, deterministic)
 // ============================================
 
-type Dialect = 'sqlite' | 'mysql' | 'postgres';
+type Dialect = 'sqlite' | 'postgres';
 
 const SEED = {
   // Base users. `user500@example.com` and names `User <n>` are required by
@@ -453,51 +453,7 @@ function ddl(dialect: Dialect): string[] {
       )`,
     ];
   }
-  if (dialect === 'mysql') {
-    return [
-      `CREATE TABLE benchmark_users (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        email VARCHAR(255) NOT NULL UNIQUE,
-        name VARCHAR(255),
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      )`,
-      `CREATE TABLE benchmark_posts (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        title VARCHAR(255) NOT NULL,
-        content TEXT,
-        published TINYINT(1) DEFAULT 0,
-        author_id INT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      )`,
-      `CREATE TABLE benchmark_comments (
-        id INT AUTO_INCREMENT PRIMARY KEY,
-        body TEXT NOT NULL,
-        post_id INT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      )`,
-      `CREATE TABLE benchmark_tenant_users (
-        tenant_id INT NOT NULL,
-        user_id INT NOT NULL,
-        name VARCHAR(255),
-        PRIMARY KEY (tenant_id, user_id)
-      )`,
-      `CREATE TABLE benchmark_tenant_posts (
-        tenant_id INT NOT NULL,
-        post_id INT NOT NULL,
-        user_id INT NOT NULL,
-        title VARCHAR(255) NOT NULL,
-        PRIMARY KEY (tenant_id, post_id)
-      )`,
-      `CREATE TABLE benchmark_tenant_comments (
-        tenant_id INT NOT NULL,
-        comment_id INT NOT NULL,
-        post_id INT NOT NULL,
-        body TEXT NOT NULL,
-        PRIMARY KEY (tenant_id, comment_id)
-      )`,
-    ];
-  }
+
   // postgres
   return [
     `CREATE TABLE benchmark_users (
@@ -555,9 +511,7 @@ const DROP_TABLES = [
 
 async function dropAll(dialect: Dialect): Promise<void> {
   for (const t of DROP_TABLES) {
-    if (dialect === 'mysql') {
-      await DBModel.execute(`DROP TABLE IF EXISTS ${t}`);
-    } else if (dialect === 'postgres') {
+    if (dialect === 'postgres') {
       await DBModel.execute(`DROP TABLE IF EXISTS ${t} CASCADE`);
     } else {
       await DBModel.execute(`DROP TABLE IF EXISTS ${t}`);
@@ -671,22 +625,7 @@ function dialectConfig(dialect: Dialect): DBConfig {
   if (dialect === 'sqlite') {
     return { database: ':memory:', driver: 'sqlite' } as DBConfig;
   }
-  if (dialect === 'mysql') {
-    // TEST_MYSQL_* — the ONE mysql env convention every other file + CI + docker-compose use
-    // (test/helpers/setup.ts:mysqlConfig, test/scp/json-array-parity.test.ts). This file used to read
-    // MYSQL_HOST/MYSQL_PORT, so a bare `vitest run` in a worktree hit the DEFAULT 3307 — another
-    // worktree's MySQL — and this test DROP/CREATEs `benchmark_*` there (#226 unified Mysql.test.ts;
-    // this was the same class, missed).
-    return {
-      host: process.env.TEST_MYSQL_HOST || 'localhost',
-      port: parseInt(process.env.TEST_MYSQL_PORT || '3307'),
-      database: process.env.TEST_MYSQL_DB || 'testdb',
-      user: process.env.TEST_MYSQL_USER || 'testuser',
-      password: process.env.TEST_MYSQL_PASSWORD || 'testpass',
-      mysql2: { allowPublicKeyRetrieval: true }, // MySQL 8 default auth without TLS, against the local test server only
-      driver: 'mysql',
-    };
-  }
+
   return {
     host: process.env.TEST_DB_HOST || 'localhost',
     port: parseInt(process.env.TEST_DB_PORT || '5433'),
@@ -740,7 +679,7 @@ async function captureDialect(dialect: Dialect): Promise<Record<string, Captured
 }
 
 async function main(): Promise<void> {
-  const dialects: Dialect[] = ['sqlite', 'mysql', 'postgres'];
+  const dialects: Dialect[] = ['sqlite',  'postgres'];
   const perDialect: Record<Dialect, Record<string, CapturedOp>> = {} as any;
 
   for (const d of dialects) {
@@ -769,7 +708,6 @@ async function main(): Promise<void> {
       'Every SQL string was captured live via SqlLoggerMiddleware.execute (driver-reach hook) ' +
       'while running each op once against a real seeded DB. `?` placeholders are the litedbmodel ' +
       'portable form; the postgres driver rewrites `?`->`$N` internally (post-middleware). ' +
-      'MySQL strips RETURNING and issues an internal follow-up SELECT below the middleware. ' +
       'Transaction BEGIN/COMMIT run as raw connection.query() below the middleware and are not captured.',
     seed: SEED,
     dialects,

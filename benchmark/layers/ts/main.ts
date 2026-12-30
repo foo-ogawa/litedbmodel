@@ -2,11 +2,11 @@
  * The TypeScript cell of the layered bench: `ts,<layer>,<op>,<side>,<ns>,<allocs>,<bytes>` per line. V8 reports no count
  * of allocations; the bytes are the growth of the heap over calls that no collection interrupts.
  *
- *   tsx --tsconfig benchmark/tsconfig.json --expose-gc --max-semi-space-size=1024 benchmark/layers/ts/main.ts [mysql]
+ *   tsx --tsconfig benchmark/tsconfig.json --expose-gc --max-semi-space-size=1024 benchmark/layers/ts/main.ts
  */
 
 import { deepStrictEqual } from 'node:assert';
-import { MYSQL, OPS, sent } from './replay.js';
+import { OPS, sent } from './replay.js';
 import * as gen from './gen.js';
 import * as hand from './hand.js';
 
@@ -45,7 +45,6 @@ const median = (xs: number[]): number => xs.sort((a, b) => a - b)[xs.length >> 1
 
 // @implements BENCH-2
 for (const [layer, sides] of [[1, [gen.layer1, hand.layer1]], [2, [gen.layer2, hand.layer2]]] as const) {
-  if (MYSQL && layer === 1) continue;
   for (const op of OPS.filter((name) => sides.every((side) => side[name] !== undefined))) {
     const calls = sides.map((side) => side[op]);
     const [a, b] = [[await gen.plain(await calls[0]()), sent.params], [await gen.plain(await calls[1]()), sent.params]];

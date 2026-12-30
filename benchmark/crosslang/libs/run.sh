@@ -11,7 +11,7 @@
 # report.ts makes the tables. SERIES, OPS, REPS (100) and WARMUP (3000,300: calls of one row, and of many) narrow or shorten a run.
 # BUILT=1 runs what the last run built; CAPTURED=1 builds with the fixture in .setup/ as it is. PUBLISHED_ROOT: a directory with another version's dist/ and benchmark/crosslang-build/, which is a series of its own.
 #
-# Needs `npm ci && npm run build` `(cd benchmark && npm ci && npm run prisma:generate)`, Go and the three databases.
+# Needs `npm ci && npm run build` `(cd benchmark && npm ci && npm run prisma:generate)`, Go and the two databases.
 # @implements BENCH-3
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."

@@ -55,7 +55,7 @@ aroundEach(async (runTest) => {
   await Middleware.run(() => runTest());
 });
 import type { Column, ColumnsOf } from '../../src';
-import { skipIntegrationTests, pgConfig, mysqlConfig, sqliteConfig } from '../helpers/setup';
+import { skipIntegrationTests, pgConfig, sqliteConfig } from '../helpers/setup';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -259,7 +259,6 @@ interface Dialect {
 }
 
 const AUTO_PG = 'SERIAL PRIMARY KEY';
-const AUTO_MY = 'INT AUTO_INCREMENT PRIMARY KEY';
 const AUTO_SQ = 'INTEGER PRIMARY KEY AUTOINCREMENT';
 
 function schema(serial: string, uniqueEmail: string, boolT: string, prefKeyType: string): string[] {
@@ -302,13 +301,6 @@ const dialects: Dialect[] = [
     serial: AUTO_PG,
     boolType: 'BOOLEAN',
     ddl: schema(AUTO_PG, 'TEXT UNIQUE', 'BOOLEAN', 'TEXT'),
-  },
-  {
-    name: 'mysql',
-    cfg: mysqlConfig as typeof pgConfig,
-    serial: AUTO_MY,
-    boolType: 'BOOLEAN',
-    ddl: schema(AUTO_MY, 'VARCHAR(255) UNIQUE', 'BOOLEAN', 'VARCHAR(191)'),
   },
 ];
 
@@ -528,7 +520,7 @@ describe.skipIf(skipIntegrationTests).each(dialects.map((d) => [d.name, d] as co
       // Composite unique key (README §Upsert). MySQL cannot index a TEXT column without a prefix
       // length → use VARCHAR for the keyed col. (Property `pref_key`; the README's `key` name is a
       // MySQL-reserved word — see the model note.)
-      const prefKeyType = d.name === 'mysql' ? 'VARCHAR(191)' : 'TEXT';
+      const prefKeyType = 'TEXT';
       await DBModel.execute('DROP TABLE IF EXISTS rc_user_prefs');
       await DBModel.execute(
         `CREATE TABLE rc_user_prefs (user_id INT, pref_key ${prefKeyType}, value TEXT, UNIQUE (user_id, pref_key))`,
@@ -1095,15 +1087,7 @@ describe.skipIf(skipIntegrationTests).each(dialects.map((d) => [d.name, d] as co
         return String(Object.values(rows[0]).at(-1));
       };
       const expected: Record<string, Record<string, string>> = {
-        mysql: {
-          "SHOW VARIABLES LIKE 'character_set_client'": 'utf8mb4',
-          "SHOW VARIABLES LIKE 'character_set_connection'": 'utf8mb4',
-          "SHOW VARIABLES LIKE 'character_set_results'": 'utf8mb4',
-          "SHOW VARIABLES LIKE 'collation_connection'": 'utf8mb4_unicode_ci',
-          "SHOW VARIABLES LIKE 'time_zone'": 'SYSTEM',
-          "SHOW VARIABLES LIKE 'sql_mode'":
-            'IGNORE_SPACE,ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION',
-        },
+
         postgres: {
           'SHOW client_encoding': 'UTF8',
           'SHOW search_path': '"$user", public',

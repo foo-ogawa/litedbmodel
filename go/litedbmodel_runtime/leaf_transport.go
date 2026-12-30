@@ -588,7 +588,7 @@ func HexText(_ context.Context, text string) (string, error) {
 	return hex.EncodeToString(bytes), nil
 }
 
-// Numeral is the `numeral` leaf: text, given for a DECIMAL column, as it is. One that writes no number fails: MySQL and SQLite
+// Numeral is the `numeral` leaf: text, given for a DECIMAL column, as it is. One that writes no number fails: SQLite
 // would take it for another value.
 // @implements COL-4, GEN-11
 func Numeral(_ context.Context, text string) (string, error) {

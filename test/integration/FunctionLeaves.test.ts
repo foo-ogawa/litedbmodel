@@ -7,8 +7,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import Database from 'better-sqlite3';
 import { Pool, type PoolClient } from 'pg';
-import mysql from 'mysql2/promise';
-import { PooledAsyncContext, pgConnectionPool, mysqlConnectionPool, contextForDriver } from '../../src/scp';
+
+import { PooledAsyncContext, pgConnectionPool, contextForDriver } from '../../src/scp';
 import { leafHandlers, leafHandlersAsync, transactionOptionsOf } from '../../src/scp/leaves';
 import { resolveTxOptions } from '../../src/scp/tx-options';
 
@@ -19,31 +19,18 @@ const PG = {
   user: process.env.TEST_DB_USER || 'testuser',
   password: process.env.TEST_DB_PASSWORD || 'testpass',
 };
-const MY = {
-  host: process.env.TEST_MYSQL_HOST || '127.0.0.1',
-  port: parseInt(process.env.TEST_MYSQL_PORT || '3307', 10),
-  database: process.env.TEST_MYSQL_DB || 'testdb',
-  user: process.env.TEST_MYSQL_USER || 'testuser',
-  password: process.env.TEST_MYSQL_PASSWORD || 'testpass',
-  connectionLimit: 8,
-};
 const TBL = 'fn_leaf_ts';
 
 let pgPool: Pool;
-let myPool: mysql.Pool;
 
 beforeAll(async () => {
   pgPool = new Pool(PG);
   await pgPool.query('SELECT 1');
-  myPool = mysql.createPool(MY);
-  await myPool.query('SELECT 1');
 });
 
 afterAll(async () => {
   await pgPool?.end().catch(() => undefined);
-  await myPool?.end().catch(() => undefined);
 }, 20000);
-
 
 /** The failure a generated module throws for a leaf that failed: `OP_FAILED`, the leaf's failure as the cause. */
 function opFailed(e: unknown): Error {
@@ -62,7 +49,7 @@ interface Other {
  * transaction holds four rows, so the database undoes the body's transaction, the smaller one.
  */
 async function deadlockRetried(
-  dialect: 'postgres' | 'mysql',
+  dialect: 'postgres',
   ctx: PooledAsyncContext,
   admin: (sql: string) => Promise<Array<Record<string, unknown>>>,
   other: () => Promise<Other>,
@@ -121,25 +108,6 @@ describe('the transaction leaf (LIVE)', () => {
   }, 30000);
 
   // @verifies FR-032-02
-  it('MySQL: a deadlock (1213) runs the body again, with its argument computed again', async () => {
-    const ctx = new PooledAsyncContext(mysqlConnectionPool(myPool as never));
-    const { firstFailure } = await deadlockRetried('mysql', ctx, async (sql) => (await myPool.query(sql))[0] as Array<Record<string, unknown>>, async () => {
-      const conn = await myPool.getConnection();
-      await conn.query('BEGIN');
-      await conn.query(`UPDATE ${TBL} SET v = v + 10 WHERE id IN (2, 3, 4, 5)`);
-      return {
-        async writeRow1() {
-          try {
-            await conn.query(`UPDATE ${TBL} SET v = v + 100 WHERE id = 1`);
-            await conn.query('COMMIT');
-          } finally {
-            conn.release();
-          }
-        },
-      };
-    });
-    expect((firstFailure as { errno?: number }).errno).toBe(1213);
-  }, 30000);
 
   it('PG: a failure of the body that is not the database\'s comes out as it is, and nothing is saved', async () => {
     for (const sql of [`DROP TABLE IF EXISTS ${TBL}`, `CREATE TABLE ${TBL} (id INT PRIMARY KEY, v INT NOT NULL)`, `INSERT INTO ${TBL} (id, v) VALUES (1, 0)`]) {

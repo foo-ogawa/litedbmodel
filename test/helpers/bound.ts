@@ -7,12 +7,12 @@ import { mkdirSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { closeAllPools, DBModel, generateBehaviors, Middleware, type DBConfig } from '../../src';
-import { mysqlConfig, pgConfig } from './setup';
+import {  pgConfig } from './setup';
 
 const ROOT = resolve(__dirname, '../..');
-export type Dialect = 'postgres' | 'mysql' | 'sqlite';
-export const DIALECTS: readonly Dialect[] = ['sqlite', 'postgres', 'mysql'];
-export const CONFIG: Record<Dialect, DBConfig> = { postgres: pgConfig, mysql: mysqlConfig, sqlite: { driver: 'sqlite', database: ':memory:' } };
+export type Dialect = 'postgres' | 'sqlite';
+export const DIALECTS: readonly Dialect[] = ['sqlite', 'postgres', ];
+export const CONFIG: Record<Dialect, DBConfig> = { postgres: pgConfig,  sqlite: { driver: 'sqlite', database: ':memory:' } };
 
 /** Each run has generated code of its own: a class is bound when it is first imported. */
 let runs = 0;

@@ -18,15 +18,15 @@
 mod gen;
 
 use litedbmodel_runtime::internal::{register_middleware, MiddlewareDescriptor, WireValue};
+#[cfg(feature = "livedb")]
+use litedbmodel_runtime::PostgresDriver;
 use litedbmodel_runtime::{
     clear_middlewares, for_driver, with_ambient_context, with_ambient_transaction, Driver,
     ExecutionContext, SeamResult, SqlHookFn, SqliteDriver,
 };
 #[cfg(feature = "livedb")]
-use litedbmodel_runtime::{MysqlDriver, PostgresDriver};
+use orm_bench_common::postgres_conn;
 use orm_bench_common::{digest, load_setup as load_setup_at, rows, written_digest, Rows, Setup};
-#[cfg(feature = "livedb")]
-use orm_bench_common::{mysql_url, postgres_conn};
 use std::hint::black_box;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
@@ -116,11 +116,14 @@ fn open_driver(dialect: &str, setup: &Setup) -> Box<dyn Driver> {
     match dialect {
         "sqlite" => {}
         #[cfg(feature = "livedb")]
-        "postgres" => return open_live(PostgresDriver::connect(&postgres_conn()).expect("connect postgres"), setup),
-        #[cfg(feature = "livedb")]
-        "mysql" => return open_live(MysqlDriver::connect(&mysql_url()).expect("connect mysql"), setup),
+        "postgres" => {
+            return open_live(
+                PostgresDriver::connect(&postgres_conn()).expect("connect postgres"),
+                setup,
+            )
+        }
         other => panic!(
-            "orm_bench: unknown or unbuilt target {other:?} (sqlite|postgres|mysql; the live targets \
+            "orm_bench: unknown or unbuilt target {other:?} (sqlite|postgres; the live targets \
              need --features livedb)"
         ),
     }

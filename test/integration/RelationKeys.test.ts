@@ -10,7 +10,7 @@ import { getRelationMeta } from '../../src/decorators';
 import { relationDeclOf } from '../../src/scp/decorator-adapter';
 import { compileWriteNode } from '../../src/scp/makesql/tx';
 import { compileRelationOp } from '../../src/scp/relation';
-import { mysqlConfig, pgConfig, skipIntegrationTests } from '../helpers/setup';
+import { pgConfig, skipIntegrationTests } from '../helpers/setup';
 import { Named, T as NAMED } from './authored/named-repo';
 
 /** Unique per run: other sessions share the databases. */
@@ -18,16 +18,16 @@ const T = `ts_keys_${process.pid}`;
 const CHILD = `${T}_child`;
 const PARENT = `${T}_parent`;
 
-type Dialect = 'sqlite' | 'postgres' | 'mysql';
+type Dialect = 'sqlite' | 'postgres';
 
 const ROOT = resolve(__dirname, '../..');
 
 const CONFIGS: Record<Dialect, DBConfig> = {
   sqlite: { driver: 'sqlite', database: ':memory:' },
   postgres: pgConfig,
-  mysql: mysqlConfig,
+
 };
-const SCHEMAS: Record<Dialect, string> = { sqlite: 'main', postgres: 'public', mysql: mysqlConfig.database! };
+const SCHEMAS: Record<Dialect, string> = { sqlite: 'main', postgres: 'public' };
 
 /** The ways a parent has children: one key or two, all of them or two of each parent. */
 const SHAPES = [
@@ -119,7 +119,7 @@ const generated = new Map<Dialect, Record<string, unknown>>();
 /** Put the code generated for `dialect` behind the methods of `Named`; the returned function takes it off. */
 async function generateNamed(dialect: Dialect): Promise<() => void> {
   const methods = Named as unknown as Record<string, unknown>;
-  const own = Object.fromEntries(['aliased', 'inMain', 'inPublic', 'inDatabase', 'owners', 'keyless'].map((name) => [name, methods[name]]));
+  const own = Object.fromEntries(['aliased', 'inMain', 'inPublic', 'owners', 'keyless'].map((name) => [name, methods[name]]));
   const restore = () => void Object.assign(methods, own);
   const bound = generated.get(dialect);
   if (bound !== undefined) {
@@ -157,7 +157,7 @@ async function expectRelationsMatchFind(target: typeof DBModel): Promise<void> {
 
 // @verifies REL-2-01, CRUD-1-01
 describe.skipIf(skipIntegrationTests)('relation columns and table names', () => {
-  for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
+  for (const dialect of ['sqlite', 'postgres'] as const) {
     describe(dialect, () => {
       beforeAll(async () => {
         DBModel.setConfig(CONFIGS[dialect]);
@@ -177,7 +177,7 @@ describe.skipIf(skipIntegrationTests)('relation columns and table names', () => 
       it('a model that names its table with an alias or a schema loads relations', async () => {
         for (const target of [AliasedChild, qualifiedChildren.get(dialect)!]) await expectRelationsMatchFind(target);
         // The generated methods of models that name their table so
-        const inSchema = ({ sqlite: 'inMain', postgres: 'inPublic', mysql: 'inDatabase' } as const)[dialect];
+        const inSchema = ({ sqlite: 'inMain', postgres: 'inPublic' } as const)[dialect];
         const restore = await generateNamed(dialect);
         const sent: string[] = [];
         const off = DBModel.use(DBModel.createMiddleware({ execute: (next, sql, params) => (sent.push(sql), next(sql, params)) }));
@@ -318,12 +318,12 @@ class Tuple extends DBModel {
 
 // @verifies SQL-2
 describe.skipIf(skipIntegrationTests)('a list of tuples', () => {
-  for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
+  for (const dialect of ['sqlite', 'postgres'] as const) {
     describe(dialect, () => {
       const table = `${T}_tuple`;
       const VALUES = { n: 10n, f: 1.5, t: 'a', b: true, at: '2024-01-02 03:04:05', u: UUIDS[0] };
       const NAMES = Object.keys(VALUES) as (keyof typeof VALUES)[];
-      const [float, at, uuid] = { sqlite: ['REAL', 'TEXT', 'TEXT'], postgres: ['DOUBLE PRECISION', 'TIMESTAMP', 'UUID'], mysql: ['DOUBLE', 'DATETIME', 'CHAR(36)'] }[dialect];
+      const [float, at, uuid] = { sqlite: ['REAL', 'TEXT', 'TEXT'], postgres: ['DOUBLE PRECISION', 'TIMESTAMP', 'UUID'] }[dialect];
       /** A tuple with a value too few, one among whole tuples, and one with a value too many. */
       const WRONG = [[[1]], [[1, 10], [2]], [[1, 10, 10]]].map((tuples) => [[[Tuple.id, Tuple.n], tuples]] as never);
       /** The row 1 by the tuple of its id and its `name`, and SKIP where a second tuple has that value. */
@@ -381,7 +381,7 @@ const TextOwned = TextOwnedModel as typeof TextOwnedModel & ColumnsOf<TextOwnedM
 
 // @verifies REL-1, COL-4-02
 describe.skipIf(skipIntegrationTests)('a relation from a number key to a text column', () => {
-  it.each(['sqlite', 'mysql', 'postgres'] as const)('fails on %s, and reads no row of another type', async (dialect) => {
+  it.each(['sqlite',  'postgres'] as const)('fails on %s, and reads no row of another type', async (dialect) => {
     DBModel.setConfig(CONFIGS[dialect]);
     await dropTables(`${T}_owned`, `${T}_owner`);
     await DBModel.execute(`CREATE TABLE ${T}_owner (id INT PRIMARY KEY)`);
@@ -419,9 +419,9 @@ describe.skipIf(skipIntegrationTests)('a relation of a text that is written in a
   const WORDS = {
     sqlite: ['TEXT COLLATE NOCASE', 'TEXT COLLATE NOCASE', 'ab', 'AB'],
     postgres: ['CHAR(4)', 'CHAR(6)', 'ab', 'ab'],
-    mysql: ['VARCHAR(8)', 'VARCHAR(8)', 'ab', 'AB'],
+
   } as const;
-  for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
+  for (const dialect of ['sqlite', 'postgres'] as const) {
     it(`${dialect}: any number of rows with one key is one row of the statement that asks for it`, async () => {
       DBModel.setConfig(CONFIGS[dialect]);
       const [owner, worded, one, other] = WORDS[dialect];
@@ -505,25 +505,6 @@ class WordPriceModel extends DBModel {
 const WordPrice = WordPriceModel as typeof WordPriceModel & ColumnsOf<WordPriceModel>;
 
 // @verifies REL-1, REL-2, FR-001-06
-describe.skipIf(skipIntegrationTests)('a relation of a text and a DECIMAL on MySQL, the text written in another way', () => {
-  it.each(['utf8mb4 COLLATE utf8mb4_0900_ai_ci', 'utf8mb4 COLLATE utf8mb4_general_ci', 'latin1'])('finds the rows of both, and none of the next price, in %s', async (charset) => {
-    DBModel.setConfig(CONFIGS.mysql);
-    await dropTables(`${T}_word_refs`, `${T}_worded`);
-    for (const table of ['word_refs', 'worded']) await DBModel.execute(`CREATE TABLE ${T}_${table} (id INT PRIMARY KEY, word VARCHAR(8) CHARACTER SET ${charset}, price DECIMAL(30,2))`);
-    await DBModel.execute(`INSERT INTO ${T}_word_refs VALUES (1, 'ab', 12345678901234567.25), (2, 'cd', 1.50), (3, 'ab', 12345678901234567.26)`);
-    await DBModel.execute(`INSERT INTO ${T}_worded VALUES (1, 'AB', 12345678901234567.25), (2, 'Ab', 12345678901234567.26), (3, 'CD', 1.50), (4, 'cd', 1.50), (5, 'cd', 2.50)`);
-    try {
-      const found = await Middleware.run(async () => {
-        const words = await PricedWord.find([], { order: PricedWord.id.asc() });
-        return Promise.all(words.map(async (w) => (await w.prices).map((p) => p.id)));
-      });
-      expect(found).toEqual([[1n], [3n, 4n], [2n]]);
-    } finally {
-      await dropTables(`${T}_word_refs`, `${T}_worded`);
-      await closeAllPools();
-    }
-  });
-});
 
 @model(`${T}_seals`)
 class SealModel extends DBModel {
@@ -549,8 +530,8 @@ const SealUse = SealUseModel as typeof SealUseModel & ColumnsOf<SealUseModel>;
 // The declaration of a column of bytes does not say that it is one.
 // @verifies REL-1, REL-2, FR-001-06
 describe.skipIf(skipIntegrationTests)('a relation to one row by a column of bytes', () => {
-  const TYPES = { sqlite: ['BLOB', 'TEXT COLLATE NOCASE', 'AB'], postgres: ['BYTEA', 'CHAR(4)', 'ab'], mysql: ['VARBINARY(8)', 'VARCHAR(8)', 'AB'] } as const;
-  for (const dialect of ['sqlite', 'postgres', 'mysql'] as const) {
+  const TYPES = { sqlite: ['BLOB', 'TEXT COLLATE NOCASE', 'AB'], postgres: ['BYTEA', 'CHAR(4)', 'ab'] } as const;
+  for (const dialect of ['sqlite', 'postgres'] as const) {
     it(`${dialect}: a key without a row is null, alone and beside a text that is written in another way`, async () => {
       DBModel.setConfig(CONFIGS[dialect]);
       const [bytes, text, other] = TYPES[dialect];
@@ -598,7 +579,7 @@ const TitledOwner = TitledOwnerModel as typeof TitledOwnerModel & ColumnsOf<Titl
 
 // @verifies REL-3, MODEL-2
 describe.skipIf(skipIntegrationTests)('a relation with a limit to a model that selects an expression', () => {
-  for (const dialect of ['postgres', 'mysql', 'sqlite'] as const) {
+  for (const dialect of ['postgres',  'sqlite'] as const) {
     it(`${dialect}: is read by DBModel, and by the same statement in the generated code`, async () => {
       DBModel.setConfig(CONFIGS[dialect]);
       const [titled, owner] = [`${T}_titled`, `${T}_titled_owner`];
@@ -627,8 +608,7 @@ describe.skipIf(skipIntegrationTests)('a relation with a limit to a model that s
         const holes = (sql: string): string => sql.replace(/\$\d+/g, '?');
         const texts = [generated.map(holes), sent.slice(1).map(holes)];
         // On MySQL DBModel has a parameter for each key.
-        if (dialect === 'mysql') for (const sql of texts.flat()) expect(sql).toMatch(/^WITH ranked AS \(SELECT \*, ROW_NUMBER\(\) .*\) SELECT id, owner_id, part, CONCAT\(name, '!'\) AS title FROM ranked WHERE _lm_rn <= 1/);
-        else expect(texts[0]).toEqual(texts[1]);
+        expect(texts[0]).toEqual(texts[1]);
       } finally {
         off();
         await dropTables(titled, owner);

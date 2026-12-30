@@ -16,7 +16,7 @@ const choices = (...given: unknown[]): unknown[][] =>
 const records = <T extends object>(row: T): T[] =>
   choices(...Object.values(row)).map((values) => Object.fromEntries(Object.keys(row).map((k, i) => [k, values[i]]).filter(([, v]) => v !== undefined)) as T);
 
-const ID: Record<Dialect, string> = { postgres: 'BIGSERIAL PRIMARY KEY', mysql: 'BIGINT AUTO_INCREMENT PRIMARY KEY', sqlite: 'INTEGER PRIMARY KEY AUTOINCREMENT' };
+const ID: Record<Dialect, string> = { postgres: 'BIGSERIAL PRIMARY KEY', sqlite: 'INTEGER PRIMARY KEY AUTOINCREMENT' };
 
 // @verifies COND-6
 describe.each(DIALECTS)('what is left out on %s', (dialect) => {
@@ -27,7 +27,7 @@ describe.each(DIALECTS)('what is left out on %s', (dialect) => {
     target: SkipsRepo,
     tables: ['sk_items', 'sk_tags'],
     // MySQL numbers the rows of `INSERT ... SELECT` in the generated code with other gaps than those of the `VALUES` of DBModel.
-    gapped: dialect === 'mysql' ? ['ignoreMany', 'createInSlices'] : [],
+    gapped: [],
     schema: () => [
       'DROP TABLE IF EXISTS sk_items',
       `CREATE TABLE sk_items (id ${ID[dialect]}, code VARCHAR(40) UNIQUE DEFAULT NULL, name VARCHAR(40) DEFAULT 'unnamed', n BIGINT DEFAULT 1)`,

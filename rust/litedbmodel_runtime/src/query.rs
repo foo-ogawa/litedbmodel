@@ -893,7 +893,7 @@ impl Key for f64 {
     fn write(&self, out: &mut String) {
         let value = Value::Float(*self);
         // A list of the value alone, without its brackets.
-        let list = crate::value_codec::array_param_json(&[value], false);
+        let list = crate::value_codec::array_param_json(&[value]);
         out.push_str(list.trim_start_matches('[').trim_end_matches(']'));
     }
 }

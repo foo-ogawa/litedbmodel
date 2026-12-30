@@ -50,7 +50,6 @@ import {
   type Dialect,
   type MakeSQL,
 } from '../../src/scp/makesql';
-import { laidOut, LIST_MARK, LIST_START } from '../../src/scp/makesql/value-lists';
 import { dbCast, dbCastIn } from '../../src/DBValues';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -404,7 +403,7 @@ const ALL_OPS = Object.keys(golden.ops).filter((op) => !BY_DBMODEL.includes(op))
 // A v2 MySQL/SQLite statement is in the "bundled JSON" form (the owner-authoritative
 // deviation) iff it carries the server-side JSON-expansion marker. Detected structurally
 // (not by hardcoded op/index) so a new bundling site can't silently escape the check.
-function isBundledJson(dialect: 'mysql' | 'sqlite', sql: string): boolean {
+function isBundledJson(dialect: 'sqlite', sql: string): boolean {
   return dialect === 'sqlite' ? sql.includes('json_each(?)') : sql.includes('JSON_TABLE(?');
 }
 /** The count of `?` placeholders in a rendered SQL (mysql/sqlite keep `?`). */
@@ -461,11 +460,11 @@ describe('#65 v2 SCP ↔ v1 golden parity — the ORM-bench ops × 3 dialects', 
   });
 
   // ── mysql / sqlite: non-bundling ops byte-match golden; bundling ops use the v2 JSON form ──
-  for (const dialect of ['mysql', 'sqlite'] as const) {
+  for (const dialect of [ 'sqlite'] as const) {
     describe(`[${dialect}] v2 SCP SQL — non-bundling byte-matches golden; bundling ops = v2 JSON-array (authoritative)`, () => {
       for (const op of ALL_OPS) {
         it(op, () => {
-          const got = opBuilders[op](dialect).map(({ sql, params }) => (sql.includes(LIST_START) ? laidOut(LIST_MARK + sql, params) : { sql, params }));
+          const got = opBuilders[op](dialect);
           const want = goldenStmts(op, dialect);
           expect(got.length, `stmt count for "${op}"`).toBe(want.length);
           for (let i = 0; i < got.length; i++) {
@@ -498,8 +497,7 @@ describe('#65 v2 SCP ↔ v1 golden parity — the ORM-bench ops × 3 dialects', 
             } else {
               // Non-bundling statement (plain SELECT / single write / composite tuple-IN, which
               // v1 and v2 emit identically): byte-match the golden.
-              // MySQL reads the tuples of composite keys out of a JSON array of the same parameters.
-              const sql = got[i].sql.replace(/IN \(SELECT .* FROM JSON_TABLE\(JSON_ARRAY\((.*)\), '\$\[\*\]' .*\) _lm_keys\)/, (_, rows: string) => `IN (${rows.replaceAll('JSON_ARRAY(', '(')})`);
+              const sql = got[i].sql;
               expect(sql, `${op} stmt#${i} sql`).toBe(want[i].sql);
               expect(got[i].params, `${op} stmt#${i} params`).toEqual(want[i].params);
             }

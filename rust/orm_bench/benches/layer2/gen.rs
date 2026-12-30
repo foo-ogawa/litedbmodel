@@ -2,10 +2,9 @@
 //! request, and a write runs in a transaction.
 
 use crate::behaviors as bench;
-use crate::behaviors_mysql::nestedCreate;
 use crate::layers::{text, user, Operation, Value};
 use litedbmodel_runtime::middleware::Middleware;
-use litedbmodel_runtime::{ConfigDialect, DBConfig, DBConfigOptions, DBModel, TransactionOptions};
+use litedbmodel_runtime::{DBConfig, DBConfigOptions, DBModel, TransactionOptions};
 use std::hint::black_box;
 
 // @implements BENCH-2
@@ -80,23 +79,4 @@ pub fn operations(answers: &Value, host: &str) -> [Operation; 6] {
                 .unwrap()
         }),
     ]
-}
-
-/// On MySQL.
-// @implements BENCH-2
-pub fn nested_create(answers: &Value, port: u16) -> Operation {
-    let config = DBConfig {
-        driver: Some(ConfigDialect::Mysql),
-        port: Some(port),
-        database: "bench".to_string(),
-        user: Some("bench".to_string()),
-        ..DBConfig::default()
-    };
-    DBModel::set_config(config, DBConfigOptions::default()).unwrap();
-    let input = &answers["ops"]["nestedCreate"]["input"];
-    let ((email, name), title) = (user(input), text(&input["title"]));
-    operation!(keys, {
-        let create = || nestedCreate(email.clone(), name.clone(), title.clone());
-        Middleware::run(|| DBModel::transaction(create, TransactionOptions::default())).unwrap()
-    })
 }

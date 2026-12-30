@@ -119,7 +119,7 @@ Defined in: [src/middleware.rs](https://github.com/foo-ogawa/litedbmodel/blob/ma
 Give `column` other values, before `next`: one for every record, or as many as there are records. A value is what
 [`MethodCall::where_`] binds: a time and a JSON document are text, and bytes are base64. The operation fails, with nothing sent, when the
 statement does not write the column or the value cannot be another one: SQL, a key of an update_many, a column some
-records leave out, or a value MySQL gives the primary keys back by.
+records leave out.
 
 #### Parameters
 
@@ -156,7 +156,7 @@ pub fn set_rows(&self, rows: Vec<Row>)
 Defined in: [src/middleware.rs](https://github.com/foo-ogawa/litedbmodel/blob/main/rust/litedbmodel_runtime/src/middleware.rs)
 
 Give the caller `rows` in place of the statement's own, after `next` or without it. The operation fails when its caller
-gets no rows of the statement: a write without `returning`, and a create on MySQL that gives back a key it was given.
+gets no rows of the statement: a write without `returning`.
 
 #### Parameters
 

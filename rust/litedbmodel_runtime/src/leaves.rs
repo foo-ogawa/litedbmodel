@@ -378,8 +378,7 @@ pub(crate) fn statement<'s>(
 
 /// The statement rendered for the database it runs on (the database it names, or for an unnamed statement inside a
 /// transaction, the one the transaction is on), and its params as the driver binds them: PostgreSQL binds a list
-/// natively (`= ANY($1)`) and the MySQL / SQLite binders JSON-encode it, MySQL's numbers as
-/// [`mysql_value`](crate::value_codec::mysql_value) gives them.
+/// natively (`= ANY($1)`). SQLite binds the list as JSON.
 // @implements GEN-15, SQL-1, SQL-2
 pub(crate) fn prepared<'s>(
     ctx: &ExecutionContext<'_, '_>,
@@ -390,13 +389,6 @@ pub(crate) fn prepared<'s>(
     let mut values: Vec<Value> = params.into_iter().map(Value::from).collect();
     let dialect = ctx.dialect(intent);
     let rendered = final_sql(sql, dialect, &mut values);
-    if dialect == "mysql" {
-        for v in &mut values {
-            if let Value::Arr(items) = v {
-                (items.iter_mut()).for_each(|e| crate::value_codec::mysql_value(e, 1));
-            }
-        }
-    }
     Ok((rendered, values))
 }
 
@@ -1000,7 +992,7 @@ pub fn fraction_key_of(text: &str) -> String {
     .concat()
 }
 
-/// The `numeral` leaf: `text`, given for a DECIMAL column, as it is. One that writes no number fails: MySQL and SQLite would
+/// The `numeral` leaf: `text`, given for a DECIMAL column, as it is. One that writes no number fails: SQLite would
 /// take it for another value.
 // @implements COL-4, GEN-11
 pub fn numeral(text: &str) -> Result<String, BehaviorError> {
@@ -1598,7 +1590,7 @@ mod tests {
         let sent: Sent = Arc::default();
         let routing = RoutingConfig {
             registry: ConnectionRegistry::from_default(ReaderWriterPools::single(Arc::new(Keeps(
-                "mysql",
+                "sqlite",
                 Sent::default(),
             ))))
             .add(
