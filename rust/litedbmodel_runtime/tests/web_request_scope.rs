@@ -1,7 +1,7 @@
 //! A web server written the way the README shows it: `DBModel::set_config` once, the generated
 //! functions as plain calls inside `web::blocking`, `DBModel::transaction` for a transaction, and
 //! `.layer(LiteDBModelLayer::new())` as the one line at startup. On a real axum server and live
-//! PostgreSQL, and (5) on MySQL and SQLite too:
+//! PostgreSQL, and (5) on SQLite too:
 //!
 //!   (1) all SQL of one request runs on one connection (also across separate `web::blocking` calls)
 //!   (2) the connection goes back to the pool after the response

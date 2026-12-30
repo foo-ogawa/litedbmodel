@@ -2,7 +2,7 @@
  * A list given as the value of one column of one row, where a statement is for several rows: it fails before the statement
  * is sent, and no other row is read or written. A column of an array or JSON type holds lists, and a condition takes one,
  * but not one among its values.
- * Live PostgreSQL (:5433) and MySQL (:3307); tables are suffixed with the process id.
+ * Live PostgreSQL (:5433); tables are suffixed with the process id.
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';

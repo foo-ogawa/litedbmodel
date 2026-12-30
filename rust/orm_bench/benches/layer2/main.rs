@@ -1,4 +1,4 @@
-//! Layer 2: the generated functions on the runtime's PostgreSQL and MySQL drivers, and the `postgres` and `sqlx` crates,
+//! Layer 2: the generated functions on the runtime's PostgreSQL drivers, and the `postgres` and `sqlx` crates,
 //! connected to servers that answer from memory.
 
 #[path = "../../src/gen/postgres.rs"]

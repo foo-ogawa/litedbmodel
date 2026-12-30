@@ -1,8 +1,8 @@
 /**
- * Behavior the documentation promises, on SQLite, PostgreSQL (:5433) and MySQL (:3307): query-based
+ * Behavior the documentation promises, on SQLite, PostgreSQL (:5433): query-based
  * models are read-only, a model without a declared key is keyed by an auto-increment `id`, the types of
  * computed values, a `filter` under `updateMany` / composite `findById`, `onConflictIgnore` skipping only
- * a duplicate, the text of a `TIME` column (PostgreSQL, MySQL), SQLite decimals and the idle close of a
+ * a duplicate, the text of a `TIME` column (PostgreSQL), SQLite decimals and the idle close of a
  * PostgreSQL connection.
  */
 import 'reflect-metadata';
@@ -173,7 +173,6 @@ describe.each(DIALECTS)('documented behavior ($name)', ({ name, config, serial, 
   if (name !== 'sqlite') {
     // @verifies GEN-12
     it('reads a TIME column as a string in the form of the database', async () => {
-      // A TIME of MySQL is a span, which may be negative and pass a day.
       const second = '23:59:59';
       await Base.execute(`DROP TABLE IF EXISTS ${SHIFTS}`);
       await Base.execute(`CREATE TABLE ${SHIFTS} (id INTEGER PRIMARY KEY, part TIME(2), whole TIME)`);

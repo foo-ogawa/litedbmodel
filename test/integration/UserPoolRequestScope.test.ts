@@ -1,7 +1,7 @@
 /**
  * A pool the application gives to `PooledAsyncContext` is held like a configured one: one request scope runs its
  * statements outside a transaction on one connection of it, also when the application takes another connection of
- * the same pool in between (live PG + MySQL).
+ * the same pool in between (live PG).
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';

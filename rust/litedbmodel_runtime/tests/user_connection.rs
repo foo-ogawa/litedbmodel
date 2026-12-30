@@ -648,7 +648,7 @@ impl LogReceiver for Log {
 }
 
 /// A hook and the logger are given each statement and its params as the client of the application gets them: a list is an
-/// array of PostgreSQL, and its JSON text on SQLite. On MySQL the rows of a write are one text too, and a key is a param of its own.
+/// array of PostgreSQL, and its JSON text on SQLite.
 fn the_statement_a_hook_and_the_logger_are_given_is_the_one_the_client_gets(kind: ConfigDialect) {
     let _turn = CONFIGURED.lock().unwrap_or_else(|e| e.into_inner());
     let app = Application::open(kind, "scp_statements_rust");

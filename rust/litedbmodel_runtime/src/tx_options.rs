@@ -198,7 +198,7 @@ pub fn is_connection_error<E: SqlError>(error: &E) -> bool {
         || m.contains("This socket has been ended by the other party")
         || m.contains("EPIPE")
         || m.contains("PROTOCOL_CONNECTION_LOST")
-        // sqlx / tokio-postgres connection-closed phrasings.
+        || m.contains("error communicating with database")
         || m.contains("connection closed")
         || m.contains("connection was closed")
         || m.contains("pool has been closed")

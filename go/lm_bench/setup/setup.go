@@ -35,7 +35,7 @@ type Doc struct {
 	// precisely what a rows/op check cannot see.
 	Inputs map[string]map[string]any `json:"inputs,omitempty"`
 	// BatchColumns is, per batch-write op, the columns its statement reads. PostgreSQL's UNNEST binds
-	// one array PER COLUMN, so the order is the statement's; MySQL and SQLite read one JSON payload by
+	// one array PER COLUMN, so the order is the statement's; SQLite read one JSON payload by
 	// name, so for them it is a set.
 	BatchColumns map[string][]string `json:"batchColumns,omitempty"`
 }

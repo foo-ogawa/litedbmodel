@@ -112,7 +112,7 @@ pub(crate) fn placeholder_positions(sql: &str) -> impl Iterator<Item = usize> + 
 }
 
 /// Rewrite each placeholder ([`placeholder_positions`]) to the dialect placeholder form: PostgreSQL `$N`,
-/// MySQL/SQLite keep `?`.
+/// SQLite keep `?`.
 // @implements SQL-1, SQL-1-2
 pub(crate) fn render_placeholders(sql: &str, dialect_name: &str) -> String {
     if dialect_name != "postgres" {
@@ -130,13 +130,12 @@ pub(crate) fn render_placeholders(sql: &str, dialect_name: &str) -> String {
     out
 }
 
-/// MySQL reads a list compared with a DECIMAL column as a JSON_TABLE of DECIMAL(65,s), where s is the most digits one of
-/// its values has after the point. The generated code writes this type and starts a statement that has one with the mark.
+/// The generated code writes this type and starts a statement that has one with the mark.
 // @implements SQL-2, COL-3
 pub(crate) const DECIMAL_LIST: &str = "DECIMAL(65,s)";
 const DECIMAL_MARK: &str = "/*d*/";
 
-/// MySQL takes a list as one `?` for each of its values. The generated code writes the part of a statement that is said once
+/// The generated code writes the part of a statement that is said once
 /// for each value between [`LIST_START`] and [`LIST_END`], where each `?` takes a list, and starts such a statement with this.
 // @implements SQL-2
 const LIST_MARK: &str = "/*v*/";
@@ -179,8 +178,7 @@ const NO_DECIMAL: &str = "0.0000000000000000000000000000001";
 
 /// `sql` with each part written as many times as its lists are long, and their values as its params, in the order of the text;
 /// `None` without the mark. The lists of one part are of one length: a list for each column of a key. An empty list, and one
-/// that was left out, is one NULL, which no row is equal to. One time alone is written twice: with an index MySQL finds by
-/// `= ?` the rows of a time with fewer decimals.
+/// that was left out, is one NULL, which no row is equal to.
 // @implements SQL-2, COND-10, COND-14
 pub(crate) fn laid_out(sql: &str, params: &mut Vec<Value>) -> Option<String> {
     let mut pieces = sql.strip_prefix(LIST_MARK)?.split(LIST_START);

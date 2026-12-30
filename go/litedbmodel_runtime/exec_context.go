@@ -269,10 +269,7 @@ type ExecutionContext struct {
 	// [ExecutionContext.acquireTxConnection] resolves the WRITER pool of THIS name. "" ⇒ the default
 	// connection; ignored when routing is nil (the Phase A/B single-db path). A STATEMENT names its DB
 	// per call ([statementIntent.DB]) — a transaction cannot, because the covered plane's tx boundary
-	// ([WithAmbientTransaction]) takes no connection name, so the tx's target rides on the ctx. Derived via
-	// [ExecutionContext.WithConnectionName]; twin of python `ExecutionContext._connection` (read by
-	// `begin_tx`) and of the `connection` argument rust `transaction_on` / TS `withTransactionAsync` /
-	// php `routedTransaction` take.
+	// ([WithAmbientTransaction]) takes no connection name, so the tx's target rides on the ctx.
 	connection string
 	// outer is the ctx of a transaction of another database this one was derived in: its statements still reach it by name.
 	outer *ExecutionContext
@@ -648,9 +645,7 @@ func (c *ExecutionContext) withTxConnection(conn stmtConn) *ExecutionContext {
 // The primary db must be tx-capable ([txDatabase]; a *sql.DB is both that and a [SQLDB]) — a ctx with
 // neither routing nor a tx-capable db cannot open a transaction and says so LOUDLY. Taking the tx's db
 // as a caller PARAMETER is what let a routed ctx BEGIN outside its own routing (#215): for a
-// transaction exactly as for a statement, the ctx is the single answer to WHICH connection. Twin of
-// rust `ctx.tx_driver(connection)?.acquire_tx()` / python `ExecutionContext.begin_tx` (reading
-// `_connection`) / the php `routedTransaction` writer pin.
+// transaction exactly as for a statement, the ctx is the single answer to WHICH connection.
 //
 // checkAttempts > 0 (a retry after a connection error): the pool may still hold dead connections after a
 // failover or a restart, so each checked-out connection is first sent a harmless `SELECT 1` (directly on
@@ -1268,8 +1263,7 @@ func withTransactionAttempt[R any](ctx *ExecutionContext, isolation IsolationLev
 	guard := &settleGuardConnection{conn: conn}
 	txCtx := ctx.withTxConnection(guard)
 	control := &txControl{ctx: ctx, conn: conn, guard: guard}
-	// A connection in an unknown state is DESTROYED instead of pooled: only a COMMIT/ROLLBACK that COMPLETED on it
-	// leaves it outside the transaction (rust `TxGuard` / python `destroy = True`). Every other way out — a failed
+	// Every other way out — a failed
 	// BEGIN, a failed ROLLBACK, a body that PANICKED — would otherwise hand the pool a connection still inside an open
 	// transaction, which the next request on it reads from (#347).
 	stays := false

@@ -1,7 +1,6 @@
 // litedbmodel v2 SCP — live SQLite FILE driver wiring (Go).
 //
-// The sibling of [OpenPostgres] / [OpenMysql] (livedb.go): [OpenSqlite] opens a SQLite database file
-// through the pure-Go modernc.org/sqlite driver (registered as "sqlite"; CGO_ENABLED=0 builds). The
+// The
 // connection PRAGMAs travel in the DSN as `_pragma=` parameters, which modernc runs on EVERY new
 // connection the *sql.DB pool opens — so journal_mode / synchronous / busy_timeout / foreign_keys hold
 // on every pooled connection, not only the first. (journal_mode=WAL persists in the file; the other

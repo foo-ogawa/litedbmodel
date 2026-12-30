@@ -2,7 +2,7 @@
  * litedbmodel v2 SCP — failures of the database.
  *
  * {@link dbErrorCode} reads the number a database gives a failure (the SQLite `SQLITE_*` code, the
- * PostgreSQL SQLSTATE, the MySQL errno); {@link failureOfCode} says from it whether re-running the
+ * PostgreSQL SQLSTATE); {@link failureOfCode} says from it whether re-running the
  * transaction can succeed (`isRetryableTxError`) and whether the connection is lost
  * (`isConnectionError`). A failure that carries a number is decided by the number only; the message is
  * read only for a failure without one. A failure of the driver reaches the caller as the driver threw it.
@@ -48,8 +48,6 @@ export type LimitExceededContext = 'find' | 'relation';
 const SQLSTATE = /^(?:[0-9][0-9A-Z]|F0|HV|P0|XX)[0-9A-Z]{3}$/;
 
 /**
- * The number the database gave the failure `e`, with the database it comes from: `sqlite:SQLITE_…`
- * (better-sqlite3 `code`), `mysql:<errno>` (mysql2 `errno`), `postgres:<SQLSTATE>` (`pg` `code`).
  * `undefined` for a failure that carries none (a lost connection, an error of the library).
  */
 // @implements TX-14

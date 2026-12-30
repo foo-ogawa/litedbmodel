@@ -1,16 +1,7 @@
 // Command lm_orm — the raw-driver SDK-baseline ORM-bench cell (Go), twin of go/lm_bench/lm_orm_native.
 //
-// The apples-to-apples SDK comparison for the go native cell: it runs the SAME 19 ORM ops over the SAME
-// canonical fixture, with the SAME statements, values and RETURNING recoveries — all four from the ONE
-// artifact every cell reads (.setup/<dialect>.json: `schema`/`delete`/`insert`, `ops`, `inputs`,
-// `recover`/`batchColumns`) — against the SAME database the native cell of that dialect drives, but
-// issued straight at database/sql. litedbmodel_runtime and the bc-generated
-// RunNativeRawStruct_* runners are NOT in the path (#157 invariant 6): in particular MySQL is opened
-// with the PLAIN go-sql-driver, never the runtime's RETURNING-emulating "mysql-scp" wrapper, which
-// would hand the raw baseline a feature a raw driver does not have.
-//
 // Fairness (a strawman SDK invalidates the comparison):
-//   - SAME storage per dialect: in-memory sqlite, or the same docker PG:5433 / MySQL:3307.
+//   - SAME storage per dialect: in-memory sqlite, or the same docker PG:5433.
 //   - Prepared-statement REUSE: every op's SQL is prepared once and cached (map[string]*sql.Stmt),
 //     matching native's runtime prepared-statement cache — not re-parsed per call.
 //   - N+1-FREE relations: parent read → pluck keys → ONE batched child read (WHERE fk IN (…)) → group
@@ -171,8 +162,7 @@ func query[T any](c *cell, scan func(*sql.Rows, *T) error, sqlText string, args 
 	return recoverRows(c, scan, sqlText, args...)
 }
 
-// recoverRows fetches and tallies rows WITHOUT bumping the statement count. It is the body of `query`,
-// and it is also the MySQL RETURNING recovery, which belongs to the logical statement just issued.
+// recoverRows fetches and tallies rows WITHOUT bumping the statement count.
 // @implements BENCH-1
 func recoverRows[T any](c *cell, scan func(*sql.Rows, *T) error, sqlText string, args ...any) ([]T, error) {
 	stmt, err := c.stmt(sqlText)
@@ -277,7 +267,7 @@ func openSeeded(dialect string) *cell {
 	return c
 }
 
-// seed re-applies this dialect's canonical fixture. Run before EACH op (as the python/php/rust cells
+// seed re-applies this dialect's canonical fixture. Run before EACH op (as the rust cells
 // do), OFF the counted seam so it never lands in a statement count or a timing.
 // @implements BENCH-1
 func (c *cell) seed(doc setup.Doc) {
@@ -558,7 +548,7 @@ func rowsIn(result any) (n int64) {
 }
 
 // keyParams encodes one relation level's key set as the params the captured SQL expects: on PostgreSQL an array per
-// key column (= ANY(?::t[]) / unnest(?::t[], ?::t[])), on MySQL and SQLite one JSON array (JSON_TABLE(?) / json_each(?)),
+// key column (= ANY(?::t[]) / unnest(?::t[], ?::t[])), on SQLite one JSON array (JSON_TABLE(?) / json_each(?)),
 // of tuples for a composite key; never N placeholders.
 // @implements BENCH-1
 func keyParams[T any](sqlText string, rows []T, key func(*T) key2, columns int) []any {
@@ -567,7 +557,7 @@ func keyParams[T any](sqlText string, rows []T, key func(*T) key2, columns int) 
 		return []any{key(&rows[0]).a}
 	}
 	// The statement says which encoding it wants: an array cast (`?::int[]`) takes PostgreSQL array literals, the
-	// json_each and JSON_TABLE of SQLite and MySQL take JSON.
+	// json_each and JSON_TABLE of SQLite take JSON.
 	if strings.Contains(sqlText, "[]") {
 		params := []any{intArray(rows, func(row *T) int64 { return key(row).a })}
 		if columns == 2 {
@@ -620,7 +610,7 @@ func pgArrayLiteral(vals []string, quote bool) string {
 }
 
 // batchParams renders a batch write's record set as the param(s) the captured statement expects: ONE JSON
-// array on MySQL/SQLite, one array PER COLUMN on PostgreSQL (its UNNEST form takes column arrays). The
+// array on SQLite, one array PER COLUMN on PostgreSQL (its UNNEST form takes column arrays). The
 // payload repeats once per `?` — updateMany's SET subquery and its WHERE each read it.
 //
 // `columns` is the statement's OWN column list (.setup/<dialect>.json `batchColumns`, read off the SQL
@@ -848,7 +838,7 @@ func main() {
 	rowsByOp := map[string]int64{}
 	fail := 0
 	for _, name := range ops {
-		c.seed(doc) // clean fixture per op (matches the python/php/rust cells); off-seam, never counted
+		c.seed(doc) // clean fixture per op; off-seam, never counted
 		c.count = 0
 		c.rows = 0
 		c.mustOp(doc, name, inputOf(doc, name, 0))

@@ -47,8 +47,6 @@ func TestTimeCellTextRoundTripsLivePg(t *testing.T) {
 	}
 }
 
-// Live PostgreSQL and MySQL: a TIME column reads, through the read leaf of the generated code as a string field, as a
-// text in the form of the database.
 // @verifies GEN-12
 func TestATimeColumnReadsAsTheDatabasesTextLive(t *testing.T) {
 	if !txIsoEnabled() {
@@ -59,7 +57,7 @@ func TestATimeColumnReadsAsTheDatabasesTextLive(t *testing.T) {
 		name   string
 		open   func(*testing.T) *sql.DB
 		config func(*testing.T) DBConfig
-		second string // a TIME of MySQL is a span, which may be negative and pass a day
+		second string
 	}{
 		{"postgres", openPgIso, pgConfOf, "23:59:59"},
 	} {

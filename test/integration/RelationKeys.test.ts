@@ -1,5 +1,5 @@
 /**
- * The columns and keys of relation loads, batch writes and `findById`, on PostgreSQL, MySQL and SQLite.
+ * The columns and keys of relation loads, batch writes and `findById`, on PostgreSQL and SQLite.
  */
 import 'reflect-metadata';
 import { mkdirSync } from 'node:fs';
@@ -607,7 +607,6 @@ describe.skipIf(skipIntegrationTests)('a relation with a limit to a model that s
         });
         const holes = (sql: string): string => sql.replace(/\$\d+/g, '?');
         const texts = [generated.map(holes), sent.slice(1).map(holes)];
-        // On MySQL DBModel has a parameter for each key.
         expect(texts[0]).toEqual(texts[1]);
       } finally {
         off();

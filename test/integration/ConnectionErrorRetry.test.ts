@@ -1,5 +1,5 @@
 /**
- * Retry after a connection error, on LIVE PG (:5433) and MySQL (:3307).
+ * Retry after a connection error, on LIVE PG (:5433).
  *
  * 1. The v1 branch (`DBModel.execute` → `DBHandler` → the driver's `execute`) re-sends a statement after a
  *    connection error only when `isResendableStatement` allows it (read-only, calls no function). The

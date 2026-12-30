@@ -424,7 +424,6 @@ describe('queryTimeout reaches the scp connection (DBModel → pg Pool statement
     return { poolStatementTimeout, sent };
   }
 
-  /** The same for MySQL: the statements the stubbed mysql2 connection received. */
 
   // #region spec-TX-6
   it('[TX-6] pg: DBConfig.queryTimeout (seconds) reaches the pg Pool as statement_timeout (ms); no per-statement SET/RESET', async () => {

@@ -2,7 +2,7 @@
  * A column declared JSON: the generated code gives what `find` gives, with a middleware and without one. A JSON string
  * stays the string it is, whatever is written in it.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { mkdirSync } from 'node:fs';

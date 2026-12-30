@@ -153,7 +153,7 @@ export interface _ExecOptions {
 }
 
 /**
- * The result columns a statement's rows declare as a type their database has no value of: MySQL and SQLite store a
+ * The result columns a statement's rows declare as a type their database has no value of: SQLite store a
  * BOOLEAN as `0` / `1`, SQLite a DECIMAL as an integer or a float. The transport reads them as the declared type.
  */
 // @implements COL-2, COL-8
@@ -352,11 +352,11 @@ export class Db {
   // @implements COND-4
   @leaf static likeText(text: string, front: boolean, back: boolean): string { return declarationStub('likeText', [text, front, back]); }
 
-  /** The bytes of the `base64` text, in hex: how SQLite, which decodes no base64, takes them, and a list of records on MySQL. Another text fails. */
+  /** The bytes of the `base64` text, in hex: how SQLite, which decodes no base64, takes them, and a list of records. Another text fails. */
   // @implements GEN-12-5
   @leaf static hexText(base64: string): string { return declarationStub('hexText', [base64]); }
 
-  /** `text`, given for a DECIMAL column, as it is. One that writes no number fails: MySQL and SQLite would take it for another value. */
+  /** `text`, given for a DECIMAL column, as it is. One that writes no number fails: SQLite would take it for another value. */
   // @implements COL-4, GEN-11
   @leaf static numeral(text: string): string { return declarationStub('numeral', [text]); }
 

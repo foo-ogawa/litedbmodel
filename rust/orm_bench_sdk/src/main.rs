@@ -4,7 +4,7 @@
 //! SAME fixture the native twin loads), with the SAME CLI, CSV schema, op list/order, per-iteration
 //! unique-key strategy, warmup/reps defaults, and re-seed-before-each-op behaviour — but it does NOT go
 //! through litedbmodel: every op is hand-written SQL issued straight at the plain driver (rusqlite for
-//! sqlite; the `postgres` / `mysql` crates behind `livedb`). The CSV cell label is `sdk`.
+//! sqlite; the `postgres` crates behind `livedb`). The CSV cell label is `sdk`.
 //!
 //! Relations are N+1-avoided by hand: one parent read + one batched child read per level (batched via an
 //! `IN (…)` over the collected parent keys), grouped in memory. Batch writes are a single multi-row
@@ -12,8 +12,6 @@
 //! counter incremented in the one exec seam (`Db`).
 //!
 //! Usage: `orm_bench_sdk <dialect> [reps=300] [warmup=30]` or `orm_bench_sdk safety <dialect>`.
-//! `<dialect>` is sqlite | postgres | mysql; postgres/mysql need `--features livedb` and take their
-//! connection from the TEST_* environment (orm_bench_common), never from a second argv knob.
 
 use orm_bench_common::{digest, load_setup as load_setup_at, rows, written_digest, Setup};
 // @implements BENCH-1
@@ -42,7 +40,7 @@ static ROW_COUNT: AtomicUsize = AtomicUsize::new(0);
 #[derive(Clone, Copy, PartialEq)]
 enum Dialect {
     Sqlite,
-    // Pg/Mysql are only constructed by the `livedb`-gated drivers; live there, not dead.
+    // Pg are only constructed by the `livedb`-gated drivers; live there, not dead.
     #[cfg_attr(not(feature = "livedb"), allow(dead_code))]
     Pg,
 }
@@ -50,9 +48,7 @@ enum Dialect {
 /// A bind parameter, dialect-agnostic; each driver lowers it to its own param type in the exec seam.
 ///
 /// The two array variants below are PostgreSQL-only: `pg_params` is the sole reader of their
-/// payloads, and it is `livedb`-gated, so a SQLite-only build has no code that can read them. Each is
-/// scoped with `cfg_attr(not(livedb))` — the same form `Dialect::Pg`/`Mysql` use above — rather than a
-/// blanket allow on the enum, so a payload that goes genuinely unread still warns in the `livedb` build.
+/// payloads, and it is `livedb`-gated, so a SQLite-only build has no code that can read them.
 // @implements BENCH-1
 #[derive(Clone)]
 enum P {
@@ -176,7 +172,7 @@ fn sqlite_value(p: &P) -> &dyn rusqlite::ToSql {
     match p {
         P::I(n) => n,
         P::S(s) => s,
-        // sqlite/mysql statements bind a key set as ONE JSON *string* param, never as a pg array/json —
+        // sqlite statements bind a key set as ONE JSON *string* param, never as a pg array/json —
         // unreachable.
         P::Ints(_) | P::Strs(_) => unreachable!("sqlite takes no array param"),
     }
@@ -449,7 +445,7 @@ fn reseed(db: &mut impl Db, setup: &Setup) {
 }
 
 /// One relation level's key set as the params the captured statement expects: on PostgreSQL an array per key
-/// column (`= ANY(?::t[])` / `unnest(?::t[], ?::t[])`), on MySQL and SQLite one JSON array (`JSON_TABLE(?)` /
+/// column (`= ANY(?::t[])` / `unnest(?::t[], ?::t[])`), on SQLite one JSON array (`JSON_TABLE(?)` /
 /// `json_each(?)`), of tuples for a composite key; never N placeholders. The array cast in the statement says which.
 // @implements BENCH-1
 fn key_params<const N: usize>(sql: &str, tuples: &[[i64; N]]) -> Vec<P> {
@@ -509,7 +505,7 @@ fn input_of(setup: &Setup, op: &str, it: u64) -> Input {
 }
 
 /// A batch write's record set as the param(s) the captured statement expects: ONE JSON array on
-/// MySQL/SQLite, one array PER COLUMN on PostgreSQL (its `UNNEST` form takes column arrays). The payload
+/// SQLite, one array PER COLUMN on PostgreSQL (its `UNNEST` form takes column arrays). The payload
 /// repeats once per `?` — updateMany's SET subquery and its WHERE each read it.
 ///
 /// `columns` is the statement's OWN column list (`batchColumns`, read off the SQL by derive-ops.ts).
@@ -545,7 +541,7 @@ fn batch_params(
             })
             .collect()
     } else {
-        // MySQL/SQLite take the whole record set as ONE JSON array param, read back BY NAME.
+        // SQLite take the whole record set as ONE JSON array param, read back BY NAME.
         vec![P::S(serde_json::to_string(&records).expect("the records"))]
     };
     match sql.matches('?').count() / one.len() {
@@ -638,8 +634,6 @@ fn run_statements(op: &str, input: Input, db: &mut impl Db, setup: &Setup) -> Ou
     match op {
         "findAll" => return Ok(Read::Users(db.query(&sql[0], &[])?)),
         "filterPaginateSort" => {
-            // `published` is an integer column on every dialect (sqlite INTEGER / mysql TINYINT(1) /
-            // pg SMALLINT — see orm-domain.ts `ddl`), and the seed binds 1/0 everywhere.
             return Ok(Read::Posts(db.query(&sql[0], &[P::I(int("published"))])?));
         }
         "findFirst" => return Ok(Read::Users(db.query(&sql[0], &[P::S(text("name"))])?)),

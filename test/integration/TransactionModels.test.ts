@@ -1,5 +1,5 @@
 /**
- * A transaction covers every model of its config, whichever class was used first (live PG / MySQL).
+ * A transaction covers every model of its config, whichever class was used first (live PG).
  */
 import 'reflect-metadata';
 import { afterEach, describe, expect, it } from 'vitest';

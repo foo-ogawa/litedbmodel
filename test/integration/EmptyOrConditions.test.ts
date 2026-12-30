@@ -2,7 +2,7 @@
  * An `or()` whose conditions are all left out is no condition, wherever it is in the list: the statement is the one written
  * without it.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';

@@ -1,6 +1,3 @@
-// The connections of a SQLite database the runtime opens: they keep the statements they prepared, as those of pgx and
-// [scpMysqlConn] do.
-
 package litedbmodel_runtime
 
 import (

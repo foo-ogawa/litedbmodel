@@ -1,5 +1,4 @@
 /**
- * Phase B-core (#86) — the PUBLIC user-controlled `transaction(fn)` boundary on LIVE PG + MySQL.
  *
  * This is the REAL transaction feature v2 was missing: `transaction(ctx, fn)` lets a caller wrap
  * MULTIPLE arbitrary operations so they commit / roll back TOGETHER. The proofs (real DB state, not
@@ -17,7 +16,7 @@
  *       rolls back the WHOLE tx.
  *
  * Builds on Phase A ownership (`PooledAsyncContext` / `withTransactionAsync`) + #81 tx primitives.
- * Requires live PG (:5433) + MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

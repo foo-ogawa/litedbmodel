@@ -2,7 +2,7 @@
  * A list of a condition written as a text finds, changes and removes the rows of its values by the generated code as by `DBModel`, also
  * where the text names more than the column: a value of many digits is not one that is near it.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import 'reflect-metadata';

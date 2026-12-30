@@ -1,6 +1,5 @@
 /**
- * What an application sees of the generated code of Go, Rust, Python and PHP — the public functions and the public types —
- * names no generic value type. A name that starts with `_` (in Go `F__`) is between the steps of a method, and is not for it.
+ * A name that starts with `_` (in Go `F__`) is between the steps of a method, and is not for it.
  * What a call fails with (`BehaviorError`, `ErrorDetail`) is no value of a result.
  */
 

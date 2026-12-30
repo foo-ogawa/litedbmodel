@@ -305,7 +305,7 @@ func guardPayload(sql string, limit int64, model, relation string) wire.WireRow 
 
 // The RELATION runaway guard (#160), on the RAW child rows of a guarded relation child fetch: over the
 // cap ⇒ a *LimitExceededError with the relation-context fields and the count of the rows read; within the
-// cap ⇒ the rows, unchanged. This is the go leg of "the same behaviour in all five languages" — the
+// cap ⇒ the rows, unchanged. This is the go leg of "the same behaviour in all three languages" — the
 // twin of the rust `relation_guard_trips_on_the_raw_child_rows_sqlite` and of the TS conformance guard
 // vectors, proven against a real in-proc sqlite rather than by inspection.
 // @verifies GEN-10-01, LIMIT-1
@@ -356,9 +356,7 @@ func TestExecuteSQL_RelationGuardOnRawChildRows(t *testing.T) {
 // statement's own static WHERE and the page count binds after it, so the surviving fragment has to
 // CONTINUE that WHERE with " AND " (a second " WHERE " is a syntax error) and its param has to bind
 // BETWEEN the bounded value and the count (any other order binds `id > 'c'` / `v = 1` and returns
-// nothing). Proven end-to-end against a real sqlite: only the correct assembly yields row 3. The go leg
-// of the five-language parity (rust `dynamic_where_continues_a_bounded_where`, python
-// `test_dynamic_where_continues_a_bounded_where`, php `DynamicWhereTest`, TS `leaves.test.ts`).
+// nothing). Proven end-to-end against a real sqlite: only the correct assembly yields row 3.
 // @verifies GEN-15-01, FR-013-01
 func TestExecuteSQL_DynamicWhereContinuesBoundedWhere_sqlite(t *testing.T) {
 	db, ctx := openBoundT(t)
@@ -425,7 +423,7 @@ func TestExecuteSQL_Int64ParamAbove2Pow53IsExact(t *testing.T) {
 	// scalar
 	out, err := execPayload(ctx, sqlPayload([]wire.WireValue{wire.WireInt(target)}, "SELECT v FROM t WHERE id = ?", false))
 	only("scalar id", out, err)
-	// list element (MySQL/SQLite bind a scalar list as ONE JSON array string)
+	// list element (SQLite bind a scalar list as ONE JSON array string)
 	ids := wire.WireListOf([]wire.WireValue{wire.WireInt(target)})
 	out, err = execPayload(ctx, sqlPayload([]wire.WireValue{ids}, "SELECT v FROM t WHERE id IN (SELECT value FROM json_each(?))", false))
 	only("list id", out, err)
@@ -479,7 +477,7 @@ func relationThroughLeaves(ctx context.Context, parentSQL, childSQL, pk, fk stri
 	if err != nil {
 		return nil, err
 	}
-	// ONE param: the key set. The leaf owns its dialect encoding (a JSON array on sqlite/MySQL, a native array on PG).
+	// ONE param: the key set. The leaf owns its dialect encoding (a JSON array on sqlite, a native array on PG).
 	children, err := Query(ctx, childSQL, []any{keys}, "", "", 0, 0, &F__ExecOptions{Db: childDB}, []Field{{Name: fk}}, read)
 	if err != nil {
 		return nil, err
@@ -554,10 +552,8 @@ func namedDBPools(t *testing.T) (*ExecutionContext, *[]string, func()) {
 	}
 }
 
-// The go leg of "the same behaviour in all five languages": the `db` field of the control record is the
-// ONLY thing that decides which registered connection serves the statement. The twin of the TS
-// `leaves.test.ts` #217 tests, the rust `named_db_routes_the_statement`, the python
-// `test_named_db_routes_the_statement` and the php `NamedDbRoutingTest`.
+// The go leg of "the same behaviour in all three languages": the `db` field of the control record is the
+// ONLY thing that decides which registered connection serves the statement.
 // @verifies GEN-6-01
 func TestExecuteSQL_NamedDBRoutesTheStatement(t *testing.T) {
 	exec, _, done := namedDBPools(t)
@@ -669,7 +665,7 @@ func TestExecuteSQL_NamedDBOnANonRoutedContextIsLoud(t *testing.T) {
 // connection on ONE database, so the two cannot both be honored.
 //
 // The whole matrix is asserted, the NORMAL cases included: an unnamed in-body statement, and one naming
-// the tx's OWN database, must NOT become loud. The go leg; twins in TS / rust / python / php.
+// the tx's OWN database, must NOT become loud. The go leg; twins in TS / rust .
 // @verifies GEN-6, GEN-6-1
 func TestExecuteSQL_InsideATransactionAStatementRunsOnItsOwnDatabase(t *testing.T) {
 	exec, log, done := namedDBPools(t)
@@ -738,7 +734,7 @@ func TestExecuteSQL_InsideATransactionAStatementRunsOnItsOwnDatabase(t *testing.
 }
 
 // #217 R2 — a NON-ROUTED ctx rejects a named statement IDENTICALLY inside a transaction and outside it.
-// The guard used to sit BEFORE the pin on the TS/php planes and AFTER it here, so "a named statement in a
+// The guard used to sit BEFORE the pin on the TS planes and AFTER it here, so "a named statement in a
 // non-routed tx" threw in two languages and ran silently in three.
 // @verifies GEN-6, GEN-6-1
 func TestExecuteSQL_NamedDBOnANonRoutedContextIsLoudInsideATransactionToo(t *testing.T) {
@@ -775,11 +771,7 @@ func TestExecuteSQL_NamedDBOnANonRoutedContextIsLoudInsideATransactionToo(t *tes
 }
 
 // #217 (2nd remand) — the READ-ONLY / WRITER DERIVATION of a tx-scoped ctx must carry the transaction's
-// connection NAME. Such a derivation keeps the PIN, so dropping the name leaves a ctx that still resolves
-// the transaction's connection while claiming to be on another database: a statement naming the tx's OWN
-// database gets a FALSE LOUD, and one naming the other database RUNS on the pinned connection. php was
-// the language that dropped it; go carries it at [ExecutionContext.WithReadOnly] / [WithWriter] — this
-// pins that, because the R1 gates only used the ctx the tx boundary hands the body DIRECTLY.
+// connection NAME.
 //
 // Driven through the central seam ([seamExecute]), which is where connectionFor is called.
 // @verifies GEN-6, RW-3

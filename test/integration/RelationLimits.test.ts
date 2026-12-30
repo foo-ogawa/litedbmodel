@@ -1,7 +1,7 @@
 /**
  * `hasManyHardLimit` caps the rows of a `hasMany`, and of no other relation, in `DBModel` and in the generated code.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

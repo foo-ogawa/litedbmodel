@@ -1238,7 +1238,7 @@ mod tests {
     // The RELATION runaway guard (#160), on the RAW child rows of a guarded relation child fetch: over
     // the cap ⇒ a LOUD failure carrying the byte-identical `LimitExceededError` message and the EXACT
     // batch count; within the cap ⇒ the rows, unchanged; NO guard port ⇒ never checked (the
-    // byte-unchanged uncapped path). The rust leg of "the same behaviour in all five languages" — the
+    // byte-unchanged uncapped path). The rust leg of "the same behaviour in all three languages" — the
     // twin of the go `TestExecuteSQL_RelationGuardOnRawChildRows` and the TS conformance guard vectors,
     // proven against a real in-memory sqlite rather than by inspection.
     // @verifies LIMIT-1, GEN-10, LIMIT-1-01, GEN-10-01, FR-031-01
@@ -1425,7 +1425,7 @@ mod tests {
     // A transaction is ONE connection on ONE database, so the two cannot both be honored.
     //
     // The whole matrix is asserted, the NORMAL cases included: an unnamed in-body statement, and one
-    // naming the tx's OWN database, must NOT become loud. The rust leg; twins in TS / go / python / php.
+    // naming the tx's OWN database, must NOT become loud. The rust leg; twins in TS / go .
     // A writer scope of one database leaves the reads of another database on that database's reader.
     // @verifies RW-3, MDB-1
     #[test]
@@ -1627,7 +1627,7 @@ mod tests {
     }
 
     // #217 R2 — a NON-ROUTED ctx rejects a named statement IDENTICALLY inside a transaction and outside
-    // it. The guard used to sit BEFORE the pin on the TS/php planes and AFTER it here, so "a named
+    // it. The guard used to sit BEFORE the pin on the TS planes and AFTER it here, so "a named
     // statement in a non-routed tx" threw in two languages and ran silently in three.
     // @verifies GEN-6, GEN-6-1
     #[test]
@@ -1666,12 +1666,7 @@ mod tests {
     }
 
     // #217 (2nd remand) — the READ-ONLY / WRITER DERIVATION of a tx-scoped ctx must carry the
-    // transaction's connection NAME. Such a derivation keeps the PIN, so dropping the name leaves a ctx
-    // that still resolves the transaction's connection while claiming to be on another database: a
-    // statement naming the tx's OWN database gets a FALSE LOUD, and one naming the other database RUNS on
-    // the pinned connection. php was the language that dropped it; rust carries it in `with_read_only` /
-    // `with_writer` — this pins that, because the R1 gates only used the ctx the tx boundary hands the
-    // body DIRECTLY. Driven through the central seam, which is where `connection_for` is called.
+    // transaction's connection NAME. Driven through the central seam, which is where `connection_for` is called.
     // @verifies GEN-6, RW-3
     #[test]
     fn named_db_agreement_survives_the_read_only_and_writer_derivations() {
@@ -1764,11 +1759,7 @@ mod tests {
     // #217 (the TRANSACTION half, the rust twin of go's #215) — WHICH database a COVERED transaction
     // opens on is the CTX's answer. A statement names its db in its own `StatementIntent`; a transaction
     // has no statement to carry one, and this boundary takes only a body — so the name rides on the ctx
-    // (`with_connection_name`) and the ONE acquire point reads it (`tx_driver`). It used to be a
-    // PARAMETER of a second `…_isolated_on` entry point that `with_transaction_decided` called with
-    // `None`, so EVERY covered transaction opened on the DEFAULT connection's writer however the ctx was
-    // built — rust alone, since go (`WithConnectionName`), python (`with_connection_name`), TS
-    // (`withTransactionAsync(…, connection?)`) and php (`routedTransaction(…, ?string)`) all name it.
+    // (`with_connection_name`) and the ONE acquire point reads it (`tx_driver`).
     //
     // The transcript is the proof: the whole BEGIN…COMMIT envelope, the body's statement included, runs
     // on the NAMED connection and the default sees NOTHING.
@@ -1845,9 +1836,6 @@ mod tests {
     // name dropped to a wire null (the pre-#217 lowering) the SAME statement lands on the default and
     // fails, which is what a cross-DB relation did against its parent's database.
     //
-    // The rust leg of "the same behaviour in all five languages": the twin of the TS `leaves.test.ts`
-    // #217 tests, the go `TestExecuteSQL_NamedDBRoutesTheStatement`, the python
-    // `test_named_db_routes_the_statement` and the php `NamedDbRoutingTest`.
     // @verifies GEN-6, GEN-6-01, GEN-6-1
     #[test]
     fn named_db_routes_the_statement() {

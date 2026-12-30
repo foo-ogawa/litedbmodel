@@ -5,7 +5,7 @@
 // still holds them and learns they are dead only by using them. Transaction() then commits once.
 //
 // Gated behind LITEDBMODEL_TX_ISOLATION=1 (the tx_boundary_livedb suite's gate). Requires the dockerized
-// PG (:5433) + MySQL (:3307).
+// PG (:5433).
 
 package litedbmodel_runtime
 

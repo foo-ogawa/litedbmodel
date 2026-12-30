@@ -73,9 +73,7 @@ fn pg_err(context: &str, e: tokio_postgres::Error) -> SqlFailure {
 // @implements CONF-8
 pub const DEFAULT_POOL_SIZE: usize = 16;
 
-/// The acquire budget of the conn-string / URL constructors ([`PostgresDriver::connect`],
-/// [`MysqlDriver::connect`]), in seconds: the `connect_timeout_millis` default of the connection
-/// config, which is the v1 pg/mysql drivers' `config.timeout || 30`. A pool built from a
+/// A pool built from a
 /// [`ResolvedConnectionConfig`] takes its budget from that config instead.
 // @implements CONF-8, CONF-12
 pub const DEFAULT_ACQUIRE_TIMEOUT_SECONDS: u64 = DEFAULT_CONNECT_TIMEOUT_MILLIS / 1000;
@@ -87,13 +85,8 @@ pub const ACQUIRE_TIMEOUT_ENV: &str = "LITEDBMODEL_ACQUIRE_TIMEOUT_SECS";
 
 /// How long an acquire of the conn-string / URL constructors may take before it fails.
 ///
-/// Production keeps the full 30s budget: the MySQL pool RETRIES a refused connection until this
-/// expires ([`MyManager`]), which is what absorbs a database restart, so shortening it in production
-/// would trade that away.
 ///
-/// The run gate's phase 2 is the one caller that wants it short. It points every leg at a port that
-/// REFUSES every connection (`127.0.0.1:1`) to prove a test really dials a server — and against a hard
-/// refusal the MySQL retry loop is pure waiting, ~30s per MySQL-touching suite. Postgres surfaces the
+/// The run gate's phase 2 is the one caller that wants it short. Postgres surfaces the
 /// refusal in ~1.5s rather than retrying, so the override changes little there.
 ///
 /// An unparseable or zero value falls back to the default rather than being honoured — a typo in the
@@ -185,10 +178,7 @@ struct PoolSizing {
     idle: Duration,
 }
 
-/// A `deadpool` pool of the connections `manager` opens, on the current-thread runtime `rt`, as the MySQL
-/// and SQLite drivers share it: sized and bounded by `sizing`, with `sizing.min` connections (and at least
-/// one) opened before it returns, so a pool that returns has reached its database, and an [`IdleReaper`]
-/// closing (`close`) a connection unused for `sizing.idle` while more than `sizing.min` are open. The sweep
+/// The sweep
 /// goes by deadpool's `last_used` (the time since the connection was last CHECKED OUT), so a connection
 /// held longer than `idle` is closed at the first sweep after it is returned.
 // @implements CONF-8
@@ -1594,7 +1584,7 @@ fn wire_row(
 //
 // tokio-postgres PREPAREs a fresh unnamed server-side statement on EVERY `client.query(&str, …)` /
 // `client.execute(&str, …)` call (an extra Parse round-trip per op, the dominant cost the crosslang
-// bench flagged — Rust pg/mysql ~2× the other langs). A pre-`prepare()`d [`tokio_postgres::Statement`]
+// bench flagged — Rust pg ~2× the other langs). A pre-`prepare()`d [`tokio_postgres::Statement`]
 // reused across calls skips the re-Parse. deadpool-postgres already ships the exact per-connection
 // cache we need: [`deadpool_postgres::Client::prepare_cached`] keeps a `StatementCache` keyed by SQL
 // (+ inferred param types) that LIVES ON THE POOLED CONNECTION — so it survives checkout/release and is
@@ -1602,10 +1592,7 @@ fn wire_row(
 // cache is attached to each `Object` and returns to the pool with it).
 //
 // Correctness: the SAME SQL text is Parsed and the SAME params are Bound — the rows returned are
-// BYTE-IDENTICAL to the un-prepared path (conformance/livedb unchanged). No RETURNING carve-out is
-// needed for Postgres: PG has NATIVE RETURNING, so a RETURNING insert/update runs its exact SQL through
-// the prepared path just like a plain SELECT (unlike MySQL, whose RETURNING is emulated at a layer a
-// prepared statement would bypass — see the MySQL section). Tx-control (BEGIN/COMMIT/ROLLBACK) and the
+// BYTE-IDENTICAL to the un-prepared path (conformance/livedb unchanged). Tx-control (BEGIN/COMMIT/ROLLBACK) and the
 // session SET/RESET statements go through `batch_execute` (simple query protocol), NOT this cached
 // query/execute path, so they are untouched — matching the Go fix's tx-control exclusion.
 //

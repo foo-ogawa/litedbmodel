@@ -1,4 +1,4 @@
-//! Native database-parameter encoding for runtime values, and the JSON lists a column of SQLite or MySQL holds.
+//! Native database-parameter encoding for runtime values, and the JSON lists a column of SQLite holds.
 
 use std::borrow::Cow;
 use std::fmt::Write as _;

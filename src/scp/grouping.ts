@@ -12,10 +12,7 @@ import { isExactNumber } from './coltype';
 import type { Dialect } from './makesql/handler';
 
 /**
- * A NUL separator no scalar `String(v)` contains, so distinct tuples never collide. Spelled as an
- * ESCAPE, the way `go/litedbmodel_runtime/grouping.go` and `php/src/Grouping.php` spell the same byte:
- * a literal NUL in the source makes git treat the whole file as binary, so `git diff` reports only
- * "Binary files differ" and `git grep` only "Binary file matches", and the file stops being reviewable.
+ * A NUL separator no scalar `String(v)` contains, so distinct tuples never collide.
  */
 // @implements REL-1
 const KEY_SEP = '\u0000';

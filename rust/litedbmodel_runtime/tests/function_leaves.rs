@@ -1,7 +1,6 @@
 //! The leaves that take the body as a function (`run_in_transaction` / `run_with_writer`), called as a
 //! generated module calls them: the body maps the failure of a leaf it calls with `BehaviorError::op_failed`,
-//! so the leaf's failure is the cause. The PostgreSQL and MySQL legs run on the live PG (:5433) and MySQL
-//! (:3307).
+//! so the leaf's failure is the cause.
 #![cfg(feature = "livedb")]
 
 use std::cell::Cell;

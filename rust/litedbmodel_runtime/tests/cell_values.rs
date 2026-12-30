@@ -1,7 +1,7 @@
 //! The value each column type reads as (`src/livedb.rs` `pg_value` / `my_cell_to_wire`): the one its declared type
 //! has in `src/scp/coltype.ts`.
 //!
-//! Gated behind LITEDBMODEL_TX_ISOLATION=1 + docker up (PG:5433 + MySQL:3307), like the other live rust suites.
+//! Gated behind LITEDBMODEL_TX_ISOLATION=1 + docker up (PG:5433, like the other live rust suites.
 #![cfg(feature = "livedb")]
 
 mod common;

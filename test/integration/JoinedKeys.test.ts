@@ -2,7 +2,7 @@
  * A list of keys of two columns is one of the columns of its model, also where the read joins a table that has columns of the
  * same names: `DBModel` gives the rows the generated code gives.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';

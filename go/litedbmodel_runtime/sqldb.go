@@ -1,10 +1,5 @@
 // litedbmodel v2 SCP — SQL driver seam (database/sql).
 //
-// The runtime executes rendered SQL through the standard database/sql surface, so the SAME
-// runtime plugs into any driver (the conformance bar uses an in-proc pure-Go SQLite —
-// modernc.org/sqlite — the sanctioned in-proc substitute for a docker integration DB; a
-// pgx/mysql driver plugs into the same seam later, language-axis + the deferred live
-// PG/MySQL cross-language pass).
 //
 // Value marshalling at the boundary mirrors the TS reference:
 //   - a wire param is converted ONCE to a driver-bindable arg (driverValue); a record or a list is
@@ -208,9 +203,7 @@ func (c connSQLDB) execCached(query string, args []any) (sql.Result, error) {
 // a record or a list binds as its JSON text, matching TS's `JSON.stringify` (plain numbers, key insertion
 // order preserved).
 //
-// A whole number binds as int64 whichever numeric kind carries it. go-sql-driver's binary
-// prepared-statement protocol sends a float64 as DOUBLE, which MySQL rejects for an integer slot such as
-// `LIMIT ?` (Error 1210); both drivers coerce int↔numeric otherwise. An integer binds exactly: widening it
+// An integer binds exactly: widening it
 // to float64 rounds an id above 2^53 to its neighbour, so `WHERE id = ?` binds a different row (#346).
 // @implements GEN-12, COL-8
 func driverValue(w wire.WireValue) any {
@@ -326,7 +319,7 @@ func scanCell(v any) wire.WireValue {
 		return wire.WireInt(t)
 	case float64:
 		return wire.WireFloat(t)
-	case float32: // a MySQL FLOAT read by the text protocol
+	case float32:
 		return wire.WireFloat(shortestFloat32(float64(t)))
 	case bool:
 		return wire.WireBool(t)
@@ -339,8 +332,7 @@ func scanCell(v any) wire.WireValue {
 	}
 }
 
-// needsType reports whether a cell's value may depend on its column's type ([typedCell]). The pgx and SQLite drivers
-// scan a TIMESTAMP / DATE column as a native time.Time (MySQL returns these as text), pgx an array as its text.
+// needsType reports whether a cell's value may depend on its column's type ([typedCell]).
 // @implements GEN-12, COL-8
 func needsType(v any) bool {
 	switch t := v.(type) {
@@ -359,9 +351,7 @@ func isBytes(v any) bool {
 	return ok
 }
 
-// typedCell is [scanCell] for a cell whose value depends on its column's type name too: a time, a PostgreSQL
-// REAL (the driver widens the float32), a PostgreSQL array (its text), a PostgreSQL bytea (its base64 text) and a MySQL
-// BIT. Every other cell is scanCell's.
+// Every other cell is scanCell's.
 // @implements GEN-12, COL-8
 func typedCell(v any, column columnType) (wire.WireValue, error) {
 	switch t := v.(type) {
@@ -401,7 +391,6 @@ func typedCell(v any, column columnType) (wire.WireValue, error) {
 	return scanCell(v), nil
 }
 
-// bitValue is the integer a BIT cell holds: MySQL gives its bytes, the highest first.
 // @implements COL-8
 func bitValue(raw []byte) (int64, error) {
 	var n uint64
@@ -435,9 +424,7 @@ func shortestFloat32(f float64) float64 {
 	return short
 }
 
-// timeText is the text of a time cell, the SAME one the rust driver emits and PostgreSQL prints: the UTC wall
-// clock `YYYY-MM-DD HH:MM:SS`, with its sub-second digits (at most 6, no trailing zero) when it has any, and the
-// offset `+00` of a TIMESTAMPTZ; MySQL prints every digit the column declares — NOT Go's default `%v` (`… +0000 UTC`). A DATE column's cell is its date; SQLite
+// A DATE column's cell is its date; SQLite
 // types no value, so one that holds a time of day keeps it.
 // @implements GEN-12, COL-8
 func timeText(t time.Time, column columnType) string {
@@ -533,7 +520,6 @@ func pgElement(text, element string) (wire.WireValue, error) {
 	return wire.WireStr(text), nil
 }
 
-// columnType is the driver's name of a column's type, and the sub-second digits a MySQL DATETIME / TIMESTAMP declares.
 // @implements GEN-12, COL-8
 type columnType struct {
 	name   string
@@ -627,8 +613,6 @@ func queryWith(db SQLDB, query string, args []any, scan func(*sql.Rows, bool) ([
 	return scan(rows, bytea)
 }
 
-// mayBeBytea reports whether bytes of a cell read from db may be a PostgreSQL bytea: not where db is known not to be of
-// PostgreSQL (MySQL, which gives its texts as bytes too, and SQLite).
 // @implements GEN-12-2
 func mayBeBytea(db SQLDB) bool {
 	switch d := db.(type) {
@@ -640,7 +624,6 @@ func mayBeBytea(db SQLDB) bool {
 	return true
 }
 
-// notPostgres reports whether db is of a MySQL or a SQLite driver.
 // @implements GEN-12-2
 func notPostgres(db txDatabase) bool {
 	sqlDB, ok := db.(*sql.DB)
@@ -667,9 +650,6 @@ func scanRows(rows *sql.Rows, bytea bool) ([]wire.WireValue, error) {
 	return scanInto(rows, cols, raw, ptrs, bytea)
 }
 
-// scanColumns is [scanRows] of a statement with columns that have a scan target of their own: a number or a boolean on
-// MySQL ([numberCell]), and a passthrough column, a cell of which that is bytes — on PostgreSQL a BYTEA, on SQLite a
-// BLOB value (row by row) — is read as their base64 text, and then each passthrough cell is text ([passthroughText]).
 // @implements GEN-12, CRUD-4-1
 func (s *readSpec) scanColumns(rows *sql.Rows, bytea bool) ([]wire.WireValue, error) {
 	defer rows.Close()
@@ -725,8 +705,6 @@ func noBitList(rows *sql.Rows, cols []string, name string) error {
 	return nil
 }
 
-// numberCell is the scan target of a column declared a number or a boolean: its bytes on MySQL and its text on PostgreSQL,
-// which are those of a BIT column or of a value of another type, are told apart by the column's type ([typedCell]).
 // @implements COL-8
 type numberCell struct {
 	cell *any

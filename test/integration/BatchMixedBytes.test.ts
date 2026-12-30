@@ -2,7 +2,7 @@
  * A batch write of a passthrough column of bytes, some records of which give a text: each is stored as it is when no record
  * gives bytes. A value of another type fails, and nothing is written.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import 'reflect-metadata';

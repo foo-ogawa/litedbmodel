@@ -1,10 +1,8 @@
 //! The text a TIMESTAMP / DATETIME column reads as (`src/livedb.rs` `pg_cell_to_wire` / `my_cell_to_wire`):
 //! the wall clock with the sub-second digits the server writes in its own text form, and a TIMESTAMPTZ's offset,
-//! which binds back to its row. PostgreSQL writes the digits it holds (no trailing zero); MySQL writes the digits the
-//! column is declared with (`DATETIME(3)`: three, trailing zeros included; `DATETIME`: none), as the TypeScript driver
-//! reads them.
+//! which binds back to its row.
 //!
-//! Gated behind LITEDBMODEL_TX_ISOLATION=1 + docker up (PG:5433 + MySQL:3307), like the other live rust suites.
+//! Gated behind LITEDBMODEL_TX_ISOLATION=1 + docker up (PG:5433, like the other live rust suites.
 #![cfg(feature = "livedb")]
 
 mod common;
@@ -21,7 +19,6 @@ const VALUES: [&str; 4] = [
     "2024-06-01 03:00:00.000001",
 ];
 
-/// `text` as a MySQL column of `digits` fractional digits reads it (PostgreSQL: `None`, as written).
 // @implements GEN-12
 fn read_as(text: &str, digits: Option<usize>) -> String {
     let Some(n) = digits else {

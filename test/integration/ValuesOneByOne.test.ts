@@ -3,7 +3,7 @@
  * tuples that mix texts and numbers, lists beside a null or another condition, ranges between a text and a number, columns whose type the declaration does not say or
  * that holds another one, and the keys of a relation.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -74,7 +74,6 @@ describe.skipIf(skipIntegrationTests).each([ ['postgres', pgConfig]] as const)('
     });
   });
 
-  // A DECIMAL of MySQL writes a number in one way and a column of texts in several, a NUMERIC of PostgreSQL with the zeros it was given.
   const KEYS: [parent: string, child: string, parents: string[], expected: string[]][] = [['NUMERIC', 'NUMERIC', ['1.5', '1.50', '7.0'], ['1,2', '1,2', '3']], ['NUMERIC(10,2)', 'NUMERIC(10,4)', ['1.5'], ['1,2']]];
   it.each(KEYS)('a relation of keys declared decimal, %s to %s, of %j', async (parent, child, parents, expected) => {
     const [of, to] = [`one_by_one_${dialect}_parent`, `one_by_one_${dialect}_child`];

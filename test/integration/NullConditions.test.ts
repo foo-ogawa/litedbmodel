@@ -2,7 +2,7 @@
  * A condition on `null` is `IS NULL`. In a method that is generated the value is known at the call only: whatever it is
  * written as, the rows are those of `DBModel`.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';

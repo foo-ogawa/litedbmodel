@@ -2,7 +2,7 @@
  * The columns `@column.text()` declares — `CHAR(n)`, `ENUM`, `VARCHAR`, `TEXT` — as the keys of relations and of batches, and as
  * the values of batches: called as written, and with the code generated of `conformance/text-keys.ts`.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { mkdirSync } from 'node:fs';
@@ -35,7 +35,7 @@ const SEED = [
   "INSERT INTO tk_items VALUES (1, 'AB', 'new', 'a', 'x'), (2, 'AB', 'old', 'a', 'x'), (3, 'CD', 'old', 'b', 'x'), (4, 'ABCDEF', 'new', 'c', 'z'), (5, 'ABCDEF', 'new', 'c', 'z')",
 ];
 
-/** A `CHAR(6)` is read with the spaces PostgreSQL fills it with; MySQL and SQLite give it without them. */
+/** A `CHAR(6)` is read with the spaces PostgreSQL fills it with; SQLite give it without them. */
 const trimmed = (v: unknown): unknown => (typeof v === 'string' ? v.trimEnd() : v);
 type Loaded = Record<'byCode' | 'byKind' | 'byBoth' | 'byText' | 'first' | 'firstOfBoth' | 'newItems', Promise<{ id?: bigint }[]>> & { code?: string };
 

@@ -1,10 +1,7 @@
 /**
- * litedbmodel v2 SCP — a list of values, on the three dialects.
+ * litedbmodel v2 SCP — a list of values, on the two dialects.
  *
- * PostgreSQL binds an array (`= ANY(?)`, `UNNEST(?::t[], …)`) and SQLite its JSON text, which `json_each` expands: ONE parameter. MySQL
- * takes a parameter for each value (`IN (?, …)`), which the generated code writes at the call (`value-lists.ts`). The records of a
- * batch write are the JSON text on MySQL too, read by `JSON_TABLE`, each element as the declared type of the column it is compared
- * with, so the comparison is exact (#376).
+ * PostgreSQL binds an array (`= ANY(?)`, `UNNEST(?::t[], …)`) and SQLite its JSON text, which `json_each` expands: ONE parameter.
  *
  * What `DBModel` and the generated code write is made here alone. That the three name the same rows is in
  * `test/scp/json-array-parity.test.ts`.
@@ -29,7 +26,7 @@ export type JsonArrayDialect = 'sqlite';
 
 /**
  * The DECLARED SQL type of each column a condition object names (`column → 'BIGINT'`), from the model's
- * schema. A column absent here has no known type and takes the untyped form ({@link mysqlKeyRead}).
+ * schema.
  */
 // @implements SQL-2
 export type ColumnTypes = Readonly<Record<string, string>>;
@@ -131,15 +128,13 @@ export const pgAnyBytes = (ref: string): string => `${ref} = ANY(${pgBytes('hex'
  * `undefined` where unknown), from the SCHEMA — never from the values, which are unknown at compile and
  * empty often enough to matter:
  *
- *  - **PostgreSQL**: `(t.k1, t.k2) IN (SELECT * FROM UNNEST(?::<T1>, ?::<T2>))` — ONE array param PER
+ * - **PostgreSQL**: `(t.k1, t.k2) IN (SELECT * FROM UNNEST(?::<T1>, ?::<T2>))` — ONE array param PER
  *    key column (the constant-param form; v1's `dbTupleIn` binds 2×N params instead, which is the
  *    degradation this replaces). `UNNEST` needs its argument types, derived here from the declared type
  *    ({@link pgElementType}). Deriving them from the VALUES is not an option: an EMPTY
  *    key set infers `text[]` and the statement fails `operator does not exist: integer = text` at plan
  *    time — the same trap #46 hit on the single-key IN-list, which could drop the cast entirely because
- *    `= ANY` infers from the column while `UNNEST` cannot. A key without one fails.
- *  - **MySQL**: a `JSON_TABLE` IN-subquery over the tuples, a `?` for each value, written at the call of a list for each column ({@link laidOut}).
- *  - **SQLite**: a `json_each` IN-subquery projecting the tuple's ordinal paths.
+ *    `= ANY` infers from the column while `UNNEST` cannot.
  *
  * Every dialect's form is an IN over a subquery the planner evaluates ONCE — the whole point of binding
  * the key set as a single param. A CORRELATED predicate over the same param (an `EXISTS` whose body
@@ -352,7 +347,7 @@ export function jsonCells(dialect: Dialect, _asIs?: ReadonlySet<string>): (key: 
     if (v === null) return 'null';
     if (typeof v === 'string') return v.startsWith(BIGINT_SENTINEL) ? v.slice(BIGINT_SENTINEL.length) : JSON.stringify(v);
     if (v instanceof Date) {
-      // MySQL reads a time as its driver writes one. It compares a list with a time that is none as with no time, and rejects a written one by itself.
+      // It compares a list with a time that is none as with no time, and rejects a written one by itself.
       if (dialect === 'sqlite') assertTime(v);
       // What `JSON.stringify` writes, which takes twice the time.
       return v.toJSON === Date.prototype.toJSON && !Number.isNaN(v.getTime()) ? `"${v.toISOString()}"` : JSON.stringify(v);
@@ -464,14 +459,12 @@ export function listFormatter(dialect: Dialect, table = '', columnTypes: ColumnT
     on: (other: string, types: ColumnTypes, untyped?: ReadonlySet<string>) => listFormatter(dialect, other, types, false, untyped),
     // A list or an object is refused where every word of the condition that is no operator is a column of a type that holds none.
     holdsList: (text: string, object = false) => {
-      // mysql2 writes a list as its values, so there no list is one value.
       // `= ANY(?)` and `<> ALL(?)` of PostgreSQL take a list.
       if (dialect === 'postgres' && /\b(?:ANY|ALL)\s*\(\s*\?/i.test(text)) return true;
       const named = conditionNames(text);
       if (named.length === 0) return object || dialect === 'postgres';
       return named.some((word) => columnTypes[word] === undefined || uncast?.has(word) === true || /\[\]$|^jsonb?$/i.test(columnTypes[word]!));
     },
-    // mysql2 writes the list of an `IN (?)` among other placeholders as its values.
     spreadsIn: false,
     keyColumns,
     member,

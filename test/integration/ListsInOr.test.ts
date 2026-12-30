@@ -1,9 +1,7 @@
 /**
- * A list beside another condition of an OR finds the rows its values find one by one, in a read and in a write. On MySQL `DBModel`
- * sends a parameter for each of its values, by which the rows are found by an index and only they are locked, and so does the
- * generated code.
+ * A list beside another condition of an OR finds the rows its values find one by one, in a read and in a write.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import 'reflect-metadata';
@@ -117,7 +115,6 @@ describe.each(DIALECTS)('a list in an OR (%s)', (dialect) => {
     await ids([Row.or([[Row.id, 2n]], [Row.or([[Row.n, 1n]], [['code NOT IN (?)', list]] as never)] as never)]);
     await ids([Row.or([[[Row.code, Row.n], [['a', 1n], ['b', 2n]]]] as never, [[Row.id, 2n]])]);
     await ids([[Row.code, list]]);
-    // MySQL reads the list of a subquery that is read for each row again for each, too.
     const has = Row.exists([[Other.id, parentRef(Row.id)], [Other.code, list]]);
     await ids([Row.or([has], [[Row.id, 2n]])] as never);
     expect(await ids([has] as never)).toEqual(await ids([[Row.code, list]]));
@@ -155,7 +152,6 @@ describe.each(DIALECTS)('a list of a condition written as text (%s)', (dialect) 
   }));
   afterAll(() => Middleware.run(() => Base.execute('DROP TABLE IF EXISTS or_texts')));
 
-  // The number of the parameters of a list of three values: one, unless more is written after the list or around it; on MySQL three.
   const one = 1;
   it.each<[string, number, unknown[]]>([
     ['code IN (?)', one, [1n, 2n]], ['id > 1 AND code IN (?)', one, [2n]], ["code <> ' or ' AND code IN (?)", one, [1n, 2n]], ['id = 4 OR code IN (?)', one, [1n, 2n, 4n]],

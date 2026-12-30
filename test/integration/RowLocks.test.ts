@@ -1,10 +1,9 @@
 /**
- * What a read that asks for a lock does to another connection, on PostgreSQL and MySQL: a write to a row it gives waits. One to a row
- * that a list of primary keys does not name does not, but where MySQL reads more rows than those it gives. A read whose rows the
+ * A read whose rows the
  * database would not lock fails.
  * `SqliteRowLock.test.ts` has the lock of SQLite.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { mkdirSync } from 'node:fs';

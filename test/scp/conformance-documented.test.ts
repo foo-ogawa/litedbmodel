@@ -1,5 +1,5 @@
 /**
- * The frozen conformance corpus holds what the documentation says, for the cases below, on the three databases.
+ * The frozen conformance corpus holds what the documentation says, for the cases below, on the two databases.
  *
  * The corpus is captured from the pipeline, so it cannot say by itself whether a result is right. Each expected value here is
  * written by hand from the seed in `conformance/harness.ts` and the line of the documentation, or the published test, that

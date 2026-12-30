@@ -1,7 +1,7 @@
 /**
  * The types of a composite key of a model of `withQuery()` are those the model declares: no table of the database has its name.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';

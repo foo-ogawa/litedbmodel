@@ -239,7 +239,6 @@ export class DBConditions {
     values.forEach((v, i) => {
       // A list that generation wrote in its IN form is no value of the statement.
       if ((v as { inForm?: boolean } | null)?.inForm === true) return;
-      // The list of an `IN (?)` is its values, which mysql2 writes (one that `sql` got inside a list is no such list).
       const listed = formatter?.spreadsIn === true && Array.isArray(v) && !nestedLists.has(v) && !v.some((x) => x instanceof DBToken) && /\bIN\s*\(\s*$/i.test(pieces[i] ?? '');
       for (const one of listed ? v : [v]) refuseList(one, key, formatter);
     });

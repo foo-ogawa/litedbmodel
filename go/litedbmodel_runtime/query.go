@@ -34,7 +34,7 @@ type F__ExecOptions struct {
 	Cast  *F__CastColumns
 }
 
-// reading is o for rows read by fields: on MySQL and PostgreSQL the connection is told the numbers and booleans among them,
+// reading is o for rows read by fields: on PostgreSQL the connection is told the numbers and booleans among them,
 // which may be BIT columns ([numberCell]).
 // @implements COL-8
 func (o execOptions) reading(fields []Field, bound leafBinding) execOptions {

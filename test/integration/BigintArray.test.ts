@@ -2,7 +2,7 @@
  * `bigintArray()`: the elements of a `BIGINT[]` column are `bigint`s, exact past the safe integers of a `number`, on every
  * database and in `DBModel` and the generated code alike.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { tmpdir } from 'node:os';

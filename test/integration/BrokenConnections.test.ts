@@ -1,8 +1,8 @@
 /**
- * A connection whose statement took too long, and one that broke, on each server: the scenarios Go, Python, PHP and Rust run too.
+ * A connection whose statement took too long, and one that broke, on each server: the scenarios Go, Rust run too.
  * The database is this file's own.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';

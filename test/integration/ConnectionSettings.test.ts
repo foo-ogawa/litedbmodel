@@ -1,8 +1,8 @@
 /**
  * The settings of the connections, given to `DBModel.setConfig` and seen from the database: the number of connections, the time
- * to wait for one, those a writer has, and the logger. Go, Python, PHP and Rust have the same scenarios.
+ * to wait for one, those a writer has, and the logger. Go, Rust have the same scenarios.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

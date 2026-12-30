@@ -1,7 +1,7 @@
 /**
  * Every kind of value a method takes, holds as a constant, and reads: called as written, and with the generated code.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';

@@ -177,7 +177,7 @@ describe('the methods in the other languages', () => {
     const ownSchema = Object.fromEntries((['sqlite', 'postgres'] as const).map((d) => [d, schema(d)]));
     writeFileSync(join(OUT, 'conformance/vectors-livedb/livedb.json'), JSON.stringify({ suite: 'livedb', corpusVersion: CORPUS_VERSION, note: 'test/spec-matrix/full/languages.run.ts', schema: [], ownSchema, vectors: all }, null, 1));
     const fails = all.filter((v) => JSON.stringify(v.expectedResult) === '{"$fails":true}').length;
-    console.log(`${made.length} methods, ${all.length} calls on three databases, of which ${fails} fail`);
+    console.log(`${made.length} methods, ${all.length} calls on two databases, of which ${fails} fail`);
     expect(all.length).toBeGreaterThan(0);
   }, 300_000);
 });

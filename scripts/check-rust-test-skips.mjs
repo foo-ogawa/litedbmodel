@@ -123,7 +123,7 @@ const IGNORE_BUDGET = 0;
 const EXPECTED_EMPTY = ['litedbmodel_runtime --test typed_call_wrong'];
 
 /**
- * The live-DB legs, by name — the tests that only mean anything with a real PG/MySQL behind them,
+ * The live-DB legs, by name — the tests that only mean anything with a real PG behind them,
  * and the ones whose disappearance is invisible: cargo cannot miss a test that is not there.
  *
  * Derived, not guessed: exactly the tests libtest lists for a target whose sources read a
@@ -134,9 +134,6 @@ const EXPECTED_EMPTY = ['litedbmodel_runtime --test typed_call_wrong'];
  */
 // @implements CI-1
 const LIVE_TESTS = [
-  'a_batch_and_a_list_keep_every_digit',
-  'a_batch_with_nan_or_an_infinity_fails',
-  'a_bit_column_past_the_int_range_fails',
   'a_call_beside_the_transaction_waits_for_its_end_sqlite',
   'a_commit_that_a_middleware_does_not_pass_on_is_no_success_postgres',
   'a_commit_that_a_middleware_does_not_pass_on_is_no_success_sqlite',
@@ -179,8 +176,6 @@ const LIVE_TESTS = [
   'a_postgres_column_of_a_type_with_no_text_form_fails_with_its_name',
   'a_sql_text_is_prepared_once_on_a_pooled_connection_pg',
   'a_web_server_written_the_readme_way_postgres',
-  'bit_columns_are_read_as_the_values_they_hold',
-  'bit_columns_are_written_as_the_values_given',
   'close_all_pools_ends_the_postgres_sessions',
   'd1_live_concurrent_scope_isolation',
   'd1_live_middleware_intercepts_every_seam_statement',

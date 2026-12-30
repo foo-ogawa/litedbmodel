@@ -1,7 +1,7 @@
 /**
  * A column of every kind, and a class that converts its rows itself: the models the generated code gives are those of `find`.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';

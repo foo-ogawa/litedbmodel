@@ -5,7 +5,7 @@
  * runtime. F3 PROVES it: every executable code example in `README.md` is turned into a running
  * assertion here. The tests run the ACTUAL README code — the decorated model classes and the
  * documented method calls, verbatim — against the 3 REAL databases (SQLite in-process, PG:5433,
- * MySQL:3307), and assert the documented result AND (where the README shows SQL or a behavior) the
+ * , and assert the documented result AND (where the README shows SQL or a behavior) the
  * documented SQL / behavior. This is the gate that shows the README is no longer aspirational: a
  * future README change that breaks an example fails here.
  *
@@ -14,7 +14,7 @@
  * registered to prove the decorator surface lowers to SCP — a registered SCP middleware sees the SQL
  * that the high-level `find`/`create`/… actually issue.
  *
- * Requires live PG (:5433) + MySQL (:3307). Bring up: `npm run docker:livedb:up`. SQLite is in-process.
+ * Requires live PG (:5433). Bring up: `npm run docker:livedb:up`. SQLite is in-process.
  *
  * README section → test coverage map (see the `it(...)` titles):
  *   Quick Start / CRUD .................. crud + returning PkeyResult + findById + findOne
@@ -168,10 +168,7 @@ class ComplaintModel extends DBModel {
 }
 const Complaint = ComplaintModel as typeof ComplaintModel & ColumnsOf<ComplaintModel>;
 
-// README §Upsert composite unique key. NOTE: the README example names the column `key`, which is a
-// RESERVED word in MySQL. litedbmodel embeds identifiers raw (it does not auto-quote reserved words —
-// a general, dialect-wide design choice, not an F1/F2 gap), so a literal `key` column is not portable
-// to MySQL. We keep the README's INTENT (composite-unique-key upsert) with a portable column name.
+// README §Upsert composite unique key. We keep the README's INTENT (composite-unique-key upsert) with a portable column name.
 @model('rc_user_prefs')
 class UserPrefModel extends DBModel {
   @column.bigint() user_id?: bigint;
@@ -517,9 +514,7 @@ describe.skipIf(skipIntegrationTests).each(dialects.map((d) => [d.name, d] as co
       u = await User.findOne([[User.email, 'u@example.com']]);
       expect(u!.name).toBe('JohnUpdated'); // updated
 
-      // Composite unique key (README §Upsert). MySQL cannot index a TEXT column without a prefix
-      // length → use VARCHAR for the keyed col. (Property `pref_key`; the README's `key` name is a
-      // MySQL-reserved word — see the model note.)
+      // Composite unique key (README §Upsert).
       const prefKeyType = 'TEXT';
       await DBModel.execute('DROP TABLE IF EXISTS rc_user_prefs');
       await DBModel.execute(
@@ -1080,7 +1075,6 @@ describe.skipIf(skipIntegrationTests).each(dialects.map((d) => [d.name, d] as co
     // ---------------------------------------------------------------- Connection setup (setConfig)
     // @verifies CONF-10
     it('setConfig — a configured connection carries the session values (SHOW VARIABLES / SHOW / PRAGMA)', async () => {
-      // One row per statement; its last column is the value (MySQL `Value`, PG the setting, SQLite the pragma).
       const valueOf = async (base: typeof DBModel, statement: string): Promise<string> => {
         const { rows } = await base.execute(statement);
         expect(rows.length).toBe(1);

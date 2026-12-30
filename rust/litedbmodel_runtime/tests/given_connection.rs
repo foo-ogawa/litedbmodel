@@ -1,5 +1,5 @@
 //! A transaction on a connection the application took ([`DBModel::acquire_connection`]) and
-//! the counts of a pool. PostgreSQL and MySQL are gated like the other live suites:
+//! the counts of a pool. PostgreSQL are gated like the other live suites:
 //!   LITEDBMODEL_LIVEDB=1 cargo test -p litedbmodel_runtime --features livedb --test given_connection
 
 #![cfg(feature = "livedb")]
@@ -38,7 +38,6 @@ fn config(kind: ConfigDialect) -> DBConfig {
         database,
         user: Some(env(&format!("{prefix}_USER"), "testuser")),
         password: Some(env(&format!("{prefix}_PASSWORD"), "testpass")),
-        // Where nothing listens, MySQL is tried until the wait ends: the run gate shortens it.
         timeout: env("LITEDBMODEL_ACQUIRE_TIMEOUT_SECS", "").parse().ok(),
         ..DBConfig::default()
     };

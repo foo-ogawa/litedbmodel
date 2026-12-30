@@ -2,7 +2,7 @@
  * A condition on a column of the model of a joined table compares its values as that column does, and a `Date` is compared in
  * the form it is written in, whichever way the condition is written.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';

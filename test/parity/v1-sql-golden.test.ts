@@ -3,7 +3,7 @@
  *
  * Captures the ACTUAL SQL that the litedbmodel v1 ORM path emits for every op in
  * the ORM-comparison bench (the 19 of benchmark/crosslang/contract.ts), across all
- * three dialects (sqlite in-proc / mysql :3307 / postgres :5433), by running the
+ * two dialects (sqlite in-proc / postgres :5433), by running the
  * real litedbmodel `fn` of each op against a real seeded database and capturing what
  * the driver receives via a SqlLoggerMiddleware hook (see
  * test/integration/LazyRelation.test.ts:38 for the middleware pattern).
@@ -13,12 +13,7 @@
  * the captured SQL is exactly what the bench exercises.
  *
  * The middleware hook sits ABOVE the driver's placeholder rewrite, so it captures
- * the portable `?`-style SQL that litedbmodel emits (the parity SSoT). Notes:
- *   - Postgres driver converts `?` -> `$N` INSIDE the driver (post-middleware); that
- *     is a mechanical driver detail, not part of the litedbmodel SQL contract.
- *   - MySQL driver strips `RETURNING` and issues an internal follow-up SELECT below
- *     the middleware to simulate RETURNING; that internal SELECT is a driver detail.
- *   - The middleware is given the BEGIN and the COMMIT of a transaction, too.
+ * the portable `?`-style SQL that litedbmodel emits (the parity SSoT).
  *
  * By default this only COMPARES the live capture against the committed golden and FAILS on drift; it
  * REWRITES the golden only under `npm run parity:capture` (which sets PARITY_CAPTURE_WRITE=1), so a
@@ -613,8 +608,6 @@ async function seed(dialect: Dialect): Promise<void> {
       `SELECT setval(pg_get_serial_sequence('benchmark_comments', 'id'), (SELECT MAX(id) FROM benchmark_comments))`
     );
   }
-  // sqlite AUTOINCREMENT and mysql AUTO_INCREMENT both derive the next id from the
-  // current MAX(id), so no fixup is needed there.
 }
 
 // ============================================

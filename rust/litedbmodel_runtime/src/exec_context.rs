@@ -32,12 +32,12 @@
 //! ## ONE interface, not sync/async-bifurcated (contract flag)
 //!
 //! The TS reference bifurcates into `ExecutionContext`/`execute` (better-sqlite3, sync) and
-//! `AsyncExecutionContext`/`executeAsync` (pg/mysql2, async) because that split is TS-runtime
+//! `AsyncExecutionContext`/`executeAsync` (pg, async) because that split is TS-runtime
 //! specific. Per the #76 contract flags the rust port **collapses to ONE interface**: the rust
 //! [`Driver`] seam is already a synchronous facade over async pools (each live driver `block_on`s the
 //! pooled future internally), so there is exactly ONE [`ExecutionContext`] / one [`execute`] / one
 //! [`run`]. There is likewise **no `executeSafeIntegers`** — that is a better-sqlite3 #59 BIGINT
-//! toggle; rust/PG/MySQL return BIGINT natively (i64 / string), so the read seam is a plain execute.
+//! toggle; rust/PG return BIGINT natively (i64 / string), so the read seam is a plain execute.
 //!
 //! ## Per-execution connection ownership (§3) — the concurrent-tx fix
 //!
@@ -46,7 +46,7 @@
 //! [`ExecutionContext`], runs its body (every statement of the tx's own database (an unnamed one, or one naming that database) resolves that
 //! connection via `connection_for`), COMMITs/ROLLBACKs on the SAME owned connection, and releases it (dropped/back to
 //! the pool). Concurrent transactions each own a DISTINCT pooled connection ⇒ isolated. There is NO
-//! driver-global single-slot writer (the removed `writer: Mutex<Option<...>>` on the PG/MySQL drivers
+//! driver-global single-slot writer (the removed `writer: Mutex<Option<...>>` on the PG drivers
 //! was exactly the shared-slot model that corrupts concurrent transactions).
 
 use crate::value::{Row, Value};
@@ -589,10 +589,7 @@ pub struct ExecutionContext<'a, 't> {
     /// config (the base [`for_driver`] path). A STATEMENT names its DB per call
     /// ([`StatementIntent::db`]) — a transaction cannot, because the covered plane's tx boundary
     /// ([`crate::leaves::with_ambient_transaction`]) takes only a body, so the tx's target rides on the
-    /// ctx. Derived via [`ExecutionContext::with_connection_name`]; the twin of go
-    /// `ExecutionContext.WithConnectionName` and python `ExecutionContext.with_connection_name`, and the
-    /// ONE channel the acquire reads — the public `transaction_on(ctx, connection, …)` argument lands
-    /// HERE rather than being threaded beside it (python's shape).
+    /// ctx.
     connection: Option<String>,
     /// The transactions of the other databases this ctx is in, the innermost last.
     outer: Vec<OuterTransaction<'a, 't>>,
@@ -1293,9 +1290,7 @@ pub fn with_transaction_decided<'a, R>(
     with_transaction_decided_isolated(ctx, &[], &[], body)
 }
 
-/// The isolation-aware form of [`with_transaction_decided`] (Phase B / #82): `before_begin` /
-/// `after_begin` are the isolation-prelude statements the driver runs around its `BEGIN`
-/// ([`crate::tx_options::isolation_prelude`] — MySQL SET pre-BEGIN, PG SET post-BEGIN). Both empty ⇒
+/// Both empty ⇒
 /// identical to [`with_transaction_decided`] (a bare `BEGIN`). This is the ONE mechanism the public
 /// [`transaction`] boundary and the write-tx plan executor both drive; the retry loop + nested-join
 /// live in [`transaction`], while THIS runs exactly ONE attempt on a freshly-acquired owned
@@ -1452,7 +1447,6 @@ impl TxControl<'_, '_, '_> {
         }
     }
 
-    /// The isolation SET and the BEGIN, in their order: MySQL takes the SET before it, PostgreSQL after.
     // @implements MW-1-1, TX-10
     fn begin(&self, before: &[String], after: &[String]) -> Result<(), SqlFailure> {
         let begin = "BEGIN".to_string();
@@ -1560,7 +1554,7 @@ fn with_transaction_attempt<'a, R>(
     // the slot holds it for the body AND for the seam-issued BEGIN/COMMIT/ROLLBACK on the SAME conn.
     let dialect = ctx.tx_driver()?.dialect();
     let tx = acquire_tx_connection(ctx, check_attempts)?;
-    // In a transaction the application began, BEGIN would commit it (MySQL) or the COMMIT would (PostgreSQL): nothing is sent.
+    // In a transaction the application began, BEGIN would commit it or the COMMIT would (PostgreSQL): nothing is sent.
     if crate::connection_routing::scope_begun_by_hand(
         crate::connection_routing::pool_key(ctx.tx_driver()?),
         None,
@@ -1598,9 +1592,6 @@ fn with_transaction_attempt<'a, R>(
     }
 
     // Run the body on the pinned tx ctx (every statement of the tx's own database (an unnamed one, or one naming that database) resolves the SAME owned connection).
-    // A PANICKING body is the same UNSUCCESSFUL end as a returning-`Err` one — python's
-    // `except BaseException: ROLLBACK; raise` (#239): roll the transaction back through the seam here,
-    // then let the panic resume (the guard releases the connection as the stack unwinds through it).
     // Without this the panic carried the open transaction back to the pool with it. `AssertUnwindSafe`
     // is sound here because the only state a caught panic can leave half-updated is the tx connection,
     // which is precisely what the ROLLBACK and the guard's release settle before the panic resumes.
@@ -1854,15 +1845,13 @@ impl TxConnection for WatchedTx<'_> {
     }
 }
 
-/// The tx's owned connection AND the runtime's SINGLE release point — the rust spelling of the
-/// `finally` the other four ports release in (python `exec_context.py` "The SINGLE release point", php
-/// `finally` + its EXACTLY-1 leak guard, TS "released EXACTLY once per attempt", go `defer`). The
+/// The
 /// handle is released exactly once, when this guard drops: on the success path, on every `Err` path,
 /// AND when `body` PANICS and the stack unwinds past it (#239 — an unwinding body used to drop a bare
 /// [`TxSlot`], which runs no ROLLBACK, no `release`, and hands a pooled connection back to the pool
 /// still INSIDE an open transaction).
 ///
-/// `poison` starts TRUE (python's `destroy = True`): the connection is only PROVEN clean once a
+/// `poison` starts TRUE: the connection is only PROVEN clean once a
 /// COMMIT/ROLLBACK has completed without failing, which is what [`TxGuard::keep`] records. So an
 /// unwound — or otherwise unfinished — transaction DESTROYS its connection instead of recycling it
 /// dirty; closing it rolls the open transaction back server-side.
@@ -1932,12 +1921,7 @@ pub fn with_transaction<'a, R>(
 ///
 /// ## What it does (v1 `litedbmodel.rs` `transaction_with_options` parity, on the SCP seam)
 ///
-/// It acquires ONE owned connection, issues the isolation-aware `BEGIN`
-/// ([`crate::tx_options::isolation_prelude`] — PG SET post-BEGIN, MySQL SET pre-BEGIN), pins that
-/// connection into a tx-scoped [`ExecutionContext`], runs `body(tx_ctx)`, then `COMMIT` (or
-/// `ROLLBACK` on a body error / `options.rollback_only`), with the #81 retry loop (deadlock /
-/// serialization / connection error) wrapped around the WHOLE boundary — a FRESH owned connection per
-/// attempt. It drives [`with_transaction_decided_isolated`] per attempt (the ONE mechanism).
+/// It drives [`with_transaction_decided_isolated`] per attempt (the ONE mechanism).
 ///
 /// ## The ambient-tx JOIN — how operations participate (the core #86 fix; rust = explicit ctx)
 ///
@@ -2042,10 +2026,6 @@ pub fn transaction_decided_on<'a, R>(
     options: &crate::tx_options::TransactionOptions,
     body: impl Fn(&ExecutionContext) -> Result<TxDecision<R>, SqlFailure>,
 ) -> Result<R, SqlFailure> {
-    // The named connection lands on the CTX — the ONE channel the acquire reads
-    // ([`ExecutionContext::tx_driver`]), so this public argument and the covered plane's
-    // `ctx.with_connection_name(...)` are the SAME mechanism rather than two. python's shape
-    // (`transaction(..., connection=...)` → `ExecutionContext._connection` → `begin_tx`).
     let mut ctx = ctx.with_connection_name(connection);
     if let Some(given) = &options.connection {
         given.check(&ctx)?;
@@ -2062,7 +2042,6 @@ pub fn transaction_decided_on<'a, R>(
             TxDecision::Commit(r) | TxDecision::Rollback(r) => Ok(r),
         };
     }
-    // The isolation prelude (PG SET post-BEGIN / MySQL SET pre-BEGIN / SQLite = hard-error on a level).
     let (before_begin, after_begin) =
         crate::tx_options::isolation_prelude(dialect, options.isolation)?;
     let rollback_only = options.rollback_only;

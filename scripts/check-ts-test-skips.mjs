@@ -7,14 +7,14 @@
  *
  * Nothing looked at vitest's skipped count. Every one of the nineteen files under `test/integration`
  * is wrapped in `describe.skipIf(skipIntegrationTests)` — `SKIP_INTEGRATION_TESTS === '1'`
- * (`test/helpers/setup.ts:13`) — an INVERTED switch, like php's `LITEDBMODEL_SKIP_LIVE`, that
+ * (`test/helpers/setup.ts:13`) — an INVERTED switch, that
  * `livedb-gates.env` does not declare because it is not a `LITEDBMODEL_*` name. Measured on this tree
  * with one `it.skip` and one `it.todo` added to a unit file:
  *
  *     numTotalTests 83   pending 1   todo 1   success TRUE
  *
  * `success` is true with tests skipped, so an inherited `SKIP_INTEGRATION_TESTS=1` would take the
- * whole live-PG/MySQL half of the TS suite out of the run and report green. The budget below is what
+ * whole live-PG half of the TS suite out of the run and report green. The budget below is what
  * closes that: the gate does not need to know the variable's name, only that nothing skipped.
  *
  * The run is then checked against what the TREE holds:
@@ -49,7 +49,7 @@
  *   - a gate `livedb-gates.env` declares is not open in this process — checked before anything runs.
  *     The TS suite reads none of them by name (it has its own inverted switch), but they are the SSoT
  *     for "the live stack is up", CI opens them in one step for every language, and `npm test` here
- *     runs the integration suite against the same real PG + MySQL;
+ *     runs the integration suite against the same real PG;
  *   - vitest could not be started, or was killed by a signal;
  *   - vitest wrote no report at all;
  *   - a failing test, each NAMED;
@@ -65,10 +65,7 @@
  * THERE, and a test that PASSES anyway never dialled one. 423 tests across the live files, none
  * passing except the ones in OFFLINE_TESTS.
  *
- * #230 stopped this from LYING for `Mysql.test.ts`: it reported all 28 as PASSED with no MySQL —
- * `isMysqlAvailable()` failed and every test then did `if (!mysqlAvailable) return;`, a PASS for a test
- * that executed nothing, indistinguishable in the output from a real run and invisible to a skip budget
- * because it does not skip. Its `beforeAll` now THROWS (fail-closed, as rust's `require_live_db` panics),
+ * Its `beforeAll` now THROWS (fail-closed, as rust's `require_live_db` panics),
  * so those 28 report SKIPPED and no longer PASS without a server. They still do not RUN their bodies
  * against the dead server, though, so — like every hook-guarded file — phase 2 learns nothing about an
  * emptied body there (below); it reads a body only where the test's OWN body dials, e.g. Postgres.
@@ -125,11 +122,11 @@ const CONFIG_INCLUDE = /^\s*include:\s*\[([^\]]*)\]/m;
 const SKIP_BUDGET = 0;
 
 /**
- * The live-DB test FILES — the ones that only mean anything with a real PG/MySQL behind them, and the
+ * The live-DB test FILES — the ones that only mean anything with a real PG behind them, and the
  * ones whose disappearance is invisible: a glob cannot miss a file that is not there.
  *
  * Derived, not guessed: exactly the files under `test/integration`, every one of which gates itself on
- * `SKIP_INTEGRATION_TESTS` and connects to `TEST_DB_*`/`TEST_MYSQL_*`. Bidirectional, so adding a
+ * `SKIP_INTEGRATION_TESTS` and connects to `TEST_DB_*`. Bidirectional, so adding a
  * live-DB file without listing it here is red too.
  *
  * Removing a name is a decision about coverage, not a formality: say which file and why.
@@ -185,7 +182,6 @@ const LIVE_FILES = [
   'test/integration/FourByteKeys.test.ts',
   'test/integration/InnerNames.test.ts',
   'test/integration/Lists.test.ts',
-  'test/integration/DecimalKeys.test.ts',
   'test/integration/ListsInOr.test.ts',
   'test/integration/ListValues.test.ts',
   'test/integration/MultiDB.test.ts',
@@ -227,7 +223,6 @@ const LIVE_FILES = [
   'test/integration/JoinedColumns.test.ts',
   'test/integration/PostgresBit.test.ts',
   'test/integration/QueryModelKeys.test.ts',
-  'test/integration/TextComparisons.test.ts',
   'test/integration/SqlFragmentValues.test.ts',
   'test/integration/SqlInLists.test.ts',
   'test/integration/SqlValuesWritten.test.ts',
@@ -256,10 +251,8 @@ const LIVE_FILES = [
 const OFFLINE_FILES = ['test/integration/MiddlewareHooks.test.ts', 'test/integration/Sqlite.test.ts', 'test/integration/SqliteRowLock.test.ts', 'test/integration/SqliteStatements.test.ts'];
 
 /**
- * The individual tests INSIDE a live file that legitimately pass with no server, and must — the same
- * device php's and python's gates use for their offline corpus checks.
  *
- * A live file that runs a suite on each database runs its SQLite leg in-process while its PG/MySQL legs skip
+ * A live file that runs a suite on each database runs its SQLite leg in-process while its PG legs skip
  * or fail. Beside those: `MultiDB` asserts class structure that needs no connection, `Postgres` has one
  * error-path test that throws before dialling, `Scopes` has tests of a `createDBBase()` base over SQLite and
  * over the code generated of it, and `WaysOfWriting` has a test that is checked by the compiler. Naming them
@@ -1424,11 +1417,8 @@ exitProblem(run, label, problems);
 // again against a database that is NOT THERE, and a test that PASSES anyway never touched a server —
 // unless it is named in OFFLINE_TESTS, which then must pass.
 //
-// #230 removed the FALSE-PASS this used to see: `Mysql.test.ts` reported all 28 as PASSED with no MySQL
-// because each test opened with `if (!mysqlAvailable) return;`. Its `beforeAll` now throws, so those
-// tests report SKIPPED and no longer pass without a server. But a throwing beforeAll makes them SKIP,
-// not run — so phase 2 still cannot tell an emptied body from a real one in Mysql (or any hook-guarded
-// file); it catches that only where the test's OWN body dials, e.g. Postgres. See the green line's SCOPE.
+// Its `beforeAll` now throws, so those
+// tests report SKIPPED and no longer pass without a server. Postgres. See the green line's SCOPE.
 // @implements CI-1
 if (problems.length === 0 && integration.length > 0) {
   const out2 = join(mkdtempSync(join(tmpdir(), 'litedbmodel-vitest-p2-')), 'vitest.json');

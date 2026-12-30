@@ -1,8 +1,7 @@
 /**
  * litedbmodel v2 SCP — the **connection routing + config contract** (Phase C / #87).
  *
- * This module is the **API REFERENCE** for Phase C — the 4 native ports (rust #88 / go #89 / py #90
- * / php #91) mirror THIS contract exactly (config field names + defaults, the connection-registry
+ * The Rust and Go implementations share this contract (config field names and defaults, the connection-registry
  * shape, `withWriter` semantics, and the `connectionFor(intent)` resolution ORDER). It builds ON the
  * Phase A {@link import('./exec-context').ExecutionContext} seam and the Phase A/B owned-connection
  * transaction runtime; it does NOT re-implement the seam — it supplies the pieces
@@ -252,8 +251,7 @@ function effectiveConnection(db: string | undefined | null): string {
  * BEFORE routing (it must be — per-execution ownership depends on it), so `intent.db` was dropped
  * unread and even an UNREGISTERED name never surfaced.
  *
- * `txDb` is the transaction's own connection name, which every language's tx-scoped ctx carries (the go /
- * python / rust `connection` field, the php `RoutingExecutionContext`'s, the TS ALS pin's). An UNNAMED
+ * An UNNAMED
  * statement agrees with any transaction — that is the ordinary in-body statement, and it is the shape
  * every named-DB tx gate pins (a tx on `B` runs its body on `B`). A statement naming the SAME database
  * agrees too, and runs on the pin.

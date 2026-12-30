@@ -23,9 +23,8 @@ export function fakePgPool(query: QueryMock): { query: QueryMock; connect: () =>
   };
 }
 
-/** A mysql2 `Pool` stand-in: `query(sql, values)` and `getConnection()` → a connection on the same mock. */
 
-/** The SQL text of each call of a pg / mysql2 `query` mock (pg passes `{ text }` for a prepared statement, mysql2 `{ sql }` for a read). */
+/** The SQL text of each call of a pg `query` mock (pg passes `{ text }` for a prepared statement). */
 export function sentSql(query: QueryMock): string[] {
   return query.mock.calls.map((c) => {
     const first = (c as unknown[])[0] as string | { text: string } | { sql: string };

@@ -1,7 +1,6 @@
 //! litedbmodel v2 SCP — SQL driver seam (Rust, WS7e).
 //!
-//! The minimal SQL-driver surface the runtime needs, mirroring the TS `SqliteDb` seam
-//! (`prepare(sql).all(...) / .run(...)`) and the audited Python/PHP `Driver` seams. The conformance
+//! The conformance
 //! bar executes against an in-process `rusqlite` connection ([`SqliteDriver`]) — the sanctioned
 //! in-proc substitute for a docker integration DB (#34 AC).
 //!
@@ -9,9 +8,9 @@
 //!
 //! This [`Driver`] trait is a SYNCHRONOUS FACADE: `prepare(sql).all(...) / .run(...)` return
 //! eagerly. The in-proc [`SqliteDriver`] is genuinely synchronous (rusqlite, in-process, no I/O
-//! wait). The LIVE PostgreSQL / MySQL drivers ([`crate::livedb`], `livedb` feature) implement this
+//! wait). The LIVE PostgreSQL drivers ([`crate::livedb`], `livedb` feature) implement this
 //! SAME trait but are backed by ASYNC connection POOLS — `tokio-postgres` + `deadpool-postgres`
-//! (PG) and `sqlx` (MySQL/SQLite) on a shared tokio runtime, restoring the old `litedbmodel.rs`
+//! (PG) and `sqlx` (SQLite) on a shared tokio runtime, restoring the old `litedbmodel.rs`
 //! execution model. Each pooled driver is `Send + Sync` (the pool is `Clone`-cheap and internally
 //! synchronized), so the facade's `all()`/`run()` block-on the pooled future while DISTINCT threads
 //! checking out DISTINCT pooled connections run REAL parallel DB I/O. That is what lets the plan's
@@ -266,9 +265,9 @@ impl rusqlite::ToSql for Bound<'_> {
             // `json_each(?)` JSON string (the array-bind SSoT; the Postgres driver binds a native array).
             // SQLite's `json_each` coerces JSON booleans natively, so keep `true`/`false`. The render sites
             // pass the raw `Value::Arr` and never branch on dialect.
-            Value::Arr(elems) => ToSqlOutput::Owned(SqlValue::Text(
-                crate::value_codec::array_param_json(elems),
-            )),
+            Value::Arr(elems) => {
+                ToSqlOutput::Owned(SqlValue::Text(crate::value_codec::array_param_json(elems)))
+            }
         })
     }
 }
@@ -377,9 +376,7 @@ impl QueryLimit {
 /// seam-issued tx control — so the whole working set fits in the cache and every statement is parsed
 /// ONCE per connection. `rusqlite`'s own default is 16, which a model of even modest size evicts on
 /// every pass (the ORM-comparison bench alone declares 20 distinct statements), turning the cache into
-/// pure thrash. 128 is the SAME capacity the python leg gets for free from the stdlib `sqlite3`
-/// (`cached_statements=128`), so the two in-proc SQLite runtimes compile each statement the same
-/// number of times.
+/// pure thrash.
 ///
 /// ## One op is SLOWER for it, measured — and the reuse is still right
 ///

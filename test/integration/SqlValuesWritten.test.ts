@@ -1,7 +1,7 @@
 /**
  * An SQL value (`dbRaw()`) as a value of a write, and as a key of `findById`, is SQL there. As a key of `updateMany` it fails
- * before a statement is sent, but on MySQL. It is never written as a text, nor is a row left out without an error.
- * Live PostgreSQL (:5433) and MySQL (:3307); tables are suffixed with the process id.
+ * before a statement is sent, but. It is never written as a text, nor is a row left out without an error.
+ * Live PostgreSQL (:5433); tables are suffixed with the process id.
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';

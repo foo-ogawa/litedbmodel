@@ -1,7 +1,3 @@
-/**
- * `release(error)` of a connection `acquireConnection()` returned inside a request scope, on real PostgreSQL and
- * MySQL: the connection is destroyed, not pooled, and the request's next statement runs on a new one.
- */
 
 import 'reflect-metadata';
 import { describe, it, expect } from 'vitest';

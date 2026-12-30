@@ -2,7 +2,7 @@
  * The methods of a class, as the application wrote them and with the code generated of them in their place
  * (`bindBehaviors`): the same call gives the same value, leaves the same rows in the database, and runs as many statements.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';

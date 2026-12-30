@@ -1,8 +1,8 @@
 /**
  * The leaves that take the body as a function (`transaction` / `transactionAsync` / `withWriter` /
  * `withWriterAsync`), called as a generated module calls them: the body throws the failure of a leaf it calls as
- * an `OP_FAILED` failure whose `cause` is the leaf's failure. The PostgreSQL and MySQL cases run on the live PG
- * (:5433) and MySQL (:3307).
+ * an `OP_FAILED` failure whose `cause` is the leaf's failure. The PostgreSQL cases run on the live PG
+ * (:5433).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import Database from 'better-sqlite3';

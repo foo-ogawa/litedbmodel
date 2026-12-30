@@ -1,8 +1,7 @@
 /**
- * Phase C (#87) — CONNECTION ROUTING + CONFIG on live PG + MySQL.
  *
  * Proves the completion of `connectionFor(intent)`'s resolution (design §3 steps 2-4), all on the
- * Phase A/B exec-context seam, against REAL databases (PG:5433 + MySQL:3307):
+ * Phase A/B exec-context seam, against REAL databases (PG:5433:
  *
  *   C1 reader/writer separation + the writer of a request + withWriter
  *     - a READ routes to the READER pool; a WRITE routes to the WRITER pool (recording pools capture
@@ -12,7 +11,7 @@
  *     - `withWriter(fn)` forces the WRITER for reads in its scope (and rejects writes).
  *   C2 multi-DB connection registry + name→connection routing
  *     - a statement tagged with connection "B" runs against DB B's pool; an untagged one against the
- *       default (DB A) — proven live against TWO real databases (PG = A, MySQL = B).
+ *       default (DB A) — proven live against TWO real databases (PG = A, SQLite = B).
  *   C3 setConfig
  *     - `queryTimeout` fires a SERVER statement timeout on a slow query;
  *     - pool sizing (`maxPool`) is respected;
@@ -21,7 +20,7 @@
  * Every live assertion has a faithful-mutation RED proof (break the routing/timeout ⇒ the
  * assertion goes RED) so the test is not vacuous — see the `MUTATION:` blocks.
  *
- * Requires live PG (:5433) + MySQL (:3307). Bring up: `npm run docker:livedb:up`.
+ * Requires live PG (:5433). Bring up: `npm run docker:livedb:up`.
  */
 
 import { describe, it, expect, beforeAll, afterAll, aroundEach, vi } from 'vitest';
@@ -245,11 +244,10 @@ describe('C1 — reader/writer pool separation on postgres', () => {
 });
 
 // ════════════════════════════════════════════════════════════════════════════════
-// C2 — multi-DB registry + name→connection routing (PG = A, MySQL = B)
+// C2 — multi-DB registry + name→connection routing (PG = A, SQLite = B)
 // ════════════════════════════════════════════════════════════════════════════════
 
 // @verifies GEN-6-01, MDB-1-01
-// DB A is a live PostgreSQL, and DB B a live MySQL.
 describe('C2 — multi-DB name routing', () => {
   // @verifies FR-037-01
   it('an untagged statement runs against DB A (default); a "B"-tagged statement runs against DB B', async () => {
@@ -268,7 +266,6 @@ describe('C2 — multi-DB name routing', () => {
     // Untagged read → default (DB A = PG). PG placeholder + real query.
     const ra = await executeAsync(ctx, `SELECT 42 AS n`, [], { write: false });
     expect(Number(ra[0].n)).toBe(42);
-    // "B"-tagged read → DB B = MySQL. MySQL executes `SELECT 7 AS n`.
     const rb = await executeAsync(ctx, `SELECT 7 AS n`, [], { write: false, db: 'B' });
     expect(Number(rb[0].n)).toBe(7);
 
@@ -616,7 +613,7 @@ describe('the PostgreSQL driver', () => {
     }
   });
 
-  // src/drivers/postgres.ts@a93f47ca lines 345-350, src/drivers/mysql.ts@a93f47ca lines 348-353 and src/DBHandler.ts@a93f47ca lines 261-266
+  // src/drivers/postgres.ts@a93f47ca lines 345-350, src/drivers.ts@a93f47ca lines 348-353 and src/DBHandler.ts@a93f47ca lines 261-266
   it('getPool() gives the pool the driver runs its statements on, and DBHandler.getPool() the one of its driver', async () => {
     const pgDriver = createPostgresDriver({ config: pg });
     const pid = 'SELECT pg_backend_pid() AS id';

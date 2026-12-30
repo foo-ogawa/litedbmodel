@@ -11,8 +11,7 @@
 //! executeSQL(WHERE fk IN …) → group` runs 1 batched child query per level (nestedFindAll=2,
 //! nestedRelations=3).
 //!
-//! Usage: `orm_bench [reps] [warmup]`, or `orm_bench safety`. The TARGET DB is a BUILD-time choice
-//! (`--features target_postgres` / `target_mysql`, default sqlite), never an argument — see gen/mod.rs.
+//! Usage: `orm_bench [reps] [warmup]`, or `orm_bench safety`.
 
 #[path = "gen/mod.rs"]
 mod gen;
@@ -34,7 +33,7 @@ use std::time::Instant;
 use gen::active as bg;
 
 // ── the ONE observation seam: statements AND rows ────────────────────────────────────────────────
-// Both counters ride the runtime's SQL middleware seam — the SAME lens the go / python / php / ts cells
+// Both counters ride the runtime's SQL middleware seam — the SAME lens the go / ts cells
 // use. Every statement the runtime issues funnels through `exec_context::execute`/`run` → the hook,
 // including the tx runtime's OWN BEGIN/COMMIT/ROLLBACK, so a tx op is fully observed (BEGIN + body +
 // COMMIT). A read's `SeamResult::Rows` hands the row list back (a write's `Run` summary carries none),
@@ -44,8 +43,7 @@ use gen::active as bg;
 // Observing at the seam and NOT by decorating the Driver is load-bearing (#238): a Driver decorator can
 // only re-enter the runtime's own `prepare`, which on a POOLED live driver checks out a fresh connection
 // per statement — BEGIN would land on a connection that is then returned to the pool still holding an
-// open transaction. Connection ownership belongs to the driver (`MysqlDriver`/`PostgresDriver`
-// `acquire_tx` pin one connection for the whole tx); the bench only observes.
+// open transaction.
 // @implements BENCH-1
 static STMT_COUNT: AtomicUsize = AtomicUsize::new(0);
 // @implements BENCH-1

@@ -274,8 +274,7 @@ impl Reader<'_> {
         })
     }
 
-    /// An integer. A whole number the driver has as a float is one, and so are the digits of one: a sum of PostgreSQL and
-    /// MySQL is a decimal.
+    /// An integer.
     pub fn int(&self, i: usize) -> Result<i64, State> {
         self.typed(i, |v| match v {
             WireValue::Int(n) => Ok(n),
@@ -319,7 +318,7 @@ impl Reader<'_> {
         })
     }
 
-    /// The elements of a PostgreSQL array, or on SQLite and MySQL, which have none, of the text of a JSON list: each a row of one
+    /// The elements of a PostgreSQL array, or on SQLite, which have none, of the text of a JSON list: each a row of one
     /// field.
     pub fn list(&self, i: usize) -> Result<Vec<Reader<'static>>, State> {
         let items = self.typed(i, |v| match v {
@@ -854,7 +853,6 @@ pub trait Key {
     const CELLS: usize = 1;
     #[doc(hidden)]
     fn cells<'k>(&'k self, to: &mut Vec<KeyCell<'k>>);
-    /// The values of the key, as a JSON list has them; of `mysql`, as [`mysql_value`](crate::value_codec::mysql_value) gives them.
     #[doc(hidden)]
     fn write(&self, out: &mut String);
 }

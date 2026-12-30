@@ -15,7 +15,7 @@
  *
  * Both clauses read their needles from the SSoT rather than from a list kept here, so a value added to
  * `contract.ts` is guarded the moment it is declared. Neither clause interprets comment or string syntax
- * — a scanner that models five languages' lexers is the thing #222 (A) deleted 361 lines of — so a SQL
+ * — a scanner that models three languages' lexers is the thing #222 (A) deleted 361 lines of — so a SQL
  * word or a value in a COMMENT fails too. That is the red direction: the explanation belongs beside the
  * value it explains, which is `contract.ts`.
  */
@@ -58,7 +58,7 @@ function declaredStrings(value: OrmOpInputValue): string[] {
 /**
  * What a cell must not contain, for one declared value. `{it}` is a hole, so the fragments around it are
  * what a cell could have hard-coded; a fragment long enough to be distinctive is forbidden bare, and a
- * short one (`New`, `NC`, `Del`) only in the quoted form every one of the five languages writes a string
+ * short one (`New`, `NC`, `Del`) only in the quoted form every one of the three languages writes a string
  * literal in — bare, `NC` would match the word inside `nestedCreate`.
  */
 function needlesFor(value: string): string[] {

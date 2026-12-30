@@ -558,9 +558,6 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - PostgreSQL Array/JSON', ()
   });
 });
 
-// ============================================
-// MySQL Tests (using createDBBase)
-// ============================================
 
 // @verifies COND-6-01
 
@@ -729,9 +726,6 @@ describe.skipIf(skipIntegrationTests)('SKIP Pattern - SQLite', () => {
   });
 });
 
-// ============================================
-// MySQL Array (JSON) Tests
-// ============================================
 
 // @verifies COL-2-01, COL-8
 

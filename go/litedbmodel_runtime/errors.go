@@ -39,11 +39,7 @@ type SqlFailure struct {
 	Policy     string // bc PolicyKind: "fail" / "retry" / "continue"
 	SqliteCode string
 	Msg        string
-	// wrapped retains the ORIGINAL concrete driver error (a live *pgconn.PgError / *mysql.MySQLError)
-	// when this failure maps a live-DB driver error (Phase B / #83). mapSqliteError flattens the driver
-	// error's TEXT into Msg, but a text string is opaque to errors.As — so isRetryableTxError's typed
-	// SQLSTATE/errno extraction (the robust, driver-version-independent classifier) would be DEAD unless
-	// the concrete error stays reachable. Unwrap() re-exposes it so errors.As(sqlFailure, &pg) traverses
+	// Unwrap() re-exposes it so errors.As(sqlFailure, &pg) traverses
 	// to the *pgconn.PgError even at COMMIT time (where mapSqliteError wraps tx.Commit()'s error). nil
 	// for a synthetically-constructed failure or an in-proc SQLite error (which carries its own typed
 	// path via sqliteCodeString). This field is UNEXPORTED so it never touches the byte-identical
@@ -207,7 +203,7 @@ func driverCode(err error) string {
 // @implements TX-14
 const codeConnection SqlFailureKind = "connection"
 
-// byCode is what a PostgreSQL / MySQL number ([driverCode]) says the failure is.
+// byCode is what a PostgreSQL number ([driverCode]) says the failure is.
 // @implements TX-14
 var byCode = map[string]SqlFailureKind{
 	"postgres:23502": KindConstraintViolation, // not_null_violation
@@ -220,7 +216,7 @@ var byCode = map[string]SqlFailureKind{
 	"postgres:57P01": codeConnection,          // admin_shutdown: the server ended the connection
 }
 
-// failureOfCode is what the number code ([driverCode]) of a PostgreSQL / MySQL failure says: a kind,
+// failureOfCode is what the number code ([driverCode]) of a PostgreSQL failure says: a kind,
 // [codeConnection], or "" for a number not in the table.
 // @implements TX-14
 func failureOfCode(code string) SqlFailureKind { return byCode[code] }

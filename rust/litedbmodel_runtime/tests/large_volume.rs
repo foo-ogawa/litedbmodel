@@ -1,4 +1,4 @@
-//! LIVE-DB (PG:5433, MySQL:3307): reads of no row to 50,000, lists of 20,000 values, and writes of 20,000 rows, with the generated
+//! LIVE-DB (PG:5433: reads of no row to 50,000, lists of 20,000 values, and writes of 20,000 rows, with the generated
 //! entries (`test/fixtures/large-volume.sql`).
 
 #![cfg(feature = "livedb")]

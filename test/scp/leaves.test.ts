@@ -606,7 +606,7 @@ test.each([
 
 // @verifies GEN-6-1
 test('#217 R2 — a NON-ROUTED context rejects a named statement identically inside a tx and outside it', () => {
-  // The parity half: this guard used to sit BEFORE the pin on the TS/php planes and AFTER it on
+  // The parity half: this guard used to sit BEFORE the pin on the TS planes and AFTER it on
   // go/py/rust, so "a named statement in a non-routed tx" threw in two languages and ran silently in
   // three. Both states are now the same LOUD outcome, and the ordinary unnamed statement still runs.
   const calls: Call[] = [];
@@ -623,12 +623,6 @@ test('#217 R2 — a NON-ROUTED context rejects a named statement identically ins
 
 // @verifies GEN-6, RW-3
 test('#217 — the writer/read-only SCOPE inside a named tx keeps the agreement (TS carries the name on the ALS pin)', async () => {
-  // The 5-language twin of the php/go/rust/python "derivation keeps the name" gates. php dropped the tx's
-  // connection name when DERIVING a read-only ctx (its `withReadOnly()`), which kept the PIN — so the tx's
-  // OWN database got a FALSE LOUD and the other one RAN on the pinned connection. TS cannot lose it the
-  // same way, because the name rides on the ALS pin rather than on the ctx object and `withWriter` /
-  // `withReadOnly` are ALS scopes that do not re-derive it — this pins exactly that, so a future change to
-  // where the name lives cannot silently reintroduce php's defect here.
   const served: string[] = [];
   const poolFor = (label: string): AsyncConnectionPool => ({
     async acquire(): Promise<AsyncConnection> {
@@ -649,9 +643,7 @@ test('#217 — the writer/read-only SCOPE inside a named tx keeps the agreement 
   const call = (db: string | null): Promise<unknown[]> => handler('SELECT 1', [], opts({ db }));
 
   await withTransactionAsync(execAsync, async () => {
-    // Inside a withWriter scope (which also enters the read-only scope — the two derivations php split):
-    // the tx's OWN database still runs on the pin, an unnamed statement does too, and the OTHER database
-    // stays LOUD. `withWriter` cannot even divert the pool here — the pin is resolved first.
+    // `withWriter` cannot even divert the pool here — the pin is resolved first.
     await withWriter(async () => {
       expect(await call('B')).toEqual([{ who: 'B' }]);
       expect(await call(null)).toEqual([{ who: 'B' }]);

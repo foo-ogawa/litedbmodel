@@ -2,7 +2,7 @@
  * A value or a condition that is left out (`SKIP`) in some calls: the generated methods leave the rows, give the keys and run
  * the statements that `DBModel` does, whichever of them are left out, all of them included.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe } from 'vitest';
@@ -26,7 +26,7 @@ describe.each(DIALECTS)('what is left out on %s', (dialect) => {
     behavior: 'SkipsRepo',
     target: SkipsRepo,
     tables: ['sk_items', 'sk_tags'],
-    // MySQL numbers the rows of `INSERT ... SELECT` in the generated code with other gaps than those of the `VALUES` of DBModel.
+    // SELECT` in the generated code with other gaps than those of the `VALUES` of DBModel.
     gapped: [],
     schema: () => [
       'DROP TABLE IF EXISTS sk_items',

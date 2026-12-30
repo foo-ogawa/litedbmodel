@@ -1,7 +1,7 @@
 /**
  * litedbmodel v2 SCP — the COMPILE step (build time, TS). Emits the tuned dialect SQL
  * TEXT for every surface as `makeSQL` port bundles, by REUSING the ORIGINAL tuned
- * builders (`DBConditions`/`DBValues`, `LazyRelationContext`, `Postgres/Mysql/Sqlite
+ * builders (`DBConditions`/`DBValues`, `LazyRelationContext`, `Postgres/Sqlite
  * SqlBuilder`, `DBModel.buildSelectSQL` + single INSERT/UPDATE/DELETE). Because each
  * bundle's `sql`/`params` come from driving the original, the assembled + rendered
  * output is byte-identical to what the original library sends over the wire.
@@ -10,13 +10,12 @@
  * `makeSQL` port bundles (`{ sql, params, skip? }`) — SQL structure (`= ANY`,
  * `CROSS JOIN LATERAL`, `UNNEST`, cast, subquery, batch shapes) is TEXT inside `sql`.
  *
- * The three dialects share this compile: PG compiled text is the anchor and stays
+ * The two dialects share this compile: PG compiled text is the anchor and stays
  * byte-identical to v1 (`= ANY(?::t[])` / `UNNEST` / LATERAL). The array surfaces of SQLite and
- * the batch surfaces of MySQL/SQLite INTENTIONALLY DEVIATE from v1 (epic #43/#45): instead of v1's
+ * the batch surfaces of SQLite INTENTIONALLY DEVIATE from v1 (epic #43/#45): instead of v1's
  * N-placeholder `IN (?, …)` / multi-VALUES / `VALUES ROW` / `CASE WHEN`, they emit a
  * SINGLE JSON param expanded server-side (`JSON_TABLE` / `json_each`; see
- * `json-array.ts` / `json-batch.ts`). Result parity with v1 is proven on real MySQL 8 +
- * SQLite (`test/scp/json-array-parity.test.ts`). Everything else stays v1 byte-match.
+ * `json-array.ts` / `json-batch.ts`). Everything else stays v1 byte-match.
  */
 
 import { DBConditions, type ConditionObject } from '../../DBConditions';
@@ -27,8 +26,8 @@ import type { Dialect } from './handler';
 
 // ============================================================================
 // Per-dialect cast formatter (drives DBConditions/DBValues casting text).
-// PG applies `?::type`; MySQL/SQLite leave the placeholder unchanged (dialect-gated —
-// the .rs bug of leaking `::uuid` to MySQL/SQLite is NOT reproduced; v1's dialect-aware
+// PG applies `?::type`; SQLite leave the placeholder unchanged (dialect-gated —
+// the .rs bug of leaking `::uuid` to SQLite is NOT reproduced; v1's dialect-aware
 // SqlCastFormatter is the anchor).
 // ============================================================================
 
@@ -55,8 +54,7 @@ export function formatterFor(dialect: Dialect, table?: string, columnTypes?: Col
  * is reproduced byte-for-byte.
  *
  * Empty clause → `{ sql: '', params: [] }` (the original returns `''` when no part is
- * present; folded here into an empty bundle so composition drops it). `columnTypes` (declared column
- * types) types a MySQL IN-list element ({@link import('./json-array').inListPredicate}).
+ * present; folded here into an empty bundle so composition drops it).
  */
 // @implements COND-1, COND-3, COND-5, COND-8
 export function compileWhere(conditions: ConditionObject, dialect: Dialect, columnTypes?: ColumnTypes, table?: string, fromQuery?: boolean): MakeSQL {

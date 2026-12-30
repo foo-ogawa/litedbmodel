@@ -15,7 +15,7 @@
 //
 // Every registration is inside a WithMiddlewareScope so the process-global registry stays clean (an
 // unregistered chain is byte-identical — the conformance/livedb runners register none). The live
-// PG/MySQL async-seam proof rides the standard runners (byte-identical passthrough) + is covered by the
+// PG async-seam proof rides the standard runners (byte-identical passthrough) + is covered by the
 // relation-batch end-to-end here on the SAME central seam the relation walker uses.
 
 package litedbmodel_runtime

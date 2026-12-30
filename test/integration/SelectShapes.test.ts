@@ -3,7 +3,7 @@
  * column the table alone has, one the declaration alone has, another order of the columns, expressions of a `select`, a
  * `join` with columns of the same name, and columns added or dropped while the connections stay.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';

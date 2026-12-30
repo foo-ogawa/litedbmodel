@@ -2,7 +2,7 @@
  * A list where one value is taken — a column of a batch write that is no array column, a key of findById() — fails before
  * a statement is sent: PostgreSQL would spread it into the values of the other rows, which the call does not name.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import 'reflect-metadata';

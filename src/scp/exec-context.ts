@@ -1,8 +1,7 @@
 /**
  * litedbmodel v2 SCP — the **ExecutionContext + central execute/run seam** (Phase A / #75).
  *
- * This module is the CONTRACT-DEFINING artifact for Phase A: it fixes the shape every runtime
- * (TS here; rust #76 / go #77 / py #78 / php #79 port it) follows. It replaces the raw `driver`
+ * It replaces the raw `driver`
  * parameter with an
  * {@link ExecutionContext} that carries:
  *
@@ -30,18 +29,16 @@
  * call through this seam. A `grep` for `.prepare(` outside this file's connection adapters must come
  * up empty in the runtime SQL path — that is the AC.
  *
- * ## Two flavors — sync (SQLite) and async (live PG / MySQL)
+ * ## Two flavors — sync (SQLite) and async (live PG)
  *
  * The in-process better-sqlite3 path is **synchronous** (and must stay byte-identical to the frozen
  * conformance corpus), so it uses a {@link SyncConnection} and the {@link execute} / {@link run}
- * seam. The live PG / MySQL path is **async + pooled**, where per-execution connection ownership is
+ * seam. The live PG path is **async + pooled**, where per-execution connection ownership is
  * what actually fixes the concurrent-tx isolation bug; it uses an {@link AsyncConnection} and the
  * {@link executeAsync} / {@link runAsync} seam plus {@link withTransactionAsync}.
  *
  * Both flavors implement the SAME contract shape (`connectionFor` / `middleware` / `withConnection`
  * / a central seam / `withTransaction`); the native ports mirror whichever their runtime needs
- * (rust/go = the owned-connection async model; py = contextvars; php = the single-connection sync
- * model — same contract, no ALS since PHP is 1-request-1-process).
  *
  * ## Per-execution connection ownership (§3) — the concurrent-tx fix
  *
@@ -157,7 +154,7 @@ export interface SyncConnection {
   inTransaction?(): boolean;
 }
 
-/** The async twin: one OWNED pooled connection (PG client / mysql2 connection). */
+/** The async twin: one OWNED pooled connection (PG client). */
 // @implements REQ-2, CRUD-4-1
 export interface AsyncConnection extends TransactionConnection {
   /**
@@ -250,7 +247,7 @@ export interface ExecutionContext {
   inTransaction(): boolean;
 }
 
-/** The ASYNC execution context (live PG / MySQL) — the same contract, async connections. */
+/** The ASYNC execution context (live PG) — the same contract, async connections. */
 // @implements RW-1, MW-1
 export interface AsyncExecutionContext {
   connectionFor(intent: StatementIntent): AsyncConnection;
@@ -291,13 +288,13 @@ export function run(ctx: ExecutionContext, sql: string, params: readonly unknown
   return ctx.middleware.wrap<RunInfo>(sql, params, (s, p) => ctx.connectionFor(intent).run(s, p), true);
 }
 
-/** Central READ seam (async) — the live PG / MySQL twin of {@link execute}. */
+/** Central READ seam (async) — the live PG twin of {@link execute}. */
 // @implements MW-1, RW-1
 export function executeAsync(ctx: AsyncExecutionContext, sql: string, params: readonly unknown[], intent: StatementIntent = { write: false }): Promise<Rows> {
   return ctx.middleware.wrap<Promise<Rows>>(sql, params, (s, p) => ctx.connectionFor(intent).execute(s, p, intent));
 }
 
-/** Central WRITE seam (async) — the live PG / MySQL twin of {@link run}. */
+/** Central WRITE seam (async) — the live PG twin of {@link run}. */
 // @implements MW-1, RW-1
 export function runAsync(ctx: AsyncExecutionContext, sql: string, params: readonly unknown[], intent: StatementIntent = { write: true }): Promise<RunInfo> {
   return ctx.middleware.wrap<Promise<RunInfo>>(sql, params, (s, p) => ctx.connectionFor(intent).run(s, p), true);
@@ -328,7 +325,7 @@ export function connectionForDriver(driver: SqliteDriver): SyncConnection {
     executeSafeIntegers(sql, params) {
       // better-sqlite3: run in exact-integer mode so int8/BIGINT arrives as a bigint (the #59 hole:
       // a JS number would round it). A driver without the toggle degrades to a plain `.all` (its
-      // rows come back in whatever exact form it natively uses — pg/mysql string BIGINT).
+      // rows come back in whatever exact form it natively uses — pg string BIGINT).
       return statementOn(driver, sql, true).all(...params) as Rows;
     },
     run(sql, params) {
@@ -417,13 +414,13 @@ export function contextForConnection(conn: SyncConnection): ExecutionContext {
   return new BasicContext(conn, new MiddlewareChain(executeHooks as MiddlewareStackSource), null);
 }
 
-// ── Async ctx (live PG / MySQL) — per-execution connection ownership (§3) ──────
+// ── Async ctx (live PG) — per-execution connection ownership (§3) ──────
 
 /**
  * A pool that hands out an OWNED connection per acquire and takes it back on release. This is the
  * substrate for per-execution connection ownership: a transaction `acquire()`s ONE connection,
  * runs its whole body on it, then `release()`s it. Concurrent transactions acquire DISTINCT
- * connections ⇒ isolation. (`pg.Pool.connect()` / `mysql2 pool.getConnection()` fit this shape.)
+ * connections ⇒ isolation.
  */
 // @implements REQ-2, TX-4
 export interface AsyncConnectionPool {
@@ -438,8 +435,7 @@ export interface AsyncConnectionPool {
  * on (`null` ⇒ the default connection). The name has to ride HERE and nowhere else on this plane,
  * because {@link PooledAsyncContext.withConnection} returns `this` — the tx-scoped ctx is not a distinct
  * object, so a per-scope fact cannot be a field on it. `connectionFor` reads both: the connection to run
- * on, and the name a NAMED statement must agree with ({@link assertTxDbAgrees}). The four ports carry the
- * same pair on their tx-scoped ctx (the go / python / rust `connection` field, php's).
+ * on, and the name a NAMED statement must agree with ({@link assertTxDbAgrees}).
  */
 // @implements RW-1, MDB-1
 export interface PinnedTx {
@@ -658,10 +654,7 @@ class HeldTxConnection implements AsyncConnection {
  * `db` — the connection NAME the transaction opened on. Every `connectionFor` inside `fn` (async
  * boundaries included) returns `conn` for a statement of the tx's own database — an unnamed one, or
  * one naming `db`; one naming a DIFFERENT database is REJECTED there (`assertTxDbAgrees`), because a
- * transaction is ONE connection on ONE database. This is the TS per-execution ownership mechanism
- * (v1 `DBModel.ts` `txContext.run`); the native ports use
- * task-local (rust) / `context.Context` (go) / contextvars (py) / an explicit arg (php) for the
- * SAME effect.
+ * transaction is ONE connection on ONE database.
  */
 // @implements RW-1, MDB-1
 export function runWithPinnedAsyncConnection<R>(owner: AsyncExecutionContext, pin: PinnedTx, fn: () => Promise<R>): Promise<R> {
@@ -704,14 +697,7 @@ export function reportGivenConnectionOutcome(conn: AsyncConnection, report: (bro
  * full Phase B tx-completeness contract (#81): isolation level, nested-tx join, rollbackOnly, and
  * whole-tx retry with per-attempt connection acquisition.
  *
- * **Per attempt** (up to `retryLimit`):
- *   1. acquire ONE fresh connection from the pool (a retry after a connection error thus RECONNECTS, and
- *      takes only a connection that passed a `SELECT 1` probe — {@link acquireCheckedConnection});
- *   2. pin it into the ALS ctx (`runWithPinnedAsyncConnection`) so EVERY statement `fn` issues
- *      of the tx's own database resolves THAT connection — never a fresh pooled one, and a statement
- *      naming a DIFFERENT database is rejected instead;
- *   3. issue the isolation-aware BEGIN ({@link beginStatements}: PG `BEGIN ISOLATION LEVEL …`;
- *      MySQL a preceding `SET TRANSACTION ISOLATION LEVEL …` then `BEGIN`). The connection of the request may have
+ * The connection of the request may have
  *      broken while it was not used: a BEGIN that fails with a connection error is run once more on another one, whatever
  *      the retry options are, since nothing was sent before it;
  *   4. run `fn(txCtx)` → `COMMIT` (or `ROLLBACK` if `rollbackOnly`, still returning the body result). The
@@ -770,7 +756,7 @@ export async function withTransactionAsync<R>(
   let replaced = false;
   for (;;) {
     attempt++;
-    // A failure to acquire the connection is this attempt's failure (the go / rust / python / php
+    // A failure to acquire the connection is this attempt's failure (the go / rust
     // transaction retry decides it the same way). A given connection is released by whoever acquired it,
     // never here.
     const acquired: { conn: AsyncConnection } | { error: unknown } = await (opts.connection !== undefined
@@ -967,7 +953,6 @@ export function withTransactionSync<R>(
   };
   let withheld = false;
   try {
-    // The last of the statements is the BEGIN; MySQL sends the isolation SET before it
     beginStatements(dialect, isolation).forEach((sql, i, { length }) => {
       if (!control(sql, i === length - 1)) throw notPassedOn(sql);
     });

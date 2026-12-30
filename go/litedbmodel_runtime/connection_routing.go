@@ -33,7 +33,7 @@
 //
 // # The go pool model (honest deviation from TS)
 //
-// TS's AsyncConnectionPool wraps a pg.Pool / mysql2 pool. Go's *sql.DB IS ALREADY a goroutine-safe
+// TS's AsyncConnectionPool wraps a pg.Pool. Go's *sql.DB IS ALREADY a goroutine-safe
 // connection pool; the sizing knobs (SetMaxOpenConns / SetMaxIdleConns / SetConnMaxIdleTime)
 // are set on the *sql.DB AFTER it is opened — so the [PoolFactory] builds a CONFIGURED *sql.DB and applies
 // those at construction (NOT on a pre-built shared *sql.DB — that was the #87 blocker). One acquired
@@ -214,9 +214,6 @@ type sqlConnPooled struct {
 	notPG bool
 }
 
-// db is the pinned connection as the [SQLDB] queryRows / execWrite run on: the SAME [connSQLDB] the
-// transaction's owned connection is, with no statement cache, on a background context — so the keys of
-// a write's rows are read beside it on this one connection ([mysqlReturning]) here as they are there.
 // @implements CRUD-4-1
 func (c *sqlConnPooled) db() connSQLDB {
 	return connSQLDB{conn: c.conn, ctx: context.Background(), notPG: c.notPG}

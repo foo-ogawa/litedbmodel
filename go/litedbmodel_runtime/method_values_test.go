@@ -158,7 +158,7 @@ func TestAMethodHookSetsAValueInAPartOfTheStatement(t *testing.T) {
 	}
 }
 
-// On PostgreSQL a param of a batch is the list of a column's values. On MySQL the reads of the keys take the records too.
+// On PostgreSQL a param of a batch is the list of a column's values.
 // @verifies GEN-13, CRUD-4-1
 func TestAMethodHookSetsTheValuesOfABatchInEachDialect(t *testing.T) {
 	list := func(items ...wire.WireValue) wire.WireValue { return wire.WireListOf(items) }

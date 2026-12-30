@@ -72,8 +72,8 @@ mod imp {
     use litedbmodel_runtime::internal::WireValue;
     use litedbmodel_runtime::{
         create_middleware, for_driver, use_middleware, with_ambient_context,
-        with_ambient_transaction, BehaviorError, Driver, LimitExceededError,
-        PostgresDriver, SqlFailure, SqlHookFn, SqlNext, SqliteDriver, Value,
+        with_ambient_transaction, BehaviorError, Driver, LimitExceededError, PostgresDriver,
+        SqlFailure, SqlHookFn, SqlNext, SqliteDriver, Value,
     };
     use serde_json::{Map, Number, Value as J};
 
@@ -91,7 +91,7 @@ mod imp {
     //     to the integer it denotes. 10.5 still differs from 10.
     // Object keys are SORTED so key ORDER never enters the comparison (the generated structs are alpha-
     // ordered; the corpus rows are DB-column-ordered — canon removes the difference), the SAME way the
-    // go/py/php canon do.
+    // go canon do.
 
     // @implements GEN-2, GEN-15
     fn canon(v: &J) -> String {
@@ -1057,8 +1057,6 @@ mod imp {
 
     // ── statement TAP: the SQL the leaf transport handed the driver ────────────────────────────────────
     //
-    // A SQL-level middleware on the runtime's OWN seam, as the go, php and python legs: the dynamic (SKIP) WHERE
-    // already assembled and `?`→`$N` already rendered.
 
     // @implements GEN-2, GEN-15
     type Log = Arc<Mutex<Vec<(String, Vec<Value>)>>>;
@@ -1336,8 +1334,6 @@ mod imp {
         (pass, fail)
     }
 
-    // ── connection config (env-driven; matches the python leg's defaults + docker-compose.livedb.yml) ──
-
     // @implements GEN-2, CONF-1
     fn env_or(k: &str, def: &str) -> String {
         std::env::var(k)
@@ -1359,11 +1355,7 @@ mod imp {
     }
 
     // @implements GEN-2, GEN-15
-    fn print_summary(
-        lite: (usize, usize),
-        pg: (usize, usize),
-        version_mismatch: bool,
-    ) {
+    fn print_summary(lite: (usize, usize), pg: (usize, usize), version_mismatch: bool) {
         let summary = serde_json::json!({
             "lang": "rust-livedb",
             "suites": {

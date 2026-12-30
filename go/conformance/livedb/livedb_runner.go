@@ -10,12 +10,6 @@
 // leaf transport to a live *sql.DB (litedbmodel_runtime.BindLeafTransport returns the context the
 // generated entries take) and CALL the generated function a vector names, with the vector's input as its arguments.
 //
-// Every vector is compared against what the TS leg observed on the SAME database for the SAME dialect
-// (conformance/vectors-livedb/livedb.json): the ORDERED statements the leaf handed the driver (captured
-// at the runtime's SQL seam via a middleware — the SAME seam the python/php taps use), the FULL nested
-// typed result (relation children and their field VALUES included — a row count is not a check, #150),
-// and the resulting DB state for a write.
-//
 // REAL DBs, no mock, NO silent skip: if PG is unreachable this ERRORS OUT LOUDLY (exit 3).
 // SQLite is a database file in a temporary directory, removed when the runner ends.
 // Emits the machine-readable JSON summary the orchestrator expects as its LAST stdout line:
@@ -48,8 +42,6 @@ import (
 	lite "github.com/foo-ogawa/litedbmodel/go/v2/conformance/gen/sqlite"
 )
 
-// SupportedCorpusVersion is the corpus schema version this leg supports (harness.CORPUS_VERSION —
-// fail-closed on a mismatch, exactly as the python/php legs do).
 // @implements GEN-2, GEN-15
 const SupportedCorpusVersion = 5
 
@@ -91,11 +83,7 @@ type stateT struct {
 
 // ── canonical comparison ───────────────────────────────────────────────────────────────────────────
 //
-// Two NUMERIC REPRESENTATIONS of one declared type are folded, and nothing else — a differing VALUE
-// still compares unequal (the SAME rule as the python `_canon` / php `canonical`):
-//   - {"$bigint":"N"} (how the TS reference encodes a bc `int` cell for JSON) folds to the integer N;
-//   - an INTEGRAL float (a JS `number` for an int32 column, or a driver-scanned INTEGER cell) folds to
-//     the integer it denotes. 10.5 still differs from 10.
+// 10.5 still differs from 10.
 // Object keys are sorted so key ORDER never enters the comparison (the generated struct fields are
 // alpha-ordered; the corpus rows are DB-column-ordered — canon removes the difference).
 
@@ -602,8 +590,7 @@ func entryCoverage(corpus corpusT) (used int, missing []gap) {
 
 // ── statement TAP: the SQL the leaf transport handed the driver, at the runtime SQL seam ───────────
 //
-// A middleware on the runtime's OWN execute/run seam — the SAME layer the python `_TapDriver` and php
-// middleware tap. What it records is the exact driver-bound form: the dynamic (SKIP) WHERE already
+// What it records is the exact driver-bound form: the dynamic (SKIP) WHERE already
 // assembled, `?`→`$N` already rendered and the array params already encoded. Schema + DB-state queries
 // run OFF this seam (raw *sql.DB / a snapshot taken before), so a vector's log is only its own ops.
 
@@ -951,7 +938,7 @@ func printSummary(suites map[string]tally, totalPass, totalFail int, versionMism
 // @implements GEN-2, GEN-15
 func main() { os.Exit(run()) }
 
-// run runs the corpus on the three databases, and returns the exit code: 0 when every vector gives what it records.
+// run runs the corpus on the two databases, and returns the exit code: 0 when every vector gives what it records.
 func run() int {
 	time.Local = time.UTC // the zone the corpus is recorded in
 	fmt.Fprintln(os.Stderr, "litedbmodel SCP LIVE-DB conformance — Go runner (bc-generated modules, SQLite file + real PG)")

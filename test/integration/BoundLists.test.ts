@@ -2,7 +2,7 @@
  * A list column, read by the generated code: a list of the declared type is what `find` gives, and what is no list, or has
  * an element of another type, fails.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { mkdirSync } from 'node:fs';

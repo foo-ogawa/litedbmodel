@@ -31,7 +31,6 @@ export const testConfig = pgConfig;
 
 export const testConnectionString = `postgresql://${pgConfig.user}:${pgConfig.password}@${pgConfig.host}:${pgConfig.port}/${pgConfig.database}`;
 
-// MySQL
 
 // SQLite (in-memory for tests)
 export const sqliteConfig: DBConfig = {
@@ -57,9 +56,6 @@ export function getPgBase(): typeof DBModel {
   return _pgBase;
 }
 
-/**
- * Get or create MySQL base class
- */
 
 /**
  * Get or create SQLite base class

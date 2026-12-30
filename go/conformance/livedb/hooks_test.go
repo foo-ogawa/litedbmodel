@@ -1,4 +1,4 @@
-// What the hooks of a middleware do, written once for the five languages (conformance/vectors-livedb/hooks.json): here on the
+// What the hooks of a middleware do, written once for the three languages (conformance/vectors-livedb/hooks.json): here on the
 // modules generated for Go. SQLite, PostgreSQL, the server as in concurrency_test.go.
 package main
 

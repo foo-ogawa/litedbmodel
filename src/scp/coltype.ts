@@ -481,11 +481,6 @@ function dateToTzString(d: Date): string {
 // @implements TYPE-1
 export type ColumnTypeResolver = (table: string, column: string) => string;
 
-/**
- * The declared SQL type of each of `columns` of `table` (`column → type`), via a fail-closed resolver —
- * the per-column type map the MySQL single-JSON-param forms type their key / value elements by
- * (`json-array.ts` `ColumnTypes`).
- */
 // @implements SQL-2, REL-1-1
 export function declaredColumnTypes(resolve: ColumnTypeResolver, table: string, columns: readonly string[]): Record<string, string> {
   return Object.fromEntries(columns.map((c) => [c, resolve(table, c)]));

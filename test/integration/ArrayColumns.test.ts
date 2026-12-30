@@ -2,7 +2,7 @@
  * The array families in generated code: a list is stored as `DBModel` stores it, and is read with the same elements on every
  * database. The values are those the other languages read too (`GEN-12`): an integer is a `bigint`, a time the text of the column.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { tmpdir } from 'node:os';

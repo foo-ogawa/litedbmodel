@@ -12,7 +12,7 @@
 // truth, and this file is its only consumer; this file only bridges
 // wire ↔ Value at the transport edge and issues SQL through the central [seamExecute]/[seamRun] seam. This is
 // the Go twin of the rust `execute_sql`/`pluck_keys`/`group_children` leaf (same op-agnostic wire
-// contract), NOT the py/php native-record method leaf.
+// contract), NOT the py native-record method leaf.
 //
 // CONNECTION: the covered module passes its caller's `context.Context` to every transport call (bc's
 // transport contract carries no db handle), and the [ExecutionContext] a statement runs on rides IN that
@@ -827,7 +827,7 @@ func nextPlaceholder(sql string, from int) int {
 }
 
 // renderPlaceholders rewrites each placeholder ([nextPlaceholder]) → the dialect placeholder form: PG
-// `$N`, MySQL/SQLite keep `?`.
+// `$N`, SQLite keep `?`.
 // @implements SQL-1, SQL-1-1
 func renderPlaceholders(sql, dialectName string) string {
 	if dialectName != "postgres" {

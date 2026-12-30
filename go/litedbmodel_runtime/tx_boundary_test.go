@@ -4,7 +4,7 @@
 // tests. No live DB — a RECORDING sql/driver wraps in-proc SQLite (:memory:) and records every
 // statement it prepares/execs + counts driver-level BeginTx / Commit / Rollback, so a Transaction()
 // boundary's "exactly ONE BeginTx + ONE Commit on ONE *sql.Tx" claim is asserted at the DRIVER layer
-// (the real proof the ambient JOIN opens no second physical tx). The live PG/MySQL multi-op
+// (the real proof the ambient JOIN opens no second physical tx). The live PG multi-op
 // atomicity + guard + isolation + real-contention retry proof lives in tx_boundary_livedb_test.go.
 
 package litedbmodel_runtime
@@ -167,9 +167,7 @@ func (c *recConn) PrepareContext(ctx context.Context, query string) (driver.Stmt
 // ExecContext / QueryContext forward to the base driver's context Execer/Queryer when it implements
 // them (Phase D / #94): this is REQUIRED so an arg-less statement — notably the runtime's OWN
 // BEGIN/COMMIT/ROLLBACK/SET tx-control, now issued as REAL SQL THROUGH the seam — takes the base
-// driver's TEXT protocol instead of database/sql's Prepare-fallback. MySQL rejects BEGIN/COMMIT/SET
-// through the prepared-statement protocol (Error 1295), so without this forward a wrapped MySQL conn
-// would fail every tx-control. The SQL is recorded first (so txControlCounts observes it). If the base
+// driver's TEXT protocol instead of database/sql's Prepare-fallback. The SQL is recorded first (so txControlCounts observes it). If the base
 // lacks the context Execer/Queryer, returning ErrSkip lets database/sql fall back to Prepare.
 func (c *recConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	c.sink.push(query)
@@ -307,8 +305,7 @@ func TestRetryableClassification(t *testing.T) {
 
 // The typed-code path must be REACHABLE through a mapped SqlFailure (mapSqliteError wraps the concrete
 // driver error; SqlFailure.Unwrap() re-exposes it) — the regression guard against the errors.As block
-// silently rotting into dead code. With the string fallback DISABLED, a mapped *pgconn.PgError /
-// *mysql.MySQLError must STILL classify as retryable purely via errors.As on the wrapped error.
+// silently rotting into dead code.
 // @verifies TX-14
 func TestTypedRetryablePathReachableThroughMappedFailure(t *testing.T) {
 	// mapSqliteError treats a non-SQLite error as a live-DB error and wraps it (wrapped: err).
@@ -327,7 +324,7 @@ func TestTypedRetryablePathReachableThroughMappedFailure(t *testing.T) {
 	}
 }
 
-// The kind of a PostgreSQL / MySQL failure comes from its number, and its message is the driver's.
+// The kind of a PostgreSQL failure comes from its number, and its message is the driver's.
 // @verifies TX-14
 func TestMapSqliteErrorKindsLiveDbFailuresByNumber(t *testing.T) {
 	cases := []struct {
@@ -455,9 +452,7 @@ func TestTransactionBodyErrorRollsBackTheWholeTx_sqlite(t *testing.T) {
 }
 
 // #347 — a PANICKING body ends the transaction like a body error does: ROLLBACK through the seam, then
-// the panic continues. The tx combinator used to release the owned connection with its BEGIN still
-// open, so the next request on that pooled connection read the panicked request's uncommitted write
-// (and on MySQL its own BEGIN then committed it). Both acquisition paths are covered: the primary db's
+// the panic continues. Both acquisition paths are covered: the primary db's
 // *sql.Conn and a routed [SQLDBPool]. One pooled connection, so "the next request" is that connection.
 // @verifies TX-4, TX-15
 func TestTransactionPanickingBodyRollsBackBeforeTheConnectionIsReused(t *testing.T) {

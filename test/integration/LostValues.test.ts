@@ -1,8 +1,8 @@
 /**
  * A value a column cannot hold fails, and is never written as NULL: a row written alone and those written together, which on
- * SQLite and MySQL go as one JSON parameter, are the same.
+ * SQLite go as one JSON parameter, are the same.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -191,7 +191,7 @@ describe('a key of updateMany that is SQL, on postgres', () => {
     await closeAllPools();
   });
 
-  // The published version fails; SQLite and MySQL write no row, as it does there.
+  // The published version fails; SQLite write no row, as it does there.
   it('fails, rather than writing no row', async () => {
     await Middleware.run(async () => {
       await DBModel.execute('DROP TABLE IF EXISTS lv_items');

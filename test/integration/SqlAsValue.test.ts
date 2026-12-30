@@ -1,9 +1,9 @@
 /**
  * SQL (`dbRaw()` and the like) given as a value of a write, a JSON column included, or as a key of `findById()`, is
- * written as SQL. A key of `updateMany()` on PostgreSQL and SQLite, and a key `createMany()` gives back on MySQL, is data:
+ * written as SQL. A key of `updateMany()` on PostgreSQL and SQLite, and a key `createMany()` gives back, is data:
  * SQL there fails and changes no row. An object of the shape of an SQL value is data everywhere.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import 'reflect-metadata';
@@ -86,7 +86,6 @@ describe.each(DIALECTS)('SQL given as a value on %s', (dialect) => {
     expect((await run(() => Row.find([sql`${Row.id} = ${sql`2`}`]))).map((r) => r.n)).toEqual(['b']);
   });
 
-  // MySQL gives the keys of the rows of a list from what the call gave, so SQL there fails before the statement.
 
   // Each write of a JSON column, without a middleware and with one (which takes another way to the statements).
   it.each(['without', 'with'])('is written as SQL into a JSON column by every write, %s a middleware', async (middleware) => {

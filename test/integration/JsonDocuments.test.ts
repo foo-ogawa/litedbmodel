@@ -2,7 +2,7 @@
  * A JSON document of the caller is written by a generated method as `DBModel` writes it: a field it does not have is not in the
  * row, one it has as null is null there, and a boolean, a time and an integer of any size are those of JSON.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';

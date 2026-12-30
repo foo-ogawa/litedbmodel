@@ -2,7 +2,7 @@
  * `transaction()` and `withWriter()` written in a `@behavior` method: the generated code opens them where the method does,
  * with the options it gives, and gives and leaves what the method does.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';

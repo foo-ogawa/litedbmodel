@@ -1029,7 +1029,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
     it('should use IN clause for single key batch loading on non-PostgreSQL', async () => {
       // This test verifies fallback behavior
       // Since we're running on PostgreSQL, we can only verify the pattern exists in code
-      // The actual behavior is tested implicitly when MySQL/SQLite tests run
+      // The actual behavior is tested implicitly when SQLite tests run
 
       // For now, just verify the test infrastructure works
       const user = await createTestUser('User', 'user@fallback.com');
@@ -1169,7 +1169,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
       expect(selectQueries[0].sql).toMatch(/FROM\s+"?test_users"?/i);
 
       // Second query: batch fetch posts (NOT N+1)
-      // PostgreSQL uses = ANY($1::type[]), MySQL/SQLite uses IN (...)
+      // PostgreSQL uses = ANY($1::type[]), SQLite uses IN (...)
       expect(selectQueries[1].sql).toMatch(/FROM\s+"?test_posts"?/i);
       expect(selectQueries[1].sql).toMatch(/(?:IN\s*\(|=\s*ANY\s*\()/i);
     });
@@ -1217,7 +1217,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
 
       expect(selectQueries[0].sql).toMatch(/FROM\s+"?test_posts"?/i);
       expect(selectQueries[1].sql).toMatch(/FROM\s+"?test_users"?/i);
-      // PostgreSQL uses = ANY($1::type[]), MySQL/SQLite uses IN (...)
+      // PostgreSQL uses = ANY($1::type[]), SQLite uses IN (...)
       expect(selectQueries[1].sql).toMatch(/(?:IN\s*\(|=\s*ANY\s*\()/i);
     });
 
@@ -1262,10 +1262,10 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
       expect(selectQueries.length).toBe(2);
 
       // Second query should use composite key batch loading
-      // PostgreSQL: unnest + JOIN, MySQL/SQLite: (tenant_id, user_id) IN (...)
+      // PostgreSQL: unnest + JOIN, SQLite: (tenant_id, user_id) IN (...)
       const postsQuery = selectQueries[1].sql;
       expect(postsQuery).toMatch(/FROM\s+"?test_tenant_posts"?/i);
-      // PostgreSQL uses unnest with JOIN, MySQL/SQLite uses IN clause
+      // PostgreSQL uses unnest with JOIN, SQLite uses IN clause
       expect(postsQuery).toMatch(/(?:\(tenant_id,\s*user_id\)\s*IN\s*\(|JOIN\s+unnest\s*\()/i);
     });
 
@@ -1323,7 +1323,7 @@ describe.skipIf(skipIntegrationTests)('LazyRelation on postgres', () => {
       // 2. SELECT posts (batch for all users)
       const selectQueries = logger.getSelectQueries();
       expect(selectQueries.length).toBe(2); // Auto batch loading!
-      // PostgreSQL uses = ANY($1::type[]), MySQL/SQLite uses IN (...)
+      // PostgreSQL uses = ANY($1::type[]), SQLite uses IN (...)
       expect(selectQueries[1].sql).toMatch(/(?:IN\s*\(|=\s*ANY\s*\()/); // Batch query
     });
   });

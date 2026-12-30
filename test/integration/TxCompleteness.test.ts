@@ -1,18 +1,15 @@
 /**
- * Phase B-1 (#81) — tx-completeness on LIVE PG + MySQL: REAL behavioral proofs (not string checks).
  *
  *   (A) ISOLATION (live) — under `repeatable read`, a re-read inside ONE tx is STABLE while a
  *       concurrent tx commits a change (the concurrent change is NOT visible); under `read committed`
  *       the same re-read DOES see the concurrent commit. Real snapshot behavior, driven through
  *       `withTransactionAsync` + `executeAsync` on the tx-owned connection.
  *
- *   (B) RETRY on REAL contention (live) — two concurrent transactions induce a genuine
- *       deadlock / serialization_failure (PG SERIALIZABLE write-skew → 40001; MySQL opposite-order
- *       row locks → 1213). The retry loop re-runs the loser and it eventually SUCCEEDS; a
+ * The retry loop re-runs the loser and it eventually SUCCEEDS; a
  *       NON-retryable error (unique violation) is NOT retried.
  *
  * Builds on the Phase A ExecutionContext ownership (`PooledAsyncContext` / `withTransactionAsync`).
- * Requires live PG (:5433) + MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';

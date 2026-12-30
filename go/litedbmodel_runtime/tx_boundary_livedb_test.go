@@ -1,11 +1,11 @@
 // Phase B (#83, go) — LIVE-DB integration tests for the public Transaction() boundary + the
-// tx-completeness primitives on REAL Postgres (:5433) + MySQL (:3307). The go mirror of rust's
+// tx-completeness primitives on REAL Postgres (:5433). The go mirror of rust's
 // tests/tx_boundary.rs + the tx_isolation live proof. These exercise the UNMODIFIED production path
 // (Transaction → TransactionDecided → withTransactionDecidedIsolated on an OWNED *sql.Tx, each op
 // JOINing the ambient tx; the test helper seamRunGuarded issues each write as a write leaf does: checkWrite,
 // then seamRun) against real engines:
 //
-//	(1) MULTI-OP ATOMICITY — Transaction(func(){ opA-insert; opB-insert }) → both commit; a recording
+//(1) MULTI-OP ATOMICITY — Transaction(func(){ opA-insert; opB-insert }) → both commit; a recording
 //	    driver asserts EXACTLY ONE BeginTx / ONE COMMIT / ONE *sql.Tx for the whole boundary. opB
 //	    PK-collides → opA's row ALSO rolled back (ONE BeginTx + ONE ROLLBACK, zero COMMIT), verified
 //	    by reading DB rows. (The teeth: TestBoundaryJoinMutationRED documents the disable-join RED.)
@@ -13,21 +13,21 @@
 //	    inside → succeeds. All on the live path.
 //	(3) ISOLATION — REPEATABLE READ holds the snapshot vs READ COMMITTED sees the concurrent commit
 //	    (behavioral, both dialects).
-//	(4) RETRY — REAL contention: PG SERIALIZABLE write-skew → 40001; MySQL deadlock → 1213; the loser
-//	    retries and both commit; a non-retryable error does NOT retry.
 //	(5) NESTED — one BeginTx/COMMIT; an inner error rolls back the whole tx.
 //
 // Gated behind LITEDBMODEL_TX_ISOLATION=1 (same gate as tx_isolation_test.go). Requires the
-// dockerized PG (:5433) + MySQL (:3307):
+// dockerized PG (:5433):
 //
-//	docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres mysql
+//	docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres
 //	LITEDBMODEL_TX_ISOLATION=1 go test ./litedbmodel_runtime/ -run TxBoundary -v
 
 package litedbmodel_runtime
 
 import (
+	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -145,7 +145,7 @@ func readIsoRows(t *testing.T, db SQLDB) [][2]int64 {
 	return out
 }
 
-// cellInt coerces a scanned column (float64 per scanCell, or int64 / string from PG/MySQL) to int64.
+// cellInt coerces a scanned column (float64 per scanCell, or int64 / string from PG) to int64.
 func cellInt(row map[string]any, k string) int64 {
 	switch t := row[k].(type) {
 	case int64:
@@ -516,4 +516,45 @@ func TestTxBoundary_postgres(t *testing.T) {
 	resetIso(t, db, "INTEGER")
 	nestedOneBeginCommit(t, db, sink, "postgres")
 	t.Log("PG TX-BOUNDARY PROOF: multi-op atomicity (1 BeginTx/COMMIT/*sql.Tx + A-rolls-back-when-B-fails) + guard + isolation + real-contention retry (40001, decided by its number) + nested — all green")
+}
+
+// @verifies REQ-2
+func TestPgTransactionConcurrentStatementsLive(t *testing.T) {
+	if !txIsoEnabled() {
+		t.Skip("set LITEDBMODEL_TX_ISOLATION=1 for PostgreSQL")
+	}
+	db := openPgIso(t)
+	t.Cleanup(func() { db.Close() })
+	err := Middleware.Run(context.Background(), func(ctx context.Context) error {
+		_, err := Transaction(ContextForDBCtx(ctx, db), "postgres", DefaultTransactionOptions(), func(tx *ExecutionContext) (int, error) {
+			const workers = 8
+			var group sync.WaitGroup
+			var failures [workers]error
+			start := make(chan struct{})
+			for worker := range workers {
+				group.Go(func() {
+					<-start
+					for attempt := range 20 {
+						want := int64(attempt*workers + worker)
+						rows, err := seamExecute(tx, "SELECT $1::bigint AS v", []any{want}, readIntent())
+						if err != nil {
+							failures[worker] = err
+							return
+						}
+						if len(rows) != 1 || rowOf(rows[0])["v"] != want {
+							failures[worker] = fmt.Errorf("concurrent query for %d got %v", want, rows)
+							return
+						}
+					}
+				})
+			}
+			close(start)
+			group.Wait()
+			return 0, errors.Join(failures[:]...)
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }

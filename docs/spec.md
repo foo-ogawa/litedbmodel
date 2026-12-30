@@ -2265,6 +2265,7 @@ Verified by:
 - `go/litedbmodel_runtime/connection_routing_livedb_test.go`
 - `go/litedbmodel_runtime/connection_routing_test.go`
 - `go/litedbmodel_runtime/leaf_transport_db_test.go`
+- `go/litedbmodel_runtime/tx_boundary_livedb_test.go`
 - `go/litedbmodel_runtime/tx_boundary_test.go`
 - `rust/litedbmodel_runtime/src/leaves.rs`
 - `rust/litedbmodel_runtime/src/livedb.rs`

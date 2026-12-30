@@ -1,5 +1,5 @@
 //! #240 — ONE transaction is ONE physical transaction on ONE connection the boundary OWNS, on the
-//! live POOLED seams (PG:5433 + MySQL:3307).
+//! live POOLED seams (PG:5433.
 //!
 //! N operations inside one `transaction()` produce exactly ONE BEGIN and ONE COMMIT, and the
 //! connection they run on belongs to the boundary from `acquire_tx` until it ends. The witness for
@@ -17,7 +17,7 @@
 //! INSERT autocommits on a connection that is not in the transaction, and the outside read sees it).
 //! Both pools here are `deadpool` pools and trip the first:
 //!
-//!   PG, MySQL  left: 1  right: 2  "the boundary still OWNS its connection, so the outside statement
+//!   PG  left: 1  right: 2  "the boundary still OWNS its connection, so the outside statement
 //!                                 needed a second"
 //!
 //! One claim each, so no claim is asserted twice:
@@ -33,7 +33,7 @@
 //!
 //! Gated behind the `livedb` feature AND `LITEDBMODEL_TX_BOUNDARY=1` (declared in `livedb-gates.env`)
 //! so the default `cargo test` (no DBs) never runs it. Bring up + run:
-//!   docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres mysql
+//!   docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres
 //!   LITEDBMODEL_TX_BOUNDARY=1 cargo test -p litedbmodel_runtime --features livedb \
 //!     --test tx_boundary -- --nocapture
 
@@ -59,7 +59,7 @@ use common::{first_i64, observer, open_tx_count, pg_conn_string, PG_OPEN_TX};
 // @implements TX-10
 const GATE: &str = "LITEDBMODEL_TX_BOUNDARY";
 
-// rust-namespaced so the other ports sharing docker PG:5433 / MySQL:3307 never collide with it.
+// rust-namespaced so the other ports sharing docker PG:5433 never collide with it.
 // @implements TX-10
 const PG_SCHEMA: &str = "tx_boundary_rust";
 // @implements TX-10
@@ -85,7 +85,7 @@ fn rows_outside(driver: &dyn Driver, tbl: &str) -> i64 {
 }
 
 /// The ONE claim, against a live POOLED driver of either dialect. `total` reads that driver's pool
-/// size (`PostgresDriver::total_connections` / `MysqlDriver::total_connections`), the count of
+/// size (`PostgresDriver::total_connections`), the count of
 /// connections it has had to open.
 // @implements TX-10, REQ-2
 fn one_transaction_owns_one_connection(

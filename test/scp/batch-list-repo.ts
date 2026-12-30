@@ -35,7 +35,6 @@ class ArrayRowModel extends DBModel {
 }
 export const ArrayRow = ArrayRowModel as typeof ArrayRowModel & ColumnsOf<ArrayRowModel>;
 
-/** Batch writes of an array column, which MySQL holds as JSON: the list of a row is its value. */
 export class ArrayBatch {
   @behavior static async createTagged(rows: { id: bigint; tags: string[] }[]) {
     await ArrayRow.createMany(rows.map((r) => [[ArrayRow.id, r.id], [ArrayRow.tags, r.tags]] as const));

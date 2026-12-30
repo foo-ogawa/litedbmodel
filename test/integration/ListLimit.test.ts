@@ -2,7 +2,7 @@
  * The first rows of those a list names (`IN (…) ORDER BY … LIMIT n`) are the first of the whole, in every form of the list,
  * the order and the other conditions.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

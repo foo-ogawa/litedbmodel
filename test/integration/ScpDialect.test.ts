@@ -503,7 +503,7 @@ const CONFIGS = { postgres: { ...pgConfig, driver: 'postgres' as const }, sqlite
 
 // #377 — a COMPOSITE-key delete deletes exactly the given key TUPLES. Split into per-column IN-lists
 // (`tenant_id IN (…) AND id IN (…)`) it would delete their cross product. Asserted on the SURVIVING rows
-// (not SQL bytes), on all three dialects, with keys that differ in BOTH columns — the case a single-tenant
+// (not SQL bytes), on all two dialects, with keys that differ in BOTH columns — the case a single-tenant
 // key set hides. A tuple that does not hold a value of each column is refused: `RelationKeys.test.ts`,
 // 'delete() fails on a tuple that does not hold a value of each column'.
 // @verifies SQL-2, CRUD-3

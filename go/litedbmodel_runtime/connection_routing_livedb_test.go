@@ -1,23 +1,20 @@
 // Phase C (#89, go) — LIVE-DB integration tests for connection routing + config on REAL Postgres
-// (:5433) + MySQL (:3307). The go mirror of the TS test/integration/ConnectionRouting.test.ts,
+// (:5433). The go mirror of the TS test/integration/ConnectionRouting.test.ts,
 // exercising the completion of connectionFor's resolution (design §3 steps 2-4) end-to-end against
 // real engines, all on the UNMODIFIED Phase A/B exec-context seam:
 //
 //	C1 reader/writer separation + the writer of a scope + withWriter (write-reject)
-//	C2 multi-DB connection registry + name→connection routing (PG = A, MySQL = B) + tx-pin precedence
+//	C2 multi-DB connection registry + name→connection routing (PG = A, SQLite = B) + tx-pin precedence
 //	C3 setConfig — queryTimeout FIRES a server statement timeout; maxPool is the SOLE cap (RED when
 //	   deleted); searchPath/charset reset-on-release (no session leak); closeAllPools closes the pools
 //
 // Every live assertion has a faithful-mutation RED proof (break the routing/timeout/cap ⇒ the
 // assertion goes RED), mirroring the TS `MUTATION:` blocks.
 //
-// GO-SPECIFIC NAMESPACING (parallel-port isolation): all tables live in a go-only PG SCHEMA
-// `phase_c_routing_go` and a go-only MySQL table name prefix `phase_c_routing_go_*`, so this leg does
-// not collide with the rust/py/php ports running against the SAME docker PG:5433.
 //
 // Gated behind LITEDBMODEL_TX_ISOLATION=1 (the same gate as the other live tests). Requires:
 //
-//	docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres mysql
+//	docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres
 //	LITEDBMODEL_TX_ISOLATION=1 go test ./litedbmodel_runtime/ -run PhaseCRouting -v
 
 package litedbmodel_runtime
@@ -767,8 +764,6 @@ func atoiOr(s string, def int64) int64 {
 	return n
 }
 
-// confValue runs one SHOW / PRAGMA statement through the configured connection and returns the last
-// column of its single row (MySQL `Value`, PG the setting, SQLite the pragma).
 func confValue(t *testing.T, ctx context.Context, statement string) string {
 	t.Helper()
 	out, err := execPayload(ctx, sqlPayload(nil, statement, false))

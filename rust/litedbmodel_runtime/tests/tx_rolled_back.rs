@@ -1,6 +1,6 @@
 //! A transaction whose body catches the failure of a statement and goes on, after the database undid the
-//! transaction: `transaction` fails with `transaction_rolled_back`, and nothing of it is saved. The PostgreSQL and MySQL
-//! legs run on the live PG (:5433) and MySQL (:3307).
+//! transaction: `transaction` fails with `transaction_rolled_back`, and nothing of it is saved. The PostgreSQL
+//! legs run on the live PG (:5433).
 #![cfg(feature = "livedb")]
 
 use litedbmodel_runtime::internal::ExecDdl;

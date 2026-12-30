@@ -88,9 +88,7 @@ export interface ColumnMeta {
    *
    * This is a schema fact the model must STATE, not one the library can infer: "absent from the
    * INSERT column list" also describes a column with a server-side DEFAULT, and the two recover
-   * their written rows differently. On MySQL — which parses no `RETURNING` — an auto-increment PK
-   * is recovered by the id range `[LAST_INSERT_ID, +affected)` while any other PK is recovered by
-   * the values the write itself bound.
+   * their written rows differently.
    */
   autoIncrement?: boolean;
   /** SQL type for automatic casting in conditions (e.g., 'uuid') */
@@ -906,7 +904,7 @@ export const column = Object.assign(
         (v, model) => {
           if (v === undefined) return undefined;
           if (v === null) return null;
-          // PostgreSQL gives the list; MySQL and SQLite store it as a JSON text. An element is not made a `Date` on the way.
+          // PostgreSQL gives the list; SQLite store it as a JSON text. An element is not made a `Date` on the way.
           const list: readonly unknown[] = Array.isArray(v) ? v : (JSON.parse(v as string) as unknown[]);
           return list.map((d) => (d === null ? null : typeof d === 'string' ? timeText(d, model) : materializeCell(d, 'date')));
         },
@@ -1514,11 +1512,7 @@ export interface ModelPrimaryKey {
  * Resolve a model's primary key — the ONE derivation, in the layer that owns column metadata.
  *
  * Priority: the explicit `PKEY_COLUMNS` static, then `@column({ primaryKey: true })`, then the
- * legacy default. The legacy default is an AUTO_INCREMENT `id`: that is what a model which declares
- * nothing has always meant here, and stating it once — where the model's defaults belong — is what
- * keeps it out of the layers that consume the answer (the MySQL `RETURNING` recovery used to
- * hard-code `WHERE id >= …` for want of it, which silently returned no rows for every model whose
- * key was a UUID, a client-supplied int, or a composite).
+ * legacy default.
  *
  * `declared: false` marks that default, so a caller that must not guess can reject it.
  */

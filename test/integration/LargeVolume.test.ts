@@ -2,7 +2,7 @@
  * Reads of no row to 50,000, lists of 20,000 values, and writes of 20,000 rows: called as written, and with the code generated
  * of `conformance/declarations.ts`. The other languages read the same rows (`test/fixtures/large-volume.sql`).
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { mkdirSync, readFileSync } from 'node:fs';

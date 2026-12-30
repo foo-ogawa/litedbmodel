@@ -58,7 +58,7 @@ const PAREN_KEYWORDS = new Set([
   'union', 'using', 'values', 'when', 'where', 'within',
 ]);
 
-/** A quoted string or name, or a comment. To MySQL `--` starts a comment only before a space. */
+/** A quoted string or name, or a comment. */
 // @implements SQL-3
 const QUOTED_OR_COMMENT = /'[^']*'|"[^"]*"|`[^`]*`|--(?=\s|$)[^\r\n]*|\/\*[\s\S]*?\*\//g;
 
@@ -147,7 +147,7 @@ export function rawExecute(ctx: ExecutionContext, sql: string, params: readonly 
 }
 
 /**
- * Raw **async** `execute(sql, params)` THROUGH the async seam — the live PG / MySQL twin of {@link rawExecute}.
+ * Raw **async** `execute(sql, params)` THROUGH the async seam — the live PG twin of {@link rawExecute}.
  * `opts.resend` is the {@link StatementIntent.resend} of a row-returning statement.
  */
 // @implements RAW-2, SQL-3, TX-9-1

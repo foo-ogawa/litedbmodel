@@ -2,8 +2,7 @@
  * litedbmodel v2 SCP — the **tx-completeness contract** (Phase B-1 / #81): the TransactionOptions
  * shape, the guard errors, the per-dialect isolation-level SQL, and the retryable-error classifier.
  *
- * This module is the **API REFERENCE** for Phase B — the 4 native ports (rust #82 / go #83 / py #84
- * / php #85) mirror THIS contract exactly (option field names + defaults, guard-error semantics,
+ * The Rust and Go implementations share this contract (option field names and defaults, guard-error semantics,
  * isolation-level→SQL mapping per dialect, retryable-error classification, retry-loop policy). It is
  * dialect-neutral and driver-agnostic on purpose: `withTransactionAsync` (exec-context.ts) consumes
  * it; nothing here touches a connection.
@@ -56,10 +55,7 @@ export function isolationPhrase(level: IsolationLevel): string {
  * The tx-start statements for `dialect` at `isolation` (in issue order). Per-dialect because the
  * three engines express per-transaction isolation DIFFERENTLY:
  *
- *   - **postgres**: `BEGIN ISOLATION LEVEL <phrase>` — one statement, the level rides the BEGIN.
- *   - **mysql**: `SET TRANSACTION ISOLATION LEVEL <phrase>` MUST precede `BEGIN` (it scopes the very
- *     NEXT transaction only), so this returns TWO statements: the SET, then a bare `BEGIN`.
- *   - **sqlite**: SQLite has NO per-transaction isolation-level knob. Its isolation is a
+ * Its isolation is a
  *     process/PRAGMA-level property (`journal_mode=WAL` gives snapshot reads; the default rollback
  *     journal serializes writers), NOT something a `BEGIN` clause selects. So an isolation request on
  *     SQLite is a HARD ERROR here — we do NOT silently drop it (that would fake honoring the level).
@@ -97,8 +93,7 @@ export function beginStatements(dialect: Dialect, isolation?: IsolationLevel): r
 // @implements TX-10, TX-10-1, TX-7
 export interface TransactionOptions {
   /**
-   * Per-transaction isolation level. Issued via {@link beginStatements} on the tx-owned connection
-   * (PG: on BEGIN; MySQL: a preceding SET). Omit for the engine default (PG/MySQL: READ COMMITTED /
+   * Per-transaction isolation level. Omit for the engine default (pg: READ COMMITTED /
    * REPEATABLE READ respectively). SQLite has no per-tx level ⇒ passing this on SQLite is an error.
    */
   readonly isolation?: IsolationLevel;
@@ -149,16 +144,9 @@ export function resolveTxOptions(opts: TransactionOptions = {}): ResolvedTxOptio
 
 /**
  * Is `error` a RETRYABLE transaction failure — a deadlock, a serialization failure, or a broken
- * connection — for which re-running the whole transaction can succeed? A failure the database gave a
- * number ({@link dbErrorCode}: PG `SQLSTATE`, MySQL `errno`) is decided by that number only; the v1
- * message substrings decide only a failure without one. A data conflict (unique/FK/check) is NOT
+ * connection — for which re-running the whole transaction can succeed? A data conflict (unique/FK/check) is NOT
  * retryable — re-running would fail identically.
  *
- * Codes (per dialect):
- *   - **postgres** SQLSTATE: `40001` serialization_failure, `40P01` deadlock_detected.
- *   - **mysql** errno: `1213` ER_LOCK_DEADLOCK, `1205` ER_LOCK_WAIT_TIMEOUT.
- *   - **connection errors** (either dialect): via {@link isConnectionError} — a dropped/reset/refused
- *     connection is retryable (reconnect on the next attempt).
  */
 // @implements TX-10, TX-13, TX-14
 export function isRetryableTxError(error: unknown, isConnectionError: (e: Error) => boolean): boolean {

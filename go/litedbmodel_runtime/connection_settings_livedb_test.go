@@ -13,7 +13,7 @@ import (
 )
 
 // The settings of the connections, given to DBModel.SetConfig and seen from the database: the logger, and what WriterConfig
-// leaves out. TypeScript, Python, PHP and Rust have the same scenarios.
+// leaves out. TypeScript, Rust have the same scenarios.
 
 // settingsConfig gives the configuration of the database of kind.
 func settingsConfig(t *testing.T, kind string) DBConfig {

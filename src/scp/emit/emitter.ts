@@ -1476,7 +1476,6 @@ export class EmitContext {
       // Records that leave out other columns are in another run, unless each says so to the statement.
       const bits = told !== undefined ? '0' : skipped.map((c, i) => `(r.${flag(c)} ? ${2 ** i} : 0)`).join(' + ') || '0';
       if (told === undefined && skipped.length > 52) throw new Unsupported('the records of a batch may leave out at most 52 columns');
-      // Where MySQL makes the id of some records only, by a NULL or a 0, a negative number keeps each run of one kind apart.
       let by = bits;
       const zero = (row: string): string => (nonNull(record!.obj[auto!]) === record!.obj[auto!] ? `${row}.${auto} === 0` : `(${row}.${auto} ?? 1) === 0`);
       if (auto !== null) {

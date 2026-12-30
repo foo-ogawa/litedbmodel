@@ -50,7 +50,6 @@ fn save(v: i64) -> Result<(), BehaviorError> {
 
 fn a_connection_is_used_again_after_a_statement_over_its_time_failed(kind: ConfigDialect) {
     let db = Database::open(kind, "scp_broken_connections_rust", Some(1));
-    // The limit of MySQL is not one of SLEEP().
     let (slow, said) = match kind {
         ConfigDialect::Postgres => ("SELECT pg_sleep(20)::text AS v", "57014"),
         _ => (
@@ -141,7 +140,6 @@ fn the_next_request_has_another_connection(kind: ConfigDialect, ends: Option<&st
     let calls = || DBModel::query("SELECT COALESCE(1, 0) AS n FROM t", &[]).map(|_| ());
     let mut uses: Vec<(&str, Statement)> =
         vec![("a read", &read), ("a write", &write), ("a count", &count)];
-    // MySQL is asked before a statement that may not be sent twice, but only after a second.
     if kind == ConfigDialect::Postgres || ends.is_some() {
         uses.push(("raw SQL", &raw));
         uses.push(("a read that calls a function", &calls));

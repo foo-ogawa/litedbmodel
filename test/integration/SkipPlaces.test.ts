@@ -3,7 +3,7 @@
  * in the `where` of a relation and in the four subqueries, of a read, an update and a delete. Anywhere else it is only a
  * value, which fails before the statement runs.
  *
- * The PostgreSQL and MySQL legs need the servers (`npm run docker:up`); the SQLite leg runs in-process.
+ * The PostgreSQL legs need the servers (`npm run docker:up`); the SQLite leg runs in-process.
  */
 
 import 'reflect-metadata';

@@ -10,11 +10,7 @@
  *
  * ## The relation op is a STATIC makeSQL artifact (design #45)
  *
- * A {@link RelationOp} is compiled ONCE from a model {@link RelationDecl} into a STATIC
- * `makeSQL` batch SELECT via the makeSQL relation builders (`./makesql/compile-relation`) —
- * byte-identical to the ORIGINAL `LazyRelation` SQL for PostgreSQL (`= ANY(?::type[])`,
- * `CROSS JOIN LATERAL`, `UNNEST`), the single-JSON-param form for SQLite (`json_each`), and for
- * MySQL `IN` a part that is written for each key at the call. The number of the keys is no part of the text, so `op.sql` is fixed and value-independent. The emitter of
+ * The number of the keys is no part of the text, so `op.sql` is fixed and value-independent. The emitter of
  * `bc generate` bakes it into the generated child fetch.
  */
 
@@ -199,9 +195,8 @@ export interface RelationOp {
 /**
  * Compile ONE {@link RelationDecl} into a STATIC {@link RelationOp} via the makeSQL relation
  * builders. The batch query selects the child rows whose {@link RelationDecl.targetKey} is in
- * the deduped parent-key set. PG stays byte-identical to v1's `LazyRelation`; SQLite uses
- * the single-JSON-param server-side form, MySQL a parameter for each key. A `hasMany` with `limit` compiles to the per-parent
- * LATERAL (PG) / ROW_NUMBER (MySQL·SQLite) form. The SQL text is FIXED (the number of
+ * the deduped parent-key set. A `hasMany` with `limit` compiles to the per-parent
+ * LATERAL (PG) / ROW_NUMBER (SQLite) form. The SQL text is FIXED (the number of
  * the keys is no part of it), so it needs no per-input recompile.
  */
 // @implements REL-1, REL-1-1, REL-3, LIMIT-1
@@ -318,8 +313,7 @@ function isCompositeDecl(decl: RelationDecl): boolean {
 
 /**
  * The DECLARED type of each COMPOSITE key column — the CHILD column's, since the child column is the one
- * the key is compared against. The composite builders derive each dialect's key typing from it
- * (`compile-relation` `keyTypes`): the PG key-row casts and the MySQL key elements (#376).
+ * the key is compared against.
  *
  * A composite PG batch cannot be compiled without them (the key rows come out of JSON as `text` and
  * `int = text` fails at plan time), so a missing resolver there is a LOUD compile error, never a silent
@@ -374,7 +368,7 @@ function compiledBatchSql(decl: RelationDecl, dialect: Dialect, resolveColumnTyp
   // inferred at render from a bound value: the value's type differs by language, which broke
   // cross-language byte-identity. The column is the authority: an integer column is bc's `int` (i64),
   // so the cast is `bigint[]` — PG compares int4 against int8 without complaint, and never the #43
-  // `text[]`. On MySQL it types the key element of the IN-list (#376), which is untyped without a resolver.
+  // `text[]`.
   const keyType = keyTypeOf(decl, decl.targetKey as string, resolveColumnType);
   const pgKeyCast = dialect === 'postgres' && keyType !== undefined ? (keyType === BYTES ? BYTES : pgElementType(keyType)) : undefined;
   const base = {

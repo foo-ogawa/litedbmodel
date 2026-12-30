@@ -1,7 +1,7 @@
 /**
  * A transaction whose function catches the failure of a statement and goes on, after the database undid the
  * transaction: `transaction` fails with TransactionRolledBackError, and nothing of it is saved.
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 import 'reflect-metadata';
 import os from 'node:os';

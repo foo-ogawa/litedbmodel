@@ -1,9 +1,9 @@
 /**
  * What a request, a transaction and a writer do, on each database, with the methods of `conformance/declarations.ts` as they are
- * written: the scenarios Go, Python, PHP and Rust run with the code generated of them. The databases are this file's own: a
+ * written: the scenarios Go, Rust run with the code generated of them. The databases are this file's own: a
  * writer, and a reader that never gets its writes.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -196,7 +196,6 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a r
   });
 
   // @verifies TX-10-4, TX-1, TX-10
-  // Of the two tables MySQL saves before, the second is there already.
   it.each([
     ['COMMIT', 'COMMIT'], ['a COMMIT with comments', '-- app\nCOMMIT /* go to end */'],
     ...([]),
@@ -511,7 +510,6 @@ describe.skipIf(skipIntegrationTests).each(['sqlite', 'postgres'] as const)('a r
       await DBModel.transaction(work, { connection });
       expect([runs, await tags()]).toEqual([1, [901]]);
 
-      // MySQL ends it before it creates a table
       await run('BEGIN');
       await run('CREATE TABLE conf_own (id INT)');
       const next = DBModel.transaction(async () => undefined);

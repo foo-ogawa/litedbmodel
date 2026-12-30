@@ -1,6 +1,6 @@
 /**
  * Every statement of a transaction runs on the connection it began on, also when the middlewares of its statements change while it is
- * open. PostgreSQL and MySQL, where a statement with a middleware and one without take their connections from different pools.
+ * open. PostgreSQL, where a statement with a middleware and one without take their connections from different pools.
  */
 
 import { Pool } from 'pg';

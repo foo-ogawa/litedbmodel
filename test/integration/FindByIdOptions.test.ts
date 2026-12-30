@@ -2,7 +2,7 @@
  * `findById` takes the options of `find`: the rows are those `find` gives for the same keys, from `DBModel` and from the
  * generated code. The order and the grouping a model declares for `find` are not added.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { describe, expect, it } from 'vitest';

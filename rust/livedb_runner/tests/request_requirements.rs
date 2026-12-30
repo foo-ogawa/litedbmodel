@@ -165,7 +165,6 @@ fn config(kind: ConfigDialect, database: &str) -> DBConfig {
         database: database.into(),
         user: Some(env(user.0, user.1)),
         password: Some(env(password, "testpass")),
-        // Where nothing listens, MySQL is tried until the wait ends: the run gate shortens it.
         timeout: env("LITEDBMODEL_ACQUIRE_TIMEOUT_SECS", "").parse().ok(),
         ..DBConfig::default()
     };
@@ -725,8 +724,7 @@ fn the_relations_the_transactions_and_the_raw_sql_of_a_request_use_one_connectio
 
 fn a_deadlock_is_tried_the_times_that_are_set_and_its_failure_is_given(kind: ConfigDialect) {
     let db = Database::open(kind);
-    // PostgreSQL raises the failure of a deadlock by a statement. MySQL has no such statement that can be prepared: there
-    // another connection holds the row, and the wait for it fails.
+    // PostgreSQL raises the failure of a deadlock by a statement.
     let (statements, said) = match kind {
         ConfigDialect::Postgres => (
             vec!["DO $$ BEGIN RAISE EXCEPTION 'again' USING ERRCODE = '40P01'; END $$"],
@@ -832,7 +830,6 @@ fn the_statement_a_hook_and_the_logger_are_given_is_the_one_the_database_gets(ki
             next(sql, params)
         });
         use_middleware(&create_middleware(Some(hook), None::<fn()>));
-        // A list is one param, and on MySQL one for each value.
         let of_list = 1;
         for (call, count) in [(db.m.posts, 1), (db.m.posts_by_ids, of_list)] {
             log.0.lock().unwrap().clear();
@@ -1709,7 +1706,6 @@ fn a_failure_handled_before_a_commit_of_its_own_is_told_that_nothing_was_saved_p
 }
 
 // @verifies TX-10-4, TX-1, TX-13
-// MySQL has no statement that can be prepared and raises the failure of a deadlock.
 #[test]
 fn a_function_that_saved_a_part_and_handled_a_deadlock_after_it_is_not_run_again_postgres() {
     for last in [None, Some("COMMIT")] {
@@ -1994,7 +1990,6 @@ fn a_transaction_after_a_begin_of_the_application_is_not_begun_and_that_transact
         DBModel::transaction(work, options).unwrap();
         assert_eq!(db.tags(), ["901"]);
 
-        // MySQL ends it before it creates a table
         run("BEGIN");
         run("CREATE TABLE conf_own (id INT)");
         refused(None);

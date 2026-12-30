@@ -15,7 +15,7 @@ categories = ["database", "api-bindings"]
 [dependencies]
 # In-process SQLite driver for the conformance bar (real execution — the sanctioned in-proc
 # substitute for docker; #34 AC). `bundled` builds the SQLite amalgamation so no system libsqlite
-# is required. This is the runnable seam; PG/MySQL drivers plug into the same `Driver` trait later.
+# is required. This is the runnable seam; pg drivers plug into the same `Driver` trait later.
 rusqlite = { workspace = true }
 # WS7g (#36) live-DB drivers — ASYNC + connection-pool clients that plug into the SAME `Driver`
 # trait (#40: restore the old `litedbmodel.rs` async+pool execution model; the v2 migration had

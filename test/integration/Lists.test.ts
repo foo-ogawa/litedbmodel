@@ -1,9 +1,9 @@
 /**
  * A list in a condition, a set of keys and the keys of a relation are ONE parameter of a statement whose text does not depend
- * on how long they are on PostgreSQL and SQLite, and a parameter for each value on MySQL. They name the same rows as a comparison with each value does: for a column of every type a key has, on
- * the three databases.
+ * on how long they are on PostgreSQL and SQLite, and a parameter for each value. They name the same rows as a comparison with each value does: for a column of every type a key has, on
+ * the two databases.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -117,7 +117,6 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
       expect(others.ids, `not ${key} × ${n}`).toEqual(ROWS.filter((r) => r[key] !== null && !values.includes(r[key])).map((r) => r.id));
       expect(await Item.count([[Item[key], values]])).toBe(wanted.length);
     }
-    // One text for each way of writing it, whatever the length; on MySQL one for each length.
     expect(texts.size).toBeLessThanOrEqual(5);
   });
 
@@ -164,7 +163,6 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
       expect(await ids([])).toEqual([1n, 2n]);
       expect(await ids([['num', [5n]]])).toEqual([1n]);
       expect(await ids([['num', dbIn([7])]])).toEqual([2n]);
-      // The list of an `IN (?)` among other placeholders is its values, which mysql2 writes.
 
       await expect((async () => ids([Nest.exists([[Nest.num, [5n, ['y']]]] as never)]))()).rejects.toThrow('a list is no value of a column');
       // Two columns are named, and neither holds lists.
@@ -229,7 +227,6 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
           await expect(DBModel.transaction(() => Name.delete(conditions as never))).rejects.toThrow(/^a list is no value of a column \(in '/);
         }
         await expect(DBModel.transaction(() => Name.update([[Name.id, 1n]], [[column, dbCast(['bob'], type)]] as never))).rejects.toThrow(/^a list is no value of a column \(in '/);
-        // mysql2 writes a list as its values: one of a single value would pass as that value.
         for (const of of []) {
           await expect(ids([[column, dbCast(['bob'], of)]])).rejects.toThrow(/^a list is no value of a column \(in '/);
           await expect(DBModel.transaction(() => Name.update([[Name.id, 1n]], [[column, dbCast(['bob'], of)]] as never))).rejects.toThrow(/^a list is no value of a column \(in '/);
@@ -283,7 +280,7 @@ describe.each(DIALECTS)('lists (%s)', (dialect) => {
       expect(await ids(Bytes.raw.notIn([values[0], values[1]] as never))).toEqual([3n, 4n, 5n]);
       expect(statements.map((s) => s.params)).toEqual([1, 1, 1]);
 
-      // One text for a list of 1, 2 and 100 but on MySQL, with nulls as `IN` and `NOT IN` of SQL take them.
+      // One text for a list of 1, 2 and 100 but, with nulls as `IN` and `NOT IN` of SQL take them.
       const many = Array.from({ length: 100 }, (_, i) => values[i % 2]);
       statements.length = 0;
       expect(await ids([[Bytes.raw, [values[0]]]])).toEqual([1n]);

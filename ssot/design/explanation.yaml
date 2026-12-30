@@ -538,7 +538,7 @@ text: |-
   cargo add litedbmodel_runtime --features livedb
   ```
 
-  The `livedb` feature has the PostgreSQL drivers. API reference: [docs/api/rust](../docs/api/rust/README.md).
+  The `livedb` feature has the PostgreSQL driver. API reference: [docs/api/rust](../docs/api/rust/README.md).
 describesTargets: [GEN-1]
 ---
 id: DOC-73
@@ -561,7 +561,7 @@ id: DOC-75
 title: "TLS and the request scope in Rust"
 text: |-
 
-  PostgreSQL's TLS is
+  PostgreSQL TLS settings are in
   `DBConfig::postgres` (a `PostgresOptions`). Without `ssl` a connection is not encrypted.
 
   To run generated calls on a connection you opened yourself, implement `UserConnection` for it (how your client runs a

@@ -2,7 +2,7 @@
  * A list given as an element of a tuple of a condition on several columns names no row: it is not spread into the
  * values of the other tuples, on a read, an update or a delete.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import 'reflect-metadata';

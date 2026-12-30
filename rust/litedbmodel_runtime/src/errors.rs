@@ -1,8 +1,5 @@
 //! litedbmodel v2 SCP — Error Mapping (Rust port of `src/scp/errors.ts`).
 //!
-//! Maps a SQLite driver error (`rusqlite::Error`) to a structured [`SqlFailure`] with a stable
-//! `kind` + the bc Execution-Plan Policy Kind the runtime honors (fail / retry / continue),
-//! mirroring the audited Python/PHP ports.
 //!
 //! The mapping is closed and explicit (no silent catch-all that hides a driver error): an
 //! unrecognized error maps to `kind = "driver_error"` / `policy = "fail"` — loud, and carrying the
@@ -293,7 +290,7 @@ fn code_name_from_extended(primary: ErrorCode, extended: i32) -> Option<String> 
     }
 }
 
-/// Map a caught `rusqlite` error to a [`SqlFailure`] (byte-for-byte kind/policy with the TS/Py/PHP
+/// Map a caught `rusqlite` error to a [`SqlFailure`] (byte-for-byte kind/policy with the TS
 /// references).
 // @implements TX-14
 pub fn map_sqlite_error(e: &rusqlite::Error) -> SqlFailure {
@@ -352,7 +349,7 @@ fn of_sqlite_code(code: String, tagged: String) -> SqlFailure {
 }
 
 /// Recover a `SQLITE_*` code embedded in a bc `OP_FAILED` message (the runtime re-surfaces a
-/// structured failure from a handler `{error}` that carries the tag), mirroring the Python/PHP
+/// structured failure from a handler `{error}` that carries the tag), mirroring the
 /// `re_error_to_sql_failure`.
 // @implements TX-14
 pub fn extract_code_from_message(message: &str) -> Option<String> {

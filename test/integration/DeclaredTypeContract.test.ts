@@ -10,7 +10,7 @@
  * whose read contract drifts from the type models declare for it fails here — the gate the
  * "declared `Date`, got `string`" defect got past.
  *
- * Requires live PG (:5433) + MySQL (:3307). Bring up: `npm run docker:livedb:up`. SQLite is in-process.
+ * Requires live PG (:5433). Bring up: `npm run docker:livedb:up`. SQLite is in-process.
  */
 
 import 'reflect-metadata';
@@ -135,9 +135,7 @@ describe.skipIf(skipIntegrationTests)('declared type === value type (#286)', () 
       });
 
       it('the DRIVER plane is unchanged by the family', async () => {
-        // The driver plane and the family now AGREE: both hand back a JS bigint for an integer
-        // (`configurePgDeboxTypeParsers` / `mysqlDeboxPoolOptions`), which is behavior-contracts'
-        // `int`. The v1 in-proc SQLite path has no `safeIntegers`, so a RAW statement still returns a
+        // The v1 in-proc SQLite path has no `safeIntegers`, so a RAW statement still returns a
         // JS number there — the family's materializer is what makes the declared column exact.
         const res = await Base.execute('SELECT n_int FROM dtc_types');
         const raw = (res.rows as Record<string, unknown>[])[0].n_int;

@@ -1,8 +1,8 @@
 /**
- * How a transaction ends, on each database: the scenarios Go, Python, PHP and Rust run too, as far as their way of running a
+ * How a transaction ends, on each database: the scenarios Go, Rust run too, as far as their way of running a
  * statement has them. The database is this file's own.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';

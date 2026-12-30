@@ -1,5 +1,3 @@
-//! What a middleware does with a statement of a transaction (`common/tx_control.rs`), on the live PG (:5433) and MySQL
-//! (:3307).
 #![cfg(feature = "livedb")]
 
 mod common;

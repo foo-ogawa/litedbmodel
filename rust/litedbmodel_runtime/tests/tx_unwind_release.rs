@@ -1,23 +1,19 @@
 //! #239 — the transaction's owned connection is released on EVERY path, INCLUDING an UNWINDING body,
-//! on the live POOLED seams (PG:5433 + MySQL:3307).
+//! on the live POOLED seams (PG:5433.
 //!
 //! `with_transaction_decided_isolated` (`src/exec_context.rs`) used to release only from its `Ok`/`Err`
 //! arms, so a `body` that PANICKED unwound past all of them: no ROLLBACK, no `release`, just the raw
-//! `TxSlot` dropped. The pooled connection went back to the pool **still inside an open transaction**
-//! (rust was the only one of the five ports without the release in its finally: python `finally`, php
-//! `finally` + leak-guard, TS "released EXACTLY once per attempt", go `defer`).
+//! `TxSlot` dropped.
 //!
 //! Both legs ask the SERVER, which is the only witness a pool cannot talk out of it, and each probes
 //! over its OWN driver so the leaked connection stays where the defect leaves it — in the pool, idle:
 //!
-//!   PG     `SELECT count(*) FROM pg_stat_activity WHERE state='idle in transaction'` == 0
-//!   MySQL  `SELECT COUNT(*) FROM information_schema.innodb_trx` == 0
 //!
 //! RED without the fix (measured, #239): both pools recycle the dirty connection ⇒ the count is 1.
 //!
 //! Gated behind the `livedb` feature AND `LITEDBMODEL_TX_UNWIND=1` (declared in `livedb-gates.env`) so
 //! the default `cargo test` (no DBs) never runs it. Bring up + run:
-//!   docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres mysql
+//!   docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres
 //!   LITEDBMODEL_TX_UNWIND=1 cargo test -p litedbmodel_runtime --features livedb \
 //!     --test tx_unwind_release -- --nocapture
 
@@ -38,7 +34,7 @@ use common::{first_i64, open_tx_count, pg_conn_string, PG_OPEN_TX};
 // @implements TX-15
 const GATE: &str = "LITEDBMODEL_TX_UNWIND";
 
-// rust-namespaced so the other ports sharing docker PG:5433 / MySQL:3307 never collide with it.
+// rust-namespaced so the other ports sharing docker PG:5433 never collide with it.
 // @implements TX-15
 const PG_SCHEMA: &str = "tx_unwind_rust";
 // @implements TX-15

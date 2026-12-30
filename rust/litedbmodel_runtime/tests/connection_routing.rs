@@ -2,18 +2,16 @@
 //!
 //! The rust mirror of #87's `test/integration/ConnectionRouting.test.ts`. It proves the completion of
 //! `connection_for(intent)`'s resolution (design §3 steps 2-4) on the Phase A/B exec-context seam,
-//! against REAL databases (PG:5433 + MySQL:3307). Every live assertion has a faithful-mutation RED
+//! against REAL databases (PG:5433. Every live assertion has a faithful-mutation RED
 //! proof (break the routing/timeout/cap ⇒ the assertion goes RED) — see the `MUTATION:` blocks.
 //!
 //!   C1 reader/writer separation + the writer of a scope + with_writer
-//!   C2 multi-DB connection registry + name→connection routing (PG = A, MySQL = B) + tx-pin precedence
+//!   C2 multi-DB connection registry + name→connection routing (PG = A, SQLite = B) + tx-pin precedence
 //!   C3 setConfig: query_timeout (server statement timeout), maxPool SOLE cap, session reset-on-release
 //!
-//! rust-namespaced to avoid colliding with the parallel language ports sharing docker PG:5433 +
-//! MySQL:3307: PG uses the schema `phase_c_routing_rust` (tables qualified), MySQL uses the `scp_rust`
-//! database. Gated behind the `livedb` feature AND `LITEDBMODEL_PHASE_C=1` so the default `cargo test`
+//! Gated behind the `livedb` feature AND `LITEDBMODEL_PHASE_C=1` so the default `cargo test`
 //! (no DBs) never runs it. Bring up + run:
-//!   docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres mysql
+//!   docker compose -f docker-compose.test.yml -f docker-compose.livedb.yml up -d postgres
 //!   LITEDBMODEL_PHASE_C=1 cargo test -p litedbmodel_runtime --features livedb \
 //!     --test connection_routing -- --nocapture --test-threads=1
 
@@ -127,7 +125,7 @@ impl Driver for RecordingDriver {
     }
 }
 
-// ── PG / MySQL connect helpers ─────────────────────────────────────────────────
+// ── PG connect helpers ─────────────────────────────────────────────────
 
 // @implements RW-1, CONF-8
 fn pg_driver() -> Arc<dyn Driver + Send + Sync> {
@@ -411,7 +409,6 @@ fn pg_config(max_pool: u32) -> ConnectionConfig {
 }
 
 // @implements RW-2, REQ-2
-/// The live server of the kind `name`, `"postgres"` or `"mysql"`.
 fn live(name: &str) -> Live {
     assert_eq!(name, "postgres");
     live_servers().into_iter().next().unwrap()
@@ -453,7 +450,7 @@ fn ids_in(ctx: &litedbmodel_runtime::ExecutionContext, l: &Live, lo: i64, hi: i6
 /// The writer a request scope used is read-your-writes for that scope alone. One thread commits and
 /// reads in one scope (→ WRITER, and sees its row); five other threads, alive at the same time, then read
 /// in scopes of their own (→ READER, every one). The phases are fenced by barriers, so every log entry
-/// between two fences belongs to the phase's threads. On PG and on MySQL, with two distinct pools.
+/// between two fences belongs to the phase's threads. On PostgreSQL, with two distinct pools.
 // @implements REQ-3, RW-2
 fn c1_writer_of_a_scope_is_per_scope(l: Live) {
     use litedbmodel_runtime::internal::{seam_execute as raw_execute, seam_run as raw_run};
@@ -539,7 +536,7 @@ fn c1_writer_of_a_scope_is_per_scope(l: Live) {
 /// Four threads hold a transaction open at the same time while a fifth runs plain statements. Each
 /// transaction is on its own server session and sees only its own uncommitted row; the fifth thread's
 /// statements run on none of those sessions and see none of those rows. After COMMIT every row is
-/// there. On PG and on MySQL.
+/// there. On PostgreSQL.
 // @implements TX-10, REQ-2
 // @verifies FR-006-03
 fn c1_concurrent_transactions_each_own_a_connection(l: Live) {
@@ -669,7 +666,7 @@ fn built(
 
 /// More threads than connections: twelve threads (six transactions, six plain reads) on a pool of TWO
 /// built by the factory from the config. Every acquire past the second waits for a release and then
-/// succeeds — no hang, no lost result, never more than two connections open. On PG and on MySQL.
+/// succeeds — no hang, no lost result, never more than two connections open. On PostgreSQL.
 // @implements CONF-8
 fn c1_pool_contention_waits_then_succeeds(l: Live) {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -750,10 +747,6 @@ fn c1_pool_contention_waits_then_succeeds(l: Live) {
     println!("C1 pool contention (pool of 2, 12 threads, PostgreSQL): green");
 }
 
-// ════════════════════════════════════════════════════════════════════════════════
-// C2 — multi-DB name routing (PG = A default, MySQL = B) + tx-pin precedence
-// ════════════════════════════════════════════════════════════════════════════════
-
 // @implements GEN-6
 fn c2_multi_db_routing() {
     let l = log();
@@ -770,7 +763,6 @@ fn c2_multi_db_routing() {
     // Untagged read → default (DB A = PG). PG placeholder + real query.
     let ra = seam_execute(&ctx, "SELECT 42 AS n", &[], &StatementIntent::read()).unwrap();
     assert_eq!(n_of(&ra[0], "n"), 42);
-    // "B"-tagged read → DB B = MySQL. MySQL executes `SELECT 7 AS n`.
     let rb = seam_execute(
         &ctx,
         "SELECT 7 AS n",
@@ -885,10 +877,7 @@ fn c2_unknown_name_loud() {
 }
 
 /// tx-pin precedence: a named-DB transaction runs its WHOLE body on ONE pinned writer connection of
-/// that DB — the active-tx pin comes first for every in-body statement of that DB. Prove: inside a tx to "B",
-/// even a read-intent statement resolves the SAME pinned MySQL connection (label recorded ONCE at
-/// begin_tx, then the pinned conn serves every statement of the tx's own database (an unnamed one, or one naming that database) — no further
-/// checkouts on B's recording driver).
+/// that DB — the active-tx pin comes first for every in-body statement of that DB.
 // @implements GEN-6, TX-10
 fn c2_tx_pin_precedence() {
     let l = log();
@@ -917,8 +906,6 @@ fn c2_tx_pin_precedence() {
                 &[Value::Int(300), Value::Str("tx-B".into())],
                 &StatementIntent::write(),
             )?;
-            // A read INSIDE the tx: the pin comes first, so it runs on the SAME MySQL connection
-            // (sees the just-inserted row before COMMIT) — NOT routed afresh to any pool.
             let r = seam_execute(
                 tx,
                 &format!("SELECT val FROM {TBL} WHERE id=$1"),
@@ -1171,10 +1158,6 @@ fn value_of(sql: &str) -> String {
     })
 }
 
-/// The session values of a connection `DBModel::set_config` opens, read back from the server
-/// (`SHOW VARIABLES` / `SHOW` / `PRAGMA`), which are the defaults of the published drivers; and the
-/// number of SET statements a MySQL connection has run stays what its opening ran, however many statements
-/// and transactions follow.
 // @implements CONF-8, CONF-10
 fn c5_connection_values() {
     // PostgreSQL
@@ -1440,8 +1423,6 @@ fn c6_settings_and_second_database() {
         [7002],
         "the second database holds its own row only"
     );
-    // A statement is rendered for the database it runs on: `?` and a list as one JSON text on the MySQL one,
-    // `$1` and a list as an array on the PostgreSQL default one.
     let listed = || {
         vec![
             WireValue::List(litedbmodel_runtime::internal::WireList {
@@ -1523,7 +1504,6 @@ fn c6_settings_and_second_database() {
         )
         .expect("cleanup");
 
-    // A writer that names no driver is of the database's driver (MySQL here).
     let writer = pg_db("phase_c_routing_rust");
     DBModel::set_config(
         writer.clone(),
@@ -1987,7 +1967,7 @@ fn c3_session_reset_on_release() {
 
 /// With the pool at `max_pool` and nothing released, getting a connection fails after
 /// `connect_timeout_millis` — not sooner, and not never. Once the connection is released the same
-/// statement succeeds. On PG and on MySQL, through the shipped constructors.
+/// statement succeeds. On PostgreSQL, through the shipped constructors.
 // @implements CONF-8
 fn c3_connect_timeout_bounds_the_wait_for_a_free_connection(l: Live) {
     let (handle, driver, _) = built(ConnectionConfig {
@@ -2019,7 +1999,7 @@ fn c3_connect_timeout_bounds_the_wait_for_a_free_connection(l: Live) {
 }
 
 /// `connect_timeout_millis = 0` is no limit: with the pool exhausted, a statement keeps waiting — well
-/// past any short bound — and completes once the connection is released. On PG and on MySQL, through
+/// past any short bound — and completes once the connection is released. On PostgreSQL, through
 /// the shipped constructors.
 // @implements CONF-8
 fn c3_connect_timeout_zero_waits_without_limit(l: Live) {
@@ -2051,7 +2031,7 @@ fn c3_connect_timeout_zero_waits_without_limit(l: Live) {
 
 /// A pooled connection unused for `idle_timeout_millis` is closed — its server session is gone
 /// (checked from a separate connection) with no further statement on the pool — and the next statement
-/// opens a new session. On PG and on MySQL, through the shipped constructors.
+/// opens a new session. On PostgreSQL, through the shipped constructors.
 // @implements CONF-11
 fn c3_idle_connection_is_closed_on_the_server(l: Live) {
     let (handle, _, total) = built(ConnectionConfig {

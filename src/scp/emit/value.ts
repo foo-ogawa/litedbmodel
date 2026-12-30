@@ -264,7 +264,7 @@ export class Dyn extends DBToken {
     return this;
   }
 
-  /** What stands for the value in the statement. A text that is no base64 fails: `FROM_BASE64` of MySQL gives NULL for one. */
+  /** What stands for the value in the statement. */
   // @implements GEN-12-5
   private get placeholder(): string {
     // Not `CAST(? AS CHAR)`: the collation of that is one of its own, which may not be mixed with the one of the column
@@ -322,7 +322,7 @@ export class Dyn extends DBToken {
     return this.cast !== undefined && this.dialect === 'postgres' ? pgAnyOf(ref, `${this.cast}[]`, not) : inListPredicate(this.dialect, ref, sqlType ?? this.cast ?? (typeof element === 'string' && element !== 'null' ? VALUE_TYPES[element] : undefined), not, givenAs(element), given !== element);
   }
 
-  /** A list of bytes is base64: PostgreSQL decodes it in the statement, MySQL and SQLite take it in hex. */
+  /** A list of bytes is base64: PostgreSQL decodes it in the statement, SQLite take it in hex. */
   // @implements GEN-12-5
   private bytesMember(ref: string, not?: boolean): string {
     if (this.cast !== undefined && this.cast !== 'bytea') throw new Unsupported(`'${this.given.text}' is a list of bytes, which is not of the type '${this.cast}'`);
@@ -392,7 +392,6 @@ export class Dyn extends DBToken {
   }
 }
 
-/** A time as DBModel hands it to the driver: a date is the local one; of a time, PostgreSQL and SQLite take the instant, MySQL the local wall clock. */
 // @implements GEN-4-1
 export function timeText(iso: string, sqlType: string, _dialect: DialectName): string {
   if (/^date\b/i.test(sqlType)) return `Db.dateText(${iso}, "localDate")`;

@@ -1,5 +1,5 @@
 //! The hand-written side: the same statements, results and checks, over the `postgres` crate, whose `try_get` checks the
-//! type of every column, and over `sqlx` on MySQL.
+//! type of every column, and over `sqlx`.
 
 use crate::layers::types::*;
 use crate::layers::{text, texts, user, Operation, Value};

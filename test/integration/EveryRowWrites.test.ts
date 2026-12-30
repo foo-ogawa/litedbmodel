@@ -2,7 +2,7 @@
  * An update or a delete whose conditions can all be left out changes no row: it is not generated, in any language, and as it
  * is written it fails.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { resolve } from 'node:path';

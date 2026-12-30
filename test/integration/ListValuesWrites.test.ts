@@ -2,7 +2,7 @@
  * A list given in place of one value of a key or of a write fails before a statement is sent, and names the column, with a
  * middleware and without one; an array column and a JSON column are written and read as they were given.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import 'reflect-metadata';

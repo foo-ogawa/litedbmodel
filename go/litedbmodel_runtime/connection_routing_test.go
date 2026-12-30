@@ -7,7 +7,7 @@
 //
 // A fake in-memory [connPool] (recordPool) records a label per Acquire and every statement run on its
 // connections, so the routing SELECTION is provable without a real database — the live counterpart
-// (connection_routing_livedb_test.go) proves the SAME against real PG/MySQL. The session values of a
+// (connection_routing_livedb_test.go) proves the SAME against real PG. The session values of a
 // connection (charset, queryTimeout) are set when the driver makes it, not by the pool.
 
 package litedbmodel_runtime
@@ -111,8 +111,7 @@ func TestResolveConnectionConfigDefaults(t *testing.T) {
 
 // ConnectTimeoutMillis bounds OPENING a connection: against a server that completes the TCP handshake
 // and then never answers (a listener that never accepts — the kernel still queues the connection), the
-// factory's construction-time connect fails after the bound instead of hanging. For MySQL this needs
-// the checkout context to reach the handshake: go-sql-driver's `timeout` covers only the dial. With
+// factory's construction-time connect fails after the bound instead of hanging. With
 // ConnectTimeoutMillis = 0 (no limit) the same connect is still waiting well past where a bound would
 // have fired, and ends only when the server goes away.
 // @verifies CONF-8
@@ -182,10 +181,6 @@ func TestPoolFactoryConnectTimeoutBoundsStalledServer(t *testing.T) {
 	}
 }
 
-// KeepAlive lands on the drivers' TCP sockets: the dialer in the pgx config ([pgConnConfig]) and in the
-// go-sql-driver config ([mysqlConfig]) — the configs the factories open their *sql.DB with — enables
-// SO_KEEPALIVE with the first probe after KeepAliveInitialDelayMillis when KeepAlive is true, and
-// leaves the socket without keepalive when it is false (Go's dialer default would enable it).
 // @verifies CONF-8
 func TestDriverConfigsDialWithKeepAlive(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -407,9 +402,6 @@ func TestNamedDBRouting(t *testing.T) {
 // ([WithAmbientTransaction]) takes no connection name — so the name rides on the ctx and
 // [ExecutionContext.acquireTxConnection] resolves the WRITER pool of THAT db.
 //
-// This is the OFFLINE twin of TestPhaseCRoutingTxPinPrecedenceLive_mysql: the live one proves it against a
-// real PG (A) + MySQL (B) pair, this one proves it in the default `go test ./...`, where no
-// environment gate can hide it.
 // @verifies GEN-6-01
 func TestNamedDBTransactionOpensOnThatDBsWriter(t *testing.T) {
 	newCtx := func(log *[]string) (*ExecutionContext, *recordPool, *recordPool) {
@@ -1551,7 +1543,6 @@ func TestTimeoutOfDBConfigAndConnectTimeoutMillis(t *testing.T) {
 	if got := resolveConnectionConfig(ConnectionConfig{ConnectTimeoutMillis: &zero}).ConnectTimeoutMillis; got != 0 {
 		t.Errorf("ConnectTimeoutMillis 0: wait = %d ms, want 0 (no limit)", got)
 	}
-	// A max of 0: 10 connections, and no limit (database/sql's 0) for MySQL.
 	for driver, want := range map[string]int{"": 10, "postgres": 10} {
 		if got := resolveConnectionConfig(toConnectionConfig(DBConfig{Driver: driver, Max: &zero})).MaxPool; got != want {
 			t.Errorf("Max 0 with driver %q: MaxPool = %d, want %d", driver, got, want)

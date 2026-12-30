@@ -1,18 +1,18 @@
 /**
- * Phase A (#75) — CONCURRENT-TRANSACTION ISOLATION on live PG + MySQL (the key AC).
+ * Phase A (#75) — CONCURRENT-TRANSACTION ISOLATION on live PG (the key AC).
  *
  * Proves the per-execution connection ownership (`ExecutionContext` + `withTransactionAsync`, §3):
  * N transactions run CONCURRENTLY in ONE process on the SHARED runtime, each acquiring its OWN
  * pooled connection and pinning it in its OWN ALS scope. The assertions:
  *
- *   (1) ISOLATION — each tx's writes land ONLY in that tx; no row from tx A leaks into tx B's
+ * (1) ISOLATION — each tx's writes land ONLY in that tx; no row from tx A leaks into tx B's
  *       COMMIT and no interleaving corrupts the per-tx row set.
  *   (2) ATOMICITY (single-statement) — a tx whose sole INSERT collides on a PK ROLLBACKs; concurrent
  *       committing transactions are unaffected (their rows all present; the aborted worker's absent).
  *   (3) ATOMICITY (MULTI-statement) — a `createMany` that is 2 statements, whose 2nd fails: the 1st
- *       statement's write MUST be rolled back, and a concurrently-committed tx is unaffected. PG + MySQL.
+ *       statement's write MUST be rolled back, and a concurrently-committed tx is unaffected.
  *
- * Requires live PG (:5433) + MySQL (:3307). Bring up: `npm run docker:livedb:up`.
+ * Requires live PG (:5433). Bring up: `npm run docker:livedb:up`.
  */
 
 import 'reflect-metadata';

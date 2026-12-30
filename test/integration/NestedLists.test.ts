@@ -2,7 +2,7 @@
  * A list among the values of a condition, for a column whose values are no lists: the condition would compare the column with
  * the text of the list, and take rows that nobody named. It fails before the statement is sent. An array column is compared
  * with a list on PostgreSQL, and a JSON column with none.
- * Live PostgreSQL (:5433) and MySQL (:3307); tables are suffixed with the process id.
+ * Live PostgreSQL (:5433); tables are suffixed with the process id.
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';

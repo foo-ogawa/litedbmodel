@@ -1,7 +1,7 @@
 /**
  * An SQL value (`dbRaw()`, `dbDynamic()`, `dbCast()`) among the values of a condition: it is SQL there, as it is alone, and the
  * condition finds, changes and deletes the rows it names on each database.
- * Live PostgreSQL (:5433) and MySQL (:3307); tables are suffixed with the process id.
+ * Live PostgreSQL (:5433); tables are suffixed with the process id.
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -98,7 +98,6 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('an SQL value in a list on %s, 
     ] as Conds[]) await expect(Word.find(conditions as never)).rejects.toThrow(/^an object is no value of a column declared @column\.text\(\).*\(in 'name'\)$/);
   });
 
-  // An empty dbIn() is the condition 1 = 0, which MySQL finds equal to nearly every text: every row would be named.
   it.each<[string, () => unknown]>([
     ['an empty dbIn()', () => dbIn([])],
     ['dbIn()', () => dbIn(['x', 'z'])],

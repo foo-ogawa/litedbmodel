@@ -91,7 +91,7 @@ const GO_DIR = join(ROOT, 'go');
 const SKIP_BUDGET = 0;
 
 /**
- * The live-DB legs, by name — the tests that only mean anything with a real PG/MySQL behind them,
+ * The live-DB legs, by name — the tests that only mean anything with a real PG behind them,
  * and the ones whose disappearance is invisible: `go test` cannot miss a test that is not there.
  *
  * Derived, not guessed: these are exactly the top-level tests declared in a `go/**\/*_test.go` that

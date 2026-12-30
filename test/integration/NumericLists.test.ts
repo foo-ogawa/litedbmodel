@@ -2,7 +2,7 @@
  * A list of values compared with a DECIMAL or BIGINT column finds the rows of those values only. The values are adjacent
  * 19-digit numbers, which a comparison as DOUBLE takes for one. Each way a list reaches a statement reads, writes or
  * deletes, on a column with and without an index.
- * Live PostgreSQL (:5433) and MySQL (:3307); tables are suffixed with the process id.
+ * Live PostgreSQL (:5433); tables are suffixed with the process id.
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -200,7 +200,6 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
     ['a tuple of one column', () => [[Item.ref], []]],
     ['a tuple of two columns', () => [[Item.ref, Item.big], []]],
   ])('deletes no row by an empty list, beside another condition: %s', async (way, condition) => {
-    // A list beside another `?` is written as mysql2 writes it.
     if (kind === 'postgres' && way === 'IN (?) beside another ?') return;
     await Base.transaction(() => Item.delete([condition(), [Item.note, 'mine']] as never)).catch((e) => {
       if (way !== 'IN (?) beside another ?') throw e;
@@ -221,6 +220,5 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
 
 });
 
-// A column MySQL holds as a text, declared as a number: a list finds the rows of its texts only, as without the declaration.
 
 // A BIGINT list around 2^53, where DOUBLE stops telling integers apart.

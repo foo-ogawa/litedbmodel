@@ -1,5 +1,4 @@
-//! The columns a statement's rows declare as a type their database has no value of (the TS `CastColumns`): MySQL and
-//! SQLite store a BOOLEAN as `0` / `1`, SQLite a DECIMAL as an integer or a float. They are read as that type here.
+//! They are read as that type here.
 //! A `passthrough` column is read as text: the drivers read a value of bytes as its base64 text ([`base64_text`]),
 //! and any other value is the database's text of it.
 

@@ -1,5 +1,3 @@
-//! `close_all_pools()` on PostgreSQL and MySQL: the server no longer has the sessions of the library.
-
 #![cfg(feature = "livedb")]
 
 use std::sync::Mutex;

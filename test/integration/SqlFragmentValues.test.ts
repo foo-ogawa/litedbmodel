@@ -1,7 +1,7 @@
 /**
  * What the `sql` tag makes, given as a value, a key or a value of a condition: it is no value, and its members would be bound as
  * the text of an object. It fails before a statement is sent. In an `sql` it is SQL, as before.
- * Live PostgreSQL (:5433) and MySQL (:3307); tables are suffixed with the process id.
+ * Live PostgreSQL (:5433); tables are suffixed with the process id.
  */
 import 'reflect-metadata';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';

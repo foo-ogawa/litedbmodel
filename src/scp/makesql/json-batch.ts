@@ -1,22 +1,15 @@
 /**
  * litedbmodel v2 SCP — the single-JSON-param BATCH forms (createMany INSERT,
- * updateMany UPDATE) for MySQL 8 + SQLite (epic #43 / #45).
+ * updateMany UPDATE) for SQLite (epic #43 / #45).
  *
- * v1 emits a multi-VALUES INSERT / `VALUES ROW(…)`-join (MySQL) / `CASE WHEN` (SQLite)
+ * v1 emits a multi-VALUES INSERT / `VALUES ROW(…)`-join / `CASE WHEN` (SQLite)
  * UPDATE, binding one param per cell. These forms instead encode the whole group's rows
  * as ONE JSON param and expand it SERVER-side. A row in it is a record by the names of its columns, or, where `DBModel` writes
  * to SQLite (`lists`), the list of their values (`$[0]` for `$.c`), which it reads faster:
  *
- *   MySQL  INSERT  `INSERT INTO t (cols) SELECT <exprs> FROM JSON_TABLE(?, '$[*]'
- *                     COLUMNS(c <T> PATH '$.c', …)) jt`
- *   MySQL  UPDATE  `UPDATE t AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(…)) AS v(…)
- *                     ON u.k = v.k SET u.c = IF(v._skip_c, u.c, v.c), …`
- *   SQLite INSERT  `INSERT INTO t (cols) SELECT json_extract(value,'$.c'), … FROM json_each(?)`
- *   SQLite UPDATE  `UPDATE t SET c = CASE <WHEN key THEN …> END … WHERE k IN
- *                     (SELECT json_extract(value,'$.k') FROM json_each(?))` — one json param.
  *
  * ONE JSON param per group; the SQL text is STATIC (no per-row placeholder explosion).
- * Correctness bar is RESULT PARITY vs v1, proven on real MySQL 8 + SQLite. PostgreSQL is
+ * Correctness bar is RESULT PARITY vs v1, proven on real SQLite. PostgreSQL is
  * untouched (UNNEST). A DBToken value (e.g. `NOW()`) cannot be JSON-encoded, so a group
  * carrying one falls back to v1's builder for that group (rare; keeps correctness).
  */
@@ -43,9 +36,7 @@ function mixesBytes(col: string, rows: readonly Record<string, unknown>[]): bool
 }
 
 /**
- * The records of the JSON, for the columns that mix bytes and other values. MySQL, whose column of them is of bytes, takes
- * each other value as the bytes of its text; SQLite, whose column keeps the type of each value, is told which are bytes
- * (`_bytes_<col>`).
+ * SQLite stores the type of each value. The _bytes_<col> field identifies byte values in mixed columns.
  */
 // @implements SQL-2, COL-3
 function withBytes(dialect: Dialect, records: Record<string, unknown>[], rows: readonly Record<string, unknown>[], columns: readonly string[]): Record<string, unknown>[] {
@@ -62,7 +53,6 @@ function withBytes(dialect: Dialect, records: Record<string, unknown>[], rows: r
   });
 }
 
-/** The text MySQL stores for a value that is not bytes, as it is bound alone. */
 // @implements COL-3
 function textOfValue(v: unknown): string {
   if (typeof v === 'boolean') return v ? '1' : '0';
@@ -161,7 +151,7 @@ export interface JsonInsertOptions {
   onConflictIgnore?: boolean;
   onConflictUpdate?: 'all' | string[];
   returning?: string;
-  /** The DECLARED SQL types of the columns, when the caller has the schema (MySQL). */
+  /** The DECLARED SQL types of the columns, when the caller has the schema. */
   columnTypes?: ColumnTypes;
   /** The columns every record writes by one SQL (`dbNow()`), which the JSON has no value of. */
   made?: ReadonlyMap<string, ListItem>;
@@ -223,12 +213,11 @@ export interface JsonUpdateManyOptions {
   records: Record<string, unknown>[];
   /** record-index → set of SKIP column names (leave DB value unchanged for those). */
   skipMap?: Map<number, Set<string>>;
-  /** The DECLARED SQL types of the key + update columns, when the caller has the schema (MySQL, #381). */
+  /** The DECLARED SQL types of the key + update columns, when the caller has the schema. */
   columnTypes?: ColumnTypes;
   /** The key columns of no declared type: with no records, what is written to one cannot be read back. */
   uncast?: ReadonlySet<string>;
   returning?: string;
-  /** MySQL, which has no RETURNING: the primary key to return. */
   pk?: readonly string[];
   /** The model's default filter, ANDed after the statement's own predicate ({@link ScopeFragment}). */
   scope?: ScopeFragment;
@@ -242,7 +231,6 @@ export interface JsonUpdateManyOptions {
 // @implements SQL-2, COND-6, CRUD-6
 function updatePayload(dialect: JsonArrayDialect, table: string, opts: JsonUpdateManyOptions): { param: string; far: boolean; listed: string[]; columns: string[]; skipped: Set<string>; written: Map<string, WrittenSql> } {
   const { keyColumns, updateColumns, records, skipMap = new Map(), lists = false } = opts;
-  // A key that finds its row is a value of the parameter; MySQL writes one that is SQL into the statement, before this.
   for (const key of keyColumns) if (records.some((r) => r[key] instanceof DBToken)) throw new Error(`updateMany: the key '${key}' of a row is a value, not SQL`);
   const skipped = new Set<string>();
   for (const s of skipMap.values()) for (const c of s) skipped.add(c);

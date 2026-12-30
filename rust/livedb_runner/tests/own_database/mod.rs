@@ -29,7 +29,6 @@ pub fn config(kind: ConfigDialect, database: &str) -> DBConfig {
         database: database.into(),
         user: Some(env(user.0, user.1)),
         password: Some(env(password, "testpass")),
-        // Where nothing listens, MySQL is tried until the wait ends: the run gate shortens it.
         timeout: env("LITEDBMODEL_ACQUIRE_TIMEOUT_SECS", "").parse().ok(),
         ..DBConfig::default()
     };

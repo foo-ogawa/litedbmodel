@@ -2,7 +2,7 @@
  * A connection the application opened itself, a transaction that keeps nothing, and a row read again when it is gone, on each
  * database.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { resolve } from 'node:path';

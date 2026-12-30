@@ -1,6 +1,5 @@
 //! The settings of the connections, given to [`DBModel::set_config`] and seen from the database: the logger, and what
-//! `writer_config` leaves out. TypeScript, Go, Python and PHP have the same scenarios. On the live PG (:5433) and MySQL
-//! (:3307); SQLite is in `connection_settings_sqlite.rs`.
+//! `writer_config` leaves out.
 #![cfg(feature = "livedb")]
 
 mod common;

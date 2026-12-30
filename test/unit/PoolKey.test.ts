@@ -1,7 +1,7 @@
 /**
  * The v1 drivers cache their pools per configuration: two configurations share a pool only when they
  * would build the same one, so a second user / password on the same host and database gets its own pool
- * with its own credentials. (pg and mysql2 pools connect lazily — nothing here opens a connection.)
+ * with its own credentials. (pg pools connect lazily — nothing here opens a connection.)
  */
 import { describe, it, expect, afterAll } from 'vitest';
 import { PostgresDriver, closeAllPools } from '../../src/drivers';

@@ -303,7 +303,7 @@ describe('a request holds one connection per pool (SCP route)', () => {
 
   it('closing the pools inside the request gives the request\'s connection back first and does not wait for the request', async () => {
     const fake = countingPool('reader');
-    // like pg / mysql2 `end()`: settles once every connection lent out of the pool is back
+    // like pg `end()`: settles once every connection lent out of the pool is back
     const end = async () => {
       while (fake.acquired() > fake.released.length) await sleep(1);
     };
@@ -322,7 +322,7 @@ describe('a request holds one connection per pool (SCP route)', () => {
   }, 1000);
 });
 
-/** A v1 driver's reader / writer pools of fake `DBConnection`s, as the pg / mysql drivers pass them. */
+/** A v1 driver's reader / writer pools of fake `DBConnection`s, as the pg drivers pass them. */
 function v1Pools(split: boolean) {
   const served: string[] = [];
   const failures: Error[] = [];

@@ -1,9 +1,9 @@
 /**
  * The ways to write a condition, an order and a value besides `[column, value]`: the objects the columns make, `Conditions`,
  * NULLS FIRST / LAST, `dbNow()` / `dbRaw()` / `dbDynamic()`, and the keys a write gives back. Each gives the same with the
- * generated code, on the three databases.
+ * generated code, on the two databases.
  *
- * Requires live PG (:5433) and MySQL (:3307): `npm run docker:livedb:up`.
+ * Requires live PG (:5433): `npm run docker:livedb:up`.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -222,7 +222,7 @@ describe.each(DIALECTS)('the keys of the rows a write creates (%s)', (dialect) =
     behavior: 'MadeRepo',
     target: MadeRepo,
     tables: ['wk_notes', 'wk_codes'],
-    // MySQL numbers the rows of `INSERT ... SELECT` in the generated code with other gaps than those of the `VALUES` of DBModel.
+    // SELECT` in the generated code with other gaps than those of the `VALUES` of DBModel.
     gapped: [],
     schema: () => [
       'DROP TABLE IF EXISTS wk_notes', 'DROP TABLE IF EXISTS wk_codes',

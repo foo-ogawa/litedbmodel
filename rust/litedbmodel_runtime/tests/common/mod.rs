@@ -2,7 +2,7 @@
 //!
 //! Each integration test file is its own crate, so this is the one module the live suites can share
 //! — the SSoT for "this suite needs a real database", for how each of them REACHES the dockerized
-//! PG:5433 / MySQL:3307, for the SERVER-side witness of an open transaction, and for the seam
+//! PG:5433, for the SERVER-side witness of an open transaction, and for the seam
 //! observer that records the statements a boundary issues.
 
 // Every test crate compiles this whole module and uses the part its own suite needs, so an item is
@@ -87,9 +87,7 @@ pub fn first_i64(rows: &[WireValue]) -> i64 {
 /// transaction still open holds it for as long as it sits there, so no amount of waiting turns that
 /// red green.
 ///
-/// Each reading is taken 150ms after the previous one. MySQL's `information_schema.innodb_trx` is a
-/// snapshot the server refreshes only when it is read more than 100ms after its last refresh, so a
-/// reading taken sooner can predate the transaction it is asked about and report 0.
+/// Each reading is taken 150ms after the previous one.
 // @implements TX-10
 pub fn open_tx_count(probe: &ExecutionContext, sql: &str) -> i64 {
     let mut last = -1;

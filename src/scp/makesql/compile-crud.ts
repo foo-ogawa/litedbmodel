@@ -3,10 +3,8 @@
  * dialect SQL builders (`postgresSqlBuilder` / `sqliteSqlBuilder`).
  * The produced `{ sql, params }` of an INSERT and of a batch UPDATE:
  *
- *   INSERT single (+per-col `?::sqlCast` on PG) & batch (PG UNNEST + type inference /
- *   MySQL·SQLite JSON param) + ON CONFLICT (DO NOTHING / DO UPDATE incl. `= 'all'`
- *   → all columns) + RETURNING (bare / `t.col` alias / `table.col` / MySQL simulate);
- *   UPDATE batch (PG UNNEST / MySQL JOIN / SQLite CASE-WHEN) + SKIP-column.
+ * INSERT single (+per-col `?::sqlCast` on PG) & batch (PG UNNEST + type inference /
+ *   SQLite JSON param) + ON CONFLICT (DO NOTHING / DO UPDATE incl.
  *
  * These delegate to the SAME builders the runtime uses, so parity is by construction.
  */
@@ -46,7 +44,7 @@ export function builderFor(dialect: Dialect): SqlBuilder {
 /**
  * Compile INSERT (single or batch) to a `makeSQL` bundle via the original
  * `buildInsert`. Single-row on PG carries per-col `?::sqlCast`; batch on PG uses UNNEST
- * with type inference; MySQL/SQLite use multi-VALUES. ON CONFLICT / RETURNING are the
+ * with type inference; SQLite use multi-VALUES. ON CONFLICT / RETURNING are the
  * original's exact verbs. `onConflictUpdate: 'all'` expands to every column (the
  * builder's fallback), so an empty DO-UPDATE never breaks.
  */
@@ -167,7 +165,6 @@ export function compileInsertMany(dialect: Dialect, options: InsertManyBuildOpti
     const answer = {
       records: groupRecords,
     };
-    // MySQL writes its values in the statement, as the published version does.
     if (dialect === 'sqlite' && !one && !rowsHaveDbToken(groupRecords, columns)) {
       const jsonOpts = { tableName, columns, records: groupRecords, onConflict, onConflictIgnore, onConflictUpdate, returning };
       const { sql, params, far } = sqliteInsertJson({ ...jsonOpts, columnTypes: options.columnTypes, lists: true });
@@ -188,7 +185,7 @@ export function compileInsertMany(dialect: Dialect, options: InsertManyBuildOpti
 /**
  * Compile a batch UPDATE: PG has a parameter per column (`SET c = v.c FROM UNNEST(?::t[], …) AS v(cols) WHERE t.k = v.k`),
  * SQLite the JSON of the records as ONE. A record leaves a column out by `skipMap`, and may give SQL for it
- * (`dbNow()`). `columnTypes` are the declared types of the key + update columns (they type the MySQL JSON_TABLE columns).
+ * (`dbNow()`).
  */
 // @implements CRUD-6, SQL-2, COND-6
 export function compileUpdateMany(dialect: Dialect, options: UpdateManyBuildOptions, columnTypes?: ColumnTypes): MakeSQL {
