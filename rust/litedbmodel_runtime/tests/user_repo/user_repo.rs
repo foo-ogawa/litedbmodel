@@ -21,7 +21,7 @@ mod data {
 impl User {
     /// The rows of the relation posts of the User: read for all the rows read with it, when one of them first uses it.
     pub fn posts(&self) -> Result<&[Post], BehaviorError> {
-        related(&self._row, "posts", "id", Some(self.id.clone()).as_ref(), _userPosts, |c: &Post| c.author_id.clone())
+        related(&self._row, "posts", "id", Some(&self.id), _userPosts, |c: &Post| c.author_id.clone())
     }
 
     /// Have the relations of the row, and of those it was read with, read again when they are next used.
@@ -37,13 +37,6 @@ impl WithRelations for User {
     }
     fn _relation_keys(&self, keys: &mut RowKeys) {
         keys.int(0, Some(self.id));
-    }
-}
-
-#[rustfmt::skip]
-impl Clone for User {
-    fn clone(&self) -> Self {
-        Self { id: self.id.clone(), name: self.name.clone(), _row: self._row.clone() }
     }
 }
 

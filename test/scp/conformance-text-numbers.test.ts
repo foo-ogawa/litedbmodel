@@ -8,18 +8,10 @@ import type { ExecVector } from '../../conformance/harness';
 const { vectors } = JSON.parse(readFileSync(join(__dirname, '../../conformance/vectors/exec.json'), 'utf8')) as { vectors: ExecVector[] };
 
 const KINDS: Record<string, string[]> = {
-  'labelsOfNumber: an integer, where another text begins with it': ['seven'],
-  'labelsOfNumber: 0, where other texts are no number': ['no'],
-  'labelsOfNumbers: a list of integers': ['seven', 'no'],
-  'labelsKeyed: an integer in the keys of a list, where another text begins with it': ['seven'],
   'labelsCast: an integer that is cast to a text': ['seven'],
-  'labelsOfFraction: a number with a fraction': ['half'],
-  'labelsOfFraction: a whole number': ['yes'],
-  'labelsOfFlag: true': ['yes'],
-  'labelsOfFlag: false, where other texts are no number': ['no'],
 };
 
-// @verifies FR-024-05, FR-024-06
+// @verifies FR-024-01
 it.each(exec.map((c) => c.id))('%s', (id) => {
   const of = vectors.filter((v) => v.case === id);
   expect(of.map((v) => v.dialect).sort()).toEqual(['mysql', 'postgres', 'sqlite']);

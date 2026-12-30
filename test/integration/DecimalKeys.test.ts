@@ -1,6 +1,6 @@
 /**
- * A key declared a decimal finds and returns the rows its values name on MySQL, whatever the column is: one of numbers, of texts or
- * of times, in `DBModel` and in the generated code, which does not know the values when its statement is made.
+ * A key declared a decimal finds and returns the rows its values name on MySQL, whether the column is one of numbers or of texts,
+ * in `DBModel` and in the generated code, which does not know the values when its statement is made.
  *
  * Requires live MySQL (:3307): `npm run docker:livedb:up`.
  */
@@ -14,10 +14,6 @@ import { DecimalKeysRepo } from './authored/decimal-keys-repo';
 type Repo = { [K in keyof typeof DecimalKeysRepo]: (...args: never[]) => Promise<unknown> };
 /** Of a type: a key that stands beside, and those that are written, as they are given and as the table has them. */
 const TYPES: Readonly<Record<string, readonly [string, readonly (readonly [string, string])[]]>> = {
-  DATE: ['2024-01-05', [['2024-01-01', '2024-01-01'], ['20240102', '2024-01-02'], ['240103', '2024-01-03']]],
-  'DATETIME(6)': ['2024-01-05 00:00:00.000000', [['2024-01-01 10:00:00', '2024-01-01 10:00:00.000000'], ['20240102000000', '2024-01-02 00:00:00.000000'], ['2024-01-03 00:00:00.000001', '2024-01-03 00:00:00.000001']]],
-  TIMESTAMP: ['2024-01-05 00:00:00', [['2024-01-01 10:00:00', '2024-01-01 10:00:00'], ['2024-01-02', '2024-01-02 00:00:00']]],
-  TIME: ['14:00:00', [['12:00:00', '12:00:00'], ['13:00:01', '13:00:01']]],
   'DECIMAL(40,10)': ['12345678901234567890.0000000002', [['001', '1.0000000000'], ['1.5', '1.5000000000'], ['1e2', '100.0000000000'], ['12345678901234567890.0000000001', '12345678901234567890.0000000001']]],
   'DECIMAL(20,0)': ['12345678901234567883', [['12345678901234567881', '12345678901234567881'], ['12345678901234567882', '12345678901234567882']]],
   'DECIMAL(20,2)': ['12345678901234567.83', [['12345678901234567.81', '12345678901234567.81'], ['12345678901234567.82', '12345678901234567.82']]],
@@ -61,12 +57,6 @@ describe('a key declared a decimal on MySQL', () => {
         expect(await found(call('firstAmong', given, 9)), 'IN with a limit').toEqual(kept);
         expect(await found(call('notAmong', given)), 'NOT IN').toEqual([beside]);
         expect(await found(call('either', given, 'none')), 'OR').toEqual(kept);
-        // A day is not the times of it, though MySQL finds it by the text of one in a subquery.
-        if (type === 'DATE') for (const time of ['20240101100000', '2024-01-01 10:00:00']) {
-          expect(await found(call('among', [time, beside])), 'IN a time of the day').toEqual([beside]);
-          expect(await found(call('notAmong', [time, beside])), 'NOT IN a time of the day').toEqual(kept);
-          expect(await found(call('either', [time, beside], 'none')), 'OR of a time of the day').toEqual([beside]);
-        }
         const pairs = given.map((a) => ({ a, b: given[0], note: 'new' }));
         const both = keys.map(([, id]) => `${id}/${keys[0][1]}`).sort();
         expect(await values(call('createPairs', pairs)), 'createMany of pairs').toEqual(both);

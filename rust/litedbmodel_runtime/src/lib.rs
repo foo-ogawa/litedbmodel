@@ -35,7 +35,7 @@ mod wire;
 
 /// Version mirrored from package.json by scripts/sync-versions.mjs (SSoT).
 // @implements PUB-1
-pub const VERSION: &str = "2.4.0";
+pub const VERSION: &str = "2.4.1";
 
 // ── the connections an application configures, and the request and transaction it runs in ──
 pub use db_model::{close_all_pools, DBBase, DBConfig, DBConfigOptions, DBModel, LogReceiver};
@@ -92,7 +92,7 @@ pub use user_connection::{with_connection, UserConnection};
 #[doc(hidden)]
 pub mod generated {
     pub use crate::leaves::{
-        date_text, fraction_key, fraction_key_of, hex_text, like_text, now, number_text,
+        date_text, fraction_key, fraction_key_of, hex_text, like_text, now, number_text, numeral,
         page_count, run_with_writer,
     };
     pub use crate::query::{

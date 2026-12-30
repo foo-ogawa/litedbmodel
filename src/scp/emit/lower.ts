@@ -30,6 +30,7 @@ import { columnIn, conditionOn, conditionsIn, isColumn, isOrCond, SKIP, type Col
 import { isAnySqlFragment, sql } from '../../SqlFragment';
 import { getColumnMeta } from '../../decorators';
 import { dbDynamic, dbFalse, dbImmediate, dbIn, dbNotNull, dbNow, dbNull, dbRaw, DBToken, dbTrue, NotAValue, parentRef, dbCast, dbCastIn, dbUuid, dbUuidIn, typeHoldsList } from '../../DBValues';
+import { checkValue } from '../../value-types';
 import type { LimitConfig } from '../../types';
 import type { DialectName } from '../dialect';
 import { declaredClass, EmitContext, isPrimaryKey, TRANSACTION_OPTIONS, type BatchRows, type Keys, type LaterRow, type Model, type Relations, type SelectArgs, type TargetLanguage } from './emitter';
@@ -562,13 +563,20 @@ class MethodReader {
     if (this.places.length > 0) throw new Failures(this.places);
     const given = params.map(({ name, type }, i) => `${name}: ${givenText(`a${i}`, type, this.emit)}`);
     const names = params.map((_, i) => `a${i}`);
-    const needed = names.filter((_, i) => !this.mayBeLeftOut(method.parameters[i]));
+    const needed: string[] = [];
+    let lastRequired = 0;
+    const checked = names.map((name, i) => {
+      if (this.mayBeLeftOut(method.parameters[i])) return `_${name}`;
+      needed.push(name);
+      lastRequired = i + 1;
+      return name;
+    });
     const signature = this.checker.getSignatureFromDeclaration(method)!;
     const returned = this.checker.getAwaitedType(signature.getReturnType()) ?? signature.getReturnType();
     return {
       name: this.name,
       run: `(${names.join(', ')}) => run.${this.name}(${given.length === 0 ? '' : `{ ${given.join(', ')} }`})`,
-      ...(needed.length === 0 ? {} : { asWritten: `(${names.join(', ')}) => ${needed.map((a) => `${a} === undefined`).join(' || ')}` }),
+      ...(needed.length === 0 ? {} : { asWritten: `(${checked.slice(0, lastRequired).join(', ')}) => ${needed.map((a) => `${a} === undefined`).join(' || ')}` }),
       result: !this.emit.passesRows ? '' : (returned.flags & (ts.TypeFlags.Void | ts.TypeFlags.Undefined)) !== 0 ? '() => undefined' : `(v) => (${this.made(result.type, returned, 'v')})`,
     };
   }
@@ -1648,6 +1656,8 @@ class MethodReader {
     if (!items.some((x) => x instanceof Dyn)) return items;
     const sqlType = this.emit.sqlTypeOf(column);
     // SQL in a list is written where it stands, so each argument of the list is a value of its own.
+    const { family, columnName } = column;
+    for (const x of items) if (x instanceof Dyn) this.emit.argument(x, column, 'list'); else if (family !== undefined && !(x instanceof DBToken)) checkValue(family, columnName, x, this.emit.dialect);
     if (items.some((x) => x instanceof DBToken && !(x instanceof Dyn))) return items.map((x) => (x instanceof Dyn ? x.bindTo(sqlType) : x));
     const cells = items.map((x) => (x instanceof Dyn ? x.bindTo(sqlType).expr : this.emit.constant(x, sqlType)));
     return this.dyn(expr(`[${cells.map((c) => c.text).join(', ')}]`, { arr: cells.find((c) => c.type !== 'null')?.type ?? 'null' }));

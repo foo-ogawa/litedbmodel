@@ -199,7 +199,6 @@ const LIVE_FILES = [
   'test/integration/MysqlListOfTimes.test.ts',
   'test/integration/MysqlListsAsOne.test.ts',
   'test/integration/MysqlNumbers.test.ts',
-  'test/integration/MysqlPassthroughDocuments.test.ts',
   'test/integration/MysqlReturning.test.ts',
   'test/integration/MysqlTls.test.ts',
   'test/integration/MysqlTupleList.test.ts',
@@ -331,10 +330,6 @@ const OFFLINE_TESTS = [
   "test/integration/Lists.test.ts › lists (sqlite) uses the index of its column",
   "test/integration/ListsInOr.test.ts › a list in an OR of generated code (sqlite) eitherHas",
   "test/integration/LostValues.test.ts › sqlite a time that is none, in a column of any type, fails, however it is written",
-  "test/integration/MysqlListsAsOne.test.ts › MySQL: a list names the rows its values name one by one a column of DECIMAL(65,30), indexed: false declared text",
-  "test/integration/MysqlListsAsOne.test.ts › MySQL: a list names the rows its values name one by one a column of DECIMAL(65,30), indexed: true declared text",
-  "test/integration/MysqlListsAsOne.test.ts › MySQL: a list names the rows its values name one by one a column of DECIMAL(65,0), indexed: false declared text",
-  "test/integration/MysqlListsAsOne.test.ts › MySQL: a list names the rows its values name one by one a column of DECIMAL(65,0), indexed: true declared text",
   "test/integration/RelationKeys.test.ts › a relation to one row by a column of bytes sqlite: a key without a row is null, alone and beside a text that is written in another way",
   "test/integration/RelationKeys.test.ts › a relation with a limit to a model that selects an expression sqlite: is read by DBModel, and by the same statement in the generated code",
   "test/integration/JoinedKeys.test.ts › a list of keys of two columns in a join, on sqlite found",
@@ -416,6 +411,9 @@ const OFFLINE_TESTS = [
   "test/integration/JoinedColumns.test.ts › in UTC sqlite compares a value by its own type where the column of the joined table is written as text",
   "test/integration/JoinedColumns.test.ts › in UTC sqlite finds a row by the Date it is written with, whichever way the condition is written",
   "test/integration/JoinedColumns.test.ts › in UTC sqlite compares a composite key of a model of a query, whose name no table has",
+  "test/integration/JoinedColumns.test.ts › in Asia/Tokyo sqlite takes no number for a text of the joined table, and no Date for a day",
+  "test/integration/JoinedColumns.test.ts › in UTC sqlite takes no number for a text of the joined table, and no Date for a day",
+  "test/integration/JoinedColumns.test.ts › a name of the model that stands for something else in a condition on sqlite is a column of the other table in a subquery, in a read, an update and a delete",
   "test/integration/QueryModelKeys.test.ts › a model of withQuery() on sqlite keyed",
   "test/integration/QueryModelKeys.test.ts › a model of withQuery() on sqlite named",
   "test/integration/QueryModelKeys.test.ts › a model of withQuery() on sqlite is read by a composite key and by a list",
@@ -429,15 +427,19 @@ const OFFLINE_TESTS = [
   "test/integration/BatchListValues.test.ts › a list for a column of a batch write on sqlite delete of a list in a list of a condition fails and changes no row",
   "test/integration/BatchListValues.test.ts › a list for a column of a batch write on sqlite delete of a list in a list of a sql condition fails and changes no row",
   "test/integration/BatchListValues.test.ts › a list for a column of a batch write on sqlite update of a list in a list of a condition fails and changes no row",
-  "test/integration/BatchListValues.test.ts › a list for a column of a batch write on sqlite writes a list of objects of a column of no declared type as its value, row by row",
-  "test/integration/BatchListValues.test.ts › a list for a column of a batch write on sqlite writes a time of a text column of no declared type as a row written alone does",
   "test/integration/BatchListValues.test.ts › a list for a column of a batch write on sqlite findById of a list in place of a key fails",
   "test/integration/BatchListValues.test.ts › a list for a column of a batch write on sqlite the generated code changes no row by a list in place of one value",
   "test/integration/BatchListValues.test.ts › a list for a column of a batch write on sqlite takes the list of an array column in a batch write",
   "test/integration/BatchMixedBytes.test.ts › bytes and other values of one column on sqlite createMany stores each value",
   "test/integration/BatchMixedBytes.test.ts › bytes and other values of one column on sqlite updateMany stores each value",
-  "test/integration/BatchSameAsAlone.test.ts › numbers on sqlite a number of a column of texts is the text a row written alone has, and is found by it",
+  "test/integration/BatchMixedBytes.test.ts › bytes and other values of one column on sqlite 7 is no value of the column, and no row is written",
+  "test/integration/BatchMixedBytes.test.ts › bytes and other values of one column on sqlite 7n is no value of the column, and no row is written",
+  "test/integration/BatchMixedBytes.test.ts › bytes and other values of one column on sqlite true is no value of the column, and no row is written",
+  "test/integration/BatchMixedBytes.test.ts › bytes and other values of one column on sqlite Thu Jan 01 1970 00:00:00 GMT+0000 (Coordinated Universal Time) is no value of the column, and no row is written",
+  "test/integration/BatchMixedBytes.test.ts › bytes and other values of one column on sqlite { n: 10n } is no value of the column, and no row is written",
+  "test/integration/BatchMixedBytes.test.ts › bytes and other values of one column on sqlite 1 is no value of the column, and no row is written",
   "test/integration/BatchSameAsAlone.test.ts › numbers on sqlite floats of every size are written and found as they are",
+  "test/integration/BatchSameAsAlone.test.ts › numbers on sqlite a text of a number is the text a row written alone has, and is found by it",
   "test/integration/BoundBehaviors.test.ts › sqlite a middleware of a method runs the method: it is given the model and its conditions",
   "test/integration/BoundBehaviors.test.ts › sqlite a relation that was not read with the row is read when it is used, for all the rows at once",
   "test/integration/BoundBehaviors.test.ts › sqlite bornToday",
@@ -501,16 +503,16 @@ const OFFLINE_TESTS = [
   "test/integration/ArrayColumns.test.ts › called by the application, on sqlite writeMany",
   "test/integration/ArrayColumns.test.ts › called by the application, on sqlite change",
   "test/integration/ArrayColumns.test.ts › called by the application, on sqlite changeMany",
-  'test/integration/ArrayColumns.test.ts › a null element of intArray() and stringArray() on sqlite fails as the generated rows do, and is no 0 or "null"',
-  'test/integration/ArrayColumns.test.ts › intArray() past the safe integers on sqlite fails on such an element, and does not round it or give an empty list',
-  'test/integration/BigintArray.test.ts › bigintArray() called by the application, on sqlite change',
-  'test/integration/BigintArray.test.ts › bigintArray() called by the application, on sqlite changeMany',
-  'test/integration/BigintArray.test.ts › bigintArray() called by the application, on sqlite read',
-  'test/integration/BigintArray.test.ts › bigintArray() called by the application, on sqlite write',
-  'test/integration/BigintArray.test.ts › bigintArray() called by the application, on sqlite writeMany',
-  'test/integration/BigintArray.test.ts › bigintArray() on sqlite writes and reads the ends of the 64-bit integers as they are, in DBModel and in the generated code',
-  'test/integration/BigintArray.test.ts › bigintArray() read outside a transaction, on sqlite read',
-  'test/integration/ArrayColumns.test.ts › the converter of an element of the generated rows of intArray() fails as the model does',
+  "test/integration/ArrayColumns.test.ts › a null element of intArray() and stringArray() on sqlite fails as the generated rows do, and is no 0 or \"null\"",
+  "test/integration/ArrayColumns.test.ts › intArray() past the safe integers on sqlite fails on such an element, and does not round it or give an empty list",
+  "test/integration/BigintArray.test.ts › bigintArray() called by the application, on sqlite change",
+  "test/integration/BigintArray.test.ts › bigintArray() called by the application, on sqlite changeMany",
+  "test/integration/BigintArray.test.ts › bigintArray() called by the application, on sqlite read",
+  "test/integration/BigintArray.test.ts › bigintArray() called by the application, on sqlite write",
+  "test/integration/BigintArray.test.ts › bigintArray() called by the application, on sqlite writeMany",
+  "test/integration/BigintArray.test.ts › bigintArray() on sqlite writes and reads the ends of the 64-bit integers as they are, in DBModel and in the generated code",
+  "test/integration/BigintArray.test.ts › bigintArray() read outside a transaction, on sqlite read",
+  "test/integration/ArrayColumns.test.ts › the converter of an element of the generated rows of intArray() fails as the model does",
   "test/integration/BoundLists.test.ts › sqlite TEXT '[\"a\",\"1\"]'",
   "test/integration/BoundLists.test.ts › sqlite TEXT '[1,2]'",
   "test/integration/BoundLists.test.ts › sqlite TEXT '[1.5,null]'",
@@ -579,36 +581,6 @@ const OFFLINE_TESTS = [
   "test/integration/ConnectionSettings.test.ts › the connections on sqlite requests at the same time use no more than the one that is set",
   "test/integration/ConnectionSettings.test.ts › the connections on sqlite requests at the same time use no more than the one that is set under a middleware",
   "test/integration/ConnectionSettings.test.ts › the logger on sqlite gets each statement, the end of each transaction, and each failure",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite among",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite asText",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite at",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite between",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite constant",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite create",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite createMany",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite is written and found as the same date",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite ofTwo",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite on",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite since",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite update",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite updateMany",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite upsert",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite among",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite asText",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite at",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite between",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite constant",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite create",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite createMany",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite is written and found as the same date",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite ofTwo",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite on",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite since",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite update",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite updateMany",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite upsert",
-  "test/integration/DateColumns.test.ts › a Date in Asia/Tokyo sqlite sinceByModel",
-  "test/integration/DateColumns.test.ts › a Date in America/New_York sqlite sinceByModel",
   "test/integration/DatetimeArrays.test.ts › sqlite",
   "test/integration/DeclaredTypeContract.test.ts › declared type === value type (#286) sqlite a text column REFUSES a value it cannot serialize (no silent {} in the row)",
   "test/integration/DeclaredTypeContract.test.ts › declared type === value type (#286) sqlite an integer keeps its exact value, and JSON needs a conversion at the boundary",
@@ -693,7 +665,8 @@ const OFFLINE_TESTS = [
   "test/integration/LostValues.test.ts › sqlite a Symbol is no value of a batch, of a list or of a key",
   "test/integration/LostValues.test.ts › sqlite SKIP among the parameters of SQL written by hand fails before a middleware sees it",
   "test/integration/LostValues.test.ts › a text that has the mark of an integer, on sqlite is written as it is",
-  "test/integration/LostValues.test.ts › a key tuple with a list, on sqlite finds, counts and updates the rows, as the published version does",
+  "test/integration/LostValues.test.ts › a time that is none, on sqlite is no value of a condition, alone and in a list, and none of a write under a middleware",
+  "test/integration/LostValues.test.ts › a key tuple with a list, on sqlite fails: a column of lists is no part of a key",
   "test/integration/ListLimit.test.ts › sqlite a few columns, and a key of two",
   "test/integration/ListLimit.test.ts › sqlite a list",
   "test/integration/ListLimit.test.ts › sqlite a value of no row",
@@ -733,6 +706,36 @@ const OFFLINE_TESTS = [
   "test/integration/ConnectionRequirements.test.ts › a connection of the application, on sqlite runs a read, a write and a transaction, and is left open and with its settings",
   "test/integration/ConnectionRequirements.test.ts › the configured connection, on sqlite a row that is gone is null when it is read again",
   "test/integration/ConnectionRequirements.test.ts › the configured connection, on sqlite with rollbackOnly none of the writes is kept, and the value of the function is returned",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite create",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite upsert",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite createMany",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite update",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite updateMany",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite on",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite at",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite since",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite sinceByModel",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite asText",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite between",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite among",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite constant",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite is written and found as the day and the time it is",
+  "test/integration/DateColumns.test.ts › a day and a Date in Asia/Tokyo sqlite is no Date for a column of days",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite create",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite upsert",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite createMany",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite update",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite updateMany",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite on",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite at",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite since",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite sinceByModel",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite asText",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite between",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite among",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite constant",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite is written and found as the day and the time it is",
+  "test/integration/DateColumns.test.ts › a day and a Date in America/New_York sqlite is no Date for a column of days",
   "test/integration/HooksCorpus.test.ts › the hooks of a middleware on sqlite find: the condition of the hook applies",
   "test/integration/HooksCorpus.test.ts › the hooks of a middleware on sqlite find with parts left out: the condition of the hook applies",
   "test/integration/HooksCorpus.test.ts › the hooks of a middleware on sqlite findOne: the condition of the hook applies",
@@ -795,7 +798,7 @@ const OFFLINE_TESTS = [
   "test/integration/NullConditions.test.ts › sqlite rewrite",
   "test/integration/NullConditions.test.ts › sqlite skipped",
   "test/integration/OutsideValues.test.ts › a value read from outside the method on sqlite is the one of the call, of a find, an update and a delete",
-  'test/integration/OutsideValues.test.ts › a value read from outside the method on sqlite is the one of the call, in the query of a model',
+  "test/integration/OutsideValues.test.ts › a value read from outside the method on sqlite is the one of the call, in the query of a model",
   "test/integration/Postgres.test.ts › DBModel advanced operations on postgres Error handling should throw error when reloading without primary key",
   "test/integration/QueryModelRows.test.ts › a generated method of a query model and DBModel on sqlite give the same rows",
   "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row: the list of a column",
@@ -815,30 +818,28 @@ const OFFLINE_TESTS = [
   "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite is what the column is compared with: a condition on an array column written as a string",
   "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite is what the column is compared with: an array column with the name of its table",
   "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite is what the column is compared with: an array column and another one",
-  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite is what the column is compared with: the list of a JSON column",
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite compares a list with an array column of a joined table',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: a composite key',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: a value beside a column with its table',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: a value of or()',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: a value of the sql',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: a value of two',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: dbIn()',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: one ?',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: the list of a column',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: NOT IN (?)',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: a composite key',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: a value of the sql',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: dbCast() of another operator',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: dbIn()',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: dbIn() in notExists()',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: notInSubquery()',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: one ?',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: one of two values of the sql',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: the list of a column',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: the value of a column',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row: a composite key',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row: a composite key of one row',
-  'test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite is what a JSON column is compared with, where the value is an object',
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: a composite key",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: a value beside a column with its table",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: a value of or()",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: a value of the sql",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: a value of two",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: dbIn()",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: one ?",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails for a column of a joined table: the list of a column",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: NOT IN (?)",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: a composite key",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: a value of the sql",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: dbCast() of another operator",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: dbIn()",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: dbIn() in notExists()",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: notInSubquery()",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: one ?",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: one of two values of the sql",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: the list of a column",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row, for an object: the value of a column",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row: a composite key",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite fails, and deletes no row: a composite key of one row",
+  "test/integration/NestedLists.test.ts › a list among the values of a condition on sqlite is what an operator of JSON takes on PostgreSQL, and nothing a JSON column is compared with",
   "test/integration/QueryModelRelation.test.ts › buildSelectSQL puts the QUERY beside a custom CTE, once",
   "test/integration/QueryModelRelation.test.ts › sqlite buildSelectSQL of a QUERY model reads the QUERY",
   "test/integration/QueryModelRelation.test.ts › sqlite the first rows of each parent, for a QUERY named as no table",
@@ -867,7 +868,6 @@ const OFFLINE_TESTS = [
   "test/integration/ReadmeConformance.test.ts › README conformance — sqlite README §Upsert — onConflictIgnore, onConflictUpdate, and composite unique key",
   "test/integration/ReadmeConformance.test.ts › README conformance — sqlite README §findById — single, multiple, and composite PK",
   "test/integration/ReadmeConformance.test.ts › README conformance — sqlite setConfig — a configured connection carries the session values (SHOW VARIABLES / SHOW / PRAGMA)",
-  "test/integration/RelationKeys.test.ts › a relation from a number key to a text column sqlite",
   "test/integration/RelationKeys.test.ts › a relation of a text that is written in another way sqlite: any number of rows with one key is one row of the statement that asks for it",
   "test/integration/RelationKeys.test.ts › relation columns and table names sqlite a model that names its table with an alias or a schema loads relations",
   "test/integration/RelationKeys.test.ts › relation columns and table names sqlite a key two parents have, in one as a number and in the other as a bigint, reads its children once",
@@ -875,6 +875,7 @@ const OFFLINE_TESTS = [
   "test/integration/RelationKeys.test.ts › relation columns and table names sqlite findById() of several keys returns what find() returns",
   "test/integration/RelationKeys.test.ts › a list of tuples sqlite find() fails on a tuple that does not hold a value of each column, and on a SKIP in it",
   "test/integration/RelationKeys.test.ts › a list of tuples sqlite delete() fails on a tuple that does not hold a value of each column, and on a SKIP in it",
+  "test/integration/RelationKeys.test.ts › a relation from a number key to a text column fails on sqlite, and reads no row of another type",
   "test/integration/RequestRequirements.test.ts › a request on sqlite the writer one request used does not take the reads of another at the same time",
   "test/integration/RequestRequirements.test.ts › a request on sqlite the relations, the transactions and raw SQL of a request use one connection",
   "test/integration/RequestRequirements.test.ts › a request on sqlite SQL outside a request is an error; a transaction, and a read sent to the writer, are requests of their own",
@@ -976,7 +977,6 @@ const OFFLINE_TESTS = [
   "test/integration/ListValuesWrites.test.ts › a list in place of one value of a key or a write on sqlite without a middleware updateMany of a list of values, in one row fails, names the column, and changes no row",
   "test/integration/ListValuesWrites.test.ts › a list in place of one value of a key or a write on sqlite without a middleware createMany of rows of other columns, a list for a key fails, names the column, and changes no row",
   "test/integration/ListValuesWrites.test.ts › a list in place of one value of a key or a write on sqlite without a middleware findById of a list for a column of a key of two columns fails, names the column, and changes no row",
-  "test/integration/ListValuesWrites.test.ts › a list in place of one value of a key or a write on sqlite without a middleware writes a list into a passthrough column by every batch write",
   "test/integration/ListValuesWrites.test.ts › a list in place of one value of a key or a write on sqlite without a middleware writes an array column and a JSON column as given",
   "test/integration/ListValuesWrites.test.ts › a list in place of one value of a key or a write on sqlite with a middleware updateMany of a list for a column of numbers fails, names the column, and changes no row",
   "test/integration/ListValuesWrites.test.ts › a list in place of one value of a key or a write on sqlite with a middleware createMany of a list for a column of numbers fails, names the column, and changes no row",
@@ -985,7 +985,6 @@ const OFFLINE_TESTS = [
   "test/integration/ListValuesWrites.test.ts › a list in place of one value of a key or a write on sqlite with a middleware updateMany of a list of values, in one row fails, names the column, and changes no row",
   "test/integration/ListValuesWrites.test.ts › a list in place of one value of a key or a write on sqlite with a middleware createMany of rows of other columns, a list for a key fails, names the column, and changes no row",
   "test/integration/ListValuesWrites.test.ts › a list in place of one value of a key or a write on sqlite with a middleware findById of a list for a column of a key of two columns fails, names the column, and changes no row",
-  "test/integration/ListValuesWrites.test.ts › a list in place of one value of a key or a write on sqlite with a middleware writes a list into a passthrough column by every batch write",
   "test/integration/ListValuesWrites.test.ts › a list in place of one value of a key or a write on sqlite with a middleware writes an array column and a JSON column as given",
   "test/integration/SkipPlaces.test.ts › SKIP on sqlite on its own, a read leaves the condition out",
   "test/integration/SkipPlaces.test.ts › SKIP on sqlite inside or(), a read leaves the condition out",
@@ -1181,7 +1180,6 @@ const OFFLINE_TESTS = [
   "test/integration/UndefinedValues.test.ts › sqlite an updateMany row without its key is refused, whether undefined or SKIP",
   "test/integration/UndefinedValues.test.ts › sqlite create and createMany give the column its default",
   "test/integration/UndefinedValues.test.ts › sqlite update and updateMany keep what the column holds",
-  "test/integration/ValueKeys.test.ts › values as keys and as batch rows sqlite: findById() takes a Date of a date key",
   "test/integration/WaysOfWriting.test.ts › the keys a write gives back (sqlite) are what findById takes",
   "test/integration/WaysOfWriting.test.ts › the keys a write gives back (sqlite) create",
   "test/integration/WaysOfWriting.test.ts › the keys a write gives back (sqlite) createMany",
@@ -1267,11 +1265,12 @@ const OFFLINE_TESTS = [
   "test/integration/TupleListElement.test.ts › a list as an element of a tuple on sqlite one tuple names no row",
   "test/integration/TupleListElement.test.ts › a list as an element of a tuple on sqlite one tuple with a null names no row",
   "test/integration/TupleListElement.test.ts › a list as an element of a tuple on sqlite two tuples names no row",
-  'test/integration/SelectShapes.test.ts › reads where the table and the declaration differ, on sqlite byIdJoined',
-  'test/integration/SelectShapes.test.ts › reads where the table and the declaration differ, on sqlite byIdsWithPosts',
-  'test/integration/SelectShapes.test.ts › reads where the table and the declaration differ, on sqlite joinedIds',
+  "test/integration/SelectShapes.test.ts › reads where the table and the declaration differ, on sqlite byIdJoined",
+  "test/integration/SelectShapes.test.ts › reads where the table and the declaration differ, on sqlite byIdsWithPosts",
+  "test/integration/SelectShapes.test.ts › reads where the table and the declaration differ, on sqlite joinedIds",
   "test/integration/RequestRequirements.test.ts › a request on sqlite a connection of another database is not one for a transaction (with a hook: false)",
   "test/integration/RequestRequirements.test.ts › a request on sqlite a connection of another database is not one for a transaction (with a hook: true)",
+  "test/integration/ValueKeys.test.ts › values as keys and as batch rows sqlite: findById() takes the day of a date key",
 ];
 
 // @implements CI-1
@@ -1291,10 +1290,27 @@ if (configInclude !== INCLUDE) {
 
 /** Every test file the tree holds, as a repository-relative POSIX path. */
 // @implements CI-1
-const inTree = new Set(globSync(INCLUDE, { cwd: ROOT }).map((p) => p.split(sep).join('/')).sort());
+const allFiles = new Set(globSync(INCLUDE, { cwd: ROOT }).map((p) => p.split(sep).join('/')).sort());
 
 // @implements CI-1
 assertGatesOpen('TypeScript');
+
+// Each matrix job owns a disjoint slice of the same sorted tree. Use that slice again for
+// the negative control, keeping the manifest checks against the whole checkout.
+// @implements CI-1
+const count = Number(process.env.TS_SHARDS ?? 1);
+const index = Number(process.env.TS_SHARD ?? 0);
+delete process.env.TS_SHARD;
+delete process.env.TS_SHARDS;
+if (!Number.isInteger(count) || !Number.isInteger(index) || index < 0 || index >= count) throw new Error('Invalid TypeScript shard');
+const inTree = new Set([...allFiles].filter((_, i) => i % count === index));
+if (!inTree.size) throw new Error('Empty TypeScript shard');
+const integration = [...inTree].filter((file) => file.startsWith('test/integration/'));
+const liveCount = LIVE_FILES.filter((f) => inTree.has(f)).length;
+const offline = OFFLINE_TESTS.filter((key) => {
+  const file = key.split(' › ')[0];
+  return inTree.has(file) || !allFiles.has(file);
+});
 
 /** Where to keep a copy of vitest's report, when asked. The tests do not inherit it: one that runs a gate would write over it. */
 // @implements CI-1
@@ -1310,7 +1326,7 @@ const label = 'vitest run';
 // `--outputFile.json` is how vitest routes a file for ONE of several reporters.
 // @implements CI-1
 const run = mustHaveStarted(
-  await runOwned(join(ROOT, 'node_modules', '.bin', 'vitest'), ['run', '--reporter=default', '--reporter=json', `--outputFile.json=${out}`], {
+  await runOwned(join(ROOT, 'node_modules', '.bin', 'vitest'), ['run', ...(count === 1 ? [] : [...inTree]), '--reporter=default', '--reporter=json', `--outputFile.json=${out}`], {
     cwd: ROOT,
     stdout: 'inherit',
   }),
@@ -1351,7 +1367,7 @@ const silent = [...inTree].filter((f) => (reported.get(f) ?? []).length === 0);
 // @implements CI-1
 const unglobbed = [...reported.keys()].filter((f) => !inTree.has(f)).sort();
 // @implements CI-1
-const liveGone = LIVE_FILES.filter((f) => !inTree.has(f));
+const liveGone = LIVE_FILES.filter((f) => !allFiles.has(f));
 /**
  * A file under test/integration in NEITHER LIVE_FILES nor OFFLINE_FILES. ONE predicate, because it is
  * one condition: such a file is both unprotected against silent deletion AND unclassified for phase 2,
@@ -1408,7 +1424,7 @@ if (unclassified.length > 0) {
   );
 }
 // @implements CI-1
-const offlineGone = OFFLINE_FILES.filter((f) => !inTree.has(f));
+const offlineGone = OFFLINE_FILES.filter((f) => !allFiles.has(f));
 // @implements CI-1
 if (offlineGone.length > 0) {
   problems.push(`${offlineGone.length} file(s) listed in OFFLINE_FILES are no longer in the tree — deleted or renamed:\n` + list(offlineGone));
@@ -1429,12 +1445,12 @@ exitProblem(run, label, problems);
 // not run — so phase 2 still cannot tell an emptied body from a real one in Mysql (or any hook-guarded
 // file); it catches that only where the test's OWN body dials, e.g. Postgres. See the green line's SCOPE.
 // @implements CI-1
-if (problems.length === 0) {
+if (problems.length === 0 && integration.length > 0) {
   const out2 = join(mkdtempSync(join(tmpdir(), 'litedbmodel-vitest-p2-')), 'vitest.json');
   const p2 = mustHaveStarted(
     await runOwned(
       join(ROOT, 'node_modules', '.bin', 'vitest'),
-      ['run', 'test/integration', '--reporter=default', '--reporter=json', `--outputFile.json=${out2}`],
+      ['run', ...integration, '--reporter=default', '--reporter=json', `--outputFile.json=${out2}`],
       { cwd: ROOT, stdout: 'inherit', env: UNREACHABLE },
     ),
     `${label} test/integration (unreachable database)`,
@@ -1451,8 +1467,8 @@ if (problems.length === 0) {
       for (const r of f.assertionResults ?? []) verdicts.set(`${file} › ${r.fullName || r.title}`, r.status);
     }
     const passedWithoutServer = [...verdicts].filter(([k, v]) => v === 'passed' && !OFFLINE_TESTS.includes(k)).map(([k]) => k);
-    const misclassified = OFFLINE_TESTS.filter((k) => verdicts.has(k) && verdicts.get(k) !== 'passed');
-    const staleOffline = OFFLINE_TESTS.filter((k) => !verdicts.has(k));
+    const misclassified = offline.filter((k) => verdicts.has(k) && verdicts.get(k) !== 'passed');
+    const staleOffline = offline.filter((k) => !verdicts.has(k));
     if (passedWithoutServer.length > 0) {
       problems.push(
         `${passedWithoutServer.length} test(s) in a live-DB file PASSED with no database behind them (${UNREACHABLE.TEST_DB_HOST}:${UNREACHABLE.TEST_DB_PORT} refuses every connection). A test that passes without a server never dialled one, so its green above says nothing about a live database:\n` +
@@ -1476,8 +1492,8 @@ if (problems.length === 0) {
       );
     }
     console.log(
-      `phase 2: ${verdicts.size} test(s) across the ${LIVE_FILES.length} live-DB files re-run against ${UNREACHABLE.TEST_DB_HOST}:${UNREACHABLE.TEST_DB_PORT}; ` +
-        `none passed except the ${OFFLINE_TESTS.length} named in OFFLINE_TESTS`,
+      `phase 2: ${verdicts.size} test(s) across the ${liveCount} live-DB files re-run against ${UNREACHABLE.TEST_DB_HOST}:${UNREACHABLE.TEST_DB_PORT}; ` +
+        `none passed except the ${offline.length} named in OFFLINE_TESTS`,
     );
   }
 }
@@ -1489,9 +1505,9 @@ report(
     `   ${inTree.size} test files \`${INCLUDE}\` matches reported at least one test in vitest's own --reporter=json report,\n` +
     `   and all ${results.length} of them passed (${skipped.length} skipped or todo, budget ${SKIP_BUDGET}) — so no inherited\n` +
     `   SKIP_INTEGRATION_TESTS=1 took the live-DB half out of the run, which vitest itself would have called\n` +
-    `   \`success: true\`. All ${LIVE_FILES.length} live-DB files listed in LIVE_FILES are still present in the tree.\n` +
-    `   The ${LIVE_FILES.length} live-DB files were then run AGAIN against an UNREACHABLE database (${UNREACHABLE.TEST_DB_HOST}:${UNREACHABLE.TEST_DB_PORT}) and NO test\n` +
-    `   passed there except the ${OFFLINE_TESTS.length} named in OFFLINE_TESTS, which were required to — so no live test passes\n` +
+    `   \`success: true\`. All ${liveCount} live-DB files listed in LIVE_FILES are still present in the tree.\n` +
+    `   The ${liveCount} live-DB files were then run AGAIN against an UNREACHABLE database (${UNREACHABLE.TEST_DB_HOST}:${UNREACHABLE.TEST_DB_PORT}) and NO test\n` +
+    `   passed there except the ${offline.length} named in OFFLINE_TESTS, which were required to — so no live test passes\n` +
     `   with no server behind it (an emptied body or a bail-out that RETURNS would, #230).\n` +
     `   SCOPE, and it falls GREEN: phase 2 tells an emptied body from a real one ONLY for a test whose OWN\n` +
     `   body dials — measured, ~47 of the live tests (Postgres + MultiDB), where an emptied body FLIPS to\n` +

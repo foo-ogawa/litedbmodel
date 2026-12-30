@@ -17,13 +17,10 @@ from litedbmodel_runtime.leaves import with_leaf_transport
 
 pytestmark = pytest.mark.skipif(os.environ.get("LITEDBMODEL_LIVEDB") != "1", reason="set LITEDBMODEL_LIVEDB=1 + docker up")
 
-DROP = ["DROP TABLE IF EXISTS tk_numbers", "DROP TYPE IF EXISTS tk_number", "DROP TABLE IF EXISTS tk_docs", "DROP TABLE IF EXISTS tk_tagged", "DROP TABLE IF EXISTS tk_items", "DROP TABLE IF EXISTS tk_codes", "DROP TYPE IF EXISTS tk_kind"]
+DROP = ["DROP TABLE IF EXISTS tk_docs", "DROP TABLE IF EXISTS tk_tagged", "DROP TABLE IF EXISTS tk_items", "DROP TABLE IF EXISTS tk_codes", "DROP TYPE IF EXISTS tk_kind"]
 SCHEMA = [
     *DROP,
     "CREATE TYPE tk_kind AS ENUM ('new', 'old')",
-    "CREATE TYPE tk_number AS ENUM ('7', '8')",
-    "CREATE TABLE tk_numbers (id INT PRIMARY KEY, kind tk_number, code CHAR(6), name VARCHAR(40), note TEXT)",
-    "INSERT INTO tk_numbers VALUES (1, '7', '7', '7', '7'), (2, '8', '7', '7', '7'), (3, '8', '8', '1e+21', '1.5e+21'), (4, '8', '8', '1e-7', '1.5e-7'), (5, '8', '8', '100000000000000000000', '0.000001'), (6, '8', '8', '0.1', '-0.1'), (7, '8', '8', '1', '0'), (8, '8', '8', '621984972275886.2', '9'), (9, '8', '8', '1.0', '0.0')",
     "CREATE TABLE tk_docs (id BIGINT PRIMARY KEY, doc JSONB)",
     "CREATE TABLE tk_tagged (id INT, tags TEXT[])",
     "INSERT INTO tk_tagged VALUES (1, ARRAY['a', 'b'])",
@@ -112,14 +109,3 @@ def test_a_statement_with_numbered_placeholders_takes_its_values_by_number(drive
     with_leaf_transport(driver, "postgres", lambda: text_keys.renumber("a", "n"))
     assert found("a", "n") == ["AB"]
     assert found("b", "y") == ["CD"]
-
-
-# @verifies FR-024-06
-def test_a_number_compared_with_a_text_is_sent_as_the_text_javascript_has_of_it(driver):
-    def ids(fn, *args):
-        return [r.id for r in with_leaf_transport(driver, "postgres", lambda: fn(*args))]
-
-    assert ids(text_keys.numbers_of, 7) == [1]
-    fractions = [(1e21, 1.5e21), (1e-7, 1.5e-7), (1e20, 1e-6), (0.1, -0.1), (1.0, 0.0), (621984972275886.25, 9.0)]
-    assert [ids(text_keys.fractions_of, name, note) for name, note in fractions] == [[3], [4], [5], [6], [7], [8]]
-    assert ids(text_keys.fractions_in, [name for name, _ in fractions]) == [3, 4, 5, 6, 7, 8]

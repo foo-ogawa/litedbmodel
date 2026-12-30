@@ -181,12 +181,12 @@ Verified by:
 
 ## COL-3 — One exact integer type
 
-An integer column of any width reads back as a `bigint`, without rounding, and a write to it takes a `bigint` or a `number`. On SQLite an integer of a column with no declared type, such as a `passthrough` column or a column of raw SQL, is a number when a number holds it, and otherwise its digits in a string. In Go, Python, PHP and Rust it is the 64-bit integer of GEN-12.
+An integer column of any width reads back as a `bigint`, without rounding, and a write to it takes a `bigint`, or a `number` that is an integer up to 2^53, which is the same integer. On SQLite an integer of a column with no declared type, such as a `passthrough` column or a column of raw SQL, is a number when a number holds it, and otherwise its digits in a string. In Go, Python, PHP and Rust it is the 64-bit integer of GEN-12.
 
 Applies to: ts · postgresql, mysql, sqlite
 
 - COL-3-01: A value beyond the safe range of a JavaScript number round-trips unchanged.
-- COL-3-02: A `Date` written to a date column and to a datetime column is stored in the form of each.
+- COL-3-02: A `Date` written to a datetime column is stored as its instant, and the text of a day in a date column as that day; a `Date` given for a date column fails.
 
 Verified by:
 
@@ -215,17 +215,28 @@ Verified by:
 
 ## COL-4 — The type check of a value
 
-A value of a write or a condition takes the declared type of its column, checked at compile time; an integer column also takes a `number`, and a column read as a string a `bigint`, written as its exact digits, and a `Date`, which a `datetime()` or a `date()` column writes in its form and any other refuses when it runs (COL-10). A value of another type, such as a number given to a `text()` column in a tuple or to the `sql` template, or 1 given to a `boolean()` column, is a compile error, also in a list of conditions or of values that mixes columns; a value typed `unknown` or `any` passes, so `as unknown` on a value lets it through. Conditions for a model that is not known yet are typed `CondsOf<typeof DBModel>`; conditions typed by a base class the application declares itself do not pass to `find`. In Go, Python, PHP and Rust the types of the arguments of a generated method have that part (GEN-11).
+A column takes the values of the type it is declared with, and any other value fails before the statement is sent, in a write and in a condition: nothing is converted for it. `text()` and `uuid()` take a text; `bigint()` a `bigint`, or a `number` that is an integer up to 2^53; `float()` a `number`, and an infinite one or `NaN` where the database has it; `decimal()` a text that writes a number, or a `bigint`; `boolean()` a boolean; `datetime()` a text or a `Date`; `date()` a text; `json()` what JSON has; `passthrough()` bytes or a text; and an array family a list of what its elements are. `null` is taken by each. A `json()` column is written and read, and not compared; an array is compared as a whole, or with a list of arrays, on PostgreSQL, and nowhere else; a boolean is not compared by order; and `LIKE` is of a `text()` column. A list of values, the ends of a `BETWEEN` and the keys of a write are checked one by one. The table is one constant, which `DBModel`, the generation of code and the comparison of two columns (REL-1, COND-5) read. The failure names the column, its family and the type given, and not the value. A value the caller converts (`dbCast()`, `dbUuid()`), SQL the caller writes (`dbRaw()`, `dbDynamic()`, `execute()`, `query()`), and a value that the text of a condition compares with no one column, such as `COUNT(*) > ?`, are the caller's, and are bound as they are. A name in such a text is a column of the model where it stands for one: in a subquery a name without a table is a column of what the subquery reads, and after a `::` stands a type; a value with a cast behind it (`?::bigint`) is one the caller converts. At compile time a value has the type its column reads; a column read as a string takes a `Date` and a `bigint` too, as the type of a property does not say which family declares it. A value typed `unknown` or `any` passes there. Conditions for a model that is not known yet are typed `CondsOf<typeof DBModel>`; conditions typed by a base class the application declares itself do not pass to `find`. In Go, Python, PHP and Rust the types of the arguments of a generated method have that part (GEN-11).
 
 Applies to: ts · postgresql, mysql, sqlite
 
 - COL-4-01: A value of another type than its column is a compile error, and a value typed `unknown` or `any` compiles.
+- COL-4-02: Every kind of value given to a column of every family, in a write, an equality, a list, a list of several columns, a comparison by order and a key, is taken or fails as the table has it, and one that fails sends no statement.
+- COL-4-03: An argument of a `@behavior` method whose type its column does not take fails the generation, with a message that names the column and the two types.
 
 Verified by:
 
 - `test/integration/WaysOfWriting.test.ts`
 - `test/unit/written-forms.ts`
 - `test/unit/decorators.test.ts`
+- `go/litedbmodel_runtime/statement_leaves_test.go`
+- `php/tests/StatementLeavesTest.php`
+- `python/tests/test_statement_leaves.py`
+- `rust/litedbmodel_runtime/src/leaves.rs`
+- `test/integration/JoinedColumns.test.ts`
+- `test/integration/LostValues.test.ts`
+- `test/integration/RelationKeys.test.ts`
+- `test/unit/ValueTypes.test.ts`
+- `test/scp/lower.test.ts`
 
 ## COL-5 — Column names and keys
 
@@ -246,7 +257,7 @@ Verified by:
 
 ## COL-6 — How written dates are serialized on PostgreSQL
 
-A `Date` written to a `datetime()` column is sent as an ISO 8601 UTC string, and to a `date()` column as a calendar date string. In Go, Python, PHP and Rust a time is given as its text (GEN-12), and is sent as it is.
+A `Date` written to a `datetime()` column is sent as an ISO 8601 UTC string. A `date()` column takes the text of a day, which `formatLocalDate` and `formatUTCDate` give of a `Date` (COL-7): which day a `Date` is in depends on the time zone, which the caller says. In Go, Python, PHP and Rust a time is given as its text (GEN-12), and is sent as it is.
 
 Applies to: ts · postgresql
 
@@ -269,6 +280,7 @@ Verified by:
 - `python/tests/test_statement_leaves.py`
 - `rust/litedbmodel_runtime/src/leaves.rs`
 - `test/unit/TypeCast.test.ts`
+- `test/integration/DateColumns.test.ts`
 
 ## COL-8 — Value forms independent of the database
 
@@ -367,11 +379,11 @@ Verified by:
 
 ## COL-10 — Values a column refuses before the statement is sent
 
-A `Date` or an object written to a `text()`, `uuid()` or `decimal()` column fails before it is sent, with a message that names the family to declare instead. An invalid `Date` (`new Date(NaN)`) given to `createMany` or `updateMany` for a `datetime()` or a `passthrough()` column fails before the statement is sent. `create` and `update` fail with it too, but on MySQL, where `update` writes `NULL`, and `create` where a middleware is registered. A `date()` column is written `NULL`. In Go, Python, PHP and Rust the type of the argument refuses it (GEN-11).
+A value its column does not take (COL-4) fails before it is sent, with a message that names the family of the column and what it takes. An invalid `Date` (`new Date(NaN)`) is one, whichever way it is written. In Go, Python, PHP and Rust the type of the argument refuses it (GEN-11).
 
 Applies to: ts · postgresql, mysql, sqlite
 
-- COL-10-01: A `createMany` and an `updateMany` with an invalid `Date` for a `datetime()` or a `passthrough()` column fail, and no row is written.
+- COL-10-01: An invalid `Date` for a `datetime()` column fails in `create`, `update`, `createMany` and `updateMany`, and no row is written.
 
 Verified by:
 
@@ -481,7 +493,7 @@ Verified by:
 
 ## COND-5 — Subquery conditions
 
-`inSubquery` and `notInSubquery` take key pairs `[[parentColumn, targetColumn], …]` and conditions on the target model, and test the parent key (a tuple for several pairs) against the keys the subquery selects. `exists` and `notExists` take conditions whose columns name the target table; `parentRef(column)` refers to a column of the outer row. When every condition of a subquery is left out by `SKIP`, it is the subquery without conditions, over the whole target table.
+`inSubquery` and `notInSubquery` take key pairs `[[parentColumn, targetColumn], …]` and conditions on the target model, and test the parent key (a tuple for several pairs) against the keys the subquery selects. `exists` and `notExists` take conditions whose columns name the target table; `parentRef(column)` refers to a column of the outer row. The two columns of a pair, and those that `parentRef` compares, are declared with the same family, as the keys of a relation are (REL-1); any other pair fails before the statement is sent. When every condition of a subquery is left out by `SKIP`, it is the subquery without conditions, over the whole target table.
 
 Applies to: ts, go, python, php, rust · postgresql, mysql, sqlite
 
@@ -651,7 +663,7 @@ Verified by:
 
 ## COND-12 — Condition values are bound like written values
 
-A value in a condition is converted for its column the same way as a written value, so a `Date` compared with a `timestamptz` column matches whatever the time zone of the process.
+A value in a condition is one its column takes (COL-4), and is bound the way it is written, so a `Date` compared with a `timestamptz` column matches whatever the time zone of the process.
 
 Applies to: ts, go, python, php, rust · postgresql, mysql, sqlite
 
@@ -659,7 +671,6 @@ Verified by:
 
 - `conformance/livedb-run.ts`
 - `test/integration/DatetimeTimezone.test.ts`
-- `test/integration/JoinedColumns.test.ts`
 - `test/integration/Postgres.test.ts`
 - `test/integration/WaysOfWriting.test.ts`
 - `test/scp/conformance-documented.test.ts`
@@ -682,7 +693,7 @@ Verified by:
 
 ## COND-14 — Dates in conditions written as text
 
-A `Date` bound to a condition written as text (`[`${User.created_at} > ?`, date]`) is compared at the same instant as it was written: when the text names exactly one declared column of the model, the value is converted as a written value of that column; otherwise it is sent as an ISO 8601 UTC string.
+A `Date` bound to a condition written as text (`[`${User.created_at} > ?`, date]`) is compared at the same instant as it was written: it is sent as a write to a `datetime()` column sends it. Where the text compares it with one declared column of the model, that column takes it or refuses it (COL-4): a `date()` column takes the text of a day. A `Date` the caller casts to a day (`dbCast(at, 'date')`) is its day in the time zone the program runs in.
 
 Applies to: ts, go, python, php, rust · postgresql, mysql, sqlite
 
@@ -713,6 +724,7 @@ Verified by:
 - `php/tests/ConnectionRoutingTest.php`
 - `php/tests/MysqlTlsLiveTest.php`
 - `php/tests/SlimRequestTest.php`
+- `python/tests/test_cleanup_failures.py`
 - `python/tests/test_connection_routing.py`
 - `python/tests/test_connection_routing_livedb.py`
 - `python/tests/test_mysql_tls_livedb.py`
@@ -1670,7 +1682,7 @@ Verified by:
 
 ## GEN-11 — Argument types of @behavior methods
 
-An integer argument of a `@behavior` method is declared `bigint`, an argument passed to `limit` or `offset` `Int`, and a decimal one `Float`; an argument declared `number` is an error when the code is generated. A generated function of Python and PHP takes an object argument as an instance of the generated class, and refuses a dict or a `\stdClass`. An argument has the declared type in the signature, and one of another type fails the type check of the language: it does not compile in TypeScript, Go and Rust, a type checker reports it in Python, and in PHP the call fails from a file with `strict_types` and static analysis reports it. The generated code of TypeScript, Python and PHP adds no other check of the type when it runs, and their documents say so.
+An integer argument of a `@behavior` method is declared `bigint`, an argument passed to `limit` or `offset` `Int`, and a decimal one `Float`; an argument declared `number` is an error when the code is generated. A generated function of Python and PHP takes an object argument as an instance of the generated class, and refuses a dict or a `\stdClass`. An argument has the declared type in the signature, and one of another type fails the type check of the language: it does not compile in TypeScript, Go and Rust, a type checker reports it in Python, and in PHP the call fails from a file with `strict_types` and static analysis reports it. An argument whose type its column does not take (COL-4) fails the generation, and a text given for a `decimal()` column that writes no number fails when it is given, in every language. The generated code of TypeScript, Python and PHP adds no other check of the type when it runs, and their documents say so.
 
 Applies to: ts, go, python, php, rust · postgresql, mysql, sqlite
 
@@ -2494,7 +2506,7 @@ Verified by:
 
 ## REL-1 — Relations read for all the parents together
 
-A relation is not a JOIN. For each relation edge, one SELECT, or two in the case of FR-001-06, reads the children of the whole parent page with the deduplicated parent keys bound together; there is no query per parent. A row read through a relation holds the columns `find` gives a row of its model, and no column of the library's own. A row belongs to the parent whose key has the same value; for texts written differently, the database is asked (FR-001-06), but for parents of a hasMany or hasOne whose own keys are held equal to each other, which a unique key does not allow: the rows go to the one written the same. In `DBModel` two `Date` keys are told apart to the millisecond, and two byte strings by their bytes. A key is one column or several, each declared `bigint`, `float`, `decimal`, `boolean`, `text`, `uuid`, `date` or `datetime`, or `passthrough()` with the type of what it holds: it is a key of bytes when that is `Uint8Array`. In generated code a relation of a `passthrough()` column whose type is `unknown` or `any` is not generated, nor is one of two columns whose values are of different types there, such as a `bigint` and a `text`; `DBModel` tells bytes by the value. Two keys are the same when the database holds the two columns equal, and a UUID held as text, as on MySQL and SQLite, that is written differently is asked for as a text is (FR-001-06). So where a column holds a decimal, a datetime or a UUID as text, as on SQLite, two ways to write one value are two keys, unless the collation of the column takes them for one. A key that is NULL has no related rows. A key that is a number of four bytes, a `FLOAT` of MySQL or a `REAL` of PostgreSQL, is searched for as the number it is read as. In a column of four bytes it finds its rows when four bytes hold that number exactly, as 1.5, and none otherwise, as 0.1. On MySQL, in TypeScript, Python and PHP, and in Go where the read of the parents binds no value, a key of more than six digits, such as 16777216, finds none either, as it is read rounded to six. Where one of the two columns has four bytes and the other eight, the rows are those the database finds for the numbers the keys are read as, and each goes to the parent whose key is read as the same number, or to none: a key of 0.1 in four bytes finds the rows of 0.1 in eight, which the database does not hold equal, and one in eight bytes finds none in four. Where the keys read together are one, the generated code may give it all the rows found.
+A relation is not a JOIN. For each relation edge, one SELECT, or two in the case of FR-001-06, reads the children of the whole parent page with the deduplicated parent keys bound together; there is no query per parent. A row read through a relation holds the columns `find` gives a row of its model, and no column of the library's own. A row belongs to the parent whose key has the same value; for texts written differently, the database is asked (FR-001-06), but for parents of a hasMany or hasOne whose own keys are held equal to each other, which a unique key does not allow: the rows go to the one written the same. In `DBModel` two `Date` keys are told apart to the millisecond, and two byte strings by their bytes. A key is one column or several, each declared `bigint`, `float`, `decimal`, `boolean`, `text`, `uuid`, `date` or `datetime`, or `passthrough()` with the type of what it holds: it is a key of bytes when that is `Uint8Array`. In generated code a relation of a `passthrough()` column whose type is `unknown` or `any` is not generated. The two columns are declared with the same family (COL-4): a relation of any other two fails, in generated code when it is generated and in `DBModel` when it is first read; `DBModel` tells bytes by the value. Two keys are the same when the database holds the two columns equal, and a UUID held as text, as on MySQL and SQLite, that is written differently is asked for as a text is (FR-001-06). So where a column holds a decimal, a datetime or a UUID as text, as on SQLite, two ways to write one value are two keys, unless the collation of the column takes them for one. A key that is NULL has no related rows. A key that is a number of four bytes, a `FLOAT` of MySQL or a `REAL` of PostgreSQL, is searched for as the number it is read as. In a column of four bytes it finds its rows when four bytes hold that number exactly, as 1.5, and none otherwise, as 0.1. On MySQL, in TypeScript, Python and PHP, and in Go where the read of the parents binds no value, a key of more than six digits, such as 16777216, finds none either, as it is read rounded to six. Where one of the two columns has four bytes and the other eight, the rows are those the database finds for the numbers the keys are read as, and each goes to the parent whose key is read as the same number, or to none: a key of 0.1 in four bytes finds the rows of 0.1 in eight, which the database does not hold equal, and one in eight bytes finds none in four. Where the keys read together are one, the generated code may give it all the rows found.
 
 Applies to: ts, go, python, php, rust · postgresql, mysql, sqlite
 

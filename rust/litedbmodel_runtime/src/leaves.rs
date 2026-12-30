@@ -1096,6 +1096,36 @@ pub fn fraction_key_of(text: &str) -> String {
     .concat()
 }
 
+/// The `numeral` leaf: `text`, given for a DECIMAL column, as it is. One that writes no number fails: MySQL and SQLite would
+/// take it for another value.
+// @implements COL-4, GEN-11
+pub fn numeral(text: &str) -> Result<String, BehaviorError> {
+    if is_numeral(text) {
+        return Ok(text.to_string());
+    }
+    Err(BehaviorError::new(
+        "BAD_NUMERAL",
+        "litedbmodel numeral: expected a text that writes a number, got another text",
+    ))
+}
+
+/// `[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?`
+// @implements COL-4
+fn is_numeral(text: &str) -> bool {
+    let unsigned = |t: &'_ str| t.strip_prefix(['+', '-']).unwrap_or(t).to_string();
+    let digits = |t: &str| t.bytes().all(|b| b.is_ascii_digit());
+    let rest = unsigned(text);
+    let (number, exponent) = match rest.split_once(['e', 'E']) {
+        Some((number, exponent)) => (number, Some(unsigned(exponent))),
+        None => (rest.as_str(), None),
+    };
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+    digits(whole)
+        && digits(fraction)
+        && !(whole.is_empty() && fraction.is_empty())
+        && exponent.is_none_or(|e| !e.is_empty() && digits(&e))
+}
+
 /// The `hexText` leaf: the bytes of a base64 text, in hex.
 // @implements GEN-12-5
 pub fn hex_text(base64: &str) -> Result<String, BehaviorError> {
@@ -2837,5 +2867,21 @@ mod tests {
         );
         assert_eq!(like_text("x", false, true).unwrap(), "x%");
         assert_eq!(like_text("x", false, false).unwrap(), "x");
+    }
+
+    // A text for a DECIMAL column that writes no number fails, and one that does stays as it is.
+    // @verifies COL-4-02
+    #[test]
+    fn numeral_takes_a_text_that_writes_a_number() {
+        let long = "123456789012345678901234567890.5";
+        for text in ["0", "-1", "+1.50", "1.", ".5", "1e3", "-1.5E-7", long] {
+            assert_eq!(numeral(text).unwrap(), text);
+        }
+        for text in [
+            "", " 1", "1 ", "1\n", "a", ".", "-", "e3", "1e", "1e+", "1.2.3", "1,5", "+-1", "0x10",
+            "NaN", "Infinity", "\u{0661}",
+        ] {
+            assert_eq!(numeral(text).unwrap_err().code, "BAD_NUMERAL", "{text:?}");
+        }
     }
 }

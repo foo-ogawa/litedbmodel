@@ -1,10 +1,10 @@
 // The `#region <symbol>` blocks are shown on the API page of that symbol (`npm run docs:check`).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DBModel, closeAllPools, model, column } from 'litedbmodel';
+import { DBModel, closeAllPools, formatLocalDate, model, column } from 'litedbmodel';
 import { mysqlConfig, pgConfig, sqliteConfig } from '../helpers/setup';
 
 // #region model date-columns
-// Declare a date-only column with date() and a point in time with datetime(); both read back as strings
+// Declare a date-only column with date(), which takes the text of a day, and a point in time with datetime(); both read back as strings
 @model('example_events')
 class EventModel extends DBModel {
   @column.bigint({ primaryKey: true }) id?: bigint;
@@ -14,7 +14,7 @@ class EventModel extends DBModel {
 const Event = EventModel.asModel();
 
 async function save(createdAt: Date, heldOn: Date) {
-  await DBModel.transaction(() => Event.create([[Event.id, 1n], [Event.created_at, createdAt], [Event.held_on, heldOn]]));
+  await DBModel.transaction(() => Event.create([[Event.id, 1n], [Event.created_at, createdAt], [Event.held_on, formatLocalDate(heldOn)]]));
   const [event] = await Event.find([[Event.id, 1n]]);
   return event!;
 }
@@ -35,7 +35,7 @@ describe.each(dialects)('API examples: dates on %s', (_, config, columns) => {
   });
   afterAll(() => closeAllPools());
 
-  it('writes a Date and reads strings back', async () => {
+  it('writes a day and a point in time, and reads strings back', async () => {
     const createdAt = new Date('2024-06-15T10:30:00.000Z');
     const event = await save(createdAt, new Date(2024, 5, 15));
     expect(event.held_on).toBe('2024-06-15');

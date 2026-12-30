@@ -160,8 +160,6 @@ type (
 	LotNotesEitherConfLotNote          = models.LotNotesEitherConfLotNote
 	LotNotesEitherNotConfLotNote       = models.LotNotesEitherNotConfLotNote
 	ConfLabel                          = models.ConfLabel
-	LabelsOfFractionConfLabel          = models.LabelsOfFractionConfLabel
-	LabelsOfFlagConfLabel              = models.LabelsOfFlagConfLabel
 )
 
 func init() {

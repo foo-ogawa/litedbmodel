@@ -1505,21 +1505,24 @@ def _duplicates(conn: Any, xform, of: Sequence[Any], ask: str) -> Tuple[List[int
 def _conn_select(conn: Any, sql: str, params: Sequence[Any], binary: Sequence[str] = ()) -> WireRows:
     """Run one already-transformed row-returning statement on ``conn`` and read its rows (``binary``: :func:`_fetch_all`)."""
     cur = conn.cursor()
-    cur.execute(sql, sql.values(params) if isinstance(sql, _NumberedText) else tuple(params))
-    rows = _fetch_all(cur, binary)
-    cur.close()
-    return rows
+    try:
+        cur.execute(sql, sql.values(params) if isinstance(sql, _NumberedText) else tuple(params))
+        return _fetch_all(cur, binary)
+    finally:
+        cur.close()
 
 
 # @implements CONF-1, RAW-2-2
 def _conn_run(conn: Any, sql: str, params: Sequence[Any], xform) -> RunInfo:
     """Run a non-returning write on ``conn`` and report the affected summary."""
     cur = conn.cursor()
-    text = xform(sql)
-    cur.execute(text, text.values(params) if isinstance(text, _NumberedText) else tuple(params))
-    changes = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
-    last = cur.lastrowid if getattr(cur, "lastrowid", None) is not None else 0
-    cur.close()
+    try:
+        text = xform(sql)
+        cur.execute(text, text.values(params) if isinstance(text, _NumberedText) else tuple(params))
+        changes = cur.rowcount if cur.rowcount is not None and cur.rowcount >= 0 else 0
+        last = cur.lastrowid if getattr(cur, "lastrowid", None) is not None else 0
+    finally:
+        cur.close()
     # PyMySQL reads MySQL's insert id unsigned; it is a signed 64-bit integer.
     return RunInfo(changes, last - (1 << 64) if last >= 1 << 63 else last)
 

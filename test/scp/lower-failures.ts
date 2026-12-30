@@ -468,3 +468,44 @@ export class NamedByText {
     return await Post.find([['id', dbIn(ids)]] as never);
   }
 }
+
+@model('dated') class DatedModel extends DBModel { @column.bigint({ primaryKey: true }) id?: bigint; @column.bigint() n?: bigint; @column.bigint() date?: bigint; }
+const Dated = DatedModel as typeof DatedModel & ColumnsOf<DatedModel>;
+
+/** Names of the columns of the model that stand for something else: a column of another table, a type. */
+export class NamesOfOthers {
+  @behavior static async inner(text: string) {
+    return await Dated.find([['id IN (SELECT user_id FROM orders WHERE n = ?)', text]]);
+  }
+
+  @behavior static async ofType(day: string) {
+    return await Dated.find([['at::date = ?', day]]);
+  }
+
+  @behavior static async cast(digits: string) {
+    return await Dated.find([['n = ?::bigint', digits]]);
+  }
+}
+
+/** A value of another type than its column, for everything that is done with one. */
+export class OtherTypes {
+  @behavior static async equal(n: bigint) {
+    return await Post.find([sql`${Post.title} = ${n}`]);
+  }
+
+  @behavior static async list(ns: bigint[]) {
+    return await Post.find([[sql`${Post.title} IN (?)`, ns]] as never);
+  }
+
+  @behavior static async keyed(id: bigint, flag: boolean) {
+    return await Post.find([[[Post.id, Post.title], [[id, flag]]]] as never);
+  }
+
+  @behavior static async ordered(from: Float) {
+    return await Post.find([sql`${Post.id} > ${from}`] as never);
+  }
+
+  @behavior static async create(at: Date) {
+    await Post.create([[Post.title, at]]);
+  }
+}

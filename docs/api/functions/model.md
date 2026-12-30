@@ -66,7 +66,7 @@ Defined in: [decorators.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/s
 ## Examples
 
 ```ts
-// Declare a date-only column with date() and a point in time with datetime(); both read back as strings
+// Declare a date-only column with date(), which takes the text of a day, and a point in time with datetime(); both read back as strings
 @model('example_events')
 class EventModel extends DBModel {
   @column.bigint({ primaryKey: true }) id?: bigint;
@@ -76,7 +76,7 @@ class EventModel extends DBModel {
 const Event = EventModel.asModel();
 
 async function save(createdAt: Date, heldOn: Date) {
-  await DBModel.transaction(() => Event.create([[Event.id, 1n], [Event.created_at, createdAt], [Event.held_on, heldOn]]));
+  await DBModel.transaction(() => Event.create([[Event.id, 1n], [Event.created_at, createdAt], [Event.held_on, formatLocalDate(heldOn)]]));
   const [event] = await Event.find([[Event.id, 1n]]);
   return event!;
 }

@@ -695,6 +695,7 @@ IsolationSerializable — the strongest level; concurrent txs serialize (PG rais
 - [FractionKey](functions/FractionKey.md)
 - [FractionKeyOf](functions/FractionKeyOf.md)
 - [HexText](functions/HexText.md)
+- [Numeral](functions/Numeral.md)
 - [LikeText](functions/LikeText.md)
 - [OpenPostgres](functions/OpenPostgres.md)
 - [OpenMysql](functions/OpenMysql.md)

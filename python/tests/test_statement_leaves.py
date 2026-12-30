@@ -23,6 +23,7 @@ from litedbmodel_runtime.leaves import (
     like_text,
     page_count,
     now,
+    numeral,
     one,
     run_sql,
     with_leaf_transport,
@@ -224,3 +225,16 @@ def test_a_list_is_a_json_text_only_where_the_statement_reads_a_list(sql):
     with pytest.raises(sqlite3.Error):
         found(sql, [["b"]])
     assert found("SELECT id FROM t WHERE s <> ? AND s IN (SELECT +value FROM json_each(?))", ["x", ["b"]]) == [1]
+
+
+# @verifies COL-4-02
+@pytest.mark.parametrize("text", ["0", "-1", "+1.50", "1.", ".5", "1e3", "-1.5E-7", "123456789012345678901234567890.5"])
+def test_numeral_leaves_a_text_that_writes_a_number_as_it_is(text):
+    assert numeral(text) == text
+
+
+# @verifies COL-4-02
+@pytest.mark.parametrize("text", ["", " 1", "1 ", "1\n", "a", ".", "-", "e3", "1e", "1e+", "1.2.3", "1,5", "+-1", "0x10", "NaN", "Infinity", "١"])
+def test_numeral_fails_a_text_that_writes_no_number(text):
+    with pytest.raises(ValueError, match="expected a text that writes a number"):
+        numeral(text)

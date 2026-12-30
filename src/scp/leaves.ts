@@ -54,6 +54,7 @@ import type { KeyRead, MysqlKeys } from './makesql/mysql-returning';
 import { renderPlaceholders, type Dialect } from './makesql/handler';
 import { pageCountText } from './makesql/compile-select';
 import { ABSENT, assertOneValue, DECIMAL_MARK, encodeJsonArrayParam, encodeJsonDocument, writeScales } from './makesql/json-array';
+import { isNumeral } from '../value-types';
 import { laidOut } from './makesql/value-lists';
 import { childrenOf, distinctKeys, fractionKey, tupleOf, keysToMatch, withEqualKeys, type PairKey } from './grouping';
 import { formatLocalDate, formatLocalDateTime, formatUTCDate, jsonIntegerList, pgArrayElements } from '../TypeCast';
@@ -413,6 +414,13 @@ export function hexText(base64: string | Uint8Array): string {
   return bytes.toString('hex');
 }
 
+/** `text`, given for a DECIMAL column, as it is; one that writes no number fails: MySQL and SQLite would take it for another value. */
+// @implements COL-4, GEN-11
+export function numeral(text: string): string {
+  if (!isNumeral(text)) throw new Error('litedbmodel numeral: expected a text that writes a number, got another text');
+  return text;
+}
+
 /** A number as JavaScript writes it. */
 // @implements COND-12, GEN-4
 export function numberText(value: number): string {
@@ -452,7 +460,7 @@ const valueLeaves = (dialect: Dialect) => ({
   tuples: (keys: readonly PairKey[]): string => encodeJsonArrayParam(dialect, keys.map(tupleOf)),
   firsts: (keys: readonly PairKey[]): unknown[] => keys.map((key) => key.a),
   seconds: (keys: readonly PairKey[]): unknown[] => keys.map((key) => key.b),
-  attach, attachOne, first, one, present, concat, batches, now, dateText, likeText, hexText, numberText, fractionKey, keysToMatch, withEqualKeys, pageCount, jsonText,
+  attach, attachOne, first, one, present, concat, batches, now, dateText, likeText, hexText, numeral, numberText, fractionKey, keysToMatch, withEqualKeys, pageCount, jsonText,
 });
 
 /**

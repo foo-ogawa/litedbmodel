@@ -65,13 +65,6 @@ describe.each(DIALECTS)('%s', (dialect) => {
     await Middleware.run(async () => {
       for (const [name, write] of Object.entries(writes(of, value))) {
         const done = DBModel.transaction(write, { retryOnError: false });
-        // The published version writes NULL here, and so does this one.
-        if (dialect === 'mysql' && of !== 'i' && name === 'update') {
-          await done;
-          expect((await rows())[0], name).toEqual([1, 1.5, 7, 1]);
-          await DBModel.execute("UPDATE lv_items SET d = '2024-01-02 03:04:05', p = '2024-01-02 03:04:05' WHERE id = 1");
-          continue;
-        }
         await expect(done, name).rejects.toThrow();
         expect(await rows(), name).toEqual(before);
       }
@@ -128,36 +121,28 @@ describe.each(DIALECTS)('%s', (dialect) => {
 });
 
 // @verifies SQL-2, COL-3
-describe('a list of a time that is none, on mysql', () => {
-  beforeAll(() => DBModel.setConfig(CONFIG.mysql));
+describe.each(DIALECTS)('a time that is none, on %s', (dialect) => {
+  beforeAll(() => DBModel.setConfig(CONFIG[dialect]));
   afterAll(async () => {
     await Middleware.run(() => DBModel.execute('DROP TABLE lv_items'));
     await closeAllPools();
   });
 
-  // The published version writes NULL here; `create()` with no middleware fails.
-  it('is written as NULL by an INSERT of one\'s own and under a middleware, as the published version does', async () => {
+  // @verifies COL-10-01
+  it('is no value of a condition, alone and in a list, and none of a write under a middleware', async () => {
     await Middleware.run(async () => {
       await DBModel.execute('DROP TABLE IF EXISTS lv_items');
-      await DBModel.execute('CREATE TABLE lv_items (id BIGINT PRIMARY KEY, d DATETIME(3))');
-      await DBModel.transaction(() => DBModel.execute('INSERT INTO lv_items (id, d) VALUES (?, ?)', [1n, new Date(NaN)]));
+      await DBModel.execute(`CREATE TABLE lv_items (id BIGINT PRIMARY KEY, d ${dialect === 'mysql' ? 'DATETIME(3)' : 'TIMESTAMP'})`);
+      const none = new Date(NaN);
+      const refused = "an invalid Date is no value of a column declared @column.datetime()";
+      for (const value of [none, [none, new Date(0)]]) await expect(Item.find([[Item.d, value as never]])).rejects.toThrow(refused);
       const off = DBModel.use(DBModel.createMiddleware({ execute: async (next, sql, params) => next(sql, params) }));
       try {
-        await DBModel.transaction(() => Item.create([[Item.id, 2n], [Item.d, new Date(NaN)]]));
+        await expect(DBModel.transaction(() => Item.create([[Item.id, 2n], [Item.d, none]]), { retryOnError: false })).rejects.toThrow(refused);
       } finally {
         off();
       }
-      expect((await DBModel.execute('SELECT id FROM lv_items WHERE d IS NULL ORDER BY id')).rows.map((r) => Number(r.id))).toEqual([1, 2]);
-    });
-  });
-
-  it('finds the rows of the other times, as the published version does', async () => {
-    await Middleware.run(async () => {
-      await DBModel.execute('DROP TABLE IF EXISTS lv_items');
-      await DBModel.execute('CREATE TABLE lv_items (id BIGINT PRIMARY KEY, d DATETIME(3))');
-      await DBModel.execute("INSERT INTO lv_items VALUES (1, '2024-01-02 03:04:05')");
-      const found = await Item.find([[Item.d, [new Date(NaN), new Date(2024, 0, 2, 3, 4, 5)] as never]]);
-      expect(found.map((r) => r.id)).toEqual([1n]);
+      expect((await DBModel.execute('SELECT id FROM lv_items')).rows).toEqual([]);
     });
   });
 });
@@ -190,20 +175,14 @@ describe('a key tuple with a list, on sqlite', () => {
     await closeAllPools();
   });
 
-  it('finds, counts and updates the rows, as the published version does', async () => {
+  // @verifies COL-4-02
+  it('fails: a column of lists is no part of a key', async () => {
     await Middleware.run(async () => {
       await DBModel.execute('DROP TABLE IF EXISTS lv_items');
       await DBModel.execute('CREATE TABLE lv_items (id INTEGER PRIMARY KEY, s TEXT, j TEXT)');
-      await DBModel.transaction(() => Listed.createMany([
-        [[Listed.id, 1n], [Listed.s, ['x', 'y']], [Listed.j, [1, 2]]],
-        [[Listed.id, 2n], [Listed.s, []], [Listed.j, []]],
-      ]));
-      const tuples: [bigint, string[]][] = [[1n, ['x', 'y']], [2n, []]];
-      expect((await Listed.find([[[Listed.id, Listed.s], tuples]], { order: Listed.id.asc() })).map((r) => r.id)).toEqual([1n, 2n]);
-      expect(await Listed.count([[[Listed.id, Listed.s], tuples]])).toBe(2);
-      expect((await Listed.find([[[Listed.id, Listed.j], [[1n, [1, 2]], [2n, []]]]])).map((r) => r.id)).toEqual([2n]);
-      await DBModel.transaction(() => Listed.update([[[Listed.id, Listed.s], tuples]], [[Listed.j, [0]]]));
-      expect((await Listed.find([], { order: Listed.id.asc() })).map((r) => r.j)).toEqual([[0], [0]]);
+      for (const [c, name] of [[Listed.s, 's'], [Listed.j, 'j']] as const) {
+        await expect(Listed.find([[[Listed.id, c], [[1n, []]]]] as never)).rejects.toThrow(`cannot be compared in a list of several columns (in '${name}')`);
+      }
     });
   });
 });

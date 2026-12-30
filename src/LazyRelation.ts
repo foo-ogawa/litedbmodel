@@ -36,7 +36,8 @@ import { DBModel } from './DBModel';
 import { type ConditionObject, mergeConditions } from './DBConditions';
 import { dbTupleIn } from './DBValues';
 import type { SelectOptions } from './types';
-import { getSqlCastMap, type RelationType } from './decorators';
+import { declaredOf, getSqlCastMap, type RelationType } from './decorators';
+import { checkKeys } from './value-types';
 import { keyIdentity, dedupeKeys, distinctKeys, inForms, type KeyForm, keyForm, type KeyIdentity, keysToMatch, withEqualKeys } from './scp/grouping';
 import { inferPgType, pgAnyOf } from './drivers/pg-array-param';
 import { tableOf } from './drivers/types';
@@ -207,8 +208,10 @@ export class LazyRelationContext {
     let forms = this.formsOf.get(name);
     if (forms === undefined) {
       const [source, target] = [getSqlCastMap(this.sourceClass), getSqlCastMap(config.targetClass)];
+      const sourceKeys = config.sourceKeys ?? [config.sourceKey!];
       const targetKeys = config.targetKeys ?? [config.targetKey!];
-      forms = (config.sourceKeys ?? [config.sourceKey!]).map((key, i) => keyForm(config.targetClass.getDriverType(), source.get(key), target.get(targetKeys[i])));
+      sourceKeys.forEach((key, i) => checkKeys(declaredOf(this.sourceClass, key), declaredOf(config.targetClass, targetKeys[i])));
+      forms = sourceKeys.map((key, i) => keyForm(config.targetClass.getDriverType(), source.get(key), target.get(targetKeys[i])));
       this.formsOf.set(name, forms);
     }
     return forms;

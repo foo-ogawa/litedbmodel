@@ -289,22 +289,10 @@ describe.skipIf(skipIntegrationTests)('keys on PostgreSQL', () => {
     expect(await rows()).toEqual([{ code: 'e  ', note: 'g  ' }, { code: 'f ', note: 'h ' }]);
   });
 
-  it('updateMany() takes a JSONB or an array column as the key', async () => {
-    const titles = async () => (await Keyed.find([], { order: Keyed.title.asc() })).map((r) => r.title);
-    await DBModel.transaction(async () => {
-      await Keyed.updateMany([
-        [[Keyed.data, { k: 1 }], [Keyed.title, 'x1']],
-        [[Keyed.data, { k: 2 }], [Keyed.title, 'y1']],
-      ], { keyColumns: Keyed.data });
-    });
-    expect(await titles()).toEqual(['x1', 'y1']);
-    await DBModel.transaction(async () => {
-      await Keyed.updateMany([
-        [[Keyed.tags, ['a', 'b']], [Keyed.title, 'x2']],
-        [[Keyed.tags, ['c']], [Keyed.title, 'y2']],
-      ], { keyColumns: Keyed.tags });
-    });
-    expect(await titles()).toEqual(['x2', 'y2']);
+  it('updateMany() takes no JSON and no array column as the key', async () => {
+    const write = (key: unknown, value: unknown) => DBModel.transaction(() => Keyed.updateMany([[[key, value], [Keyed.title, 'x']]] as never, { keyColumns: key as never }));
+    await expect(write(Keyed.data, { k: 1 })).rejects.toThrow("a column declared @column.json() cannot be used as a key (in 'data')");
+    await expect(write(Keyed.tags, ['a', 'b'])).rejects.toThrow("a column declared @column.stringArray() cannot be used as a key (in 'tags')");
   });
 });
 
@@ -391,24 +379,21 @@ class TextOwnedModel extends DBModel {
 }
 const TextOwned = TextOwnedModel as typeof TextOwnedModel & ColumnsOf<TextOwnedModel>;
 
-// PostgreSQL does not compare a text column with a number, as the published version does not.
-// @verifies REL-1, SQL-2
+// @verifies REL-1, COL-4-02
 describe.skipIf(skipIntegrationTests)('a relation from a number key to a text column', () => {
-  for (const dialect of ['sqlite', 'mysql'] as const) {
-    it(dialect, async () => {
-      DBModel.setConfig(CONFIGS[dialect]);
-      await dropTables(`${T}_owned`, `${T}_owner`);
-      await DBModel.execute(`CREATE TABLE ${T}_owner (id INT PRIMARY KEY)`);
-      await DBModel.execute(`CREATE TABLE ${T}_owned (id INT PRIMARY KEY, owner VARCHAR(20))`);
-      await DBModel.execute(`INSERT INTO ${T}_owner VALUES (1), (2)`);
-      await DBModel.execute(`INSERT INTO ${T}_owned VALUES (10, '1'), (11, '2'), (12, '1')`);
-      const owners = await NumberOwner.find([], { order: NumberOwner.id.asc() });
-      expect(await Promise.all(owners.map(async (o) => (await o.owned).map((c) => c.id)))).toEqual([[10n, 12n], [11n]]);
-      expect(await Promise.all(owners.map(async (o) => (await o.firstOwned).map((c) => c.id)))).toEqual([[10n], [11n]]);
-      await dropTables(`${T}_owned`, `${T}_owner`);
-      await closeAllPools();
-    });
-  }
+  it.each(['sqlite', 'mysql', 'postgres'] as const)('fails on %s, and reads no row of another type', async (dialect) => {
+    DBModel.setConfig(CONFIGS[dialect]);
+    await dropTables(`${T}_owned`, `${T}_owner`);
+    await DBModel.execute(`CREATE TABLE ${T}_owner (id INT PRIMARY KEY)`);
+    await DBModel.execute(`CREATE TABLE ${T}_owned (id INT PRIMARY KEY, owner VARCHAR(20))`);
+    await DBModel.execute(`INSERT INTO ${T}_owner VALUES (1)`);
+    const [owner] = await NumberOwner.find([]);
+    for (const read of [() => owner.owned, () => owner.firstOwned]) {
+      await expect(read()).rejects.toThrow("'id' is declared @column.bigint() and 'owner' @column.text(): columns compared with each other are declared alike");
+    }
+    await dropTables(`${T}_owned`, `${T}_owner`);
+    await closeAllPools();
+  });
 });
 
 @model(`${T}_word_owner`)

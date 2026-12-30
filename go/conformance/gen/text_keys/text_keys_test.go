@@ -27,12 +27,9 @@ func TestTextColumnsAreKeysAndValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	drop := []string{"DROP TABLE IF EXISTS tk_numbers", "DROP TYPE IF EXISTS tk_number", "DROP TABLE IF EXISTS tk_docs", "DROP TABLE IF EXISTS tk_tagged", "DROP TABLE IF EXISTS tk_items", "DROP TABLE IF EXISTS tk_codes", "DROP TYPE IF EXISTS tk_kind"}
+	drop := []string{"DROP TABLE IF EXISTS tk_docs", "DROP TABLE IF EXISTS tk_tagged", "DROP TABLE IF EXISTS tk_items", "DROP TABLE IF EXISTS tk_codes", "DROP TYPE IF EXISTS tk_kind"}
 	t.Cleanup(func() { run(t, db, drop...); _ = db.Close() })
 	run(t, db, append(drop,
-		"CREATE TYPE tk_number AS ENUM ('7', '8')",
-		"CREATE TABLE tk_numbers (id INT PRIMARY KEY, kind tk_number, code CHAR(6), name VARCHAR(40), note TEXT)",
-		"INSERT INTO tk_numbers VALUES (1, '7', '7', '7', '7'), (2, '8', '7', '7', '7'), (3, '8', '8', '1e+21', '1.5e+21'), (4, '8', '8', '1e-7', '1.5e-7'), (5, '8', '8', '100000000000000000000', '0.000001'), (6, '8', '8', '0.1', '-0.1'), (7, '8', '8', '1', '0'), (8, '8', '8', '621984972275886.2', '9'), (9, '8', '8', '1.0', '0.0')",
 		"CREATE TYPE tk_kind AS ENUM ('new', 'old')",
 		"CREATE TABLE tk_docs (id BIGINT PRIMARY KEY, doc JSONB)",
 		"CREATE TABLE tk_tagged (id INT, tags TEXT[])",
@@ -171,26 +168,6 @@ func TestTextColumnsAreKeysAndValues(t *testing.T) {
 			if len(rows) != find.want {
 				t.Errorf("Numbered(%q, %q) = %+v, want %d", find.name, find.note, rows, find.want)
 			}
-		}
-
-		// A number compared with a text is sent as the text JavaScript has of it.
-		numbers := func(rows []Number, err error) string {
-			of := []int64{}
-			for _, r := range rows {
-				of = append(of, r.Id)
-			}
-			return fmt.Sprint(of, err)
-		}
-		if got := numbers(NumbersOf(ctx, 7)); got != "[1] <nil>" {
-			t.Errorf("NumbersOf(7) = %s", got)
-		}
-		for i, of := range [][2]float64{{1e21, 1.5e21}, {1e-7, 1.5e-7}, {1e20, 1e-6}, {0.1, -0.1}, {1, 0}, {621984972275886.25, 9}} {
-			if got, want := numbers(FractionsOf(ctx, of[0], of[1])), fmt.Sprintf("[%d] <nil>", i+3); got != want {
-				t.Errorf("FractionsOf(%v) = %s, want %s", of, got, want)
-			}
-		}
-		if got := numbers(FractionsIn(ctx, []float64{1e21, 1e-7, 1e20, 0.1, 1, 621984972275886.25})); got != "[3 4 5 6 7 8] <nil>" {
-			t.Errorf("FractionsIn = %s", got)
 		}
 		return nil
 	})

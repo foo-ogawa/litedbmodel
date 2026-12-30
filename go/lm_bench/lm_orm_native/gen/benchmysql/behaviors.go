@@ -9,23 +9,52 @@ import (
 	models "github.com/foo-ogawa/litedbmodel/go/v2/lm_bench/lm_orm_native/gen/benchmysql/models"
 )
 
-var ExpectedSpecVersions = map[string]int64{"behavior": 6, "expression": 2, "plan": 1}
+var ExpectedSpecVersions = map[string]int64{
+	"behavior":   6,
+	"expression": 2,
+	"plan":       1,
+}
 
 // 生成したメソッド本体。
 
 type BehaviorError = wire.BehaviorError
 type ErrorDetail = wire.ErrorDetail
 
-func bcJSONMismatch(model, field, expected, actual, raw string, external bool) *BehaviorError {
-	message := field + ": expected " + expected + ", got " + actual
-	if external && expected == "int" && actual == "number" {
-		message = field + ": expected int, got a number outside ±(2^53-1) or with a fraction"
+func bcJSONMissing(model, field, expected string) *BehaviorError {
+	return &BehaviorError{
+		Code:    "MISSING_PROP",
+		Message: model + ": " + field + ": required field is absent",
+		Detail: &ErrorDetail{
+			Kind:         "missingField",
+			Model:        model,
+			Field:        field,
+			ExpectedType: expected,
+		},
 	}
-	return &BehaviorError{Code: "TYPE_MISMATCH", Message: model + ": " + message, Detail: &ErrorDetail{Kind: "typeMismatch", Model: model, Field: field, ExpectedType: expected, ActualWireType: actual, RawValue: raw}}
+}
+
+func bcJSONMismatch(model, field, expected, actual, raw string) *BehaviorError {
+	message := field + ": expected " + expected + ", got " + actual
+	return &BehaviorError{
+		Code:    "TYPE_MISMATCH",
+		Message: model + ": " + message,
+		Detail: &ErrorDetail{
+			Kind:           "typeMismatch",
+			Model:          model,
+			Field:          field,
+			ExpectedType:   expected,
+			ActualWireType: actual,
+			RawValue:       raw,
+		},
+	}
 }
 
 func bcOpFailed(cause error) *BehaviorError {
-	failure := &BehaviorError{Code: "OP_FAILED", Message: cause.Error(), Cause: cause}
+	failure := &BehaviorError{
+		Code:    "OP_FAILED",
+		Message: cause.Error(),
+		Cause:   cause,
+	}
 	var original *BehaviorError
 	if errors.As(cause, &original) {
 		failure.Detail = original.Detail
@@ -44,16 +73,6 @@ var _ = func(v models.User) struct {
 		Name  *string
 	}{v.Email, v.Id, v.Name}
 }
-
-type F__ExecOptions = litedbmodel_runtime.F__ExecOptions
-
-type F__CastColumns = litedbmodel_runtime.F__CastColumns
-
-type F__CapGuard = litedbmodel_runtime.F__CapGuard
-
-type F__StatementPart = litedbmodel_runtime.F__StatementPart
-
-type F__PartItem = litedbmodel_runtime.F__PartItem
 
 var _ = func(v models.Post) struct {
 	Author_id  *int64
@@ -151,32 +170,65 @@ type UserName struct {
 }
 
 func bcParam_NewUser(v NewUser) litedbmodel_runtime.BCParamObject {
-	return litedbmodel_runtime.BCParamObject{{Name: "email", Value: v.Email}, {Name: "name", Value: v.Name}}
+	return litedbmodel_runtime.BCParamObject{
+		{
+			Name:  "email",
+			Value: v.Email,
+		},
+		{
+			Name:  "name",
+			Value: v.Name,
+		},
+	}
 }
 
 func bcParam_UserName(v UserName) litedbmodel_runtime.BCParamObject {
-	return litedbmodel_runtime.BCParamObject{{Name: "id", Value: v.Id}, {Name: "name", Value: v.Name}}
+	return litedbmodel_runtime.BCParamObject{
+		{
+			Name:  "id",
+			Value: v.Id,
+		},
+		{
+			Name:  "name",
+			Value: v.Name,
+		},
+	}
 }
 
 type bcReadFailure struct{ *BehaviorError }
 
-var bcRead0Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "email", Kind: "string", Nullable: true}, {Name: "name", Kind: "string", Nullable: true}}
+var bcRead_models_UserFields = []litedbmodel_runtime.Field{
+	{
+		Name: "id",
+		Kind: "int",
+	},
+	{
+		Name:     "email",
+		Kind:     "string",
+		Nullable: true,
+	},
+	{
+		Name:     "name",
+		Kind:     "string",
+		Nullable: true,
+	},
+}
 
-func bcRead0(r *litedbmodel_runtime.Reader) (models.User, error) {
+func bcRead_models_User(r *litedbmodel_runtime.Reader) (models.User, error) {
 	var out models.User
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "User: id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "User", Field: "id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("User", "id", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("User", "id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("User", "id", "int", actual, raw)}
 	}
 	out.Id = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("User", "email", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("User", "email", "string", actual, raw)}
 	}
 	if s1 == litedbmodel_runtime.Value {
 		x1 := v1
@@ -185,7 +237,7 @@ func bcRead0(r *litedbmodel_runtime.Reader) (models.User, error) {
 	v2, s2 := r.Text(2)
 	if s2 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("User", "name", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("User", "name", "string", actual, raw)}
 	}
 	if s2 == litedbmodel_runtime.Value {
 		x2 := v2
@@ -194,23 +246,53 @@ func bcRead0(r *litedbmodel_runtime.Reader) (models.User, error) {
 	return out, nil
 }
 
-var bcRead1Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "title", Kind: "string", Nullable: true}, {Name: "content", Kind: "string", Nullable: true}, {Name: "published", Kind: "int", Nullable: true}, {Name: "author_id", Kind: "int", Nullable: true}, {Name: "created_at", Kind: "string", Nullable: true}}
+var bcRead_models_PostFields = []litedbmodel_runtime.Field{
+	{
+		Name: "id",
+		Kind: "int",
+	},
+	{
+		Name:     "title",
+		Kind:     "string",
+		Nullable: true,
+	},
+	{
+		Name:     "content",
+		Kind:     "string",
+		Nullable: true,
+	},
+	{
+		Name:     "published",
+		Kind:     "int",
+		Nullable: true,
+	},
+	{
+		Name:     "author_id",
+		Kind:     "int",
+		Nullable: true,
+	},
+	{
+		Name:     "created_at",
+		Kind:     "string",
+		Nullable: true,
+	},
+}
 
-func bcRead1(r *litedbmodel_runtime.Reader) (models.Post, error) {
+func bcRead_models_Post(r *litedbmodel_runtime.Reader) (models.Post, error) {
 	var out models.Post
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "Post: id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "Post", Field: "id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("Post", "id", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("Post", "id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Post", "id", "int", actual, raw)}
 	}
 	out.Id = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("Post", "title", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Post", "title", "string", actual, raw)}
 	}
 	if s1 == litedbmodel_runtime.Value {
 		x1 := v1
@@ -219,7 +301,7 @@ func bcRead1(r *litedbmodel_runtime.Reader) (models.Post, error) {
 	v2, s2 := r.Text(2)
 	if s2 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("Post", "content", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Post", "content", "string", actual, raw)}
 	}
 	if s2 == litedbmodel_runtime.Value {
 		x2 := v2
@@ -228,7 +310,7 @@ func bcRead1(r *litedbmodel_runtime.Reader) (models.Post, error) {
 	v3, s3 := r.Int(3)
 	if s3 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(3)
-		return out, &bcReadFailure{bcJSONMismatch("Post", "published", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Post", "published", "int", actual, raw)}
 	}
 	if s3 == litedbmodel_runtime.Value {
 		x3 := v3
@@ -237,7 +319,7 @@ func bcRead1(r *litedbmodel_runtime.Reader) (models.Post, error) {
 	v4, s4 := r.Int(4)
 	if s4 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(4)
-		return out, &bcReadFailure{bcJSONMismatch("Post", "author_id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Post", "author_id", "int", actual, raw)}
 	}
 	if s4 == litedbmodel_runtime.Value {
 		x4 := v4
@@ -246,7 +328,7 @@ func bcRead1(r *litedbmodel_runtime.Reader) (models.Post, error) {
 	v5, s5 := r.Text(5)
 	if s5 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(5)
-		return out, &bcReadFailure{bcJSONMismatch("Post", "created_at", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Post", "created_at", "string", actual, raw)}
 	}
 	if s5 == litedbmodel_runtime.Value {
 		x5 := v5
@@ -255,23 +337,38 @@ func bcRead1(r *litedbmodel_runtime.Reader) (models.Post, error) {
 	return out, nil
 }
 
-var bcRead2Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}, {Name: "body", Kind: "string", Nullable: true}, {Name: "post_id", Kind: "int", Nullable: true}}
+var bcRead_models_CommentFields = []litedbmodel_runtime.Field{
+	{
+		Name: "id",
+		Kind: "int",
+	},
+	{
+		Name:     "body",
+		Kind:     "string",
+		Nullable: true,
+	},
+	{
+		Name:     "post_id",
+		Kind:     "int",
+		Nullable: true,
+	},
+}
 
-func bcRead2(r *litedbmodel_runtime.Reader) (models.Comment, error) {
+func bcRead_models_Comment(r *litedbmodel_runtime.Reader) (models.Comment, error) {
 	var out models.Comment
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "Comment: id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "Comment", Field: "id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("Comment", "id", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("Comment", "id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Comment", "id", "int", actual, raw)}
 	}
 	out.Id = v0
 	v1, s1 := r.Text(1)
 	if s1 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("Comment", "body", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Comment", "body", "string", actual, raw)}
 	}
 	if s1 == litedbmodel_runtime.Value {
 		x1 := v1
@@ -280,7 +377,7 @@ func bcRead2(r *litedbmodel_runtime.Reader) (models.Comment, error) {
 	v2, s2 := r.Int(2)
 	if s2 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("Comment", "post_id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("Comment", "post_id", "int", actual, raw)}
 	}
 	if s2 == litedbmodel_runtime.Value {
 		x2 := v2
@@ -289,32 +386,46 @@ func bcRead2(r *litedbmodel_runtime.Reader) (models.Comment, error) {
 	return out, nil
 }
 
-var bcRead3Fields = []litedbmodel_runtime.Field{{Name: "tenant_id", Kind: "int"}, {Name: "user_id", Kind: "int"}, {Name: "name", Kind: "string", Nullable: true}}
+var bcRead_models_TenantUserFields = []litedbmodel_runtime.Field{
+	{
+		Name: "tenant_id",
+		Kind: "int",
+	},
+	{
+		Name: "user_id",
+		Kind: "int",
+	},
+	{
+		Name:     "name",
+		Kind:     "string",
+		Nullable: true,
+	},
+}
 
-func bcRead3(r *litedbmodel_runtime.Reader) (models.TenantUser, error) {
+func bcRead_models_TenantUser(r *litedbmodel_runtime.Reader) (models.TenantUser, error) {
 	var out models.TenantUser
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "TenantUser: tenant_id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "TenantUser", Field: "tenant_id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("TenantUser", "tenant_id", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("TenantUser", "tenant_id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("TenantUser", "tenant_id", "int", actual, raw)}
 	}
 	out.Tenant_id = v0
 	v1, s1 := r.Int(1)
 	if s1 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "TenantUser: user_id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "TenantUser", Field: "user_id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("TenantUser", "user_id", "int")}
 	}
 	if s1 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("TenantUser", "user_id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("TenantUser", "user_id", "int", actual, raw)}
 	}
 	out.User_id = v1
 	v2, s2 := r.Text(2)
 	if s2 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("TenantUser", "name", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("TenantUser", "name", "string", actual, raw)}
 	}
 	if s2 == litedbmodel_runtime.Value {
 		x2 := v2
@@ -323,32 +434,51 @@ func bcRead3(r *litedbmodel_runtime.Reader) (models.TenantUser, error) {
 	return out, nil
 }
 
-var bcRead4Fields = []litedbmodel_runtime.Field{{Name: "tenant_id", Kind: "int"}, {Name: "post_id", Kind: "int"}, {Name: "user_id", Kind: "int", Nullable: true}, {Name: "title", Kind: "string", Nullable: true}}
+var bcRead_models_TenantPostFields = []litedbmodel_runtime.Field{
+	{
+		Name: "tenant_id",
+		Kind: "int",
+	},
+	{
+		Name: "post_id",
+		Kind: "int",
+	},
+	{
+		Name:     "user_id",
+		Kind:     "int",
+		Nullable: true,
+	},
+	{
+		Name:     "title",
+		Kind:     "string",
+		Nullable: true,
+	},
+}
 
-func bcRead4(r *litedbmodel_runtime.Reader) (models.TenantPost, error) {
+func bcRead_models_TenantPost(r *litedbmodel_runtime.Reader) (models.TenantPost, error) {
 	var out models.TenantPost
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "TenantPost: tenant_id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "TenantPost", Field: "tenant_id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("TenantPost", "tenant_id", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("TenantPost", "tenant_id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("TenantPost", "tenant_id", "int", actual, raw)}
 	}
 	out.Tenant_id = v0
 	v1, s1 := r.Int(1)
 	if s1 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "TenantPost: post_id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "TenantPost", Field: "post_id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("TenantPost", "post_id", "int")}
 	}
 	if s1 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("TenantPost", "post_id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("TenantPost", "post_id", "int", actual, raw)}
 	}
 	out.Post_id = v1
 	v2, s2 := r.Int(2)
 	if s2 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("TenantPost", "user_id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("TenantPost", "user_id", "int", actual, raw)}
 	}
 	if s2 == litedbmodel_runtime.Value {
 		x2 := v2
@@ -357,7 +487,7 @@ func bcRead4(r *litedbmodel_runtime.Reader) (models.TenantPost, error) {
 	v3, s3 := r.Text(3)
 	if s3 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(3)
-		return out, &bcReadFailure{bcJSONMismatch("TenantPost", "title", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("TenantPost", "title", "string", actual, raw)}
 	}
 	if s3 == litedbmodel_runtime.Value {
 		x3 := v3
@@ -366,32 +496,51 @@ func bcRead4(r *litedbmodel_runtime.Reader) (models.TenantPost, error) {
 	return out, nil
 }
 
-var bcRead5Fields = []litedbmodel_runtime.Field{{Name: "tenant_id", Kind: "int"}, {Name: "comment_id", Kind: "int"}, {Name: "post_id", Kind: "int", Nullable: true}, {Name: "body", Kind: "string", Nullable: true}}
+var bcRead_models_TenantCommentFields = []litedbmodel_runtime.Field{
+	{
+		Name: "tenant_id",
+		Kind: "int",
+	},
+	{
+		Name: "comment_id",
+		Kind: "int",
+	},
+	{
+		Name:     "post_id",
+		Kind:     "int",
+		Nullable: true,
+	},
+	{
+		Name:     "body",
+		Kind:     "string",
+		Nullable: true,
+	},
+}
 
-func bcRead5(r *litedbmodel_runtime.Reader) (models.TenantComment, error) {
+func bcRead_models_TenantComment(r *litedbmodel_runtime.Reader) (models.TenantComment, error) {
 	var out models.TenantComment
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "TenantComment: tenant_id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "TenantComment", Field: "tenant_id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("TenantComment", "tenant_id", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("TenantComment", "tenant_id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("TenantComment", "tenant_id", "int", actual, raw)}
 	}
 	out.Tenant_id = v0
 	v1, s1 := r.Int(1)
 	if s1 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "TenantComment: comment_id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "TenantComment", Field: "comment_id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("TenantComment", "comment_id", "int")}
 	}
 	if s1 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(1)
-		return out, &bcReadFailure{bcJSONMismatch("TenantComment", "comment_id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("TenantComment", "comment_id", "int", actual, raw)}
 	}
 	out.Comment_id = v1
 	v2, s2 := r.Int(2)
 	if s2 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(2)
-		return out, &bcReadFailure{bcJSONMismatch("TenantComment", "post_id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("TenantComment", "post_id", "int", actual, raw)}
 	}
 	if s2 == litedbmodel_runtime.Value {
 		x2 := v2
@@ -400,7 +549,7 @@ func bcRead5(r *litedbmodel_runtime.Reader) (models.TenantComment, error) {
 	v3, s3 := r.Text(3)
 	if s3 == litedbmodel_runtime.WrongType {
 		actual, raw := r.Describe(3)
-		return out, &bcReadFailure{bcJSONMismatch("TenantComment", "body", "string", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("TenantComment", "body", "string", actual, raw)}
 	}
 	if s3 == litedbmodel_runtime.Value {
 		x3 := v3
@@ -409,454 +558,457 @@ func bcRead5(r *litedbmodel_runtime.Reader) (models.TenantComment, error) {
 	return out, nil
 }
 
-var bcRead6Fields = []litedbmodel_runtime.Field{{Name: "id", Kind: "int"}}
+var bcRead_UserKeyFields = []litedbmodel_runtime.Field{{
+	Name: "id",
+	Kind: "int",
+}}
 
-func bcRead6(r *litedbmodel_runtime.Reader) (F__UserKey, error) {
+func bcRead_UserKey(r *litedbmodel_runtime.Reader) (F__UserKey, error) {
 	var out F__UserKey
 	v0, s0 := r.Int(0)
 	if s0 == litedbmodel_runtime.Missing {
-		return out, &bcReadFailure{&BehaviorError{Code: "MISSING_PROP", Message: "_UserKey: id: required field is absent", Detail: &ErrorDetail{Kind: "missingField", Model: "_UserKey", Field: "id", ExpectedType: "int"}}}
+		return out, &bcReadFailure{bcJSONMissing("_UserKey", "id", "int")}
 	}
 	if s0 != litedbmodel_runtime.Value {
 		actual, raw := r.Describe(0)
-		return out, &bcReadFailure{bcJSONMismatch("_UserKey", "id", "int", actual, raw, false)}
+		return out, &bcReadFailure{bcJSONMismatch("_UserKey", "id", "int", actual, raw)}
 	}
 	out.Id = v0
 	return out, nil
 }
 
 func FindAll(ctx context.Context) ([]models.User, error) {
-	ex_1, ex_2 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", []any{}, "User.find:id,email,name", " WHERE ", int64(29), int64(0), nil, bcRead0Fields, bcRead0)
+	rows, ex_0 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", []any{}, "User.find:id,email,name", " WHERE ", int64(29), int64(0), nil, bcRead_models_UserFields, bcRead_models_User)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_0)
+	}
+	return rows, nil
+}
+
+func FilterPaginateSort(ctx context.Context, published int64) ([]models.Post, error) {
+	rows, ex_0 := litedbmodel_runtime.QueryRows[models.Post](ctx, "SELECT * FROM benchmark_posts WHERE published = ? ORDER BY created_at DESC LIMIT 20 OFFSET 10", []any{published}, "Post.find:id,title,content,published,author_id,created_at", " AND ", int64(49), int64(1), nil, bcRead_models_PostFields, bcRead_models_Post)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_0)
+	}
+	return rows, nil
+}
+
+func FindFirst(ctx context.Context, name string) (*models.User, error) {
+	rowList, ex_0 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", []any{name}, "User.findOne:id,email,name", " AND ", int64(47), int64(1), nil, bcRead_models_UserFields, bcRead_models_User)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_0)
+	}
+	row, ex_1 := litedbmodel_runtime.First[models.User](ctx, rowList)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
+	}
+	return row, nil
+}
+
+func FindUnique(ctx context.Context, email string) (*models.User, error) {
+	rowList, ex_0 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", []any{email}, "User.findOne:id,email,name", " AND ", int64(45), int64(1), nil, bcRead_models_UserFields, bcRead_models_User)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
+			return nil, original.BehaviorError
+		}
+		return nil, bcOpFailed(ex_0)
+	}
+	row, ex_1 := litedbmodel_runtime.First[models.User](ctx, rowList)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
+	}
+	return row, nil
+}
+
+func NestedFindAll(ctx context.Context, parents int64) ([]models.User, error) {
+	ex_0, ex_1 := litedbmodel_runtime.PageCount(ctx, "LIMIT", parents)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
+	}
+	users, ex_2 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", []any{ex_0}, "User.find:id,email,name", " WHERE ", int64(29), int64(0), nil, bcRead_models_UserFields, bcRead_models_User)
 	if ex_2 != nil {
 		if original, ok := ex_2.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
 		return nil, bcOpFailed(ex_2)
 	}
-	return ex_1, nil
-}
-
-func FilterPaginateSort(ctx context.Context, published int64) ([]models.Post, error) {
-	ex_4, ex_5 := litedbmodel_runtime.QueryRows[models.Post](ctx, "SELECT * FROM benchmark_posts WHERE published = ? ORDER BY created_at DESC LIMIT 20 OFFSET 10", []any{published}, "Post.find:id,title,content,published,author_id,created_at", " AND ", int64(49), int64(1), nil, bcRead1Fields, bcRead1)
+	postsParentKeys := make([]*int64, len(users))
+	for ex_4 := range users {
+		postsParentKeys[ex_4] = &users[ex_4].Id
+	}
+	postsKeys, ex_5 := litedbmodel_runtime.Distinct[int64](ctx, postsParentKeys)
 	if ex_5 != nil {
-		if original, ok := ex_5.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
 		return nil, bcOpFailed(ex_5)
 	}
-	return ex_4, nil
-}
-
-func FindFirst(ctx context.Context, name string) (*models.User, error) {
-	// const rowList → ex_7
-	ex_7, ex_8 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", []any{name}, "User.findOne:id,email,name", " AND ", int64(47), int64(1), nil, bcRead0Fields, bcRead0)
-	if ex_8 != nil {
-		if original, ok := ex_8.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_8)
-	}
-	ex_10, ex_11 := litedbmodel_runtime.First[models.User](ctx, ex_7)
-	if ex_11 != nil {
-		return nil, bcOpFailed(ex_11)
-	}
-	return ex_10, nil
-}
-
-func FindUnique(ctx context.Context, email string) (*models.User, error) {
-	// const rowList → ex_13
-	ex_13, ex_14 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", []any{email}, "User.findOne:id,email,name", " AND ", int64(45), int64(1), nil, bcRead0Fields, bcRead0)
-	if ex_14 != nil {
-		if original, ok := ex_14.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_14)
-	}
-	ex_16, ex_17 := litedbmodel_runtime.First[models.User](ctx, ex_13)
-	if ex_17 != nil {
-		return nil, bcOpFailed(ex_17)
-	}
-	return ex_16, nil
-}
-
-func NestedFindAll(ctx context.Context, parents int64) ([]models.User, error) {
-	// const users → ex_21
-	ex_19, ex_20 := litedbmodel_runtime.PageCount(ctx, "LIMIT", parents)
-	if ex_20 != nil {
-		return nil, bcOpFailed(ex_20)
-	}
-	ex_21, ex_22 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", []any{ex_19}, "User.find:id,email,name", " WHERE ", int64(29), int64(0), nil, bcRead0Fields, bcRead0)
-	if ex_22 != nil {
-		if original, ok := ex_22.(*bcReadFailure); ok {
-			return nil, original.BehaviorError
-		}
-		return nil, bcOpFailed(ex_22)
-	}
-	// const postsParentKeys → ex_25
-	ex_28 := make([]int64, len(ex_21))
-	ex_25 := make([]*int64, len(ex_21))
-	for ex_27, ex_24 := range ex_21 {
-		ex_28[ex_27] = ex_24.Id
-		ex_25[ex_27] = &ex_28[ex_27]
-	}
-	// const postsKeys → ex_30
-	ex_30, ex_31 := litedbmodel_runtime.Distinct[int64](ctx, ex_25)
-	if ex_31 != nil {
-		return nil, bcOpFailed(ex_31)
-	}
-	// const posts → ex_32
-	var ex_33 []models.Post
-	if int64(len(ex_30)) == int64(0) {
-		ex_33 = []models.Post{}
+	var posts []models.Post
+	if int64(len(postsKeys)) == int64(0) {
+		posts = []models.Post{}
 	} else {
-		ex_34, ex_35 := litedbmodel_runtime.QueryRows[models.Post](ctx, "/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", []any{ex_30}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-		if ex_35 != nil {
-			if original, ok := ex_35.(*bcReadFailure); ok {
+		ex_6, ex_7 := litedbmodel_runtime.QueryRows[models.Post](ctx, "/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", []any{postsKeys}, "", "", int64(0), int64(0), nil, bcRead_models_PostFields, bcRead_models_Post)
+		if ex_7 != nil {
+			if original, ok := ex_7.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_35)
+			return nil, bcOpFailed(ex_7)
 		}
-		ex_33 = ex_34
+		posts = ex_6
 	}
-	var ex_32 []models.Post = ex_33
-	ex_38 := make([]*int64, len(ex_32))
-	for ex_39, ex_37 := range ex_32 {
-		ex_38[ex_39] = ex_37.Author_id
+	ex_8 := make([]*int64, len(posts))
+	for ex_9, p_r := range posts {
+		ex_8[ex_9] = p_r.Author_id
 	}
-	ex_40, ex_41 := litedbmodel_runtime.LoadedManyKeyed[models.User, models.Post, int64](ctx, ex_21, "posts", ex_32, ex_38, ex_30)
-	if ex_41 != nil {
-		return nil, bcOpFailed(ex_41)
+	usersWithPosts, ex_10 := litedbmodel_runtime.LoadedManyKeyed[models.User, models.Post, int64](ctx, users, "posts", posts, ex_8, postsKeys)
+	if ex_10 != nil {
+		return nil, bcOpFailed(ex_10)
 	}
-	return ex_40, nil
+	return usersWithPosts, nil
 }
 
 func NestedFindFirst(ctx context.Context, name string) (*models.User, error) {
-	// const userList → ex_43
-	ex_43, ex_44 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", []any{name}, "User.findOne:id,email,name", " AND ", int64(47), int64(1), nil, bcRead0Fields, bcRead0)
-	if ex_44 != nil {
-		if original, ok := ex_44.(*bcReadFailure); ok {
+	userList, ex_0 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", []any{name}, "User.findOne:id,email,name", " AND ", int64(47), int64(1), nil, bcRead_models_UserFields, bcRead_models_User)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_44)
+		return nil, bcOpFailed(ex_0)
 	}
-	// const userRow → ex_46
-	ex_46, ex_47 := litedbmodel_runtime.First[models.User](ctx, ex_43)
-	if ex_47 != nil {
-		return nil, bcOpFailed(ex_47)
+	userRow, ex_1 := litedbmodel_runtime.First[models.User](ctx, userList)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	// const posts → ex_48
-	var ex_49 []models.Post
-	if ex_46 == nil {
-		ex_49 = []models.Post{}
+	var posts []models.Post
+	if userRow == nil {
+		posts = []models.Post{}
 	} else {
-		ex_50, ex_51 := litedbmodel_runtime.QueryRows[models.Post](ctx, "SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", []any{(*(ex_46)).Id}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-		if ex_51 != nil {
-			if original, ok := ex_51.(*bcReadFailure); ok {
+		ex_2, ex_3 := litedbmodel_runtime.QueryRows[models.Post](ctx, "SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", []any{(*(userRow)).Id}, "", "", int64(0), int64(0), nil, bcRead_models_PostFields, bcRead_models_Post)
+		if ex_3 != nil {
+			if original, ok := ex_3.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_51)
+			return nil, bcOpFailed(ex_3)
 		}
-		ex_49 = ex_50
+		posts = ex_2
 	}
-	var ex_48 []models.Post = ex_49
-	var ex_53 *models.User
-	if ex_46 == nil {
-		ex_53 = nil
+	var userRowLoaded *models.User
+	if userRow == nil {
+		userRowLoaded = nil
 	} else {
-		ex_54 := (*(ex_46)).Id
-		ex_55, ex_56 := litedbmodel_runtime.LoadedOneKeyed[models.User, models.Post, int64](ctx, (*(ex_46)), "posts", ex_48, &ex_54)
-		if ex_56 != nil {
-			return nil, bcOpFailed(ex_56)
+		ex_4 := (*(userRow)).Id
+		ex_5, ex_6 := litedbmodel_runtime.LoadedOneKeyed[models.User, models.Post, int64](ctx, (*(userRow)), "posts", posts, &ex_4)
+		if ex_6 != nil {
+			return nil, bcOpFailed(ex_6)
 		}
-		ex_57 := ex_55
-		ex_53 = &ex_57
+		ex_7 := ex_5
+		userRowLoaded = &ex_7
 	}
-	return ex_53, nil
+	return userRowLoaded, nil
 }
 
 func NestedFindUnique(ctx context.Context, email string) (*models.User, error) {
-	// const userList → ex_59
-	ex_59, ex_60 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", []any{email}, "User.findOne:id,email,name", " AND ", int64(45), int64(1), nil, bcRead0Fields, bcRead0)
-	if ex_60 != nil {
-		if original, ok := ex_60.(*bcReadFailure); ok {
+	userList, ex_0 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", []any{email}, "User.findOne:id,email,name", " AND ", int64(45), int64(1), nil, bcRead_models_UserFields, bcRead_models_User)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_60)
+		return nil, bcOpFailed(ex_0)
 	}
-	// const userRow → ex_62
-	ex_62, ex_63 := litedbmodel_runtime.First[models.User](ctx, ex_59)
-	if ex_63 != nil {
-		return nil, bcOpFailed(ex_63)
+	userRow, ex_1 := litedbmodel_runtime.First[models.User](ctx, userList)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	// const posts → ex_64
-	var ex_65 []models.Post
-	if ex_62 == nil {
-		ex_65 = []models.Post{}
+	var posts []models.Post
+	if userRow == nil {
+		posts = []models.Post{}
 	} else {
-		ex_66, ex_67 := litedbmodel_runtime.QueryRows[models.Post](ctx, "SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", []any{(*(ex_62)).Id}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-		if ex_67 != nil {
-			if original, ok := ex_67.(*bcReadFailure); ok {
+		ex_2, ex_3 := litedbmodel_runtime.QueryRows[models.Post](ctx, "SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", []any{(*(userRow)).Id}, "", "", int64(0), int64(0), nil, bcRead_models_PostFields, bcRead_models_Post)
+		if ex_3 != nil {
+			if original, ok := ex_3.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_67)
+			return nil, bcOpFailed(ex_3)
 		}
-		ex_65 = ex_66
+		posts = ex_2
 	}
-	var ex_64 []models.Post = ex_65
-	var ex_69 *models.User
-	if ex_62 == nil {
-		ex_69 = nil
+	var userRowLoaded *models.User
+	if userRow == nil {
+		userRowLoaded = nil
 	} else {
-		ex_70 := (*(ex_62)).Id
-		ex_71, ex_72 := litedbmodel_runtime.LoadedOneKeyed[models.User, models.Post, int64](ctx, (*(ex_62)), "posts", ex_64, &ex_70)
-		if ex_72 != nil {
-			return nil, bcOpFailed(ex_72)
+		ex_4 := (*(userRow)).Id
+		ex_5, ex_6 := litedbmodel_runtime.LoadedOneKeyed[models.User, models.Post, int64](ctx, (*(userRow)), "posts", posts, &ex_4)
+		if ex_6 != nil {
+			return nil, bcOpFailed(ex_6)
 		}
-		ex_73 := ex_71
-		ex_69 = &ex_73
+		ex_7 := ex_5
+		userRowLoaded = &ex_7
 	}
-	return ex_69, nil
+	return userRowLoaded, nil
 }
 
 func NestedRelations(ctx context.Context, parents int64) ([]models.User, error) {
-	// const users → ex_77
-	ex_75, ex_76 := litedbmodel_runtime.PageCount(ctx, "LIMIT", parents)
-	if ex_76 != nil {
-		return nil, bcOpFailed(ex_76)
+	ex_0, ex_1 := litedbmodel_runtime.PageCount(ctx, "LIMIT", parents)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_77, ex_78 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", []any{ex_75}, "User.find:id,email,name", " WHERE ", int64(29), int64(0), nil, bcRead0Fields, bcRead0)
-	if ex_78 != nil {
-		if original, ok := ex_78.(*bcReadFailure); ok {
+	users, ex_2 := litedbmodel_runtime.QueryRows[models.User](ctx, "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?", []any{ex_0}, "User.find:id,email,name", " WHERE ", int64(29), int64(0), nil, bcRead_models_UserFields, bcRead_models_User)
+	if ex_2 != nil {
+		if original, ok := ex_2.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_78)
+		return nil, bcOpFailed(ex_2)
 	}
-	// const postsParentKeys → ex_81
-	ex_84 := make([]int64, len(ex_77))
-	ex_81 := make([]*int64, len(ex_77))
-	for ex_83, ex_80 := range ex_77 {
-		ex_84[ex_83] = ex_80.Id
-		ex_81[ex_83] = &ex_84[ex_83]
+	postsParentKeys := make([]*int64, len(users))
+	for ex_4 := range users {
+		postsParentKeys[ex_4] = &users[ex_4].Id
 	}
-	// const postsKeys → ex_86
-	ex_86, ex_87 := litedbmodel_runtime.Distinct[int64](ctx, ex_81)
-	if ex_87 != nil {
-		return nil, bcOpFailed(ex_87)
+	postsKeys, ex_5 := litedbmodel_runtime.Distinct[int64](ctx, postsParentKeys)
+	if ex_5 != nil {
+		return nil, bcOpFailed(ex_5)
 	}
-	// const posts → ex_88
-	var ex_89 []models.Post
-	if int64(len(ex_86)) == int64(0) {
-		ex_89 = []models.Post{}
+	var posts []models.Post
+	if int64(len(postsKeys)) == int64(0) {
+		posts = []models.Post{}
 	} else {
-		ex_90, ex_91 := litedbmodel_runtime.QueryRows[models.Post](ctx, "/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", []any{ex_86}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-		if ex_91 != nil {
-			if original, ok := ex_91.(*bcReadFailure); ok {
+		ex_6, ex_7 := litedbmodel_runtime.QueryRows[models.Post](ctx, "/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", []any{postsKeys}, "", "", int64(0), int64(0), nil, bcRead_models_PostFields, bcRead_models_Post)
+		if ex_7 != nil {
+			if original, ok := ex_7.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_91)
+			return nil, bcOpFailed(ex_7)
 		}
-		ex_89 = ex_90
+		posts = ex_6
 	}
-	var ex_88 []models.Post = ex_89
-	// const commentsParentKeys → ex_94
-	ex_97 := make([]int64, len(ex_88))
-	ex_94 := make([]*int64, len(ex_88))
-	for ex_96, ex_93 := range ex_88 {
-		ex_97[ex_96] = ex_93.Id
-		ex_94[ex_96] = &ex_97[ex_96]
+	commentsParentKeys := make([]*int64, len(posts))
+	for ex_9 := range posts {
+		commentsParentKeys[ex_9] = &posts[ex_9].Id
 	}
-	// const commentsKeys → ex_99
-	ex_99, ex_100 := litedbmodel_runtime.Distinct[int64](ctx, ex_94)
-	if ex_100 != nil {
-		return nil, bcOpFailed(ex_100)
+	commentsKeys, ex_10 := litedbmodel_runtime.Distinct[int64](ctx, commentsParentKeys)
+	if ex_10 != nil {
+		return nil, bcOpFailed(ex_10)
 	}
-	// const comments → ex_101
-	var ex_102 []models.Comment
-	if int64(len(ex_99)) == int64(0) {
-		ex_102 = []models.Comment{}
+	var comments []models.Comment
+	if int64(len(commentsKeys)) == int64(0) {
+		comments = []models.Comment{}
 	} else {
-		ex_103, ex_104 := litedbmodel_runtime.Query[models.Comment](ctx, "/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", []any{ex_99}, "", "", int64(0), int64(0), nil, bcRead2Fields, bcRead2)
-		if ex_104 != nil {
-			if original, ok := ex_104.(*bcReadFailure); ok {
+		ex_11, ex_12 := litedbmodel_runtime.Query[models.Comment](ctx, "/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", []any{commentsKeys}, "", "", int64(0), int64(0), nil, bcRead_models_CommentFields, bcRead_models_Comment)
+		if ex_12 != nil {
+			if original, ok := ex_12.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_104)
+			return nil, bcOpFailed(ex_12)
 		}
-		ex_102 = ex_103
+		comments = ex_11
 	}
-	var ex_101 []models.Comment = ex_102
-	// const postsWithComments → ex_109
-	ex_107 := make([]*int64, len(ex_101))
-	for ex_108, ex_106 := range ex_101 {
-		ex_107[ex_108] = ex_106.Post_id
+	ex_13 := make([]*int64, len(comments))
+	for ex_14, p_p_r := range comments {
+		ex_13[ex_14] = p_p_r.Post_id
 	}
-	ex_109, ex_110 := litedbmodel_runtime.LoadedManyKeyed[models.Post, models.Comment, int64](ctx, ex_88, "comments", ex_101, ex_107, ex_99)
-	if ex_110 != nil {
-		return nil, bcOpFailed(ex_110)
+	postsWithComments, ex_15 := litedbmodel_runtime.LoadedManyKeyed[models.Post, models.Comment, int64](ctx, posts, "comments", comments, ex_13, commentsKeys)
+	if ex_15 != nil {
+		return nil, bcOpFailed(ex_15)
 	}
-	ex_113 := make([]*int64, len(ex_109))
-	for ex_114, ex_112 := range ex_109 {
-		ex_113[ex_114] = ex_112.Author_id
+	ex_16 := make([]*int64, len(postsWithComments))
+	for ex_17, p_p_p_r := range postsWithComments {
+		ex_16[ex_17] = p_p_p_r.Author_id
 	}
-	ex_115, ex_116 := litedbmodel_runtime.LoadedManyKeyed[models.User, models.Post, int64](ctx, ex_77, "posts", ex_109, ex_113, ex_86)
-	if ex_116 != nil {
-		return nil, bcOpFailed(ex_116)
+	usersWithPosts, ex_18 := litedbmodel_runtime.LoadedManyKeyed[models.User, models.Post, int64](ctx, users, "posts", postsWithComments, ex_16, postsKeys)
+	if ex_18 != nil {
+		return nil, bcOpFailed(ex_18)
 	}
-	return ex_115, nil
+	return usersWithPosts, nil
 }
 
 func CompositeRelations(ctx context.Context, parents int64) ([]models.TenantUser, error) {
-	// const users → ex_120
-	ex_118, ex_119 := litedbmodel_runtime.PageCount(ctx, "LIMIT", parents)
-	if ex_119 != nil {
-		return nil, bcOpFailed(ex_119)
+	ex_0, ex_1 := litedbmodel_runtime.PageCount(ctx, "LIMIT", parents)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_120, ex_121 := litedbmodel_runtime.QueryRows[models.TenantUser](ctx, "SELECT * FROM benchmark_tenant_users ORDER BY user_id ASC LIMIT ?", []any{ex_118}, "TenantUser.find:tenant_id,user_id,name", " WHERE ", int64(36), int64(0), nil, bcRead3Fields, bcRead3)
-	if ex_121 != nil {
-		if original, ok := ex_121.(*bcReadFailure); ok {
+	users, ex_2 := litedbmodel_runtime.QueryRows[models.TenantUser](ctx, "SELECT * FROM benchmark_tenant_users ORDER BY user_id ASC LIMIT ?", []any{ex_0}, "TenantUser.find:tenant_id,user_id,name", " WHERE ", int64(36), int64(0), nil, bcRead_models_TenantUserFields, bcRead_models_TenantUser)
+	if ex_2 != nil {
+		if original, ok := ex_2.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_121)
+		return nil, bcOpFailed(ex_2)
 	}
-	// const postsParentKeys → ex_124
-	ex_127 := make([]_bc_Pair_int_int, len(ex_120))
-	ex_124 := make([]*_bc_Pair_int_int, len(ex_120))
-	for ex_126, ex_123 := range ex_120 {
-		ex_127[ex_126] = _bc_Pair_int_int{A: ex_123.Tenant_id, B: ex_123.User_id}
-		ex_124[ex_126] = &ex_127[ex_126]
+	ex_5 := make([]_bc_Pair_int_int, len(users))
+	postsParentKeys := make([]*_bc_Pair_int_int, len(users))
+	for ex_4, r := range users {
+		ex_5[ex_4] = _bc_Pair_int_int{
+			A: r.Tenant_id,
+			B: r.User_id,
+		}
+		postsParentKeys[ex_4] = &ex_5[ex_4]
 	}
-	// const postsKeys → ex_129
-	ex_129, ex_130 := litedbmodel_runtime.Distinct[_bc_Pair_int_int](ctx, ex_124)
-	if ex_130 != nil {
-		return nil, bcOpFailed(ex_130)
+	postsKeys, ex_6 := litedbmodel_runtime.Distinct[_bc_Pair_int_int](ctx, postsParentKeys)
+	if ex_6 != nil {
+		return nil, bcOpFailed(ex_6)
 	}
-	// const posts → ex_131
-	var ex_132 []models.TenantPost
-	if int64(len(ex_129)) == int64(0) {
-		ex_132 = []models.TenantPost{}
+	var posts []models.TenantPost
+	if int64(len(postsKeys)) == int64(0) {
+		posts = []models.TenantPost{}
 	} else {
-		ex_133, ex_134 := litedbmodel_runtime.Firsts[int64, int64](ctx, ex_129)
-		if ex_134 != nil {
-			return nil, bcOpFailed(ex_134)
+		ex_7, ex_8 := litedbmodel_runtime.Firsts[int64, int64](ctx, postsKeys)
+		if ex_8 != nil {
+			return nil, bcOpFailed(ex_8)
 		}
-		ex_135, ex_136 := litedbmodel_runtime.Seconds[int64, int64](ctx, ex_129)
-		if ex_136 != nil {
-			return nil, bcOpFailed(ex_136)
+		ex_9, ex_10 := litedbmodel_runtime.Seconds[int64, int64](ctx, postsKeys)
+		if ex_10 != nil {
+			return nil, bcOpFailed(ex_10)
 		}
-		ex_137, ex_138 := litedbmodel_runtime.QueryRows[models.TenantPost](ctx, "/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC", []any{ex_133, ex_135}, "", "", int64(0), int64(0), nil, bcRead4Fields, bcRead4)
-		if ex_138 != nil {
-			if original, ok := ex_138.(*bcReadFailure); ok {
+		ex_11, ex_12 := litedbmodel_runtime.QueryRows[models.TenantPost](ctx, "/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC", []any{
+			ex_7,
+			ex_9,
+		}, "", "", int64(0), int64(0), nil, bcRead_models_TenantPostFields, bcRead_models_TenantPost)
+		if ex_12 != nil {
+			if original, ok := ex_12.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_138)
+			return nil, bcOpFailed(ex_12)
 		}
-		ex_132 = ex_137
+		posts = ex_11
 	}
-	var ex_131 []models.TenantPost = ex_132
-	// const commentsParentKeys → ex_141
-	ex_144 := make([]_bc_Pair_int_int, len(ex_131))
-	ex_141 := make([]*_bc_Pair_int_int, len(ex_131))
-	for ex_143, ex_140 := range ex_131 {
-		ex_144[ex_143] = _bc_Pair_int_int{A: ex_140.Tenant_id, B: ex_140.Post_id}
-		ex_141[ex_143] = &ex_144[ex_143]
+	ex_15 := make([]_bc_Pair_int_int, len(posts))
+	commentsParentKeys := make([]*_bc_Pair_int_int, len(posts))
+	for ex_14, p_r := range posts {
+		ex_15[ex_14] = _bc_Pair_int_int{
+			A: p_r.Tenant_id,
+			B: p_r.Post_id,
+		}
+		commentsParentKeys[ex_14] = &ex_15[ex_14]
 	}
-	// const commentsKeys → ex_146
-	ex_146, ex_147 := litedbmodel_runtime.Distinct[_bc_Pair_int_int](ctx, ex_141)
-	if ex_147 != nil {
-		return nil, bcOpFailed(ex_147)
+	commentsKeys, ex_16 := litedbmodel_runtime.Distinct[_bc_Pair_int_int](ctx, commentsParentKeys)
+	if ex_16 != nil {
+		return nil, bcOpFailed(ex_16)
 	}
-	// const comments → ex_148
-	var ex_149 []models.TenantComment
-	if int64(len(ex_146)) == int64(0) {
-		ex_149 = []models.TenantComment{}
+	var comments []models.TenantComment
+	if int64(len(commentsKeys)) == int64(0) {
+		comments = []models.TenantComment{}
 	} else {
-		ex_150, ex_151 := litedbmodel_runtime.Firsts[int64, int64](ctx, ex_146)
-		if ex_151 != nil {
-			return nil, bcOpFailed(ex_151)
+		ex_17, ex_18 := litedbmodel_runtime.Firsts[int64, int64](ctx, commentsKeys)
+		if ex_18 != nil {
+			return nil, bcOpFailed(ex_18)
 		}
-		ex_152, ex_153 := litedbmodel_runtime.Seconds[int64, int64](ctx, ex_146)
-		if ex_153 != nil {
-			return nil, bcOpFailed(ex_153)
+		ex_19, ex_20 := litedbmodel_runtime.Seconds[int64, int64](ctx, commentsKeys)
+		if ex_20 != nil {
+			return nil, bcOpFailed(ex_20)
 		}
-		ex_154, ex_155 := litedbmodel_runtime.Query[models.TenantComment](ctx, "/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC", []any{ex_150, ex_152}, "", "", int64(0), int64(0), nil, bcRead5Fields, bcRead5)
-		if ex_155 != nil {
-			if original, ok := ex_155.(*bcReadFailure); ok {
+		ex_21, ex_22 := litedbmodel_runtime.Query[models.TenantComment](ctx, "/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC", []any{
+			ex_17,
+			ex_19,
+		}, "", "", int64(0), int64(0), nil, bcRead_models_TenantCommentFields, bcRead_models_TenantComment)
+		if ex_22 != nil {
+			if original, ok := ex_22.(*bcReadFailure); ok {
 				return nil, original.BehaviorError
 			}
-			return nil, bcOpFailed(ex_155)
+			return nil, bcOpFailed(ex_22)
 		}
-		ex_149 = ex_154
+		comments = ex_21
 	}
-	var ex_148 []models.TenantComment = ex_149
-	// const postsWithComments → ex_163
-	ex_162 := make([]_bc_Pair_int_int, len(ex_148))
-	ex_158 := make([]*_bc_Pair_int_int, len(ex_148))
-	for ex_161, ex_157 := range ex_148 {
-		if (!(ex_157.Post_id == nil)) {
-			ex_162[ex_161] = _bc_Pair_int_int{A: ex_157.Tenant_id, B: (*(ex_157.Post_id))}
-			ex_158[ex_161] = &ex_162[ex_161]
-		}
-	}
-	ex_163, ex_164 := litedbmodel_runtime.LoadedManyKeyed[models.TenantPost, models.TenantComment, _bc_Pair_int_int](ctx, ex_131, "comments", ex_148, ex_158, ex_146)
-	if ex_164 != nil {
-		return nil, bcOpFailed(ex_164)
-	}
-	ex_171 := make([]_bc_Pair_int_int, len(ex_163))
-	ex_167 := make([]*_bc_Pair_int_int, len(ex_163))
-	for ex_170, ex_166 := range ex_163 {
-		if (!(ex_166.User_id == nil)) {
-			ex_171[ex_170] = _bc_Pair_int_int{A: ex_166.Tenant_id, B: (*(ex_166.User_id))}
-			ex_167[ex_170] = &ex_171[ex_170]
+	ex_27 := make([]_bc_Pair_int_int, len(comments))
+	ex_23 := make([]*_bc_Pair_int_int, len(comments))
+	for ex_26, p_p_r := range comments {
+		if (!(p_p_r.Post_id == nil)) {
+			ex_27[ex_26] = _bc_Pair_int_int{
+				A: p_p_r.Tenant_id,
+				B: (*(p_p_r.Post_id)),
+			}
+			ex_23[ex_26] = &ex_27[ex_26]
 		}
 	}
-	ex_172, ex_173 := litedbmodel_runtime.LoadedManyKeyed[models.TenantUser, models.TenantPost, _bc_Pair_int_int](ctx, ex_120, "posts", ex_163, ex_167, ex_129)
-	if ex_173 != nil {
-		return nil, bcOpFailed(ex_173)
+	postsWithComments, ex_28 := litedbmodel_runtime.LoadedManyKeyed[models.TenantPost, models.TenantComment, _bc_Pair_int_int](ctx, posts, "comments", comments, ex_23, commentsKeys)
+	if ex_28 != nil {
+		return nil, bcOpFailed(ex_28)
 	}
-	return ex_172, nil
+	ex_33 := make([]_bc_Pair_int_int, len(postsWithComments))
+	ex_29 := make([]*_bc_Pair_int_int, len(postsWithComments))
+	for ex_32, p_p_p_r := range postsWithComments {
+		if (!(p_p_p_r.User_id == nil)) {
+			ex_33[ex_32] = _bc_Pair_int_int{
+				A: p_p_p_r.Tenant_id,
+				B: (*(p_p_p_r.User_id)),
+			}
+			ex_29[ex_32] = &ex_33[ex_32]
+		}
+	}
+	usersWithPosts, ex_34 := litedbmodel_runtime.LoadedManyKeyed[models.TenantUser, models.TenantPost, _bc_Pair_int_int](ctx, users, "posts", postsWithComments, ex_29, postsKeys)
+	if ex_34 != nil {
+		return nil, bcOpFailed(ex_34)
+	}
+	return usersWithPosts, nil
 }
 
 func Create(ctx context.Context, email string, name string) (*struct{}, error) {
-	_, ex_174 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?)", []any{email, name}, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil)
-	if ex_174 != nil {
-		return nil, bcOpFailed(ex_174)
+	_, ex_0 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?)", []any{
+		email,
+		name,
+	}, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil)
+	if ex_0 != nil {
+		return nil, bcOpFailed(ex_0)
 	}
 	return (*struct{})(nil), nil
 }
 
 func Update(ctx context.Context, id int64, name string) (*struct{}, error) {
-	_, ex_175 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE benchmark_users SET name = ? WHERE id = ?", []any{name, id}, "User.update:id,email,name;name=0", " AND ", int64(48), int64(2), nil)
-	if ex_175 != nil {
-		return nil, bcOpFailed(ex_175)
+	_, ex_0 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE benchmark_users SET name = ? WHERE id = ?", []any{
+		name,
+		id,
+	}, "User.update:id,email,name;name=0", " AND ", int64(48), int64(2), nil)
+	if ex_0 != nil {
+		return nil, bcOpFailed(ex_0)
 	}
 	return (*struct{})(nil), nil
 }
 
 func Upsert(ctx context.Context, email string, name string) (UserPkeyResult, error) {
-	// const written → ex_179
-	ex_177 := F__KeyRead{Sql: "SELECT id FROM benchmark_users WHERE email = ?", Params: []any{email}, Tail: " ORDER BY id"}
-	ex_178 := F__WrittenKeys{IdColumn: "", Before: nil, After: &ex_177, AnchorSql: "", Counted: false, SkipsDuplicate: false, Duplicates: nil}
-	ex_179, ex_180 := litedbmodel_runtime.WriteReturning[F__UserKey](ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", []any{email, name}, &ex_178, "User.create:id,email,name;email!0,name=1", "", int64(0), int64(0), nil, bcRead6Fields, bcRead6)
-	if ex_180 != nil {
-		if original, ok := ex_180.(*bcReadFailure); ok {
+	ex_0 := F__KeyRead{
+		Sql:    "SELECT id FROM benchmark_users WHERE email = ?",
+		Params: []any{email},
+		Tail:   " ORDER BY id",
+	}
+	ex_1 := F__WrittenKeys{
+		IdColumn:       "",
+		Before:         nil,
+		After:          &ex_0,
+		AnchorSql:      "",
+		Counted:        false,
+		SkipsDuplicate: false,
+		Duplicates:     nil,
+	}
+	written, ex_2 := litedbmodel_runtime.WriteReturning[F__UserKey](ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", []any{
+		email,
+		name,
+	}, &ex_1, "User.create:id,email,name;email!0,name=1", "", int64(0), int64(0), nil, bcRead_UserKeyFields, bcRead_UserKey)
+	if ex_2 != nil {
+		if original, ok := ex_2.(*bcReadFailure); ok {
 			return UserPkeyResult{}, original.BehaviorError
 		}
-		return UserPkeyResult{}, bcOpFailed(ex_180)
+		return UserPkeyResult{}, bcOpFailed(ex_2)
 	}
-	ex_182 := make([][]int64, len(ex_179))
-	for ex_183, ex_181 := range ex_179 {
-		ex_182[ex_183] = []int64{ex_181.Id}
+	ex_3 := make([][]int64, len(written))
+	for ex_4, r := range written {
+		ex_3[ex_4] = []int64{r.Id}
 	}
-	return UserPkeyResult{Key: []string{"id"}, Values: ex_182}, nil
+	return UserPkeyResult{
+		Key:    []string{"id"},
+		Values: ex_3,
+	}, nil
 }
 
 func CreateMany(ctx context.Context, rows []NewUser) (*struct{}, error) {
-	_, ex_184 := litedbmodel_runtime.Writable(ctx, "User.createMany:id,email,name;email=@,name=@", nil)
-	if ex_184 != nil {
-		return nil, bcOpFailed(ex_184)
+	_, ex_0 := litedbmodel_runtime.Writable(ctx, "User.createMany:id,email,name;email=@,name=@", nil)
+	if ex_0 != nil {
+		return nil, bcOpFailed(ex_0)
 	}
 	if !(int64(len(rows)) == int64(0)) {
-		_, ex_185 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO benchmark_users (email, name) SELECT JSON_UNQUOTE(jt.email), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(email JSON PATH '$.email', name JSON PATH '$.name')) jt", []any{func() []any {
+		_, ex_1 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO benchmark_users (email, name) SELECT JSON_UNQUOTE(jt.email), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(email JSON PATH '$.email', name JSON PATH '$.name')) jt", []any{func() []any {
 			xs := rows
 			out := make([]any, len(xs))
 			for i := range xs {
@@ -864,20 +1016,20 @@ func CreateMany(ctx context.Context, rows []NewUser) (*struct{}, error) {
 			}
 			return out
 		}()}, "User.createMany:id,email,name;email=@,name=@", "", int64(0), int64(0), nil)
-		if ex_185 != nil {
-			return nil, bcOpFailed(ex_185)
+		if ex_1 != nil {
+			return nil, bcOpFailed(ex_1)
 		}
 	}
 	return (*struct{})(nil), nil
 }
 
 func UpsertMany(ctx context.Context, rows []NewUser) (*struct{}, error) {
-	_, ex_186 := litedbmodel_runtime.Writable(ctx, "User.createMany:id,email,name;email=@,name=@", nil)
-	if ex_186 != nil {
-		return nil, bcOpFailed(ex_186)
+	_, ex_0 := litedbmodel_runtime.Writable(ctx, "User.createMany:id,email,name;email=@,name=@", nil)
+	if ex_0 != nil {
+		return nil, bcOpFailed(ex_0)
 	}
 	if !(int64(len(rows)) == int64(0)) {
-		_, ex_187 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO benchmark_users (email, name) SELECT JSON_UNQUOTE(jt.email), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(email JSON PATH '$.email', name JSON PATH '$.name')) jt ON DUPLICATE KEY UPDATE name = VALUES(name)", []any{func() []any {
+		_, ex_1 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO benchmark_users (email, name) SELECT JSON_UNQUOTE(jt.email), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(email JSON PATH '$.email', name JSON PATH '$.name')) jt ON DUPLICATE KEY UPDATE name = VALUES(name)", []any{func() []any {
 			xs := rows
 			out := make([]any, len(xs))
 			for i := range xs {
@@ -885,20 +1037,20 @@ func UpsertMany(ctx context.Context, rows []NewUser) (*struct{}, error) {
 			}
 			return out
 		}()}, "User.createMany:id,email,name;email=@,name=@", "", int64(0), int64(0), nil)
-		if ex_187 != nil {
-			return nil, bcOpFailed(ex_187)
+		if ex_1 != nil {
+			return nil, bcOpFailed(ex_1)
 		}
 	}
 	return (*struct{})(nil), nil
 }
 
 func UpdateMany(ctx context.Context, rows []UserName) (*struct{}, error) {
-	_, ex_188 := litedbmodel_runtime.Writable(ctx, "User.updateMany:id,email,name;id!@,name=@", nil)
-	if ex_188 != nil {
-		return nil, bcOpFailed(ex_188)
+	_, ex_0 := litedbmodel_runtime.Writable(ctx, "User.updateMany:id,email,name;id!@,name=@", nil)
+	if ex_0 != nil {
+		return nil, bcOpFailed(ex_0)
 	}
 	if !(int64(len(rows)) == int64(0)) {
-		_, ex_189 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE benchmark_users AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', name JSON PATH '$.name')) AS v ON u.id = v.id SET u.name = JSON_UNQUOTE(v.name)", []any{func() []any {
+		_, ex_1 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE benchmark_users AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', name JSON PATH '$.name')) AS v ON u.id = v.id SET u.name = JSON_UNQUOTE(v.name)", []any{func() []any {
 			xs := rows
 			out := make([]any, len(xs))
 			for i := range xs {
@@ -906,173 +1058,256 @@ func UpdateMany(ctx context.Context, rows []UserName) (*struct{}, error) {
 			}
 			return out
 		}()}, "User.updateMany:id,email,name;id!@,name=@", " WHERE ", int64(172), int64(1), nil)
-		if ex_189 != nil {
-			return nil, bcOpFailed(ex_189)
+		if ex_1 != nil {
+			return nil, bcOpFailed(ex_1)
 		}
 	}
 	return (*struct{})(nil), nil
 }
 
 func NestedCreate(ctx context.Context, email string, name string, title string) (UserPkeyResult, error) {
-	// const created → ex_192
-	ex_191 := F__WrittenKeys{IdColumn: "id", Before: nil, After: nil, AnchorSql: "", Counted: false, SkipsDuplicate: false, Duplicates: nil}
-	ex_192, ex_193 := litedbmodel_runtime.WriteReturning[F__UserKey](ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?)", []any{email, name}, &ex_191, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil, bcRead6Fields, bcRead6)
-	if ex_193 != nil {
-		if original, ok := ex_193.(*bcReadFailure); ok {
+	ex_0 := F__WrittenKeys{
+		IdColumn:       "id",
+		Before:         nil,
+		After:          nil,
+		AnchorSql:      "",
+		Counted:        false,
+		SkipsDuplicate: false,
+		Duplicates:     nil,
+	}
+	created, ex_1 := litedbmodel_runtime.WriteReturning[F__UserKey](ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?)", []any{
+		email,
+		name,
+	}, &ex_0, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil, bcRead_UserKeyFields, bcRead_UserKey)
+	if ex_1 != nil {
+		if original, ok := ex_1.(*bcReadFailure); ok {
 			return UserPkeyResult{}, original.BehaviorError
 		}
-		return UserPkeyResult{}, bcOpFailed(ex_193)
+		return UserPkeyResult{}, bcOpFailed(ex_1)
 	}
-	// const createdRow → ex_195
-	ex_195, ex_196 := litedbmodel_runtime.One[F__UserKey](ctx, ex_192)
-	if ex_196 != nil {
-		return UserPkeyResult{}, bcOpFailed(ex_196)
+	createdRow, ex_2 := litedbmodel_runtime.One[F__UserKey](ctx, created)
+	if ex_2 != nil {
+		return UserPkeyResult{}, bcOpFailed(ex_2)
 	}
-	_, ex_197 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", []any{ex_195.Id, title}, "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", int64(0), int64(0), nil)
-	if ex_197 != nil {
-		return UserPkeyResult{}, bcOpFailed(ex_197)
+	_, ex_3 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", []any{
+		createdRow.Id,
+		title,
+	}, "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", int64(0), int64(0), nil)
+	if ex_3 != nil {
+		return UserPkeyResult{}, bcOpFailed(ex_3)
 	}
-	ex_199 := make([][]int64, len(ex_192))
-	for ex_200, ex_198 := range ex_192 {
-		ex_199[ex_200] = []int64{ex_198.Id}
+	ex_4 := make([][]int64, len(created))
+	for ex_5, r := range created {
+		ex_4[ex_5] = []int64{r.Id}
 	}
-	return UserPkeyResult{Key: []string{"id"}, Values: ex_199}, nil
+	return UserPkeyResult{
+		Key:    []string{"id"},
+		Values: ex_4,
+	}, nil
 }
 
 func NestedUpsert(ctx context.Context, email string, name string, title string) (UserPkeyResult, error) {
-	// const upserted → ex_204
-	ex_202 := F__KeyRead{Sql: "SELECT id FROM benchmark_users WHERE email = ?", Params: []any{email}, Tail: " ORDER BY id"}
-	ex_203 := F__WrittenKeys{IdColumn: "", Before: nil, After: &ex_202, AnchorSql: "", Counted: false, SkipsDuplicate: false, Duplicates: nil}
-	ex_204, ex_205 := litedbmodel_runtime.WriteReturning[F__UserKey](ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", []any{email, name}, &ex_203, "User.create:id,email,name;email!0,name=1", "", int64(0), int64(0), nil, bcRead6Fields, bcRead6)
-	if ex_205 != nil {
-		if original, ok := ex_205.(*bcReadFailure); ok {
+	ex_0 := F__KeyRead{
+		Sql:    "SELECT id FROM benchmark_users WHERE email = ?",
+		Params: []any{email},
+		Tail:   " ORDER BY id",
+	}
+	ex_1 := F__WrittenKeys{
+		IdColumn:       "",
+		Before:         nil,
+		After:          &ex_0,
+		AnchorSql:      "",
+		Counted:        false,
+		SkipsDuplicate: false,
+		Duplicates:     nil,
+	}
+	upserted, ex_2 := litedbmodel_runtime.WriteReturning[F__UserKey](ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", []any{
+		email,
+		name,
+	}, &ex_1, "User.create:id,email,name;email!0,name=1", "", int64(0), int64(0), nil, bcRead_UserKeyFields, bcRead_UserKey)
+	if ex_2 != nil {
+		if original, ok := ex_2.(*bcReadFailure); ok {
 			return UserPkeyResult{}, original.BehaviorError
 		}
-		return UserPkeyResult{}, bcOpFailed(ex_205)
+		return UserPkeyResult{}, bcOpFailed(ex_2)
 	}
-	// const upsertedRow → ex_207
-	ex_207, ex_208 := litedbmodel_runtime.One[F__UserKey](ctx, ex_204)
-	if ex_208 != nil {
-		return UserPkeyResult{}, bcOpFailed(ex_208)
+	upsertedRow, ex_3 := litedbmodel_runtime.One[F__UserKey](ctx, upserted)
+	if ex_3 != nil {
+		return UserPkeyResult{}, bcOpFailed(ex_3)
 	}
-	_, ex_209 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", []any{ex_207.Id, title}, "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", int64(0), int64(0), nil)
-	if ex_209 != nil {
-		return UserPkeyResult{}, bcOpFailed(ex_209)
+	_, ex_4 := litedbmodel_runtime.WriteSQL(ctx, "INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", []any{
+		upsertedRow.Id,
+		title,
+	}, "Post.create:id,title,content,published,author_id,created_at;author_id=0,title=1", "", int64(0), int64(0), nil)
+	if ex_4 != nil {
+		return UserPkeyResult{}, bcOpFailed(ex_4)
 	}
-	ex_211 := make([][]int64, len(ex_204))
-	for ex_212, ex_210 := range ex_204 {
-		ex_211[ex_212] = []int64{ex_210.Id}
+	ex_5 := make([][]int64, len(upserted))
+	for ex_6, r := range upserted {
+		ex_5[ex_6] = []int64{r.Id}
 	}
-	return UserPkeyResult{Key: []string{"id"}, Values: ex_211}, nil
+	return UserPkeyResult{
+		Key:    []string{"id"},
+		Values: ex_5,
+	}, nil
 }
 
 func NestedUpdate(ctx context.Context, id int64, name string, title string) (*struct{}, error) {
-	_, ex_213 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE benchmark_users SET name = ? WHERE id = ?", []any{name, id}, "User.update:id,email,name;name=0", " AND ", int64(48), int64(2), nil)
-	if ex_213 != nil {
-		return nil, bcOpFailed(ex_213)
+	_, ex_0 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE benchmark_users SET name = ? WHERE id = ?", []any{
+		name,
+		id,
+	}, "User.update:id,email,name;name=0", " AND ", int64(48), int64(2), nil)
+	if ex_0 != nil {
+		return nil, bcOpFailed(ex_0)
 	}
-	_, ex_214 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE benchmark_posts SET title = ? WHERE author_id = ?", []any{title, id}, "Post.update:id,title,content,published,author_id,created_at;title=0", " AND ", int64(56), int64(2), nil)
-	if ex_214 != nil {
-		return nil, bcOpFailed(ex_214)
+	_, ex_1 := litedbmodel_runtime.WriteSQL(ctx, "UPDATE benchmark_posts SET title = ? WHERE author_id = ?", []any{
+		title,
+		id,
+	}, "Post.update:id,title,content,published,author_id,created_at;title=0", " AND ", int64(56), int64(2), nil)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
 	return (*struct{})(nil), nil
 }
 
 func Delete(ctx context.Context, email string, name string) (UserPkeyResult, error) {
-	// const created → ex_217
-	ex_216 := F__WrittenKeys{IdColumn: "id", Before: nil, After: nil, AnchorSql: "", Counted: false, SkipsDuplicate: false, Duplicates: nil}
-	ex_217, ex_218 := litedbmodel_runtime.WriteReturning[F__UserKey](ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?)", []any{email, name}, &ex_216, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil, bcRead6Fields, bcRead6)
-	if ex_218 != nil {
-		if original, ok := ex_218.(*bcReadFailure); ok {
+	ex_0 := F__WrittenKeys{
+		IdColumn:       "id",
+		Before:         nil,
+		After:          nil,
+		AnchorSql:      "",
+		Counted:        false,
+		SkipsDuplicate: false,
+		Duplicates:     nil,
+	}
+	created, ex_1 := litedbmodel_runtime.WriteReturning[F__UserKey](ctx, "INSERT INTO benchmark_users (email, name) VALUES (?, ?)", []any{
+		email,
+		name,
+	}, &ex_0, "User.create:id,email,name;email=0,name=1", "", int64(0), int64(0), nil, bcRead_UserKeyFields, bcRead_UserKey)
+	if ex_1 != nil {
+		if original, ok := ex_1.(*bcReadFailure); ok {
 			return UserPkeyResult{}, original.BehaviorError
 		}
-		return UserPkeyResult{}, bcOpFailed(ex_218)
+		return UserPkeyResult{}, bcOpFailed(ex_1)
 	}
-	// const createdRow → ex_220
-	ex_220, ex_221 := litedbmodel_runtime.One[F__UserKey](ctx, ex_217)
-	if ex_221 != nil {
-		return UserPkeyResult{}, bcOpFailed(ex_221)
+	createdRow, ex_2 := litedbmodel_runtime.One[F__UserKey](ctx, created)
+	if ex_2 != nil {
+		return UserPkeyResult{}, bcOpFailed(ex_2)
 	}
-	_, ex_222 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM benchmark_users WHERE id = ?", []any{ex_220.Id}, "User.delete:id,email,name", " AND ", int64(40), int64(1), nil)
-	if ex_222 != nil {
-		return UserPkeyResult{}, bcOpFailed(ex_222)
+	_, ex_3 := litedbmodel_runtime.WriteSQL(ctx, "DELETE FROM benchmark_users WHERE id = ?", []any{createdRow.Id}, "User.delete:id,email,name", " AND ", int64(40), int64(1), nil)
+	if ex_3 != nil {
+		return UserPkeyResult{}, bcOpFailed(ex_3)
 	}
-	ex_224 := make([][]int64, len(ex_217))
-	for ex_225, ex_223 := range ex_217 {
-		ex_224[ex_225] = []int64{ex_223.Id}
+	ex_4 := make([][]int64, len(created))
+	for ex_5, r := range created {
+		ex_4[ex_5] = []int64{r.Id}
 	}
-	return UserPkeyResult{Key: []string{"id"}, Values: ex_224}, nil
+	return UserPkeyResult{
+		Key:    []string{"id"},
+		Values: ex_4,
+	}, nil
 }
 
 func F__userPosts(ctx context.Context, keys []int64) ([]models.Post, error) {
-	ex_227, ex_228 := litedbmodel_runtime.QueryRows[models.Post](ctx, "/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead1Fields, bcRead1)
-	if ex_228 != nil {
-		if original, ok := ex_228.(*bcReadFailure); ok {
+	rows, ex_0 := litedbmodel_runtime.QueryRows[models.Post](ctx, "/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead_models_PostFields, bcRead_models_Post)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_228)
+		return nil, bcOpFailed(ex_0)
 	}
-	return ex_227, nil
+	return rows, nil
 }
 
 func F__postAuthor(ctx context.Context, keys []int64) ([]models.User, error) {
-	ex_230, ex_231 := litedbmodel_runtime.QueryRows[models.User](ctx, "/*v*/SELECT * FROM benchmark_users WHERE id IN (/*[*/?/*]*/)", []any{keys}, "", "", int64(0), int64(0), nil, bcRead0Fields, bcRead0)
-	if ex_231 != nil {
-		if original, ok := ex_231.(*bcReadFailure); ok {
+	rows, ex_0 := litedbmodel_runtime.QueryRows[models.User](ctx, "/*v*/SELECT * FROM benchmark_users WHERE id IN (/*[*/?/*]*/)", []any{keys}, "", "", int64(0), int64(0), nil, bcRead_models_UserFields, bcRead_models_User)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_231)
+		return nil, bcOpFailed(ex_0)
 	}
-	return ex_230, nil
+	return rows, nil
 }
 
 func F__postComments(ctx context.Context, keys []int64) ([]models.Comment, error) {
-	ex_233, ex_234 := litedbmodel_runtime.Query[models.Comment](ctx, "/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead2Fields, bcRead2)
-	if ex_234 != nil {
-		if original, ok := ex_234.(*bcReadFailure); ok {
+	rows, ex_0 := litedbmodel_runtime.Query[models.Comment](ctx, "/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", []any{keys}, "", "", int64(0), int64(0), nil, bcRead_models_CommentFields, bcRead_models_Comment)
+	if ex_0 != nil {
+		if original, ok := ex_0.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_234)
+		return nil, bcOpFailed(ex_0)
 	}
-	return ex_233, nil
+	return rows, nil
 }
 
 func F__tenantUserPosts(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.TenantPost, error) {
-	ex_236, ex_237 := litedbmodel_runtime.Firsts[int64, int64](ctx, keys)
-	if ex_237 != nil {
-		return nil, bcOpFailed(ex_237)
+	ex_0, ex_1 := litedbmodel_runtime.Firsts[int64, int64](ctx, keys)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_238, ex_239 := litedbmodel_runtime.Seconds[int64, int64](ctx, keys)
-	if ex_239 != nil {
-		return nil, bcOpFailed(ex_239)
+	ex_2, ex_3 := litedbmodel_runtime.Seconds[int64, int64](ctx, keys)
+	if ex_3 != nil {
+		return nil, bcOpFailed(ex_3)
 	}
-	ex_240, ex_241 := litedbmodel_runtime.QueryRows[models.TenantPost](ctx, "/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC", []any{ex_236, ex_238}, "", "", int64(0), int64(0), nil, bcRead4Fields, bcRead4)
-	if ex_241 != nil {
-		if original, ok := ex_241.(*bcReadFailure); ok {
+	rows, ex_4 := litedbmodel_runtime.QueryRows[models.TenantPost](ctx, "/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC", []any{
+		ex_0,
+		ex_2,
+	}, "", "", int64(0), int64(0), nil, bcRead_models_TenantPostFields, bcRead_models_TenantPost)
+	if ex_4 != nil {
+		if original, ok := ex_4.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_241)
+		return nil, bcOpFailed(ex_4)
 	}
-	return ex_240, nil
+	return rows, nil
 }
 
 func F__tenantPostComments(ctx context.Context, keys []litedbmodel_runtime.F__Pair[int64, int64]) ([]models.TenantComment, error) {
-	ex_243, ex_244 := litedbmodel_runtime.Firsts[int64, int64](ctx, keys)
-	if ex_244 != nil {
-		return nil, bcOpFailed(ex_244)
+	ex_0, ex_1 := litedbmodel_runtime.Firsts[int64, int64](ctx, keys)
+	if ex_1 != nil {
+		return nil, bcOpFailed(ex_1)
 	}
-	ex_245, ex_246 := litedbmodel_runtime.Seconds[int64, int64](ctx, keys)
-	if ex_246 != nil {
-		return nil, bcOpFailed(ex_246)
+	ex_2, ex_3 := litedbmodel_runtime.Seconds[int64, int64](ctx, keys)
+	if ex_3 != nil {
+		return nil, bcOpFailed(ex_3)
 	}
-	ex_247, ex_248 := litedbmodel_runtime.Query[models.TenantComment](ctx, "/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC", []any{ex_243, ex_245}, "", "", int64(0), int64(0), nil, bcRead5Fields, bcRead5)
-	if ex_248 != nil {
-		if original, ok := ex_248.(*bcReadFailure); ok {
+	rows, ex_4 := litedbmodel_runtime.Query[models.TenantComment](ctx, "/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC", []any{
+		ex_0,
+		ex_2,
+	}, "", "", int64(0), int64(0), nil, bcRead_models_TenantCommentFields, bcRead_models_TenantComment)
+	if ex_4 != nil {
+		if original, ok := ex_4.(*bcReadFailure); ok {
 			return nil, original.BehaviorError
 		}
-		return nil, bcOpFailed(ex_248)
+		return nil, bcOpFailed(ex_4)
 	}
-	return ex_247, nil
+	return rows, nil
 }
 
-var ComponentNamesNativeRaw = []string{"findAll", "filterPaginateSort", "findFirst", "findUnique", "nestedFindAll", "nestedFindFirst", "nestedFindUnique", "nestedRelations", "compositeRelations", "create", "update", "upsert", "createMany", "upsertMany", "updateMany", "nestedCreate", "nestedUpsert", "nestedUpdate", "delete", "_userPosts", "_postAuthor", "_postComments", "_tenantUserPosts", "_tenantPostComments"}
+var ComponentNamesNativeRaw = []string{
+	"findAll",
+	"filterPaginateSort",
+	"findFirst",
+	"findUnique",
+	"nestedFindAll",
+	"nestedFindFirst",
+	"nestedFindUnique",
+	"nestedRelations",
+	"compositeRelations",
+	"create",
+	"update",
+	"upsert",
+	"createMany",
+	"upsertMany",
+	"updateMany",
+	"nestedCreate",
+	"nestedUpsert",
+	"nestedUpdate",
+	"delete",
+	"_userPosts",
+	"_postAuthor",
+	"_postComments",
+	"_tenantUserPosts",
+	"_tenantPostComments",
+}

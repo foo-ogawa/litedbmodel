@@ -131,51 +131,6 @@ describe.each(DIALECTS)('a list for a column of a batch write on %s', (dialect) 
     }
   });
 
-  it('writes a list of objects of a column of no declared type as its value, row by row', async () => {
-    @model('batch_list_docs')
-    class DocModel extends DBModel {
-      @column.bigint({ primaryKey: true }) id?: bigint;
-      @column.passthrough() free?: unknown;
-    }
-    const Doc = DocModel as typeof DocModel & ColumnsOf<DocModel>;
-    await DBModel.execute('DROP TABLE IF EXISTS batch_list_docs');
-    await DBModel.execute(`CREATE TABLE batch_list_docs (id INT PRIMARY KEY, free ${dialect === 'postgres' ? 'JSONB' : dialect === 'mysql' ? 'JSON' : 'TEXT'})`);
-    const given = [[{ a: 1 }, { a: 3 }], [{ a: 2 }, { a: 4 }]];
-    const stored = async () => (await DBModel.execute('SELECT id, free FROM batch_list_docs ORDER BY id')).rows.map((r) => (typeof r.free === 'string' ? JSON.parse(r.free) : r.free));
-    await DBModel.transaction(() => Doc.createMany([[[Doc.id, 1n], [Doc.free, given[0]]], [[Doc.id, 2n], [Doc.free, given[1]]]]));
-    expect(await stored()).toEqual(given);
-    await DBModel.transaction(() => Doc.updateMany([[[Doc.id, 1n], [Doc.free, given[1]]], [[Doc.id, 2n], [Doc.free, [{ b: 1 }]]]], { keyColumns: Doc.id }));
-    expect(await stored()).toEqual([given[1], [{ b: 1 }]]);
-    await DBModel.execute('DELETE FROM batch_list_docs');
-    // A time that is none fails, as for a column declared a datetime.
-    expect(await refused(() => DBModel.transaction(() => Doc.createMany([[[Doc.id, 1n], [Doc.free, new Date(Number.NaN)]], [[Doc.id, 2n], [Doc.free, null]]])))).toEqual([]);
-    expect(await stored()).toEqual([]);
-    // Read as a scalar from the first row, a list of a later one is no value of the column.
-    if (dialect === 'postgres') {
-      expect(await refused(() => DBModel.transaction(() => Doc.createMany([[[Doc.id, 1n], [Doc.free, 1n]], [[Doc.id, 2n], [Doc.free, [2n, 3n]]]])))).toEqual([]);
-      expect(await stored()).toEqual([]);
-    }
-    await DBModel.execute('DROP TABLE batch_list_docs');
-  });
-
-  it('writes a time of a text column of no declared type as a row written alone does', async () => {
-    @model('batch_list_times')
-    class TimeModel extends DBModel {
-      @column.bigint({ primaryKey: true }) id?: bigint;
-      @column.passthrough() at?: unknown;
-    }
-    const Time = TimeModel as typeof TimeModel & ColumnsOf<TimeModel>;
-    const at = new Date(Date.UTC(2026, 0, 2, 3, 4, 5, 678));
-    await DBModel.execute('DROP TABLE IF EXISTS batch_list_times');
-    await DBModel.execute('CREATE TABLE batch_list_times (id INT PRIMARY KEY, at VARCHAR(64))');
-    await DBModel.transaction(() => Time.create([[Time.id, 1n], [Time.at, at]]));
-    await DBModel.transaction(() => Time.createMany([[[Time.id, 2n], [Time.at, at]], [[Time.id, 3n], [Time.at, at]]]));
-    await DBModel.transaction(() => Time.updateMany([[[Time.id, 3n], [Time.at, at]]], { keyColumns: Time.id }));
-    const stored = (await DBModel.execute('SELECT at FROM batch_list_times ORDER BY id')).rows.map((r) => r.at);
-    expect(stored.slice(1)).toEqual([stored[0], stored[0]]);
-    await DBModel.execute('DROP TABLE batch_list_times');
-  });
-
   it('takes the list of an array column in a batch write', async () => {
     @model('batch_list_tags')
     class TagModel extends DBModel {

@@ -51,7 +51,7 @@ from .exec_context import read as seam_read
 from .exec_context import run as seam_run
 from . import relations
 from .connection_routing import effective_connection
-from ._cast import cast_columns, hex_text, number_text
+from ._cast import cast_columns, hex_text, number_text, numeral
 from ._rows import wire_rows
 from .grouping import distinct_keys, fraction_key, keys_to_match
 from .grouping import with_equal_keys as _with_equal_keys
@@ -69,6 +69,7 @@ __all__ = [
     "like_text",
     "now",
     "number_text",
+    "numeral",
     "one",
     "page_count",
     "query",

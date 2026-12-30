@@ -1,7 +1,7 @@
 # litedbmodel API Reference
 
 <!--@embedoc:package_version-->
-**Version:** litedbmodel **2.4.0**
+**Version:** litedbmodel **2.4.1**
 <!--@embedoc:end-->
 
 <!--@embedoc:explanation id="DOC-92"-->
@@ -144,12 +144,10 @@ Defined in: [Column.ts](https://github.com/foo-ogawa/litedbmodel/blob/main/src/C
 
 What a column ACCEPTS on write, given the type it READS BACK.
 
-A `@column.datetime()` / `.date()` / `.decimal()` column reads a string, the column's own textual form, but the write
-path still takes the JS value that string stands for: a `Date` goes through the driver's dialect-specific datetime
-serializer (MySQL wants a local `YYYY-MM-DD HH:mm:ss`, PostgreSQL an ISO instant, and getting that right is the
-library's job, not the caller's), and a `bigint` is written as its exact digits. TypeScript cannot tell those columns
-from a plain text one, so the widening applies to every string column.
-An integer column reads a `bigint`, and takes a `number` too. Every column takes `dbNow()`, `dbRaw()` and `dbDynamic()`.
+A `@column.datetime()` column reads its own textual form and takes a `Date` too, which the driver's own serializer writes;
+a `@column.decimal()` one takes a `bigint`. The type of a property does not say which family declares it, so to TypeScript
+every column read as a string takes both: one of another family fails when it is given, before a statement is sent
+(`checkValue`). An integer column takes a `number` that is an integer. Every column takes `dbNow()`, `dbRaw()` and `dbDynamic()`.
 
 ##### Type Parameters
 

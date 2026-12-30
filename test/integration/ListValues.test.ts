@@ -83,7 +83,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('a list for one value on %s, wi
     const failure = await Base.transaction(call, { retryOnError: false }).then(() => undefined, (e: unknown) => e);
     expect(statements, 'no statement is sent').toBe(0);
     expect(failure).toBeInstanceOf(TypeError);
-    expect((failure as Error).message).toBe(`a list is no value of a column (in '${name}')`);
+    expect((failure as Error).message).toMatch(new RegExp(`^a list is no value of a column .*\\(in '${name}'\\)$`));
     expect(await rows(ITEMS, 'id, name, size')).toEqual(ITEM_ROWS);
     expect(await rows(SEATS, 'hall, seat, name')).toEqual(SEAT_ROWS);
     expect(statements > 0, 'the middleware is registered').toBe(middleware);
@@ -106,15 +106,18 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('a list for one value on %s, wi
     ['of or()', () => [Item.or([[Item.id, [list(1, 2)]]], [[Item.id, 4n]])]],
     ['of a subquery', () => [Item.inSubquery([[Item.id, Seat.hall]], [[Seat.seat, [list(1, 2)]]])]],
   ] as [string, () => unknown][])('fails among the values of a condition: %s', async (_what, conditions) => {
-    await expect((async () => Item.find(conditions() as never))()).rejects.toThrow(/^a list is no value of a column \(in '/);
+    await expect((async () => Item.find(conditions() as never))()).rejects.toThrow(/^a list is no value of a column .*\(in '/);
     await expect(Base.transaction(() => Item.update(conditions() as never, [[Item.name, 'x']]), { retryOnError: false })).rejects.toThrow();
     await expect(Base.transaction(() => Item.delete(conditions() as never), { retryOnError: false })).rejects.toThrow();
     expect(await rows(ITEMS, 'id, name, size')).toEqual(ITEM_ROWS);
   });
 
-  if (kind === 'postgres') it('is one value of the condition of an array column', async () => {
+  it('is one value of the condition of an array column on PostgreSQL, and of none elsewhere', async () => {
     await Base.transaction(() => Item.createMany([[[Item.id, 11n], [Item.marks, [1, 7]]], [[Item.id, 12n], [Item.marks, [2, 7]]], [[Item.id, 13n], [Item.marks, [3, 7]]]]));
-    expect((await Item.find([[Item.marks, [[1, 7], [3, 7]]]] as never, { order: Item.id.asc() })).map((row) => Number(row.id))).toEqual([11, 13]);
+    const found = async (condition: unknown) => (await Item.find([condition] as never, { order: Item.id.asc() })).map((row) => Number(row.id));
+    if (kind === 'postgres') expect([await found([Item.marks, [[1, 7], [3, 7]]]), await found([sql`${Item.marks} = ?`, [[2, 7]]])]).toEqual([[11, 13], [12]]);
+    else await expect(found([Item.marks, [[1, 7], [3, 7]]])).rejects.toThrow("on mysql (in 'marks')");
+    for (const one of [[Item.marks, [1, 7]], [sql`${Item.marks} = ?`, [1, 7]]]) await expect(found(one)).rejects.toThrow("(in 'marks')");
   });
 
   it('is of the type of the column of the subquery, where the model outside has one of the same name', async () => {
@@ -138,7 +141,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('a list for one value on %s, wi
 
   it('is refused among the values of dbIn() in a subquery', async () => {
     statements = 0;
-    await expect(Item.find([Item.inSubquery([[Item.id, Seat.hall]], [[Seat.seat, dbIn([1n, list(1, 2)])]])])).rejects.toThrow('a list is no value of a column');
+    await expect((async () => Item.find([Item.inSubquery([[Item.id, Seat.hall]], [[Seat.seat, dbIn([1n, list(1, 2)])]])]))()).rejects.toThrow("a list is no value of a column declared @column.bigint()");
     expect(statements).toBe(0);
   });
 
@@ -172,8 +175,11 @@ describe.skipIf(skipIntegrationTests).each([false, true])('a list for a JSON col
   }));
   afterAll(() => Base.transaction(async () => { await Base.execute(`DROP TABLE IF EXISTS ${NOTES}`); }));
 
-  it('is written whole by createMany', async () => {
-    await Base.transaction(() => Note.createMany([[[Note.body, [{ n: 1 }, { n: 2 }]]], [[Note.body, [{ n: 3 }, { n: 4 }]]]]));
-    expect((await Base.execute(`SELECT body::text AS body FROM ${NOTES} ORDER BY id`)).rows.map((row) => row.body)).toEqual(['[{"n": 1}, {"n": 2}]', '[{"n": 3}, {"n": 4}]']);
+  it('is no value of it: it is written by its text, or by a column declared json()', async () => {
+    statements = 0;
+    await expect(Base.transaction(() => Note.createMany([[[Note.body, [{ n: 1 }, { n: 2 }]]], [[Note.body, [{ n: 3 }]]]]), { retryOnError: false })).rejects.toThrow(/^a list is no value of a column declared @column\.passthrough\(\).*\(in 'body'\)$/);
+    expect(statements).toBe(0);
+    await Base.transaction(() => Note.createMany([[[Note.body, '[{"n": 1}]']], [[Note.body, '[]']]]));
+    expect((await Base.execute(`SELECT body::text AS body FROM ${NOTES} ORDER BY id`)).rows.map((row) => row.body)).toEqual(['[{"n": 1}]', '[]']);
   });
 });

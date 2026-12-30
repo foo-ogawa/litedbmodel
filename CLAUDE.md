@@ -3,7 +3,7 @@
 この節はオーナーが**複数セッションにわたり繰り返し明示**した確定事項。再検討・再質問・再エスカレーションは禁止。
 「コンテキストを忘れて勝手に設計を変える」ことが最大の禁止事項。迷ったらここを読む。原文引用付き。
 
-> 実装に file:line/symbol で突き合わせた**正式仕様**は [`docs/architecture.md`](docs/architecture.md)。
+> 実装に file:line/symbol で突き合わせた**正式仕様**は [`docs/spec.md`](docs/spec.md)（`ssot/design` から作る）。
 > 本節は不変の決着事項（原文引用）、spec は現状アーキテクチャの詳細記述（present-tense・コード裏取り）。
 
 ## 1. 全体の流れ
@@ -108,7 +108,7 @@ $rows = Leaves::withTransport($execCtx, $dialect, static fn () => $userrepo::fin
 ## 5. litedbmodel が提供するもの（これだけ）
 
 1. **デコレータ** — メタ収集のみ。SCP も IR も作らない。
-2. **`@leaf static` 転送宣言** — `src/scp/leaf-transport.ts` の `Db`（`executeSQL` / `pluck` / `group`）。
+2. **`@leaf static` 転送宣言** — `src/scp/leaf-transport.ts` の `Db`（`query` / `distinct` / `attach` など）。
    **リポジトリ内で唯一のリーフカタログ**。bench の `native-model.ts` もこれを import する（再宣言禁止）。
 3. **lowering**（デコレータ → SCP制限TS）＋ **makesql**（方言SQL生成・v1 byte-parity、約4700行）
 4. **各言語ランタイム**（driver / exec-context / grouping / de-box）

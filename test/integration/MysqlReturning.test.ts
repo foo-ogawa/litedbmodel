@@ -352,7 +352,7 @@ describe.each(['scp pool', 'driver'])('returning: true on MySQL (%s)', (route) =
 
     it('a passthrough key comes in the type of its column', async () => {
       const past = 18446744073709551610n;
-      const cases: [string, unknown, unknown][] = [['INT', 11, 11n], ['INT', '11', 11n], ['BIGINT UNSIGNED', past, past], ['VARCHAR(20)', 11, '11']];
+      const cases: [string, unknown, unknown][] = [['INT', '11', 11n], ['BIGINT UNSIGNED', String(past), past], ['VARCHAR(20)', '11', '11']];
       for (const [type, next, got] of cases) {
         await seeded(TABLES.blobs, type);
         expect(await keys(() => Blob.updateMany([[[Blob.code, 'a'], [Blob.id, next]]], { keyColumns: Blob.code, returning })), `${type} ${String(next)}`).toEqual([[got]]);
@@ -361,7 +361,7 @@ describe.each(['scp pool', 'driver'])('returning: true on MySQL (%s)', (route) =
 
     it('a create returns a passthrough key in the type of its column, as 2.3.12 does', async () => {
       const cases: [string, unknown, unknown, unknown, unknown][] = [['INT', 11, '12', 11n, 12n], ['DECIMAL(10,2)', '9.5', '10', '9.50', '10.00'], ['VARCHAR(20)', 11, 12, '11', '12'], ['BIGINT', 9007199254740993n, 9007199254740995n, 9007199254740993n, 9007199254740995n]];
-      const row = (id: unknown, code: string) => [[Blob.id, id], [Blob.code, code], [Blob.archived, 0n]] as const;
+      const row = (id: unknown, code: string) => [[Blob.id, String(id)], [Blob.code, code], [Blob.archived, 0n]] as const;
       for (const [type, a, b, gotA, gotB] of cases) {
         // A neighbour of the large integers, which a comparison as a DOUBLE would take for one of them.
         const seed = async (): Promise<void> => seeded(TABLES.blobs, type, type === 'BIGINT' ? [9007199254740992n, 1, 2] : [1, 2, 3]);

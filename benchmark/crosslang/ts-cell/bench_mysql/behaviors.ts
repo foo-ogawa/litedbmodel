@@ -4,944 +4,948 @@ import type * as $bc from "behavior-contracts/runtime";
 export const COMPONENT_NAMES = ["findAll","filterPaginateSort","findFirst","findUnique","nestedFindAll","nestedFindFirst","nestedFindUnique","nestedRelations","compositeRelations","create","update","upsert","createMany","upsertMany","updateMany","nestedCreate","nestedUpsert","nestedUpdate","delete"];
 export const EXPECTED_SPEC_VERSIONS = {"behavior":6,"expression":2,"plan":1};
 function run_findAll(h:Leaves): User[] {
-  let v0: User[];
+  let rows: User[];
   try {
-    v0 = h.query<User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", [], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$0Fields, read$0);
+    rows = h.query<User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", [], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$UserFields, read$User);
   } catch (e) { readFailed(e); }
-  return v0;
+  return rows;
 }
-function run_filterPaginateSort(h:Leaves,v0:bigint): Post[] {
-  let v1: Post[];
+function run_filterPaginateSort(h:Leaves,published:bigint): Post[] {
+  let rows: Post[];
   try {
-    v1 = h.query<Post>("SELECT * FROM benchmark_posts WHERE published = ? ORDER BY created_at DESC LIMIT 20 OFFSET 10", [v0], "PostModel.find:id,title,content,published,author_id,created_at", " AND ", 49n, 1n, null, read$1Fields, read$1);
+    rows = h.query<Post>("SELECT * FROM benchmark_posts WHERE published = ? ORDER BY created_at DESC LIMIT 20 OFFSET 10", [published], "PostModel.find:id,title,content,published,author_id,created_at", " AND ", 49n, 1n, null, read$PostFields, read$Post);
   } catch (e) { readFailed(e); }
-  return v1;
+  return rows;
 }
-function run_findFirst(h:Leaves,v0:string): (User | null) {
-  let v1: User[];
+function run_findFirst(h:Leaves,name:string): (User | null) {
+  let rowList: User[];
   try {
-    v1 = h.query<User>("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [v0], "UserModel.findOne:id,email,name", " AND ", 47n, 1n, null, read$0Fields, read$0);
+    rowList = h.query<User>("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [name], "UserModel.findOne:id,email,name", " AND ", 47n, 1n, null, read$UserFields, read$User);
   } catch (e) { readFailed(e); }
-  let v2: (User | null);
+  let row: (User | null);
   try {
-    v2 = h.first<User>(v1);
+    row = h.first<User>(rowList);
   } catch (e) { failed(e); }
-  return v2;
+  return row;
 }
-function run_findUnique(h:Leaves,v0:string): (User | null) {
-  let v1: User[];
+function run_findUnique(h:Leaves,email:string): (User | null) {
+  let rowList: User[];
   try {
-    v1 = h.query<User>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [v0], "UserModel.findOne:id,email,name", " AND ", 45n, 1n, null, read$0Fields, read$0);
+    rowList = h.query<User>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [email], "UserModel.findOne:id,email,name", " AND ", 45n, 1n, null, read$UserFields, read$User);
   } catch (e) { readFailed(e); }
-  let v2: (User | null);
+  let row: (User | null);
   try {
-    v2 = h.first<User>(v1);
+    row = h.first<User>(rowList);
   } catch (e) { failed(e); }
-  return v2;
+  return row;
 }
-function run_nestedFindAll(h:Leaves,v0:bigint): UserWithPosts[] {
-  const v2: string = "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?";
-  let v1: bigint;
+function run_nestedFindAll(h:Leaves,parents:bigint): UserWithPosts[] {
+  const v1: string = "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?";
+  let v0: bigint;
   try {
-    v1 = h.pageCount("LIMIT", v0);
+    v0 = h.pageCount("LIMIT", parents);
   } catch (e) { failed(e); }
-  let v3: UserWithPosts[];
+  let users: UserWithPosts[];
   try {
-    v3 = h.query<UserWithPosts>(v2, [v1], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$2Fields, read$2);
+    users = h.query<UserWithPosts>(v1, [v0], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$UserWithPostsFields, read$UserWithPosts);
   } catch (e) { readFailed(e); }
-  const v6:Array<bigint> = new Array(v3.length);
-  for(let v7=0;v7<v3.length;v7++){
-    const v5=v3[v7];
-    v6[v7]=(v5)["id"];
+  const postsParentKeys:Array<bigint> = new Array(users.length);
+  for(let v3=0;v3<users.length;v3++){
+    const r=users[v3];
+    postsParentKeys[v3]=(r)["id"];
   }
-  let v8: bigint[];
+  let postsKeys: bigint[];
   try {
-    v8 = h.distinct<bigint>(v6);
+    postsKeys = h.distinct<bigint>(postsParentKeys);
   } catch (e) { failed(e); }
-  let v9: Post[];
-  if ((BigInt((v8).length) === 0n)){
-  v9=[];
-  } else {
-  let v10: Post[];
-  try {
-    v10 = h.query<Post>("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [v8], "", "", 0n, 0n, null, read$1Fields, read$1);
-  } catch (e) { readFailed(e); }
-  v9=v10;
-  }
-  const v13:Array<(bigint | null)> = new Array(v9.length);
-  for(let v14=0;v14<v9.length;v14++){
-    const v12=v9[v14];
-    v13[v14]=(v12)["author_id"];
-  }
-  let v15: UserWithPosts[];
-  try {
-    v15 = h.attach<UserWithPosts,Post,bigint>(v3, v6, v9, v13, "hasMany:posts", false);
-  } catch (e) { failed(e); }
-  return v15;
-}
-function run_nestedFindFirst(h:Leaves,v0:string): (UserWithPosts | null) {
-  let v1: UserWithPosts[];
-  try {
-    v1 = h.query<UserWithPosts>("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [v0], "UserModel.findOne:id,email,name", " AND ", 47n, 1n, null, read$2Fields, read$2);
-  } catch (e) { readFailed(e); }
-  let v2: (UserWithPosts | null);
-  try {
-    v2 = h.first<UserWithPosts>(v1);
-  } catch (e) { failed(e); }
-  let v3: Post[];
-  if ((v2 === null)){
-  v3=[];
+  let posts: Post[];
+  if ((BigInt((postsKeys).length) === 0n)){
+  posts=[];
   } else {
   let v4: Post[];
   try {
-    v4 = h.query<Post>("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [(v2)["id"]], "", "", 0n, 0n, null, read$1Fields, read$1);
+    v4 = h.query<Post>("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [postsKeys], "", "", 0n, 0n, null, read$PostFields, read$Post);
   } catch (e) { readFailed(e); }
-  v3=v4;
+  posts=v4;
   }
-  let v5: (UserWithPosts | null);
-  if ((v2 === null)){
-  v5=null;
-  } else {
-  let v6: UserWithPosts;
+  const v6:Array<(bigint | null)> = new Array(posts.length);
+  for(let v7=0;v7<posts.length;v7++){
+    const p_r=posts[v7];
+    v6[v7]=(p_r)["author_id"];
+  }
+  let usersWithPosts: UserWithPosts[];
   try {
-    v6 = h.attachOne<UserWithPosts,Post[]>(v2, v3, "hasMany:posts");
+    usersWithPosts = h.attach<UserWithPosts,Post,bigint>(users, postsParentKeys, posts, v6, "hasMany:posts", false);
   } catch (e) { failed(e); }
-  v5=v6;
-  }
-  return v5;
+  return usersWithPosts;
 }
-function run_nestedFindUnique(h:Leaves,v0:string): (UserWithPosts | null) {
-  let v1: UserWithPosts[];
+function run_nestedFindFirst(h:Leaves,name:string): (UserWithPosts | null) {
+  let userList: UserWithPosts[];
   try {
-    v1 = h.query<UserWithPosts>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [v0], "UserModel.findOne:id,email,name", " AND ", 45n, 1n, null, read$2Fields, read$2);
+    userList = h.query<UserWithPosts>("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [name], "UserModel.findOne:id,email,name", " AND ", 47n, 1n, null, read$UserWithPostsFields, read$UserWithPosts);
   } catch (e) { readFailed(e); }
-  let v2: (UserWithPosts | null);
+  let userRow: (UserWithPosts | null);
   try {
-    v2 = h.first<UserWithPosts>(v1);
+    userRow = h.first<UserWithPosts>(userList);
   } catch (e) { failed(e); }
-  let v3: Post[];
-  if ((v2 === null)){
-  v3=[];
+  let posts: Post[];
+  if ((userRow === null)){
+  posts=[];
   } else {
-  let v4: Post[];
+  let v0: Post[];
   try {
-    v4 = h.query<Post>("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [(v2)["id"]], "", "", 0n, 0n, null, read$1Fields, read$1);
+    v0 = h.query<Post>("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [(userRow)["id"]], "", "", 0n, 0n, null, read$PostFields, read$Post);
   } catch (e) { readFailed(e); }
-  v3=v4;
+  posts=v0;
   }
-  let v5: (UserWithPosts | null);
-  if ((v2 === null)){
-  v5=null;
+  let userRowLoaded: (UserWithPosts | null);
+  if ((userRow === null)){
+  userRowLoaded=null;
   } else {
-  let v6: UserWithPosts;
+  let v1: UserWithPosts;
   try {
-    v6 = h.attachOne<UserWithPosts,Post[]>(v2, v3, "hasMany:posts");
+    v1 = h.attachOne<UserWithPosts,Post[]>(userRow, posts, "hasMany:posts");
   } catch (e) { failed(e); }
-  v5=v6;
+  userRowLoaded=v1;
   }
-  return v5;
+  return userRowLoaded;
 }
-function run_nestedRelations(h:Leaves,v0:bigint): UserWithPostsWithComments[] {
-  const v2: string = "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?";
-  let v1: bigint;
+function run_nestedFindUnique(h:Leaves,email:string): (UserWithPosts | null) {
+  let userList: UserWithPosts[];
   try {
-    v1 = h.pageCount("LIMIT", v0);
-  } catch (e) { failed(e); }
-  let v3: UserWithPostsWithComments[];
-  try {
-    v3 = h.query<UserWithPostsWithComments>(v2, [v1], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$3Fields, read$3);
+    userList = h.query<UserWithPosts>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [email], "UserModel.findOne:id,email,name", " AND ", 45n, 1n, null, read$UserWithPostsFields, read$UserWithPosts);
   } catch (e) { readFailed(e); }
-  const v6:Array<bigint> = new Array(v3.length);
-  for(let v7=0;v7<v3.length;v7++){
-    const v5=v3[v7];
-    v6[v7]=(v5)["id"];
-  }
-  let v8: bigint[];
+  let userRow: (UserWithPosts | null);
   try {
-    v8 = h.distinct<bigint>(v6);
+    userRow = h.first<UserWithPosts>(userList);
   } catch (e) { failed(e); }
-  let v9: PostWithComments[];
-  if ((BigInt((v8).length) === 0n)){
-  v9=[];
+  let posts: Post[];
+  if ((userRow === null)){
+  posts=[];
   } else {
-  let v10: PostWithComments[];
+  let v0: Post[];
   try {
-    v10 = h.query<PostWithComments>("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [v8], "", "", 0n, 0n, null, read$4Fields, read$4);
+    v0 = h.query<Post>("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [(userRow)["id"]], "", "", 0n, 0n, null, read$PostFields, read$Post);
   } catch (e) { readFailed(e); }
-  v9=v10;
+  posts=v0;
   }
-  const v13:Array<bigint> = new Array(v9.length);
-  for(let v14=0;v14<v9.length;v14++){
-    const v12=v9[v14];
-    v13[v14]=(v12)["id"];
-  }
-  let v15: bigint[];
-  try {
-    v15 = h.distinct<bigint>(v13);
-  } catch (e) { failed(e); }
-  let v16: Comment[];
-  if ((BigInt((v15).length) === 0n)){
-  v16=[];
+  let userRowLoaded: (UserWithPosts | null);
+  if ((userRow === null)){
+  userRowLoaded=null;
   } else {
-  let v17: Comment[];
+  let v1: UserWithPosts;
   try {
-    v17 = h.query<Comment>("/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", [v15], "", "", 0n, 0n, null, read$5Fields, read$5);
-  } catch (e) { readFailed(e); }
-  v16=v17;
-  }
-  const v20:Array<(bigint | null)> = new Array(v16.length);
-  for(let v21=0;v21<v16.length;v21++){
-    const v19=v16[v21];
-    v20[v21]=(v19)["post_id"];
-  }
-  let v22: PostWithComments[];
-  try {
-    v22 = h.attach<PostWithComments,Comment,bigint>(v9, v13, v16, v20, "hasMany:comments", false);
+    v1 = h.attachOne<UserWithPosts,Post[]>(userRow, posts, "hasMany:posts");
   } catch (e) { failed(e); }
-  const v25:Array<(bigint | null)> = new Array(v22.length);
-  for(let v26=0;v26<v22.length;v26++){
-    const v24=v22[v26];
-    v25[v26]=(v24)["author_id"];
+  userRowLoaded=v1;
   }
-  let v27: UserWithPostsWithComments[];
-  try {
-    v27 = h.attach<UserWithPostsWithComments,PostWithComments,bigint>(v3, v6, v22, v25, "hasMany:posts", false);
-  } catch (e) { failed(e); }
-  return v27;
+  return userRowLoaded;
 }
-function run_compositeRelations(h:Leaves,v0:bigint): TenantUserWithPostsWithComments[] {
-  const v2: string = "SELECT * FROM benchmark_tenant_users ORDER BY user_id ASC LIMIT ?";
-  let v1: bigint;
+function run_nestedRelations(h:Leaves,parents:bigint): UserWithPostsWithComments[] {
+  const v1: string = "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?";
+  let v0: bigint;
   try {
-    v1 = h.pageCount("LIMIT", v0);
+    v0 = h.pageCount("LIMIT", parents);
   } catch (e) { failed(e); }
-  let v3: TenantUserWithPostsWithComments[];
+  let users: UserWithPostsWithComments[];
   try {
-    v3 = h.query<TenantUserWithPostsWithComments>(v2, [v1], "TenantUserModel.find:tenant_id,user_id,name", " WHERE ", 36n, 0n, null, read$6Fields, read$6);
+    users = h.query<UserWithPostsWithComments>(v1, [v0], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$UserWithPostsWithCommentsFields, read$UserWithPostsWithComments);
   } catch (e) { readFailed(e); }
-  const v6:Array<_Pair<bigint, bigint>> = new Array(v3.length);
-  for(let v7=0;v7<v3.length;v7++){
-    const v5=v3[v7];
-    v6[v7]=new _Pair<bigint, bigint>({"a":(v5)["tenant_id"],"b":(v5)["user_id"]});
+  const postsParentKeys:Array<bigint> = new Array(users.length);
+  for(let v3=0;v3<users.length;v3++){
+    const r=users[v3];
+    postsParentKeys[v3]=(r)["id"];
   }
-  let v8: _Pair<bigint, bigint>[];
+  let postsKeys: bigint[];
   try {
-    v8 = h.distinct<_Pair<bigint, bigint>>(v6);
+    postsKeys = h.distinct<bigint>(postsParentKeys);
   } catch (e) { failed(e); }
-  let v9: TenantPostWithComments[];
-  if ((BigInt((v8).length) === 0n)){
-  v9=[];
+  let posts: PostWithComments[];
+  if ((BigInt((postsKeys).length) === 0n)){
+  posts=[];
   } else {
-  const v12: string = "/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC";
+  let v4: PostWithComments[];
+  try {
+    v4 = h.query<PostWithComments>("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [postsKeys], "", "", 0n, 0n, null, read$PostWithCommentsFields, read$PostWithComments);
+  } catch (e) { readFailed(e); }
+  posts=v4;
+  }
+  const commentsParentKeys:Array<bigint> = new Array(posts.length);
+  for(let v6=0;v6<posts.length;v6++){
+    const p_r=posts[v6];
+    commentsParentKeys[v6]=(p_r)["id"];
+  }
+  let commentsKeys: bigint[];
+  try {
+    commentsKeys = h.distinct<bigint>(commentsParentKeys);
+  } catch (e) { failed(e); }
+  let comments: Comment[];
+  if ((BigInt((commentsKeys).length) === 0n)){
+  comments=[];
+  } else {
+  let v7: Comment[];
+  try {
+    v7 = h.query<Comment>("/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", [commentsKeys], "", "", 0n, 0n, null, read$CommentFields, read$Comment);
+  } catch (e) { readFailed(e); }
+  comments=v7;
+  }
+  const v9:Array<(bigint | null)> = new Array(comments.length);
+  for(let v10=0;v10<comments.length;v10++){
+    const p_p_r=comments[v10];
+    v9[v10]=(p_p_r)["post_id"];
+  }
+  let postsWithComments: PostWithComments[];
+  try {
+    postsWithComments = h.attach<PostWithComments,Comment,bigint>(posts, commentsParentKeys, comments, v9, "hasMany:comments", false);
+  } catch (e) { failed(e); }
+  const v12:Array<(bigint | null)> = new Array(postsWithComments.length);
+  for(let v13=0;v13<postsWithComments.length;v13++){
+    const p_p_p_r=postsWithComments[v13];
+    v12[v13]=(p_p_p_r)["author_id"];
+  }
+  let usersWithPosts: UserWithPostsWithComments[];
+  try {
+    usersWithPosts = h.attach<UserWithPostsWithComments,PostWithComments,bigint>(users, postsParentKeys, postsWithComments, v12, "hasMany:posts", false);
+  } catch (e) { failed(e); }
+  return usersWithPosts;
+}
+function run_compositeRelations(h:Leaves,parents:bigint): TenantUserWithPostsWithComments[] {
+  const v1: string = "SELECT * FROM benchmark_tenant_users ORDER BY user_id ASC LIMIT ?";
+  let v0: bigint;
+  try {
+    v0 = h.pageCount("LIMIT", parents);
+  } catch (e) { failed(e); }
+  let users: TenantUserWithPostsWithComments[];
+  try {
+    users = h.query<TenantUserWithPostsWithComments>(v1, [v0], "TenantUserModel.find:tenant_id,user_id,name", " WHERE ", 36n, 0n, null, read$TenantUserWithPostsWithCommentsFields, read$TenantUserWithPostsWithComments);
+  } catch (e) { readFailed(e); }
+  const postsParentKeys:Array<_Pair<bigint, bigint>> = new Array(users.length);
+  for(let v3=0;v3<users.length;v3++){
+    const r=users[v3];
+    postsParentKeys[v3]=new _Pair<bigint, bigint>({"a":(r)["tenant_id"],"b":(r)["user_id"]});
+  }
+  let postsKeys: _Pair<bigint, bigint>[];
+  try {
+    postsKeys = h.distinct<_Pair<bigint, bigint>>(postsParentKeys);
+  } catch (e) { failed(e); }
+  let posts: TenantPostWithComments[];
+  if ((BigInt((postsKeys).length) === 0n)){
+  posts=[];
+  } else {
+  const v6: string = "/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC";
+  let v4: bigint[];
+  try {
+    v4 = h.firsts<bigint,bigint>(postsKeys);
+  } catch (e) { failed(e); }
+  let v5: bigint[];
+  try {
+    v5 = h.seconds<bigint,bigint>(postsKeys);
+  } catch (e) { failed(e); }
+  let v7: TenantPostWithComments[];
+  try {
+    v7 = h.query<TenantPostWithComments>(v6, [v4,v5], "", "", 0n, 0n, null, read$TenantPostWithCommentsFields, read$TenantPostWithComments);
+  } catch (e) { readFailed(e); }
+  posts=v7;
+  }
+  const commentsParentKeys:Array<_Pair<bigint, bigint>> = new Array(posts.length);
+  for(let v9=0;v9<posts.length;v9++){
+    const p_r=posts[v9];
+    commentsParentKeys[v9]=new _Pair<bigint, bigint>({"a":(p_r)["tenant_id"],"b":(p_r)["post_id"]});
+  }
+  let commentsKeys: _Pair<bigint, bigint>[];
+  try {
+    commentsKeys = h.distinct<_Pair<bigint, bigint>>(commentsParentKeys);
+  } catch (e) { failed(e); }
+  let comments: TenantComment[];
+  if ((BigInt((commentsKeys).length) === 0n)){
+  comments=[];
+  } else {
+  const v12: string = "/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC";
   let v10: bigint[];
   try {
-    v10 = h.firsts<bigint,bigint>(v8);
+    v10 = h.firsts<bigint,bigint>(commentsKeys);
   } catch (e) { failed(e); }
   let v11: bigint[];
   try {
-    v11 = h.seconds<bigint,bigint>(v8);
+    v11 = h.seconds<bigint,bigint>(commentsKeys);
   } catch (e) { failed(e); }
-  let v13: TenantPostWithComments[];
+  let v13: TenantComment[];
   try {
-    v13 = h.query<TenantPostWithComments>(v12, [v10,v11], "", "", 0n, 0n, null, read$7Fields, read$7);
+    v13 = h.query<TenantComment>(v12, [v10,v11], "", "", 0n, 0n, null, read$TenantCommentFields, read$TenantComment);
   } catch (e) { readFailed(e); }
-  v9=v13;
+  comments=v13;
   }
-  const v16:Array<_Pair<bigint, bigint>> = new Array(v9.length);
-  for(let v17=0;v17<v9.length;v17++){
-    const v15=v9[v17];
-    v16[v17]=new _Pair<bigint, bigint>({"a":(v15)["tenant_id"],"b":(v15)["post_id"]});
+  const v15:Array<(_Pair<bigint, bigint> | null)> = new Array(comments.length);
+  for(let v16=0;v16<comments.length;v16++){
+    const p_p_r=comments[v16];
+    v15[v16]=(((p_p_r)["post_id"] === null)?null:new _Pair<bigint, bigint>({"a":(p_p_r)["tenant_id"],"b":(p_p_r)["post_id"]}));
   }
-  let v18: _Pair<bigint, bigint>[];
+  let postsWithComments: TenantPostWithComments[];
   try {
-    v18 = h.distinct<_Pair<bigint, bigint>>(v16);
+    postsWithComments = h.attach<TenantPostWithComments,TenantComment,_Pair<bigint, bigint>>(posts, commentsParentKeys, comments, v15, "hasMany:comments", false);
   } catch (e) { failed(e); }
-  let v19: TenantComment[];
-  if ((BigInt((v18).length) === 0n)){
-  v19=[];
-  } else {
-  const v22: string = "/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC";
-  let v20: bigint[];
-  try {
-    v20 = h.firsts<bigint,bigint>(v18);
-  } catch (e) { failed(e); }
-  let v21: bigint[];
-  try {
-    v21 = h.seconds<bigint,bigint>(v18);
-  } catch (e) { failed(e); }
-  let v23: TenantComment[];
-  try {
-    v23 = h.query<TenantComment>(v22, [v20,v21], "", "", 0n, 0n, null, read$8Fields, read$8);
-  } catch (e) { readFailed(e); }
-  v19=v23;
+  const v19:Array<(_Pair<bigint, bigint> | null)> = new Array(postsWithComments.length);
+  for(let v20=0;v20<postsWithComments.length;v20++){
+    const p_p_p_r=postsWithComments[v20];
+    v19[v20]=(((p_p_p_r)["user_id"] === null)?null:new _Pair<bigint, bigint>({"a":(p_p_p_r)["tenant_id"],"b":(p_p_p_r)["user_id"]}));
   }
-  const v26:Array<(_Pair<bigint, bigint> | null)> = new Array(v19.length);
-  for(let v27=0;v27<v19.length;v27++){
-    const v25=v19[v27];
-    v26[v27]=(((v25)["post_id"] === null)?null:new _Pair<bigint, bigint>({"a":(v25)["tenant_id"],"b":(v25)["post_id"]}));
-  }
-  let v29: TenantPostWithComments[];
+  let usersWithPosts: TenantUserWithPostsWithComments[];
   try {
-    v29 = h.attach<TenantPostWithComments,TenantComment,_Pair<bigint, bigint>>(v9, v16, v19, v26, "hasMany:comments", false);
+    usersWithPosts = h.attach<TenantUserWithPostsWithComments,TenantPostWithComments,_Pair<bigint, bigint>>(users, postsParentKeys, postsWithComments, v19, "hasMany:posts", false);
   } catch (e) { failed(e); }
-  const v32:Array<(_Pair<bigint, bigint> | null)> = new Array(v29.length);
-  for(let v33=0;v33<v29.length;v33++){
-    const v31=v29[v33];
-    v32[v33]=(((v31)["user_id"] === null)?null:new _Pair<bigint, bigint>({"a":(v31)["tenant_id"],"b":(v31)["user_id"]}));
-  }
-  let v35: TenantUserWithPostsWithComments[];
-  try {
-    v35 = h.attach<TenantUserWithPostsWithComments,TenantPostWithComments,_Pair<bigint, bigint>>(v3, v6, v29, v32, "hasMany:posts", false);
-  } catch (e) { failed(e); }
-  return v35;
+  return usersWithPosts;
 }
-function run_create(h:Leaves,v0:string,v1:string): null {
+function run_create(h:Leaves,email:string,name:string): null {
   try {
-    h.writeSQL("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [v0,v1], "UserModel.create:id,email,name", "", 0n, 0n, null);
+    h.writeSQL("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [email,name], "UserModel.create:id,email,name", "", 0n, 0n, null);
   } catch (e) { failed(e); }
   return null;
 }
-function run_update(h:Leaves,v0:bigint,v1:string): null {
+function run_update(h:Leaves,id:bigint,name:string): null {
   try {
-    h.writeSQL("UPDATE benchmark_users SET name = ? WHERE id = ?", [v1,v0], "UserModel.update:id,email,name", " AND ", 48n, 2n, null);
+    h.writeSQL("UPDATE benchmark_users SET name = ? WHERE id = ?", [name,id], "UserModel.update:id,email,name", " AND ", 48n, 2n, null);
   } catch (e) { failed(e); }
   return null;
 }
-function run_upsert(h:Leaves,v0:string,v1:string): UserPkeyResult {
-  let v2: _UserKey[];
+function run_upsert(h:Leaves,email:string,name:string): UserPkeyResult {
+  let written: _UserKey[];
   try {
-    v2 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", [v0,v1], new _WrittenKeys({"idColumn":"","before":null,"after":new _KeyRead({"sql":"SELECT id FROM benchmark_users WHERE email = ?","params":[v0],"tail":" ORDER BY id"}),"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$9Fields, read$9);
+    written = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", [email,name], new _WrittenKeys({"idColumn":"","before":null,"after":new _KeyRead({"sql":"SELECT id FROM benchmark_users WHERE email = ?","params":[email],"tail":" ORDER BY id"}),"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
   } catch (e) { readFailed(e); }
-  const v7: string[] = ["id"];
-  const v5:Array<bigint[]> = new Array(v2.length);
-  for(let v6=0;v6<v2.length;v6++){
-    const v4=v2[v6];
-    v5[v6]=[(v4)["id"]];
+  const v3: string[] = ["id"];
+  const v1:Array<bigint[]> = new Array(written.length);
+  for(let v2=0;v2<written.length;v2++){
+    const r=written[v2];
+    v1[v2]=[(r)["id"]];
   }
-  return new UserPkeyResult({"key":v7,"values":v5});
+  return new UserPkeyResult({"key":v3,"values":v1});
 }
-function run_createMany(h:Leaves,v0:NewUser[]): null {
+function run_createMany(h:Leaves,rows:NewUser[]): null {
   try {
     h.writable("UserModel.createMany:id,email,name", null);
   } catch (e) { failed(e); }
-  if (!((BigInt((v0).length) === 0n))){
+  if (!((BigInt((rows).length) === 0n))){
   try {
-    h.writeSQL("INSERT INTO benchmark_users (email, name) SELECT JSON_UNQUOTE(jt.email), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(email JSON PATH '$.email', name JSON PATH '$.name')) jt", [box$10(v0)], "UserModel.createMany:id,email,name", "", 0n, 0n, null);
+    h.writeSQL("INSERT INTO benchmark_users (email, name) SELECT JSON_UNQUOTE(jt.email), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(email JSON PATH '$.email', name JSON PATH '$.name')) jt", [box$T2ggon6(rows)], "UserModel.createMany:id,email,name", "", 0n, 0n, null);
   } catch (e) { failed(e); }
   }
   return null;
 }
-function run_upsertMany(h:Leaves,v0:NewUser[]): null {
+function run_upsertMany(h:Leaves,rows:NewUser[]): null {
   try {
     h.writable("UserModel.createMany:id,email,name", null);
   } catch (e) { failed(e); }
-  if (!((BigInt((v0).length) === 0n))){
+  if (!((BigInt((rows).length) === 0n))){
   try {
-    h.writeSQL("INSERT INTO benchmark_users (email, name) SELECT JSON_UNQUOTE(jt.email), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(email JSON PATH '$.email', name JSON PATH '$.name')) jt ON DUPLICATE KEY UPDATE name = VALUES(name)", [box$10(v0)], "UserModel.createMany:id,email,name", "", 0n, 0n, null);
+    h.writeSQL("INSERT INTO benchmark_users (email, name) SELECT JSON_UNQUOTE(jt.email), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(email JSON PATH '$.email', name JSON PATH '$.name')) jt ON DUPLICATE KEY UPDATE name = VALUES(name)", [box$T2ggon6(rows)], "UserModel.createMany:id,email,name", "", 0n, 0n, null);
   } catch (e) { failed(e); }
   }
   return null;
 }
-function run_updateMany(h:Leaves,v0:UserName[]): null {
+function run_updateMany(h:Leaves,rows:UserName[]): null {
   try {
     h.writable("UserModel.updateMany:id,email,name", null);
   } catch (e) { failed(e); }
-  if (!((BigInt((v0).length) === 0n))){
+  if (!((BigInt((rows).length) === 0n))){
   try {
-    h.writeSQL("UPDATE benchmark_users AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', name JSON PATH '$.name')) AS v ON u.id = v.id SET u.name = JSON_UNQUOTE(v.name)", [box$12(v0)], "UserModel.updateMany:id,email,name", " WHERE ", 172n, 1n, null);
+    h.writeSQL("UPDATE benchmark_users AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', name JSON PATH '$.name')) AS v ON u.id = v.id SET u.name = JSON_UNQUOTE(v.name)", [box$T1ml9z6(rows)], "UserModel.updateMany:id,email,name", " WHERE ", 172n, 1n, null);
   } catch (e) { failed(e); }
   }
   return null;
 }
-function run_nestedCreate(h:Leaves,v0:string,v1:string,v2:string): UserPkeyResult {
-  let v3: _UserKey[];
+function run_nestedCreate(h:Leaves,email:string,name:string,title:string): UserPkeyResult {
+  let created: _UserKey[];
   try {
-    v3 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [v0,v1], new _WrittenKeys({"idColumn":"id","before":null,"after":null,"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$9Fields, read$9);
+    created = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [email,name], new _WrittenKeys({"idColumn":"id","before":null,"after":null,"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
   } catch (e) { readFailed(e); }
-  let v4: _UserKey;
+  let createdRow: _UserKey;
   try {
-    v4 = h.one<_UserKey>(v3);
+    createdRow = h.one<_UserKey>(created);
   } catch (e) { failed(e); }
   try {
-    h.writeSQL("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [(v4)["id"],v2], "PostModel.create:id,title,content,published,author_id,created_at", "", 0n, 0n, null);
+    h.writeSQL("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [(createdRow)["id"],title], "PostModel.create:id,title,content,published,author_id,created_at", "", 0n, 0n, null);
   } catch (e) { failed(e); }
-  const v10: string[] = ["id"];
-  const v8:Array<bigint[]> = new Array(v3.length);
-  for(let v9=0;v9<v3.length;v9++){
-    const v7=v3[v9];
-    v8[v9]=[(v7)["id"]];
+  const v4: string[] = ["id"];
+  const v2:Array<bigint[]> = new Array(created.length);
+  for(let v3=0;v3<created.length;v3++){
+    const r=created[v3];
+    v2[v3]=[(r)["id"]];
   }
-  return new UserPkeyResult({"key":v10,"values":v8});
+  return new UserPkeyResult({"key":v4,"values":v2});
 }
-function run_nestedUpsert(h:Leaves,v0:string,v1:string,v2:string): UserPkeyResult {
-  let v3: _UserKey[];
+function run_nestedUpsert(h:Leaves,email:string,name:string,title:string): UserPkeyResult {
+  let upserted: _UserKey[];
   try {
-    v3 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", [v0,v1], new _WrittenKeys({"idColumn":"","before":null,"after":new _KeyRead({"sql":"SELECT id FROM benchmark_users WHERE email = ?","params":[v0],"tail":" ORDER BY id"}),"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$9Fields, read$9);
+    upserted = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", [email,name], new _WrittenKeys({"idColumn":"","before":null,"after":new _KeyRead({"sql":"SELECT id FROM benchmark_users WHERE email = ?","params":[email],"tail":" ORDER BY id"}),"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
   } catch (e) { readFailed(e); }
-  let v4: _UserKey;
+  let upsertedRow: _UserKey;
   try {
-    v4 = h.one<_UserKey>(v3);
+    upsertedRow = h.one<_UserKey>(upserted);
   } catch (e) { failed(e); }
   try {
-    h.writeSQL("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [(v4)["id"],v2], "PostModel.create:id,title,content,published,author_id,created_at", "", 0n, 0n, null);
+    h.writeSQL("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [(upsertedRow)["id"],title], "PostModel.create:id,title,content,published,author_id,created_at", "", 0n, 0n, null);
   } catch (e) { failed(e); }
-  const v10: string[] = ["id"];
-  const v8:Array<bigint[]> = new Array(v3.length);
-  for(let v9=0;v9<v3.length;v9++){
-    const v7=v3[v9];
-    v8[v9]=[(v7)["id"]];
+  const v4: string[] = ["id"];
+  const v2:Array<bigint[]> = new Array(upserted.length);
+  for(let v3=0;v3<upserted.length;v3++){
+    const r=upserted[v3];
+    v2[v3]=[(r)["id"]];
   }
-  return new UserPkeyResult({"key":v10,"values":v8});
+  return new UserPkeyResult({"key":v4,"values":v2});
 }
-function run_nestedUpdate(h:Leaves,v0:bigint,v1:string,v2:string): null {
+function run_nestedUpdate(h:Leaves,id:bigint,name:string,title:string): null {
   try {
-    h.writeSQL("UPDATE benchmark_users SET name = ? WHERE id = ?", [v1,v0], "UserModel.update:id,email,name", " AND ", 48n, 2n, null);
+    h.writeSQL("UPDATE benchmark_users SET name = ? WHERE id = ?", [name,id], "UserModel.update:id,email,name", " AND ", 48n, 2n, null);
   } catch (e) { failed(e); }
   try {
-    h.writeSQL("UPDATE benchmark_posts SET title = ? WHERE author_id = ?", [v2,v0], "PostModel.update:id,title,content,published,author_id,created_at", " AND ", 56n, 2n, null);
+    h.writeSQL("UPDATE benchmark_posts SET title = ? WHERE author_id = ?", [title,id], "PostModel.update:id,title,content,published,author_id,created_at", " AND ", 56n, 2n, null);
   } catch (e) { failed(e); }
   return null;
 }
-function run_delete(h:Leaves,v0:string,v1:string): UserPkeyResult {
-  let v2: _UserKey[];
+function run_delete(h:Leaves,email:string,name:string): UserPkeyResult {
+  let created: _UserKey[];
   try {
-    v2 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [v0,v1], new _WrittenKeys({"idColumn":"id","before":null,"after":null,"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$9Fields, read$9);
+    created = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [email,name], new _WrittenKeys({"idColumn":"id","before":null,"after":null,"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
   } catch (e) { readFailed(e); }
-  let v3: _UserKey;
+  let createdRow: _UserKey;
   try {
-    v3 = h.one<_UserKey>(v2);
+    createdRow = h.one<_UserKey>(created);
   } catch (e) { failed(e); }
   try {
-    h.writeSQL("DELETE FROM benchmark_users WHERE id = ?", [(v3)["id"]], "UserModel.delete:id,email,name", " AND ", 40n, 1n, null);
+    h.writeSQL("DELETE FROM benchmark_users WHERE id = ?", [(createdRow)["id"]], "UserModel.delete:id,email,name", " AND ", 40n, 1n, null);
   } catch (e) { failed(e); }
-  const v9: string[] = ["id"];
-  const v7:Array<bigint[]> = new Array(v2.length);
-  for(let v8=0;v8<v2.length;v8++){
-    const v6=v2[v8];
-    v7[v8]=[(v6)["id"]];
+  const v4: string[] = ["id"];
+  const v2:Array<bigint[]> = new Array(created.length);
+  for(let v3=0;v3<created.length;v3++){
+    const r=created[v3];
+    v2[v3]=[(r)["id"]];
   }
-  return new UserPkeyResult({"key":v9,"values":v7});
+  return new UserPkeyResult({"key":v4,"values":v2});
 }
-export function bind(h:Leaves){return {
-"findAll": (_input?:$bc.Scope)=>run_findAll(h),
-"filterPaginateSort": (input:{"published":bigint})=>run_filterPaginateSort(h,input["published"]),
-"findFirst": (input:{"name":string})=>run_findFirst(h,input["name"]),
-"findUnique": (input:{"email":string})=>run_findUnique(h,input["email"]),
-"nestedFindAll": (input:{"parents":bigint})=>run_nestedFindAll(h,input["parents"]),
-"nestedFindFirst": (input:{"name":string})=>run_nestedFindFirst(h,input["name"]),
-"nestedFindUnique": (input:{"email":string})=>run_nestedFindUnique(h,input["email"]),
-"nestedRelations": (input:{"parents":bigint})=>run_nestedRelations(h,input["parents"]),
-"compositeRelations": (input:{"parents":bigint})=>run_compositeRelations(h,input["parents"]),
-"create": (input:{"email":string;"name":string})=>run_create(h,input["email"],input["name"]),
-"update": (input:{"id":bigint;"name":string})=>run_update(h,input["id"],input["name"]),
-"upsert": (input:{"email":string;"name":string})=>run_upsert(h,input["email"],input["name"]),
-"createMany": (input:{"rows":Array<NewUser>})=>run_createMany(h,input["rows"]),
-"upsertMany": (input:{"rows":Array<NewUser>})=>run_upsertMany(h,input["rows"]),
-"updateMany": (input:{"rows":Array<UserName>})=>run_updateMany(h,input["rows"]),
-"nestedCreate": (input:{"email":string;"name":string;"title":string})=>run_nestedCreate(h,input["email"],input["name"],input["title"]),
-"nestedUpsert": (input:{"email":string;"name":string;"title":string})=>run_nestedUpsert(h,input["email"],input["name"],input["title"]),
-"nestedUpdate": (input:{"id":bigint;"name":string;"title":string})=>run_nestedUpdate(h,input["id"],input["name"],input["title"]),
-"delete": (input:{"email":string;"name":string})=>run_delete(h,input["email"],input["name"])
-};}
+export function bind(h: Leaves) {
+  return {
+    "findAll": (_input?:$bc.Scope) => run_findAll(h),
+    "filterPaginateSort": (input: { "published": bigint }) => run_filterPaginateSort(h, input["published"]),
+    "findFirst": (input: { "name": string }) => run_findFirst(h, input["name"]),
+    "findUnique": (input: { "email": string }) => run_findUnique(h, input["email"]),
+    "nestedFindAll": (input: { "parents": bigint }) => run_nestedFindAll(h, input["parents"]),
+    "nestedFindFirst": (input: { "name": string }) => run_nestedFindFirst(h, input["name"]),
+    "nestedFindUnique": (input: { "email": string }) => run_nestedFindUnique(h, input["email"]),
+    "nestedRelations": (input: { "parents": bigint }) => run_nestedRelations(h, input["parents"]),
+    "compositeRelations": (input: { "parents": bigint }) => run_compositeRelations(h, input["parents"]),
+    "create": (input: { "email": string; "name": string }) => run_create(h, input["email"], input["name"]),
+    "update": (input: { "id": bigint; "name": string }) => run_update(h, input["id"], input["name"]),
+    "upsert": (input: { "email": string; "name": string }) => run_upsert(h, input["email"], input["name"]),
+    "createMany": (input: { "rows": Array<NewUser> }) => run_createMany(h, input["rows"]),
+    "upsertMany": (input: { "rows": Array<NewUser> }) => run_upsertMany(h, input["rows"]),
+    "updateMany": (input: { "rows": Array<UserName> }) => run_updateMany(h, input["rows"]),
+    "nestedCreate": (input: { "email": string; "name": string; "title": string }) => run_nestedCreate(h, input["email"], input["name"], input["title"]),
+    "nestedUpsert": (input: { "email": string; "name": string; "title": string }) => run_nestedUpsert(h, input["email"], input["name"], input["title"]),
+    "nestedUpdate": (input: { "id": bigint; "name": string; "title": string }) => run_nestedUpdate(h, input["id"], input["name"], input["title"]),
+    "delete": (input: { "email": string; "name": string }) => run_delete(h, input["email"], input["name"])
+  };
+}
 async function async_findAll(h:AsyncLeaves): Promise<User[]> {
-  let v0: User[];
+  let rows: User[];
   try {
-    const v1 = h.query<User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", [], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$0Fields, read$0);
-    v0 = isThenable$14(v1) ? await v1 : v1;
+    const v0 = h.query<User>("SELECT * FROM benchmark_users ORDER BY id ASC LIMIT 100", [], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$UserFields, read$User);
+    rows = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
-  return v0;
+  return rows;
 }
-async function async_filterPaginateSort(h:AsyncLeaves,v0:bigint): Promise<Post[]> {
-  let v1: Post[];
+async function async_filterPaginateSort(h:AsyncLeaves,published:bigint): Promise<Post[]> {
+  let rows: Post[];
   try {
-    const v2 = h.query<Post>("SELECT * FROM benchmark_posts WHERE published = ? ORDER BY created_at DESC LIMIT 20 OFFSET 10", [v0], "PostModel.find:id,title,content,published,author_id,created_at", " AND ", 49n, 1n, null, read$1Fields, read$1);
-    v1 = isThenable$14(v2) ? await v2 : v2;
+    const v0 = h.query<Post>("SELECT * FROM benchmark_posts WHERE published = ? ORDER BY created_at DESC LIMIT 20 OFFSET 10", [published], "PostModel.find:id,title,content,published,author_id,created_at", " AND ", 49n, 1n, null, read$PostFields, read$Post);
+    rows = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
-  return v1;
+  return rows;
 }
-async function async_findFirst(h:AsyncLeaves,v0:string): Promise<(User | null)> {
-  let v1: User[];
+async function async_findFirst(h:AsyncLeaves,name:string): Promise<(User | null)> {
+  let rowList: User[];
   try {
-    const v2 = h.query<User>("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [v0], "UserModel.findOne:id,email,name", " AND ", 47n, 1n, null, read$0Fields, read$0);
-    v1 = isThenable$14(v2) ? await v2 : v2;
+    const v0 = h.query<User>("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [name], "UserModel.findOne:id,email,name", " AND ", 47n, 1n, null, read$UserFields, read$User);
+    rowList = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
-  let v3: (User | null);
+  let row: (User | null);
   try {
-    const v4 = h.first<User>(v1);
-    v3 = isThenable$14(v4) ? await v4 : v4;
+    const v1 = h.first<User>(rowList);
+    row = isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
-  return v3;
+  return row;
 }
-async function async_findUnique(h:AsyncLeaves,v0:string): Promise<(User | null)> {
-  let v1: User[];
+async function async_findUnique(h:AsyncLeaves,email:string): Promise<(User | null)> {
+  let rowList: User[];
   try {
-    const v2 = h.query<User>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [v0], "UserModel.findOne:id,email,name", " AND ", 45n, 1n, null, read$0Fields, read$0);
-    v1 = isThenable$14(v2) ? await v2 : v2;
+    const v0 = h.query<User>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [email], "UserModel.findOne:id,email,name", " AND ", 45n, 1n, null, read$UserFields, read$User);
+    rowList = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
-  let v3: (User | null);
+  let row: (User | null);
   try {
-    const v4 = h.first<User>(v1);
-    v3 = isThenable$14(v4) ? await v4 : v4;
+    const v1 = h.first<User>(rowList);
+    row = isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
-  return v3;
+  return row;
 }
-async function async_nestedFindAll(h:AsyncLeaves,v0:bigint): Promise<UserWithPosts[]> {
-  const v3: string = "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?";
-  let v1: bigint;
+async function async_nestedFindAll(h:AsyncLeaves,parents:bigint): Promise<UserWithPosts[]> {
+  const v2: string = "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?";
+  let v0: bigint;
   try {
-    const v2 = h.pageCount("LIMIT", v0);
-    v1 = isThenable$14(v2) ? await v2 : v2;
+    const v1 = h.pageCount("LIMIT", parents);
+    v0 = isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
-  let v4: UserWithPosts[];
+  let users: UserWithPosts[];
   try {
-    const v5 = h.query<UserWithPosts>(v3, [v1], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$2Fields, read$2);
-    v4 = isThenable$14(v5) ? await v5 : v5;
+    const v3 = h.query<UserWithPosts>(v2, [v0], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$UserWithPostsFields, read$UserWithPosts);
+    users = isThenable$Ticpy47(v3) ? await v3 : v3;
   } catch (e) { readFailed(e); }
-  const v8:Array<bigint> = new Array(v4.length);
-  for(let v9=0;v9<v4.length;v9++){
-    const v7=v4[v9];
-    v8[v9]=(v7)["id"];
+  const postsParentKeys:Array<bigint> = new Array(users.length);
+  for(let v5=0;v5<users.length;v5++){
+    const r=users[v5];
+    postsParentKeys[v5]=(r)["id"];
   }
-  let v10: bigint[];
+  let postsKeys: bigint[];
   try {
-    const v11 = h.distinct<bigint>(v8);
-    v10 = isThenable$14(v11) ? await v11 : v11;
+    const v6 = h.distinct<bigint>(postsParentKeys);
+    postsKeys = isThenable$Ticpy47(v6) ? await v6 : v6;
   } catch (e) { failed(e); }
-  let v12: Post[];
-  if ((BigInt((v10).length) === 0n)){
-  v12=[];
+  let posts: Post[];
+  if ((BigInt((postsKeys).length) === 0n)){
+  posts=[];
   } else {
-  let v13: Post[];
+  let v7: Post[];
   try {
-    const v14 = h.query<Post>("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [v10], "", "", 0n, 0n, null, read$1Fields, read$1);
-    v13 = isThenable$14(v14) ? await v14 : v14;
+    const v8 = h.query<Post>("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [postsKeys], "", "", 0n, 0n, null, read$PostFields, read$Post);
+    v7 = isThenable$Ticpy47(v8) ? await v8 : v8;
   } catch (e) { readFailed(e); }
-  v12=v13;
+  posts=v7;
   }
-  const v17:Array<(bigint | null)> = new Array(v12.length);
-  for(let v18=0;v18<v12.length;v18++){
-    const v16=v12[v18];
-    v17[v18]=(v16)["author_id"];
+  const v10:Array<(bigint | null)> = new Array(posts.length);
+  for(let v11=0;v11<posts.length;v11++){
+    const p_r=posts[v11];
+    v10[v11]=(p_r)["author_id"];
   }
-  let v19: UserWithPosts[];
+  let usersWithPosts: UserWithPosts[];
   try {
-    const v20 = h.attach<UserWithPosts,Post,bigint>(v4, v8, v12, v17, "hasMany:posts", false);
-    v19 = isThenable$14(v20) ? await v20 : v20;
+    const v12 = h.attach<UserWithPosts,Post,bigint>(users, postsParentKeys, posts, v10, "hasMany:posts", false);
+    usersWithPosts = isThenable$Ticpy47(v12) ? await v12 : v12;
   } catch (e) { failed(e); }
-  return v19;
+  return usersWithPosts;
 }
-async function async_nestedFindFirst(h:AsyncLeaves,v0:string): Promise<(UserWithPosts | null)> {
-  let v1: UserWithPosts[];
+async function async_nestedFindFirst(h:AsyncLeaves,name:string): Promise<(UserWithPosts | null)> {
+  let userList: UserWithPosts[];
   try {
-    const v2 = h.query<UserWithPosts>("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [v0], "UserModel.findOne:id,email,name", " AND ", 47n, 1n, null, read$2Fields, read$2);
-    v1 = isThenable$14(v2) ? await v2 : v2;
+    const v0 = h.query<UserWithPosts>("SELECT * FROM benchmark_users WHERE name LIKE ? ORDER BY id ASC LIMIT 1", [name], "UserModel.findOne:id,email,name", " AND ", 47n, 1n, null, read$UserWithPostsFields, read$UserWithPosts);
+    userList = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
-  let v3: (UserWithPosts | null);
+  let userRow: (UserWithPosts | null);
   try {
-    const v4 = h.first<UserWithPosts>(v1);
-    v3 = isThenable$14(v4) ? await v4 : v4;
+    const v1 = h.first<UserWithPosts>(userList);
+    userRow = isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
-  let v5: Post[];
-  if ((v3 === null)){
-  v5=[];
+  let posts: Post[];
+  if ((userRow === null)){
+  posts=[];
   } else {
-  let v6: Post[];
+  let v2: Post[];
   try {
-    const v7 = h.query<Post>("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [(v3)["id"]], "", "", 0n, 0n, null, read$1Fields, read$1);
-    v6 = isThenable$14(v7) ? await v7 : v7;
+    const v3 = h.query<Post>("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [(userRow)["id"]], "", "", 0n, 0n, null, read$PostFields, read$Post);
+    v2 = isThenable$Ticpy47(v3) ? await v3 : v3;
   } catch (e) { readFailed(e); }
-  v5=v6;
+  posts=v2;
   }
-  let v8: (UserWithPosts | null);
-  if ((v3 === null)){
-  v8=null;
+  let userRowLoaded: (UserWithPosts | null);
+  if ((userRow === null)){
+  userRowLoaded=null;
   } else {
-  let v9: UserWithPosts;
+  let v4: UserWithPosts;
   try {
-    const v10 = h.attachOne<UserWithPosts,Post[]>(v3, v5, "hasMany:posts");
-    v9 = isThenable$14(v10) ? await v10 : v10;
+    const v5 = h.attachOne<UserWithPosts,Post[]>(userRow, posts, "hasMany:posts");
+    v4 = isThenable$Ticpy47(v5) ? await v5 : v5;
   } catch (e) { failed(e); }
-  v8=v9;
+  userRowLoaded=v4;
   }
-  return v8;
+  return userRowLoaded;
 }
-async function async_nestedFindUnique(h:AsyncLeaves,v0:string): Promise<(UserWithPosts | null)> {
-  let v1: UserWithPosts[];
+async function async_nestedFindUnique(h:AsyncLeaves,email:string): Promise<(UserWithPosts | null)> {
+  let userList: UserWithPosts[];
   try {
-    const v2 = h.query<UserWithPosts>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [v0], "UserModel.findOne:id,email,name", " AND ", 45n, 1n, null, read$2Fields, read$2);
-    v1 = isThenable$14(v2) ? await v2 : v2;
+    const v0 = h.query<UserWithPosts>("SELECT * FROM benchmark_users WHERE email = ? LIMIT 1", [email], "UserModel.findOne:id,email,name", " AND ", 45n, 1n, null, read$UserWithPostsFields, read$UserWithPosts);
+    userList = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
-  let v3: (UserWithPosts | null);
+  let userRow: (UserWithPosts | null);
   try {
-    const v4 = h.first<UserWithPosts>(v1);
-    v3 = isThenable$14(v4) ? await v4 : v4;
+    const v1 = h.first<UserWithPosts>(userList);
+    userRow = isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
-  let v5: Post[];
-  if ((v3 === null)){
-  v5=[];
+  let posts: Post[];
+  if ((userRow === null)){
+  posts=[];
   } else {
-  let v6: Post[];
+  let v2: Post[];
   try {
-    const v7 = h.query<Post>("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [(v3)["id"]], "", "", 0n, 0n, null, read$1Fields, read$1);
-    v6 = isThenable$14(v7) ? await v7 : v7;
+    const v3 = h.query<Post>("SELECT * FROM benchmark_posts WHERE author_id = ? ORDER BY id ASC", [(userRow)["id"]], "", "", 0n, 0n, null, read$PostFields, read$Post);
+    v2 = isThenable$Ticpy47(v3) ? await v3 : v3;
   } catch (e) { readFailed(e); }
-  v5=v6;
+  posts=v2;
   }
-  let v8: (UserWithPosts | null);
-  if ((v3 === null)){
-  v8=null;
+  let userRowLoaded: (UserWithPosts | null);
+  if ((userRow === null)){
+  userRowLoaded=null;
   } else {
-  let v9: UserWithPosts;
+  let v4: UserWithPosts;
   try {
-    const v10 = h.attachOne<UserWithPosts,Post[]>(v3, v5, "hasMany:posts");
-    v9 = isThenable$14(v10) ? await v10 : v10;
+    const v5 = h.attachOne<UserWithPosts,Post[]>(userRow, posts, "hasMany:posts");
+    v4 = isThenable$Ticpy47(v5) ? await v5 : v5;
   } catch (e) { failed(e); }
-  v8=v9;
+  userRowLoaded=v4;
   }
-  return v8;
+  return userRowLoaded;
 }
-async function async_nestedRelations(h:AsyncLeaves,v0:bigint): Promise<UserWithPostsWithComments[]> {
-  const v3: string = "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?";
-  let v1: bigint;
+async function async_nestedRelations(h:AsyncLeaves,parents:bigint): Promise<UserWithPostsWithComments[]> {
+  const v2: string = "SELECT * FROM benchmark_users ORDER BY id ASC LIMIT ?";
+  let v0: bigint;
   try {
-    const v2 = h.pageCount("LIMIT", v0);
-    v1 = isThenable$14(v2) ? await v2 : v2;
+    const v1 = h.pageCount("LIMIT", parents);
+    v0 = isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
-  let v4: UserWithPostsWithComments[];
+  let users: UserWithPostsWithComments[];
   try {
-    const v5 = h.query<UserWithPostsWithComments>(v3, [v1], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$3Fields, read$3);
-    v4 = isThenable$14(v5) ? await v5 : v5;
+    const v3 = h.query<UserWithPostsWithComments>(v2, [v0], "UserModel.find:id,email,name", " WHERE ", 29n, 0n, null, read$UserWithPostsWithCommentsFields, read$UserWithPostsWithComments);
+    users = isThenable$Ticpy47(v3) ? await v3 : v3;
   } catch (e) { readFailed(e); }
-  const v8:Array<bigint> = new Array(v4.length);
-  for(let v9=0;v9<v4.length;v9++){
-    const v7=v4[v9];
-    v8[v9]=(v7)["id"];
+  const postsParentKeys:Array<bigint> = new Array(users.length);
+  for(let v5=0;v5<users.length;v5++){
+    const r=users[v5];
+    postsParentKeys[v5]=(r)["id"];
   }
-  let v10: bigint[];
+  let postsKeys: bigint[];
   try {
-    const v11 = h.distinct<bigint>(v8);
-    v10 = isThenable$14(v11) ? await v11 : v11;
+    const v6 = h.distinct<bigint>(postsParentKeys);
+    postsKeys = isThenable$Ticpy47(v6) ? await v6 : v6;
   } catch (e) { failed(e); }
-  let v12: PostWithComments[];
-  if ((BigInt((v10).length) === 0n)){
-  v12=[];
+  let posts: PostWithComments[];
+  if ((BigInt((postsKeys).length) === 0n)){
+  posts=[];
   } else {
-  let v13: PostWithComments[];
+  let v7: PostWithComments[];
   try {
-    const v14 = h.query<PostWithComments>("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [v10], "", "", 0n, 0n, null, read$4Fields, read$4);
-    v13 = isThenable$14(v14) ? await v14 : v14;
+    const v8 = h.query<PostWithComments>("/*v*/SELECT * FROM benchmark_posts WHERE author_id IN (/*[*/?/*]*/) ORDER BY id ASC", [postsKeys], "", "", 0n, 0n, null, read$PostWithCommentsFields, read$PostWithComments);
+    v7 = isThenable$Ticpy47(v8) ? await v8 : v8;
   } catch (e) { readFailed(e); }
-  v12=v13;
+  posts=v7;
   }
-  const v17:Array<bigint> = new Array(v12.length);
-  for(let v18=0;v18<v12.length;v18++){
-    const v16=v12[v18];
-    v17[v18]=(v16)["id"];
+  const commentsParentKeys:Array<bigint> = new Array(posts.length);
+  for(let v10=0;v10<posts.length;v10++){
+    const p_r=posts[v10];
+    commentsParentKeys[v10]=(p_r)["id"];
   }
-  let v19: bigint[];
+  let commentsKeys: bigint[];
   try {
-    const v20 = h.distinct<bigint>(v17);
-    v19 = isThenable$14(v20) ? await v20 : v20;
+    const v11 = h.distinct<bigint>(commentsParentKeys);
+    commentsKeys = isThenable$Ticpy47(v11) ? await v11 : v11;
   } catch (e) { failed(e); }
-  let v21: Comment[];
-  if ((BigInt((v19).length) === 0n)){
-  v21=[];
+  let comments: Comment[];
+  if ((BigInt((commentsKeys).length) === 0n)){
+  comments=[];
   } else {
-  let v22: Comment[];
+  let v12: Comment[];
   try {
-    const v23 = h.query<Comment>("/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", [v19], "", "", 0n, 0n, null, read$5Fields, read$5);
-    v22 = isThenable$14(v23) ? await v23 : v23;
+    const v13 = h.query<Comment>("/*v*/SELECT * FROM benchmark_comments WHERE post_id IN (/*[*/?/*]*/) ORDER BY id ASC", [commentsKeys], "", "", 0n, 0n, null, read$CommentFields, read$Comment);
+    v12 = isThenable$Ticpy47(v13) ? await v13 : v13;
   } catch (e) { readFailed(e); }
-  v21=v22;
+  comments=v12;
   }
-  const v26:Array<(bigint | null)> = new Array(v21.length);
-  for(let v27=0;v27<v21.length;v27++){
-    const v25=v21[v27];
-    v26[v27]=(v25)["post_id"];
+  const v15:Array<(bigint | null)> = new Array(comments.length);
+  for(let v16=0;v16<comments.length;v16++){
+    const p_p_r=comments[v16];
+    v15[v16]=(p_p_r)["post_id"];
   }
-  let v28: PostWithComments[];
+  let postsWithComments: PostWithComments[];
   try {
-    const v29 = h.attach<PostWithComments,Comment,bigint>(v12, v17, v21, v26, "hasMany:comments", false);
-    v28 = isThenable$14(v29) ? await v29 : v29;
+    const v17 = h.attach<PostWithComments,Comment,bigint>(posts, commentsParentKeys, comments, v15, "hasMany:comments", false);
+    postsWithComments = isThenable$Ticpy47(v17) ? await v17 : v17;
   } catch (e) { failed(e); }
-  const v32:Array<(bigint | null)> = new Array(v28.length);
-  for(let v33=0;v33<v28.length;v33++){
-    const v31=v28[v33];
-    v32[v33]=(v31)["author_id"];
+  const v19:Array<(bigint | null)> = new Array(postsWithComments.length);
+  for(let v20=0;v20<postsWithComments.length;v20++){
+    const p_p_p_r=postsWithComments[v20];
+    v19[v20]=(p_p_p_r)["author_id"];
   }
-  let v34: UserWithPostsWithComments[];
+  let usersWithPosts: UserWithPostsWithComments[];
   try {
-    const v35 = h.attach<UserWithPostsWithComments,PostWithComments,bigint>(v4, v8, v28, v32, "hasMany:posts", false);
-    v34 = isThenable$14(v35) ? await v35 : v35;
+    const v21 = h.attach<UserWithPostsWithComments,PostWithComments,bigint>(users, postsParentKeys, postsWithComments, v19, "hasMany:posts", false);
+    usersWithPosts = isThenable$Ticpy47(v21) ? await v21 : v21;
   } catch (e) { failed(e); }
-  return v34;
+  return usersWithPosts;
 }
-async function async_compositeRelations(h:AsyncLeaves,v0:bigint): Promise<TenantUserWithPostsWithComments[]> {
-  const v3: string = "SELECT * FROM benchmark_tenant_users ORDER BY user_id ASC LIMIT ?";
-  let v1: bigint;
+async function async_compositeRelations(h:AsyncLeaves,parents:bigint): Promise<TenantUserWithPostsWithComments[]> {
+  const v2: string = "SELECT * FROM benchmark_tenant_users ORDER BY user_id ASC LIMIT ?";
+  let v0: bigint;
   try {
-    const v2 = h.pageCount("LIMIT", v0);
-    v1 = isThenable$14(v2) ? await v2 : v2;
+    const v1 = h.pageCount("LIMIT", parents);
+    v0 = isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
-  let v4: TenantUserWithPostsWithComments[];
+  let users: TenantUserWithPostsWithComments[];
   try {
-    const v5 = h.query<TenantUserWithPostsWithComments>(v3, [v1], "TenantUserModel.find:tenant_id,user_id,name", " WHERE ", 36n, 0n, null, read$6Fields, read$6);
-    v4 = isThenable$14(v5) ? await v5 : v5;
+    const v3 = h.query<TenantUserWithPostsWithComments>(v2, [v0], "TenantUserModel.find:tenant_id,user_id,name", " WHERE ", 36n, 0n, null, read$TenantUserWithPostsWithCommentsFields, read$TenantUserWithPostsWithComments);
+    users = isThenable$Ticpy47(v3) ? await v3 : v3;
   } catch (e) { readFailed(e); }
-  const v8:Array<_Pair<bigint, bigint>> = new Array(v4.length);
-  for(let v9=0;v9<v4.length;v9++){
-    const v7=v4[v9];
-    v8[v9]=new _Pair<bigint, bigint>({"a":(v7)["tenant_id"],"b":(v7)["user_id"]});
+  const postsParentKeys:Array<_Pair<bigint, bigint>> = new Array(users.length);
+  for(let v5=0;v5<users.length;v5++){
+    const r=users[v5];
+    postsParentKeys[v5]=new _Pair<bigint, bigint>({"a":(r)["tenant_id"],"b":(r)["user_id"]});
   }
-  let v10: _Pair<bigint, bigint>[];
+  let postsKeys: _Pair<bigint, bigint>[];
   try {
-    const v11 = h.distinct<_Pair<bigint, bigint>>(v8);
-    v10 = isThenable$14(v11) ? await v11 : v11;
+    const v6 = h.distinct<_Pair<bigint, bigint>>(postsParentKeys);
+    postsKeys = isThenable$Ticpy47(v6) ? await v6 : v6;
+  } catch (e) { failed(e); }
+  let posts: TenantPostWithComments[];
+  if ((BigInt((postsKeys).length) === 0n)){
+  posts=[];
+  } else {
+  const v11: string = "/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC";
+  let v7: bigint[];
+  try {
+    const v8 = h.firsts<bigint,bigint>(postsKeys);
+    v7 = isThenable$Ticpy47(v8) ? await v8 : v8;
+  } catch (e) { failed(e); }
+  let v9: bigint[];
+  try {
+    const v10 = h.seconds<bigint,bigint>(postsKeys);
+    v9 = isThenable$Ticpy47(v10) ? await v10 : v10;
   } catch (e) { failed(e); }
   let v12: TenantPostWithComments[];
-  if ((BigInt((v10).length) === 0n)){
-  v12=[];
+  try {
+    const v13 = h.query<TenantPostWithComments>(v11, [v7,v9], "", "", 0n, 0n, null, read$TenantPostWithCommentsFields, read$TenantPostWithComments);
+    v12 = isThenable$Ticpy47(v13) ? await v13 : v13;
+  } catch (e) { readFailed(e); }
+  posts=v12;
+  }
+  const commentsParentKeys:Array<_Pair<bigint, bigint>> = new Array(posts.length);
+  for(let v15=0;v15<posts.length;v15++){
+    const p_r=posts[v15];
+    commentsParentKeys[v15]=new _Pair<bigint, bigint>({"a":(p_r)["tenant_id"],"b":(p_r)["post_id"]});
+  }
+  let commentsKeys: _Pair<bigint, bigint>[];
+  try {
+    const v16 = h.distinct<_Pair<bigint, bigint>>(commentsParentKeys);
+    commentsKeys = isThenable$Ticpy47(v16) ? await v16 : v16;
+  } catch (e) { failed(e); }
+  let comments: TenantComment[];
+  if ((BigInt((commentsKeys).length) === 0n)){
+  comments=[];
   } else {
-  const v17: string = "/*v*/SELECT * FROM benchmark_tenant_posts WHERE (tenant_id, user_id) IN (/*[*/(?, ?)/*]*/) ORDER BY post_id ASC";
-  let v13: bigint[];
+  const v21: string = "/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC";
+  let v17: bigint[];
   try {
-    const v14 = h.firsts<bigint,bigint>(v10);
-    v13 = isThenable$14(v14) ? await v14 : v14;
+    const v18 = h.firsts<bigint,bigint>(commentsKeys);
+    v17 = isThenable$Ticpy47(v18) ? await v18 : v18;
   } catch (e) { failed(e); }
-  let v15: bigint[];
+  let v19: bigint[];
   try {
-    const v16 = h.seconds<bigint,bigint>(v10);
-    v15 = isThenable$14(v16) ? await v16 : v16;
+    const v20 = h.seconds<bigint,bigint>(commentsKeys);
+    v19 = isThenable$Ticpy47(v20) ? await v20 : v20;
   } catch (e) { failed(e); }
-  let v18: TenantPostWithComments[];
+  let v22: TenantComment[];
   try {
-    const v19 = h.query<TenantPostWithComments>(v17, [v13,v15], "", "", 0n, 0n, null, read$7Fields, read$7);
-    v18 = isThenable$14(v19) ? await v19 : v19;
+    const v23 = h.query<TenantComment>(v21, [v17,v19], "", "", 0n, 0n, null, read$TenantCommentFields, read$TenantComment);
+    v22 = isThenable$Ticpy47(v23) ? await v23 : v23;
   } catch (e) { readFailed(e); }
-  v12=v18;
+  comments=v22;
   }
-  const v22:Array<_Pair<bigint, bigint>> = new Array(v12.length);
-  for(let v23=0;v23<v12.length;v23++){
-    const v21=v12[v23];
-    v22[v23]=new _Pair<bigint, bigint>({"a":(v21)["tenant_id"],"b":(v21)["post_id"]});
+  const v25:Array<(_Pair<bigint, bigint> | null)> = new Array(comments.length);
+  for(let v26=0;v26<comments.length;v26++){
+    const p_p_r=comments[v26];
+    v25[v26]=(((p_p_r)["post_id"] === null)?null:new _Pair<bigint, bigint>({"a":(p_p_r)["tenant_id"],"b":(p_p_r)["post_id"]}));
   }
-  let v24: _Pair<bigint, bigint>[];
+  let postsWithComments: TenantPostWithComments[];
   try {
-    const v25 = h.distinct<_Pair<bigint, bigint>>(v22);
-    v24 = isThenable$14(v25) ? await v25 : v25;
+    const v28 = h.attach<TenantPostWithComments,TenantComment,_Pair<bigint, bigint>>(posts, commentsParentKeys, comments, v25, "hasMany:comments", false);
+    postsWithComments = isThenable$Ticpy47(v28) ? await v28 : v28;
   } catch (e) { failed(e); }
-  let v26: TenantComment[];
-  if ((BigInt((v24).length) === 0n)){
-  v26=[];
-  } else {
-  const v31: string = "/*v*/SELECT * FROM benchmark_tenant_comments WHERE (tenant_id, post_id) IN (/*[*/(?, ?)/*]*/) ORDER BY comment_id ASC";
-  let v27: bigint[];
-  try {
-    const v28 = h.firsts<bigint,bigint>(v24);
-    v27 = isThenable$14(v28) ? await v28 : v28;
-  } catch (e) { failed(e); }
-  let v29: bigint[];
-  try {
-    const v30 = h.seconds<bigint,bigint>(v24);
-    v29 = isThenable$14(v30) ? await v30 : v30;
-  } catch (e) { failed(e); }
-  let v32: TenantComment[];
-  try {
-    const v33 = h.query<TenantComment>(v31, [v27,v29], "", "", 0n, 0n, null, read$8Fields, read$8);
-    v32 = isThenable$14(v33) ? await v33 : v33;
-  } catch (e) { readFailed(e); }
-  v26=v32;
+  const v30:Array<(_Pair<bigint, bigint> | null)> = new Array(postsWithComments.length);
+  for(let v31=0;v31<postsWithComments.length;v31++){
+    const p_p_p_r=postsWithComments[v31];
+    v30[v31]=(((p_p_p_r)["user_id"] === null)?null:new _Pair<bigint, bigint>({"a":(p_p_p_r)["tenant_id"],"b":(p_p_p_r)["user_id"]}));
   }
-  const v36:Array<(_Pair<bigint, bigint> | null)> = new Array(v26.length);
-  for(let v37=0;v37<v26.length;v37++){
-    const v35=v26[v37];
-    v36[v37]=(((v35)["post_id"] === null)?null:new _Pair<bigint, bigint>({"a":(v35)["tenant_id"],"b":(v35)["post_id"]}));
-  }
-  let v39: TenantPostWithComments[];
+  let usersWithPosts: TenantUserWithPostsWithComments[];
   try {
-    const v40 = h.attach<TenantPostWithComments,TenantComment,_Pair<bigint, bigint>>(v12, v22, v26, v36, "hasMany:comments", false);
-    v39 = isThenable$14(v40) ? await v40 : v40;
+    const v33 = h.attach<TenantUserWithPostsWithComments,TenantPostWithComments,_Pair<bigint, bigint>>(users, postsParentKeys, postsWithComments, v30, "hasMany:posts", false);
+    usersWithPosts = isThenable$Ticpy47(v33) ? await v33 : v33;
   } catch (e) { failed(e); }
-  const v43:Array<(_Pair<bigint, bigint> | null)> = new Array(v39.length);
-  for(let v44=0;v44<v39.length;v44++){
-    const v42=v39[v44];
-    v43[v44]=(((v42)["user_id"] === null)?null:new _Pair<bigint, bigint>({"a":(v42)["tenant_id"],"b":(v42)["user_id"]}));
-  }
-  let v46: TenantUserWithPostsWithComments[];
-  try {
-    const v47 = h.attach<TenantUserWithPostsWithComments,TenantPostWithComments,_Pair<bigint, bigint>>(v4, v8, v39, v43, "hasMany:posts", false);
-    v46 = isThenable$14(v47) ? await v47 : v47;
-  } catch (e) { failed(e); }
-  return v46;
+  return usersWithPosts;
 }
-async function async_create(h:AsyncLeaves,v0:string,v1:string): Promise<null> {
+async function async_create(h:AsyncLeaves,email:string,name:string): Promise<null> {
   try {
-    const v3 = h.writeSQL("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [v0,v1], "UserModel.create:id,email,name", "", 0n, 0n, null);
-    isThenable$14(v3) ? await v3 : v3;
+    const v1 = h.writeSQL("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [email,name], "UserModel.create:id,email,name", "", 0n, 0n, null);
+    isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
   return null;
 }
-async function async_update(h:AsyncLeaves,v0:bigint,v1:string): Promise<null> {
+async function async_update(h:AsyncLeaves,id:bigint,name:string): Promise<null> {
   try {
-    const v3 = h.writeSQL("UPDATE benchmark_users SET name = ? WHERE id = ?", [v1,v0], "UserModel.update:id,email,name", " AND ", 48n, 2n, null);
-    isThenable$14(v3) ? await v3 : v3;
+    const v1 = h.writeSQL("UPDATE benchmark_users SET name = ? WHERE id = ?", [name,id], "UserModel.update:id,email,name", " AND ", 48n, 2n, null);
+    isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
   return null;
 }
-async function async_upsert(h:AsyncLeaves,v0:string,v1:string): Promise<UserPkeyResult> {
-  let v2: _UserKey[];
+async function async_upsert(h:AsyncLeaves,email:string,name:string): Promise<UserPkeyResult> {
+  let written: _UserKey[];
   try {
-    const v3 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", [v0,v1], new _WrittenKeys({"idColumn":"","before":null,"after":new _KeyRead({"sql":"SELECT id FROM benchmark_users WHERE email = ?","params":[v0],"tail":" ORDER BY id"}),"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$9Fields, read$9);
-    v2 = isThenable$14(v3) ? await v3 : v3;
+    const v0 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", [email,name], new _WrittenKeys({"idColumn":"","before":null,"after":new _KeyRead({"sql":"SELECT id FROM benchmark_users WHERE email = ?","params":[email],"tail":" ORDER BY id"}),"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
+    written = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
-  const v8: string[] = ["id"];
-  const v6:Array<bigint[]> = new Array(v2.length);
-  for(let v7=0;v7<v2.length;v7++){
-    const v5=v2[v7];
-    v6[v7]=[(v5)["id"]];
+  const v4: string[] = ["id"];
+  const v2:Array<bigint[]> = new Array(written.length);
+  for(let v3=0;v3<written.length;v3++){
+    const r=written[v3];
+    v2[v3]=[(r)["id"]];
   }
-  return new UserPkeyResult({"key":v8,"values":v6});
+  return new UserPkeyResult({"key":v4,"values":v2});
 }
-async function async_createMany(h:AsyncLeaves,v0:NewUser[]): Promise<null> {
+async function async_createMany(h:AsyncLeaves,rows:NewUser[]): Promise<null> {
   try {
-    const v2 = h.writable("UserModel.createMany:id,email,name", null);
-    isThenable$14(v2) ? await v2 : v2;
+    const v1 = h.writable("UserModel.createMany:id,email,name", null);
+    isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
-  if (!((BigInt((v0).length) === 0n))){
+  if (!((BigInt((rows).length) === 0n))){
   try {
-    const v4 = h.writeSQL("INSERT INTO benchmark_users (email, name) SELECT JSON_UNQUOTE(jt.email), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(email JSON PATH '$.email', name JSON PATH '$.name')) jt", [box$10(v0)], "UserModel.createMany:id,email,name", "", 0n, 0n, null);
-    isThenable$14(v4) ? await v4 : v4;
+    const v3 = h.writeSQL("INSERT INTO benchmark_users (email, name) SELECT JSON_UNQUOTE(jt.email), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(email JSON PATH '$.email', name JSON PATH '$.name')) jt", [box$T2ggon6(rows)], "UserModel.createMany:id,email,name", "", 0n, 0n, null);
+    isThenable$Ticpy47(v3) ? await v3 : v3;
   } catch (e) { failed(e); }
   }
   return null;
 }
-async function async_upsertMany(h:AsyncLeaves,v0:NewUser[]): Promise<null> {
+async function async_upsertMany(h:AsyncLeaves,rows:NewUser[]): Promise<null> {
   try {
-    const v2 = h.writable("UserModel.createMany:id,email,name", null);
-    isThenable$14(v2) ? await v2 : v2;
+    const v1 = h.writable("UserModel.createMany:id,email,name", null);
+    isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
-  if (!((BigInt((v0).length) === 0n))){
+  if (!((BigInt((rows).length) === 0n))){
   try {
-    const v4 = h.writeSQL("INSERT INTO benchmark_users (email, name) SELECT JSON_UNQUOTE(jt.email), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(email JSON PATH '$.email', name JSON PATH '$.name')) jt ON DUPLICATE KEY UPDATE name = VALUES(name)", [box$10(v0)], "UserModel.createMany:id,email,name", "", 0n, 0n, null);
-    isThenable$14(v4) ? await v4 : v4;
-  } catch (e) { failed(e); }
-  }
-  return null;
-}
-async function async_updateMany(h:AsyncLeaves,v0:UserName[]): Promise<null> {
-  try {
-    const v2 = h.writable("UserModel.updateMany:id,email,name", null);
-    isThenable$14(v2) ? await v2 : v2;
-  } catch (e) { failed(e); }
-  if (!((BigInt((v0).length) === 0n))){
-  try {
-    const v4 = h.writeSQL("UPDATE benchmark_users AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', name JSON PATH '$.name')) AS v ON u.id = v.id SET u.name = JSON_UNQUOTE(v.name)", [box$12(v0)], "UserModel.updateMany:id,email,name", " WHERE ", 172n, 1n, null);
-    isThenable$14(v4) ? await v4 : v4;
+    const v3 = h.writeSQL("INSERT INTO benchmark_users (email, name) SELECT JSON_UNQUOTE(jt.email), JSON_UNQUOTE(jt.name) FROM JSON_TABLE(?, '$[*]' COLUMNS(email JSON PATH '$.email', name JSON PATH '$.name')) jt ON DUPLICATE KEY UPDATE name = VALUES(name)", [box$T2ggon6(rows)], "UserModel.createMany:id,email,name", "", 0n, 0n, null);
+    isThenable$Ticpy47(v3) ? await v3 : v3;
   } catch (e) { failed(e); }
   }
   return null;
 }
-async function async_nestedCreate(h:AsyncLeaves,v0:string,v1:string,v2:string): Promise<UserPkeyResult> {
-  let v3: _UserKey[];
+async function async_updateMany(h:AsyncLeaves,rows:UserName[]): Promise<null> {
   try {
-    const v4 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [v0,v1], new _WrittenKeys({"idColumn":"id","before":null,"after":null,"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$9Fields, read$9);
-    v3 = isThenable$14(v4) ? await v4 : v4;
-  } catch (e) { readFailed(e); }
-  let v5: _UserKey;
-  try {
-    const v6 = h.one<_UserKey>(v3);
-    v5 = isThenable$14(v6) ? await v6 : v6;
+    const v1 = h.writable("UserModel.updateMany:id,email,name", null);
+    isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
+  if (!((BigInt((rows).length) === 0n))){
   try {
-    const v8 = h.writeSQL("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [(v5)["id"],v2], "PostModel.create:id,title,content,published,author_id,created_at", "", 0n, 0n, null);
-    isThenable$14(v8) ? await v8 : v8;
+    const v3 = h.writeSQL("UPDATE benchmark_users AS u JOIN JSON_TABLE(?, '$[*]' COLUMNS(id DECIMAL(65,30) PATH '$.id', name JSON PATH '$.name')) AS v ON u.id = v.id SET u.name = JSON_UNQUOTE(v.name)", [box$T1ml9z6(rows)], "UserModel.updateMany:id,email,name", " WHERE ", 172n, 1n, null);
+    isThenable$Ticpy47(v3) ? await v3 : v3;
   } catch (e) { failed(e); }
-  const v13: string[] = ["id"];
-  const v11:Array<bigint[]> = new Array(v3.length);
-  for(let v12=0;v12<v3.length;v12++){
-    const v10=v3[v12];
-    v11[v12]=[(v10)["id"]];
   }
-  return new UserPkeyResult({"key":v13,"values":v11});
+  return null;
 }
-async function async_nestedUpsert(h:AsyncLeaves,v0:string,v1:string,v2:string): Promise<UserPkeyResult> {
-  let v3: _UserKey[];
+async function async_nestedCreate(h:AsyncLeaves,email:string,name:string,title:string): Promise<UserPkeyResult> {
+  let created: _UserKey[];
   try {
-    const v4 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", [v0,v1], new _WrittenKeys({"idColumn":"","before":null,"after":new _KeyRead({"sql":"SELECT id FROM benchmark_users WHERE email = ?","params":[v0],"tail":" ORDER BY id"}),"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$9Fields, read$9);
-    v3 = isThenable$14(v4) ? await v4 : v4;
+    const v0 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [email,name], new _WrittenKeys({"idColumn":"id","before":null,"after":null,"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
+    created = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
-  let v5: _UserKey;
+  let createdRow: _UserKey;
   try {
-    const v6 = h.one<_UserKey>(v3);
-    v5 = isThenable$14(v6) ? await v6 : v6;
+    const v1 = h.one<_UserKey>(created);
+    createdRow = isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
   try {
-    const v8 = h.writeSQL("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [(v5)["id"],v2], "PostModel.create:id,title,content,published,author_id,created_at", "", 0n, 0n, null);
-    isThenable$14(v8) ? await v8 : v8;
+    const v3 = h.writeSQL("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [(createdRow)["id"],title], "PostModel.create:id,title,content,published,author_id,created_at", "", 0n, 0n, null);
+    isThenable$Ticpy47(v3) ? await v3 : v3;
   } catch (e) { failed(e); }
-  const v13: string[] = ["id"];
-  const v11:Array<bigint[]> = new Array(v3.length);
-  for(let v12=0;v12<v3.length;v12++){
-    const v10=v3[v12];
-    v11[v12]=[(v10)["id"]];
+  const v7: string[] = ["id"];
+  const v5:Array<bigint[]> = new Array(created.length);
+  for(let v6=0;v6<created.length;v6++){
+    const r=created[v6];
+    v5[v6]=[(r)["id"]];
   }
-  return new UserPkeyResult({"key":v13,"values":v11});
+  return new UserPkeyResult({"key":v7,"values":v5});
 }
-async function async_nestedUpdate(h:AsyncLeaves,v0:bigint,v1:string,v2:string): Promise<null> {
+async function async_nestedUpsert(h:AsyncLeaves,email:string,name:string,title:string): Promise<UserPkeyResult> {
+  let upserted: _UserKey[];
   try {
-    const v4 = h.writeSQL("UPDATE benchmark_users SET name = ? WHERE id = ?", [v1,v0], "UserModel.update:id,email,name", " AND ", 48n, 2n, null);
-    isThenable$14(v4) ? await v4 : v4;
+    const v0 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?) ON DUPLICATE KEY UPDATE name = VALUES(name)", [email,name], new _WrittenKeys({"idColumn":"","before":null,"after":new _KeyRead({"sql":"SELECT id FROM benchmark_users WHERE email = ?","params":[email],"tail":" ORDER BY id"}),"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
+    upserted = isThenable$Ticpy47(v0) ? await v0 : v0;
+  } catch (e) { readFailed(e); }
+  let upsertedRow: _UserKey;
+  try {
+    const v1 = h.one<_UserKey>(upserted);
+    upsertedRow = isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
   try {
-    const v6 = h.writeSQL("UPDATE benchmark_posts SET title = ? WHERE author_id = ?", [v2,v0], "PostModel.update:id,title,content,published,author_id,created_at", " AND ", 56n, 2n, null);
-    isThenable$14(v6) ? await v6 : v6;
+    const v3 = h.writeSQL("INSERT INTO benchmark_posts (author_id, title) VALUES (?, ?)", [(upsertedRow)["id"],title], "PostModel.create:id,title,content,published,author_id,created_at", "", 0n, 0n, null);
+    isThenable$Ticpy47(v3) ? await v3 : v3;
+  } catch (e) { failed(e); }
+  const v7: string[] = ["id"];
+  const v5:Array<bigint[]> = new Array(upserted.length);
+  for(let v6=0;v6<upserted.length;v6++){
+    const r=upserted[v6];
+    v5[v6]=[(r)["id"]];
+  }
+  return new UserPkeyResult({"key":v7,"values":v5});
+}
+async function async_nestedUpdate(h:AsyncLeaves,id:bigint,name:string,title:string): Promise<null> {
+  try {
+    const v1 = h.writeSQL("UPDATE benchmark_users SET name = ? WHERE id = ?", [name,id], "UserModel.update:id,email,name", " AND ", 48n, 2n, null);
+    isThenable$Ticpy47(v1) ? await v1 : v1;
+  } catch (e) { failed(e); }
+  try {
+    const v3 = h.writeSQL("UPDATE benchmark_posts SET title = ? WHERE author_id = ?", [title,id], "PostModel.update:id,title,content,published,author_id,created_at", " AND ", 56n, 2n, null);
+    isThenable$Ticpy47(v3) ? await v3 : v3;
   } catch (e) { failed(e); }
   return null;
 }
-async function async_delete(h:AsyncLeaves,v0:string,v1:string): Promise<UserPkeyResult> {
-  let v2: _UserKey[];
+async function async_delete(h:AsyncLeaves,email:string,name:string): Promise<UserPkeyResult> {
+  let created: _UserKey[];
   try {
-    const v3 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [v0,v1], new _WrittenKeys({"idColumn":"id","before":null,"after":null,"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$9Fields, read$9);
-    v2 = isThenable$14(v3) ? await v3 : v3;
+    const v0 = h.writeReturning<_UserKey>("INSERT INTO benchmark_users (email, name) VALUES (?, ?)", [email,name], new _WrittenKeys({"idColumn":"id","before":null,"after":null,"anchorSql":"","counted":false,"skipsDuplicate":false,"duplicates":null}), "UserModel.create:id,email,name", "", 0n, 0n, null, read$_UserKeyFields, read$_UserKey);
+    created = isThenable$Ticpy47(v0) ? await v0 : v0;
   } catch (e) { readFailed(e); }
-  let v4: _UserKey;
+  let createdRow: _UserKey;
   try {
-    const v5 = h.one<_UserKey>(v2);
-    v4 = isThenable$14(v5) ? await v5 : v5;
+    const v1 = h.one<_UserKey>(created);
+    createdRow = isThenable$Ticpy47(v1) ? await v1 : v1;
   } catch (e) { failed(e); }
   try {
-    const v7 = h.writeSQL("DELETE FROM benchmark_users WHERE id = ?", [(v4)["id"]], "UserModel.delete:id,email,name", " AND ", 40n, 1n, null);
-    isThenable$14(v7) ? await v7 : v7;
+    const v3 = h.writeSQL("DELETE FROM benchmark_users WHERE id = ?", [(createdRow)["id"]], "UserModel.delete:id,email,name", " AND ", 40n, 1n, null);
+    isThenable$Ticpy47(v3) ? await v3 : v3;
   } catch (e) { failed(e); }
-  const v12: string[] = ["id"];
-  const v10:Array<bigint[]> = new Array(v2.length);
-  for(let v11=0;v11<v2.length;v11++){
-    const v9=v2[v11];
-    v10[v11]=[(v9)["id"]];
+  const v7: string[] = ["id"];
+  const v5:Array<bigint[]> = new Array(created.length);
+  for(let v6=0;v6<created.length;v6++){
+    const r=created[v6];
+    v5[v6]=[(r)["id"]];
   }
-  return new UserPkeyResult({"key":v12,"values":v10});
+  return new UserPkeyResult({"key":v7,"values":v5});
 }
-export function bindAsync(h:AsyncLeaves){return {
-"findAll": (_input?:$bc.Scope)=>async_findAll(h),
-"filterPaginateSort": (input:{"published":bigint})=>async_filterPaginateSort(h,input["published"]),
-"findFirst": (input:{"name":string})=>async_findFirst(h,input["name"]),
-"findUnique": (input:{"email":string})=>async_findUnique(h,input["email"]),
-"nestedFindAll": (input:{"parents":bigint})=>async_nestedFindAll(h,input["parents"]),
-"nestedFindFirst": (input:{"name":string})=>async_nestedFindFirst(h,input["name"]),
-"nestedFindUnique": (input:{"email":string})=>async_nestedFindUnique(h,input["email"]),
-"nestedRelations": (input:{"parents":bigint})=>async_nestedRelations(h,input["parents"]),
-"compositeRelations": (input:{"parents":bigint})=>async_compositeRelations(h,input["parents"]),
-"create": (input:{"email":string;"name":string})=>async_create(h,input["email"],input["name"]),
-"update": (input:{"id":bigint;"name":string})=>async_update(h,input["id"],input["name"]),
-"upsert": (input:{"email":string;"name":string})=>async_upsert(h,input["email"],input["name"]),
-"createMany": (input:{"rows":Array<NewUser>})=>async_createMany(h,input["rows"]),
-"upsertMany": (input:{"rows":Array<NewUser>})=>async_upsertMany(h,input["rows"]),
-"updateMany": (input:{"rows":Array<UserName>})=>async_updateMany(h,input["rows"]),
-"nestedCreate": (input:{"email":string;"name":string;"title":string})=>async_nestedCreate(h,input["email"],input["name"],input["title"]),
-"nestedUpsert": (input:{"email":string;"name":string;"title":string})=>async_nestedUpsert(h,input["email"],input["name"],input["title"]),
-"nestedUpdate": (input:{"id":bigint;"name":string;"title":string})=>async_nestedUpdate(h,input["id"],input["name"],input["title"]),
-"delete": (input:{"email":string;"name":string})=>async_delete(h,input["email"],input["name"])
-};}
+export function bindAsync(h: AsyncLeaves) {
+  return {
+    "findAll": (_input?:$bc.Scope) => async_findAll(h),
+    "filterPaginateSort": (input: { "published": bigint }) => async_filterPaginateSort(h, input["published"]),
+    "findFirst": (input: { "name": string }) => async_findFirst(h, input["name"]),
+    "findUnique": (input: { "email": string }) => async_findUnique(h, input["email"]),
+    "nestedFindAll": (input: { "parents": bigint }) => async_nestedFindAll(h, input["parents"]),
+    "nestedFindFirst": (input: { "name": string }) => async_nestedFindFirst(h, input["name"]),
+    "nestedFindUnique": (input: { "email": string }) => async_nestedFindUnique(h, input["email"]),
+    "nestedRelations": (input: { "parents": bigint }) => async_nestedRelations(h, input["parents"]),
+    "compositeRelations": (input: { "parents": bigint }) => async_compositeRelations(h, input["parents"]),
+    "create": (input: { "email": string; "name": string }) => async_create(h, input["email"], input["name"]),
+    "update": (input: { "id": bigint; "name": string }) => async_update(h, input["id"], input["name"]),
+    "upsert": (input: { "email": string; "name": string }) => async_upsert(h, input["email"], input["name"]),
+    "createMany": (input: { "rows": Array<NewUser> }) => async_createMany(h, input["rows"]),
+    "upsertMany": (input: { "rows": Array<NewUser> }) => async_upsertMany(h, input["rows"]),
+    "updateMany": (input: { "rows": Array<UserName> }) => async_updateMany(h, input["rows"]),
+    "nestedCreate": (input: { "email": string; "name": string; "title": string }) => async_nestedCreate(h, input["email"], input["name"], input["title"]),
+    "nestedUpsert": (input: { "email": string; "name": string; "title": string }) => async_nestedUpsert(h, input["email"], input["name"], input["title"]),
+    "nestedUpdate": (input: { "id": bigint; "name": string; "title": string }) => async_nestedUpdate(h, input["id"], input["name"], input["title"]),
+    "delete": (input: { "email": string; "name": string }) => async_delete(h, input["email"], input["name"])
+  };
+}
 export interface Leaves {
   query<T>(arg0: string, arg1: Array<(unknown | null)>, arg2: string, arg3: string, arg4: bigint, arg5: bigint, arg6: ({"cast":{"bool":Array<string> | null;"passthrough":Array<string> | null;"text":Array<string> | null} | null;"db":string | null;"guard":{"limit":bigint;"model":string | null;"relation":string} | null;"parts":Array<{"items":Array<{"params":Array<unknown | null>;"skipped":boolean;"sql":string}>;"join":string;"lead":string;"needed":boolean;"tail":string;"tailParams":Array<unknown | null>}> | null} | null), fields0: ResultFields, read0: ReadRows<T>): Array<T>;
   first<T>(arg0: Array<T>): (T | null);
@@ -982,8 +986,8 @@ function jsonFailure(model:string,field:string,expectedType:string,v:unknown) {
   const message="expected "+expectedType+", got "+actualWireType;
   return new PlanFailure("TYPE_MISMATCH",at+message,{kind:"typeMismatch",model,field,expectedType,actualWireType,rawValue});
 }
-const read$0Fields = {"model":"User","columns":[["id","int"],["email",{"nullable":"string","optional":false}],["name",{"nullable":"string","optional":false}]]} as const;
-const read$0: ReadRows<User> = (rows,pos)=>{
+const read$UserFields = {"model":"User","columns":[["id","int"],["email",{"nullable":"string","optional":false}],["name",{"nullable":"string","optional":false}]]} as const;
+const read$User: ReadRows<User> = (rows,pos)=>{
   if(!rows.length)return [];
   const p0=pos[0];
   if(p0==null) throw jsonFailure("User","id","int",undefined);
@@ -999,8 +1003,8 @@ const read$0: ReadRows<User> = (rows,pos)=>{
   }
   return out;
 };
-const read$1Fields = {"model":"Post","columns":[["id","int"],["title",{"nullable":"string","optional":false}],["content",{"nullable":"string","optional":false}],["published",{"nullable":"int","optional":false}],["author_id",{"nullable":"int","optional":false}],["created_at",{"nullable":"string","optional":false}]]} as const;
-const read$1: ReadRows<Post> = (rows,pos)=>{
+const read$PostFields = {"model":"Post","columns":[["id","int"],["title",{"nullable":"string","optional":false}],["content",{"nullable":"string","optional":false}],["published",{"nullable":"int","optional":false}],["author_id",{"nullable":"int","optional":false}],["created_at",{"nullable":"string","optional":false}]]} as const;
+const read$Post: ReadRows<Post> = (rows,pos)=>{
   if(!rows.length)return [];
   const p0=pos[0];
   if(p0==null) throw jsonFailure("Post","id","int",undefined);
@@ -1022,10 +1026,10 @@ const read$1: ReadRows<Post> = (rows,pos)=>{
   }
   return out;
 };
-function read$2Child0(v:unknown):Post[]{return (v as unknown[]).map((x,i0)=>read$2Child1(x,i0));}
-function read$2Child1(v:unknown,i0:number|string):Post{if(v===undefined)throw jsonFailure("UserWithPosts","posts"+"["+i0+"]","Post",undefined);if(v===null)throw jsonFailure("UserWithPosts","posts"+"["+i0+"]","Post",v);const row=v as Record<string,unknown>;const x0=row["id"];if(x0===undefined){if(typeof v!=='object')throw jsonFailure("UserWithPosts","posts"+"["+i0+"]","Post",v);throw jsonFailure("Post","posts"+"["+i0+"]"+".id","int",undefined);}if(x0===null)throw jsonFailure("Post","posts"+"["+i0+"]"+".id","int",x0);const x1=row["title"];const x2=row["content"];const x3=row["published"];const x4=row["author_id"];const x5=row["created_at"];return {"id":(x0 as bigint),"title":(x1==null?null:(x1 as string)),"content":(x2==null?null:(x2 as string)),"published":(x3==null?null:(x3 as bigint)),"author_id":(x4==null?null:(x4 as bigint)),"created_at":(x5==null?null:(x5 as string))};}
-const read$2Fields = {"model":"UserWithPosts","columns":[["id","int"],["email",{"nullable":"string","optional":false}],["name",{"nullable":"string","optional":false}],["posts",{"list":{"model":"Post","fields":[["id","int"],["title",{"nullable":"string","optional":false}],["content",{"nullable":"string","optional":false}],["published",{"nullable":"int","optional":false}],["author_id",{"nullable":"int","optional":false}],["created_at",{"nullable":"string","optional":false}]]}}]]} as const;
-const read$2: ReadRows<UserWithPosts> = (rows,pos)=>{
+function read$UserWithPostsChild0(v:unknown):Post[]{return (v as unknown[]).map((x,i0)=>read$UserWithPostsChild1(x,i0));}
+function read$UserWithPostsChild1(v:unknown,i0:number|string):Post{if(v===undefined)throw jsonFailure("UserWithPosts","posts"+"["+i0+"]","Post",undefined);if(v===null)throw jsonFailure("UserWithPosts","posts"+"["+i0+"]","Post",v);const row=v as Record<string,unknown>;const x0=row["id"];if(x0===undefined){if(typeof v!=='object')throw jsonFailure("UserWithPosts","posts"+"["+i0+"]","Post",v);throw jsonFailure("Post","posts"+"["+i0+"]"+".id","int",undefined);}if(x0===null)throw jsonFailure("Post","posts"+"["+i0+"]"+".id","int",x0);const x1=row["title"];const x2=row["content"];const x3=row["published"];const x4=row["author_id"];const x5=row["created_at"];return {"id":(x0 as bigint),"title":(x1==null?null:(x1 as string)),"content":(x2==null?null:(x2 as string)),"published":(x3==null?null:(x3 as bigint)),"author_id":(x4==null?null:(x4 as bigint)),"created_at":(x5==null?null:(x5 as string))};}
+const read$UserWithPostsFields = {"model":"UserWithPosts","columns":[["id","int"],["email",{"nullable":"string","optional":false}],["name",{"nullable":"string","optional":false}],["posts",{"list":{"model":"Post","fields":[["id","int"],["title",{"nullable":"string","optional":false}],["content",{"nullable":"string","optional":false}],["published",{"nullable":"int","optional":false}],["author_id",{"nullable":"int","optional":false}],["created_at",{"nullable":"string","optional":false}]]}}]]} as const;
+const read$UserWithPosts: ReadRows<UserWithPosts> = (rows,pos)=>{
   if(!rows.length)return [];
   const p0=pos[0];
   if(p0==null) throw jsonFailure("UserWithPosts","id","int",undefined);
@@ -1041,16 +1045,16 @@ const read$2: ReadRows<UserWithPosts> = (rows,pos)=>{
     const v2=p2==null?null:row[p2];
     const v3=row[p3];
     if(v3==null) throw jsonFailure("UserWithPosts","posts","list",v3);
-    out[n++]={"id":(v0 as bigint),"email":(v1==null?null:(v1 as string)),"name":(v2==null?null:(v2 as string)),"posts":read$2Child0(v3)};
+    out[n++]={"id":(v0 as bigint),"email":(v1==null?null:(v1 as string)),"name":(v2==null?null:(v2 as string)),"posts":read$UserWithPostsChild0(v3)};
   }
   return out;
 };
-function read$3Child0(v:unknown):PostWithComments[]{return (v as unknown[]).map((x,i0)=>read$3Child1(x,i0));}
-function read$3Child1(v:unknown,i0:number|string):PostWithComments{if(v===undefined)throw jsonFailure("UserWithPostsWithComments","posts"+"["+i0+"]","PostWithComments",undefined);if(v===null)throw jsonFailure("UserWithPostsWithComments","posts"+"["+i0+"]","PostWithComments",v);const row=v as Record<string,unknown>;const x0=row["id"];if(x0===undefined){if(typeof v!=='object')throw jsonFailure("UserWithPostsWithComments","posts"+"["+i0+"]","PostWithComments",v);throw jsonFailure("PostWithComments","posts"+"["+i0+"]"+".id","int",undefined);}if(x0===null)throw jsonFailure("PostWithComments","posts"+"["+i0+"]"+".id","int",x0);const x1=row["title"];const x2=row["content"];const x3=row["published"];const x4=row["author_id"];const x5=row["created_at"];const x6=row["comments"];if(x6===undefined){if(typeof v!=='object')throw jsonFailure("UserWithPostsWithComments","posts"+"["+i0+"]","PostWithComments",v);throw jsonFailure("PostWithComments","posts"+"["+i0+"]"+".comments","list",undefined);}if(x6===null)throw jsonFailure("PostWithComments","posts"+"["+i0+"]"+".comments","list",x6);return {"id":(x0 as bigint),"title":(x1==null?null:(x1 as string)),"content":(x2==null?null:(x2 as string)),"published":(x3==null?null:(x3 as bigint)),"author_id":(x4==null?null:(x4 as bigint)),"created_at":(x5==null?null:(x5 as string)),"comments":read$3Child2(x6,i0)};}
-function read$3Child2(v:unknown,i0:number|string):Comment[]{return (v as unknown[]).map((x,i1)=>read$3Child3(x,i0,i1));}
-function read$3Child3(v:unknown,i0:number|string,i1:number|string):Comment{if(v===undefined)throw jsonFailure("PostWithComments","posts"+"["+i0+"]"+".comments"+"["+i1+"]","Comment",undefined);if(v===null)throw jsonFailure("PostWithComments","posts"+"["+i0+"]"+".comments"+"["+i1+"]","Comment",v);const row=v as Record<string,unknown>;const x0=row["id"];if(x0===undefined){if(typeof v!=='object')throw jsonFailure("PostWithComments","posts"+"["+i0+"]"+".comments"+"["+i1+"]","Comment",v);throw jsonFailure("Comment","posts"+"["+i0+"]"+".comments"+"["+i1+"]"+".id","int",undefined);}if(x0===null)throw jsonFailure("Comment","posts"+"["+i0+"]"+".comments"+"["+i1+"]"+".id","int",x0);const x1=row["body"];const x2=row["post_id"];return {"id":(x0 as bigint),"body":(x1==null?null:(x1 as string)),"post_id":(x2==null?null:(x2 as bigint))};}
-const read$3Fields = {"model":"UserWithPostsWithComments","columns":[["id","int"],["email",{"nullable":"string","optional":false}],["name",{"nullable":"string","optional":false}],["posts",{"list":{"model":"PostWithComments","fields":[["id","int"],["title",{"nullable":"string","optional":false}],["content",{"nullable":"string","optional":false}],["published",{"nullable":"int","optional":false}],["author_id",{"nullable":"int","optional":false}],["created_at",{"nullable":"string","optional":false}],["comments",{"list":{"model":"Comment","fields":[["id","int"],["body",{"nullable":"string","optional":false}],["post_id",{"nullable":"int","optional":false}]]}}]]}}]]} as const;
-const read$3: ReadRows<UserWithPostsWithComments> = (rows,pos)=>{
+function read$UserWithPostsWithCommentsChild0(v:unknown):PostWithComments[]{return (v as unknown[]).map((x,i0)=>read$UserWithPostsWithCommentsChild1(x,i0));}
+function read$UserWithPostsWithCommentsChild1(v:unknown,i0:number|string):PostWithComments{if(v===undefined)throw jsonFailure("UserWithPostsWithComments","posts"+"["+i0+"]","PostWithComments",undefined);if(v===null)throw jsonFailure("UserWithPostsWithComments","posts"+"["+i0+"]","PostWithComments",v);const row=v as Record<string,unknown>;const x0=row["id"];if(x0===undefined){if(typeof v!=='object')throw jsonFailure("UserWithPostsWithComments","posts"+"["+i0+"]","PostWithComments",v);throw jsonFailure("PostWithComments","posts"+"["+i0+"]"+".id","int",undefined);}if(x0===null)throw jsonFailure("PostWithComments","posts"+"["+i0+"]"+".id","int",x0);const x1=row["title"];const x2=row["content"];const x3=row["published"];const x4=row["author_id"];const x5=row["created_at"];const x6=row["comments"];if(x6===undefined){if(typeof v!=='object')throw jsonFailure("UserWithPostsWithComments","posts"+"["+i0+"]","PostWithComments",v);throw jsonFailure("PostWithComments","posts"+"["+i0+"]"+".comments","list",undefined);}if(x6===null)throw jsonFailure("PostWithComments","posts"+"["+i0+"]"+".comments","list",x6);return {"id":(x0 as bigint),"title":(x1==null?null:(x1 as string)),"content":(x2==null?null:(x2 as string)),"published":(x3==null?null:(x3 as bigint)),"author_id":(x4==null?null:(x4 as bigint)),"created_at":(x5==null?null:(x5 as string)),"comments":read$UserWithPostsWithCommentsChild2(x6,i0)};}
+function read$UserWithPostsWithCommentsChild2(v:unknown,i0:number|string):Comment[]{return (v as unknown[]).map((x,i1)=>read$UserWithPostsWithCommentsChild3(x,i0,i1));}
+function read$UserWithPostsWithCommentsChild3(v:unknown,i0:number|string,i1:number|string):Comment{if(v===undefined)throw jsonFailure("PostWithComments","posts"+"["+i0+"]"+".comments"+"["+i1+"]","Comment",undefined);if(v===null)throw jsonFailure("PostWithComments","posts"+"["+i0+"]"+".comments"+"["+i1+"]","Comment",v);const row=v as Record<string,unknown>;const x0=row["id"];if(x0===undefined){if(typeof v!=='object')throw jsonFailure("PostWithComments","posts"+"["+i0+"]"+".comments"+"["+i1+"]","Comment",v);throw jsonFailure("Comment","posts"+"["+i0+"]"+".comments"+"["+i1+"]"+".id","int",undefined);}if(x0===null)throw jsonFailure("Comment","posts"+"["+i0+"]"+".comments"+"["+i1+"]"+".id","int",x0);const x1=row["body"];const x2=row["post_id"];return {"id":(x0 as bigint),"body":(x1==null?null:(x1 as string)),"post_id":(x2==null?null:(x2 as bigint))};}
+const read$UserWithPostsWithCommentsFields = {"model":"UserWithPostsWithComments","columns":[["id","int"],["email",{"nullable":"string","optional":false}],["name",{"nullable":"string","optional":false}],["posts",{"list":{"model":"PostWithComments","fields":[["id","int"],["title",{"nullable":"string","optional":false}],["content",{"nullable":"string","optional":false}],["published",{"nullable":"int","optional":false}],["author_id",{"nullable":"int","optional":false}],["created_at",{"nullable":"string","optional":false}],["comments",{"list":{"model":"Comment","fields":[["id","int"],["body",{"nullable":"string","optional":false}],["post_id",{"nullable":"int","optional":false}]]}}]]}}]]} as const;
+const read$UserWithPostsWithComments: ReadRows<UserWithPostsWithComments> = (rows,pos)=>{
   if(!rows.length)return [];
   const p0=pos[0];
   if(p0==null) throw jsonFailure("UserWithPostsWithComments","id","int",undefined);
@@ -1066,14 +1070,14 @@ const read$3: ReadRows<UserWithPostsWithComments> = (rows,pos)=>{
     const v2=p2==null?null:row[p2];
     const v3=row[p3];
     if(v3==null) throw jsonFailure("UserWithPostsWithComments","posts","list",v3);
-    out[n++]={"id":(v0 as bigint),"email":(v1==null?null:(v1 as string)),"name":(v2==null?null:(v2 as string)),"posts":read$3Child0(v3)};
+    out[n++]={"id":(v0 as bigint),"email":(v1==null?null:(v1 as string)),"name":(v2==null?null:(v2 as string)),"posts":read$UserWithPostsWithCommentsChild0(v3)};
   }
   return out;
 };
-function read$4Child0(v:unknown):Comment[]{return (v as unknown[]).map((x,i0)=>read$4Child1(x,i0));}
-function read$4Child1(v:unknown,i0:number|string):Comment{if(v===undefined)throw jsonFailure("PostWithComments","comments"+"["+i0+"]","Comment",undefined);if(v===null)throw jsonFailure("PostWithComments","comments"+"["+i0+"]","Comment",v);const row=v as Record<string,unknown>;const x0=row["id"];if(x0===undefined){if(typeof v!=='object')throw jsonFailure("PostWithComments","comments"+"["+i0+"]","Comment",v);throw jsonFailure("Comment","comments"+"["+i0+"]"+".id","int",undefined);}if(x0===null)throw jsonFailure("Comment","comments"+"["+i0+"]"+".id","int",x0);const x1=row["body"];const x2=row["post_id"];return {"id":(x0 as bigint),"body":(x1==null?null:(x1 as string)),"post_id":(x2==null?null:(x2 as bigint))};}
-const read$4Fields = {"model":"PostWithComments","columns":[["id","int"],["title",{"nullable":"string","optional":false}],["content",{"nullable":"string","optional":false}],["published",{"nullable":"int","optional":false}],["author_id",{"nullable":"int","optional":false}],["created_at",{"nullable":"string","optional":false}],["comments",{"list":{"model":"Comment","fields":[["id","int"],["body",{"nullable":"string","optional":false}],["post_id",{"nullable":"int","optional":false}]]}}]]} as const;
-const read$4: ReadRows<PostWithComments> = (rows,pos)=>{
+function read$PostWithCommentsChild0(v:unknown):Comment[]{return (v as unknown[]).map((x,i0)=>read$PostWithCommentsChild1(x,i0));}
+function read$PostWithCommentsChild1(v:unknown,i0:number|string):Comment{if(v===undefined)throw jsonFailure("PostWithComments","comments"+"["+i0+"]","Comment",undefined);if(v===null)throw jsonFailure("PostWithComments","comments"+"["+i0+"]","Comment",v);const row=v as Record<string,unknown>;const x0=row["id"];if(x0===undefined){if(typeof v!=='object')throw jsonFailure("PostWithComments","comments"+"["+i0+"]","Comment",v);throw jsonFailure("Comment","comments"+"["+i0+"]"+".id","int",undefined);}if(x0===null)throw jsonFailure("Comment","comments"+"["+i0+"]"+".id","int",x0);const x1=row["body"];const x2=row["post_id"];return {"id":(x0 as bigint),"body":(x1==null?null:(x1 as string)),"post_id":(x2==null?null:(x2 as bigint))};}
+const read$PostWithCommentsFields = {"model":"PostWithComments","columns":[["id","int"],["title",{"nullable":"string","optional":false}],["content",{"nullable":"string","optional":false}],["published",{"nullable":"int","optional":false}],["author_id",{"nullable":"int","optional":false}],["created_at",{"nullable":"string","optional":false}],["comments",{"list":{"model":"Comment","fields":[["id","int"],["body",{"nullable":"string","optional":false}],["post_id",{"nullable":"int","optional":false}]]}}]]} as const;
+const read$PostWithComments: ReadRows<PostWithComments> = (rows,pos)=>{
   if(!rows.length)return [];
   const p0=pos[0];
   if(p0==null) throw jsonFailure("PostWithComments","id","int",undefined);
@@ -1095,12 +1099,12 @@ const read$4: ReadRows<PostWithComments> = (rows,pos)=>{
     const v5=p5==null?null:row[p5];
     const v6=row[p6];
     if(v6==null) throw jsonFailure("PostWithComments","comments","list",v6);
-    out[n++]={"id":(v0 as bigint),"title":(v1==null?null:(v1 as string)),"content":(v2==null?null:(v2 as string)),"published":(v3==null?null:(v3 as bigint)),"author_id":(v4==null?null:(v4 as bigint)),"created_at":(v5==null?null:(v5 as string)),"comments":read$4Child0(v6)};
+    out[n++]={"id":(v0 as bigint),"title":(v1==null?null:(v1 as string)),"content":(v2==null?null:(v2 as string)),"published":(v3==null?null:(v3 as bigint)),"author_id":(v4==null?null:(v4 as bigint)),"created_at":(v5==null?null:(v5 as string)),"comments":read$PostWithCommentsChild0(v6)};
   }
   return out;
 };
-const read$5Fields = {"model":"Comment","columns":[["id","int"],["body",{"nullable":"string","optional":false}],["post_id",{"nullable":"int","optional":false}]]} as const;
-const read$5: ReadRows<Comment> = (rows,pos)=>{
+const read$CommentFields = {"model":"Comment","columns":[["id","int"],["body",{"nullable":"string","optional":false}],["post_id",{"nullable":"int","optional":false}]]} as const;
+const read$Comment: ReadRows<Comment> = (rows,pos)=>{
   if(!rows.length)return [];
   const p0=pos[0];
   if(p0==null) throw jsonFailure("Comment","id","int",undefined);
@@ -1116,12 +1120,12 @@ const read$5: ReadRows<Comment> = (rows,pos)=>{
   }
   return out;
 };
-function read$6Child0(v:unknown):TenantPostWithComments[]{return (v as unknown[]).map((x,i0)=>read$6Child1(x,i0));}
-function read$6Child1(v:unknown,i0:number|string):TenantPostWithComments{if(v===undefined)throw jsonFailure("TenantUserWithPostsWithComments","posts"+"["+i0+"]","TenantPostWithComments",undefined);if(v===null)throw jsonFailure("TenantUserWithPostsWithComments","posts"+"["+i0+"]","TenantPostWithComments",v);const row=v as Record<string,unknown>;const x0=row["tenant_id"];if(x0===undefined){if(typeof v!=='object')throw jsonFailure("TenantUserWithPostsWithComments","posts"+"["+i0+"]","TenantPostWithComments",v);throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".tenant_id","int",undefined);}if(x0===null)throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".tenant_id","int",x0);const x1=row["post_id"];if(x1===undefined){if(typeof v!=='object')throw jsonFailure("TenantUserWithPostsWithComments","posts"+"["+i0+"]","TenantPostWithComments",v);throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".post_id","int",undefined);}if(x1===null)throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".post_id","int",x1);const x2=row["user_id"];const x3=row["title"];const x4=row["comments"];if(x4===undefined){if(typeof v!=='object')throw jsonFailure("TenantUserWithPostsWithComments","posts"+"["+i0+"]","TenantPostWithComments",v);throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".comments","list",undefined);}if(x4===null)throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".comments","list",x4);return {"tenant_id":(x0 as bigint),"post_id":(x1 as bigint),"user_id":(x2==null?null:(x2 as bigint)),"title":(x3==null?null:(x3 as string)),"comments":read$6Child2(x4,i0)};}
-function read$6Child2(v:unknown,i0:number|string):TenantComment[]{return (v as unknown[]).map((x,i1)=>read$6Child3(x,i0,i1));}
-function read$6Child3(v:unknown,i0:number|string,i1:number|string):TenantComment{if(v===undefined)throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".comments"+"["+i1+"]","TenantComment",undefined);if(v===null)throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".comments"+"["+i1+"]","TenantComment",v);const row=v as Record<string,unknown>;const x0=row["tenant_id"];if(x0===undefined){if(typeof v!=='object')throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".comments"+"["+i1+"]","TenantComment",v);throw jsonFailure("TenantComment","posts"+"["+i0+"]"+".comments"+"["+i1+"]"+".tenant_id","int",undefined);}if(x0===null)throw jsonFailure("TenantComment","posts"+"["+i0+"]"+".comments"+"["+i1+"]"+".tenant_id","int",x0);const x1=row["comment_id"];if(x1===undefined){if(typeof v!=='object')throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".comments"+"["+i1+"]","TenantComment",v);throw jsonFailure("TenantComment","posts"+"["+i0+"]"+".comments"+"["+i1+"]"+".comment_id","int",undefined);}if(x1===null)throw jsonFailure("TenantComment","posts"+"["+i0+"]"+".comments"+"["+i1+"]"+".comment_id","int",x1);const x2=row["post_id"];const x3=row["body"];return {"tenant_id":(x0 as bigint),"comment_id":(x1 as bigint),"post_id":(x2==null?null:(x2 as bigint)),"body":(x3==null?null:(x3 as string))};}
-const read$6Fields = {"model":"TenantUserWithPostsWithComments","columns":[["tenant_id","int"],["user_id","int"],["name",{"nullable":"string","optional":false}],["posts",{"list":{"model":"TenantPostWithComments","fields":[["tenant_id","int"],["post_id","int"],["user_id",{"nullable":"int","optional":false}],["title",{"nullable":"string","optional":false}],["comments",{"list":{"model":"TenantComment","fields":[["tenant_id","int"],["comment_id","int"],["post_id",{"nullable":"int","optional":false}],["body",{"nullable":"string","optional":false}]]}}]]}}]]} as const;
-const read$6: ReadRows<TenantUserWithPostsWithComments> = (rows,pos)=>{
+function read$TenantUserWithPostsWithCommentsChild0(v:unknown):TenantPostWithComments[]{return (v as unknown[]).map((x,i0)=>read$TenantUserWithPostsWithCommentsChild1(x,i0));}
+function read$TenantUserWithPostsWithCommentsChild1(v:unknown,i0:number|string):TenantPostWithComments{if(v===undefined)throw jsonFailure("TenantUserWithPostsWithComments","posts"+"["+i0+"]","TenantPostWithComments",undefined);if(v===null)throw jsonFailure("TenantUserWithPostsWithComments","posts"+"["+i0+"]","TenantPostWithComments",v);const row=v as Record<string,unknown>;const x0=row["tenant_id"];if(x0===undefined){if(typeof v!=='object')throw jsonFailure("TenantUserWithPostsWithComments","posts"+"["+i0+"]","TenantPostWithComments",v);throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".tenant_id","int",undefined);}if(x0===null)throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".tenant_id","int",x0);const x1=row["post_id"];if(x1===undefined){if(typeof v!=='object')throw jsonFailure("TenantUserWithPostsWithComments","posts"+"["+i0+"]","TenantPostWithComments",v);throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".post_id","int",undefined);}if(x1===null)throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".post_id","int",x1);const x2=row["user_id"];const x3=row["title"];const x4=row["comments"];if(x4===undefined){if(typeof v!=='object')throw jsonFailure("TenantUserWithPostsWithComments","posts"+"["+i0+"]","TenantPostWithComments",v);throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".comments","list",undefined);}if(x4===null)throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".comments","list",x4);return {"tenant_id":(x0 as bigint),"post_id":(x1 as bigint),"user_id":(x2==null?null:(x2 as bigint)),"title":(x3==null?null:(x3 as string)),"comments":read$TenantUserWithPostsWithCommentsChild2(x4,i0)};}
+function read$TenantUserWithPostsWithCommentsChild2(v:unknown,i0:number|string):TenantComment[]{return (v as unknown[]).map((x,i1)=>read$TenantUserWithPostsWithCommentsChild3(x,i0,i1));}
+function read$TenantUserWithPostsWithCommentsChild3(v:unknown,i0:number|string,i1:number|string):TenantComment{if(v===undefined)throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".comments"+"["+i1+"]","TenantComment",undefined);if(v===null)throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".comments"+"["+i1+"]","TenantComment",v);const row=v as Record<string,unknown>;const x0=row["tenant_id"];if(x0===undefined){if(typeof v!=='object')throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".comments"+"["+i1+"]","TenantComment",v);throw jsonFailure("TenantComment","posts"+"["+i0+"]"+".comments"+"["+i1+"]"+".tenant_id","int",undefined);}if(x0===null)throw jsonFailure("TenantComment","posts"+"["+i0+"]"+".comments"+"["+i1+"]"+".tenant_id","int",x0);const x1=row["comment_id"];if(x1===undefined){if(typeof v!=='object')throw jsonFailure("TenantPostWithComments","posts"+"["+i0+"]"+".comments"+"["+i1+"]","TenantComment",v);throw jsonFailure("TenantComment","posts"+"["+i0+"]"+".comments"+"["+i1+"]"+".comment_id","int",undefined);}if(x1===null)throw jsonFailure("TenantComment","posts"+"["+i0+"]"+".comments"+"["+i1+"]"+".comment_id","int",x1);const x2=row["post_id"];const x3=row["body"];return {"tenant_id":(x0 as bigint),"comment_id":(x1 as bigint),"post_id":(x2==null?null:(x2 as bigint)),"body":(x3==null?null:(x3 as string))};}
+const read$TenantUserWithPostsWithCommentsFields = {"model":"TenantUserWithPostsWithComments","columns":[["tenant_id","int"],["user_id","int"],["name",{"nullable":"string","optional":false}],["posts",{"list":{"model":"TenantPostWithComments","fields":[["tenant_id","int"],["post_id","int"],["user_id",{"nullable":"int","optional":false}],["title",{"nullable":"string","optional":false}],["comments",{"list":{"model":"TenantComment","fields":[["tenant_id","int"],["comment_id","int"],["post_id",{"nullable":"int","optional":false}],["body",{"nullable":"string","optional":false}]]}}]]}}]]} as const;
+const read$TenantUserWithPostsWithComments: ReadRows<TenantUserWithPostsWithComments> = (rows,pos)=>{
   if(!rows.length)return [];
   const p0=pos[0];
   if(p0==null) throw jsonFailure("TenantUserWithPostsWithComments","tenant_id","int",undefined);
@@ -1139,14 +1143,14 @@ const read$6: ReadRows<TenantUserWithPostsWithComments> = (rows,pos)=>{
     const v2=p2==null?null:row[p2];
     const v3=row[p3];
     if(v3==null) throw jsonFailure("TenantUserWithPostsWithComments","posts","list",v3);
-    out[n++]={"tenant_id":(v0 as bigint),"user_id":(v1 as bigint),"name":(v2==null?null:(v2 as string)),"posts":read$6Child0(v3)};
+    out[n++]={"tenant_id":(v0 as bigint),"user_id":(v1 as bigint),"name":(v2==null?null:(v2 as string)),"posts":read$TenantUserWithPostsWithCommentsChild0(v3)};
   }
   return out;
 };
-function read$7Child0(v:unknown):TenantComment[]{return (v as unknown[]).map((x,i0)=>read$7Child1(x,i0));}
-function read$7Child1(v:unknown,i0:number|string):TenantComment{if(v===undefined)throw jsonFailure("TenantPostWithComments","comments"+"["+i0+"]","TenantComment",undefined);if(v===null)throw jsonFailure("TenantPostWithComments","comments"+"["+i0+"]","TenantComment",v);const row=v as Record<string,unknown>;const x0=row["tenant_id"];if(x0===undefined){if(typeof v!=='object')throw jsonFailure("TenantPostWithComments","comments"+"["+i0+"]","TenantComment",v);throw jsonFailure("TenantComment","comments"+"["+i0+"]"+".tenant_id","int",undefined);}if(x0===null)throw jsonFailure("TenantComment","comments"+"["+i0+"]"+".tenant_id","int",x0);const x1=row["comment_id"];if(x1===undefined){if(typeof v!=='object')throw jsonFailure("TenantPostWithComments","comments"+"["+i0+"]","TenantComment",v);throw jsonFailure("TenantComment","comments"+"["+i0+"]"+".comment_id","int",undefined);}if(x1===null)throw jsonFailure("TenantComment","comments"+"["+i0+"]"+".comment_id","int",x1);const x2=row["post_id"];const x3=row["body"];return {"tenant_id":(x0 as bigint),"comment_id":(x1 as bigint),"post_id":(x2==null?null:(x2 as bigint)),"body":(x3==null?null:(x3 as string))};}
-const read$7Fields = {"model":"TenantPostWithComments","columns":[["tenant_id","int"],["post_id","int"],["user_id",{"nullable":"int","optional":false}],["title",{"nullable":"string","optional":false}],["comments",{"list":{"model":"TenantComment","fields":[["tenant_id","int"],["comment_id","int"],["post_id",{"nullable":"int","optional":false}],["body",{"nullable":"string","optional":false}]]}}]]} as const;
-const read$7: ReadRows<TenantPostWithComments> = (rows,pos)=>{
+function read$TenantPostWithCommentsChild0(v:unknown):TenantComment[]{return (v as unknown[]).map((x,i0)=>read$TenantPostWithCommentsChild1(x,i0));}
+function read$TenantPostWithCommentsChild1(v:unknown,i0:number|string):TenantComment{if(v===undefined)throw jsonFailure("TenantPostWithComments","comments"+"["+i0+"]","TenantComment",undefined);if(v===null)throw jsonFailure("TenantPostWithComments","comments"+"["+i0+"]","TenantComment",v);const row=v as Record<string,unknown>;const x0=row["tenant_id"];if(x0===undefined){if(typeof v!=='object')throw jsonFailure("TenantPostWithComments","comments"+"["+i0+"]","TenantComment",v);throw jsonFailure("TenantComment","comments"+"["+i0+"]"+".tenant_id","int",undefined);}if(x0===null)throw jsonFailure("TenantComment","comments"+"["+i0+"]"+".tenant_id","int",x0);const x1=row["comment_id"];if(x1===undefined){if(typeof v!=='object')throw jsonFailure("TenantPostWithComments","comments"+"["+i0+"]","TenantComment",v);throw jsonFailure("TenantComment","comments"+"["+i0+"]"+".comment_id","int",undefined);}if(x1===null)throw jsonFailure("TenantComment","comments"+"["+i0+"]"+".comment_id","int",x1);const x2=row["post_id"];const x3=row["body"];return {"tenant_id":(x0 as bigint),"comment_id":(x1 as bigint),"post_id":(x2==null?null:(x2 as bigint)),"body":(x3==null?null:(x3 as string))};}
+const read$TenantPostWithCommentsFields = {"model":"TenantPostWithComments","columns":[["tenant_id","int"],["post_id","int"],["user_id",{"nullable":"int","optional":false}],["title",{"nullable":"string","optional":false}],["comments",{"list":{"model":"TenantComment","fields":[["tenant_id","int"],["comment_id","int"],["post_id",{"nullable":"int","optional":false}],["body",{"nullable":"string","optional":false}]]}}]]} as const;
+const read$TenantPostWithComments: ReadRows<TenantPostWithComments> = (rows,pos)=>{
   if(!rows.length)return [];
   const p0=pos[0];
   if(p0==null) throw jsonFailure("TenantPostWithComments","tenant_id","int",undefined);
@@ -1166,12 +1170,12 @@ const read$7: ReadRows<TenantPostWithComments> = (rows,pos)=>{
     const v3=p3==null?null:row[p3];
     const v4=row[p4];
     if(v4==null) throw jsonFailure("TenantPostWithComments","comments","list",v4);
-    out[n++]={"tenant_id":(v0 as bigint),"post_id":(v1 as bigint),"user_id":(v2==null?null:(v2 as bigint)),"title":(v3==null?null:(v3 as string)),"comments":read$7Child0(v4)};
+    out[n++]={"tenant_id":(v0 as bigint),"post_id":(v1 as bigint),"user_id":(v2==null?null:(v2 as bigint)),"title":(v3==null?null:(v3 as string)),"comments":read$TenantPostWithCommentsChild0(v4)};
   }
   return out;
 };
-const read$8Fields = {"model":"TenantComment","columns":[["tenant_id","int"],["comment_id","int"],["post_id",{"nullable":"int","optional":false}],["body",{"nullable":"string","optional":false}]]} as const;
-const read$8: ReadRows<TenantComment> = (rows,pos)=>{
+const read$TenantCommentFields = {"model":"TenantComment","columns":[["tenant_id","int"],["comment_id","int"],["post_id",{"nullable":"int","optional":false}],["body",{"nullable":"string","optional":false}]]} as const;
+const read$TenantComment: ReadRows<TenantComment> = (rows,pos)=>{
   if(!rows.length)return [];
   const p0=pos[0];
   if(p0==null) throw jsonFailure("TenantComment","tenant_id","int",undefined);
@@ -1191,8 +1195,8 @@ const read$8: ReadRows<TenantComment> = (rows,pos)=>{
   }
   return out;
 };
-const read$9Fields = {"model":"_UserKey","columns":[["id","int"]]} as const;
-const read$9: ReadRows<_UserKey> = (rows,pos)=>{
+const read$_UserKeyFields = {"model":"_UserKey","columns":[["id","int"]]} as const;
+const read$_UserKey: ReadRows<_UserKey> = (rows,pos)=>{
   if(!rows.length)return [];
   const p0=pos[0];
   if(p0==null) throw jsonFailure("_UserKey","id","int",undefined);
@@ -1204,11 +1208,11 @@ const read$9: ReadRows<_UserKey> = (rows,pos)=>{
   }
   return out;
 };
-function box$10(v:NewUser[]):Array<{"email":string;"name":string}> {return v.map(x=>box$11(x));}
-function box$11(v:NewUser):{"email":string;"name":string} {return {"email":v["email"],"name":v["name"]};}
-function box$12(v:UserName[]):Array<{"id":bigint;"name":string}> {return v.map(x=>box$13(x));}
-function box$13(v:UserName):{"id":bigint;"name":string} {return {"id":v["id"],"name":v["name"]};}
-function isThenable$14(v: unknown): v is globalThis.PromiseLike<unknown> { return typeof (v as {then?: unknown} | null)?.then === 'function'; }
+function box$T2ggon6(v:NewUser[]):Array<{"email":string;"name":string}> {return v.map(x=>box$NewUser(x));}
+function box$NewUser(v:NewUser):{"email":string;"name":string} {return {"email":v["email"],"name":v["name"]};}
+function box$T1ml9z6(v:UserName[]):Array<{"id":bigint;"name":string}> {return v.map(x=>box$UserName(x));}
+function box$UserName(v:UserName):{"id":bigint;"name":string} {return {"id":v["id"],"name":v["name"]};}
+function isThenable$Ticpy47(v: unknown): v is globalThis.PromiseLike<unknown> { return typeof (v as {then?: unknown} | null)?.then === 'function'; }
 
 export class User {
   ["email"]: (string | null);
@@ -1218,69 +1222,6 @@ export class User {
     this["email"] = values["email"] ?? null;
     this["id"] = values["id"];
     this["name"] = values["name"] ?? null;
-  }
-}
-
-export class _ExecOptions {
-  ["cast"]: (_CastColumns | null);
-  ["db"]: (string | null);
-  ["guard"]: (_CapGuard | null);
-  ["parts"]: (_StatementPart[] | null);
-  constructor(values: { "cast"?: (_CastColumns | null); "db"?: (string | null); "guard"?: (_CapGuard | null); "parts"?: (_StatementPart[] | null) }) {
-    this["cast"] = values["cast"] ?? null;
-    this["db"] = values["db"] ?? null;
-    this["guard"] = values["guard"] ?? null;
-    this["parts"] = values["parts"] ?? null;
-  }
-}
-
-export class _CastColumns {
-  ["bool"]: (string[] | null);
-  ["passthrough"]: (string[] | null);
-  ["text"]: (string[] | null);
-  constructor(values: { "bool"?: (string[] | null); "passthrough"?: (string[] | null); "text"?: (string[] | null) }) {
-    this["bool"] = values["bool"] ?? null;
-    this["passthrough"] = values["passthrough"] ?? null;
-    this["text"] = values["text"] ?? null;
-  }
-}
-
-export class _CapGuard {
-  ["limit"]: bigint;
-  ["model"]: (string | null);
-  ["relation"]: string;
-  constructor(values: { "limit": bigint; "model"?: (string | null); "relation": string }) {
-    this["limit"] = values["limit"];
-    this["model"] = values["model"] ?? null;
-    this["relation"] = values["relation"];
-  }
-}
-
-export class _StatementPart {
-  ["items"]: _PartItem[];
-  ["join"]: string;
-  ["lead"]: string;
-  ["needed"]: boolean;
-  ["tail"]: string;
-  ["tailParams"]: (unknown | null)[];
-  constructor(values: { "items": _PartItem[]; "join": string; "lead": string; "needed": boolean; "tail": string; "tailParams": (unknown | null)[] }) {
-    this["items"] = values["items"];
-    this["join"] = values["join"];
-    this["lead"] = values["lead"];
-    this["needed"] = values["needed"];
-    this["tail"] = values["tail"];
-    this["tailParams"] = values["tailParams"];
-  }
-}
-
-export class _PartItem {
-  ["params"]: (unknown | null)[];
-  ["skipped"]: boolean;
-  ["sql"]: string;
-  constructor(values: { "params": (unknown | null)[]; "skipped": boolean; "sql": string }) {
-    this["params"] = values["params"];
-    this["skipped"] = values["skipped"];
-    this["sql"] = values["sql"];
   }
 }
 

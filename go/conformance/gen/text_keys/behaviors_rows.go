@@ -9,7 +9,6 @@ type (
 	Item    = models.Item
 	NewItem = models.NewItem
 	Tagged  = models.Tagged
-	Number  = models.Number
 )
 
 func init() {

@@ -60,7 +60,7 @@ from .errors import LimitExceededError, SqlFailure, TransactionClosedError, Tran
 from .leaves import with_leaf_transport
 
 # @implements PUB-1
-__version__ = "2.4.0"
+__version__ = "2.4.1"
 
 # What an application uses. Every other name of the submodules is internal: it has no compatibility promise
 # Generated code imports `litedbmodel_runtime.leaves`.

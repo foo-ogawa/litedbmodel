@@ -65,7 +65,7 @@ describe.skipIf(skipIntegrationTests)('MySQL: a list of one tuple', () => {
       const names = columns.slice(1, -1).split(', ') as ('id' | 'a' | 'b')[];
       const each = async (not: string): Promise<string[]> => (await DBModel.execute(`SELECT id FROM tuple_list WHERE ${not}(${names.map((c) => `${c} = ?`).join(' AND ')}) ORDER BY id`, tuple)).rows.map((r) => String(r.id));
       const list = `((${names.map(() => '?').join(', ')}))`;
-      expect(await rowsOf([names.map((c) => Tuples[c]), [tuple]])).toEqual(await each(''));
+      expect(await rowsOf([names.map((c) => Tuples[c]), [tuple.map((v) => (v === null ? v : BigInt(v)))]])).toEqual(await each(''));
       expect(await rowsOf([`${columns} IN ${list}`, tuple])).toEqual(await each(''));
       expect(await rowsOf([`${columns} NOT IN ${list}`, tuple])).toEqual(await each('NOT '));
     });

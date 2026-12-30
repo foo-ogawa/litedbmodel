@@ -213,6 +213,13 @@ function rust(spec: RowFilesSpec, rustName: Names['field']): RowFiles {
     if (form !== undefined) return `keys.text(${i}, ${required ? `Some(${form}_key_of(&${f}))` : `${f}.as_deref().map(${form}_key_of)`}.as_deref());`;
     return `keys.text(${i}, ${required ? `Some(&${f})` : `${f}.as_deref()`});`;
   };
+  /** A single unconverted parent key can be borrowed directly. */
+  const parentKey = (type: RowType, r: LaterRelation): string => {
+    if (r.parentKeys.length !== 1 || r.forms[0] !== undefined) return `${key(type, r.parentKeys, 'self', r.forms)}.as_ref()`;
+    const c = r.parentKeys[0];
+    const f = `self.${rustName(c)}`;
+    return nonNull(type.obj[c]) === type.obj[c] ? `Some(&${f})` : `${f}.as_ref()`;
+  };
   /** The key as a value of its own, or none. */
   const key = (type: RowType, columns: readonly string[], of: string, forms: KeyForms): string =>
     paired(columns.map((c, i) => {
@@ -222,7 +229,7 @@ function rust(spec: RowFilesSpec, rustName: Names['field']): RowFiles {
     }), (a, b) => `pair_of(${a}, ${b})`);
   const method = (row: LaterRow, r: LaterRelation): string => {
     const child = r.child.name;
-    const related = `related${r.equal === undefined ? '' : '_by_text'}(&self._row, ${JSON.stringify(r.name)}, ${JSON.stringify(keyNames(r).join())}, ${key(row.type, r.parentKeys, 'self', r.forms)}.as_ref(), ${r.read}, |c: &${child}| ${key(r.child, r.childKeys, 'c', r.forms)}${r.equal === undefined ? '' : `, ${r.equal.read}, ${r.equal.always}`})`;
+    const related = `related${r.equal === undefined ? '' : '_by_text'}(&self._row, ${JSON.stringify(r.name)}, ${JSON.stringify(keyNames(r).join())}, ${parentKey(row.type, r)}, ${r.read}, |c: &${child}| ${key(r.child, r.childKeys, 'c', r.forms)}${r.equal === undefined ? '' : `, ${r.equal.read}, ${r.equal.always}`})`;
     return `    /// ${upper(says(row, r))}
     pub fn ${rustName(r.name)}(&self) -> Result<${r.many ? `&[${child}]` : `Option<&${child}>`}, ${part('BehaviorError')}> {
         ${r.many ? related : `Ok(${related}?.first())`}
@@ -255,13 +262,6 @@ impl ${part('WithRelations')} for ${type} {
     }
     fn _relation_keys(&self, keys: &mut ${part('RowKeys')}) {
 ${keysOf(r).map((c, i) => `        ${keep(r, c, i)}\n`).join('')}    }
-}
-
-#[rustfmt::skip]
-impl ${std('clone::Clone')} for ${type} {
-    fn clone(&self) -> Self {
-        Self { ${each((f) => `self.${f}.clone()`, 'self._row.clone()')} }
-    }
 }
 
 #[rustfmt::skip]
@@ -329,7 +329,7 @@ function python(spec: RowFilesSpec, pythonName: Names['field']): RowFiles {
     // The columns the relations are read by: what `pickle` takes of the rows read together.
     const keyed = relations.length === 0 ? '' : `    _relation_keys = ${tuple([...new Set(relations.flatMap((r) => r.parentKeys))])}\n`;
     return `@${part('dataclass')}(slots=True, kw_only=True)\nclass ${type.name}${relations.length > 0 ? `(${part('RowGroup')})` : ''}:\n${keyed}${cells}${relations.map((r) => {
-      const related = `${part('related')}(self, ${JSON.stringify(r.name)}, ${tuple(r.parentKeys, r.forms)}, ${key(r.parentKeys, 'self', r.forms)}, _Reads.${snake(r.read.slice(1))}, lambda c: ${key(r.childKeys, 'c', r.forms)}${r.equal === undefined ? '' : `, (_Reads.${snake(r.equal.read.slice(1))}, ${r.equal.always ? 'True' : 'False'})`})`;
+      const related = `${part('related')}(self, ${JSON.stringify(r.name)}, ${tuple(r.parentKeys, r.forms)}, ${key(r.parentKeys, 'self', r.forms)}, _Reads.${snake(r.read.slice(1))}, _Reads._key${snake(r.read)}${r.equal === undefined ? '' : `, (_Reads.${snake(r.equal.read.slice(1))}, ${r.equal.always ? 'True' : 'False'})`})`;
       return `\n    @${part('property')}\n    def ${pythonName(r.name)}(self) -> ${r.many ? `list[${r.child.name}]` : `${r.child.name} | None`}:\n        """${upper(says(row!, r))}"""\n        ${r.many ? `return ${related}` : `found = ${related}\n        return found[0] if found else None`}\n`;
     }).join('')}`;
   };
@@ -351,7 +351,11 @@ ${[...documentsOf(rows).map((d) => classOf(d, [])), ...rows.map((r) => classOf(r
 class _Reads:
     """What the relations are read with: the module of ${spec.behavior} sets it."""
 
-${reads.flatMap((r) => [[r.read, r.child.name], ...(r.equal === undefined ? [] : [[r.equal.read, part('Any')]])].map(([read, row]) => `    ${snake(read.slice(1))}: ${part('Callable')}[[list[${part('Any')}]], list[${row}]]\n`)).join('')}`;
+${reads.map((r) => `    @staticmethod
+    def _key${snake(r.read)}(c: ${r.child.name}) -> ${part('Any')}:
+        return ${key(r.childKeys, 'c', r.forms)}
+
+`).join('')}${reads.flatMap((r) => [[r.read, r.child.name], ...(r.equal === undefined ? [] : [[r.equal.read, part('Any')]])].map(([read, row]) => `    ${snake(read.slice(1))}: ${part('Callable')}[[list[${part('Any')}]], list[${row}]]\n`)).join('')}`;
   const entry = `# ${HEAD}
 from ${at(behaviors)} import *
 from ${at(behaviors)} import ${readNames(reads).map(snake).join(', ')}

@@ -346,6 +346,7 @@ def _run_leg(dialect: str, driver: Any, corpus: Dict[str, Any]) -> Dict[str, int
         try:
             # Every vector starts from the SAME seeded state the TS leg captured from.
             run_in_connection_scope(lambda: _seed(driver, schema))
+            schema = corpus.get("reset", {}).get(dialect, schema)
             ok, detail = _run_vector(module, dialect, driver, v)
         except Exception as e:  # a live-DB failure is a vector FAILURE, never a fake pass
             ok, detail = False, f"threw: {e}\n{traceback.format_exc()}"

@@ -34,7 +34,7 @@ export interface GenerateSpec extends Omit<LowerSpec, 'language'> {
 /** The leaves of `src/scp/leaf-transport.ts`, and the function each runtime has for them, in the case of its language. */
 // @implements GEN-1, BC-1
 const LEAVES: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(['query', 'queryRows', 'rowGroup', 'joined', 'writable', 'takeLock', 'writeSQL', 'writeReturning', 'runSQL', 'distinct', 'tuples', 'firsts', 'seconds', 'loadedMany', 'loadedManyKeyed', 'loadedOne', 'loadedOneKeyed', 'held', 'heldIn', 'first', 'one', 'concat', 'batches', 'now', 'dateText', 'likeText', 'hexText', 'numberText', 'fractionKey', 'keysToMatch', 'withEqualKeys', 'pageCount', 'jsonText'].map((n) => [n, n])),
+  ...Object.fromEntries(['query', 'queryRows', 'rowGroup', 'joined', 'writable', 'takeLock', 'writeSQL', 'writeReturning', 'runSQL', 'distinct', 'tuples', 'firsts', 'seconds', 'loadedMany', 'loadedManyKeyed', 'loadedOne', 'loadedOneKeyed', 'held', 'heldIn', 'first', 'one', 'concat', 'batches', 'now', 'dateText', 'likeText', 'hexText', 'numeral', 'numberText', 'fractionKey', 'keysToMatch', 'withEqualKeys', 'pageCount', 'jsonText'].map((n) => [n, n])),
   transaction: 'runInTransaction',
   withWriter: 'runWithWriter',
 };

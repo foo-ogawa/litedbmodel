@@ -948,14 +948,6 @@ type ConfLabel struct {
 	Label *string
 }
 
-type LabelsOfFractionConfLabel struct {
-	Kind *string
-}
-
-type LabelsOfFlagConfLabel struct {
-	Kind *string
-}
-
 // F__Reads is what the relations are read with. The package of Conformance sets it.
 var F__Reads struct {
 	ConfPostTags                    func(ctx context.Context, keys []int64) ([]ConfTag, error)

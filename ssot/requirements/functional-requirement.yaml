@@ -423,9 +423,11 @@ acceptanceCriteria:
 - {id: FR-024-02, description: 'A text that is escaped for LIKE is matched as it is written, its special characters included.', verificationMethod: test}
 - {id: FR-024-03, description: 'An order places the nulls where it says.', verificationMethod: test}
 - {id: FR-024-04, description: 'The pages of an order hold each row once.', verificationMethod: test}
-- {id: FR-024-05, description: 'On MySQL, in a condition on a column of texts or of UUIDs itself, given as the column of its model, a number is compared as its text and a boolean as the text 1 or 0, so that it matches the rows that hold that text and no other.', verificationMethod: test}
-- {id: FR-024-06, description: 'In the generated code on PostgreSQL, in a condition on a column of texts itself, an argument declared an integer, a float or a boolean, or a list of them, is compared as the text `DBModel` sends for the same value, a boolean as true or false, in every language, so that it matches the rows that hold that text and no other.', verificationMethod: test}
+- {id: FR-024-05, description: 'A value of another type than the one its column is declared with fails before a statement is sent, in a write as in a condition, and is not converted to another type. The pairs that go together are those of one table (COL-4).', verificationMethod: test}
+- {id: FR-024-07, description: 'The type of a value that is compared with an expression, such as `COUNT(*) > ?`, is not checked: the one who writes the condition decides it.', verificationMethod: test}
 basis:
+- {kind: decision, ref: 'owner, 2026-12-24 17:26 and 17:28, 2026-12-25 01:19', note: 'FR-024-05: what does not go together is an error, every pair that does is in one table, and nothing is converted implicitly. Until 2026-12-30 no requirement said so, and FR-024-05 and FR-024-06 had a number for a column of texts compared as its text'}
+- {kind: decision, ref: 'owner, 2026-12-30 12:37', note: 'FR-024-07: every value compared with an expression is let through, as not all functions can be listed'}
 - {kind: decision, ref: 'owner, 2026-12-26 14:52', note: the statement is confirmed}
 - {kind: record, ref: README.md@a93f47ca, note: 'lines 31, 617, 629, 668, 687'}
 confirmation: confirmed

@@ -13,7 +13,7 @@ import { NamedListsRepo } from './authored/named-lists-repo';
 
 const NEAR = '12345678901234567890';
 const PRICES = [[[`${NEAR}.0000000001`, '1']], [[`${NEAR}.0000000001`]], [['1', '1.5']], [[]], [[`${NEAR}.0000000003`, '7']]];
-const WHOLES = [[['9007199254740993', '1']], [['9007199254740993']], [[]]];
+const WHOLES = [[[9007199254740993n, 1n]], [[9007199254740993n]], [[]]];
 const TIMES = [[[new Date(2026, 5, 1, 12), new Date(2026, 5, 2, 12)]], [[new Date(2026, 5, 1, 12)]], [[]]];
 
 // @verifies SQL-2, COL-3, COND-3, COND-10
@@ -117,7 +117,7 @@ describe.each(['postgres', 'mysql'] as const)('a list of a text that names more 
   it('is no value near it', () => Middleware.run(async () => {
     await seed();
     const ids = async (name: string, list: unknown[]): Promise<unknown[]> => ((await methods[name](list)) as { id: unknown }[]).map((row) => row.id);
-    const [far, near] = [[`${NEAR}.0000000001`, '1'], ['9007199254740993', '1']];
+    const [far, near] = [[`${NEAR}.0000000001`, '1'], [9007199254740993n, 1n]];
     for (const name of ['After', 'Any', 'AnyAfter', 'Upper', 'UpperAfter', 'AnyUpper', 'Alone', 'Before', 'Tagged', 'TaggedOther', 'TaggedColumn', 'AnyTagged', 'Within', 'Exists', 'Joined', 'Alias']) expect(await ids(`find${name}`, far), name).toEqual([2n, 4n]);
     for (const name of ['AfterNot', 'AnyNot', 'TaggedNot', 'AliasNot']) expect(await ids(`find${name}`, far), name).toEqual([1n, 5n, 6n]);
     for (const name of ['Whole', 'AnyWhole', 'AloneWhole', 'TaggedWhole']) expect(await ids(`find${name}`, near), name).toEqual([2n, 4n]);

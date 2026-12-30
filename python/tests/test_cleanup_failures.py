@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from litedbmodel_runtime.connection_routing import close_all_pools
-from litedbmodel_runtime.driver import _ConnectionPool, _PooledDriver, _in_a_transaction
+from litedbmodel_runtime.driver import _conn_run, _conn_select, _ConnectionPool, _PooledDriver, _in_a_transaction
 
 
 class _Cursor:
@@ -93,3 +93,25 @@ def test_a_connection_closed_under_a_failure_is_not_put_back_in_the_pool():
         driver.exec_ddl(["interrupted"])
     driver.exec_ddl(["SELECT 1"])
     assert len(opened) == 2
+
+
+class _RefusingCursor:
+    rowcount = lastrowid = None
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    def execute(self, sql: str, params: tuple) -> None:
+        raise ValueError("the statement failed")
+
+    def close(self) -> None:
+        self.closed = True
+
+
+# @verifies CONF-1
+@pytest.mark.parametrize("run", [lambda conn: _conn_select(conn, "SELECT 1", []), lambda conn: _conn_run(conn, "DELETE", [], str)])
+def test_the_cursor_of_a_statement_that_fails_is_closed(run):
+    cursor = _RefusingCursor()
+    with pytest.raises(ValueError, match="the statement failed"):
+        run(type("Connection", (), {"cursor": lambda self: cursor})())
+    assert cursor.closed

@@ -3284,37 +3284,11 @@ export class Conformance {
     await ConfLot.delete([ConfLot.exists([[ConfLotNote.lot_id, parentRef(ConfLot.id)], [ConfLotNote.at, times]])]);
   }
 
-  // ── a number or a boolean for a column of texts ──────────────────────────────────────────────
-
-  // @implements COND-1, SQL-2
-  @behavior static async labelsOfNumber(n: bigint) {
-    return await ConfLabel.find([sql`${ConfLabel.label} = ${n}`], { order: ConfLabel.id.asc() });
-  }
-
-  // @implements COND-1, SQL-2
-  @behavior static async labelsOfNumbers(ns: bigint[]) {
-    return await ConfLabel.find([[sql`${ConfLabel.label} IN (?)`, ns]], { order: ConfLabel.id.asc() });
-  }
-
-  // @implements COND-1, SQL-2
-  @behavior static async labelsOfFraction(n: Float) {
-    return await ConfLabel.find([sql`${ConfLabel.label} = ${n}`], { select: 'kind', order: ConfLabel.id.asc() });
-  }
-
-  /** An integer as a part of the keys of a list. */
-  // @implements COND-1, SQL-2
-  @behavior static async labelsKeyed(first: bigint, second: bigint, n: bigint) {
-    return await ConfLabel.find([[[ConfLabel.id, ConfLabel.label], [[first, n], [second, n]]]], { order: ConfLabel.id.asc() });
-  }
+  // ── a number that is cast to a text, for a column of texts ──────────────────────────────────
 
   // @implements COND-1, COND-8
   @behavior static async labelsCast(n: bigint) {
     return await ConfLabel.find([[ConfLabel.label, dbCast(n, 'text')]], { order: ConfLabel.id.asc() });
   }
 
-  /** The kind only, which the texts of a boolean have in common, and those of a whole number (`1` and `1.0`). */
-  // @implements COND-1, SQL-2
-  @behavior static async labelsOfFlag(flag: boolean) {
-    return await ConfLabel.find([sql`${ConfLabel.label} = ${flag}`], { select: 'kind', order: ConfLabel.id.asc() });
-  }
 }

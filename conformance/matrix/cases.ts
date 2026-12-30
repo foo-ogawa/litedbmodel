@@ -1,6 +1,6 @@
 /** 表の手順と期待値。型ごとの値は `values.ts` から作る。 */
 import { writesOf } from './entries';
-import { textOf, typesOf, KEY_TYPES } from './values';
+import { isCompared, KEY_TYPES, textOf, typesOf } from './values';
 import { call, DIALECTS, FAILS, LANGS, query, rows, tx, WROTE, type Case, type Dialect, type Expect, type Lang, type Step, type Value } from './model';
 
 const text = (d: Dialect, e: string): string => (d === 'mysql' ? `CAST(${e} AS CHAR)` : `CAST(${e} AS TEXT)`);
@@ -102,7 +102,7 @@ const valueCases =(d: Dialect): Case[] => typesOf(d).flatMap((t): Case[] => {
       call(`has_${t.name}`, { v: 9007199254740993n }, rows({ k: 1n })), call(`has_${t.name}`, { v: 9223372036854775807n }, rows({ k: 2n })),
       call(`has_${t.name}`, { v: 1n }, rows({ k: 1n }, { k: 3n }, { k: 5n })), call(`has_${t.name}`, { v: 9007199254740992n }, rows()),
     ] } as Case]),
-    ...(['JSON', 'JSON[]'].includes(t.ddl) || array || (d === 'mysql' && t.ddl === 'FLOAT') ? [] : [{ id: `${name} で探す`, verifies: '@verifies FR-027', on: [d], steps: () => [
+    ...(!isCompared(t) || (d === 'mysql' && t.ddl === 'FLOAT') ? [] : [{ id: `${name} で探す`, verifies: '@verifies FR-027', on: [d], steps: () => [
       call(`find_${t.name}`, { [t.name]: same[0].want }, rows({ k: 1n })), call(`among_${t.name}`, { list: same.slice(0, 2).map((s) => s.want) }, rows(...same.slice(0, 2).map((_, i) => ({ k: BigInt(i + 1) })))), call(`among_${t.name}`, { list: [] }, rows()),
     ] } as Case]),
     ] as Case[]).map((c): Case => (fails === undefined ? c : { ...c, steps: (on) => failingFor(fails, c.steps(on)) })),

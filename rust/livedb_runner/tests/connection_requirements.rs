@@ -44,6 +44,7 @@ fn config(kind: ConfigDialect, database: &str) -> DBConfig {
         host: Some(env(&format!("{at}_HOST"), "127.0.0.1")),
         port: Some(env(&format!("{at}_PORT"), port).parse().unwrap()),
         database: database.into(),
+        timeout: env("LITEDBMODEL_ACQUIRE_TIMEOUT_SECS", "").parse().ok(),
         user: Some(env(user.0, user.1)),
         password: Some(env(password, "testpass")),
         ..DBConfig::default()

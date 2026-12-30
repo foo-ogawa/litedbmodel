@@ -387,6 +387,10 @@ export class Db {
   // @implements GEN-12-5
   @leaf static hexText(base64: string): string { return declarationStub('hexText', [base64]); }
 
+  /** `text`, given for a DECIMAL column, as it is. One that writes no number fails: MySQL and SQLite would take it for another value. */
+  // @implements COL-4, GEN-11
+  @leaf static numeral(text: string): string { return declarationStub('numeral', [text]); }
+
   /** The `text` of a DECIMAL or a time in a key, as the database compares it: without the zeros its column writes at the end of the fraction. */
   // @implements REL-1
   @leaf static fractionKey(text: string): string { return declarationStub('fractionKey', [text]); }

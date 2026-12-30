@@ -119,7 +119,6 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
 
   const tables = [ITEMS, KIDS, KEYED, WIDES, UNSIGNED, PAIRS, TAGS, CODES, GRADES, DAYS, SLOTS];
   const drop = async () => { for (const table of tables) await Base.execute(`DROP TABLE IF EXISTS ${table}`); };
-  const bound = (values: string[]) => values as unknown as bigint[];
 
   beforeAll(() => Base.transaction(async () => {
     const [number, text] = kind === 'postgres' ? ['NUMERIC', 'TEXT'] : ['DECIMAL', 'VARCHAR(20)'];
@@ -176,15 +175,15 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
     ['count', async () => Number(await Item.count([[Item.ref, MINE]])), 2],
     // A `?` inside a text is not a placeholder, so the list after it keeps its own.
     ['a list after a text holding `?`', async () => pks(await Item.find([sql`${Item.note} <> '?'`, [Item.ref, MINE]])), [1, 3]],
-    ['a BIGINT column, strings', async () => pks(await Item.find([['big', MINE]])), [1, 3]],
+    ['a BIGINT column', async () => pks(await Item.find([['big', MINE.map(BigInt)]])), [1, 3]],
     ['findById', async () => (await Keyed.findById({ values: [[A], ['1']] })).map((row) => row.id).sort(), ['1', A]],
     ['a relation', async () => (await Promise.all((await Item.find([[Item.ref, MINE]], { order: Item.pk.asc() })).map((item) => item.kids))).map((kids) => pks(kids)), [[1], [3]]],
     ['a list of keys of one column', async () => pks(await Item.find([[[Item.ref], [[A], ['1']]]] as never)), [1, 3]],
     ['a range of a text and a bigint', async () => pks(await Item.find([[sql`${Item.ref} BETWEEN ? AND ?`, [A, BigInt(A)]]] as never)), [1]],
     ['dbCastIn()', async () => pks(await Item.find([['ref', dbCastIn(MINE, 'decimal')]] as never)), [1, 3]],
     ['a column that is not indexed', async () => (await Pair.find([[Pair.code, MINE]])).map((row) => row.code).sort(), ['1', A]],
-    ['keys of two columns', async () => (await Pair.find([[[Pair.a, Pair.b], [[A, A], ['1', '1']]]] as never)).map((row) => row.a).sort(), ['1', A]],
-    ['findById of two columns under a name for the table', async () => (await Pair.findById({ values: [[A, A], ['1', '1']] }, { tableName: `${PAIRS} AS x` })).map((row) => row.a).sort(), ['1', A]],
+    ['keys of two columns', async () => (await Pair.find([[[Pair.a, Pair.b], [[A, BigInt(A)], ['1', 1n]]]] as never)).map((row) => row.a).sort(), ['1', A]],
+    ['findById of two columns under a name for the table', async () => (await Pair.findById({ values: [[A, BigInt(A)], ['1', 1n]] }, { tableName: `${PAIRS} AS x` })).map((row) => row.a).sort(), ['1', A]],
     ['a relation of two keys', async () => (await Promise.all((await Pair.find([[Pair.code, MINE]], { order: Pair.a.asc() })).map((row) => row.tags))).map((tags) => pks(tags)), [[3], [1]]],
     ['a relation of two keys with a limit', async () => (await Promise.all((await Pair.find([[Pair.code, MINE]], { order: Pair.a.asc() })).map((row) => row.firstTags))).map((tags) => pks(tags)), [[3], [1]]],
   ])('reads by %s', async (_way, read, expected) => {
@@ -199,9 +198,8 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
     ['delete', () => Item.delete([[Item.ref, MINE]]), '2:other'],
     ['updateMany of one row', () => mark(Item.ref, [[A, 'x']]), '1:x 2:other 3:mine'],
     ['updateMany of two rows', () => mark(Item.ref, [[A, 'x'], ['1', 'y']]), '1:x 2:other 3:y'],
-    ['updateMany by a BIGINT key, strings', () => mark(Item.big, [[A, 'x']]), '1:x 2:other 3:mine'],
-    ['updateMany by a BIGINT key, bigints', () => mark(Item.big, [[BigInt(A) as never, 'x']]), '1:x 2:other 3:mine'],
-    ['updateMany by a key of two columns', () => Item.updateMany([[[Item.ref, A], [Item.big, bound([A])[0]], [Item.note, 'x']]], { keyColumns: [Item.ref, Item.big] }), '1:x 2:other 3:mine'],
+    ['updateMany by a BIGINT key', () => mark(Item.big, [[BigInt(A) as never, 'x']]), '1:x 2:other 3:mine'],
+    ['updateMany by a key of two columns', () => Item.updateMany([[[Item.ref, A], [Item.big, BigInt(A)], [Item.note, 'x']]], { keyColumns: [Item.ref, Item.big] }), '1:x 2:other 3:mine'],
   ])('writes the rows of its values only: %s', async (_way, write, expected) => {
     await Base.transaction(write);
     expect(await notes()).toBe(expected);
@@ -318,9 +316,9 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
   onlyIf(kind === 'mysql')('reads a list of a DATE column declared as a number as the dates it writes', async () => {
     await Base.execute(`INSERT INTO ${DAYS} (day) VALUES ('2024-01-03'), ('2024-01-04'), ('2024-01-05')`);
     const days = async (condition: unknown) => (await Day.find([condition] as never)).map((row) => String(row.day).slice(0, 10)).sort();
-    const listed = [MisdeclaredDay.day, ['240103', '2024-01-05']];
+    const listed = [MisdeclaredDay.day, ['240103', '240105']];
     expect(await days(listed)).toEqual(['2024-01-03', '2024-01-05']);
-    await Base.transaction(() => MisdeclaredDay.delete([[sql`${MisdeclaredDay.day} NOT IN (?)`, ['240103', '2024-01-05']]] as never));
+    await Base.transaction(() => MisdeclaredDay.delete([[sql`${MisdeclaredDay.day} NOT IN (?)`, ['240103', '240105']]] as never));
     expect(await days([Day.note, null])).toEqual(['2024-01-03', '2024-01-05']);
   });
   it('returns the keys of two columns of the written rows only', async () => {
@@ -370,10 +368,10 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
     await Base.execute(`INSERT INTO ${PAIRS} (a, b, code, note) VALUES (0, 7, 0, 'zero')`);
     const tiny = `0.${'0'.repeat(30)}1`;
     const nines = '9'.repeat(100);
-    const keys = [[tiny, '7'], ['1', '1'], ['0', nines]];
+    const keys = [[tiny, 7n], ['1', 1n], ['0', BigInt(nines)]];
     expect((await Pair.findById({ values: keys })).map((row) => row.code)).toEqual(['1']);
     expect((await Pair.find([[[Pair.a, Pair.b], keys]] as never)).map((row) => row.code)).toEqual(['1']);
-    await Base.transaction(() => Pair.updateMany([[[Pair.a, tiny], [Pair.b, '7'], [Pair.note, 'x']], [[Pair.a, '0'], [Pair.b, nines], [Pair.note, 'y']]] as never, { keyColumns: [Pair.a, Pair.b] }));
+    await Base.transaction(() => Pair.updateMany([[[Pair.a, tiny], [Pair.b, 7n], [Pair.note, 'x']], [[Pair.a, '0'], [Pair.b, BigInt(nines)], [Pair.note, 'y']]] as never, { keyColumns: [Pair.a, Pair.b] }));
     await Base.transaction(() => Item.updateMany([[[Item.ref, tiny], [Item.note, 'x']]] as never, { keyColumns: Item.ref }));
     // With an index of the column, MySQL refuses the value.
     await Base.transaction(() => Item.updateMany([[[Item.ref, nines], [Item.note, 'y']]] as never, { keyColumns: Item.ref })).catch((e: Error) => expect(e.message).toContain('Incorrect decimal value'));
@@ -414,10 +412,10 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
   onlyIf(kind === 'mysql')('compares a value no column holds with none of the rows', async () => {
     await Base.execute(`INSERT INTO ${WIDES} (id) VALUES (0), (${'9'.repeat(65)})`);
     const ids = async (values: unknown[]) => (await Wide.find([[Wide.id, values as string[]]])).map((row) => row.id).sort();
-    for (const none of ['1e-31', `0.${'0'.repeat(100)}1`, `1${'0'.repeat(65)}`, '9'.repeat(100), '1e1000000', 1e-7, 1e66]) {
+    for (const none of ['1e-31', `0.${'0'.repeat(100)}1`, `1${'0'.repeat(65)}`, '9'.repeat(100), '1e1000000', '1e-7', '1e66']) {
       expect(await ids([none, '2']), String(none)).toEqual(['2']);
     }
-    expect(await ids(['1e39', 1e21, '9'.repeat(65)])).toEqual([WIDE, '9'.repeat(65)].sort());
+    expect(await ids(['1e39', '1e21', '9'.repeat(65)])).toEqual([WIDE, '9'.repeat(65)].sort());
     expect((await Wide.find([entry(Wide.id.notIn(['1e-31', '9'.repeat(100)]))])).length).toBe(5);
   });
 
@@ -427,8 +425,8 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
     expect(ids(await Wide.find([entry(Wide.id.notIn([WIDE, DEEP]))]))).toEqual(['1', '2']);
   });
 
-  onlyIf(kind === 'mysql')('reads and deletes the rows of BIGINT values among texts, numbers and NULL', async () => {
-    const mixed = (big: string) => [big, 1, null] as unknown as bigint[];
+  onlyIf(kind === 'mysql')('reads and deletes the rows of BIGINT values among numbers and NULL', async () => {
+    const mixed = (big: string) => [BigInt(big), 1, null] as unknown as bigint[];
     expect(pks(await Item.find([['big', mixed(A)]]))).toEqual([1, 3]);
     const unsigned = mixed('18446744073709551614');
     // 2^63 and above read as no `bigint` column value; only the keys are read.
@@ -462,7 +460,7 @@ describe.skipIf(skipIntegrationTests).each(WAYS)('lists of numbers on %s, indexe
 // A column MySQL holds as a text, declared as a number: a list finds the rows of its texts only, as without the declaration.
 const TEXTS = ['001', '1', '1.0', '2', '1e0', ' 1', 'ORD-1'];
 const TEXT_TYPES = ['VARCHAR(40)', 'CHAR(40)', 'ENUM(\'001\', \'1\', \'1.0\', \'2\', \'1e0\', \' 1\', \'ORD-1\')'];
-const DECLARED = ['decimal', 'bigint'] as const;
+const DECLARED = ['decimal'] as const;
 
 describe.skipIf(skipIntegrationTests).each(TEXT_TYPES.flatMap((type) => [false, true].flatMap((indexed) => DECLARED.map((decl) => [type, indexed, decl] as const))))(
   'a text column %s, indexed: %s, declared %s',
@@ -519,8 +517,7 @@ describe.skipIf(skipIntegrationTests).each(TEXT_TYPES.flatMap((type) => [false, 
       expect(await texts("note = 'z'")).toEqual(['001', '2']);
     });
 
-    // A value of another text is no integer, so only a column declared decimal reads these rows.
-    onlyIf(decl !== 'bigint')('reads the rows of the texts only, by a list and by their keys', async () => {
+    it('reads the rows of the texts only, by a list and by their keys', async () => {
       const read = async (rows: Promise<unknown[]>) => (await rows).map((row) => TEXTS[(row as { n: number }).n]).sort();
       expect(await read(Code.find([[code(), list]]))).toEqual(['001', '2']);
       expect(await read(Code.findById({ values: list.map((v) => [v, 1]) }))).toEqual(['001', '2']);
@@ -530,8 +527,8 @@ describe.skipIf(skipIntegrationTests).each(TEXT_TYPES.flatMap((type) => [false, 
   },
 );
 
-// A BIGINT list of texts, around 2^53, where DOUBLE stops telling integers apart.
-describe.skipIf(skipIntegrationTests).each([false, true])('a BIGINT list of texts around 2^53, indexed: %s', (indexed) => {
+// A BIGINT list around 2^53, where DOUBLE stops telling integers apart.
+describe.skipIf(skipIntegrationTests).each([false, true])('a BIGINT list around 2^53, indexed: %s', (indexed) => {
   const Base = DBModel.createDBBase(mysqlConfig);
   const table = `num_edge_${process.pid}_${indexed ? 'i' : 'n'}`;
   const VALUES = ['1', '7', '-7', '9007199254740991', '9007199254740992', '9007199254740993', '9007199254740994', '-9007199254740992', '-9007199254740993'];
@@ -549,16 +546,8 @@ describe.skipIf(skipIntegrationTests).each([false, true])('a BIGINT list of text
   }));
   afterAll(() => Base.transaction(() => Base.execute(`DROP TABLE IF EXISTS ${table}`)));
 
-  it.each<[string[], string[]]>([
-    [['1', '007'], ['1', '7']],
-    [[' 1', '-7'], ['-7', '1']],
-    [['+1', '9007199254740991'], ['1', '9007199254740991']],
-    [['9007199254740992', '1'], ['1', '9007199254740992']],
-    [['9007199254740993', '1'], ['1', '9007199254740993']],
-    [['-9007199254740993', '7'], ['-9007199254740993', '7']],
-    [['-9007199254740992', '1.0'], ['-9007199254740992', '1']],
-  ])('finds the rows of %j only', async (list, rows) => {
-    const found = await Edge.find([[Edge.v, list as never]]);
-    expect(found.map((row) => String(row.v)).sort()).toEqual([...rows].sort());
+  it.each([[1n, 7n], [-7n, 1n], [9007199254740991n, 1n], [9007199254740992n, 1n], [9007199254740993n, 1n], [-9007199254740993n, 7n], [-9007199254740992n, 1n]])('finds the rows of %s and %s only', async (...list) => {
+    const found = await Edge.find([[Edge.v, list]]);
+    expect(found.map((row) => String(row.v)).sort()).toEqual(list.map(String).sort());
   });
 });

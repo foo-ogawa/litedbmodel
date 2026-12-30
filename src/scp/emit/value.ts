@@ -5,13 +5,13 @@
  * every condition the library builds takes one, writes its `?` and leaves it in `params` at the slot that `?` occupies.
  */
 
+import type { ValueKind } from '../../value-types';
 import { DBToken, listOf, replacePlaceholders, type SqlCastFormatter } from '../../DBValues';
 import type { PortableType } from '../coltype';
-import { arrayElementType, sqlTypeToBcScalar } from '../coltype';
 import type { DialectName } from '../dialect';
 import { pgAnyOf } from '../../drivers/pg-array-param';
 import { LIST_START } from '../makesql/value-lists';
-import { ABSENT, bytesListPredicate, COLUMN_LAST, inListPredicate, type Given } from '../makesql/json-array';
+import { ABSENT, bytesListPredicate, COLUMN_LAST, inListPredicate, isDecimal, type Given } from '../makesql/json-array';
 import { Unsupported } from '../unsupported';
 
 /** The type of an expression. A row type carries the name of its interface. */
@@ -109,6 +109,8 @@ export interface Expr {
   readonly column?: true;
   /** A column read through `?.` of a row that may be missing: `undefined` in TypeScript then, `null` in the other languages. */
   readonly chained?: true;
+  /** It is a text that is known to write a number. */
+  readonly numeral?: true;
   /** It is the text of a JSON document. */
   readonly json?: true;
   /** It reads a column of no type the library casts (`@column.passthrough()`): in the other languages, a text made to be read. */
@@ -144,6 +146,10 @@ function textIn(text: string, type: PType): string {
   const written = nonNull(type) === 'float' ? `Db.numberText(${text})` : `Db.jsonText(${text}, "")`;
   return type === nonNull(type) ? written : `(${text} === null ? null : ${written})`;
 }
+
+/** What a value of each type is to a column ({@link import('../../value-types').VALUE_TYPES}). */
+// @implements COL-4, GEN-4
+const KINDS: Readonly<Record<Exclude<Extract<PType, string>, 'null'>, ValueKind>> = { string: 'text', int: 'integer', float: 'number', bool: 'boolean', time: 'time', bytes: 'bytes' };
 
 /** An {@link Expr} where the library takes a value. */
 // @implements GEN-4
@@ -182,6 +188,15 @@ export class Dyn extends DBToken {
     return this.toJSON();
   }
 
+  // @implements COL-4, GEN-4
+  override argument(): { readonly kind: ValueKind | undefined; readonly list: boolean } | undefined {
+    if (this.cast !== undefined) return undefined; // the caller converts it
+    const element = elementOf(this.asGiven.type);
+    const type = nonNull(element ?? this.asGiven.type);
+    if (type === 'null') return undefined;
+    return { kind: typeof type === 'string' ? KINDS[type] : 'obj' in type ? 'object' : 'list', list: element !== undefined };
+  }
+
   /** The same argument, for another column. */
   // @implements GEN-1
   again(): Dyn {
@@ -207,8 +222,6 @@ export class Dyn extends DBToken {
   // @implements GEN-11, GEN-4-1
   bindTo(sqlType: string): this {
     this.sqlType = sqlType;
-    const [scalar, own] = [sqlTypeToBcScalar(arrayElementType(sqlType) ?? sqlType), elementOf(this.given.type) ?? nonNull(this.given.type)];
-    if (own === 'float' && scalar === 'int') throw new Unsupported(`'${this.given.text}' is a Float, and the column holds integers`);
     this.given = this.timed(this.given, sqlType);
     return this;
   }
@@ -264,17 +277,21 @@ export class Dyn extends DBToken {
     return 'unhex(?)';
   }
 
-  /** `e`, a time or a list of times, as a column of `sqlType` takes it. */
+  /** `e`, a time or a text of a number, or a list of them, as a column of `sqlType` takes it. */
   // @implements GEN-4-1
   private timed(e: Expr, sqlType: string): Expr {
     const { type } = e;
+    if (e.numeral === true) return e;
     if (type === 'time') return { ...e, text: timeText(e.text, sqlType, this.dialect), type: 'string' };
+    // PostgreSQL refuses such a text itself, and a column read has a number
+    if (type === 'string' && isDecimal(sqlType) && this.dialect !== 'postgres' && e.column === undefined) return { ...e, text: `Db.numeral(${e.text})`, numeral: true };
     if (typeof type !== 'object' || 'obj' in type) return e;
     const [name, inner] = 'arr' in type ? ['x', type.arr] : [e.text, type.opt];
     const x = this.timed(expr(name, inner), sqlType);
-    if (x.type === inner) return e;
-    if ('arr' in type) return { ...e, text: x.text === name ? e.text : `${e.text}.map((x) => ${x.text})`, type: { arr: x.type } };
-    return { ...e, text: x.text === name ? e.text : `(${e.text} === null ? null : ${x.text})`, type: { opt: x.type } };
+    if (x.type === inner && x.text === name) return e;
+    const numeral = x.numeral === undefined ? {} : { numeral: x.numeral };
+    if ('arr' in type) return { ...e, ...numeral, text: x.text === name ? e.text : `${e.text}.map((x) => ${x.text})`, type: { arr: x.type } };
+    return { ...e, ...numeral, text: x.text === name ? e.text : `(${e.text} === null ? null : ${x.text})`, type: { opt: x.type } };
   }
 
   /** It as it was given, before the column gave it its form. */

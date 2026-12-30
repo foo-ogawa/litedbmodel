@@ -805,6 +805,29 @@ The `numberText` leaf: a number as JavaScript writes it.
 
 ***
 
+### numeral()
+
+```php
+public static function numeral(string $text): string
+```
+
+Defined in: [Leaves.php](https://github.com/foo-ogawa/litedbmodel/blob/main/php/src/Leaves.php)
+
+The `numeral` leaf: `$text`, given for a DECIMAL column, as it is. One that writes no number fails: MySQL and SQLite
+would take it for another value.
+
+#### Parameters
+
+| Parameter | Type |
+| ------ | ------ |
+| `text` | `string` |
+
+#### Returns
+
+`string`
+
+***
+
 ### hexText()
 
 ```php

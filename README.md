@@ -158,7 +158,7 @@ Node.js 22 or later is required.
 <!--@embedoc:end-->
 
 ```bash
-npm install litedbmodel pg   # MySQL: mysql2 · SQLite: better-sqlite3
+npm install litedbmodel@alpha pg   # MySQL: mysql2 · SQLite: better-sqlite3
 ```
 
 <!--@embedoc:explanation id="DOC-98"-->
@@ -430,12 +430,13 @@ Do not declare a `DATE` column with `@column.datetime()`: that family writes a `
 calendar date.
 
 On write (PostgreSQL), `@column.datetime()` sends a `Date` as ISO 8601 UTC (`2024-06-15T10:30:00.000Z`) and
-`@column.date()` sends a date string (`2024-06-15`, in the local timezone).
+`@column.date()` sends the text of a day (`2024-06-15`) and takes no `Date`: which day one is in depends on the time zone, which
+`formatLocalDate(at)` and `formatUTCDate(at)` name.
 <!--@embedoc:end-->
 
 <!--@embedoc:code_snippet file="test/examples/api-dates.test.ts" block_start="^// #region model date-columns$" block_end="^// #endregion$"-->
 ```ts
-// Declare a date-only column with date() and a point in time with datetime(); both read back as strings
+// Declare a date-only column with date(), which takes the text of a day, and a point in time with datetime(); both read back as strings
 @model('example_events')
 class EventModel extends DBModel {
   @column.bigint({ primaryKey: true }) id?: bigint;
@@ -445,7 +446,7 @@ class EventModel extends DBModel {
 const Event = EventModel.asModel();
 
 async function save(createdAt: Date, heldOn: Date) {
-  await DBModel.transaction(() => Event.create([[Event.id, 1n], [Event.created_at, createdAt], [Event.held_on, heldOn]]));
+  await DBModel.transaction(() => Event.create([[Event.id, 1n], [Event.created_at, createdAt], [Event.held_on, formatLocalDate(heldOn)]]));
   const [event] = await Event.find([[Event.id, 1n]]);
   return event!;
 }

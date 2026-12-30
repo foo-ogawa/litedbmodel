@@ -779,7 +779,7 @@ describe('#377 composite-PK delete deletes exactly the given tuples (PG + MySQL 
     });
   }
 
-  it('[mysql] the composite key compares a BIGINT key exactly (the #376 typing), given as a bigint and as a string', async () => {
+  it('[mysql] the composite key compares a BIGINT key exactly (the #376 typing)', async () => {
     const B = 'scp377_big_rows';
     const BOUND = '1234567890123456789';
     const ALL = ['1234567890123456700', '1234567890123456701', BOUND, '1234567890123456800'];
@@ -790,7 +790,7 @@ describe('#377 composite-PK delete deletes exactly the given tuples (PG + MySQL 
       @column.bigint({ primaryKey: true }) id?: bigint;
     }
     const Row = RowModel as typeof RowModel & ColumnsOf<RowModel>;
-    for (const id of [BigInt(BOUND), BOUND as never as bigint]) {
+    for (const id of [BigInt(BOUND)]) {
       await Base.execute(`DROP TABLE IF EXISTS ${B}`);
       await Base.execute(`CREATE TABLE ${B} (tenant_id INT NOT NULL, id BIGINT NOT NULL, PRIMARY KEY (tenant_id, id))`);
       for (const seeded of ALL) await Base.execute(`INSERT INTO ${B} VALUES (7, ${seeded})`);

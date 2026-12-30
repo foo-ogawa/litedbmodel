@@ -5,7 +5,7 @@
  */
 // @implements REL-1-1, SQL-2
 import 'reflect-metadata';
-import { behavior, type Float } from 'behavior-contracts';
+import { behavior } from 'behavior-contracts';
 import { column, DBModel, hasMany, model, sql, type ColumnsOf } from '../src';
 
 /** `code` is a CHAR(6), `kind` an ENUM, `name` a VARCHAR and `note` a TEXT. */
@@ -79,19 +79,6 @@ class DocModel extends DBModel {
 // @implements MODEL-1
 export const Doc = DocModel as typeof DocModel & ColumnsOf<DocModel>;
 
-/** The texts of numbers, in a column of each type: `kind` is an ENUM, `code` a CHAR(6). */
-// @implements COND-12
-@model('tk_numbers')
-class NumberModel extends DBModel {
-  @column.bigint({ primaryKey: true }) id?: bigint;
-  @column.text() kind?: string;
-  @column.text() code?: string;
-  @column.text() name?: string;
-  @column.text() note?: string;
-}
-// @implements MODEL-1
-export const NumberText = NumberModel as typeof NumberModel & ColumnsOf<NumberModel>;
-
 // @implements GEN-11
 interface NewDoc { id: bigint; doc: string }
 // @implements GEN-11
@@ -159,22 +146,6 @@ export class TextKeys {
   // @implements GEN-12
   @behavior static async tagsAsText() {
     return await Tagged.find([], { select: 'id, tags' });
-  }
-
-  /** An integer for a column of each type. */
-  // @implements COND-12, SQL-2
-  @behavior static async numbersOf(n: bigint) {
-    return await NumberText.find([sql`${NumberText.kind} = ${n}`, sql`${NumberText.code} = ${n}`, sql`${NumberText.name} = ${n}`, sql`${NumberText.note} = ${n}`]);
-  }
-
-  // @implements COND-12, SQL-2
-  @behavior static async fractionsOf(name: Float, note: Float) {
-    return await NumberText.find([sql`${NumberText.name} = ${name}`, sql`${NumberText.note} = ${note}`]);
-  }
-
-  // @implements COND-12, SQL-2
-  @behavior static async fractionsIn(names: Float[]) {
-    return await NumberText.find([sql`${NumberText.name} IN (${names})`], { order: NumberText.id.asc() });
   }
 
   /** The placeholders are not in the order of the values, one is used twice, and those in a text and in a comment are none. */

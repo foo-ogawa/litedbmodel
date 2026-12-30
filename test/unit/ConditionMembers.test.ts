@@ -24,6 +24,7 @@ class PostModel extends Base {
   @column.text() title?: string;
   @column.bigint() tenant_id?: bigint;
   @column.bigint() price?: bigint;
+  @column.boolean() pinned?: boolean;
 }
 const Post = PostModel as typeof PostModel & ColumnsOf<PostModel>;
 
@@ -108,8 +109,8 @@ describe("a value fills exactly its condition's placeholders", () => {
   });
 
   it('a boolean interpolated by the sql tag is bound', () => {
-    expect(compile(condsToRecord([sql`${Post.visibility} = ${true}`, [Post.owner_id, 1]] as never))).toEqual({
-      sql: 'visibility = ? AND owner_id = ?::bigint',
+    expect(compile(condsToRecord([sql`${Post.pinned} = ${true}`, [Post.owner_id, 1]] as never))).toEqual({
+      sql: 'pinned = ? AND owner_id = ?::bigint',
       params: [true, 1],
     });
   });

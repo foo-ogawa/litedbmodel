@@ -326,6 +326,331 @@
       "CREATE TABLE conf_key_samples (n BIGINT NOT NULL, at DATETIME(3) NOT NULL, PRIMARY KEY (n, at))"
     ]
   },
+  "reset": {
+    "postgres": [
+      "TRUNCATE TABLE conf_messages, conf_bigs, conf_settings, conf_labels, conf_lot_notes, conf_lots, conf_sums, conf_rate_uses, conf_rates, conf_seals, conf_places, conf_owners, conf_boxes, conf_word_uses, conf_words, conf_items, conf_members, conf_profiles, conf_names, conf_entries_written, conf_entries, conf_phrases, conf_parts, conf_accounts, conf_notes, conf_bookings, func, trait, conf_routes, pass, impl, conf_shelves, conf_mates, conf_old_mates, conf_switches, conf_lamps, conf_slots, conf_stamps, conf_cards, conf_papers, conf_lines, conf_docs, conf_typed, conf_tags, conf_posts, conf_users, conf_payers, conf_payments, conf_files, conf_blobs, conf_tokens, conf_token_uses, conf_column_samples, conf_key_samples",
+      "INSERT INTO conf_users (id, name, post_count) VALUES (1, 'Ada', 2)",
+      "INSERT INTO conf_users (id, name, post_count) VALUES (2, 'Bob', 1)",
+      "INSERT INTO conf_users (id, name, post_count) VALUES (3, 'Cy', 0)",
+      "INSERT INTO conf_posts (id, author_id, title, status, created_at) VALUES (10, 1, 'a1', 'live', '2026-02-01')",
+      "INSERT INTO conf_posts (id, author_id, title, status, created_at) VALUES (11, 1, 'a2', 'draft', '2026-03-01')",
+      "INSERT INTO conf_posts (id, author_id, title, status, created_at) VALUES (12, 2, 'b1', 'live', '2026-01-15')",
+      "INSERT INTO conf_tags (id, post_id, label) VALUES (100, 10, 'greeting')",
+      "INSERT INTO conf_tags (id, post_id, label) VALUES (101, 10, 'first')",
+      "INSERT INTO conf_tags (id, post_id, label) VALUES (102, 12, 'world')",
+      "INSERT INTO conf_members (id, group_id) VALUES (1, 1)",
+      "INSERT INTO conf_members (id, group_id) VALUES (2, 2)",
+      "INSERT INTO conf_items (id, member_id, group_id) VALUES (1, 1, 1)",
+      "INSERT INTO conf_items (id, member_id, group_id) VALUES (2, 1, 2)",
+      "INSERT INTO conf_items (id, member_id, group_id) VALUES (3, 2, 1)",
+      "INSERT INTO conf_items (id, member_id, group_id) VALUES (4, 2, 2)",
+      "INSERT INTO conf_profiles (id, member_id, bio, mentor_id) VALUES (1, 1, NULL, NULL)",
+      "INSERT INTO conf_profiles (id, member_id, bio, mentor_id) VALUES (2, 1, 'second', NULL)",
+      "INSERT INTO conf_profiles (id, member_id, bio, mentor_id) VALUES (3, 2, 'only', 1)",
+      "INSERT INTO conf_messages (id, to_box, from_box, sent_at, read_at) VALUES (1, 'a', 'x', 1766800000000, NULL)",
+      "INSERT INTO conf_messages (id, to_box, from_box, sent_at, read_at) VALUES (2, 'a', 'x', 1766800001000, 1766800005000)",
+      "INSERT INTO conf_messages (id, to_box, from_box, sent_at, read_at) VALUES (3, 'a', 'y', 1766800002000, NULL)",
+      "INSERT INTO conf_messages (id, to_box, from_box, sent_at, read_at) VALUES (4, 'b', 'x', 1766800003000, 1766800009000)",
+      "INSERT INTO conf_messages (id, to_box, from_box, sent_at, read_at) VALUES (5, 'a', 'x', 1766800004000, 1766800006000)",
+      "INSERT INTO conf_typed (id, ts, flag, label) VALUES (1, '2026-01-01 00:00:00', 1, 'alpha')",
+      "INSERT INTO conf_typed (id, ts, flag, label) VALUES (2, '2026-02-01 12:34:56', 0, 'beta')",
+      "INSERT INTO conf_typed (id, ts, flag, label) VALUES (3, '2026-03-15 23:59:59', 1, 'gamma')",
+      "INSERT INTO conf_docs (doc_id, title) VALUES ('11111111-1111-1111-1111-111111111111', 'seeded doc')",
+      "INSERT INTO conf_lines (order_id, line_no, sku) VALUES (10, 1, 'SKU-1')",
+      "INSERT INTO conf_notes (id, author_id, body, archived) VALUES (1, 1, 'n1', 0)",
+      "INSERT INTO conf_notes (id, author_id, body, archived) VALUES (2, 1, 'n2 archived', 1)",
+      "INSERT INTO conf_notes (id, author_id, body, archived) VALUES (3, 2, 'n3', 0)",
+      "INSERT INTO conf_notes (id, author_id, body, archived) VALUES (4, 3, 'n4 archived', 1)",
+      "INSERT INTO conf_stamps (id, at) VALUES (1, '2026-06-01 03:00:00')",
+      "INSERT INTO conf_stamps (id, at) VALUES (2, '2026-06-01 04:30:00')",
+      "INSERT INTO conf_stamps (id, at) VALUES (3, '2026-06-02 00:00:00')",
+      "INSERT INTO conf_slots (id, at, room) VALUES (1, '2026-06-01 03:00:00.001001', 'a')",
+      "INSERT INTO conf_slots (id, at, room) VALUES (2, '2026-06-01 03:00:00.001002', 'a')",
+      "INSERT INTO conf_slots (id, at, room) VALUES (3, '2026-06-01 03:00:00.002001', 'a')",
+      "INSERT INTO func (id, type, fn, self, class, def, lambda, echo, err, ctx) VALUES (1, 't1', 11, 's1', 'c1', 'd1', 'l1', 'e1', 'r1', 'x1'), (2, 't2', 13, 's2', 'c2', NULL, 'l2', 'e2', 'r2', 'x2')",
+      "INSERT INTO impl (id, fn, nil, super, this, params) VALUES (11, 1, 't1', 's1', 'h1', 'p1'), (12, 1, 't2', 's2', 'h2', 'p2'), (13, 2, 't2', 's3', 'h3', 'p3')",
+      "INSERT INTO trait (class, class_, class__, input, handlers, global, property) VALUES ('w1', 'a1', 'b1', 'i1', 'h1', 'g1', NULL), ('w2', 'a2', 'b2', 'i2', 'h2', 'g2', 'p2')",
+      "INSERT INTO pass (id, class, this) VALUES (1, 'w1', 'a1'), (2, 'w1', 'a2'), (3, 'w2', 'a2')",
+      "INSERT INTO conf_shelves (id, zone, body, kind, area, code) VALUES (10, 'z1', 'b1', 'k1', NULL, 'c1'), (12, NULL, 'b2', 'k2', 'a2', 'c2')",
+      "INSERT INTO conf_mates (id, team) VALUES (1, 1), (2, 1)",
+      "INSERT INTO conf_old_mates (id, team) VALUES (1, 1), (2, 2), (3, 1)",
+      "INSERT INTO conf_switches (id, lit, level) VALUES (1, TRUE, 0.5), (2, FALSE, 90.28571428571429), (3, TRUE, 2.75), (4, NULL, 0.5)",
+      "INSERT INTO conf_lamps (id, lit, level) VALUES (11, TRUE, 0.5), (12, FALSE, 90.28571428571429), (13, TRUE, 2.75), (14, FALSE, 0.5), (15, NULL, NULL), (16, FALSE, 90.28571428571428), (17, FALSE, 90.2857142857143), (18, TRUE, 0.5)",
+      "INSERT INTO conf_bookings (id, at, room) VALUES (11, '2026-06-01 03:00:00.001001', 'a')",
+      "INSERT INTO conf_bookings (id, at, room) VALUES (12, '2026-06-01 03:00:00.001002', 'a')",
+      "INSERT INTO conf_bookings (id, at, room) VALUES (13, '2026-06-01 03:00:00.002001', 'a')",
+      "INSERT INTO conf_accounts (account_id, mail_addr, display_name) VALUES (1, 'ada@example.com', 'Ada')",
+      "INSERT INTO conf_accounts (account_id, mail_addr, display_name, constructor) VALUES (2, 'bob@example.com', 'Bob', 'seed')",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (1, 15, 10, 10, 'abc', 'x', NULL, 's', TRUE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (2, 15, 20, 20, 'abd', 'y', NULL, 's', TRUE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (3, 10, 10, 10, 'abc', 'x', NULL, 's', TRUE, TRUE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (4, 20, 10, 10, 'abc', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (5, 15, 9, 10, 'abc', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (6, 15, 21, 10, 'abc', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (7, 15, 15, 10, 'abc', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (8, 15, 10, 9, 'abc', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (9, 15, 10, 21, 'abc', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (10, 15, 10, 10, 'xbc', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (11, 15, 10, 10, 'abz', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (12, 15, 10, 10, 'abc', 'z', NULL, 's', TRUE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (13, 15, 10, 10, 'abc', 'p', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (14, 15, 10, 10, 'abc', 'x', 'g', 's', TRUE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (15, 15, 10, 10, 'abc', 'x', NULL, NULL, TRUE, FALSE)",
+      "INSERT INTO conf_entries (id, title, created_at) VALUES (1, 'A', '2026-01-01')",
+      "INSERT INTO conf_entries (id, title, created_at) VALUES (2, 'B', '2026-02-01')",
+      "INSERT INTO conf_entries_written (id, title, created_at) VALUES (1, 'A', '2026-01-01')",
+      "INSERT INTO conf_boxes (id, owner_id, room, spot) VALUES (1, 1, 10, 1)",
+      "INSERT INTO conf_boxes (id, owner_id, room, spot) VALUES (2, 2, 10, 2)",
+      "INSERT INTO conf_boxes (id, owner_id, room, spot) VALUES (3, 1, 10, 1)",
+      "INSERT INTO conf_boxes (id, owner_id, room, spot) VALUES (4, NULL, NULL, NULL)",
+      "INSERT INTO conf_boxes (id, owner_id, room, spot) VALUES (5, NULL, NULL, NULL)",
+      "INSERT INTO conf_boxes (id, owner_id, room, spot) VALUES (6, NULL, 10, NULL)",
+      "INSERT INTO conf_owners (id, name) VALUES (1, 'Ada')",
+      "INSERT INTO conf_owners (id, name) VALUES (2, 'Bob')",
+      "INSERT INTO conf_places (room, spot, name) VALUES (10, 1, 'left')",
+      "INSERT INTO conf_places (room, spot, name) VALUES (10, 2, 'right')",
+      "INSERT INTO conf_seals (id, owner_id, room, spot) VALUES (1, 1, 10, 2)",
+      "INSERT INTO conf_seals (id, owner_id, room, spot) VALUES (2, NULL, NULL, NULL)",
+      "INSERT INTO conf_settings (id, label, note, amount) VALUES (1, 'a', 'n1', 1)",
+      "INSERT INTO conf_settings (id, label, note, amount) VALUES (2, 'b', NULL, 2)",
+      "INSERT INTO conf_settings (id, label, note, amount) VALUES (3, NULL, 'n3', NULL)",
+      "INSERT INTO conf_rates (k, g, name) VALUES (1.5, 1, 'a'), (2.5, 1, 'b'), (3.5, 2, 'c')",
+      "INSERT INTO conf_rate_uses (id, rate_k, g, name) VALUES (1, 1.5, 1, 'x'), (2, 1.5, 1, 'y'), (3, 2.5, 1, 'z')",
+      "INSERT INTO conf_sums (id, name) VALUES (1000000000000000000000000000000000000000, 'a')",
+      "INSERT INTO conf_sums (id, name) VALUES (2000000000000000000000000000000000000000, 'b')",
+      "INSERT INTO conf_sums (id, name) VALUES (-1000000000000000000000000000000000000000, 'c')",
+      "INSERT INTO conf_sums (id, name) VALUES (5, 'd')",
+      "INSERT INTO conf_lots (id, code, due, at, flag) VALUES (1, 1, 1, 1, 1)",
+      "INSERT INTO conf_lots (id, code, due, at, flag) VALUES (2, 2, 2, 2, 2)",
+      "INSERT INTO conf_lots (id, code, due, at, flag) VALUES (3, 3, 3, 3, 3)",
+      "INSERT INTO conf_lot_notes (id, lot_id, code, due, at, flag) VALUES (1, 1, 'paid', '2026-06-01', '2026-06-01 03:00:00', TRUE)",
+      "INSERT INTO conf_lot_notes (id, lot_id, code, due, at, flag) VALUES (2, 2, '7', '2026-06-02', '2026-06-02 03:00:00', FALSE)",
+      "INSERT INTO conf_settings (id, label, note, amount) VALUES (4, NULL, NULL, 4)",
+      "INSERT INTO conf_labels (id, kind, label) VALUES (1, 'seven', '7'), (2, 'word', '7abc'), (3, 'no', '0'), (4, 'yes', '1'), (5, 'half', '1.5'), (6, 'yes', 'true'), (7, 'no', 'false'), (8, 'yes', '1.0'), (9, 'no', '0.0')",
+      "INSERT INTO conf_words (word, id, note) VALUES ('plain', 1, 'w1')",
+      "INSERT INTO conf_words (word, id, note) VALUES (''' OR ''1''=''1', 2, 'w2')",
+      "INSERT INTO conf_words (word, id, note) VALUES ('''; DROP TABLE conf_words; --', 3, 'w3')",
+      "INSERT INTO conf_words (word, id, note) VALUES ('? $1 :word %s /* \"`', 4, 'w4')",
+      "INSERT INTO conf_word_uses (id, word) VALUES (1, 'plain')",
+      "INSERT INTO conf_word_uses (id, word) VALUES (2, ''' OR ''1''=''1')",
+      "INSERT INTO conf_word_uses (id, word) VALUES (3, '''; DROP TABLE conf_words; --')",
+      "INSERT INTO conf_word_uses (id, word) VALUES (4, '? $1 :word %s /* \"`')",
+      "INSERT INTO conf_names (id, name) VALUES (1, 'Ada')",
+      "INSERT INTO conf_names (id, name) VALUES (2, NULL)",
+      "INSERT INTO conf_bigs (id, n, body) VALUES (9007199254740993, 9223372036854775807, 'max')",
+      "INSERT INTO conf_bigs (id, n, body) VALUES (9007199254740994, NULL, NULL)",
+      "INSERT INTO conf_bigs (id, n, body) VALUES (2, -9223372036854775808, '')",
+      "INSERT INTO conf_bigs (id, n, body) VALUES (3, 0, 'zero')",
+      "INSERT INTO conf_payers (id, amount, at, code, uid, word, exact, part) VALUES (1, 1.0, '2026-01-02 03:04:05.12', 'b', '0B0E0F6E-0000-4000-8000-0000000000AA', 'ab', '1.0', 1)",
+      "INSERT INTO conf_payers (id, amount, at, code, uid, word, exact, part) VALUES (2, 2.5, '2026-01-02 03:04:06', 'c', '0b0e0f6e-0000-4000-8000-0000000000bb', 'cd', '2.5', 1)",
+      "INSERT INTO conf_payers (id, amount, at, code, uid, word, exact, part) VALUES (3, 7.5, '2026-01-02 03:04:08', 'n', '0b0e0f6e-0000-4000-8000-0000000000dd', 'no', '7.5', 2)",
+      "INSERT INTO conf_payments (id, amount, at, code, uid, word, exact, part) VALUES (11, 1.00, '2026-01-02 03:04:05.12', 'b', '0b0e0f6e-0000-4000-8000-0000000000aa', 'AB', '1.00', 1)",
+      "INSERT INTO conf_payments (id, amount, at, code, uid, word, exact, part) VALUES (12, 2.50, '2026-01-02 03:04:06', 'c', '0b0e0f6e-0000-4000-8000-0000000000bb', 'cd', '2.5', 1)",
+      "INSERT INTO conf_payments (id, amount, at, code, uid, word, exact, part) VALUES (13, 9.25, '2026-01-02 03:04:07', 'z', '0b0e0f6e-0000-4000-8000-0000000000cc', 'zz', '9', 1)",
+      "INSERT INTO conf_payments (id, amount, at, code, uid, word, exact, part) VALUES (14, 8.75, '2026-01-02 03:04:09', 'q', '0b0e0f6e-0000-4000-8000-0000000000ee', 'ab', '8', 2)",
+      "INSERT INTO conf_blobs (data, part, note) VALUES ('\\x00FF80', 1, 'a')",
+      "INSERT INTO conf_blobs (data, part, note) VALUES ('\\x00FF80', 2, 'b')",
+      "INSERT INTO conf_blobs (data, part, note) VALUES ('\\x00FF81', 1, 'c')",
+      "INSERT INTO conf_blobs (data, part, note) VALUES ('\\x00', 1, 'd')",
+      "INSERT INTO conf_tokens (id, token, part) VALUES (1, '\\x00FF80', 1)",
+      "INSERT INTO conf_tokens (id, token, part) VALUES (2, '\\x00FF81', 1)",
+      "INSERT INTO conf_tokens (id, token, part) VALUES (3, NULL, 2)",
+      "INSERT INTO conf_tokens (id, token, part) VALUES (4, '\\x00', 2)",
+      "INSERT INTO conf_token_uses (id, token, part) VALUES (11, '\\x00FF80', 1)",
+      "INSERT INTO conf_token_uses (id, token, part) VALUES (12, '\\x00FF80', 2)",
+      "INSERT INTO conf_token_uses (id, token, part) VALUES (13, '\\x00FF81', 2)",
+      "INSERT INTO conf_token_uses (id, token, part) VALUES (14, '\\x00FF82', 1)",
+      "INSERT INTO conf_token_uses (id, token, part) VALUES (15, NULL, 1)"
+    ],
+    "mysql": [
+      "DELETE FROM conf_messages",
+      "DELETE FROM conf_bigs",
+      "DELETE FROM conf_settings",
+      "DELETE FROM conf_labels",
+      "DELETE FROM conf_lot_notes",
+      "DELETE FROM conf_lots",
+      "DELETE FROM conf_sums",
+      "DELETE FROM conf_rate_uses",
+      "DELETE FROM conf_rates",
+      "DELETE FROM conf_seals",
+      "DELETE FROM conf_places",
+      "DELETE FROM conf_owners",
+      "DELETE FROM conf_boxes",
+      "DELETE FROM conf_word_uses",
+      "DELETE FROM conf_words",
+      "DELETE FROM conf_items",
+      "DELETE FROM conf_members",
+      "DELETE FROM conf_profiles",
+      "DELETE FROM conf_names",
+      "DELETE FROM conf_entries_written",
+      "DELETE FROM conf_entries",
+      "DELETE FROM conf_phrases",
+      "DELETE FROM conf_parts",
+      "DELETE FROM conf_accounts",
+      "DELETE FROM conf_notes",
+      "DELETE FROM conf_bookings",
+      "DELETE FROM func",
+      "DELETE FROM trait",
+      "DELETE FROM conf_routes",
+      "DELETE FROM pass",
+      "DELETE FROM impl",
+      "DELETE FROM conf_shelves",
+      "DELETE FROM conf_mates",
+      "DELETE FROM conf_old_mates",
+      "DELETE FROM conf_switches",
+      "DELETE FROM conf_lamps",
+      "DELETE FROM conf_slots",
+      "DELETE FROM conf_stamps",
+      "DELETE FROM conf_cards",
+      "DELETE FROM conf_papers",
+      "DELETE FROM conf_lines",
+      "DELETE FROM conf_docs",
+      "DELETE FROM conf_typed",
+      "DELETE FROM conf_tags",
+      "DELETE FROM conf_posts",
+      "DELETE FROM conf_users",
+      "INSERT INTO conf_users (id, name, post_count) VALUES (1, 'Ada', 2)",
+      "INSERT INTO conf_users (id, name, post_count) VALUES (2, 'Bob', 1)",
+      "INSERT INTO conf_users (id, name, post_count) VALUES (3, 'Cy', 0)",
+      "INSERT INTO conf_posts (id, author_id, title, status, created_at) VALUES (10, 1, 'a1', 'live', '2026-02-01')",
+      "INSERT INTO conf_posts (id, author_id, title, status, created_at) VALUES (11, 1, 'a2', 'draft', '2026-03-01')",
+      "INSERT INTO conf_posts (id, author_id, title, status, created_at) VALUES (12, 2, 'b1', 'live', '2026-01-15')",
+      "INSERT INTO conf_tags (id, post_id, label) VALUES (100, 10, 'greeting')",
+      "INSERT INTO conf_tags (id, post_id, label) VALUES (101, 10, 'first')",
+      "INSERT INTO conf_tags (id, post_id, label) VALUES (102, 12, 'world')",
+      "INSERT INTO conf_members (id, group_id) VALUES (1, 1)",
+      "INSERT INTO conf_members (id, group_id) VALUES (2, 2)",
+      "INSERT INTO conf_items (id, member_id, group_id) VALUES (1, 1, 1)",
+      "INSERT INTO conf_items (id, member_id, group_id) VALUES (2, 1, 2)",
+      "INSERT INTO conf_items (id, member_id, group_id) VALUES (3, 2, 1)",
+      "INSERT INTO conf_items (id, member_id, group_id) VALUES (4, 2, 2)",
+      "INSERT INTO conf_profiles (id, member_id, bio, mentor_id) VALUES (1, 1, NULL, NULL)",
+      "INSERT INTO conf_profiles (id, member_id, bio, mentor_id) VALUES (2, 1, 'second', NULL)",
+      "INSERT INTO conf_profiles (id, member_id, bio, mentor_id) VALUES (3, 2, 'only', 1)",
+      "INSERT INTO conf_messages (id, to_box, from_box, sent_at, read_at) VALUES (1, 'a', 'x', 1766800000000, NULL)",
+      "INSERT INTO conf_messages (id, to_box, from_box, sent_at, read_at) VALUES (2, 'a', 'x', 1766800001000, 1766800005000)",
+      "INSERT INTO conf_messages (id, to_box, from_box, sent_at, read_at) VALUES (3, 'a', 'y', 1766800002000, NULL)",
+      "INSERT INTO conf_messages (id, to_box, from_box, sent_at, read_at) VALUES (4, 'b', 'x', 1766800003000, 1766800009000)",
+      "INSERT INTO conf_messages (id, to_box, from_box, sent_at, read_at) VALUES (5, 'a', 'x', 1766800004000, 1766800006000)",
+      "INSERT INTO conf_typed (id, ts, flag, label) VALUES (1, '2026-01-01 00:00:00', 1, 'alpha')",
+      "INSERT INTO conf_typed (id, ts, flag, label) VALUES (2, '2026-02-01 12:34:56', 0, 'beta')",
+      "INSERT INTO conf_typed (id, ts, flag, label) VALUES (3, '2026-03-15 23:59:59', 1, 'gamma')",
+      "INSERT INTO conf_docs (doc_id, title) VALUES ('11111111-1111-1111-1111-111111111111', 'seeded doc')",
+      "INSERT INTO conf_lines (order_id, line_no, sku) VALUES (10, 1, 'SKU-1')",
+      "INSERT INTO conf_notes (id, author_id, body, archived) VALUES (1, 1, 'n1', 0)",
+      "INSERT INTO conf_notes (id, author_id, body, archived) VALUES (2, 1, 'n2 archived', 1)",
+      "INSERT INTO conf_notes (id, author_id, body, archived) VALUES (3, 2, 'n3', 0)",
+      "INSERT INTO conf_notes (id, author_id, body, archived) VALUES (4, 3, 'n4 archived', 1)",
+      "INSERT INTO conf_stamps (id, at) VALUES (1, '2026-06-01 03:00:00')",
+      "INSERT INTO conf_stamps (id, at) VALUES (2, '2026-06-01 04:30:00')",
+      "INSERT INTO conf_stamps (id, at) VALUES (3, '2026-06-02 00:00:00')",
+      "INSERT INTO conf_slots (id, at, room) VALUES (1, '2026-06-01 03:00:00.001001', 'a')",
+      "INSERT INTO conf_slots (id, at, room) VALUES (2, '2026-06-01 03:00:00.001002', 'a')",
+      "INSERT INTO conf_slots (id, at, room) VALUES (3, '2026-06-01 03:00:00.002001', 'a')",
+      "INSERT INTO func (id, type, fn, self, class, def, lambda, echo, err, ctx) VALUES (1, 't1', 11, 's1', 'c1', 'd1', 'l1', 'e1', 'r1', 'x1'), (2, 't2', 13, 's2', 'c2', NULL, 'l2', 'e2', 'r2', 'x2')",
+      "INSERT INTO impl (id, fn, nil, super, this, params) VALUES (11, 1, 't1', 's1', 'h1', 'p1'), (12, 1, 't2', 's2', 'h2', 'p2'), (13, 2, 't2', 's3', 'h3', 'p3')",
+      "INSERT INTO trait (class, class_, class__, input, handlers, global, property) VALUES ('w1', 'a1', 'b1', 'i1', 'h1', 'g1', NULL), ('w2', 'a2', 'b2', 'i2', 'h2', 'g2', 'p2')",
+      "INSERT INTO pass (id, class, this) VALUES (1, 'w1', 'a1'), (2, 'w1', 'a2'), (3, 'w2', 'a2')",
+      "INSERT INTO conf_shelves (id, zone, body, kind, area, code) VALUES (10, 'z1', 'b1', 'k1', NULL, 'c1'), (12, NULL, 'b2', 'k2', 'a2', 'c2')",
+      "INSERT INTO conf_mates (id, team) VALUES (1, 1), (2, 1)",
+      "INSERT INTO conf_old_mates (id, team) VALUES (1, 1), (2, 2), (3, 1)",
+      "INSERT INTO conf_switches (id, lit, level) VALUES (1, TRUE, 0.5), (2, FALSE, 90.28571428571429), (3, TRUE, 2.75), (4, NULL, 0.5)",
+      "INSERT INTO conf_lamps (id, lit, level) VALUES (11, TRUE, 0.5), (12, FALSE, 90.28571428571429), (13, TRUE, 2.75), (14, FALSE, 0.5), (15, NULL, NULL), (16, FALSE, 90.28571428571428), (17, FALSE, 90.2857142857143), (18, TRUE, 0.5)",
+      "INSERT INTO conf_bookings (id, at, room) VALUES (11, '2026-06-01 03:00:00.001001', 'a')",
+      "INSERT INTO conf_bookings (id, at, room) VALUES (12, '2026-06-01 03:00:00.001002', 'a')",
+      "INSERT INTO conf_bookings (id, at, room) VALUES (13, '2026-06-01 03:00:00.002001', 'a')",
+      "INSERT INTO conf_accounts (account_id, mail_addr, display_name) VALUES (1, 'ada@example.com', 'Ada')",
+      "INSERT INTO conf_accounts (account_id, mail_addr, display_name, constructor) VALUES (2, 'bob@example.com', 'Bob', 'seed')",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (1, 15, 10, 10, 'abc', 'x', NULL, 's', TRUE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (2, 15, 20, 20, 'abd', 'y', NULL, 's', TRUE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (3, 10, 10, 10, 'abc', 'x', NULL, 's', TRUE, TRUE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (4, 20, 10, 10, 'abc', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (5, 15, 9, 10, 'abc', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (6, 15, 21, 10, 'abc', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (7, 15, 15, 10, 'abc', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (8, 15, 10, 9, 'abc', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (9, 15, 10, 21, 'abc', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (10, 15, 10, 10, 'xbc', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (11, 15, 10, 10, 'abz', 'x', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (12, 15, 10, 10, 'abc', 'z', NULL, 's', TRUE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (13, 15, 10, 10, 'abc', 'p', NULL, 's', FALSE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (14, 15, 10, 10, 'abc', 'x', 'g', 's', TRUE, FALSE)",
+      "INSERT INTO conf_parts (id, width, height, depth, name, kind, gone, seen, active, archived) VALUES (15, 15, 10, 10, 'abc', 'x', NULL, NULL, TRUE, FALSE)",
+      "INSERT INTO conf_entries (id, title, created_at) VALUES (1, 'A', '2026-01-01')",
+      "INSERT INTO conf_entries (id, title, created_at) VALUES (2, 'B', '2026-02-01')",
+      "INSERT INTO conf_entries_written (id, title, created_at) VALUES (1, 'A', '2026-01-01')",
+      "INSERT INTO conf_boxes (id, owner_id, room, spot) VALUES (1, 1, 10, 1)",
+      "INSERT INTO conf_boxes (id, owner_id, room, spot) VALUES (2, 2, 10, 2)",
+      "INSERT INTO conf_boxes (id, owner_id, room, spot) VALUES (3, 1, 10, 1)",
+      "INSERT INTO conf_boxes (id, owner_id, room, spot) VALUES (4, NULL, NULL, NULL)",
+      "INSERT INTO conf_boxes (id, owner_id, room, spot) VALUES (5, NULL, NULL, NULL)",
+      "INSERT INTO conf_boxes (id, owner_id, room, spot) VALUES (6, NULL, 10, NULL)",
+      "INSERT INTO conf_owners (id, name) VALUES (1, 'Ada')",
+      "INSERT INTO conf_owners (id, name) VALUES (2, 'Bob')",
+      "INSERT INTO conf_places (room, spot, name) VALUES (10, 1, 'left')",
+      "INSERT INTO conf_places (room, spot, name) VALUES (10, 2, 'right')",
+      "INSERT INTO conf_seals (id, owner_id, room, spot) VALUES (1, 1, 10, 2)",
+      "INSERT INTO conf_seals (id, owner_id, room, spot) VALUES (2, NULL, NULL, NULL)",
+      "INSERT INTO conf_settings (id, label, note, amount) VALUES (1, 'a', 'n1', 1)",
+      "INSERT INTO conf_settings (id, label, note, amount) VALUES (2, 'b', NULL, 2)",
+      "INSERT INTO conf_settings (id, label, note, amount) VALUES (3, NULL, 'n3', NULL)",
+      "INSERT INTO conf_rates (k, g, name) VALUES (1.5, 1, 'a'), (2.5, 1, 'b'), (3.5, 2, 'c')",
+      "INSERT INTO conf_rate_uses (id, rate_k, g, name) VALUES (1, 1.5, 1, 'x'), (2, 1.5, 1, 'y'), (3, 2.5, 1, 'z')",
+      "INSERT INTO conf_sums (id, name) VALUES (1000000000000000000000000000000000000000, 'a')",
+      "INSERT INTO conf_sums (id, name) VALUES (2000000000000000000000000000000000000000, 'b')",
+      "INSERT INTO conf_sums (id, name) VALUES (-1000000000000000000000000000000000000000, 'c')",
+      "INSERT INTO conf_sums (id, name) VALUES (5, 'd')",
+      "INSERT INTO conf_lots (id, code, due, at, flag) VALUES (1, 1, 1, 1, 1)",
+      "INSERT INTO conf_lots (id, code, due, at, flag) VALUES (2, 2, 2, 2, 2)",
+      "INSERT INTO conf_lots (id, code, due, at, flag) VALUES (3, 3, 3, 3, 3)",
+      "INSERT INTO conf_lot_notes (id, lot_id, code, due, at, flag) VALUES (1, 1, 'paid', '2026-06-01', '2026-06-01 03:00:00', TRUE)",
+      "INSERT INTO conf_lot_notes (id, lot_id, code, due, at, flag) VALUES (2, 2, '7', '2026-06-02', '2026-06-02 03:00:00', FALSE)",
+      "INSERT INTO conf_settings (id, label, note, amount) VALUES (4, NULL, NULL, 4)",
+      "INSERT INTO conf_labels (id, kind, label) VALUES (1, 'seven', '7'), (2, 'word', '7abc'), (3, 'no', '0'), (4, 'yes', '1'), (5, 'half', '1.5'), (6, 'yes', 'true'), (7, 'no', 'false'), (8, 'yes', '1.0'), (9, 'no', '0.0')",
+      "INSERT INTO conf_words (word, id, note) VALUES ('plain', 1, 'w1')",
+      "INSERT INTO conf_words (word, id, note) VALUES (''' OR ''1''=''1', 2, 'w2')",
+      "INSERT INTO conf_words (word, id, note) VALUES ('''; DROP TABLE conf_words; --', 3, 'w3')",
+      "INSERT INTO conf_words (word, id, note) VALUES ('? $1 :word %s /* \"`', 4, 'w4')",
+      "INSERT INTO conf_word_uses (id, word) VALUES (1, 'plain')",
+      "INSERT INTO conf_word_uses (id, word) VALUES (2, ''' OR ''1''=''1')",
+      "INSERT INTO conf_word_uses (id, word) VALUES (3, '''; DROP TABLE conf_words; --')",
+      "INSERT INTO conf_word_uses (id, word) VALUES (4, '? $1 :word %s /* \"`')",
+      "INSERT INTO conf_names (id, name) VALUES (1, 'Ada')",
+      "INSERT INTO conf_names (id, name) VALUES (2, NULL)",
+      "INSERT INTO conf_bigs (id, n, body) VALUES (9007199254740993, 9223372036854775807, 'max')",
+      "INSERT INTO conf_bigs (id, n, body) VALUES (9007199254740994, NULL, NULL)",
+      "INSERT INTO conf_bigs (id, n, body) VALUES (2, -9223372036854775808, '')",
+      "INSERT INTO conf_bigs (id, n, body) VALUES (3, 0, 'zero')",
+      "DELETE FROM conf_payers",
+      "INSERT INTO conf_payers (id, amount, at, code, uid, word, exact, part) VALUES (1, 1.0, '2026-01-02 03:04:05.12', 'b', '0B0E0F6E-0000-4000-8000-0000000000AA', 'ab', '1.0', 1)",
+      "INSERT INTO conf_payers (id, amount, at, code, uid, word, exact, part) VALUES (2, 2.5, '2026-01-02 03:04:06', 'c', '0b0e0f6e-0000-4000-8000-0000000000bb', 'cd', '2.5', 1)",
+      "INSERT INTO conf_payers (id, amount, at, code, uid, word, exact, part) VALUES (3, 7.5, '2026-01-02 03:04:08', 'n', '0b0e0f6e-0000-4000-8000-0000000000dd', 'no', '7.5', 2)",
+      "DELETE FROM conf_payments",
+      "INSERT INTO conf_payments (id, amount, at, code, uid, word, exact, part) VALUES (11, 1.00, '2026-01-02 03:04:05.12', 'b', '0b0e0f6e-0000-4000-8000-0000000000aa', 'AB', '1.00', 1)",
+      "INSERT INTO conf_payments (id, amount, at, code, uid, word, exact, part) VALUES (12, 2.50, '2026-01-02 03:04:06', 'c', '0b0e0f6e-0000-4000-8000-0000000000bb', 'cd', '2.5', 1)",
+      "INSERT INTO conf_payments (id, amount, at, code, uid, word, exact, part) VALUES (13, 9.25, '2026-01-02 03:04:07', 'z', '0b0e0f6e-0000-4000-8000-0000000000cc', 'zz', '9', 1)",
+      "INSERT INTO conf_payments (id, amount, at, code, uid, word, exact, part) VALUES (14, 8.75, '2026-01-02 03:04:09', 'q', '0b0e0f6e-0000-4000-8000-0000000000ee', 'ab', '8', 2)",
+      "DELETE FROM conf_files",
+      "DELETE FROM conf_blobs",
+      "INSERT INTO conf_blobs (data, part, note) VALUES (X'00FF80', 1, 'a')",
+      "INSERT INTO conf_blobs (data, part, note) VALUES (X'00FF80', 2, 'b')",
+      "INSERT INTO conf_blobs (data, part, note) VALUES (X'00FF81', 1, 'c')",
+      "INSERT INTO conf_blobs (data, part, note) VALUES (X'00', 1, 'd')",
+      "DELETE FROM conf_tokens",
+      "INSERT INTO conf_tokens (id, token, part) VALUES (1, X'00FF80', 1)",
+      "INSERT INTO conf_tokens (id, token, part) VALUES (2, X'00FF81', 1)",
+      "INSERT INTO conf_tokens (id, token, part) VALUES (3, NULL, 2)",
+      "INSERT INTO conf_tokens (id, token, part) VALUES (4, X'00', 2)",
+      "DELETE FROM conf_token_uses",
+      "INSERT INTO conf_token_uses (id, token, part) VALUES (11, X'00FF80', 1)",
+      "INSERT INTO conf_token_uses (id, token, part) VALUES (12, X'00FF80', 2)",
+      "INSERT INTO conf_token_uses (id, token, part) VALUES (13, X'00FF81', 2)",
+      "INSERT INTO conf_token_uses (id, token, part) VALUES (14, X'00FF82', 1)",
+      "INSERT INTO conf_token_uses (id, token, part) VALUES (15, NULL, 1)",
+      "DELETE FROM conf_column_samples",
+      "DELETE FROM conf_key_samples"
+    ]
+  },
   "vectors": [
     {
       "name": "posts: author page [sqlite]",
@@ -69762,542 +70087,6 @@
       ]
     },
     {
-      "name": "labelsOfNumber: an integer, where another text begins with it [sqlite]",
-      "dialect": "sqlite",
-      "entry": "labelsOfNumber",
-      "input": {
-        "n": {
-          "$bigint": "7"
-        }
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT * FROM conf_labels WHERE label = ? ORDER BY id ASC",
-          "params": [
-            {
-              "$bigint": "7"
-            }
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "1"
-          },
-          "kind": "seven",
-          "label": "7"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfNumber: an integer, where another text begins with it [postgres]",
-      "dialect": "postgres",
-      "entry": "labelsOfNumber",
-      "input": {
-        "n": {
-          "$bigint": "7"
-        }
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT * FROM conf_labels WHERE label = $1 ORDER BY id ASC",
-          "params": [
-            "7"
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "1"
-          },
-          "kind": "seven",
-          "label": "7"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfNumber: an integer, where another text begins with it [mysql]",
-      "dialect": "mysql",
-      "entry": "labelsOfNumber",
-      "input": {
-        "n": {
-          "$bigint": "7"
-        }
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT * FROM conf_labels WHERE label = CONCAT(?) ORDER BY id ASC",
-          "params": [
-            {
-              "$bigint": "7"
-            }
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "1"
-          },
-          "kind": "seven",
-          "label": "7"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfNumber: 0, where other texts are no number [sqlite]",
-      "dialect": "sqlite",
-      "entry": "labelsOfNumber",
-      "input": {
-        "n": {
-          "$bigint": "0"
-        }
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT * FROM conf_labels WHERE label = ? ORDER BY id ASC",
-          "params": [
-            {
-              "$bigint": "0"
-            }
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "3"
-          },
-          "kind": "no",
-          "label": "0"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfNumber: 0, where other texts are no number [postgres]",
-      "dialect": "postgres",
-      "entry": "labelsOfNumber",
-      "input": {
-        "n": {
-          "$bigint": "0"
-        }
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT * FROM conf_labels WHERE label = $1 ORDER BY id ASC",
-          "params": [
-            "0"
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "3"
-          },
-          "kind": "no",
-          "label": "0"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfNumber: 0, where other texts are no number [mysql]",
-      "dialect": "mysql",
-      "entry": "labelsOfNumber",
-      "input": {
-        "n": {
-          "$bigint": "0"
-        }
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT * FROM conf_labels WHERE label = CONCAT(?) ORDER BY id ASC",
-          "params": [
-            {
-              "$bigint": "0"
-            }
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "3"
-          },
-          "kind": "no",
-          "label": "0"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfNumbers: a list of integers [sqlite]",
-      "dialect": "sqlite",
-      "entry": "labelsOfNumbers",
-      "input": {
-        "ns": [
-          {
-            "$bigint": "7"
-          },
-          {
-            "$bigint": "0"
-          }
-        ]
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT * FROM conf_labels WHERE label IN (SELECT +value FROM json_each(?)) ORDER BY id ASC",
-          "params": [
-            "[7,0]"
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "1"
-          },
-          "kind": "seven",
-          "label": "7"
-        },
-        {
-          "id": {
-            "$bigint": "3"
-          },
-          "kind": "no",
-          "label": "0"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfNumbers: a list of integers [postgres]",
-      "dialect": "postgres",
-      "entry": "labelsOfNumbers",
-      "input": {
-        "ns": [
-          {
-            "$bigint": "7"
-          },
-          {
-            "$bigint": "0"
-          }
-        ]
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT * FROM conf_labels WHERE label = ANY($1) ORDER BY id ASC",
-          "params": [
-            [
-              "7",
-              "0"
-            ]
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "1"
-          },
-          "kind": "seven",
-          "label": "7"
-        },
-        {
-          "id": {
-            "$bigint": "3"
-          },
-          "kind": "no",
-          "label": "0"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfNumbers: a list of integers [mysql]",
-      "dialect": "mysql",
-      "entry": "labelsOfNumbers",
-      "input": {
-        "ns": [
-          {
-            "$bigint": "7"
-          },
-          {
-            "$bigint": "0"
-          }
-        ]
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT * FROM conf_labels WHERE label IN (CONCAT(?), CONCAT(?)) ORDER BY id ASC",
-          "params": [
-            {
-              "$bigint": "7"
-            },
-            {
-              "$bigint": "0"
-            }
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "1"
-          },
-          "kind": "seven",
-          "label": "7"
-        },
-        {
-          "id": {
-            "$bigint": "3"
-          },
-          "kind": "no",
-          "label": "0"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsKeyed: an integer in the keys of a list, where another text begins with it [sqlite]",
-      "dialect": "sqlite",
-      "entry": "labelsKeyed",
-      "input": {
-        "first": {
-          "$bigint": "1"
-        },
-        "second": {
-          "$bigint": "2"
-        },
-        "n": {
-          "$bigint": "7"
-        }
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT * FROM conf_labels WHERE (conf_labels.id, conf_labels.label) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?)) ORDER BY id ASC",
-          "params": [
-            "[[1,7],[2,7]]"
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "1"
-          },
-          "kind": "seven",
-          "label": "7"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsKeyed: an integer in the keys of a list, where another text begins with it [postgres]",
-      "dialect": "postgres",
-      "entry": "labelsKeyed",
-      "input": {
-        "first": {
-          "$bigint": "1"
-        },
-        "second": {
-          "$bigint": "2"
-        },
-        "n": {
-          "$bigint": "7"
-        }
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT * FROM conf_labels WHERE (conf_labels.id, conf_labels.label) IN (SELECT * FROM UNNEST($1::bigint[], COALESCE($2, (ARRAY[(NULL::\"conf_labels\").label])[1:0]))) ORDER BY id ASC",
-          "params": [
-            [
-              {
-                "$bigint": "1"
-              },
-              {
-                "$bigint": "2"
-              }
-            ],
-            [
-              "7",
-              "7"
-            ]
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "1"
-          },
-          "kind": "seven",
-          "label": "7"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsKeyed: an integer in the keys of a list, where another text begins with it [mysql]",
-      "dialect": "mysql",
-      "entry": "labelsKeyed",
-      "input": {
-        "first": {
-          "$bigint": "1"
-        },
-        "second": {
-          "$bigint": "2"
-        },
-        "n": {
-          "$bigint": "7"
-        }
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT * FROM conf_labels WHERE (conf_labels.id, conf_labels.label) IN (SELECT c0, JSON_UNQUOTE(c1) FROM JSON_TABLE(JSON_ARRAY(JSON_ARRAY(?, CONCAT(?)), JSON_ARRAY(?, CONCAT(?))), '$[*]' COLUMNS(c0 DECIMAL(65,30) PATH '$[0]', c1 JSON PATH '$[1]')) _lm_keys) ORDER BY id ASC",
-          "params": [
-            {
-              "$bigint": "1"
-            },
-            {
-              "$bigint": "7"
-            },
-            {
-              "$bigint": "2"
-            },
-            {
-              "$bigint": "7"
-            }
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "id": {
-            "$bigint": "1"
-          },
-          "kind": "seven",
-          "label": "7"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
       "name": "labelsCast: an integer that is cast to a text [sqlite]",
       "dialect": "sqlite",
       "entry": "labelsCast",
@@ -70332,8 +70121,7 @@
         "CONF-1-01",
         "FR-011-01",
         "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
+        "FR-024-01"
       ]
     },
     {
@@ -70369,8 +70157,7 @@
         "CONF-1-01",
         "FR-011-01",
         "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
+        "FR-024-01"
       ]
     },
     {
@@ -70408,380 +70195,7 @@
         "CONF-1-01",
         "FR-011-01",
         "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfFraction: a number with a fraction [sqlite]",
-      "dialect": "sqlite",
-      "entry": "labelsOfFraction",
-      "input": {
-        "n": 1.5
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT kind FROM conf_labels WHERE label = ? ORDER BY id ASC",
-          "params": [
-            1.5
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "kind": "half"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfFraction: a number with a fraction [postgres]",
-      "dialect": "postgres",
-      "entry": "labelsOfFraction",
-      "input": {
-        "n": 1.5
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT kind FROM conf_labels WHERE label = $1 ORDER BY id ASC",
-          "params": [
-            "1.5"
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "kind": "half"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfFraction: a number with a fraction [mysql]",
-      "dialect": "mysql",
-      "entry": "labelsOfFraction",
-      "input": {
-        "n": 1.5
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT kind FROM conf_labels WHERE label = CONCAT(?) ORDER BY id ASC",
-          "params": [
-            1.5
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "kind": "half"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfFraction: a whole number [sqlite]",
-      "dialect": "sqlite",
-      "entry": "labelsOfFraction",
-      "input": {
-        "n": 1
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT kind FROM conf_labels WHERE label = ? ORDER BY id ASC",
-          "params": [
-            1
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "kind": "yes"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfFraction: a whole number [postgres]",
-      "dialect": "postgres",
-      "entry": "labelsOfFraction",
-      "input": {
-        "n": 1
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT kind FROM conf_labels WHERE label = $1 ORDER BY id ASC",
-          "params": [
-            "1"
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "kind": "yes"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfFraction: a whole number [mysql]",
-      "dialect": "mysql",
-      "entry": "labelsOfFraction",
-      "input": {
-        "n": 1
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT kind FROM conf_labels WHERE label = CONCAT(?) ORDER BY id ASC",
-          "params": [
-            1
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "kind": "yes"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfFlag: true [sqlite]",
-      "dialect": "sqlite",
-      "entry": "labelsOfFlag",
-      "input": {
-        "flag": true
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT kind FROM conf_labels WHERE label = ? ORDER BY id ASC",
-          "params": [
-            1
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "kind": "yes"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfFlag: true [postgres]",
-      "dialect": "postgres",
-      "entry": "labelsOfFlag",
-      "input": {
-        "flag": true
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT kind FROM conf_labels WHERE label = $1 ORDER BY id ASC",
-          "params": [
-            "true"
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "kind": "yes"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfFlag: true [mysql]",
-      "dialect": "mysql",
-      "entry": "labelsOfFlag",
-      "input": {
-        "flag": true
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT kind FROM conf_labels WHERE label = CONCAT(?) ORDER BY id ASC",
-          "params": [
-            true
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "kind": "yes"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfFlag: false, where other texts are no number [sqlite]",
-      "dialect": "sqlite",
-      "entry": "labelsOfFlag",
-      "input": {
-        "flag": false
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT kind FROM conf_labels WHERE label = ? ORDER BY id ASC",
-          "params": [
-            0
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "kind": "no"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfFlag: false, where other texts are no number [postgres]",
-      "dialect": "postgres",
-      "entry": "labelsOfFlag",
-      "input": {
-        "flag": false
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT kind FROM conf_labels WHERE label = $1 ORDER BY id ASC",
-          "params": [
-            "false"
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "kind": "no"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
-      ]
-    },
-    {
-      "name": "labelsOfFlag: false, where other texts are no number [mysql]",
-      "dialect": "mysql",
-      "entry": "labelsOfFlag",
-      "input": {
-        "flag": false
-      },
-      "expectedStatements": [
-        {
-          "sql": "SELECT kind FROM conf_labels WHERE label = CONCAT(?) ORDER BY id ASC",
-          "params": [
-            false
-          ]
-        }
-      ],
-      "expectedResult": [
-        {
-          "kind": "no"
-        }
-      ],
-      "verifies": [
-        "GEN-1-01",
-        "GEN-2-01",
-        "GEN-15-01",
-        "CONF-1-01",
-        "FR-011-01",
-        "CR-018-01",
-        "FR-024-05",
-        "FR-024-06"
+        "FR-024-01"
       ]
     },
     {

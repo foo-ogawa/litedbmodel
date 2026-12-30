@@ -2,7 +2,7 @@
  * 表の入口。1 つの入口は、モデルの API を書いた `@behavior` のメソッド 1 つ。
  * 生成器（`gen.ts`）はこの表から DB ごとの宣言のソースを書き、5 言語の実行役は引数の順をここから引く。
  */
-import { KEY_TYPES, typesOf } from './values';
+import { isCompared, KEY_TYPES, typesOf } from './values';
 import type { Dialect } from './model';
 
 export interface Entry {
@@ -23,11 +23,10 @@ function typed(d: Dialect): Entry[] {
   return [
     ...typesOf(d).flatMap((t): Entry[] => {
       const reading = read(`read_${t.name}`, [['k', 'bigint']], `return await MxValue.find([[MxValue.k, k]], { select: '${t.name}' });`);
-      // 一覧の列は、探す入口を宣言しない。`bigintArray()` の BIGINT[] だけは、要素を条件にした読みを持つ。
-      const list = t.declared.endsWith('[]');
+      // 値で比べない列は、探す入口を宣言しない。`bigintArray()` の BIGINT[] だけは、要素を条件にした読みを持つ。
       const searches = t.declared === 'BIGINT[]'
         ? [read(`has_${t.name}`, [['v', 'bigint']], `return await MxValue.find([['? = ANY(${t.name})', v]], { select: 'k', order: MxValue.k.asc() });`)]
-        : list ? [] : [
+        : !isCompared(t) ? [] : [
           read(`find_${t.name}`, [[t.name, t.ts]], `return await MxValue.find([[MxValue.${t.name}, ${t.name}]], { select: 'k', order: MxValue.k.asc() });`),
           read(`among_${t.name}`, [['list', `${t.ts}[]`]], `return await MxValue.find([[MxValue.${t.name}, list]], { select: 'k', order: MxValue.k.asc() });`),
         ];

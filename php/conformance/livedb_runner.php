@@ -179,10 +179,11 @@ function runVector(object $mod, string $dialect, \PDO $pdo, array $vector): arra
 /**
  * @param list<object> $vectors
  * @param list<string> $schema
+ * @param list<string>|null $reset
  * @return array{pass: int, fail: int}
  */
 // @implements GEN-15
-function runLeg(string $root, string $dialect, \PDO $pdo, array $vectors, array $schema): array
+function runLeg(string $root, string $dialect, \PDO $pdo, array $vectors, array $schema, ?array $reset): array
 {
     $tally = ['pass' => 0, 'fail' => 0];
     fwrite(STDERR, "\nlivedb-{$dialect} — " . count($vectors) . " vectors (real {$dialect})\n");
@@ -198,6 +199,7 @@ function runLeg(string $root, string $dialect, \PDO $pdo, array $vectors, array 
                     $pdo->exec($stmt);
                 }
             }
+            $schema = $reset ?? $schema;
             [$ok, $detail] = runVector($mod, $dialect, $pdo, (array) $v);
         } catch (\Throwable $e) { // a live-DB failure is a vector FAILURE, never a fake pass
             $ok = false;
@@ -263,7 +265,7 @@ $suites = [];
 foreach (['sqlite' => 'livedb-sqlite', 'postgres' => 'livedb-pg', 'mysql' => 'livedb-mysql'] as $dialect => $suite) {
     $pdo = $pdos[$dialect];
     $vectors = array_values(array_filter($corpus->vectors, static fn ($v) => $v->dialect === $dialect));
-    $suites[$suite] = runLeg($root, $dialect, $pdo, $vectors, [...$schema, ...$corpus->ownSchema->{$dialect}]);
+    $suites[$suite] = runLeg($root, $dialect, $pdo, $vectors, [...$schema, ...$corpus->ownSchema->{$dialect}], $corpus->reset->{$dialect} ?? null);
 }
 
 // @implements GEN-15

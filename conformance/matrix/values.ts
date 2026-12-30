@@ -96,6 +96,8 @@ export const TYPES: readonly TypeRow[] = INSTANCES.map((i) => {
 });
 
 export const typesOf = (d: Dialect): readonly TypeRow[] => TYPES.filter((t) => t.on === d);
+/** 値そのもので探せる列か。一覧の列は探す入口を持たず、`json()` の列は比べられない（生成が失敗する）。 */
+export const isCompared = (t: TypeRow): boolean => !t.declared.endsWith('[]') && !t.declared.startsWith('JSON');
 /** `CAST` した時の文字。 */
 export const textOf = (s: Sample): string => s.text ?? (typeof s.want === 'string' ? s.want : String(s.want));
 

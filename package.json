@@ -1,6 +1,9 @@
 {
   "name": "litedbmodel",
-  "version": "2.4.0",
+  "version": "2.4.1",
+  "publishConfig": {
+    "tag": "alpha"
+  },
   "description": "High-level ORM. Near-native performance. For PostgreSQL, MySQL and SQLite.",
   "main": "dist/index.cjs",
   "types": "dist/index.d.ts",
@@ -107,7 +110,7 @@
     "@types/node": "^20.19.43",
     "@types/pg": "^8.23.1",
     "@vitest/coverage-v8": "^4.1.12",
-    "behavior-contracts": "0.14.0",
+    "behavior-contracts": "0.14.8",
     "better-sqlite3": "^11.0.0",
     "embedoc": "^0.14.20",
     "esbuild": "^0.28.2",
@@ -125,7 +128,7 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "behavior-contracts": "0.14.0",
+    "behavior-contracts": "0.14.8",
     "better-sqlite3": "^9.0.0 || ^10.0.0 || ^11.0.0 || ^13.2.0",
     "mysql2": "^3.25.0",
     "pg": "^8.4.0",

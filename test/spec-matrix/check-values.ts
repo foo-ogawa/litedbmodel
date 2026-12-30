@@ -41,7 +41,9 @@ export async function checkValues(dialect: Dialect): Promise<{ readonly wrong: s
     if (said !== undefined) {
       n.said++;
       if (!right(said, place, o, way)) wrong.push(`${name}: expected ${typeof said === 'string' ? said : told(said.seen)}, got ${o.how} ${o.seen}`);
-    } else if (typedPair) n.asPublished++;
+      continue; // what is right is what the specification says, whatever the published version did
+    }
+    if (typedPair) n.asPublished++;
     else n.untyped++;
     if (NEW[place] !== undefined) {
       n.new++;
